@@ -90,8 +90,12 @@ package Rose.Command_Signatures is
 
    type Stream_Record is
       record
-         Kind      : Stream_Kind := Output_Stream;
-         Cap_Index : Natural := 0;
+         Kind        : Stream_Kind := Output_Stream;
+         Cap_Index   : Natural := 0;
+         Record_Name : Slice;
+         --  The record that the stream carries, named by its interface,
+         --  as Core.Files.File_Info, or empty for text (#1216). The
+         --  metadata gives it, and the record's type id, after the cap.
       end record;
 
    type Stream_Array is array (1 .. Max_Streams) of Stream_Record;
@@ -157,6 +161,10 @@ package Rose.Command_Signatures is
       Result : out Signature);
    --  The signature in the metadata Text. Result.Valid is False if Text is
    --  not command metadata.
+
+   function Is_Typed (Stream : Stream_Record) return Boolean
+   is (Stream.Record_Name.Last >= Stream.Record_Name.First);
+   --  True if Stream carries records, and not text (#1216).
 
    function Is_Categorised (Role : Role_Cap_Record) return Boolean
    is (Role.Category.Last >= Role.Category.First);

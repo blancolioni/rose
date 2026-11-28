@@ -641,8 +641,7 @@ The core records and quantities that typed streams carry are in `Core.Files` and
 
 ==== Later phases
 
-* *Typed roles, errors and units.*
-  A command names the record its standard streams carry, so that the shell can check a pipeline (ADR 0013, section 4).
+* *Errors and units.*
   An error type becomes an exception and a payload record, which `Fail` sends to the shell.
   A unit type's `Image` includes the unit (idle#118).
 * *After allocators and finalization* (#358, #359): remote objects that close their capabilities automatically, `Unbounded_String` in place of `Text`, namespaces and versions, and conformance declarations (ADR 0002, section 6).
@@ -982,6 +981,10 @@ end Standard_IO;
 * *Inherited members come first* in the command's signature, each role once, as with parent interfaces.
 * *The standard streams are given to the run-time system* by the generated main, so a command uses them through `Ada.Text_IO`.
   A command that inherits none of the stream roles has no standard streams, so `Ada.Text_IO` has nowhere to write.
+* *A stream role can name the record it carries* (ADR 0013, section 4; #1216), as `command Rose.Core.Sift : Streams.Standard_Input (Core.Files.File_Info), Streams.Standard_Output (Core.Files.File_Info)`.
+  Only `Standard_Input`, `Standard_Output` and `Standard_Error` can, each with its own record, and a role that names none is text.
+  The command is passed that stream as a parameter, a `Writer` or `Reader` of the `Rose.Typed_Streams` instance in the generated package `<Command>_Streams`, and the main flushes a `Writer` when the command returns.
+  The metadata names the record after the stream, so that petal can check where it goes before the command runs.
 * *A role is not an interface.* An interface provides its parents' operations; a command receives its roles' caps.
 
 The system caps are roles as well: `Create_Endpoint`, `Rescind_Cap` and `Create_Cap_Set`, each with an IDL interface type (ADR 0002, section 1).

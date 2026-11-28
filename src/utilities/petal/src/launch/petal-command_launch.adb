@@ -19,6 +19,7 @@ with Rose.Words;
 with Petal.Privileges;
 with Petal.Session;
 with Rose.Command_Signatures.Help;
+with Petal.Stream_Types;
 
 package body Petal.Command_Launch is
 
@@ -1068,6 +1069,42 @@ package body Petal.Command_Launch is
                end case;
             end;
          end if;
+      end if;
+
+      --  A stream that carries records (#1216) goes to the console, which
+      --  shows text, unless standard output is redirected, when the file
+      --  holds the list. Records to text need the text adapter (#1217),
+      --  and text to records is refused (ADR 0013, section 5), so for
+      --  now each is an error here, before the command starts.
+
+      if not Failed then
+         for Stream of Item.Streams (1 .. Item.Stream_Count) loop
+            if Is_Typed (Stream)
+              and then not (Stream.Kind = Output_Stream
+                            and then Output.Kind /= Console_Output)
+            then
+               declare
+                  use all type Petal.Stream_Types.Connection;
+                  Name  : constant String := Value (Item, Stream.Record_Name);
+                  Input : constant Boolean := Stream.Kind = Input_Stream;
+               begin
+                  case Petal.Stream_Types.Connect
+                    (Producer => (if Input then "" else Name),
+                     Consumer => (if Input then Name else ""))
+                  is
+                     when Text_Adapter =>
+                        Fail ("writes " & Name & " records, which the"
+                              & " console can't show yet");
+                     when Refused =>
+                        Fail ("reads " & Name & " records, and the console"
+                              & " gives text");
+                     when Direct | View_Mapping =>
+                        null;
+                  end case;
+               end;
+               exit when Failed;
+            end if;
+         end loop;
       end if;
 
       if Failed then
