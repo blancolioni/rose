@@ -2,6 +2,7 @@ with System.Storage_Elements;
 
 with Rose.Addresses;
 with Rose.Limits;
+with Rose.Objects;
 with Rose.Words;
 
 package Rose.Checkpoints is
@@ -128,7 +129,8 @@ package Rose.Checkpoints is
 
    Max_Saved_Waiting   : constant := 16;
    Max_Saved_Ranges    : constant := 8;
-   Max_Saved_Endpoints : constant := 64;
+   Max_Saved_Endpoints : constant := Rose.Objects.Max_Process_Endpoints;
+   --  The kernel's table, saved whole (#1198)
    Max_Saved_Shared    : constant := 8;
 
    Saved_Register_Bytes   : constant := 64;
@@ -189,11 +191,23 @@ package Rose.Checkpoints is
      array (1 .. Max_Saved_Endpoints) of Saved_Endpoint
      with Pack, Size => Max_Saved_Endpoints * 128;
 
+   Process_Record_Header_Bytes : constant := 96;
+   --  Magic, Oid and Name, and the sixteen words from State to
+   --  Waiting_Count
+
    Process_Record_Bytes : constant :=
-                            896 + 2 * Saved_Invocation_Bytes
-                            + 512 + 4 + Saved_FPU_Bytes
-                            + Max_Saved_Shared * 16 + 4;
-   --  The bytes of a process record page that are in use.
+                            Process_Record_Header_Bytes
+                            + Max_Saved_Waiting * 8
+                            + Saved_Register_Bytes
+                            + 2 * Saved_Invocation_Bytes
+                            + Max_Saved_Ranges * 12
+                            + Max_Saved_Endpoints * 16
+                            + 4 + Saved_FPU_Bytes
+                            + Max_Saved_Shared * 16
+                            + 4;
+   --  The bytes of a process record page that are in use, field by field
+   --  (#1198), so that the record's Size clause fails the build if its
+   --  tables no longer fit a page. With 64 endpoints it is 2,216.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.
