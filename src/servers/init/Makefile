@@ -73,6 +73,7 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-files-protecting_directory.o \
 	$(BUILDDIR)/rose-interfaces-files-protecting_directory-client.o \
 	$(BUILDDIR)/rose-build.o \
+	$(BUILDDIR)/rose-views.o \
 	$(BUILDDIR)/rose-version.o \
 	$(BUILDDIR)/rose-interfaces-streams-stream.o \
 	$(BUILDDIR)/rose-interfaces-streams-stream-client.o \

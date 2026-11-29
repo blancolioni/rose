@@ -149,6 +149,7 @@ function Head (Items : list of T; Count : Natural) return list of T;
 ### 5. Lists carry their schema, and views are passed as data
 
 - **A list starts with a header:** the record's type id, then a table of its fields' names, types and positions, as a record file does (ADR 0047 section 4). Its elements follow, field by field in the table's order. Section 7 gives the bytes.
+- **The views are data.** `idle --list-views` lists them by name in `interfaces/views.txt`, which `check-endpoint-ids` keeps append-only within a series, and init installs the list as the read-only `//system/views` (#1226).
 - **A view is resolved when the operation is bound.** For `ls | since yesterday`, the shell finds the default view `File_Info as Dated` and compiles it against the producer's schema into a mapping: for each field of `Dated`, a position in the producer's elements or a constant. It gives the mapping to `Since` with the list.
 - **The operation reads elements through the mapping,** in its generated code. It needs nothing compiled for `File_Info`.
 - **Evolution falls out of it.** A producer that has appended fields has a longer schema, and the mapping skips the new ones. A producer that lacks a field the view names gives the field's default.
