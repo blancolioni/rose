@@ -30,17 +30,42 @@ package body Tests.Display is
    use Rose.Words;
    use type Rose.Capabilities.Capability;
 
+   subtype Surface_Class is
+     Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+
    Width  : constant := 320;
    Height : constant := 200;
 
    Black : constant Word_32 := 0;
    White : constant Word_32 := 16#00FF_FFFF#;
    Drawn : constant Word_32 := 16#00AB_CDEF#;
+   Other : constant Word_32 := 16#0012_3456#;
 
    type Pixel_Array is array (0 .. Width * Height - 1) of Word_32;
 
+   procedure Draw
+     (Surface    : in out Surface_Class;
+      X, Y, W, H : Natural;
+      Colour     : Word_32);
+   --  Ask Surface for its buffer, fill X, Y, W, H of it with Colour, and
+   --  report the damage.
+
    function Fail (Message : String) return Boolean;
    --  Report Message, and fail the test.
+
+   function Next_Event
+     (Surface             : in out Surface_Class;
+      Kind, First, Second : Word_32)
+      return Boolean;
+   --  True if the next event that Surface's events give is Kind, with
+   --  First and Second. Waits for one.
+
+   function Start_Trellis
+     (Root    : Rose.Capabilities.Capability;
+      In_Bank : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  Start trellis on the surface Root, in In_Bank, and return its
+   --  Display, or null.
 
    function Weave (X, Y : Natural) return Word_32;
    --  The background's pixel at X, Y: X's root weave.
@@ -58,6 +83,21 @@ package body Tests.Display is
       In_Bank   : constant Rose.Capabilities.Capability :=
                     Test_Bank.Bank_Cap;
       Passed    : Boolean := True;
+
+      function Regions return Word;
+      --  The regions in the test's bank, trellis's buffers among them
+
+      -------------
+      -- Regions --
+      -------------
+
+      function Regions return Word is
+         Pages, Page_Limit : Word_64;
+         Count, Limit      : Word;
+      begin
+         Test_Bank.Get_Usage (Pages, Count, Page_Limit, Limit);
+         return Count;
+      end Regions;
 
    begin
       Ada.Text_IO.Put ("Display test");
@@ -82,21 +122,15 @@ package body Tests.Display is
            .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
          Root     : Rose.Interfaces.Screens.Test_Surface.Client
            .Test_Surface_Client;
-         Trellis  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                      Tests.Registry.Launcher ("trellis");
          Served   : Rose.Capabilities.Capability;
          Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
       begin
          Rose.Interfaces.Screens.Test_Surface.Client.Open
            (Root, Process.Published_Interface);
 
-         Rose.Core.Trellis_Client.Call
-           (Endpoint        => Trellis.Launch_Command (In_Bank),
-            Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
-            Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
-            Root            => Root.Surface_Cap,
-            Served          => Served);
+         --  Step 1: trellis on the test surface.
 
+         Served := Start_Trellis (Root.Surface_Cap, In_Bank);
          if Served = Rose.Capabilities.Null_Capability then
             Passed := Fail ("trellis didn't start");
          else
@@ -127,9 +161,9 @@ package body Tests.Display is
                end if;
 
                declare
-                  Surface : Rose.Interfaces.Screens.Surface
-                    .Surface_Object'Class := Display.Create_Surface (100, 100);
+                  Surface : Surface_Class := Display.Create_Surface (100, 100);
                   Got_Width, Got_Height : Word;
+                  Before  : Word;
                begin
 
                   --  Step 2: one surface has the whole root.
@@ -142,57 +176,20 @@ package body Tests.Display is
                   end if;
 
                   --  Step 3: damage reaches the root, and nothing else
-                  --  does.
+                  --  does. Damage past the surface is cut to it.
 
                   if Passed then
-                     declare
-                        Buffer  : Rose.Interfaces.Storage.Region_Access
-                          .Region_Access_Object'Class := Surface.Get_Buffer;
-                        Address : constant System.Address :=
-                                    Rose.Shared_Regions.Map (Buffer);
-                        Pixels  : Pixel_Array
-                          with Import, Address => Address;
-                     begin
-                        for Y in 10 .. 29 loop
-                           for X in 10 .. 29 loop
-                              Pixels (Y * Width + X) := Drawn;
-                           end loop;
-                        end loop;
-                        Surface.Damage (10, 10, 20, 20);
-
-                        if At_Root (10, 10) /= Drawn
-                          or else At_Root (29, 29) /= Drawn
-                        then
-                           Passed := Fail ("damage didn't reach the root");
-                        elsif not Is_Weave (0, 0, Width, 10)
-                          or else At_Root (30, 15) /= Weave (30, 15)
-                        then
-                           Passed := Fail ("more than the damage changed");
-                        end if;
-
-                        --  Damage past the surface is cut to it.
-
-                        Surface.Damage (300, 190, 16#FFFF_FFFF#, 100);
-                        Rose.Shared_Regions.Unmap (Address);
-                     end;
-                  end if;
-
-                  --  A second surface is refused, until the split.
-
-                  if Passed then
-                     begin
-                        declare
-                           Second : Rose.Interfaces.Screens.Surface
-                             .Surface_Object'Class :=
-                               Display.Create_Surface (10, 10);
-                        begin
-                           Second.Release;
-                           Passed := Fail ("a second surface was given");
-                        end;
-                     exception
-                        when Rose.Interfaces.Objects.Invocation_Error =>
-                           null;
-                     end;
+                     Draw (Surface, 10, 10, 20, 20, Drawn);
+                     if At_Root (10, 10) /= Drawn
+                       or else At_Root (29, 29) /= Drawn
+                     then
+                        Passed := Fail ("damage didn't reach the root");
+                     elsif not Is_Weave (0, 0, Width, 10)
+                       or else At_Root (30, 15) /= Weave (30, 15)
+                     then
+                        Passed := Fail ("more than the damage changed");
+                     end if;
+                     Surface.Damage (300, 190, 16#FFFF_FFFF#, 100);
                   end if;
 
                   --  Step 8: keys reach the surface; the pointer and the
@@ -202,23 +199,163 @@ package body Tests.Display is
                      Root.Inject (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
                      Root.Inject (Rose.Surface_Events.Wheel_Event, 1, 0, 0);
                      Root.Inject (Rose.Surface_Events.Key_Event, 16#62#, 0, 0);
+                     if not Next_Event
+                       (Surface, Rose.Surface_Events.Key_Event, 16#62#, 0)
+                     then
+                        Passed := Fail ("the key didn't come first");
+                     end if;
+                  end if;
 
+                  Before := Regions;
+
+                  --  Step 5: a second surface splits the root, side by
+                  --  side, and the first is told its new size.
+
+                  if Passed then
                      declare
-                        use Ada.Streams;
-                        Events : Rose.Interfaces.Streams.Reader
-                          .Reader_Object'Class := Surface.Events;
-                        Buffer : Stream_Element_Array
-                          (1 .. Rose.Surface_Events.Event_Bytes);
-                        Last   : Stream_Element_Offset;
+                        Second : Surface_Class :=
+                                   Display.Create_Surface (10, 10);
+                        W1, H1, W2, H2 : Word;
+                        During : Word;
                      begin
-                        Events.Read (Buffer, Last);
-                        if Last /= Buffer'Last
-                          or else Rose.Surface_Events.Word_At (Buffer, 1)
-                            /= Rose.Surface_Events.Key_Event
-                          or else Rose.Surface_Events.Word_At (Buffer, 5)
-                            /= 16#62#
+                        Surface.Get_Size (W1, H1);
+                        Second.Get_Size (W2, H2);
+                        if not Next_Event
+                          (Surface, Rose.Surface_Events.Size_Event,
+                           Width / 2, Height)
                         then
-                           Passed := Fail ("the key didn't come first");
+                           Passed := Fail ("no Size event for the split");
+                        elsif W1 /= Width / 2 or else H1 /= Height
+                          or else W2 /= Width / 2 or else H2 /= Height
+                        then
+                           Passed := Fail ("the halves aren't half the root");
+                        end if;
+
+                        --  Step 6: damage from the first surface's old
+                        --  buffer is ignored, until it asks for the new
+                        --  one.
+
+                        if Passed then
+                           Surface.Damage (10, 10, 20, 20);
+                           if At_Root (15, 15) /= Weave (15, 15) then
+                              Passed :=
+                                Fail ("damage from the old buffer was drawn");
+                           end if;
+                        end if;
+
+                        During := Regions;
+
+                        if Passed then
+                           Draw (Surface, 0, 0, 5, 5, Drawn);
+                           Draw (Second, 0, 0, 5, 5, Other);
+                           if At_Root (2, 2) /= Drawn
+                             or else At_Root (Width / 2 + 2, 2) /= Other
+                           then
+                              Passed := Fail ("the halves aren't drawn");
+                           elsif At_Root (Width / 2 + 10, 10)
+                             /= Weave (Width / 2 + 10, 10)
+                           then
+                              Passed := Fail ("too much of a half is drawn");
+                           end if;
+                        end if;
+
+                        --  Step 7: releasing the second gives the first
+                        --  the whole root, and every buffer it had is
+                        --  freed once it has the new one.
+
+                        Second.Release;
+                        if Passed then
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Size_Event,
+                              Width, Height)
+                           then
+                              Passed := Fail ("no Size event for the whole");
+                           else
+                              Draw (Surface, 0, 0, 1, 1, Drawn);
+                              if Regions /= Before then
+                                 Passed := Fail
+                                   ("a buffer wasn't freed: regions"
+                                    & Word'Image (Before) & ","
+                                    & Word'Image (During) & ","
+                                    & Word'Image (Regions));
+                              elsif not (During > Before) then
+                                 Passed :=
+                                   Fail ("the bank doesn't count the buffers");
+                              end if;
+                           end if;
+                        end if;
+                     end;
+                  end if;
+
+                  --  A third surface is refused, until #585.
+
+                  if Passed then
+                     declare
+                        Second : Surface_Class :=
+                                   Display.Create_Surface (10, 10);
+                     begin
+                        begin
+                           declare
+                              Third : Surface_Class :=
+                                        Display.Create_Surface (10, 10);
+                           begin
+                              Third.Release;
+                              Passed := Fail ("a third surface was given");
+                           end;
+                        exception
+                           when Rose.Interfaces.Objects.Invocation_Error =>
+                              null;
+                        end;
+                        Second.Release;
+                        if not Next_Event
+                          (Surface, Rose.Surface_Events.Size_Event,
+                           Width / 2, Height)
+                          or else not Next_Event
+                            (Surface, Rose.Surface_Events.Size_Event,
+                             Width, Height)
+                        then
+                           Passed := Fail ("the split didn't come and go");
+                        end if;
+                     end;
+                  end if;
+
+                  --  Step 9: trellis nested in a surface of trellis. Its
+                  --  surface has the whole of its root, and its damage
+                  --  reaches the outer root through both.
+
+                  if Passed then
+                     declare
+                        Inner_Served : constant Rose.Capabilities.Capability
+                          := Start_Trellis (Surface.Surface_Cap, In_Bank);
+                        Inner : Rose.Interfaces.Screens.Display.Client
+                          .Display_Client;
+                     begin
+                        if Inner_Served = Rose.Capabilities.Null_Capability
+                        then
+                           Passed := Fail ("nested trellis didn't start");
+                        else
+                           Rose.Interfaces.Screens.Display.Client.Open
+                             (Inner, Inner_Served);
+                           declare
+                              Nested : Surface_Class :=
+                                         Inner.Create_Surface (1, 1);
+                              W, H   : Word;
+                           begin
+                              Nested.Get_Size (W, H);
+                              if W /= Width or else H /= Height then
+                                 Passed :=
+                                   Fail ("the nested surface's size is wrong");
+                              elsif not Is_Weave (0, 0, Width, Height) then
+                                 Passed :=
+                                   Fail ("the nested weave isn't on the root");
+                              else
+                                 Draw (Nested, 40, 50, 10, 10, Other);
+                                 if At_Root (45, 55) /= Other then
+                                    Passed := Fail
+                                      ("nested damage didn't reach the root");
+                                 end if;
+                              end if;
+                           end;
                         end if;
                      end;
                   end if;
@@ -241,6 +378,35 @@ package body Tests.Display is
    end Display_Test;
 
    ----------
+   -- Draw --
+   ----------
+
+   procedure Draw
+     (Surface    : in out Surface_Class;
+      X, Y, W, H : Natural;
+      Colour     : Word_32)
+   is
+      Buffer  : Rose.Interfaces.Storage.Region_Access
+        .Region_Access_Object'Class := Surface.Get_Buffer;
+      Address : constant System.Address := Rose.Shared_Regions.Map (Buffer);
+      Surface_Width, Surface_Height : Word;
+   begin
+      Surface.Get_Size (Surface_Width, Surface_Height);
+      declare
+         Pixels : array (0 .. Natural (Surface_Width * Surface_Height) - 1)
+           of Word_32 with Import, Address => Address;
+      begin
+         for Row in Y .. Y + H - 1 loop
+            for Col in X .. X + W - 1 loop
+               Pixels (Row * Natural (Surface_Width) + Col) := Colour;
+            end loop;
+         end loop;
+      end;
+      Surface.Damage (Word (X), Word (Y), Word (W), Word (H));
+      Rose.Shared_Regions.Unmap (Address);
+   end Draw;
+
+   ----------
    -- Fail --
    ----------
 
@@ -249,6 +415,50 @@ package body Tests.Display is
       Ada.Text_IO.Put (": " & Message);
       return False;
    end Fail;
+
+   ----------------
+   -- Next_Event --
+   ----------------
+
+   function Next_Event
+     (Surface             : in out Surface_Class;
+      Kind, First, Second : Word_32)
+      return Boolean
+   is
+      use Ada.Streams;
+      Events : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
+                 Surface.Events;
+      Buffer : Stream_Element_Array (1 .. Rose.Surface_Events.Event_Bytes);
+      Last   : Stream_Element_Offset;
+   begin
+      Events.Read (Buffer, Last);
+      return Last = Buffer'Last
+        and then Rose.Surface_Events.Word_At (Buffer, 1) = Kind
+        and then Rose.Surface_Events.Word_At (Buffer, 5) = First
+        and then Rose.Surface_Events.Word_At (Buffer, 9) = Second;
+   end Next_Event;
+
+   -------------------
+   -- Start_Trellis --
+   -------------------
+
+   function Start_Trellis
+     (Root    : Rose.Capabilities.Capability;
+      In_Bank : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                  Tests.Registry.Launcher ("trellis");
+      Served  : Rose.Capabilities.Capability;
+   begin
+      Rose.Core.Trellis_Client.Call
+        (Endpoint        => Trellis.Launch_Command (In_Bank),
+         Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
+         Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
+         Root            => Root,
+         Served          => Served);
+      return Served;
+   end Start_Trellis;
 
    -----------
    -- Weave --
