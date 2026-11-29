@@ -78,6 +78,7 @@ package body Surface_Console.Display is
             Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
             Cap_Set_Service => Service_Cap,
             Root            => Surface_Cap,
+            Root_Selector   => 1,
             Served          => Served,
             Control         => Control);
 

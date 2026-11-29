@@ -1,6 +1,8 @@
 with Ada.Streams;
 with Ada.Text_IO;
 
+with Interfaces;
+
 with System;
 
 with Rose.Capabilities;
@@ -32,6 +34,7 @@ package body Tests.Display is
 
    use Rose.Words;
    use type Rose.Capabilities.Capability;
+   use type Interfaces.Integer_32;
 
    subtype Surface_Class is
      Rose.Interfaces.Screens.Surface.Surface_Object'Class;
@@ -45,6 +48,12 @@ package body Tests.Display is
    Other : constant Word_32 := 16#0012_3456#;
 
    type Pixel_Array is array (0 .. Width * Height - 1) of Word_32;
+
+   function Cursor_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Start trellis in In_Bank on a test surface that it is given as a
+   --  screen, and test the cursor that it draws (#589).
 
    procedure Draw
      (Surface    : in out Surface_Class;
@@ -63,6 +72,14 @@ package body Tests.Display is
    --  True if the next event that Surface's events give is Kind, with
    --  First and Second. Waits for one.
 
+   function Pointer_Is
+     (Surface : in out Surface_Class;
+      Over    : Boolean;
+      X, Y    : Interfaces.Integer_32;
+      Buttons : Word)
+      return Boolean;
+   --  True if Surface's Get_Pointer gives Over, X, Y and Buttons.
+
    function Replace_Trellis
      (Control : Rose.Capabilities.Capability)
       return Boolean;
@@ -71,16 +88,198 @@ package body Tests.Display is
    --  the old version (ADR 0032, #901). True if the replacement commits.
 
    procedure Start_Trellis
-     (Root    : Rose.Capabilities.Capability;
-      In_Bank : Rose.Capabilities.Capability;
-      Served  : out Rose.Capabilities.Capability;
-      Control : out Rose.Capabilities.Capability);
+     (Root     : Rose.Capabilities.Capability;
+      In_Bank  : Rose.Capabilities.Capability;
+      Served   : out Rose.Capabilities.Capability;
+      Control  : out Rose.Capabilities.Capability;
+      Selector : Natural := 0);
    --  Start trellis on the surface Root, in In_Bank. Served is its
    --  Display, and Control its Replaceable interface, or null caps if it
-   --  didn't start.
+   --  didn't start. Root is given as a plain Surface, with Selector 0, or
+   --  as a Screen, with Selector 1, on which trellis draws the cursor.
 
    function Weave (X, Y : Natural) return Word_32;
    --  The background's pixel at X, Y: X's root weave.
+
+   -----------------
+   -- Cursor_Test --
+   -----------------
+
+   function Cursor_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                   Tests.Registry.Launcher ("memory_surface");
+      Process  : Rose.Interfaces.Processes.Process_Control
+        .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
+      Root     : Rose.Interfaces.Screens.Test_Surface.Client
+        .Test_Surface_Client;
+      Served   : Rose.Capabilities.Capability;
+      Control  : Rose.Capabilities.Capability;
+      Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
+      Passed   : Boolean := True;
+
+      Text_Pixels : constant := 72;
+      --  The pixels of the Text cursor that aren't transparent.
+
+   begin
+      Rose.Interfaces.Screens.Test_Surface.Client.Open
+        (Root, Process.Published_Interface);
+      Start_Trellis
+        (Root.Surface_Cap, In_Bank, Served, Control, Selector => 1);
+      if Served = Rose.Capabilities.Null_Capability then
+         return Fail ("trellis didn't start on a screen");
+      end if;
+      Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
+
+      declare
+         Root_Buffer  : Rose.Interfaces.Storage.Region_Access
+           .Region_Access_Object'Class := Root.Get_Buffer;
+         Root_Address : constant System.Address :=
+                          Rose.Shared_Regions.Map (Root_Buffer);
+         Screen       : Pixel_Array with Import, Address => Root_Address;
+
+         function Marked
+           (X, Y   : Integer;
+            Colour : Word_32)
+            return Natural;
+         --  The pixels that aren't Colour within a cursor's reach of X, Y.
+
+         function Marked_Anywhere (Colour : Word_32) return Natural;
+         --  The pixels that aren't Colour on the whole screen.
+
+         ------------
+         -- Marked --
+         ------------
+
+         function Marked
+           (X, Y   : Integer;
+            Colour : Word_32)
+            return Natural
+         is
+            Reach : constant := 48;
+            Count : Natural := 0;
+         begin
+            for Row in Integer'Max (0, Y - Reach)
+              .. Integer'Min (Height - 1, Y + Reach)
+            loop
+               for Col in Integer'Max (0, X - Reach)
+                 .. Integer'Min (Width - 1, X + Reach)
+               loop
+                  if Screen (Row * Width + Col) /= Colour then
+                     Count := Count + 1;
+                  end if;
+               end loop;
+            end loop;
+            return Count;
+         end Marked;
+
+         ---------------------
+         -- Marked_Anywhere --
+         ---------------------
+
+         function Marked_Anywhere (Colour : Word_32) return Natural is
+            Count : Natural := 0;
+         begin
+            for Pixel of Screen loop
+               if Pixel /= Colour then
+                  Count := Count + 1;
+               end if;
+            end loop;
+            return Count;
+         end Marked_Anywhere;
+
+         Surface : Surface_Class := Display.Create_Surface (1, 1);
+         Count   : Natural;
+      begin
+
+         --  Step 12: the rose at the pointer, which starts in the middle
+         --  of the screen, over a surface that hasn't chosen a cursor.
+
+         Draw (Surface, 0, 0, Width, Height, Drawn);
+         Count := Marked (Width / 2, Height / 2, Drawn);
+         if Count = 0 then
+            Passed := Fail ("no cursor at the pointer");
+         elsif Marked_Anywhere (Drawn) /= Count then
+            Passed := Fail ("the cursor isn't only at the pointer");
+         end if;
+
+         --  Step 13: the cursor follows the pointer, and what was under
+         --  it comes back.
+
+         if Passed then
+            Root.Inject (Rose.Surface_Events.Pointer_Event, 20, 30, 0);
+            if not Next_Event
+              (Surface, Rose.Surface_Events.Pointer_Event, 20, 30)
+            then
+               Passed := Fail ("the pointer didn't reach the window");
+            elsif Marked (Width / 2, Height / 2, Drawn) /= 0 then
+               Passed := Fail ("the cursor's old place wasn't put back");
+            elsif Marked (20, 30, Drawn) = 0
+              or else Marked_Anywhere (Drawn) /= Marked (20, 30, Drawn)
+            then
+               Passed := Fail ("the cursor didn't follow the pointer");
+            end if;
+         end if;
+
+         --  Step 14: a surface's choice of cursor is drawn over it.
+
+         if Passed then
+            Surface.Set_Cursor (Rose.Interfaces.Screens.Surface.Text);
+            Count := Marked (20, 30, Drawn);
+            if Count /= Text_Pixels
+              or else Marked_Anywhere (Drawn) /= Count
+            then
+               Passed := Fail
+                 ("the Text cursor has" & Natural'Image (Count)
+                  & " pixels");
+            end if;
+         end if;
+
+         --  Step 15: a trellis nested in a surface of this one draws no
+         --  cursor, and the pointer reaches its surface through both.
+
+         if Passed then
+            declare
+               Inner_Served  : Rose.Capabilities.Capability;
+               Inner_Control : Rose.Capabilities.Capability;
+               Inner         : Rose.Interfaces.Screens.Display.Client
+                 .Display_Client;
+            begin
+               Start_Trellis
+                 (Surface.Surface_Cap, In_Bank, Inner_Served, Inner_Control);
+               if Inner_Served = Rose.Capabilities.Null_Capability then
+                  Passed := Fail ("nested trellis didn't start");
+               else
+                  Rose.Interfaces.Screens.Display.Client.Open
+                    (Inner, Inner_Served);
+                  declare
+                     Nested : Surface_Class := Inner.Create_Surface (1, 1);
+                  begin
+                     Draw (Nested, 0, 0, Width, Height, Other);
+                     Root.Inject
+                       (Rose.Surface_Events.Pointer_Event, 100, 50, 0);
+                     if not Next_Event
+                       (Nested, Rose.Surface_Events.Pointer_Event, 100, 50)
+                     then
+                        Passed :=
+                          Fail ("the pointer didn't reach the nested surface");
+                     elsif Marked (100, 50, Other) /= Text_Pixels
+                       or else Marked_Anywhere (Other) /= Text_Pixels
+                     then
+                        Passed := Fail ("the nested trellis drew a cursor");
+                     end if;
+                  end;
+               end if;
+            end;
+         end if;
+
+         Rose.Shared_Regions.Unmap (Root_Address);
+      end;
+
+      return Passed;
+   end Cursor_Test;
 
    ------------------
    -- Display_Test --
@@ -207,17 +406,30 @@ package body Tests.Display is
                      Surface.Damage (300, 190, 16#FFFF_FFFF#, 100);
                   end if;
 
-                  --  Step 8: keys reach the surface; the pointer and the
-                  --  wheel don't, until #589.
+                  --  Step 8: the pointer, the wheel and keys reach the
+                  --  surface, in the order they came. The surface has the
+                  --  whole root, so the pointer's place in it is its place
+                  --  on the root, which Get_Pointer gives as well (#589).
 
                   if Passed then
-                     Root.Inject (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
+                     Root.Inject (Rose.Surface_Events.Pointer_Event, 5, 6, 0);
                      Root.Inject (Rose.Surface_Events.Wheel_Event, 1, 0, 0);
                      Root.Inject (Rose.Surface_Events.Key_Event, 16#62#, 0, 0);
                      if not Next_Event
+                       (Surface, Rose.Surface_Events.Pointer_Event, 5, 6)
+                     then
+                        Passed := Fail ("the pointer didn't come first");
+                     elsif not Next_Event
+                       (Surface, Rose.Surface_Events.Wheel_Event, 1, 0)
+                     then
+                        Passed := Fail ("the wheel didn't come second");
+                     elsif not Next_Event
                        (Surface, Rose.Surface_Events.Key_Event, 16#62#, 0)
                      then
-                        Passed := Fail ("the key didn't come first");
+                        Passed := Fail ("the key didn't come third");
+                     elsif not Pointer_Is (Surface, True, 5, 6, 0) then
+                        Passed :=
+                          Fail ("Get_Pointer is wrong over the surface");
                      end if;
                   end if;
 
@@ -273,6 +485,73 @@ package body Tests.Display is
                              /= Weave (Width / 2 + 10, 10)
                            then
                               Passed := Fail ("too much of a half is drawn");
+                           end if;
+                        end if;
+
+                        --  Step 11: the pointer goes to the surface that
+                        --  it is over, in that surface's pixels. A button
+                        --  that goes down over a surface grabs the pointer
+                        --  for it until every button is up: the surface is
+                        --  told of the pointer past its own edge, and the
+                        --  other surface isn't told.
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 7, 9, 0);
+                           if not Next_Event
+                             (Second, Rose.Surface_Events.Pointer_Event, 7, 9)
+                           then
+                              Passed :=
+                                Fail ("the pointer didn't reach the second");
+                           end if;
+                        end if;
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 8, 9, 1);
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Pointer_Event, 5, 5)
+                             or else not Next_Event
+                               (Surface, Rose.Surface_Events.Pointer_Event,
+                                Width / 2 + 8, 9)
+                           then
+                              Passed :=
+                                Fail ("the grab didn't keep the pointer");
+                           elsif not Pointer_Is
+                             (Surface, True, Width / 2 + 8, 9, 1)
+                           then
+                              Passed :=
+                                Fail ("Get_Pointer is wrong in a grab");
+                           end if;
+                        end if;
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 8, 10, 0);
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 9, 9, 0);
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 8, 10)
+                           then
+                              Passed :=
+                                Fail ("the grab's release wasn't given");
+                           elsif not Next_Event
+                             (Second, Rose.Surface_Events.Pointer_Event, 9, 9)
+                           then
+                              Passed :=
+                                Fail ("the second had the pointer in a grab");
+                           elsif not Pointer_Is (Second, True, 9, 9, 0)
+                             or else not Pointer_Is (Surface, False, 0, 0, 0)
+                           then
+                              Passed :=
+                                Fail ("Get_Pointer is wrong after the grab");
                            end if;
                         end if;
 
@@ -488,6 +767,10 @@ package body Tests.Display is
          end if;
       end;
 
+      if Passed then
+         Passed := Cursor_Test (In_Bank);
+      end if;
+
       Test_Bank.Destroy;
       return Passed;
    end Display_Test;
@@ -552,6 +835,29 @@ package body Tests.Display is
         and then Rose.Surface_Events.Word_At (Buffer, 5) = First
         and then Rose.Surface_Events.Word_At (Buffer, 9) = Second;
    end Next_Event;
+
+   ----------------
+   -- Pointer_Is --
+   ----------------
+
+   function Pointer_Is
+     (Surface : in out Surface_Class;
+      Over    : Boolean;
+      X, Y    : Interfaces.Integer_32;
+      Buttons : Word)
+      return Boolean
+   is
+      Got_Over    : Boolean;
+      Got_X       : Interfaces.Integer_32;
+      Got_Y       : Interfaces.Integer_32;
+      Got_Buttons : Word;
+   begin
+      Surface.Get_Pointer (Got_Over, Got_X, Got_Y, Got_Buttons);
+      return Got_Over = Over
+        and then Got_X = X
+        and then Got_Y = Y
+        and then Got_Buttons = Buttons;
+   end Pointer_Is;
 
    ---------------------
    -- Replace_Trellis --
@@ -624,10 +930,11 @@ package body Tests.Display is
    -------------------
 
    procedure Start_Trellis
-     (Root    : Rose.Capabilities.Capability;
-      In_Bank : Rose.Capabilities.Capability;
-      Served  : out Rose.Capabilities.Capability;
-      Control : out Rose.Capabilities.Capability)
+     (Root     : Rose.Capabilities.Capability;
+      In_Bank  : Rose.Capabilities.Capability;
+      Served   : out Rose.Capabilities.Capability;
+      Control  : out Rose.Capabilities.Capability;
+      Selector : Natural := 0)
    is
       Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
                   Tests.Registry.Launcher ("trellis");
@@ -638,6 +945,7 @@ package body Tests.Display is
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
          Cap_Set_Service => Tests.Registry.Cap_Sets,
          Root            => Root,
+         Root_Selector   => Selector,
          Served          => Served,
          Control         => Control);
    end Start_Trellis;

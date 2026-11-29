@@ -1,3 +1,5 @@
+with Ada.Unchecked_Conversion;
+
 with System.Storage_Elements;
 
 with Interfaces;
@@ -24,6 +26,8 @@ with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Server;
 
+with Trellis_Cursors;
+with Trellis_Cursors.Rose;
 with Trellis_Layout;
 
 package body Trellis_Server is
@@ -31,6 +35,8 @@ package body Trellis_Server is
    use Rose.Words;
    use type System.Address;
    use type Rose.Capabilities.Capability;
+   use type Interfaces.Integer_32;
+   use type Interfaces.Integer_64;
 
    package Display_Server renames Rose.Interfaces.Screens.Display.Server;
    package Surface_Server renames Rose.Interfaces.Screens.Surface.Server;
@@ -187,7 +193,9 @@ package body Trellis_Server is
          --  The client's signal cap, from Notify, or null.
          Cursor        : Rose.Interfaces.Screens.Surface.Cursor_Shape :=
                            Rose.Interfaces.Screens.Surface.Arrow;
-         --  The shape it asked for, which is drawn from #589.
+         Chosen        : Boolean := False;
+         --  The shape that its client chose with Set_Cursor, if Chosen.
+         --  Until it chooses one, the rose is drawn over it (#589).
       end record;
 
    Context     : aliased Rose.Server.Server_Context;
@@ -226,13 +234,22 @@ package body Trellis_Server is
    --  The identifiers of the objects in the version that this one took
    --  over from, if it did.
 
-   Format : constant Rose.Words.Word_32 := 1;
+   Format : constant Rose.Words.Word_32 := 2;
    --  The version of trellis's part of the state (ADR 0032):
    --
    --    the Display's identifier
    --    for each window, whether it is used, and for each that is:
    --      the identifiers of its surface and of its events
-   --      its area, its Resized flag, its cursor, and its queue of events
+   --      its area, its Resized flag, its cursor, whether its client
+   --      chose the cursor (from format 2), and its queue of events
+   --    whether trellis draws the cursor, the pointer's place, the
+   --    buttons that are down, and the window with the grab (from
+   --    format 2)
+   --
+   --  A version takes over from format 1 as well, with the pointer in the
+   --  middle of the root and no grab. The cursor isn't on the root in
+   --  the state: the old version takes it off before writing the state,
+   --  and the new one draws it on the next damage or pointer event.
    --
    --  and the caps that it names:
    --
@@ -256,6 +273,38 @@ package body Trellis_Server is
    Root_Address  : System.Address := System.Null_Address;
    Root_Width    : Natural := 0;
    Root_Height   : Natural := 0;
+
+   Draws_Cursor : Boolean := False;
+   --  True if the root is the screen itself, a Screens.Screen, which no
+   --  one else draws a cursor over (#589). A trellis that is nested in a
+   --  surface of another draws none: the outer one does.
+
+   Draws_Cursor_Known : Boolean := False;
+   --  True if the state that this version took over said whether trellis
+   --  draws the cursor.
+
+   Pointer_X       : Interfaces.Integer_32 := 0;
+   Pointer_Y       : Interfaces.Integer_32 := 0;
+   Pointer_Buttons : Rose.Words.Word_32 := 0;
+   --  The pointer, as the root's last Pointer event gave it: its place in
+   --  the root's pixels, and the buttons that are down. When trellis is
+   --  nested, the place can be off the root, during the outer trellis's
+   --  grab.
+
+   Grab : Object_Index := 0;
+   --  The window that a button went down over, while any button is still
+   --  down, or 0. It has the pointer's events wherever the pointer goes.
+
+   subtype Under_Index is Natural range
+     0 .. Trellis_Cursors.Max_Size * Trellis_Cursors.Max_Size - 1;
+
+   Cursor_Shown : Boolean := False;
+   Cursor_Area  : Trellis_Layout.Rectangle;
+   Under        : array (Under_Index) of Rose.Drawing.Pixel :=
+                    (others => 0);
+   --  While the cursor is shown, Cursor_Area is where it is, cut to the
+   --  root, and Under is what the root had there, row by row, which
+   --  Hide_Cursor puts back.
 
    Root_Signal_Bit : constant := 8;
    --  Trellis's own signal bit, which the root invokes when it queues an
@@ -282,6 +331,44 @@ package body Trellis_Server is
    procedure Event_Queued (Index : Window_Index);
    --  Give a waiting Read of window Index's events the event, and signal
    --  its client.
+
+   procedure Hide_Cursor;
+   --  Put back what the root had under the cursor, if it is shown. The
+   --  caller tells the root of the change.
+
+   procedure Move_Cursor;
+   --  Draw the cursor again, at the pointer, in the shape for where the
+   --  pointer is, and tell the root of the place it left and the place
+   --  it is.
+
+   procedure On_Pointer
+     (X, Y    : Interfaces.Integer_32;
+      Buttons : Rose.Words.Word_32);
+   --  The root's pointer is at X, Y, with Buttons down: give the event to
+   --  the window with the grab, or else to the window under the pointer,
+   --  in that window's pixels. A button going down over a window grabs
+   --  the pointer for it, until every button is up.
+
+   function Overlaps (A, B : Trellis_Layout.Rectangle) return Boolean;
+
+   function Pointer_Window return Object_Index;
+   --  The window whose cursor is drawn: the window with the grab, or else
+   --  the one under the pointer, or 0 if there is none.
+
+   procedure Show_Cursor;
+   --  If trellis draws the cursor and it isn't shown, keep what the root
+   --  has where it goes, and draw it there. The caller tells the root of
+   --  the change.
+
+   function To_Integer is
+     new Ada.Unchecked_Conversion (Rose.Words.Word_32, Interfaces.Integer_32);
+
+   function To_Word is
+     new Ada.Unchecked_Conversion (Interfaces.Integer_32, Rose.Words.Word_32);
+
+   function Window_At (X, Y : Interfaces.Integer_32) return Object_Index;
+   --  The window at X, Y on the root, or 0 if there is none.
+
 
    procedure On_Root_Events;
    --  The root has signalled: read its events until there are none.
@@ -326,8 +413,8 @@ package body Trellis_Server is
    -------------------
 
    procedure Create_Server
-     (Root            : in out
-        Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+     (Root            : Rose.Capabilities.Capability;
+      Is_Screen       : Boolean;
       Cap_Set_Service : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -341,8 +428,17 @@ package body Trellis_Server is
       end if;
 
       Rose.Interfaces.Screens.Surface.Client.Open
-        (Trellis_Server.Root, Root.Surface_Cap);
+        (Trellis_Server.Root, Root);
       Map_Root;
+
+      --  The pointer starts in the middle of the root, as the screen's
+      --  does, until the root's first pointer event.
+
+      if not Draws_Cursor_Known then
+         Draws_Cursor := Is_Screen;
+         Pointer_X := Interfaces.Integer_32 (Root_Width / 2);
+         Pointer_Y := Interfaces.Integer_32 (Root_Height / 2);
+      end if;
 
       for Index in Window_Index loop
          Surfaces (Index).Index := Index;
@@ -391,6 +487,7 @@ package body Trellis_Server is
          end;
 
          Draw_Background ((0, 0, Root_Width, Root_Height));
+         Show_Cursor;
          Damage_Root ((0, 0, Root_Width, Root_Height));
 
          Display_Server.Publish (Context, The_Display'Access);
@@ -480,14 +577,32 @@ package body Trellis_Server is
          return;
       end if;
 
-      Rose.Drawing.Copy
-        (Source => Rose.Drawing.To_Bitmap
-                     (W.Current.Address, W.Area.Width, W.Area.Height),
-         Area   => (Part.X, Part.Y, Part.Width, Part.Height),
-         Target => Root_Bitmap,
-         X      => W.Area.X + Part.X,
-         Y      => W.Area.Y + Part.Y);
-      Damage_Root (Trellis_Layout.Offset (Part, W.Area.X, W.Area.Y));
+      --  The cursor is taken off where the damage goes, and drawn again
+      --  over it.
+
+      declare
+         Target    : constant Trellis_Layout.Rectangle :=
+                       Trellis_Layout.Offset (Part, W.Area.X, W.Area.Y);
+         Was_Shown : constant Boolean := Cursor_Shown;
+         Covered   : constant Boolean :=
+                       Cursor_Shown and then Overlaps (Cursor_Area, Target);
+      begin
+         if Covered then
+            Hide_Cursor;
+         end if;
+         Rose.Drawing.Copy
+           (Source => Rose.Drawing.To_Bitmap
+                        (W.Current.Address, W.Area.Width, W.Area.Height),
+            Area   => (Part.X, Part.Y, Part.Width, Part.Height),
+            Target => Root_Bitmap,
+            X      => Target.X,
+            Y      => Target.Y);
+         Show_Cursor;
+         Damage_Root (Target);
+         if Cursor_Shown and then not Was_Shown then
+            Damage_Root (Cursor_Area);
+         end if;
+      end;
    end Damage;
 
    -----------------
@@ -617,15 +732,23 @@ package body Trellis_Server is
       Y       : out Interfaces.Integer_32;
       Buttons : out Rose.Words.Word)
    is
-      pragma Unreferenced (Item);
+      Index : constant Window_Index := Window_Of (Item.Index);
+      W     : Window renames Windows (Index);
    begin
-      --  The pointer is routed from #589. Until then, it is over no
-      --  surface.
-
-      Over := False;
-      X := 0;
-      Y := 0;
-      Buttons := 0;
+      if W.Used
+        and then (Grab = Index
+                  or else Window_At (Pointer_X, Pointer_Y) = Index)
+      then
+         Over := True;
+         X := Pointer_X - Interfaces.Integer_32 (W.Area.X);
+         Y := Pointer_Y - Interfaces.Integer_32 (W.Area.Y);
+         Buttons := Rose.Words.Word (Pointer_Buttons);
+      else
+         Over := False;
+         X := 0;
+         Y := 0;
+         Buttons := 0;
+      end if;
    end Get_Pointer;
 
    --------------
@@ -642,6 +765,27 @@ package body Trellis_Server is
       Width := Word (W.Area.Width);
       Height := Word (W.Area.Height);
    end Get_Size;
+
+   -----------------
+   -- Hide_Cursor --
+   -----------------
+
+   procedure Hide_Cursor is
+      Pixels : array (0 .. Root_Width * Root_Height - 1)
+        of Rose.Drawing.Pixel
+        with Import, Address => Root_Address;
+      Area   : Trellis_Layout.Rectangle renames Cursor_Area;
+   begin
+      if Cursor_Shown then
+         for Row in 0 .. Area.Height - 1 loop
+            for Col in 0 .. Area.Width - 1 loop
+               Pixels ((Area.Y + Row) * Root_Width + Area.X + Col) :=
+                 Under (Row * Area.Width + Col);
+            end loop;
+         end loop;
+         Cursor_Shown := False;
+      end if;
+   end Hide_Cursor;
 
    -------------
    -- Lay_Out --
@@ -706,9 +850,10 @@ package body Trellis_Server is
       end loop;
 
       --  The root again: the background, then each window that shows its
-      --  buffer. A window that is waiting for its client shows the
-      --  background, as does a new one until its first damage.
+      --  buffer, then the cursor. A window that is waiting for its client
+      --  shows the background, as does a new one until its first damage.
 
+      Cursor_Shown := False;
       Draw_Background ((0, 0, Root_Width, Root_Height));
       for Index in Window_Index loop
          declare
@@ -726,6 +871,7 @@ package body Trellis_Server is
             end if;
          end;
       end loop;
+      Show_Cursor;
       Damage_Root ((0, 0, Root_Width, Root_Height));
    end Lay_Out;
 
@@ -754,6 +900,11 @@ package body Trellis_Server is
    procedure Map_Root is
       Width, Height : Word;
    begin
+
+      --  The cursor is on the old buffer, if anywhere.
+
+      Cursor_Shown := False;
+
       if Root_Address /= System.Null_Address then
          Rose.Shared_Regions.Unmap (Root_Address);
          Root_Address := System.Null_Address;
@@ -770,6 +921,26 @@ package body Trellis_Server is
          Root_Address := Rose.Shared_Regions.Map (Region);
       end;
    end Map_Root;
+
+   -----------------
+   -- Move_Cursor --
+   -----------------
+
+   procedure Move_Cursor is
+      Was_Shown : constant Boolean := Cursor_Shown;
+      Old       : constant Trellis_Layout.Rectangle := Cursor_Area;
+   begin
+      if Draws_Cursor then
+         Hide_Cursor;
+         Show_Cursor;
+         if Was_Shown then
+            Damage_Root (Old);
+         end if;
+         if Cursor_Shown then
+            Damage_Root (Cursor_Area);
+         end if;
+      end if;
+   end Move_Cursor;
 
    ----------------
    -- New_Buffer --
@@ -801,6 +972,46 @@ package body Trellis_Server is
       Windows (Window_Of (Item.Index)).Signal := Signal;
    end Notify;
 
+   ----------------
+   -- On_Pointer --
+   ----------------
+
+   procedure On_Pointer
+     (X, Y    : Interfaces.Integer_32;
+      Buttons : Rose.Words.Word_32)
+   is
+      Target : Object_Index;
+   begin
+      if Pointer_Buttons = 0 and then Buttons /= 0 then
+         Grab := Window_At (X, Y);
+      end if;
+
+      Pointer_X := X;
+      Pointer_Y := Y;
+      Pointer_Buttons := Buttons;
+
+      Target := (if Grab /= 0 then Grab else Window_At (X, Y));
+      if Target /= 0 then
+         declare
+            W : Window renames Windows (Target);
+         begin
+            Rose.Surface_Events.Add
+              (W.Queue, Rose.Surface_Events.Pointer_Event,
+               To_Word (X - Interfaces.Integer_32 (W.Area.X)),
+               To_Word (Y - Interfaces.Integer_32 (W.Area.Y)),
+               Buttons);
+            Event_Queued (Target);
+         end;
+      end if;
+
+      --  The grab ends when the last button is up, once its window has
+      --  been told.
+
+      if Buttons = 0 then
+         Grab := 0;
+      end if;
+   end On_Pointer;
+
    --------------------
    -- On_Root_Events --
    --------------------
@@ -811,6 +1022,7 @@ package body Trellis_Server is
       Buffer  : Stream_Element_Array (1 .. 16 * Event_Bytes);
       Last    : Stream_Element_Offset;
       Resized : Boolean := False;
+      Moved   : Boolean := False;
    begin
       loop
          Root_Events.Read (Buffer, Last);
@@ -825,9 +1037,10 @@ package body Trellis_Server is
                begin
 
                   --  Keys go to the first window until #584 brings
-                  --  focus. The pointer and the wheel are routed from
-                  --  #589; until then, they and any kind this version
-                  --  doesn't know are dropped.
+                  --  focus. The pointer and the wheel go to the window
+                  --  with the grab, or else to the one under the pointer
+                  --  (#589). Any kind this version doesn't know is
+                  --  dropped.
 
                   if Kind = Key_Event then
                      for Index in Window_Index loop
@@ -840,6 +1053,24 @@ package body Trellis_Server is
                            exit;
                         end if;
                      end loop;
+
+                  elsif Kind = Pointer_Event then
+                     On_Pointer
+                       (To_Integer (Word_At (Buffer, Start + 4)),
+                        To_Integer (Word_At (Buffer, Start + 8)),
+                        Word_At (Buffer, Start + 12));
+                     Moved := True;
+
+                  elsif Kind = Wheel_Event then
+                     declare
+                        Target : constant Object_Index := Pointer_Window;
+                     begin
+                        if Target /= 0 then
+                           Add (Windows (Target).Queue, Kind,
+                                Word_At (Buffer, Start + 4), 0, 0);
+                           Event_Queued (Target);
+                        end if;
+                     end;
 
                   --  The root has a new size: trellis is nested, and its
                   --  parent laid out its windows again. Its buffer is a
@@ -854,11 +1085,33 @@ package body Trellis_Server is
          end;
       end loop;
 
+      --  The cursor is drawn once for all the events: Lay_Out draws it,
+      --  after a new size.
+
       if Resized then
          Map_Root;
          Lay_Out;
+      elsif Moved then
+         Move_Cursor;
       end if;
    end On_Root_Events;
+
+   --------------
+   -- Overlaps --
+   --------------
+
+   function Overlaps (A, B : Trellis_Layout.Rectangle) return Boolean
+   is (not Trellis_Layout.Is_Empty (A)
+       and then not Trellis_Layout.Is_Empty (B)
+       and then A.X < B.X + B.Width and then B.X < A.X + A.Width
+       and then A.Y < B.Y + B.Height and then B.Y < A.Y + A.Height);
+
+   --------------------
+   -- Pointer_Window --
+   --------------------
+
+   function Pointer_Window return Object_Index
+   is (if Grab /= 0 then Grab else Window_At (Pointer_X, Pointer_Y));
 
    ----------
    -- Read --
@@ -893,7 +1146,7 @@ package body Trellis_Server is
       Version : Rose.Words.Word_32;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version /= 1 and then Version /= Format then
          raise Rose.Replacement.Bad_State with "trellis: unknown format";
       end if;
 
@@ -926,6 +1179,9 @@ package body Trellis_Server is
                Boolean'Read (Stream, W.Resized);
                Rose.Interfaces.Screens.Surface.Cursor_Shape'Read
                  (Stream, W.Cursor);
+               if Version >= 2 then
+                  Boolean'Read (Stream, W.Chosen);
+               end if;
                Rose.Surface_Events.Event_Queue'Read (Stream, W.Queue);
                W.Current :=
                  (Region        => Named.Cap (Prefix & "Region"),
@@ -947,6 +1203,15 @@ package body Trellis_Server is
             end if;
          end;
       end loop;
+
+      if Version >= 2 then
+         Boolean'Read (Stream, Draws_Cursor);
+         Interfaces.Integer_32'Read (Stream, Pointer_X);
+         Interfaces.Integer_32'Read (Stream, Pointer_Y);
+         Rose.Words.Word_32'Read (Stream, Pointer_Buttons);
+         Object_Index'Read (Stream, Grab);
+         Draws_Cursor_Known := True;
+      end if;
 
       Rose.Interfaces.Streams.Reader.Client.Open
         (Root_Events, Root_Events_Cap);
@@ -1001,6 +1266,9 @@ package body Trellis_Server is
       --  it, and the other windows take its place.
 
       Reader_Server.Detach (Context, Readers (Window_Of (Item.Index))'Access);
+      if Grab = Window_Of (Item.Index) then
+         Grab := 0;
+      end if;
       Free (W.Current);
       Free (W.Old);
       W := (others => <>);
@@ -1037,9 +1305,121 @@ package body Trellis_Server is
      (Item  : in out Window_Surface;
       Shape : Rose.Interfaces.Screens.Surface.Cursor_Shape)
    is
+      Index : constant Window_Index := Window_Of (Item.Index);
    begin
-      Windows (Window_Of (Item.Index)).Cursor := Shape;
+      Windows (Index).Cursor := Shape;
+      Windows (Index).Chosen := True;
+      if Pointer_Window = Index then
+         Move_Cursor;
+      end if;
    end Set_Cursor;
+
+   -----------------
+   -- Show_Cursor --
+   -----------------
+
+   procedure Show_Cursor is
+      Pixels : array (0 .. Root_Width * Root_Height - 1)
+        of Rose.Drawing.Pixel
+        with Import, Address => Root_Address;
+
+      procedure Draw
+        (Image        : Trellis_Cursors.Cursor_Image;
+         Hot_X, Hot_Y : Natural);
+      --  Draw Image with its hotspot at the pointer, kept on the root.
+
+      ----------
+      -- Draw --
+      ----------
+
+      procedure Draw
+        (Image        : Trellis_Cursors.Cursor_Image;
+         Hot_X, Hot_Y : Natural)
+      is
+         X     : constant Integer :=
+                   Integer
+                     (Interfaces.Integer_32'Max
+                        (0, Interfaces.Integer_32'Min
+                              (Pointer_X,
+                               Interfaces.Integer_32 (Root_Width - 1))));
+         Y     : constant Integer :=
+                   Integer
+                     (Interfaces.Integer_32'Max
+                        (0, Interfaces.Integer_32'Min
+                              (Pointer_Y,
+                               Interfaces.Integer_32 (Root_Height - 1))));
+         Left  : constant Integer := X - Hot_X;
+         Top   : constant Integer := Y - Hot_Y;
+         X0    : constant Natural := Integer'Max (Left, 0);
+         Y0    : constant Natural := Integer'Max (Top, 0);
+         X1    : constant Integer :=
+                   Integer'Min (Left + Image'Length (2), Root_Width);
+         Y1    : constant Integer :=
+                   Integer'Min (Top + Image'Length (1), Root_Height);
+      begin
+         if X1 <= X0 or else Y1 <= Y0 then
+            return;
+         end if;
+
+         Cursor_Area := (X0, Y0, X1 - X0, Y1 - Y0);
+         for Row in Y0 .. Y1 - 1 loop
+            for Col in X0 .. X1 - 1 loop
+               declare
+                  Pixel : Rose.Drawing.Pixel renames
+                            Pixels (Row * Root_Width + Col);
+                  Ink   : constant Character :=
+                            Image (Image'First (1) + Row - Top,
+                                   Image'First (2) + Col - Left);
+               begin
+                  Under ((Row - Y0) * (X1 - X0) + Col - X0) := Pixel;
+                  if Ink = '#' then
+                     Pixel := Black;
+                  elsif Ink = 'o' then
+                     Pixel := White;
+                  end if;
+               end;
+            end loop;
+         end loop;
+      end Draw;
+
+      Index : Object_Index;
+
+   begin
+      if not Draws_Cursor
+        or else Cursor_Shown
+        or else Root_Address = System.Null_Address
+        or else Root_Width = 0
+        or else Root_Height = 0
+      then
+         return;
+      end if;
+
+      Cursor_Area := (others => 0);
+      Index := Pointer_Window;
+
+      if Index = 0 or else not Windows (Index).Chosen then
+         Draw (Trellis_Cursors.Rose.Image,
+               Trellis_Cursors.Rose.Hot_X, Trellis_Cursors.Rose.Hot_Y);
+      else
+         case Windows (Index).Cursor is
+            when Rose.Interfaces.Screens.Surface.Arrow =>
+               Draw (Trellis_Cursors.Arrow,
+                     Trellis_Cursors.Arrow_Hot_X, Trellis_Cursors.Arrow_Hot_Y);
+            when Rose.Interfaces.Screens.Surface.Text =>
+               Draw (Trellis_Cursors.Text,
+                     Trellis_Cursors.Text_Hot_X, Trellis_Cursors.Text_Hot_Y);
+            when Rose.Interfaces.Screens.Surface.Crosshair =>
+               Draw (Trellis_Cursors.Crosshair,
+                     Trellis_Cursors.Crosshair_Hot_X,
+                     Trellis_Cursors.Crosshair_Hot_Y);
+            when Rose.Interfaces.Screens.Surface.Busy =>
+               Draw (Trellis_Cursors.Busy,
+                     Trellis_Cursors.Busy_Hot_X, Trellis_Cursors.Busy_Hot_Y);
+         end case;
+      end if;
+
+      Cursor_Shown := True;
+   end Show_Cursor;
 
    ------------------
    -- Start_Server --
@@ -1067,6 +1447,37 @@ package body Trellis_Server is
      (Item : in out Display_Object)
       return Rose.Words.Word
    is (Rose.Words.Word (Window_Count));
+
+   ---------------
+   -- Window_At --
+   ---------------
+
+   function Window_At (X, Y : Interfaces.Integer_32) return Object_Index is
+
+      function Within
+        (Value : Interfaces.Integer_32;
+         First : Natural;
+         Count : Natural)
+         return Boolean
+      is (Interfaces.Integer_64 (Value) >= Interfaces.Integer_64 (First)
+          and then Interfaces.Integer_64 (Value)
+            < Interfaces.Integer_64 (First) + Interfaces.Integer_64 (Count));
+
+   begin
+      for Index in Window_Index loop
+         declare
+            W : Window renames Windows (Index);
+         begin
+            if W.Used
+              and then Within (X, W.Area.X, W.Area.Width)
+              and then Within (Y, W.Area.Y, W.Area.Height)
+            then
+               return Index;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Window_At;
 
    ------------------
    -- Window_Count --
@@ -1124,6 +1535,20 @@ package body Trellis_Server is
       end Add;
 
    begin
+
+      --  The new version can't know what is under the cursor, so the
+      --  cursor comes off the root first. Whichever version goes on draws
+      --  it again on the next damage or pointer event.
+
+      if Cursor_Shown then
+         declare
+            Area : constant Trellis_Layout.Rectangle := Cursor_Area;
+         begin
+            Hide_Cursor;
+            Damage_Root (Area);
+         end;
+      end if;
+
       Rose.Words.Word_32'Write (Stream, Format);
       Rose.Objects.Capability_Identifier'Write
         (Stream, Display_Server.Identifier_Of (Context, The_Display'Access));
@@ -1147,6 +1572,7 @@ package body Trellis_Server is
                Boolean'Write (Stream, W.Resized);
                Rose.Interfaces.Screens.Surface.Cursor_Shape'Write
                  (Stream, W.Cursor);
+               Boolean'Write (Stream, W.Chosen);
                Rose.Surface_Events.Event_Queue'Write (Stream, W.Queue);
                Add (Prefix & "Region", W.Current.Region);
                Add (Prefix & "Access", W.Current.Region_Access);
@@ -1156,6 +1582,12 @@ package body Trellis_Server is
             end if;
          end;
       end loop;
+
+      Boolean'Write (Stream, Draws_Cursor);
+      Interfaces.Integer_32'Write (Stream, Pointer_X);
+      Interfaces.Integer_32'Write (Stream, Pointer_Y);
+      Rose.Words.Word_32'Write (Stream, Pointer_Buttons);
+      Object_Index'Write (Stream, Grab);
 
       Add ("Buffers", Buffers);
       Add ("Root_Events", Root_Events_Cap);

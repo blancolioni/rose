@@ -89,6 +89,10 @@ package body Memory_Surface_Server is
      (Item : in out Memory_Surface)
       return Rose.Capabilities.Capability;
 
+   overriding function Screen_Cap
+     (Item : in out Memory_Surface)
+      return Rose.Capabilities.Capability;
+
    overriding function Surface_Cap
      (Item : in out Memory_Surface)
       return Rose.Capabilities.Capability;
@@ -361,6 +365,17 @@ package body Memory_Surface_Server is
    is (Rose.Interfaces.Screens.Test_Surface.Server.Cap_Of
          (Context, Item,
           Rose.Interfaces.Screens.Test_Surface.Resource_Interface));
+
+   ----------------
+   -- Screen_Cap --
+   ----------------
+
+   overriding function Screen_Cap
+     (Item : in out Memory_Surface)
+      return Rose.Capabilities.Capability
+   is (Rose.Interfaces.Screens.Test_Surface.Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Screens.Test_Surface.Screen_Interface));
 
    ----------------
    -- Set_Cursor --
