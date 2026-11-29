@@ -278,12 +278,13 @@ The `partition` server serves each partition of a device as a block array of its
 |===
 | Interface | Parents | Operations | Implemented by
 | `Timer` | | `Set_Timer` | `timer`
-| `Timeout` | | `On_Timeout` | `checkpoint`, `timer`
+| `Timeout` | | `On_Timeout` | `timer`
 | `Kernel_Log` | | `Create`, `Append`, `Commit`, `Add_Log_Device` | `log`
 | `Log_Reader` | | `First_Entry`, `Last_Entry`, `Next_Entry`, `Page_Count`, `Read_Page` | `log`
 |===
 
-`Timer.Set_Timer` invokes the capability it is given after a number of milliseconds, usually a `Timeout`, and returns a `Cap` whose `Destroy` cancels the timer.
+`Timer.Set_Timer` invokes the capability it is given after a number of milliseconds, and returns a `Cap` whose `Destroy` cancels the timer.
+The capability should be a signal capability, so that the expiry isn't lost (#1073).
 The kernel notifies `Kernel_Log` as a checkpoint starts and commits.
 
 `Log_Reader` reads the committed entries of the checkpoint log.

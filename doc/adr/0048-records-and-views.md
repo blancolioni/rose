@@ -192,7 +192,10 @@ Added for #140, which builds the header of section 5. Words are little-endian, a
 - **The records follow the header,** each its own encoding, which starts with its length and its number of fields (idle#114). A reader finds each record's end without the table, and its codec copes with fields added or missing.
 - **A `Write` sends whole records,** with the header before the first. A record longer than the writer's buffer is sent by itself.
 - **The stream's end is the list's end** (ADR 0011). An empty stream is an empty list, and so is a list that is only its header.
-- **`Rose.Typed_Streams`** writes and reads lists of one record type over `Streams.Writer` and `Streams.Reader`, instantiated with the record's type id, field table and codec, which idle generates. Its reader refuses a list of another record and a stream that isn't a list. A reader of other records, through a view, is idle#142's.
+- **`Rose.Lists`** (#1226) reads and writes lists over `Streams.Reader` and `Streams.Writer`, with a forward-only cursor.
+  - `Rose.Lists.Typed` is generic over one record's type id, field table and codec, which idle generates. It refuses a list of another record and a stream that isn't a list.
+  - `Rose.Lists.Any` reads any record through the list's field table, for a command generic over its records (idle#142).
+  - `Rose.Lists.Any.Views` reads a record through a bound's view.
 
 ## Consequences
 
