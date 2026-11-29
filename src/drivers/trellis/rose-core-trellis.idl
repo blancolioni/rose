@@ -12,8 +12,14 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           stippled black and white weave.
 
           It takes its input from the root's events: keys go to the
-          first surface until focus comes (#584), and the pointer's
-          events are dropped until #589.
+          first surface until focus comes (#584). The pointer and the
+          wheel go to the surface under the pointer, in its pixels; a
+          button that goes down over a surface keeps the pointer's events
+          for it until every button is up (#589). If the root is the
+          screen itself, trellis draws the pointer's cursor: the shape
+          that the surface under it chose, or a rose where none has
+          chosen one. Nested in a surface of another display server, it
+          draws none, since the outer one does.
 
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below
@@ -26,8 +32,8 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
        Server      => Trellis_Server.Start_Server,
        Replaceable => Trellis_Server
 is
-   Root : in Screens.Surface
-     with Help => "the surface it draws on";
+   Root : in Screens.Surface or Screens.Screen
+     with Help => "the surface it draws on: the screen, or a window";
    Served : out Screens.Display
      with Help => "the display, which gives each client a surface";
    Control : out Processes.Replaceable
