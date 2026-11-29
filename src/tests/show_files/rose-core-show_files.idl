@@ -1,0 +1,6 @@
+command Rose.Core.Show_Files
+  with Summary => "Write a list of file records as text, for the host tests."
+is
+   Input : in Streams.Reader (Core.Files.File_Info) := Streams.Standard_Input
+     with Help => "the list";
+end Rose.Core.Show_Files;

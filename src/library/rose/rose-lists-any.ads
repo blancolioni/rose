@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Command_Line;
 with Rose.Interfaces.Streams.Reader;
 with Rose.Interfaces.Streams.Writer;
 
@@ -19,8 +20,10 @@ package Rose.Lists.Any is
 
    Default_Capacity : constant := Rose.Lists.Default_Capacity;
 
-   Unknown_Field : exception;
-   --  Find of a name that the list's record doesn't have.
+   Unknown_Field : exception renames Rose.Command_Line.Command_Failed;
+   --  Find of a name that the list's record doesn't have. A command's
+   --  main finds a field of T before it calls the command, so a name
+   --  that isn't there fails the command, which says why.
 
    ------------
    -- Cursor --

@@ -249,7 +249,9 @@ package body Rose.Command_Line.Host is
       function Find_Named (Name : String) return Natural is
       begin
          for I in 1 .. Item.Argument_Count loop
-            if Same_Name (Item, Item.Arguments (I), Name) then
+            if Same_Name (Item, Item.Arguments (I), Name)
+              and then not Item.Arguments (I).Is_View
+            then
                return I;
             end if;
          end loop;
@@ -278,6 +280,7 @@ package body Rose.Command_Line.Host is
       begin
          for I in 1 .. Item.Argument_Count loop
             if Item.Arguments (I).Short_Name = ' '
+              and then not Item.Arguments (I).Is_View
               and then (not Values (I).Is_Set
                         or else Item.Arguments (I).Of_Type
                                   = String_List_Type)
@@ -496,8 +499,9 @@ package body Rose.Command_Line.Host is
       end loop;
 
       --  Defaults, as petal supplies them. A directory that isn't given is
-      --  the current one, and a reader that defaults to Standard_Input is
-      --  standard input: the host backing opens both for "".
+      --  the current one, a reader that defaults to Standard_Input is
+      --  standard input, and a writer that defaults to Standard_Output is
+      --  standard output (#1226): the host backing opens each for "".
 
       for Index in 1 .. Item.Argument_Count loop
          declare
@@ -508,6 +512,7 @@ package body Rose.Command_Line.Host is
             then
                null;
             elsif Is_Input_Stream (Item, Argument)
+              or else Is_Output_Stream (Item, Argument)
               or else Is_In_Directory (Item, Argument)
             then
                Values (Index).Is_Set := True;
