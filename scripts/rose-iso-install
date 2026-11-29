@@ -13,4 +13,8 @@ cp images/tmp/* ./build/iso/boot
 mkdir -p ./build/install/drivers
 cp images/drivers/* ./build/install/drivers
 cp -r ./build/install ./build/iso/rose/install
-"$GRUB_MKRESCUE" -o ./images/rose.iso ./build/iso > ./logs/rose-iso.log 2>&1
+# Only the BIOS platform, GRUB_DIR. Without -d, grub2-mkrescue adds every
+# platform installed on the build machine, so a machine with the EFI
+# modules made a different, bigger ISO than CI does, and its install failed.
+"$GRUB_MKRESCUE" -d "$GRUB_DIR" -o ./images/rose.iso ./build/iso \
+    > ./logs/rose-iso.log 2>&1
