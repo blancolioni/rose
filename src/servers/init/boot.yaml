@@ -319,6 +319,9 @@ stages:
         # Replaces the restored Replaceable servers on the update boot
         # (#830, ADR 0032 section 1).
         - {cap: mem_replace_process, when: install}
+        # Makes the signal cap that the timer invokes while restore asks
+        # before erasing hd0 (#1073).
+        - {cap: create_signal, when: install}
 
   # After the restore server has restored a checkpoint or installed a new
   # system.
@@ -329,6 +332,6 @@ stages:
       priority: checkpoint
       caps: [console_interface, timer, enter_checkpoint, leave_checkpoint,
              memory_checkpoint, append_to_log, store_checkpoint,
-             checkpoint_hold, log_last_entry]
+             checkpoint_hold, log_last_entry, create_signal]
       exports:
         checkpointer: Checkpoints.Checkpointer.Take_Checkpoint_Endpoint

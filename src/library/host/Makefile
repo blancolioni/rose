@@ -12,7 +12,7 @@ HOST_INTERFACES= \
 	streams-readable streams-reader streams-writer \
 	streams-releasable_reader streams-releasable_writer \
 	streams-seekable streams-seekable_reader streams-stream \
-	time-clock
+	time-clock core-units core-files
 
 all:
 	mkdir -p build/generated build/obj

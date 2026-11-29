@@ -1,6 +1,6 @@
 command Rose.Core.Supervisor
   : Screens.Console, Caps.Create_Endpoint, Caps.Rescind_Cap,
-    Commands.Find_Command, Time.Timer_Service, Time.Clock_Service,
+    Caps.Create_Signal, Commands.Find_Command, Time.Timer_Service, Time.Clock_Service,
     Users.Rights_Service, Files.System_Directory
   with Summary     => "Run login and sessions at the console.",
        Description => """

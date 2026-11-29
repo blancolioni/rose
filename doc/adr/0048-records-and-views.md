@@ -149,6 +149,7 @@ function Head (Items : list of T; Count : Natural) return list of T;
 ### 5. Lists carry their schema, and views are passed as data
 
 - **A list starts with a header:** the record's type id, then a table of its fields' names, types and positions, as a record file does (ADR 0047 section 4). Its elements follow, field by field in the table's order. Section 7 gives the bytes.
+- **The views are data.** `idle --list-views` lists them by name in `interfaces/views.txt`, which `check-endpoint-ids` keeps append-only within a series, and init installs the list as the read-only `//system/views` (#1226).
 - **A view is resolved when the operation is bound.** For `ls | since yesterday`, the shell finds the default view `File_Info as Dated` and compiles it against the producer's schema into a mapping: for each field of `Dated`, a position in the producer's elements or a constant. It gives the mapping to `Since` with the list.
 - **The operation reads elements through the mapping,** in its generated code. It needs nothing compiled for `File_Info`.
 - **Evolution falls out of it.** A producer that has appended fields has a longer schema, and the mapping skips the new ones. A producer that lacks a field the view names gives the field's default.
@@ -191,7 +192,10 @@ Added for #140, which builds the header of section 5. Words are little-endian, a
 - **The records follow the header,** each its own encoding, which starts with its length and its number of fields (idle#114). A reader finds each record's end without the table, and its codec copes with fields added or missing.
 - **A `Write` sends whole records,** with the header before the first. A record longer than the writer's buffer is sent by itself.
 - **The stream's end is the list's end** (ADR 0011). An empty stream is an empty list, and so is a list that is only its header.
-- **`Rose.Typed_Streams`** writes and reads lists of one record type over `Streams.Writer` and `Streams.Reader`, instantiated with the record's type id, field table and codec, which idle generates. Its reader refuses a list of another record and a stream that isn't a list. A reader of other records, through a view, is idle#142's.
+- **`Rose.Lists`** (#1226) reads and writes lists over `Streams.Reader` and `Streams.Writer`, with a forward-only cursor.
+  - `Rose.Lists.Typed` is generic over one record's type id, field table and codec, which idle generates. It refuses a list of another record and a stream that isn't a list.
+  - `Rose.Lists.Any` reads any record through the list's field table, for a command generic over its records (idle#142).
+  - `Rose.Lists.Any.Views` reads a record through a bound's view.
 
 ## Consequences
 

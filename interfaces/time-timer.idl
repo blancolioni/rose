@@ -1,5 +1,12 @@
 interface Time.Timer is
 
+   --  Invoke Cap after Milliseconds, and return a Cap whose Destroy
+   --  cancels the timer. Cap should be a signal cap for one of the
+   --  caller's own bits (ADR 0006, section 7; #1073): its bit is kept
+   --  until the caller next receives, so the expiry is never lost. Any
+   --  other cap is sent to without waiting, and the expiry is lost if
+   --  its receiver isn't receiving at that moment.
+
    function Set_Timer
      (Milliseconds : Word;
       Cap          : Capability)

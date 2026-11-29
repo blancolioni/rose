@@ -78,6 +78,8 @@ log_in
 # so the install's checkpoint has two derivation records, which the kernel
 # puts back, and counts the capabilities of the restored processes that
 # name them when the first one resumes: hold_derived's (#691).
+wait_for_serial "derivation records restored" 60 \
+    || fail "the kernel did not report the derivation records"
 records=$(grep -h "derivation records restored" "$WORK/serial" | tail -1)
 echo "$records"
 count=$(echo "$records" | sed -n 's/.*restored: \([0-9][0-9]*\).*/\1/p')
@@ -101,6 +103,8 @@ grep -q "storage: restore: transient banks: [1-9]" "$WORK/serial" \
 
 # Hold_derived checks its capabilities the first time it is restored,
 # and writes the result to the console.
+wait_for_console "hold_derived: restored" 120 \
+    || fail "hold_derived did not report the restore"
 grep "hold_derived:" "$CONSOLE" | tail -1
 grep -q "hold_derived: restored: the derived capability works" "$CONSOLE" \
     || fail "hold_derived did not find its restored capability working and revocable"
@@ -108,6 +112,8 @@ grep -q "hold_derived: restored: the derived capability works" "$CONSOLE" \
 # Hold_file holds a file that init replaced with a new version during the
 # install, with a writer and a reader open, and checks them the first time
 # it is restored (#867).
+wait_for_console "hold_file: restored" 120 \
+    || fail "hold_file did not report the restore"
 grep "hold_file:" "$CONSOLE" | tail -1
 grep -q "hold_file: restored: the replaced file has its contents" "$CONSOLE" \
     || fail "hold_file did not find its replaced file intact after the restore"
@@ -115,6 +121,8 @@ grep -q "hold_file: restored: the replaced file has its contents" "$CONSOLE" \
 # Hold_home holds a user server and a home directory that init replaced
 # with new versions during the install, with a session open, and checks
 # them the first time it is restored (#831).
+wait_for_console "hold_home: restored" 120 \
+    || fail "hold_home did not report the restore"
 grep "hold_home:" "$CONSOLE" | tail -1
 grep -q "hold_home: restored: the replaced user has its name" "$CONSOLE" \
     || fail "hold_home did not find its replaced user intact after the restore"
@@ -147,6 +155,12 @@ set -- $(echo "$result" \
     | sed -n 's/.*tests \([0-9][0-9]*\); passed \([0-9][0-9]*\);.*/\1 \2/p')
 [ $# -eq 2 ] && [ "$1" -gt 0 ] && [ "$1" -eq "$2" ] \
     || fail "not every self test passed"
+
+# The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
+# has to write it as UTF-8 (#1036).
+lambda=$(printf '\316\273')
+console_since "$mark" | grep -a -q "Wide_Wide text test $lambda" \
+    || fail "Wide_Wide_Text_IO did not write UTF-8"
 
 # Each run launches the servers that it tests against its own bank, so
 # they end when it does. The third run used to fill the process table
@@ -285,7 +299,6 @@ wait_for "login:" 60 || fail "logging out did not bring back the login prompt"
 # that the console holds the first part while the checkpoint runs. What
 # is typed is in memory that checkpoints don't save (#1132), so the
 # check for the password on the disk, below, still finds nothing.
-sleep 45
 type_text "$first_user
 "
 wait_for "password:" 20 || fail "no password prompt"
@@ -300,7 +313,8 @@ type_text "echo second session
 wait_for "^second session" 20 || fail "the second session does not run commands"
 
 echo "Waiting for a checkpoint, then stopping the machine"
-sleep 45
+wait_for_checkpoint 180 \
+    || fail "no checkpoint after the second session"
 stop_qemu
 
 # The self tests end every probe that they launch, including in the
