@@ -1,0 +1,20 @@
+command Rose.Core.Sort (T)
+  with Summary     => "Sort a list of records by one of their fields.",
+       Description => """
+          Sort reads a list of records from Input and writes them to
+          Output in order of the field Key: numbers by value, strings by
+          code point, enumerations in their order and False before True.
+          Records with equal keys keep their order. A list of any record
+          sorts, and comes out a list of the same record (idle#142).
+          """
+is
+   Key : field of T
+     with Help => "the field to sort by";
+   Input : in Streams.Reader (T) := Streams.Standard_Input
+     with Help => "the list to sort, or standard input";
+   Output : in Streams.Writer (T) := Streams.Standard_Output
+     with Help => "the file to write, or standard output";
+   Descending : Boolean := False
+     with Short_Name => 'r',
+          Help       => "largest first";
+end Rose.Core.Sort;

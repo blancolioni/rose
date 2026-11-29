@@ -66,7 +66,8 @@ A file or directory comes in two forms, and the type of a cap says which right i
   `Add_Special_File` adds one, and the directory hands it out rather than serving it: a `Directory` gives its `Reader`, and a `Fixed_Directory` its `Stream`.
   Deleting it removes the entry, but not the server, which the directory didn't launch.
 * *The system directory* is made at install, and holds `null`, the null stream: reading it gives end of file, and writing to it succeeds and keeps nothing.
-  It also holds `version`, the Rose version and build id, which init writes and makes read-only.
+  It also holds `version`, the Rose version and build id, and `views`, the views that the interfaces declare, one to a line as `idle --list-views` writes them (#1226), which petal reads to pass a command the view of its bound (ADR 0048, section 5).
+  Init writes both and makes them read-only.
 * *A file can be read-only* (ADR 0036, section 8).
   `Protecting_Directory.Make_Read_Only` marks an ordinary file, and from then on every view hands it out as a `File`: `Get_Writable_File` fails for it, so nothing can make a version of it either.
   Only whoever launches a directory has that right, as for linking a directory in, so `cat //system/version` works, `echo x > //system/version` is refused, and kilo opens it read-only.

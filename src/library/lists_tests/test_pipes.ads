@@ -8,7 +8,7 @@ with Rose.Interfaces.Streams.Writer;
 
 package Test_Pipes is
 
-   --  A pipe in memory for the tests of Rose.Typed_Streams (#140), whose
+   --  A pipe in memory for the tests of Rose.Lists (#140, #1226), whose
    --  Read gives at most Chunk bytes, as a pipe between processes gives
    --  what has arrived.
 

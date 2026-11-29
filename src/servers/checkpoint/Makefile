@@ -21,8 +21,8 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-checkpointer.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-checkpointer-server.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-storage_checkpoint.o \
-	$(BUILDDIR)/rose-interfaces-time-timeout.o \
-	$(BUILDDIR)/rose-interfaces-time-timeout-server.o \
+	$(BUILDDIR)/rose-interfaces-processes-signalled.o \
+	$(BUILDDIR)/rose-interfaces-processes-signalled-server.o \
 	$(BUILDDIR)/rose-server.o \
 	$(BUILDDIR)/rose-system_calls.o \
 	$(BUILDDIR)/rose-system_calls-server.o \

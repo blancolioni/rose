@@ -68,5 +68,8 @@ package Restore is
                              Rose.Capabilities.Null_Capability;
    --  Mem's Replacer, with which the update boot replaces the restored
    --  Replaceable servers (#830).
+   Create_Signal_Cap     : Rose.Capabilities.Capability :=
+                             Rose.Capabilities.Null_Capability;
+   --  Makes the signal cap that the timer invokes (Restore.Ask, #1073).
 
 end Restore;
