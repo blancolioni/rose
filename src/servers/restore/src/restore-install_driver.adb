@@ -139,7 +139,9 @@ begin
    Restore.Start.Next (Command_Line_Cap);
    Restore.Start.Next (Restored_Endpoint_Cap);
    Restore.Start.Next (Replacer_Cap);
+   Restore.Start.Next (Create_Signal_Cap);
    Restore.Start.Delete_Cap_Set;
+   Rose.System_Calls.Use_Capabilities (Create_Signal => Create_Signal_Cap);
 
    Erasing := Restore.Command_Line.Has_Argument ("erase-hd0");
    Updating := not Erasing
