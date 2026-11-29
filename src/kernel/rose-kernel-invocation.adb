@@ -129,6 +129,8 @@ package body Rose.Kernel.Invocation is
          return;
       end if;
 
+      Start_Invocation (Pid);
+
       if Params.Control.Flags (Block)
         or else Params.Control.Flags (Send_Buffer)
       then
