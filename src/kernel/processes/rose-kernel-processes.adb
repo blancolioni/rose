@@ -2254,9 +2254,14 @@ package body Rose.Kernel.Processes is
 
       --  A process that is waiting to receive is told now. One that is
       --  waiting for a reply, or that has a restore notice to come
-      --  first, is told when it next receives.
+      --  first, is told when it next receives. So is a process that
+      --  signals itself: it is in this invocation, not in a receive,
+      --  though its state says Blocked and its last receive cap is still
+      --  there, and a signal sent now would be lost under the
+      --  invocation's reply (#1073).
 
       if Signal_Endpoint /= 0
+        and then Process /= Current_Process_Id
         and then not P.Flags (Wait_Reply)
         and then not P.Flags (Restore_Notice)
         and then Is_Blocked_On_Endpoint (Process, Signal_Endpoint)

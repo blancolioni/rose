@@ -2,16 +2,13 @@ with Ada.Exceptions;
 
 with Ada.Streams;
 
-with Rose.Invocation;
-with Rose.System_Calls.Server;
 with Rose.Build;
+with Rose.Timer_Waits;
 with Rose.Version;
 with Rose.Words;
 
 with Rose.Interfaces.Users.Auth.Client;
-with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Screens.Terminal.Client;
-with Rose.Interfaces.Time.Timeout;
 with Rose.Interfaces.Time.Timer.Client;
 with Rose.Interfaces.Users.User;
 
@@ -32,12 +29,6 @@ package body Login_Loop is
    Pending      : Stream_Element_Array (1 .. 4096);
    Pending_Last : Stream_Element_Offset := 0;
    --  What the console has given that Get_Line hasn't returned yet.
-
-   Timeout_Receive_Cap : Rose.Capabilities.Capability :=
-                           Rose.Capabilities.Null_Capability;
-   Timeout_Send_Cap    : Rose.Capabilities.Capability :=
-                           Rose.Capabilities.Null_Capability;
-   --  The endpoint that the timer calls when a wait is over.
 
    procedure Get_Line
      (Line : out String;
@@ -196,29 +187,8 @@ package body Login_Loop is
    ----------
 
    procedure Wait (Milliseconds : Rose.Words.Word) is
-      Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if Timeout_Receive_Cap = Rose.Capabilities.Null_Capability then
-         Timeout_Receive_Cap :=
-           Rose.System_Calls.Server.Create_Receive_Cap
-             (Rose.System_Calls.Create_Endpoint_Capability);
-         Timeout_Send_Cap :=
-           Rose.System_Calls.Server.Create_Endpoint
-             (Rose.System_Calls.Create_Endpoint_Capability,
-              Rose.Interfaces.Time.Timeout.On_Timeout_Endpoint);
-      end if;
-
-      --  The timer calls the endpoint when the time is up, without
-      --  waiting, so login is already receiving on it by then.
-
-      declare
-         Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                    Timer.Set_Timer (Milliseconds, Timeout_Send_Cap)
-           with Unreferenced;
-      begin
-         Rose.System_Calls.Initialize_Receive (Params, Timeout_Receive_Cap);
-         Rose.System_Calls.Invoke_Capability (Params);
-      end;
+      Rose.Timer_Waits.Wait (Timer, Milliseconds);
    end Wait;
 
 end Login_Loop;

@@ -623,19 +623,29 @@ The user-mode and host targets generate a record (idle#113) as an Ada record, wi
 * *A view* becomes a function, `To_Location` or `To_Dated_Created`, that converts a record of its source to its target (idle#117).
 
 A list of records, which a typed stream carries, is a header with the type id and the field table, then the records' encodings (ADR 0048, section 7).
-`Rose.Typed_Streams` writes and reads one over a `Streams.Writer` and a `Streams.Reader`:
+The user library's `Rose.Lists` reads and writes one over a `Streams.Reader` and a `Streams.Writer` (#1226).
+Each reader is a forward-only cursor, with `Start`, `Has_Element`, `Next` and `Element`, and each writer has `Put` and `Flush`.
 
+* *`Rose.Lists.Typed`* is generic over a record the program is built with:
++
 [source,ada]
 ----
-package File_Info_Streams is
-  new Rose.Typed_Streams
-    (Element        => Core.Files.File_Info,
+package File_Info_Lists is
+  new Rose.Lists.Typed
+    (Element_Type   => Core.Files.File_Info,
      Type_Id        => Core.Files.File_Info_Type_Id,
      Fields         => Core.Files.File_Info_Fields,
      Encoded_Length => Core.Files.Encoded_Length,
      Encode         => Core.Files.Encode,
      Decode         => Core.Files.Decode);
 ----
++
+Its cursor's `Element` decodes the current record. It refuses a list of another record, and a stream that isn't a list.
+* *`Rose.Lists.Any`* reads a list of any record through its field table, for a command generic over its records (idle#142).
+  `Find` gives a field by name or dotted path, `Get` gives a field's value from the current record or from a kept `Element_Type`, and values compare in each kind's order.
+  A writer started `Like` a cursor writes that cursor's header, so the record passes through, and `Put` copies the current record without decoding it.
+* *`Rose.Lists.Any.Views`* reads the current record through a bound's view, which the shell passes as field names.
+  It is generic over the bound record's field table and codec.
 
 The core records and quantities that typed streams carry are in `Core.Files` and `Core.Units`.
 
@@ -983,7 +993,7 @@ end Standard_IO;
   A command that inherits none of the stream roles has no standard streams, so `Ada.Text_IO` has nowhere to write.
 * *A stream role can name the record it carries* (ADR 0013, section 4; #1216), as `command Rose.Core.Sift : Streams.Standard_Input (Core.Files.File_Info), Streams.Standard_Output (Core.Files.File_Info)`.
   Only `Standard_Input`, `Standard_Output` and `Standard_Error` can, each with its own record, and a role that names none is text.
-  The command is passed that stream as a parameter, a `Writer` or `Reader` of the `Rose.Typed_Streams` instance in the generated package `<Command>_Streams`, and the main flushes a `Writer` when the command returns.
+  The command is passed that stream as a parameter, a `Cursor` or `Writer` of the `Rose.Lists.Typed` instance in the generated package `<Command>_Streams`. The main starts a cursor before it calls the command, and flushes a `Writer` when the command returns.
   The metadata names the record after the stream, so that petal can check where it goes before the command runs.
 * *A role is not an interface.* An interface provides its parents' operations; a command receives its roles' caps.
 

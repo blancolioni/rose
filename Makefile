@@ -41,7 +41,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-typed-streams test-restore restore-fixture test-drawing test-store test-ps2 test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-store test-ps2 test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -167,21 +167,17 @@ test-surfaces:
 	    && gprbuild -q -P trellis_layout_tests.gpr \
 	    && ./build/test_trellis_layout
 
-# The tests of Rose.Typed_Streams (#140), built and run on the host, in a
+# The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle
 # generates first. CI runs them.
 
-TYPED_STREAMS_TESTS=src/library/typed_streams_tests
+LISTS_TESTS=src/library/lists_tests
 
-test-typed-streams:
-	rm -rf $(TYPED_STREAMS_TESTS)/build/generated
-	mkdir -p $(TYPED_STREAMS_TESTS)/build/generated
-	$(IDLE) --target user -I interfaces \
-	    -o $(TYPED_STREAMS_TESTS)/build/generated \
-	    interfaces/*.idl $(TYPED_STREAMS_TESTS)/typed_test.idl
-	cd $(TYPED_STREAMS_TESTS) \
-	    && gprbuild -q -P typed_streams_tests.gpr \
-	    && ./build/test_typed_streams
+test-lists:
+	rm -rf $(LISTS_TESTS)/build/generated
+	mkdir -p $(LISTS_TESTS)/build/generated
+	$(IDLE) --target user -I interfaces 	    -o $(LISTS_TESTS)/build/generated 	    interfaces/*.idl $(LISTS_TESTS)/lists_test.idl
+	cd $(LISTS_TESTS) 	    && gprbuild -q -P lists_tests.gpr 	    && ./build/test_lists
 
 # The run-time systems are built when they are missing, so make works after
 # make clean.  They aren't rebuilt when their sources change: "make rts"
@@ -342,12 +338,14 @@ config:
 	mkdir -p $(DRIVERDIR)
 	mkdir -p ./build/install/drivers
 
-# Rose.Build, the build id in the boot banners, and Rose.Interface_Level,
-# the interfaces that a checkpoint records (#375), in build/version.  They
-# run on every build, and only rewrite a file when it changes.
+# Rose.Build, the build id in the boot banners, Rose.Interface_Level, the
+# interfaces that a checkpoint records (#375), and Rose.Views, the views
+# that init writes to //system/views (#1226), in build/version.  They run
+# on every build, and only rewrite a file when it changes.
 version:
 	sh ./scripts/make-build-id
 	sh ./scripts/make-interface-level
+	sh ./scripts/make-views-table
 
 # What the build makes, and nothing else: the generated interfaces, the run-time
 # systems (which clean themselves), the programs' build directories, the

@@ -160,6 +160,6 @@ Amended by #512. Some processes must hear of a signal while they wait for a long
 - `Rose.Server`: dispatch signal bits to handlers (new issue).
 - Kernel and run-time system: pausable calls, `Signalled`, `Wait_Reply`, call numbers in reply caps, and saving a paused call in checkpoints (new issue).
 - `Restored` as a signal, replacing the `Restore_Notice` flag (new issue).
-- Timer: accept only signal caps (new issue).
+- Timer: accept only signal caps (new issue). Done differently in #1073: the timer invokes whatever cap it is given, and its callers give signal caps.
 - Exec: signal the launcher, through a signal cap it gives, when a process it launched ends, for background jobs (#142).
 - Remove `Kernel_Process.Notify` (new issue).
