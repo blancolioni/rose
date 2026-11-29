@@ -1,6 +1,6 @@
 # 49. Text renderings: JSON lines, with a display form for the console
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-29
 - **Related:** [ADR 0002](0002-typed-commands-and-directory-caps.md) (text fallback, section 6, and the open question on text rendering), [ADR 0013](0013-typed-streams.md) (the text adapter, section 5), [ADR 0042](0042-configuration-as-a-tree.md) (one spelling for each value, section 3), [ADR 0047](0047-structured-files.md) (value kinds, section 3), [ADR 0048](0048-records-and-views.md) (records, appended fields and the list header, sections 1, 4, 5 and 7), #140 (core stream interfaces and unit types), #1217 (the text adapter), idle#115 (shared types), idle#116 (error types), idle#118 (text renderings)
 
