@@ -1,8 +1,11 @@
+with Rose.System_Calls;
+
 with Supervisor_Loop;
 
 procedure Rose.Core.Supervisor
   (Console          : in out Rose.Interfaces.Screens.Terminal
     .Terminal_Object'Class;
+   Create_Signal    : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    Find_Command     : in out
      Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
    Timer_Service    : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
@@ -16,8 +19,12 @@ procedure Rose.Core.Supervisor
 is
 begin
    --  The launch call completes, and then the generated main runs
-   --  Supervisor_Loop.Start_Server, which never returns.
+   --  Supervisor_Loop.Start_Server, which never returns. The timer that
+   --  it waits on signals it, and it passes the Create_Signal cap on to
+   --  login (#1073).
 
+   Rose.System_Calls.Use_Capabilities
+     (Create_Signal => Create_Signal.Cap_Cap);
    Supervisor_Loop.Create_Server
      (Console  => Console.Terminal_Cap,
       Commands => Find_Command.Lookup_Cap,

@@ -389,10 +389,16 @@ package body ATA.Commands is
       end if;
 
       Atapi_Command (5) := 1 * 256;  --  1 sector
-      Atapi_Command (2) := Word_16 (Address / 2 ** 24)
-        + Word_16 (Address / 2 ** 16) * 2 ** 8;
+      --  READ (10) takes the address big-endian in bytes 2 .. 5, which
+      --  are words 2 and 3, each little-endian. Each byte is reduced
+      --  mod 256: past sector 65535, Address / 256 would otherwise
+      --  carry into the low byte, and the drive read the wrong sector
+      --  (#1225).
+
+      Atapi_Command (2) := Word_16 ((Address / 2 ** 24) mod 256)
+        + Word_16 ((Address / 2 ** 16) mod 256) * 2 ** 8;
       Atapi_Command (3) :=
-        Word_16 (Address / 256)
+        Word_16 ((Address / 256) mod 256)
         + 256 * Word_16 (Address mod 256);
 
       for W of Atapi_Command loop

@@ -1,0 +1,28 @@
+project Lists_Tests is
+
+   --  The tests of Rose.Lists (#140, #1226), built and run on the host
+   --  with its own GNAT and run-time system, by "make test-lists" at the
+   --  top, which first generates the user target's interface packages,
+   --  and lists_test.idl's, into build/generated with idle. Only the
+   --  units that the test needs are compiled.
+
+   for Source_Dirs use
+     (".", "build/generated", "../rose", "../capabilities", "../../base");
+   for Object_Dir use "build/obj";
+   for Exec_Dir use "build";
+   for Main use ("test_lists.adb");
+
+   Checked := ("-g", "-gnat12", "-gnata", "-gnatwae", "-gnatVa",
+               "-gnatyabcefhiklmnoprst", "-gnatyM79");
+
+   package Compiler is
+      for Default_Switches ("ada") use ("-g", "-gnat12", "-gnata");
+      for Switches ("test_lists.adb") use Checked;
+      for Switches ("rose-lists.ads") use Checked;
+      for Switches ("rose-lists-format.adb") use Checked;
+      for Switches ("rose-lists-typed.adb") use Checked;
+      for Switches ("rose-lists-any.adb") use Checked;
+      for Switches ("rose-lists-any-views.adb") use Checked;
+   end Compiler;
+
+end Lists_Tests;
