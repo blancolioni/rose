@@ -288,6 +288,11 @@ package body Petal.Command_Launch is
       --  The command's standard output: petal's own, or the writer on the
       --  file it is redirected to.
 
+      Target       : Redirection := Output;
+      --  Where standard output goes: Output, or the file given for an
+      --  argument that defaults to Standard_Output, which is written as
+      --  "> FILE" is (#1226).
+
       function Word_Text (Index : Positive) return String
       is (Line (Words (Index).First .. Words (Index).Last));
 
@@ -533,7 +538,9 @@ package body Petal.Command_Launch is
       function Find_Named (Name : String) return Natural is
       begin
          for I in 1 .. Item.Argument_Count loop
-            if Same_Name (Item, Item.Arguments (I), Name) then
+            if Same_Name (Item, Item.Arguments (I), Name)
+              and then not Item.Arguments (I).Is_View
+            then
                return I;
             end if;
          end loop;
@@ -594,6 +601,7 @@ package body Petal.Command_Launch is
       begin
          for I in 1 .. Item.Argument_Count loop
             if Item.Arguments (I).Short_Name = ' '
+              and then not Item.Arguments (I).Is_View
               and then (not Values (I).Is_Set
                         or else Item.Arguments (I).Of_Type
                                   = String_List_Type)
@@ -766,6 +774,13 @@ package body Petal.Command_Launch is
                         Fail (Petal.Session.Path_Error);
                      end if;
                   end;
+               elsif Is_Output_Stream (Item, Argument) then
+
+                  --  The file is written as "> FILE" is, after the
+                  --  arguments are bound (#1226).
+
+                  Value.Text := Where;
+                  Value.From_Line := From_Line;
                elsif Is_Input_Stream (Item, Argument) then
                   declare
                      use all type Petal.Session.File_Lookup;
@@ -1002,6 +1017,19 @@ package body Petal.Command_Launch is
               or else Argument.Of_Type = String_List_Type
             then
                null;
+            elsif Is_Output_Stream (Item, Argument) then
+
+               --  The job's standard output, whose cap is known once the
+               --  redirection is made.
+
+               Values (Index) := (Is_Set => True, others => <>);
+            elsif Argument.Is_View then
+
+               --  Petal can't give a bound's view yet: that comes with
+               --  pipes (#341). The command is refused below.
+
+               Values (Index) :=
+                 (Is_Set => True, From_Line => False, others => <>);
             elsif Is_Input_Stream (Item, Argument) then
 
                --  Petal's own standard input, which is not released
@@ -1043,20 +1071,42 @@ package body Petal.Command_Launch is
       --  (ADR 0026; #338). It comes after the arguments, so that a file
       --  that an argument has a version of is reported.
 
-      if not Failed and then Output.Kind /= Console_Output then
+      --  An argument that defaults to Standard_Output, given a file, is
+      --  that redirection (#1226).
+
+      for Index in 1 .. Item.Argument_Count loop
+         exit when Failed;
+         if Is_Output_Stream (Item, Item.Arguments (Index))
+           and then Values (Index).From_Line
+           and then Values (Index).Text.Last >= Values (Index).Text.First
+         then
+            if Output.Kind /= Console_Output then
+               Fail ("standard output is redirected more than once");
+            else
+               Target :=
+                 (Kind   => Replace_Output,
+                  Target => Values (Index).Text);
+            end if;
+         end if;
+      end loop;
+
+      if not Failed and then Target.Kind /= Console_Output then
          if not (for some Stream of Item.Streams (1 .. Item.Stream_Count)
                    => Stream.Kind = Output_Stream)
+           and then not (for some Argument of
+                           Item.Arguments (1 .. Item.Argument_Count)
+                         => Is_Output_Stream (Item, Argument))
          then
             Fail ("has no standard output to redirect");
          else
             declare
                use all type Petal.Session.Version_Lookup;
                Name   : constant String :=
-                 Line (Output.Target.First .. Output.Target.Last);
+                 Line (Target.Target.First .. Target.Target.Last);
                Result : Petal.Session.Version_Lookup;
             begin
                Petal.Session.Redirect_Output
-                 (Name, Output.Kind = Append_Output, Output_Cap, Result);
+                 (Name, Target.Kind = Append_Output, Output_Cap, Result);
                case Result is
                   when Version_Made =>
                      null;
@@ -1081,7 +1131,7 @@ package body Petal.Command_Launch is
          for Stream of Item.Streams (1 .. Item.Stream_Count) loop
             if Is_Typed (Stream)
               and then not (Stream.Kind = Output_Stream
-                            and then Output.Kind /= Console_Output)
+                            and then Target.Kind /= Console_Output)
             then
                declare
                   use all type Petal.Stream_Types.Connection;
@@ -1105,6 +1155,49 @@ package body Petal.Command_Launch is
                exit when Failed;
             end if;
          end loop;
+      end if;
+
+      --  The same for stream arguments that carry records (idle#142): an
+      --  input that isn't given is the console, and so is an output if
+      --  standard output isn't redirected.
+
+      for Index in 1 .. Item.Argument_Count loop
+         exit when Failed;
+         declare
+            Argument : Argument_Record renames Item.Arguments (Index);
+            What     : constant String :=
+              (if not Carries_Records (Argument) then ""
+               elsif Is_Generic (Item)
+                 and then Carried (Item, Argument)
+                            = Value (Item, Item.Type_Parameter)
+               then ""
+               else " " & Carried (Item, Argument));
+         begin
+            if not Carries_Records (Argument) then
+               null;
+            elsif Is_Input_Stream (Item, Argument)
+              and then Values (Index).Cap
+                         = Rose.Standard_Streams.Standard_Input
+            then
+               Fail ("reads" & What & " records, and the console gives"
+                     & " text");
+            elsif Is_Output_Stream (Item, Argument)
+              and then Target.Kind = Console_Output
+            then
+               Fail ("writes" & What & " records, which the console can't"
+                     & " show yet");
+            end if;
+         end;
+      end loop;
+
+      --  A command with a bound reads its records through a view, which
+      --  the shell finds from its producer's record. That comes with
+      --  pipes (#341).
+
+      if not Failed and then Is_Bounded (Item) then
+         Fail ("reads its records through a view of "
+               & Value (Item, Item.Bound)
+               & ", which petal can't give it yet");
       end if;
 
       if Failed then
@@ -1177,7 +1270,9 @@ package body Petal.Command_Launch is
                   when Item_Place =>
                      null;
                   when Cap_Place =>
-                     Caps (Argument.Index + 1) := Values (Index).Cap;
+                     Caps (Argument.Index + 1) :=
+                       (if Is_Output_Stream (Item, Argument) then Output_Cap
+                        else Values (Index).Cap);
                      Cap_Count := Natural'Max (Cap_Count, Argument.Index + 1);
 
                      --  Which interface of a list the cap is for (ADR

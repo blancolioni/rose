@@ -120,4 +120,5 @@ replaceable_test   bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save
+sort               bin      save
 petal              bin      save    requires_input_stream

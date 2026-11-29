@@ -263,6 +263,25 @@ package body Store.Devices is
 
    Dependents : Dependent_Array;
 
+   First_Dependent_Id : constant := 16#8000#;
+   --  A dependent's identifier is First_Dependent_Id + its index, above
+   --  every region's (slot + 256 * generation, with generations below
+   --  Retired_Generation), because the two share Release (#1220).
+
+   function Dependent_Id
+     (Index : Positive)
+      return Rose.Objects.Capability_Identifier
+   is (Rose.Objects.Capability_Identifier (First_Dependent_Id + Index));
+
+   function Dependent_Index
+     (Id : Rose.Objects.Capability_Identifier)
+      return Natural
+   is (if Natural (Id) > First_Dependent_Id
+       then Natural (Id) - First_Dependent_Id
+       else 0);
+   --  The index of the dependent whose caps carry Id, which may not be in
+   --  use, or zero if Id is no dependent's.
+
    Ended_Queue : array (1 .. Max_Banks) of Rose.Objects.Object_Id :=
                    (others => 0);
    Ended_Count : Natural := 0;
@@ -506,7 +525,7 @@ package body Store.Devices is
                  Rose.System_Calls.Server.Create_Endpoint
                    (Create_Endpoint_Cap,
                     Rose.Interfaces.Storage.Dependent.Dependent_Interface,
-                    Rose.Objects.Capability_Identifier (Index)),
+                    Dependent_Id (Index)),
                Destroyed  => False);
             return Dependents (Index).Access_Cap;
          end if;
@@ -834,7 +853,7 @@ package body Store.Devices is
       for Index in Root_Bank + 1 .. Max_Banks loop
          if not Banks (Index).In_Use
            and then Bank_Generations (Index)
-             /= Rose.Checkpoints.Retired_Generation
+             < Rose.Checkpoints.Retired_Generation
          then
             Banks (Index) :=
               (In_Use       => True,
@@ -980,7 +999,7 @@ package body Store.Devices is
      (Id : Rose.Objects.Capability_Identifier)
       return Boolean
    is
-      Index : constant Natural := Natural (Id);
+      Index : constant Natural := Dependent_Index (Id);
    begin
       return Index in Dependents'Range
         and then Dependents (Index).In_Use
@@ -1238,7 +1257,7 @@ package body Store.Devices is
       Delete_Cap (Item.Signal);
       Delete_Cap (Item.Access_Cap);
       Rose.Interfaces.Storage.Dependent.Server.Remove_Instance
-        (Rose.Objects.Capability_Identifier (Index));
+        (Dependent_Id (Index));
       Item := (others => <>);
    end Free_Dependent;
 
@@ -1505,7 +1524,7 @@ package body Store.Devices is
       for Index in 1 .. Max_Regions loop
          if not Regions (Index).In_Use
            and then Region_Generations (Index)
-             /= Rose.Checkpoints.Retired_Generation
+             < Rose.Checkpoints.Retired_Generation
          then
             Regions (Index).In_Use := True;
             Region_Count := Natural'Max (Region_Count, Index);
@@ -1539,6 +1558,19 @@ package body Store.Devices is
    begin
       return Index /= 0 and then Banks (Index).In_Use;
    end Owns_Bank;
+
+   --------------------
+   -- Owns_Dependent --
+   --------------------
+
+   function Owns_Dependent
+     (Identifier : Rose.Objects.Capability_Identifier)
+      return Boolean
+   is
+      Index : constant Natural := Dependent_Index (Identifier);
+   begin
+      return Index in Dependents'Range and then Dependents (Index).In_Use;
+   end Owns_Dependent;
 
    ----------------
    -- Owns_Region --
@@ -1981,7 +2013,7 @@ package body Store.Devices is
    procedure Release_Dependent
      (Id : Rose.Objects.Capability_Identifier)
    is
-      Index : constant Natural := Natural (Id);
+      Index : constant Natural := Dependent_Index (Id);
    begin
       if Index in Dependents'Range and then Dependents (Index).In_Use then
          Free_Dependent (Index);
