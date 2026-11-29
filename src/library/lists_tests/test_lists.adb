@@ -4,9 +4,12 @@ with Ada.Streams;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
+with System.Storage_Elements;
 
 with Rose.Lists.Any.Views;
+with Rose.Lists.Text;
 with Rose.Lists.Typed;
+with Rose.Lists.Values;
 
 with Rose.Interfaces.Core.Files;
 with Rose.Interfaces.Core.Units;
@@ -18,7 +21,8 @@ with Test_Pipes; use Test_Pipes;
 procedure Test_Lists is
 
    --  The tests of Rose.Lists (#140, #1226), on the host: lists through
-   --  a pipe in memory that gives a few bytes to each Read.
+   --  a pipe in memory that gives a few bytes to each Read; and the
+   --  canonical text of records (idle#118, ADR 0049).
 
    use Ada.Strings.Unbounded;
    use type Ada.Streams.Stream_Element_Array;
@@ -577,6 +581,391 @@ begin
       exception
          when Constraint_Error =>
             Check (True, "views: an unknown field of the bound");
+      end;
+   end;
+
+   --------------------------------------------
+   -- Canonical text (ADR 0049, idle#118) --
+   --------------------------------------------
+
+   declare
+      package Text renames Rose.Lists.Text;
+      package Values renames Rose.Lists.Values;
+      package SE renames System.Storage_Elements;
+      use type SE.Storage_Array;
+      use type SE.Storage_Offset;
+      use type Test.Located;
+      use type Test.Timed;
+      use type Rose.Interfaces.Core.Units.Duration;
+      use type Interfaces.Unsigned_64;
+
+      LF : constant Character := Character'Val (10);
+
+      function Located_Bytes (Item : Test.Located) return SE.Storage_Array;
+      function Entry_Bytes (Item : Test.Entry_Info) return SE.Storage_Array;
+      function Timed_Bytes (Item : Test.Timed) return SE.Storage_Array;
+      function File_Bytes (Item : Files.File_Info) return SE.Storage_Array;
+
+      function To_Located (Bytes : SE.Storage_Array) return Test.Located;
+      function To_Timed (Bytes : SE.Storage_Array) return Test.Timed;
+      function To_File (Bytes : SE.Storage_Array) return Files.File_Info;
+
+      function Bytes_Of (Item : String) return String is (Item);
+
+      Located_Table : constant Text.Text_Table :=
+        Text.To_Table (Test.Located_Fields);
+      Entry_Table   : constant Text.Text_Table :=
+        Text.To_Table (Test.Entry_Info_Fields);
+
+      First : constant Test.Located :=
+        (Label => To_Unbounded_String ("first"),
+         Where => (File => To_Unbounded_String ("a.adb"), Line => 12),
+         Level => -5,
+         Flag  => True);
+
+      Located_Defaults : constant Test.Located :=
+        (Label => Null_Unbounded_String,
+         Where => (File => Null_Unbounded_String, Line => 0),
+         Level => 0,
+         Flag  => False);
+
+      Located_Required : constant String := "label where.file ";
+
+      function Located_Value (Line : String) return Test.Located
+      is (To_Located (Text.Value (Located_Table, Line,
+                                  Located_Bytes (Located_Defaults),
+                                  Located_Required)));
+
+      procedure Refused (Line : String; Name : String);
+      --  Check that Line is refused as a Located.
+
+      -----------------
+      -- Entry_Bytes --
+      -----------------
+
+      function Entry_Bytes (Item : Test.Entry_Info) return SE.Storage_Array
+      is
+         Result : SE.Storage_Array (1 .. Test.Encoded_Length (Item));
+         Last   : SE.Storage_Offset := 0;
+      begin
+         Test.Encode (Item, Result, Last);
+         return Result;
+      end Entry_Bytes;
+
+      ----------------
+      -- File_Bytes --
+      ----------------
+
+      function File_Bytes (Item : Files.File_Info) return SE.Storage_Array
+      is
+         Result : SE.Storage_Array (1 .. Files.Encoded_Length (Item));
+         Last   : SE.Storage_Offset := 0;
+      begin
+         Files.Encode (Item, Result, Last);
+         return Result;
+      end File_Bytes;
+
+      -------------------
+      -- Located_Bytes --
+      -------------------
+
+      function Located_Bytes (Item : Test.Located) return SE.Storage_Array
+      is
+         Result : SE.Storage_Array (1 .. Test.Encoded_Length (Item));
+         Last   : SE.Storage_Offset := 0;
+      begin
+         Test.Encode (Item, Result, Last);
+         return Result;
+      end Located_Bytes;
+
+      -------------
+      -- Refused --
+      -------------
+
+      procedure Refused (Line : String; Name : String) is
+      begin
+         declare
+            Item : constant Test.Located := Located_Value (Line);
+            pragma Unreferenced (Item);
+         begin
+            Check (False, "text: " & Name & " (expected Format_Error)");
+         end;
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "text: " & Name);
+      end Refused;
+
+      -----------------
+      -- Timed_Bytes --
+      -----------------
+
+      function Timed_Bytes (Item : Test.Timed) return SE.Storage_Array is
+         Result : SE.Storage_Array (1 .. Test.Encoded_Length (Item));
+         Last   : SE.Storage_Offset := 0;
+      begin
+         Test.Encode (Item, Result, Last);
+         return Result;
+      end Timed_Bytes;
+
+      -------------
+      -- To_File --
+      -------------
+
+      function To_File (Bytes : SE.Storage_Array) return Files.File_Info is
+         Last   : SE.Storage_Offset := Bytes'First - 1;
+         Result : Files.File_Info;
+      begin
+         Files.Decode (Bytes, Last, Result);
+         return Result;
+      end To_File;
+
+      ----------------
+      -- To_Located --
+      ----------------
+
+      function To_Located (Bytes : SE.Storage_Array) return Test.Located is
+         Last   : SE.Storage_Offset := Bytes'First - 1;
+         Result : Test.Located;
+      begin
+         Test.Decode (Bytes, Last, Result);
+         return Result;
+      end To_Located;
+
+      --------------
+      -- To_Timed --
+      --------------
+
+      function To_Timed (Bytes : SE.Storage_Array) return Test.Timed is
+         Last   : SE.Storage_Offset := Bytes'First - 1;
+         Result : Test.Timed;
+      begin
+         Test.Decode (Bytes, Last, Result);
+         return Result;
+      end To_Timed;
+
+      Expected_First : constant String :=
+        "{""label"":""first"",""where"":{""file"":""a.adb"",""line"":12},"
+        & """level"":-5,""flag"":true}";
+
+   begin
+      Check (Text.Image (Located_Table, Located_Bytes (First))
+               = Expected_First,
+             "text: a record, a record in it, signed and Boolean fields");
+      Check (Text.Image (Test.Located_Fields, Located_Bytes (First))
+               = Expected_First,
+             "text: Image from the field table's bytes");
+      Check (Located_Value (Expected_First) = First,
+             "text: Value reads what Image writes");
+      Check (Located_Value
+               (" { ""flag"" : false ," & LF & " ""level"":3,"
+                & " ""where"":{""line"":40,""file"":""b.adb""},"
+                & " ""label"":""second"" }" & LF)
+               = (Label => To_Unbounded_String ("second"),
+                  Where => (File => To_Unbounded_String ("b.adb"),
+                            Line => 40),
+                  Level => 3,
+                  Flag  => False),
+             "text: members in any order, with whitespace");
+      Check (Located_Value
+               ("{""label"":""x"",""colour"":[1,{""a"":null},true],"
+                & """where"":{""file"":""f"",""depth"":-2.5e3}}")
+               = (Label => To_Unbounded_String ("x"),
+                  Where => (File => To_Unbounded_String ("f"), Line => 0),
+                  Level => 0,
+                  Flag  => False),
+             "text: unknown members are ignored, missing ones defaulted");
+      Check (Located_Value
+               ("{""label"":""x"",""where"":{""file"":""f""},"
+                & """level"":-9223372036854775808}").Level
+               = Interfaces.Integer_64'First,
+             "text: the most negative Integer_64");
+
+      Refused ("{""where"":{""file"":""f""}}", "a required field is missing");
+      Refused ("{""label"":""x"",""where"":{}}",
+               "a required field of a record in it is missing");
+      Refused ("{""label"":""x"",""label"":""y"",""where"":{""file"":""f""}}",
+               "a member given twice");
+      Refused ("{""label"":""x"",""where"":{""file"":""f""},""level"":""3""}",
+               "a string for a number");
+      Refused ("{""label"":""x"",""where"":{""file"":""f""},""flag"":1}",
+               "a number for a Boolean");
+      Refused ("{""label"":5,""where"":{""file"":""f""}}",
+               "a number for a string");
+      Refused ("{""label"":""x"",""where"":""f""}",
+               "a string for a record");
+      Refused ("{""label"":""x"",""where"":{""file"":""f""},"
+               & """level"":9223372036854775808}",
+               "a number out of range");
+      Refused ("{""label"":""x"",""where"":{""file"":""f"",""line"":-1}}",
+               "a negative number for an unsigned field");
+      Refused ("{""label"":""x"",""where"":{""file"":""f"",""line"":1.5}}",
+               "a number with a fraction");
+      Refused ("{""label"":""x"",""where"":{""file"":""f"",""line"":1e3}}",
+               "a number with an exponent");
+      Refused ("{""label"":""x"",""where"":{""file"":""f"",""line"":012}}",
+               "a number with a leading zero");
+      Refused ("{""label"":""x"",""where"":{""file"":""f""}} x",
+               "text after the record");
+      Refused ("{""label"":""x"",""where"":{""file"":""f""}",
+               "a record with no end");
+      Refused ("{""label"":""\ud800"",""where"":{""file"":""f""}}",
+               "a lone surrogate");
+      Refused ("{""label"":""a" & Character'Val (16#FF#)
+               & """,""where"":{""file"":""f""}}",
+               "a string that isn't UTF-8");
+      Refused ("{""label"":""a" & Character'Val (9)
+               & """,""where"":{""file"":""f""}}",
+               "a raw control character in a string");
+
+      --  Strings.
+
+      declare
+         Awkward : constant String :=
+           "q""b\t" & Character'Val (9) & LF & Character'Val (1)
+           & Character'Val (16#C3#) & Character'Val (16#A9#)
+           & Character'Val (16#CE#) & Character'Val (16#BB#) & "/";
+         Item    : Test.Located := First;
+      begin
+         Item.Label := To_Unbounded_String (Awkward);
+         Check (Text.Image (Located_Table, Located_Bytes (Item))
+                  = "{""label"":""q\""b\\t\t\n\u0001"
+                    & Character'Val (16#C3#) & Character'Val (16#A9#)
+                    & Character'Val (16#CE#) & Character'Val (16#BB#)
+                    & "/"",""where"":{""file"":""a.adb"",""line"":12},"
+                    & """level"":-5,""flag"":true}",
+                "text: escapes, and UTF-8 as it is");
+         Check (Located_Value (Text.Image (Located_Table,
+                                           Located_Bytes (Item)))
+                  = Item,
+                "text: escapes read back");
+
+         Item.Label := To_Unbounded_String
+           ("a" & Character'Val (16#FF#) & Character'Val (16#C3#) & "b");
+         Check (Text.Image (Located_Table, Located_Bytes (Item))
+                  (1 .. 19)
+                  = "{""label"":""a"
+                    & Character'Val (16#EF#) & Character'Val (16#BF#)
+                    & Character'Val (16#BD#)
+                    & Character'Val (16#EF#) & Character'Val (16#BF#)
+                    & Character'Val (16#BD#) & "b""",
+                "text: bytes that aren't UTF-8 are U+FFFD");
+
+         Check (To_Unbounded_String
+                  (Bytes_Of
+                     (To_String
+                        (Located_Value
+                           ("{""label"":""é😀\/A"","
+                            & """where"":{""file"":""f""}}").Label)))
+                  = To_Unbounded_String
+                      (Character'Val (16#C3#) & Character'Val (16#A9#)
+                       & Character'Val (16#F0#) & Character'Val (16#9F#)
+                       & Character'Val (16#98#) & Character'Val (16#80#)
+                       & "/A"),
+                "text: \u escapes and a surrogate pair");
+      end;
+
+      --  Enumerations.
+
+      declare
+         Item : constant Files.File_Info := Info ("main.adb", 4096);
+      begin
+         Check (Text.Image (Files.File_Info_Fields, File_Bytes (Item))
+                  = "{""name"":""main.adb"",""kind"":""ordinary_file"","
+                    & """size"":4096}",
+                "text: an enumeration and a unit type");
+         Check (To_File
+                  (Text.Value
+                     (Text.To_Table (Files.File_Info_Fields),
+                      "{""name"":""main.adb"",""kind"":""Ordinary_File"","
+                      & """size"":4096}"))
+                  = Item,
+                "text: an enumeration literal in any case, no defaults");
+         begin
+            Check (To_File
+                     (Text.Value
+                        (Text.To_Table (Files.File_Info_Fields),
+                         "{""name"":""x"",""kind"":""socket"",""size"":0}"))
+                     = Item,
+                   "text: an unknown literal (expected Format_Error)");
+         exception
+            when Rose.Lists.Format_Error =>
+               Check (True, "text: an unknown enumeration literal");
+         end;
+      end;
+
+      --  Unit types, and a type derived from Integer_64 (idle#118).
+
+      declare
+         Item : constant Test.Timed :=
+           (Name  => To_Unbounded_String ("t"),
+            Size  => 4096,
+            Taken => -1_500_000_000,
+            Stamp => 1_764_403_200_000_000_000);
+         Line : constant String :=
+           "{""name"":""t"",""size"":4096,""taken"":-1500000000,"
+           & """stamp"":1764403200000000000}";
+      begin
+         Check (Text.Image (Test.Timed_Fields, Timed_Bytes (Item)) = Line,
+                "text: units are plain numbers; a negative Duration");
+         Check (To_Timed (Text.Value (Text.To_Table (Test.Timed_Fields),
+                                      Line))
+                  = Item,
+                "text: unit types read back");
+      end;
+
+      --  Without defaults, every field is required.
+
+      begin
+         Check (Entry_Bytes ((To_Unbounded_String ("x"), 7)) =
+                  Text.Value (Entry_Table, "{""name"":""x""}"),
+                "text: no defaults (expected Format_Error)");
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "text: no defaults: a missing field is refused");
+      end;
+      Check (Text.Value (Entry_Table, "{""name"":""x""}",
+                         Entry_Bytes ((Null_Unbounded_String, 7)), "name ")
+               = Entry_Bytes ((To_Unbounded_String ("x"), 7)),
+             "text: a default from the default record");
+
+      --  Single values.
+
+      Check (Values.Unsigned_Image (Interfaces.Unsigned_64'Last)
+               = "18446744073709551615",
+             "text: the largest Unsigned_64");
+      Check (Values.Signed_Image (Interfaces.Integer_64'First)
+               = "-9223372036854775808",
+             "text: the most negative Integer_64, alone");
+      Check (Values.Signed_Image (0) = "0", "text: zero");
+      Check (Values.String_Image ("a""b") = """a\""b""",
+             "text: a string alone");
+      Check (Values.Unsigned_Value (" 42 ") = 42, "text: a number alone");
+      Check (Values.Signed_Value ("-0") = 0, "text: minus zero");
+      Check (Values.Literal_Image (0, "plain directory link") = """plain"""
+               and then Values.Literal_Image (2, "plain directory link")
+                          = """link""",
+             "text: a literal's image");
+      Check (Values.Literal_Position (" ""Directory"" ",
+                                      "plain directory link") = 1
+               and then Values.Literal_Position ("""link""",
+                                                 "plain directory link")
+                          = 2,
+             "text: a literal's position, in any case");
+      begin
+         Check (Values.Literal_Position ("""socket""", "plain link") = 0,
+                "text: an unknown literal (expected Format_Error)");
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "text: an unknown literal, alone");
+      end;
+      Check (Values.String_Value (" ""a\nb"" ") = "a" & LF & "b",
+             "text: a string value alone");
+      begin
+         Check (Values.Unsigned_Value ("-1") = 0,
+                "text: a negative Unsigned_Value (expected Format_Error)");
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "text: a negative Unsigned_Value");
       end;
    end;
 
