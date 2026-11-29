@@ -443,8 +443,19 @@ package body Rose.Lists.Format is
 
                case Field.Wire is
                   when 1 .. 4 =>
-                     Skip_Text;
-                     --  Its unit symbol (idle#118).
+
+                     --  Its unit, prefixes and epoch (idle#118).
+
+                     Field.Unit := Text;
+                     declare
+                        Prefixes : constant Unsigned.Unsigned_32 := Word;
+                     begin
+                        if Prefixes > 2 then
+                           raise Format_Error with "unknown prefixes";
+                        end if;
+                        Field.Prefixes := Prefix_Kind'Val (Prefixes);
+                     end;
+                     Field.Epoch := Text;
                   when 6 =>
                      Field.Literal_Count := Natural (Word);
                      Field.First_Literal := Result.Literals.Last_Index + 1;
