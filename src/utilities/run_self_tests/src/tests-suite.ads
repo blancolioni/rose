@@ -30,6 +30,7 @@ with Tests.Smoke;
 with Tests.Stack;
 with Tests.Strings;
 with Tests.Streams;
+with Tests.Text;
 with Tests.Timers;
 with Tests.Unsaved_Memory;
 with Tests.Users;
@@ -53,6 +54,8 @@ package Tests.Suite is
                    Tests.Files.Writer_Test'Access,
                    Tests.Files.Untouched_Buffer_Test'Access,
                    Tests.Files.Cap_Stream_Test'Access,
+                   Tests.Text.Lines_Test'Access,
+                   Tests.Text.Line_Edit_Test'Access,
                    Tests.Processes.End_Process_Test'Access,
                    Tests.Processes.Bank_End_Test'Access,
                    Tests.Processes.Process_Limit_Test'Access,

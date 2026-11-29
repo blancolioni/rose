@@ -20,7 +20,7 @@ status=0
 pass () { echo "PASS $1"; }
 fail () { echo "FAIL $1"; status=1; }
 
-for name in echo cat list touch copy mkdir remove rename date sort; do
+for name in echo cat list touch copy mkdir remove rename date sort head; do
   if [ ! -x "$UTILITIES/$name/build/host/bin/$name" ]; then
     echo "test-host: $name isn't built for the host (make host-commands)"
     exit 2
@@ -196,6 +196,25 @@ check "sort of an unknown field fails" "1 sort: no field 'colour'" \
 rm -f "$WORK/../err.$$"
 result=$(echo hello | { sort_list size > /dev/null 2>&1; echo $?; })
 check "sort of text that isn't a list fails" "1" "$result"
+
+# head (#1156): a file read as lines of text (ADR 0047, section 6).
+
+head_file () { "$UTILITIES/head/build/host/bin/head" "$@"; }
+
+printf 'one\ntwo\r\nthree\nfour' > "$WORK/text"
+check "head of a short file" "one two three four " \
+  "$(head_file "$WORK/text" | tr '\n' ' ')"
+check "head -n 2" "one two " \
+  "$(head_file -n 2 "$WORK/text" | tr '\n' ' ')"
+check "head --count 0" "" "$(head_file --count 0 "$WORK/text")"
+printf '' > "$WORK/text"
+check "head of an empty file" "0" \
+  "$(head_file "$WORK/text" | wc -c | tr -d ' ')"
+seq 1 25 > "$WORK/text"
+check "head of a long file" "10" "$(head_file "$WORK/text" | wc -l | tr -d ' ')"
+rm -f "$WORK/text"
+result=$(head_file "$WORK/missing" > /dev/null 2>&1; echo $?)
+check "head of a missing file fails" "1" "$result"
 
 if [ $status -eq 0 ]; then
   rm -rf "$WORK"

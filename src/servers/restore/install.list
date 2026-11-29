@@ -122,4 +122,5 @@ argv               bin      save
 keytest            bin      save
 kilo               bin      save
 sort               bin      save
+head               bin      save
 petal              bin      save    requires_input_stream

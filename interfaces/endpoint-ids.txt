@@ -313,6 +313,14 @@
 16#3B6F_3C83_8AC4_99FB#  interface rose.interfaces.streams.stream
 16#3536_5BAF_5C33_A1FE#  interface rose.interfaces.streams.writer
 16#7075_68FC_1ED2_D74D#  rose.interfaces.streams.writer.write(in stream_element_array)
+16#E3CD_B12A_ACF4_61C3#  interface rose.interfaces.text.lines
+16#545A_0337_A633_14AD#  rose.interfaces.text.lines.line_count return natural
+16#C93B_98BD_0BDB_BAF9#  rose.interfaces.text.lines.get_line(in positive) return string
+16#1B27_B1B1_7546_F7E3#  interface rose.interfaces.text.transactional_lines
+16#F2B0_FCCF_80B4_C87E#  rose.interfaces.text.transactional_lines.replace_line(in positive; in string)
+16#5085_7CD3_E969_B399#  rose.interfaces.text.transactional_lines.insert_line(in positive; in string)
+16#F01E_9FF3_0DA7_834D#  rose.interfaces.text.transactional_lines.delete_line(in positive)
+16#1594_AD3B_3685_6E58#  interface rose.interfaces.text.writable_lines
 16#12DE_F1C9_8AE5_7CEA#  interface rose.interfaces.time.clock
 16#C73E_86CF_A156_3F07#  rose.interfaces.time.clock.monotonic return word_64
 16#BB0D_1B44_A85E_6467#  rose.interfaces.time.clock.realtime return word_64
