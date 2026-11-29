@@ -131,7 +131,6 @@ Rose already avoids this in two places. A program finds out what it was given fr
 - #731 and #732: `Values.Value`, and the value kinds and their spellings (sections 3 and 7).
 - #1156: `Text.Lines`, in the file command (section 6).
 - #1155: kinds in directories, the directory interface that creates a file of a kind, and the file command's role (section 1).
-- idle: `Endpoint_Id` as a type in the IDL, for `Create_File`'s `Kind`, which only `Object_Id` can carry today.
 - #1157: `Records.Sequence`, the records command, and the generic by row (sections 4 and 5).
 - ADR 0048 section 6: the amendment above.
 - The Rose Book: `files.adoc`, on what kinds of file there are.
