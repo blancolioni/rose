@@ -107,7 +107,7 @@ INSTALL_OBJECTS= \
 	$(BUILDDIR)/restore-boot_sets.o \
 	$(BUILDDIR)/rose-devices.o \
 	$(BUILDDIR)/rose-devices-port_io.o \
-	$(BUILDDIR)/rose-interfaces-time-timeout.o \
+	$(BUILDDIR)/rose-interfaces-processes-signalled.o \
 	$(BUILDDIR)/restore-boot_disk.o \
 	$(BUILDDIR)/restore-installer.o \
 	$(BUILDDIR)/rose-directories.o \

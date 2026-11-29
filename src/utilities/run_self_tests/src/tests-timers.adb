@@ -2,13 +2,11 @@ with Ada.Text_IO;
 
 with Rose.Capabilities;
 with Rose.Clock;
-with Rose.Invocation;
-with Rose.Objects;
-with Rose.System_Calls.Server;
+with Rose.Server;
+with Rose.System_Calls;
 with Rose.Words;
 
 with Rose.Interfaces.Caps.Cap;
-with Rose.Interfaces.Time.Timeout;
 with Rose.Interfaces.Time.Timer.Client;
 
 with Tests.Registry;
@@ -17,24 +15,46 @@ package body Tests.Timers is
 
    use Rose.Words;
    use type Rose.Capabilities.Capability;
-   use type Rose.Objects.Capability_Identifier;
-   use type Rose.Objects.Endpoint_Id;
 
    Tick : constant Word_64 := 10_000_000;
    --  Nanoseconds in a tick, near enough. The timer counts in ticks, and
    --  a timer can fire up to a tick before its time in milliseconds.
 
-   Late_Id      : constant Rose.Objects.Capability_Identifier := 1;
-   Early_Id     : constant Rose.Objects.Capability_Identifier := 2;
-   Destroyed_Id : constant Rose.Objects.Capability_Identifier := 3;
-   Due_Id       : constant Rose.Objects.Capability_Identifier := 4;
+   --  Each timer signals its own bit (#1073). Bits 9 to 11 are the
+   --  signal and bank tests'.
+
+   subtype Timer_Bit is Rose.Server.Signal_Bit range 12 .. 16;
+
+   Late_Bit      : constant Timer_Bit := 12;
+   Early_Bit     : constant Timer_Bit := 13;
+   Destroyed_Bit : constant Timer_Bit := 14;
+   Due_Bit       : constant Timer_Bit := 15;
+   Busy_Bit      : constant Timer_Bit := 16;
 
    Late_Time      : constant Word_64 := 400;
    Early_Time     : constant Word_64 := 150;
    Destroyed_Time : constant Word_64 := 50;
-   --  Milliseconds. They are far apart: the timer calls a timeout cap
-   --  without waiting, so a timer fires into nothing unless its caller
-   --  is already receiving.
+   Busy_Time      : constant Word_64 := 50;
+   Busy_For       : constant Word_64 := 200;
+   --  Milliseconds.
+
+   No_Bit : constant Natural := 0;
+
+   Max_Fired : constant := 8;
+   Fired      : array (1 .. Max_Fired) of Natural := (others => No_Bit);
+   Fired_At   : array (1 .. Max_Fired) of Word_64 := (others => 0);
+   Fired_Last : Natural := 0;
+   Read_Last  : Natural := 0;
+   --  The bits that were signalled, in the order Rose.Server called
+   --  their handlers, and when. Wait returns them one at a time.
+
+   procedure Record_Fired (Bit : Timer_Bit);
+
+   procedure On_Late;
+   procedure On_Early;
+   procedure On_Destroyed;
+   procedure On_Due;
+   procedure On_Busy;
 
    function Fail (Message : String) return Boolean;
    --  Report Message, and fail the test.
@@ -50,21 +70,80 @@ package body Tests.Timers is
       return False;
    end Fail;
 
+   -------------
+   -- On_Busy --
+   -------------
+
+   procedure On_Busy is
+   begin
+      Record_Fired (Busy_Bit);
+   end On_Busy;
+
+   ------------------
+   -- On_Destroyed --
+   ------------------
+
+   procedure On_Destroyed is
+   begin
+      Record_Fired (Destroyed_Bit);
+   end On_Destroyed;
+
+   ------------
+   -- On_Due --
+   ------------
+
+   procedure On_Due is
+   begin
+      Record_Fired (Due_Bit);
+   end On_Due;
+
+   --------------
+   -- On_Early --
+   --------------
+
+   procedure On_Early is
+   begin
+      Record_Fired (Early_Bit);
+   end On_Early;
+
+   -------------
+   -- On_Late --
+   -------------
+
+   procedure On_Late is
+   begin
+      Record_Fired (Late_Bit);
+   end On_Late;
+
+   ------------------
+   -- Record_Fired --
+   ------------------
+
+   procedure Record_Fired (Bit : Timer_Bit) is
+   begin
+      if Fired_Last < Max_Fired then
+         Fired_Last := Fired_Last + 1;
+         Fired (Fired_Last) := Bit;
+         Fired_At (Fired_Last) := Rose.Clock.Monotonic;
+      end if;
+   end Record_Fired;
+
    ----------------
    -- Timer_Test --
    ----------------
 
    function Timer_Test return Boolean is
-      Timer       : Rose.Interfaces.Time.Timer.Client.Timer_Client;
-      Receive_Cap : Rose.Capabilities.Capability;
-      Start       : Word_64;
-      Sent        : array (Late_Id .. Due_Id) of Rose.Capabilities.Capability;
+      Timer   : Rose.Interfaces.Time.Timer.Client.Timer_Client;
+      Context : Rose.Server.Server_Context;
+      Start   : Word_64;
+      Sent    : array (Timer_Bit) of Rose.Capabilities.Capability :=
+                  (others => Rose.Capabilities.Null_Capability);
 
       procedure Wait
-        (Id      : out Rose.Objects.Capability_Identifier;
+        (Bit     : out Natural;
          Elapsed : out Word_64);
-      --  Receive the next timeout, and return the identifier of the cap
-      --  the timer called, and the nanoseconds since Start.
+      --  The next timer to fire: its bit, and the nanoseconds from Start
+      --  to its signal's arrival. A receive can bring more than one bit.
 
       function Too_Soon
         (Elapsed      : Word_64;
@@ -75,7 +154,7 @@ package body Tests.Timers is
       --  timer's rounding before its time.
 
       procedure Delete_Caps;
-      --  Delete the caps the test made.
+      --  Delete the signal caps the test made.
 
       -----------------
       -- Delete_Caps --
@@ -86,7 +165,6 @@ package body Tests.Timers is
          for Cap of Sent loop
             Rose.System_Calls.Delete_Cap (Cap);
          end loop;
-         Rose.System_Calls.Delete_Cap (Receive_Cap);
       end Delete_Caps;
 
       ----------
@@ -94,25 +172,19 @@ package body Tests.Timers is
       ----------
 
       procedure Wait
-        (Id      : out Rose.Objects.Capability_Identifier;
+        (Bit     : out Natural;
          Elapsed : out Word_64)
       is
-         Params : aliased Rose.Invocation.Invocation_Record;
       begin
-         Rose.System_Calls.Initialize_Receive (Params, Receive_Cap);
-         Rose.System_Calls.Invoke_Capability (Params);
-         Elapsed := Rose.Clock.Monotonic - Start;
-         if Params.Control.Flags (Rose.Invocation.Error)
-           or else Params.Endpoint
-             /= Rose.Interfaces.Time.Timeout.On_Timeout_Endpoint
-         then
-            Id := 0;
-         else
-            Id := Params.Identifier;
-         end if;
+         while Read_Last = Fired_Last loop
+            Rose.Server.Receive_Message (Context);
+         end loop;
+         Read_Last := Read_Last + 1;
+         Bit := Fired (Read_Last);
+         Elapsed := Fired_At (Read_Last) - Start;
       end Wait;
 
-      Id      : Rose.Objects.Capability_Identifier;
+      Bit     : Natural;
       Elapsed : Word_64;
 
    begin
@@ -124,21 +196,30 @@ package body Tests.Timers is
       elsif Tests.Registry.Clock = Rose.Capabilities.Null_Capability then
          Ada.Text_IO.Put (" (skipped: no clock)");
          return True;
+      elsif Rose.System_Calls.Create_Signal_Capability
+        = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put (" (skipped: no Create_Signal cap)");
+         return True;
       end if;
 
       Rose.Clock.Open (Tests.Registry.Clock);
       Rose.Interfaces.Time.Timer.Client.Open (Timer, Tests.Registry.Timer);
 
-      Receive_Cap :=
-        Rose.System_Calls.Server.Create_Receive_Cap
-          (Tests.Registry.Create_Endpoint);
-      for I in Sent'Range loop
-         Sent (I) :=
-           Rose.System_Calls.Server.Create_Endpoint
-             (Create_Cap  => Tests.Registry.Create_Endpoint,
-              Endpoint_Id => Rose.Interfaces.Time.Timeout.On_Timeout_Endpoint,
-              Identifier  => I);
+      for B in Sent'Range loop
+         Sent (B) := Rose.System_Calls.Create_Signal_Cap (B);
+         if Sent (B) = Rose.Capabilities.Null_Capability then
+            Delete_Caps;
+            return Fail ("no signal cap");
+         end if;
       end loop;
+
+      Rose.Server.Set_Signal_Handler (Context, Late_Bit, On_Late'Access);
+      Rose.Server.Set_Signal_Handler (Context, Early_Bit, On_Early'Access);
+      Rose.Server.Set_Signal_Handler
+        (Context, Destroyed_Bit, On_Destroyed'Access);
+      Rose.Server.Set_Signal_Handler (Context, Due_Bit, On_Due'Access);
+      Rose.Server.Set_Signal_Handler (Context, Busy_Bit, On_Busy'Access);
 
       Start := Rose.Clock.Monotonic;
 
@@ -149,20 +230,20 @@ package body Tests.Timers is
 
       declare
          Late      : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                       Timer.Set_Timer (Word (Late_Time), Sent (Late_Id))
+                       Timer.Set_Timer (Word (Late_Time), Sent (Late_Bit))
            with Unreferenced;
          Early     : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                       Timer.Set_Timer (Word (Early_Time), Sent (Early_Id))
+                       Timer.Set_Timer (Word (Early_Time), Sent (Early_Bit))
            with Unreferenced;
          Destroyed : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
                        Timer.Set_Timer
-                         (Word (Destroyed_Time), Sent (Destroyed_Id));
+                         (Word (Destroyed_Time), Sent (Destroyed_Bit));
       begin
          Destroyed.Destroy;
       end;
 
-      Wait (Id, Elapsed);
-      if Id /= Early_Id then
+      Wait (Bit, Elapsed);
+      if Bit /= Early_Bit then
          Delete_Caps;
          return Fail ("the early timer didn't fire first");
       elsif Too_Soon (Elapsed, Early_Time) then
@@ -176,12 +257,12 @@ package body Tests.Timers is
 
       declare
          Due : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                 Timer.Set_Timer (0, Sent (Due_Id))
+                 Timer.Set_Timer (0, Sent (Due_Bit))
            with Unreferenced;
          Set_At : constant Word_64 := Rose.Clock.Monotonic - Start;
       begin
-         Wait (Id, Elapsed);
-         if Id /= Due_Id then
+         Wait (Bit, Elapsed);
+         if Bit /= Due_Bit then
             Delete_Caps;
             return Fail ("the timer that was due didn't fire next");
          elsif Elapsed - Set_At > 10 * Tick then
@@ -190,13 +271,38 @@ package body Tests.Timers is
          end if;
       end;
 
-      Wait (Id, Elapsed);
-      Delete_Caps;
+      Wait (Bit, Elapsed);
 
-      if Id /= Late_Id then
+      if Bit /= Late_Bit then
+         Delete_Caps;
          return Fail ("the late timer didn't fire last");
       elsif Too_Soon (Elapsed, Late_Time) then
+         Delete_Caps;
          return Fail ("the late timer fired too soon");
+      end if;
+
+      --  A timer that fires while the test is busy, calling the clock and
+      --  not receiving, is still there at its next receive. Before
+      --  #1073, the timer's send found nobody receiving, and was lost.
+
+      declare
+         Busy  : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
+                   Timer.Set_Timer (Word (Busy_Time), Sent (Busy_Bit))
+           with Unreferenced;
+         Until_Time : constant Word_64 :=
+                        Rose.Clock.Monotonic + Busy_For * 1_000_000;
+      begin
+         while Rose.Clock.Monotonic < Until_Time loop
+            null;
+         end loop;
+
+         Wait (Bit, Elapsed);
+      end;
+
+      Delete_Caps;
+
+      if Bit /= Busy_Bit then
+         return Fail ("the timer that fired during a call was lost");
       end if;
 
       return True;

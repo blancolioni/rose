@@ -116,8 +116,8 @@ jobs:
       - name: Test the surfaces' event queue
         run: make test-surfaces
 
-      - name: Test typed streams
-        run: make test-typed-streams
+      - name: Test lists
+        run: make test-lists
 
       - name: Test petal's decisions
         run: make -C src/utilities/petal test

@@ -3,10 +3,9 @@ with Ada.Streams;
 with Rose.Invocation;
 with Rose.Server;
 with Rose.System_Calls.Own_Bank;
-with Rose.System_Calls.Server;
+with Rose.Timer_Waits;
 with Rose.Words;
 
-with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
@@ -14,7 +13,6 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Supervisor.Server;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Storage.Bank;
-with Rose.Interfaces.Time.Timeout;
 with Rose.Interfaces.Time.Timer.Client;
 with Rose.Interfaces.Users.User.Client;
 
@@ -51,10 +49,6 @@ package body Supervisor_Loop is
    System_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
-
-   Timeout_Receive_Cap : Rose.Capabilities.Capability := 0;
-   Timeout_Send_Cap    : Rose.Capabilities.Capability := 0;
-   --  The endpoint that the timer calls when a wait is over.
 
    type Restorable_Object is
      limited new Rose.Interfaces.Processes.Restorable.Server
@@ -181,6 +175,7 @@ package body Supervisor_Loop is
         (Params,
          (Console.Terminal_Cap,
           Rose.System_Calls.Create_Endpoint_Capability,
+          Rose.System_Calls.Create_Signal_Capability,
           Timer_Interface_Cap,
           Auth_Interface_Cap));
       Rose.System_Calls.Receive_Words (Params, 1);
@@ -341,29 +336,8 @@ package body Supervisor_Loop is
    ----------
 
    procedure Wait (Milliseconds : Rose.Words.Word) is
-      Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if Timeout_Receive_Cap = Rose.Capabilities.Null_Capability then
-         Timeout_Receive_Cap :=
-           Rose.System_Calls.Server.Create_Receive_Cap
-             (Rose.System_Calls.Create_Endpoint_Capability);
-         Timeout_Send_Cap :=
-           Rose.System_Calls.Server.Create_Endpoint
-             (Rose.System_Calls.Create_Endpoint_Capability,
-              Rose.Interfaces.Time.Timeout.On_Timeout_Endpoint);
-      end if;
-
-      --  The timer calls the endpoint when the time is up, without
-      --  waiting, so the supervisor is already receiving on it by then.
-
-      declare
-         Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                    Timer.Set_Timer (Milliseconds, Timeout_Send_Cap)
-           with Unreferenced;
-      begin
-         Rose.System_Calls.Initialize_Receive (Params, Timeout_Receive_Cap);
-         Rose.System_Calls.Invoke_Capability (Params);
-      end;
+      Rose.Timer_Waits.Wait (Timer, Milliseconds);
    end Wait;
 
 end Supervisor_Loop;

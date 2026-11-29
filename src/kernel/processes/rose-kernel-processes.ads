@@ -55,6 +55,11 @@ package Rose.Kernel.Processes is
    procedure Set_Current_Invocation
      (Invocation : Rose.Invocation.Invocation_Record);
 
+   procedure Start_Invocation (Pid : Process_Id);
+   --  Pid has started an invocation, so any receive it made before is
+   --  over: it is not receiving until this invocation receives (#1229).
+   --  Invoke_Capability calls it before the cap's handler.
+
    procedure Get_Current_Invocation
      (Pid        : Process_Id;
       Invocation : out Rose.Invocation.Invocation_Record);
@@ -579,7 +584,8 @@ package Rose.Kernel.Processes is
 
    type Activity is (Other, Receiving, Calling);
    --  Receiving: blocked, waiting for a message. Calling: blocked in a
-   --  call of its own, waiting for its receiver or for the reply.
+   --  call of its own, waiting for its receiver or for the reply, or in
+   --  its own invocation that hasn't received yet (#1229).
 
    function Current_Activity
      (Pid : Process_Id)

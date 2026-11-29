@@ -5,7 +5,7 @@ with Rose.System_Calls.Server;
 with Rose.Words;
 
 with Rose.Devices.Port_IO;
-with Rose.Interfaces.Time.Timeout;
+with Rose.Interfaces.Processes.Signalled;
 
 package body Restore.Ask is
 
@@ -28,12 +28,14 @@ package body Restore.Ask is
    Backspace_Key : constant Character := Character'Val (8);
    No_Key        : constant Character := Character'Val (0);
 
-   Receive_Timeout_Cap : Rose.Capabilities.Capability :=
-                           Rose.Capabilities.Null_Capability;
-   Send_Timeout_Cap    : Rose.Capabilities.Capability :=
-                           Rose.Capabilities.Null_Capability;
-   --  The ends of the endpoint the timer sends to, made the first time
-   --  Wait is called.
+   Timer_Signal_Bit   : constant := 8;
+   Timer_Signal_Cap   : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+   Receive_Signal_Cap : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+   --  The signal cap that the timer invokes (#1073), and the cap for
+   --  receiving the kernel's Signalled message, made the first time Wait
+   --  is called.
 
    procedure Wait (Milliseconds : Rose.Words.Word);
    --  Wait for the timer.
@@ -54,6 +56,7 @@ package body Restore.Ask is
    function Can_Ask return Boolean is
    begin
       return Timer_Cap /= Rose.Capabilities.Null_Capability
+        and then Create_Signal_Cap /= Rose.Capabilities.Null_Capability
         and then Keyboard_Status_Cap /= Rose.Capabilities.Null_Capability
         and then Keyboard_Data_Cap /= Rose.Capabilities.Null_Capability;
    end Can_Ask;
@@ -186,15 +189,22 @@ package body Restore.Ask is
    ----------
 
    procedure Wait (Milliseconds : Rose.Words.Word) is
+      use type Rose.Words.Word;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if Receive_Timeout_Cap = Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Server.Create_Endpoint
-           (Create_Cap   => Create_Endpoint_Cap,
-            Endpoint_Id  => Rose.Interfaces.Time.Timeout.On_Timeout_Endpoint,
-            Identifier   => Rose.Objects.Capability_Identifier'(0),
-            Entry_Cap    => Receive_Timeout_Cap,
-            Endpoint_Cap => Send_Timeout_Cap);
+      if Receive_Signal_Cap = Rose.Capabilities.Null_Capability then
+         Timer_Signal_Cap :=
+           Rose.System_Calls.Create_Signal_Cap (Timer_Signal_Bit);
+
+         --  The kernel delivers signals only to a receive on any
+         --  endpoint or on Signalled.Signal's.
+
+         Receive_Signal_Cap :=
+           Rose.System_Calls.Server.Create_Receive_Cap
+             (Create_Cap  => Create_Endpoint_Cap,
+              Endpoint_Id => Rose.Interfaces.Processes.Signalled
+                               .Signal_Endpoint,
+              Identifier  => Rose.Objects.Capability_Identifier'(0));
       end if;
 
       --  The timer's Set_Timer returns a cap for cancelling the timer,
@@ -202,7 +212,7 @@ package body Restore.Ask is
 
       Rose.System_Calls.Initialize_Send (Params, Timer_Cap);
       Rose.System_Calls.Send_Word (Params, Milliseconds);
-      Rose.System_Calls.Send_Cap (Params, Send_Timeout_Cap);
+      Rose.System_Calls.Send_Cap (Params, Timer_Signal_Cap);
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
       if not Params.Control.Flags (Rose.Invocation.Error)
@@ -211,12 +221,14 @@ package body Restore.Ask is
          Rose.System_Calls.Delete_Cap (Params.Caps (0));
       end if;
 
-      Rose.System_Calls.Initialize_Receive (Params, Receive_Timeout_Cap);
-      Rose.System_Calls.Receive_Words
-        (Params, Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
-      Rose.System_Calls.Receive_Caps
-        (Params, Natural (Rose.Invocation.Capability_Index'Last) + 1);
-      Rose.System_Calls.Invoke_Capability (Params);
+      loop
+         Rose.System_Calls.Initialize_Receive (Params, Receive_Signal_Cap);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         exit when not Params.Control.Flags (Rose.Invocation.Error)
+           and then Params.Control.Flags (Rose.Invocation.Send_Words)
+           and then (Params.Data (0) and 2 ** Timer_Signal_Bit) /= 0;
+      end loop;
    end Wait;
 
 end Restore.Ask;

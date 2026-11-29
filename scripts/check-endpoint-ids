@@ -33,6 +33,16 @@
 # record that existed at the tag must have a default. A tag without the
 # list skips the series check of fields.
 #
+# Views are checked the same way (ADR 0048, section 5, #1226).
+# interfaces/views.txt lists every view (idle --list-views), by name, with
+# the fields it gives. It must match the interfaces, and --update writes
+# it too; init installs it as //system/views, where petal finds the view
+# to pass a command with a bound (idle#142). Within a series the views
+# are append-only, as interfaces are (ADR 0031): every line of the list at
+# the tag must still be there, unchanged, because commands bound at that
+# release read their records through them. A tag without the list skips
+# the series check of views.
+#
 # Before that tag exists (up to the frozen release itself, before it is
 # tagged), the series check is skipped. After it, a missing
 # tag is an error, since it most likely means a clone without tags.
@@ -44,6 +54,7 @@
 IDLE=${IDLE:-idle}
 LIST=interfaces/endpoint-ids.txt
 FIELDS=interfaces/record-fields.txt
+VIEWS=interfaces/views.txt
 VERSION=src/base/rose-version.ads
 
 version_part() {
@@ -67,7 +78,9 @@ gone=$(mktemp) || exit 2
 current_fields=$(mktemp) || exit 2
 tagged_fields=$(mktemp) || exit 2
 added=$(mktemp) || exit 2
-trap 'rm -f "$current" "$tagged" "$gone" "$current_fields" "$tagged_fields" "$added"' EXIT
+current_views=$(mktemp) || exit 2
+tagged_views=$(mktemp) || exit 2
+trap 'rm -f "$current" "$tagged" "$gone" "$current_fields" "$tagged_fields" "$added" "$current_views" "$tagged_views"' EXIT
 
 # Check that every line of the list at $TAG is in $current.
 
@@ -104,7 +117,7 @@ check_series() {
         return 1
     fi
     echo "check-endpoint-ids: every endpoint id of $TAG is still there"
-    check_fields
+    check_fields && check_views
 }
 
 # Check that every field of the list at $TAG is in $current_fields, and that
@@ -146,6 +159,28 @@ check_fields() {
          "and the added ones have defaults"
 }
 
+# Check that every view of the list at $TAG is in $current_views.
+
+check_views() {
+    if ! git cat-file -e "$TAG:$VIEWS" 2> /dev/null; then
+        echo "check-endpoint-ids: no $VIEWS at $TAG, so the views of the" \
+             "series are not checked"
+        return 0
+    fi
+    git show "$TAG:$VIEWS" > "$tagged_views" || exit 2
+
+    if LC_ALL=C grep -Fxv -f "$current_views" "$tagged_views" > "$gone"; then
+        echo "check-endpoint-ids: these views of $TAG have changed or" \
+             "gone:" >&2
+        cat "$gone" >&2
+        echo "  Within a release series views are only added (ADR 0031," >&2
+        echo "  ADR 0048): commands bound at $TAG read their records" >&2
+        echo "  through them. Keep each view, and the fields it gives." >&2
+        return 1
+    fi
+    echo "check-endpoint-ids: every view of $TAG is still there"
+}
+
 # shellcheck disable=SC2046
 if ! LC_ALL=C $IDLE --list-endpoints -I interfaces \
        $(LC_ALL=C ls interfaces/*.idl) > "$current"
@@ -162,10 +197,19 @@ then
     exit 2
 fi
 
+# shellcheck disable=SC2046
+if ! LC_ALL=C $IDLE --list-views -I interfaces \
+       $(LC_ALL=C ls interfaces/*.idl) > "$current_views"
+then
+    echo "check-endpoint-ids: idle --list-views failed" >&2
+    exit 2
+fi
+
 if [ "$1" = "--update" ]; then
     cp "$current" "$LIST"
     cp "$current_fields" "$FIELDS"
-    echo "check-endpoint-ids: wrote $LIST and $FIELDS"
+    cp "$current_views" "$VIEWS"
+    echo "check-endpoint-ids: wrote $LIST, $FIELDS and $VIEWS"
     check_series || exit 1
     exit 0
 fi
@@ -186,6 +230,15 @@ if ! git diff --no-index -- "$FIELDS" "$current_fields"; then
     echo "  Within a series a record only gains fields, at its end, each" >&2
     echo "  with a default (ADR 0048, section 4). If the change is meant," >&2
     echo "  run scripts/check-endpoint-ids --update, and say so in the PR." >&2
+    exit 1
+fi
+
+if ! git diff --no-index -- "$VIEWS" "$current_views"; then
+    echo "check-endpoint-ids: the views differ from $VIEWS." >&2
+    echo "  The shell passes a command the view of its bound from this" >&2
+    echo "  list, which init installs as //system/views (ADR 0048," >&2
+    echo "  section 5). If the change is meant, run" >&2
+    echo "  scripts/check-endpoint-ids --update, and say so in the PR." >&2
     exit 1
 fi
 

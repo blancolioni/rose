@@ -1,0 +1,30 @@
+--  Records for the tests of Rose.Lists (#140, #1226): Entry_Info has a
+--  default, so a list from a program that knows only Name, or a field
+--  after Count, still reads; Located has a record in it and a signed and
+--  a Boolean field; Dated is a bound, with defaults, for the views.
+
+interface Lists_Test is
+
+   type Entry_Info is record
+      Name  : String;
+      Count : Natural := 7;
+   end record;
+
+   type Place is record
+      File : String;
+      Line : Natural := 0;
+   end record;
+
+   type Located is record
+      Label : String;
+      Where : Place;
+      Level : Integer_64 := 0;
+      Flag  : Boolean := False;
+   end record;
+
+   type Dated is record
+      Stamp : Natural := 0;
+      Label : String := "none";
+   end record;
+
+end Lists_Test;

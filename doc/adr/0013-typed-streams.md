@@ -112,7 +112,7 @@ end Rose.Core.Echo;
 **As built (#1216).** The element is a record (ADR 0048), named in parentheses after the role, as `command Rose.Core.List : Streams.Standard_Output (Core.Files.File_Info)`. There is no `any` and no default parameter: a role that names no record is text.
 
 - **Each standard role names its own record,** so a filter whose input and output differ names `Streams.Standard_Input (A), Streams.Standard_Output (B)`. `Standard_IO` names none, and is for text.
-- **The command is passed its typed stream** as a `Writer` or `Reader` of `Rose.Typed_Streams`, a parameter of its procedure. The generated main makes it over the stream's cap, and flushes a `Writer` when the command returns. A text stream still goes to the run-time system, for `Ada.Text_IO`.
+- **The command is passed its typed stream** as a `Cursor` or `Writer` of `Rose.Lists.Typed` (#1226), a parameter of its procedure. The generated main makes it over the stream's cap, and flushes a `Writer` when the command returns. A text stream still goes to the run-time system, for `Ada.Text_IO`.
 - **The metadata names the record** after the stream, with its type id: `stream output 0 Core.Files.File_Info 16#...#`.
 - **`Ada.Text_IO`'s restriction is by hand for now.** A command's configuration pragmas are written by hand, so a typed command adds `No_Dependence => Ada.Text_IO` itself (#1218 for `list`).
 

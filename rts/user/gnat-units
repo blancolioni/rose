@@ -470,3 +470,28 @@ s-exnlli.ads
 s-exnlli.adb
 s-exponn.ads
 s-exponn.adb
+
+# The Wide_Wide_Character text units (#1036): Ada.Strings.Wide_Wide_Fixed,
+# Unbounded and Hash, with Wide_Wide_Maps and Wide_Wide_Search, which they
+# use; Ada.Wide_Wide_Characters.Handling, with Wide_Wide_Characters.Unicode
+# and System.UTF_32, its tables; and the spec of Ada.Wide_Wide_Text_IO. Its
+# body is Rose's own, in src/adainclude: files are UTF-8 by default, and
+# Put counts the line marks it writes, as Text_IO's does (#784).
+a-stzmap.ads
+a-stzmap.adb
+a-stzsea.ads
+a-stzsea.adb
+a-stzfix.ads
+a-stzfix.adb
+a-stzunb.ads
+a-stzunb.adb
+a-stzhas.ads
+a-stzhas.adb
+a-zchara.ads
+a-zchhan.ads
+a-zchhan.adb
+a-zchuni.ads
+a-zchuni.adb
+s-utf_32.ads
+s-utf_32.adb
+a-ztexio.ads
