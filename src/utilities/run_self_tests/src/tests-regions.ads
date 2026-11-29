@@ -14,6 +14,6 @@ package Tests.Regions is
    --  (#967). Reserve a region and write a page, release it while
    --  keeping its cap, and reserve another, which takes the slot. The
    --  old cap must not see the new region's range, write its page, or
-   --  read it. Skipped without a bank.
+   --  read it: the store refuses it (#1220). Skipped without a bank.
 
 end Tests.Regions;

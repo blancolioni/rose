@@ -23,6 +23,7 @@ package Tests.Banks is
    --  (#967). Make a sub-bank of the test bank, destroy it while keeping
    --  its cap, and make another, which takes the slot. The new bank's
    --  index must differ from the old one's, and the old cap must not see
-   --  the new bank's limits. Skipped without a bank.
+   --  the new bank's limits: the store refuses it (#1220). Skipped
+   --  without a bank.
 
 end Tests.Banks;
