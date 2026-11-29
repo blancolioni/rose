@@ -692,7 +692,10 @@ private
    procedure Assign_Object_Id (Pid : Process_Id);
    --  Give the new process in entry Pid the next object id.
 
-   Max_Registered_Endpoints : constant := 64;
+   Max_Registered_Endpoints : constant :=
+                                Rose.Objects.Max_Process_Endpoints;
+   --  The snapshot copies this table to the checkpoint's and back with
+   --  one loop, so the two are the same constant (#1198).
    type Registered_Endpoint_Record is
       record
          Endpoint     : Rose.Objects.Endpoint_Id     := 0;

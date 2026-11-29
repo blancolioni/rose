@@ -16,7 +16,8 @@ petal:
 	$(USER_IDLE) rose-core-petal.idl
 	gprbuild petal.gpr $(GPRBUILD_CARGS)
 
-# The decisions of sudo are plain Ada, so they are tested on the host.
+# The decisions of sudo, and of how a stream reaches its consumer (#1216),
+# are plain Ada, so they are tested on the host.  CI runs them.
 
 .PHONY: test
 
@@ -24,3 +25,4 @@ test:
 	mkdir -p build/test
 	cd build/test && gnatmake -gnata -I../../src -I../../src/launch \
 	    ../../test/privileges_test.adb && ./privileges_test
+	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 	    -I../../src -I../../src/launch -I../../../../library 	    -I../../../../library/rose 	    ../../test/stream_types_test.adb && ./stream_types_test

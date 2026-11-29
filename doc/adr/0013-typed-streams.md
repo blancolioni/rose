@@ -109,6 +109,13 @@ end Rose.Core.Echo;
 - **`out` parameters are unchanged.** They are for results (ADR 0012 section 1). A command whose result is a stream, such as one that opens a `File`, returns a cap.
 - **Streams are never versioned** (ADR 0012 section 3). A typed stream is live in a transactional command, as the standard streams are now.
 
+**As built (#1216).** The element is a record (ADR 0048), named in parentheses after the role, as `command Rose.Core.List : Streams.Standard_Output (Core.Files.File_Info)`. There is no `any` and no default parameter: a role that names no record is text.
+
+- **Each standard role names its own record,** so a filter whose input and output differ names `Streams.Standard_Input (A), Streams.Standard_Output (B)`. `Standard_IO` names none, and is for text.
+- **The command is passed its typed stream** as a `Writer` or `Reader` of `Rose.Typed_Streams`, a parameter of its procedure. The generated main makes it over the stream's cap, and flushes a `Writer` when the command returns. A text stream still goes to the run-time system, for `Ada.Text_IO`.
+- **The metadata names the record** after the stream, with its type id: `stream output 0 Core.Files.File_Info 16#...#`.
+- **`Ada.Text_IO`'s restriction is by hand for now.** A command's configuration pragmas are written by hand, so a typed command adds `No_Dependence => Ada.Text_IO` itself (#1218 for `list`).
+
 ### 5. The shell connects a producer to a consumer
 
 In `ls | sort size`, the shell binds `ls`'s `Standard_Output (X)` to `sort`'s `Standard_Input (Y)`:
@@ -118,6 +125,8 @@ In `ls | sort size`, the shell binds `ls`'s `Standard_Output (X)` to `sort`'s `S
 3. **If X is `Code_Point` and Y isn't,** or in any other case, the pipeline is an error, unless the user writes an explicit cast, as `ls | as File_Info | sort size` (ADR 0002 section 6).
 
 The shell does this when it builds the pipeline, before anything runs. A mismatch is reported at the prompt, and no job has started.
+
+**As built (#1216).** Petal reads each stream's record from the command's metadata, and `Petal.Stream_Types` decides: the same record, or text to text, connects; records to text get the text adapter (#1217); one record to another needs a view (ADR 0048, idle#142); and text to records is refused. Conformance is by views, not by section 6's declarations. Until there are pipes (#341) and a text adapter, the console is the only consumer, so petal refuses a command whose typed stream would reach it. Standard output redirected to a file is allowed, and the file holds the list (ADR 0048, section 7).
 
 ### 6. Conformance is nominal, and declared
 
@@ -191,7 +200,7 @@ An adapter is still useful. A `Root_Stream_Type` over a byte stream lets ordinar
 - **The syntax for a parameterised role.** The sketches above are a proposal. An alternative is a role for each element type declared in one line, as `role File_Info_Output : Stream_Writer (File_Info)`, with a rule that picks the output role.
 - **The names of the byte and typed streams.** `Stream_Reader` is a byte stream today and `Stream_Reader (Element)` is the typed one. They could share a name if bytes are the typed stream with element `Stream_Element` and the same encoding, or the typed ones could get new names.
 - **More than one typed stream.** A command with `Standard_Output (File_Info)` and a second typed stream, such as a stream of errors or progress (ADR 0002 section 7), needs a second role and a rule for which one a pipe connects to. This is the same question as the live log in a transactional command in ADR 0012.
-- **A filter's two element types.** `Standard_IO` inherits all three standard roles with the same element type, and a filter that reads `File_Info` and writes `Code_Point` has two.
+- **A filter's two element types.** `Standard_IO` inherits all three standard roles with the same element type, and a filter that reads `File_Info` and writes `Code_Point` has two. *Answered by #1216: each standard role names its own record, and `Standard_IO` is text.*
 - **The syntax for conformance and records.** The declarations in section 6 are a sketch, and so are the field mappings and the `as` cast.
 - **How conformance is checked.** For `sort size`, does the shell check each element, or only the stream's element type? Is a conformance declared in the shell's configuration visible to a job inside its membrane?
 - **A command generic over its element can't decode it.** An `any` consumer such as `head` or `wc -l` can only pass elements through undecoded. A constrained consumer such as `sort size` has to read a `Size` out of elements whose concrete type it doesn't know. Either the stream carries a type tag so that the codec can be found at run time, or the shell gives the command the conformance mapping.

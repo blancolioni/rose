@@ -80,9 +80,11 @@ package Rose.Server is
 
 private
 
-   Max_Handled_Endpoints  : constant := 64;
-   --  As many as the kernel registers for a process
-   --  (Rose.Kernel.Processes.Max_Registered_Endpoints).
+   Max_Handled_Endpoints  : constant :=
+                              Rose.Objects.Max_Process_Endpoints;
+   --  As many as the kernel registers for a process (#1198): a smaller
+   --  table would refuse a registration that the kernel accepted, and
+   --  its handler would go missing.
    Max_Endpoint_Instances : constant := 4096;
    --  An instanced server has a cap for each endpoint and object, which
    --  it keeps in one pool for all its interfaces (the body's Pool), so

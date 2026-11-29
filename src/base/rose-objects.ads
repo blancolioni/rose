@@ -12,6 +12,20 @@ package Rose.Objects is
 
    type Endpoint_Index is mod 2 ** 8;
 
+   Max_Process_Endpoints : constant := 64;
+   --  The endpoints that one process can register (#1198). It sizes the
+   --  kernel's table in the process record
+   --  (Rose.Kernel.Processes.Max_Registered_Endpoints), the table in a
+   --  checkpoint's process record (Rose.Checkpoints.Max_Saved_Endpoints)
+   --  and Rose.Server's (Max_Handled_Endpoints), which must all be equal.
+   --  Changing it changes the checkpoint format, and so needs a new
+   --  Kernel_Table_Version (#1199). Index 0 means no endpoint, so a
+   --  capability's 8-bit Endpoint field can name at most 255.
+
+   pragma Compile_Time_Error
+     (Max_Process_Endpoints > Endpoint_Index'Last,
+      "a capability's endpoint field can't name that many endpoints");
+
    type Capability_Identifier is mod 2 ** 16;
 
    type Rescinded_Count is mod 2 ** 20;
