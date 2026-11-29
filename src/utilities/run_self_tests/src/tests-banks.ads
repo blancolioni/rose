@@ -18,6 +18,15 @@ package Tests.Banks is
    --  back what was charged to it, and ends its regions. Skipped without
    --  a bank.
 
+   function Release_Test return Boolean;
+   --  A region and a dependent released through their own caps (#1220).
+   --  Regions and dependents share Release, so the store has to tell
+   --  them apart by identifier. Make a sub-bank of the test bank, a
+   --  region in it with a page written, and two dependents. Releasing
+   --  the region gives back its region and page, and its cap is refused
+   --  after; releasing one dependent leaves the other registered.
+   --  Skipped without a bank or the Create_Signal cap.
+
    function Reuse_Test return Boolean;
    --  A destroyed bank's caps don't reach the next bank in its slot
    --  (#967). Make a sub-bank of the test bank, destroy it while keeping

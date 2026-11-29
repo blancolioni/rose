@@ -367,6 +367,150 @@ package body Tests.Banks is
       Signal_Count := Signal_Count + 1;
    end On_Dependent_Bit;
 
+   ------------------
+   -- Release_Test --
+   ------------------
+
+   function Release_Test return Boolean is
+      use type Rose.Words.Word;
+      use type Rose.Words.Word_64;
+
+      subtype Bank_Class is Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      subtype Dependent_Class is
+        Rose.Interfaces.Storage.Dependent.Dependent_Object'Class;
+      package Regions renames Rose.Interfaces.Storage.Region.Client;
+
+      Page_Size : constant := 4096;
+      Data      : constant System.Storage_Elements.Storage_Array
+        (1 .. Page_Size) := (others => 16#A5#);
+      --  Not all zero, so the store keeps the page and charges for it.
+
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      function New_Signal return Rose.Capabilities.Capability
+      is (Rose.System_Calls.Create_Signal_Cap (Dependent_Bit));
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+   begin
+      Ada.Text_IO.Put ("Release test");
+
+      if Tests.Registry.Bank = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no bank)");
+         return True;
+      end if;
+
+      if Rose.System_Calls.Create_Signal_Capability
+        = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put (" (skipped: no Create_Signal cap)");
+         return True;
+      end if;
+
+      declare
+         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                       Rose.Interfaces.Storage.Bank.Client.From_Cap
+                         (Tests.Registry.Bank);
+         Sub       : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
+         First     : Dependent_Class := Sub.Add_Dependent (New_Signal);
+         Second    : Dependent_Class := Sub.Add_Dependent (New_Signal);
+         Pages     : Rose.Words.Word_64;
+         Count     : Rose.Words.Word;
+         Page_Limit   : Rose.Words.Word_64;
+         Region_Limit : Rose.Words.Word;
+         Region_Cap   : Rose.Capabilities.Capability;
+      begin
+         declare
+            Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                       Sub.Reserve_Storage (Page_Size);
+            Client : Regions.Region_Client :=
+                       Regions.From_Cap (Region.Region_Cap);
+            Base   : Rose.Objects.Object_Id;
+            Bound  : Rose.Objects.Object_Id;
+         begin
+            Region_Cap := Region.Region_Cap;
+            Client.Get_Range (Base, Bound);
+            Client.Put (Base, Data);
+            Sub.Get_Usage (Pages, Count, Page_Limit, Region_Limit);
+            Check ("a new region with a page written is charged"
+                   & Rose.Words.Word_64'Image (Pages) & " pages and"
+                   & Rose.Words.Word'Image (Count) & " regions",
+                   Pages = 1 and then Count = 1);
+
+            Region.Release;
+         end;
+
+         Sub.Get_Usage (Pages, Count, Page_Limit, Region_Limit);
+         Check ("a released region is still charged"
+                & Rose.Words.Word_64'Image (Pages) & " pages and"
+                & Rose.Words.Word'Image (Count) & " regions",
+                Pages = 0 and then Count = 0);
+
+         declare
+            Client : Regions.Region_Client := Regions.From_Cap (Region_Cap);
+            Base   : Rose.Objects.Object_Id;
+            Bound  : Rose.Objects.Object_Id;
+            Refused : Boolean := False;
+         begin
+            begin
+               Client.Get_Range (Base, Bound);
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  Refused := True;
+            end;
+            Check ("a released region's cap still works", Refused);
+         end;
+
+         Second.Release;
+
+         declare
+            Destroyed : Boolean := True;
+         begin
+            Destroyed := First.Destroyed;
+            Check ("a live bank's dependent says destroyed",
+                   not Destroyed);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Check ("releasing one dependent ended another", False);
+         end;
+
+         declare
+            Refused : Boolean := False;
+         begin
+            begin
+               if Second.Destroyed then
+                  null;
+               end if;
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  Refused := True;
+            end;
+            Check ("a released dependent's cap still works", Refused);
+         end;
+
+         First.Release;
+         Sub.Destroy;
+      end;
+
+      return Passed;
+   exception
+      when others =>
+         Ada.Text_IO.Put (": an operation failed");
+         return False;
+   end Release_Test;
+
    ----------------
    -- Reuse_Test --
    ----------------
