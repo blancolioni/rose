@@ -47,9 +47,9 @@ package body Trellis_Server is
 
    subtype Window_Index is Positive range 1 .. Max_Windows;
 
-   Windows_Allowed : constant := 1;
-   --  Windows that can exist at once: one, which has the whole root,
-   --  until the split.
+   Windows_Allowed : constant := 2;
+   --  Windows that can exist at once: one, which has the whole root, or
+   --  two, side by side, until #585 tiles more.
 
    type Window_Surface is limited new Surface_Server.Surface_Interface
      with record
@@ -146,20 +146,32 @@ package body Trellis_Server is
      (Item : in out Display_Object)
       return Rose.Capabilities.Capability;
 
-   type Window is
+   type Buffer is
       record
-         Used          : Boolean := False;
-         Area          : Trellis_Layout.Rectangle;
-         --  Where the window is on the root, which is its size.
          Region        : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
          Region_Access : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
          Address       : System.Address := System.Null_Address;
-         --  Its buffer: the Region, which only trellis holds, so that a
-         --  client can't release the buffer while trellis copies from it
-         --  (#403); the Region_Access that the client is given; and where
-         --  trellis maps it.
+      end record;
+   --  A window's buffer: the Region, which only trellis holds, so that a
+   --  client can't release the buffer while trellis copies from it
+   --  (#403); the Region_Access that the client is given; and where
+   --  trellis maps it.
+
+   type Window is
+      record
+         Used          : Boolean := False;
+         Area          : Trellis_Layout.Rectangle;
+         --  Where the window is on the root, which is its size.
+         Current       : Buffer;
+         Old           : Buffer;
+         Resized       : Boolean := False;
+         --  After a resize, Current is the new buffer, and Old the one
+         --  the client still has, until it asks for the new one with
+         --  Get_Buffer, which frees Old. Until then, Resized is True, and
+         --  the client's damage is ignored: it would be from the old
+         --  buffer, at the old size, and the window shows the background.
          Queue         : Rose.Surface_Events.Event_Queue;
          Signal        : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
@@ -207,8 +219,21 @@ package body Trellis_Server is
    procedure On_Root_Events;
    --  The root has signalled: read its events until there are none.
 
-   procedure Free_Buffer (Index : Window_Index);
-   --  Unmap and release window Index's buffer.
+   procedure Free (Item : in out Buffer);
+   --  Unmap and release Item, if it is a buffer.
+
+   function New_Buffer (Area : Trellis_Layout.Rectangle) return Buffer;
+   --  Reserve a buffer the size of Area from trellis's own bank, and map
+   --  it.
+
+   procedure Lay_Out;
+   --  Give each window its tile of the root. A window that moves or
+   --  changes size gets a new buffer, and a Size event. Then draw the
+   --  root again: the background, and the windows whose clients have
+   --  their buffers.
+
+   procedure Map_Root;
+   --  Read the root's size, and map its buffer.
 
    function Window_Count return Natural;
 
@@ -220,23 +245,13 @@ package body Trellis_Server is
      (Root   : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
       Served : out Rose.Capabilities.Capability)
    is
-      Width, Height : Word;
    begin
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
       Rose.Interfaces.Screens.Surface.Client.Open
         (Trellis_Server.Root, Root.Surface_Cap);
-      Trellis_Server.Root.Get_Size (Width, Height);
-      Root_Width := Natural (Width);
-      Root_Height := Natural (Height);
-
-      declare
-         Buffer : Rose.Interfaces.Storage.Region_Access
-           .Region_Access_Object'Class := Trellis_Server.Root.Get_Buffer;
-      begin
-         Root_Address := Rose.Shared_Regions.Map (Buffer);
-      end;
+      Map_Root;
 
       declare
          Events : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
@@ -285,25 +300,18 @@ package body Trellis_Server is
       for Index in Window_Index loop
          if not Windows (Index).Used then
             declare
-               W    : Window renames Windows (Index);
-               Area : constant Trellis_Layout.Rectangle :=
-                        Trellis_Layout.Tile
-                          (1, 1, Root_Width, Root_Height);
-               Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                        Rose.Interfaces.Storage.Bank.Client.From_Cap
-                          (Rose.System_Calls.Own_Bank.Cap);
-               Region : Rose.Interfaces.Storage.Region.Region_Object'Class
-                 := Bank.Reserve_Storage
-                   (Word_64 (Area.Width) * Word_64 (Area.Height) * 4);
+               W : Window renames Windows (Index);
             begin
-               W.Area := Area;
-               W.Region := Region.Region_Cap;
-               W.Region_Access := Region.Region_Access_Cap;
-               W.Address := Rose.Shared_Regions.Map (Region);
-               W.Signal := Rose.Capabilities.Null_Capability;
-               W.Cursor := Rose.Interfaces.Screens.Surface.Arrow;
-               Rose.Surface_Events.Clear (W.Queue);
-               W.Used := True;
+
+               --  The new window has no area yet, so Lay_Out gives it a
+               --  buffer with no Size event, and moves the others.
+
+               W := (Used   => True,
+                     Area   => (others => 0),
+                     Signal => Rose.Capabilities.Null_Capability,
+                     Cursor => Rose.Interfaces.Screens.Surface.Arrow,
+                     others => <>);
+               Lay_Out;
 
                Surface_Server.Attach (Context, Surfaces (Index)'Access);
                Reader_Server.Attach (Context, Readers (Index)'Access);
@@ -334,13 +342,14 @@ package body Trellis_Server is
                Trellis_Layout.Clip
                  (X, Y, Width, Height, W.Area.Width, W.Area.Height);
    begin
-      if not W.Used or else Trellis_Layout.Is_Empty (Part) then
+      if not W.Used or else W.Resized or else Trellis_Layout.Is_Empty (Part)
+      then
          return;
       end if;
 
       Rose.Drawing.Copy
         (Source => Rose.Drawing.To_Bitmap
-                     (W.Address, W.Area.Width, W.Area.Height),
+                     (W.Current.Address, W.Area.Width, W.Area.Height),
          Area   => (Part.X, Part.Y, Part.Width, Part.Height),
          Target => Root_Bitmap,
          X      => W.Area.X + Part.X,
@@ -418,30 +427,28 @@ package body Trellis_Server is
    is (Rose.Interfaces.Streams.Reader.Client.From_Cap
          (Readers (Item.Index).Reader_Cap));
 
-   -----------------
-   -- Free_Buffer --
-   -----------------
+   ----------
+   -- Free --
+   ----------
 
-   procedure Free_Buffer (Index : Window_Index) is
-      W : Window renames Windows (Index);
+   procedure Free (Item : in out Buffer) is
    begin
-      if W.Address /= System.Null_Address then
-         Rose.Shared_Regions.Unmap (W.Address);
-         W.Address := System.Null_Address;
+      if Item.Address /= System.Null_Address then
+         Rose.Shared_Regions.Unmap (Item.Address);
       end if;
 
-      if W.Region /= Rose.Capabilities.Null_Capability then
+      if Item.Region /= Rose.Capabilities.Null_Capability then
          declare
             Region : Rose.Interfaces.Storage.Region.Client.Region_Client :=
                        Rose.Interfaces.Storage.Region.Client.From_Cap
-                         (W.Region);
+                         (Item.Region);
          begin
             Region.Release;
          end;
-         W.Region := Rose.Capabilities.Null_Capability;
-         W.Region_Access := Rose.Capabilities.Null_Capability;
       end if;
-   end Free_Buffer;
+
+      Item := (others => <>);
+   end Free;
 
    ----------------
    -- Get_Buffer --
@@ -450,8 +457,21 @@ package body Trellis_Server is
    overriding function Get_Buffer
      (Item : in out Window_Surface)
       return Rose.Interfaces.Storage.Region_Access.Region_Access_Object'Class
-   is (Rose.Interfaces.Storage.Region_Access.Client.From_Cap
-         (Windows (Item.Index).Region_Access));
+   is
+      W : Window renames Windows (Item.Index);
+   begin
+
+      --  After a resize, the client asks for the new buffer: it has
+      --  finished with the old one.
+
+      if W.Resized then
+         Free (W.Old);
+         W.Resized := False;
+      end if;
+
+      return Rose.Interfaces.Storage.Region_Access.Client.From_Cap
+        (W.Current.Region_Access);
+   end Get_Buffer;
 
    -----------------
    -- Get_Pointer --
@@ -490,6 +510,135 @@ package body Trellis_Server is
       Height := Word (W.Area.Height);
    end Get_Size;
 
+   -------------
+   -- Lay_Out --
+   -------------
+
+   procedure Lay_Out is
+      Count    : constant Natural := Window_Count;
+      Position : Natural := 0;
+      Fresh    : array (Window_Index) of Boolean := (others => False);
+      --  The windows that are new, whose buffers have nothing in them.
+   begin
+      for Index in Window_Index loop
+         declare
+            W : Window renames Windows (Index);
+         begin
+            if W.Used then
+               Position := Position + 1;
+               declare
+                  Area : constant Trellis_Layout.Rectangle :=
+                           Trellis_Layout.Tile
+                             (Count, Position, Root_Width, Root_Height);
+                  New_Size : constant Boolean :=
+                               Area.Width /= W.Area.Width
+                               or else Area.Height /= W.Area.Height;
+               begin
+                  if Trellis_Layout.Is_Empty (W.Area) then
+
+                     --  A new window: its client asks for the buffer.
+
+                     W.Area := Area;
+                     W.Current := New_Buffer (Area);
+                     Fresh (Index) := True;
+                  elsif New_Size then
+
+                     --  The client keeps the buffer it has until it asks
+                     --  for the new one, after the Size event. If it
+                     --  hadn't asked for the last new one yet, that one is
+                     --  never seen, and goes.
+
+                     if W.Resized then
+                        Free (W.Current);
+                     else
+                        W.Old := W.Current;
+                     end if;
+                     W.Area := Area;
+                     W.Current := New_Buffer (Area);
+                     W.Resized := True;
+                     Rose.Surface_Events.Add
+                       (W.Queue, Rose.Surface_Events.Size_Event,
+                        Word_32 (Area.Width), Word_32 (Area.Height));
+                     Event_Queued (Index);
+                  else
+
+                     --  Moved, at the same size: the buffer is copied to
+                     --  its new place below.
+
+                     W.Area := Area;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+
+      --  The root again: the background, then each window that shows its
+      --  buffer. A window that is waiting for its client shows the
+      --  background, as does a new one until its first damage.
+
+      Draw_Background ((0, 0, Root_Width, Root_Height));
+      for Index in Window_Index loop
+         declare
+            W : Window renames Windows (Index);
+         begin
+            if W.Used and then not W.Resized and then not Fresh (Index) then
+               Rose.Drawing.Copy
+                 (Source => Rose.Drawing.To_Bitmap
+                              (W.Current.Address,
+                               W.Area.Width, W.Area.Height),
+                  Area   => (0, 0, W.Area.Width, W.Area.Height),
+                  Target => Root_Bitmap,
+                  X      => W.Area.X,
+                  Y      => W.Area.Y);
+            end if;
+         end;
+      end loop;
+      Damage_Root ((0, 0, Root_Width, Root_Height));
+   end Lay_Out;
+
+   --------------
+   -- Map_Root --
+   --------------
+
+   procedure Map_Root is
+      Width, Height : Word;
+   begin
+      if Root_Address /= System.Null_Address then
+         Rose.Shared_Regions.Unmap (Root_Address);
+         Root_Address := System.Null_Address;
+      end if;
+
+      Root.Get_Size (Width, Height);
+      Root_Width := Natural (Width);
+      Root_Height := Natural (Height);
+
+      declare
+         Region : Rose.Interfaces.Storage.Region_Access
+           .Region_Access_Object'Class := Root.Get_Buffer;
+      begin
+         Root_Address := Rose.Shared_Regions.Map (Region);
+      end;
+   end Map_Root;
+
+   ----------------
+   -- New_Buffer --
+   ----------------
+
+   function New_Buffer (Area : Trellis_Layout.Rectangle) return Buffer is
+      Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap
+                   (Rose.System_Calls.Own_Bank.Cap);
+      Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                 Bank.Reserve_Storage
+                   (Word_64'Max
+                      (Word_64 (Area.Width) * Word_64 (Area.Height) * 4,
+                       4));
+   begin
+      return (Region        => Region.Region_Cap,
+              Region_Access => Region.Region_Access_Cap,
+              Address       => Rose.Shared_Regions.Map (Region));
+   end New_Buffer;
+
    ------------
    -- Notify --
    ------------
@@ -509,8 +658,9 @@ package body Trellis_Server is
    procedure On_Root_Events is
       use Ada.Streams;
       use Rose.Surface_Events;
-      Buffer : Stream_Element_Array (1 .. 16 * Event_Bytes);
-      Last   : Stream_Element_Offset;
+      Buffer  : Stream_Element_Array (1 .. 16 * Event_Bytes);
+      Last    : Stream_Element_Offset;
+      Resized : Boolean := False;
    begin
       loop
          Root_Events.Read (Buffer, Last);
@@ -540,12 +690,24 @@ package body Trellis_Server is
                            exit;
                         end if;
                      end loop;
+
+                  --  The root has a new size: trellis is nested, and its
+                  --  parent laid out its windows again. Its buffer is a
+                  --  new one.
+
+                  elsif Kind = Size_Event then
+                     Resized := True;
                   end if;
                end;
                Start := Start + Event_Bytes;
             end loop;
          end;
       end loop;
+
+      if Resized then
+         Map_Root;
+         Lay_Out;
+      end if;
    end On_Root_Events;
 
    ----------
@@ -615,15 +777,13 @@ package body Trellis_Server is
       end if;
 
       --  The generated handler detaches the surface. Its events go with
-      --  it, and the background takes its place.
+      --  it, and the other windows take its place.
 
       Reader_Server.Detach (Context, Readers (Item.Index)'Access);
-      Free_Buffer (Item.Index);
-      Rose.Surface_Events.Clear (W.Queue);
-      W.Signal := Rose.Capabilities.Null_Capability;
-      W.Used := False;
-      Draw_Background (W.Area);
-      Damage_Root (W.Area);
+      Free (W.Current);
+      Free (W.Old);
+      W := (others => <>);
+      Lay_Out;
    end Release;
 
    ------------------
