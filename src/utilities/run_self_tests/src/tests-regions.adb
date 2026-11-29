@@ -210,9 +210,19 @@ package body Tests.Regions is
                    Base /= Old_Base);
             New_Region.Put (Base, Filled (2));
 
-            Old_Region.Get_Range (Old_Base, Old_Bound);
-            Check ("the released region's cap has the new region's range",
-                   Old_Base /= Base or else Old_Bound /= Bound);
+            --  The store refuses a released region's cap (#1220), which
+            --  is enough; an answer must at least not be the new
+            --  region's.
+
+            begin
+               Old_Region.Get_Range (Old_Base, Old_Bound);
+               Check ("the released region's cap has the new region's"
+                      & " range",
+                      Old_Base /= Base or else Old_Bound /= Bound);
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
 
             begin
                Old_Region.Put (Base, Filled (3));
@@ -222,9 +232,15 @@ package body Tests.Regions is
             end;
             Check ("the released region's cap wrote a page", Refused);
 
-            Old_Region.Get (Base, Data);
-            Check ("the released region's cap read the new region's page",
-                   Data /= Filled (2));
+            begin
+               Old_Region.Get (Base, Data);
+               Check ("the released region's cap read the new region's"
+                      & " page",
+                      Data /= Filled (2));
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
 
             New_Region.Get (Base, Data);
             Check ("the new region's page changed", Data = Filled (2));

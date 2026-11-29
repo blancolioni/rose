@@ -87,7 +87,7 @@ SHARED_PAGE_RELEASED = 2
 STORE_TABLE_MAGIC = 0x53544F5245544231
 STORE_TABLE_VERSION = 7
 MAX_STORE_SLOTS = 255           # Rose.Checkpoints.Max_Store_Slots (#967)
-RETIRED_GENERATION = 255
+RETIRED_GENERATION = 127      # Rose.Checkpoints.Retired_Generation (#1220)
 REGIONS_PER_PAGE = PAGE_SIZE // 32
 BANKS_PER_PAGE = PAGE_SIZE // 32
 MAX_TREE_HEIGHT = 7
@@ -419,7 +419,7 @@ def check_store_tables(log, first, last, verbose):
     region_generations = page[56:56 + MAX_STORE_SLOTS]
     bank_generations = page[56 + MAX_STORE_SLOTS:56 + 2 * MAX_STORE_SLOTS]
     retired = sum(1 for g in region_generations + bank_generations
-                  if g == RETIRED_GENERATION)
+                  if g >= RETIRED_GENERATION)
 
     # The banks come last (#518).  Each one's parent must be another bank
     # in the table, and the root bank, 1, has none.
@@ -433,7 +433,7 @@ def check_store_tables(log, first, last, verbose):
         if index == 0 or index in banks or index > MAX_STORE_SLOTS:
             return False, ("storage bank %d of %d: index %d"
                            % (i + 1, bank_count, index)), 0, regions
-        if bank_generations[index - 1] == RETIRED_GENERATION:
+        if bank_generations[index - 1] >= RETIRED_GENERATION:
             return False, ("storage bank %d is in a retired slot"
                            % index), 0, regions
         banks[index] = parent
@@ -462,7 +462,7 @@ def check_store_tables(log, first, last, verbose):
                            "%x..%x, next page %x"
                            % (i + 1, region_count, index, base, bound,
                               next_page)), 0, regions
-        if region_generations[index - 1] == RETIRED_GENERATION:
+        if region_generations[index - 1] >= RETIRED_GENERATION:
             return False, ("storage region %d is in a retired slot"
                            % index), 0, regions
         if bank not in banks:
