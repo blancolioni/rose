@@ -17,8 +17,10 @@ private package Rose.Lists.Format is
    package Unsigned renames Standard.Interfaces;
    use type Unsigned.Unsigned_32;
 
-   Format_Word   : constant Unsigned.Unsigned_32 := 16#3153_4C52#;
-   --  "RLS1" in its bytes, little-endian.
+   Format_Word   : constant Unsigned.Unsigned_32 := 16#3253_4C52#;
+   --  "RLS2" in its bytes, little-endian: the field table gives each
+   --  number's unit, prefixes and epoch (idle#118, ADR 0049). No release
+   --  wrote "RLS1", whose table had only the unit, which was empty.
 
    Header_Length : constant Storage_Count := 16;
    --  The format word, the type id and the table's length.
@@ -142,6 +144,10 @@ private package Rose.Lists.Format is
    -- Tables --
    ------------
 
+   type Prefix_Kind is (No_Prefixes, Decimal, Binary);
+   --  How a number's unit is scaled for display, by the word that the
+   --  field table gives: 0, 1 or 2 (ADR 0049, section 5).
+
    type Wire_Kind is range 1 .. 8;
    --  A field's kind in its field table (idle#145): an unsigned word or
    --  double word, a signed word or double word, a Boolean, an
@@ -166,6 +172,12 @@ private package Rose.Lists.Format is
          First_Child   : Positive := 1;
          Child_Count   : Natural := 0;
          --  A record's fields, in Table.Fields.
+         Unit          : Ada.Strings.Unbounded.Unbounded_String;
+         Prefixes      : Prefix_Kind := No_Prefixes;
+         Epoch         : Ada.Strings.Unbounded.Unbounded_String;
+         --  A number's unit, as ADR 0049 (section 5) gives it: "" and
+         --  No_Prefixes if it has none, and its epoch, "" if it isn't
+         --  a moment.
       end record;
 
    package Field_Vectors is
