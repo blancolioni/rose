@@ -8,6 +8,7 @@ with Rose.Console_IO;
 with Rose.Invocation;
 with Rose.System_Calls;
 
+with Rose.Interfaces.Caps.Bank_Constructor.Client;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Files.File.Client;
@@ -16,6 +17,7 @@ with Rose.Interfaces.Commands.Map.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client.Conversions;
 with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Streams.Reader.Client;
+with Rose.Interfaces.Screens.Surface_Console.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 
 with Restore.Checkpoints;
@@ -61,6 +63,10 @@ package body Restore.Installer is
    Writer_Ancestor : constant := 2;
    --  The ancestors of Terminal (interfaces/terminal.idl).
 
+   Terminal_Ancestor      : constant := 4;
+   --  Terminal, the ancestor of Surface_Console after Reader, Writer and
+   --  Stream (interfaces/screens-surface_console.idl, #655).
+
    Clock_Ancestor         : constant := 1;
    --  The ancestor of Clock_Admin (interfaces/clock_admin.idl).
 
@@ -77,6 +83,15 @@ package body Restore.Installer is
    --  The ps2 driver's Input_Controller, for Requires_Input_Controller.
    Input_Stream_Cap       : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
+   Surface_Console_Cap    : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   Display_Server_Cap     : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   Cap_Set_Service_Cap    : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  The console's Surface_Console interface, the display server's
+   --  Launch cap, and the cap set server's Constructor, which the console
+   --  is given once the install has finished (#655).
    Terminal_Cap           : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    Console_Writer_Cap     : Rose.Capabilities.Capability :=
@@ -333,6 +348,10 @@ package body Restore.Installer is
                Matches := Word = "test_only";
             when Requires_Input_Controller =>
                Matches := Word = "requires_input_controller";
+            when Provides_Surface_Console =>
+               Matches := Word = "provides_surface_console";
+            when Provides_Display_Server =>
+               Matches := Word = "provides_display_server";
          end case;
 
          if Matches then
@@ -732,6 +751,7 @@ package body Restore.Installer is
      (File_System : Rose.Interfaces.Files.File_System.Client
        .File_System_Client)
    is
+      use type Rose.Capabilities.Capability;
       Found : Boolean;
    begin
       For_Each_Program
@@ -752,6 +772,33 @@ package body Restore.Installer is
 
          Rose.System_Calls.Invoke_Capability (Params);
       end;
+
+      --  The console on a surface launches the display server when
+      --  Ctrl+Alt+D is typed (#655). Both the display server and the cap
+      --  set server, which it needs, are installed after the console.
+      --  The VGA console has no surface, and isn't told.
+
+      if Surface_Console_Cap /= Rose.Capabilities.Null_Capability
+        and then Display_Server_Cap /= Rose.Capabilities.Null_Capability
+        and then Cap_Set_Service_Cap /= Rose.Capabilities.Null_Capability
+      then
+         declare
+            Console : Rose.Interfaces.Screens.Surface_Console.Client
+              .Surface_Console_Client;
+            Server  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+            Service : Rose.Interfaces.Caps.Bank_Constructor.Client
+              .Bank_Constructor_Client;
+         begin
+            Rose.Interfaces.Screens.Surface_Console.Client.Open
+              (Console, Surface_Console_Cap);
+            Rose.Interfaces.Processes.Launch.Client.Open
+              (Server, Display_Server_Cap);
+            Rose.Interfaces.Caps.Bank_Constructor.Client.Open
+              (Service, Cap_Set_Service_Cap);
+            Rose.Interfaces.Screens.Surface_Console.Client
+              .Set_Display_Server (Console, Server, Service);
+         end;
+      end if;
 
    end Install;
 
@@ -936,9 +983,10 @@ package body Restore.Installer is
                         end if;
 
                         if Flags (Provides_Cap_Sets) then
-                           Send_Cap_Sets
-                             (Get_Public_Interface_From_Process
-                                (Rose.Invocation.Sent_Cap (Reply, 0)));
+                           Cap_Set_Service_Cap :=
+                             Get_Public_Interface_From_Process
+                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Send_Cap_Sets (Cap_Set_Service_Cap);
                         end if;
 
                         if Flags (Provides_Screen) then
@@ -958,6 +1006,17 @@ package body Restore.Installer is
                            Terminal_Cap :=
                              Get_Public_Interface_From_Process
                                (Rose.Invocation.Sent_Cap (Reply, 0));
+
+                           --  The console on a surface publishes
+                           --  Surface_Console, and its Terminal is an
+                           --  ancestor (#655).
+
+                           if Flags (Provides_Surface_Console) then
+                              Surface_Console_Cap := Terminal_Cap;
+                              Terminal_Cap :=
+                                Get_Ancestor_Interface
+                                  (Surface_Console_Cap, Terminal_Ancestor);
+                           end if;
                            Console_Writer_Cap :=
                              Get_Ancestor_Interface
                                (Terminal_Cap, Writer_Ancestor);
@@ -980,6 +1039,10 @@ package body Restore.Installer is
                         Rose.System_Calls.Send_Text (Reply, Name);
                         Rose.System_Calls.Send_Cap (Reply, Params.Caps (1));
                         Rose.System_Calls.Invoke_Capability (Reply);
+
+                        if Flags (Provides_Display_Server) then
+                           Display_Server_Cap := Params.Caps (1);
+                        end if;
 
                         if Name = "replaceable_test" then
                            Send_Forward_Test (Directory, Exec_Index);

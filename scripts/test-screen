@@ -23,7 +23,9 @@
 #      and turns the wheel, through QEMU's monitor, and checks the
 #      pointer's events, which the console writes to COM2 with
 #      pointer-trace on the kernel's command line: so the mouse works
-#      after a restore, which sets it up again (#588);
+#      after a restore, which sets it up again (#588); then types
+#      Ctrl+Alt+D, which moves the console onto the display server, and
+#      a command there, and Ctrl+Alt+D again, which moves it back (#655);
 #   3. waits for a checkpoint, stops the machine, and runs check-log.py on
 #      the disk.
 #
@@ -189,6 +191,28 @@ monitor "mouse_move -5 -5"
 type_text "ped
 "
 wait_for "^typed" 20 || fail "the keys were lost while the mouse moved"
+
+# The console on the display server (#655). Ctrl+Alt+D launches trellis on
+# the screen's surface and moves the console onto a surface of its, so the
+# keys come through trellis and the text is drawn through it; the console
+# traces the move. Ctrl+Alt+D again moves it back, and ends trellis.
+echo "Moving the console onto the display server"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: on\$" 30 "$mark" \
+    || fail "the console didn't move onto the display server"
+type_text "echo on-dis""play
+"
+wait_for "^on-display" 20 || fail "the console on the display server"
+
+echo "Moving the console back onto the screen"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: off\$" 30 "$mark" \
+    || fail "the console didn't move back onto the screen"
+type_text "echo on-con""sole
+"
+wait_for "^on-console" 20 || fail "the console back on the screen"
 
 echo "Waiting for a checkpoint, then stopping the machine"
 sleep 45

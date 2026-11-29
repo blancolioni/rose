@@ -15,4 +15,11 @@ interface Screens.Display is
    --  Size event when it changes. Release destroys the surface. Fails if
    --  the server has no room for another surface.
 
+
+   function Surface_Count return Word;
+   --  The number of surfaces that the server has given out and that
+   --  haven't been released. The console, which runs on a surface of the
+   --  display server (#655), goes back to the screen only when its own
+   --  is the last.
+
 end Screens.Display;

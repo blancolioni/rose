@@ -244,6 +244,8 @@ package body Tests.Display is
                           or else W2 /= Width / 2 or else H2 /= Height
                         then
                            Passed := Fail ("the halves aren't half the root");
+                        elsif Display.Surface_Count /= 2 then
+                           Passed := Fail ("the display doesn't count two");
                         end if;
 
                         --  Step 6: damage from the first surface's old
@@ -285,6 +287,8 @@ package body Tests.Display is
                               Width, Height)
                            then
                               Passed := Fail ("no Size event for the whole");
+                           elsif Display.Surface_Count /= 1 then
+                              Passed := Fail ("the display doesn't count one");
                            else
                               Draw (Surface, 0, 0, 1, 1, Drawn);
                               if Regions /= Before then
