@@ -1,0 +1,11 @@
+interface Screens.Screen : Screens.Surface is
+
+   --  The screen itself, as a surface (ADR 0022, #589): the screen
+   --  driver serves it, and memory_surface stands in for it in the tests.
+   --  Nothing draws a cursor over it, so a display server whose root is a
+   --  Screen draws the pointer's cursor itself. One whose root is a
+   --  surface of another display server draws none, since the outer one
+   --  does. A Screen is used as a Surface: it adds nothing to one but
+   --  what it is.
+
+end Screens.Screen;

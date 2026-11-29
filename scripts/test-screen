@@ -205,6 +205,22 @@ type_text "echo on-dis""play
 "
 wait_for "^on-display" 20 || fail "the console on the display server"
 
+# The pointer through trellis (#589). The console's surface is the whole
+# screen, so its pixels are the screen's. Trellis draws the cursor, which
+# the screen's own text doesn't show; the Display self test checks it.
+echo "Moving the mouse on the display server"
+pointer "pointer: 0 0 0" "the top left, through trellis" move_far -100 -100
+pointer "pointer: 10 20 0" "a move, through trellis" \
+    monitor "mouse_move 10 20"
+pointer "pointer: 10 20 1" "a button down, through trellis" \
+    monitor "mouse_button 1"
+pointer "pointer: 30 20 1" "a drag, through trellis" \
+    monitor "mouse_move 20 0"
+pointer "pointer: 30 20 0" "the button up, through trellis" \
+    monitor "mouse_button 0"
+pointer "wheel: -1" "the wheel, through trellis" \
+    monitor "mouse_move 0 0 1"
+
 echo "Moving the console back onto the screen"
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"

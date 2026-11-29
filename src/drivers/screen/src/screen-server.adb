@@ -21,7 +21,8 @@ with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Reader.Server;
-with Rose.Interfaces.Screens.Surface.Server;
+with Rose.Interfaces.Screens.Screen.Server;
+with Rose.Interfaces.Screens.Surface;
 
 with Screen.Framebuffer;
 
@@ -34,10 +35,12 @@ package body Screen.Server is
    --  The whole screen as one surface (ADR 0022, section 1). Its holder
    --  draws into the buffer, which both of them map shared, and Damage
    --  copies what it changed to the framebuffer. After a restore, the
-   --  framebuffer is mapped again and drawn from the buffer.
+   --  framebuffer is mapped again and drawn from the buffer. It is a
+   --  Screen, so that a display server on it knows to draw the pointer's
+   --  cursor (#589).
 
    type Screen_Surface is limited new
-     Rose.Interfaces.Screens.Surface.Server.Surface_Interface
+     Rose.Interfaces.Screens.Screen.Server.Screen_Interface
      and Rose.Interfaces.Processes.Restorable.Server.Restorable_Interface
      with null record;
 
@@ -79,6 +82,10 @@ package body Screen.Server is
    overriding procedure Release (Item : in out Screen_Surface);
 
    overriding procedure Restored (Item : in out Screen_Surface);
+
+   overriding function Screen_Cap
+     (Item : in out Screen_Surface)
+      return Rose.Capabilities.Capability;
 
    overriding function Surface_Cap
      (Item : in out Screen_Surface)
@@ -482,9 +489,9 @@ package body Screen.Server is
    overriding function Resource_Cap
      (Item : in out Screen_Surface)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Surface.Server.Cap_Of
+   is (Rose.Interfaces.Screens.Screen.Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Surface.Resource_Interface));
+          Rose.Interfaces.Screens.Screen.Resource_Interface));
 
    --------------------
    -- Restorable_Cap --
@@ -513,6 +520,15 @@ package body Screen.Server is
          Redraw;
       end if;
    end Restored;
+
+   ----------------
+   -- Screen_Cap --
+   ----------------
+
+   overriding function Screen_Cap
+     (Item : in out Screen_Surface)
+      return Rose.Capabilities.Capability
+   is (Rose.Interfaces.Screens.Screen.Server.Cap_Of (Server_Context, Item));
 
    ----------------
    -- Set_Cursor --
@@ -559,7 +575,7 @@ package body Screen.Server is
          Pointer_Y := Interfaces.Integer_32 (Screen.Framebuffer.Height / 2);
       end if;
 
-      Rose.Interfaces.Screens.Surface.Server.Publish
+      Rose.Interfaces.Screens.Screen.Server.Publish
         (Server_Context, The_Surface'Access);
       Rose.Interfaces.Processes.Restorable.Server.Attach
         (Server_Context, The_Surface'Access);
@@ -602,6 +618,8 @@ package body Screen.Server is
    overriding function Surface_Cap
      (Item : in out Screen_Surface)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Surface.Server.Cap_Of (Server_Context, Item));
+   is (Rose.Interfaces.Screens.Screen.Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Screen.Surface_Interface));
 
 end Screen.Server;
