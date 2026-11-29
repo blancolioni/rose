@@ -1,5 +1,6 @@
 command Rose.Core.Login
-  : Screens.Console, Caps.Create_Endpoint, Time.Timer_Service
+  : Screens.Console, Caps.Create_Endpoint, Caps.Create_Signal,
+    Time.Timer_Service
   with Summary     => "Log a user in at the console.",
        Description => """
           Login asks for a user name and a password at the console, and

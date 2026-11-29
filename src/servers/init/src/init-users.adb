@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Init_Capabilities;
 with Rose.Invocation;
 with Rose.System_Calls;
 
@@ -719,6 +720,7 @@ package body Init.Users is
          (Console,
           Create_Endpoint,
           Rescind_Cap,
+          Rose.Init_Capabilities.Create_Signal_Cap,
           Commands,
           Timer,
           Clock,

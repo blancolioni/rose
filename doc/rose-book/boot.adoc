@@ -112,8 +112,8 @@ A process that holds a cap to a boot server holds its object id, so the id has t
 | 20 | `partition` | Install media only: the boot partition | `Block_Array`, with 4096-byte blocks
 | 8 | `isofs` | Install media only: hd1 | The install media's root directory
 | 16 | `log` | The kernel's start-log capability | `Add_Log_Device`, `Append`, `Log_Reader`, and `Reset`
-| 9 | `restore` or `restore-install` | The swap and log partitions, `Add_Backing_Store`, `init`'s install endpoint, the log's `Add_Log_Device` and `Log_Reader`, and the capabilities for restoring: the kernel's restore-process, resume-process and restore-interrupt, `Storage_Checkpoint` and `Memory_Restore`, and the exit capability. `restore-install` also receives the install media, the log's `Reset`, the three partition servers for the boot loader, and, to ask before erasing hd0, the timer, the keyboard controller's status and data ports, and the boot loader's command line tag, restored-endpoint, for calling the restored `exec` and command registry on the update boot (#829), and mem's `Replacer`, for replacing the restored servers (#830) | (see <<restore-server>>)
-| 15 | `checkpoint` | The timer, enter and leave checkpoint, `Memory.Checkpoint`, log append, `Storage_Checkpoint` | --
+| 9 | `restore` or `restore-install` | The swap and log partitions, `Add_Backing_Store`, `init`'s install endpoint, the log's `Add_Log_Device` and `Log_Reader`, and the capabilities for restoring: the kernel's restore-process, resume-process and restore-interrupt, `Storage_Checkpoint` and `Memory_Restore`, and the exit capability. `restore-install` also receives the install media, the log's `Reset`, the three partition servers for the boot loader, and, to ask before erasing hd0, the timer, the keyboard controller's status and data ports, and the boot loader's command line tag, restored-endpoint, for calling the restored `exec` and command registry on the update boot (#829), mem's `Replacer`, for replacing the restored servers (#830), and create-signal, for the signal capability that the timer invokes (#1073) | (see <<restore-server>>)
+| 15 | `checkpoint` | The timer, enter and leave checkpoint, `Memory.Checkpoint`, log append, `Storage_Checkpoint`, checkpoint-hold, the log's `Last_Entry`, and create-signal, for the signal capability that the timer invokes (#1073) | --
 |===
 
 `init` launches the partition servers from the partitions that `scan` finds on hd0, using only the first of each type.
@@ -363,7 +363,7 @@ Its roles give it the console, the system caps, the command registry, the timer,
 It completes its launch call, with its `Supervisor` interface, so that `init` can go on, and then launches nothing until it is restored, so that nothing reads the console before the restart (#512).
 After that, it runs `login` and the users' sessions, one after the other, for as long as the system runs:
 
-* it launches `login`, a transient command (#524), with the console, the timer and `auth`, and waits in the launch call;
+* it launches `login`, a transient command (#524), with the console, its create-signal capability, the timer and `auth`, and waits in the launch call;
 * `login` asks for a user name and a password, checks them with `auth`, and completes with the user's `User` interface. For a wrong name or password, it waits three seconds, says `Login failed`, and asks again;
 * `supervisor` launches the user's first program, `User.First_Process` (#525), which is `petal`, as a command, against a new session bank, with the console's streams, the system caps, the command registry, the console's `Terminal`, and the user, whose home directory is `petal`'s. A user with no first program is refused;
 * the call to `petal` returns when `petal` logs out, at the end of its input (#458). `supervisor` destroys the session's bank, and launches `login` again.

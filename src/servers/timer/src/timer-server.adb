@@ -16,7 +16,8 @@ package body Timer.Server is
    type Ticks_Type is new Rose.Words.Word_64;
 
    --  Each entry holds two caps of the timer's own: Cap, the caller's,
-   --  which is invoked when the timer fires, and Control_Cap, the cap
+   --  which is invoked when the timer fires, and should be a signal cap
+   --  (ADR 0006, section 7; #1073), and Control_Cap, the cap
    --  that Set_Timer returned a copy of, for destroying it.  Both are
    --  deleted when the timer fires or is destroyed, so that a caller
    --  that waits again and again, as restore-install does while it reads
@@ -199,8 +200,16 @@ package body Timer.Server is
             Params  : aliased Rose.Invocation.Invocation_Record;
             Timeout : constant Timeout_Entry := Queue (Queue_Front);
          begin
+            --  A signal cap never waits, and its bit is kept until the
+            --  caller next receives, so the expiry isn't lost. Any
+            --  other cap is sent to without waiting, and without a
+            --  reply cap, which nothing would wait on (#213): if its
+            --  receiver isn't receiving, the expiry is lost, and giving
+            --  the right cap is the caller's business (#1073).
+
             Rose.System_Calls.Initialize_Send (Params, Timeout.Cap);
             Params.Control.Flags (Rose.Invocation.Block) := False;
+            Params.Control.Flags (Rose.Invocation.Create_Reply_Cap) := False;
             Rose.System_Calls.Invoke_Capability (Params);
             Delete_Caps (Timeout);
             Queue_Front := Queue_Front - 1;

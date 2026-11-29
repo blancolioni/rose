@@ -10,7 +10,7 @@ with Rose.System_Calls.Client;
 
 with Rose.Interfaces.Checkpoints.Checkpointer.Server;
 with Rose.Interfaces.Checkpoints.Storage_Checkpoint;
-with Rose.Interfaces.Time.Timeout.Server;
+with Rose.Interfaces.Processes.Signalled.Server;
 
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Time.Timer.Client;
@@ -26,9 +26,11 @@ package body Checkpoint.Server is
    --  The timer's control cap for the latest timeout, if it hasn't
    --  arrived yet.
 
-   Timeout_Id            : Rose.Objects.Capability_Identifier := 0;
-   --  The identifier of the latest timeout's cap. A timeout from an
-   --  earlier one is ignored.
+   Timer_Signal_Bit      : constant := 8;
+   Timer_Signal_Cap      : Rose.Capabilities.Capability :=
+                             Rose.Capabilities.Null_Capability;
+   --  The signal cap that the timer invokes when it is time for a
+   --  checkpoint (#1073).
    Enter_Checkpoint_Cap  : Rose.Capabilities.Capability;
    Leave_Checkpoint_Cap  : Rose.Capabilities.Capability;
    Memory_Checkpoint_Cap : Rose.Capabilities.Capability;
@@ -69,8 +71,11 @@ package body Checkpoint.Server is
    --  The pages of Kernel_Tables offered to the kernel, which grow when
    --  the kernel says that its tables don't fit.
 
-   procedure On_Timeout
-     (Id    : in     Rose.Objects.Capability_Identifier);
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32);
+   --  Signalled.Signal: the timer's bit means that it is time for a
+   --  checkpoint.
 
    function Take_Checkpoint
      (Id : Rose.Objects.Capability_Identifier)
@@ -90,11 +95,12 @@ package body Checkpoint.Server is
 
    procedure Set_Timer;
    --  Ask the timer for a timeout in 30 seconds, after every checkpoint
-   --  however it was started. The timer sends a timeout without waiting,
-   --  so one that arrives while the server is in a call is lost, and
-   --  the next checkpoint sets the timer again (#984). The timeout set
-   --  before is destroyed. If it was sent just before, it arrives with
-   --  an earlier identifier, and is ignored.
+   --  however it was started. The timeout set before is destroyed. The
+   --  timer signals Timer_Signal_Bit, so a timeout that comes while the
+   --  server is in a call arrives at its next receive (#1073). One that
+   --  came during a checkpoint, before this destroyed it, still
+   --  arrives, and starts another checkpoint at once: that is rare, and
+   --  does no harm.
 
    function Last_Entry return Rose.Words.Word_64;
    --  The log's last committed entry, or 0 if there is none.
@@ -182,8 +188,9 @@ package body Checkpoint.Server is
          --  it was, and the log has said why (#984).
 
          --  Only a caller of Take_Checkpoint waits for this. Meanwhile
-         --  the server is in a call, and the sends that don't wait,
-         --  from the timer and the memory server, are refused.
+         --  the server is in a call, and the memory server's sends,
+         --  which don't wait, are refused. The timer's signal waits
+         --  for the next receive (#1073).
 
          Result := not Wait_For_Commit or else Last_Entry /= Committed;
       else
@@ -219,7 +226,10 @@ package body Checkpoint.Server is
 
       Rose.Console_IO.Open (Console_Cap);
       Rose.System_Calls.Use_Capabilities
-        (Create_Endpoint => Create_Endpoint_Cap);
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Create_Signal   => Get_Cap (10));
+      Timer_Signal_Cap :=
+        Rose.System_Calls.Create_Signal_Cap (Timer_Signal_Bit);
 
       --  Nothing reads the cap set again (#826).
 
@@ -229,9 +239,9 @@ package body Checkpoint.Server is
         (Client    => Timer,
          Set_Timer => Timer_Cap);
 
-      Rose.Interfaces.Time.Timeout.Server.Create_Server
+      Rose.Interfaces.Processes.Signalled.Server.Create_Server
         (Server_Context => Server_Context,
-         On_Timeout     => On_Timeout'Access);
+         Signal         => On_Signal'Access);
       Rose.Interfaces.Checkpoints.Checkpointer.Server.Attach_Interface
         (Server_Context     => Server_Context,
          Take_Checkpoint    => Take_Checkpoint'Access,
@@ -399,20 +409,19 @@ package body Checkpoint.Server is
       Rose.System_Calls.Invoke_Capability (Params);
    end Leave_Checkpoint;
 
-   ----------------
-   -- On_Timeout --
-   ----------------
+   ---------------
+   -- On_Signal --
+   ---------------
 
-   procedure On_Timeout
-     (Id    : in     Rose.Objects.Capability_Identifier)
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32)
    is
-      use type Rose.Objects.Capability_Identifier;
+      pragma Unreferenced (Id);
+      use type Rose.Words.Word_32;
       Taken : Boolean with Unreferenced;
    begin
-      --  A timeout destroyed by the last checkpoint, but already sent,
-      --  has nothing to do: that checkpoint set the timer again.
-
-      if Id /= Timeout_Id or else not Has_Timeout then
+      if (Bits and 2 ** Timer_Signal_Bit) = 0 or else not Has_Timeout then
          return;
       end if;
 
@@ -420,7 +429,7 @@ package body Checkpoint.Server is
       Has_Timeout := False;
 
       Taken := Checkpoint (Wait_For_Commit => False);
-   end On_Timeout;
+   end On_Signal;
 
    ------------------------
    -- Request_Checkpoint --
@@ -441,28 +450,18 @@ package body Checkpoint.Server is
    ---------------
 
    procedure Set_Timer is
-      use type Rose.Objects.Capability_Identifier;
-      Cap : Rose.Capabilities.Capability;
    begin
       if Has_Timeout then
          Rose.Interfaces.Caps.Cap.Client.Destroy (Timeout_Cap);
          Rose.Interfaces.Caps.Cap.Client.Close (Timeout_Cap);
       end if;
 
-      Timeout_Id := Timeout_Id + 1;
-      Cap := Rose.Server.Create_Endpoint
-        (Rose.Interfaces.Time.Timeout.On_Timeout_Endpoint, Timeout_Id);
-
       Timeout_Cap :=
         Rose.Interfaces.Time.Timer.Client.Set_Timer
           (Item         => Timer,
            Milliseconds => 30_000,
-           Cap          => Cap);
+           Cap          => Timer_Signal_Cap);
       Has_Timeout := True;
-
-      --  The timer has its own copy of the cap.
-
-      Rose.System_Calls.Delete_Cap (Cap);
    end Set_Timer;
 
    ------------------
