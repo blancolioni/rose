@@ -2257,17 +2257,31 @@ package body Rose.Kernel.Processes is
       P.Signals := P.Signals or 2 ** Bit;
 
       --  A process that is waiting to receive is told now. One that is
-      --  waiting for a reply, or that has a restore notice to come
-      --  first, is told when it next receives. So is a process that
-      --  signals itself, which is in its own invocation, not receiving
-      --  (#1229).
+      --  waiting for a reply is told when it next receives. So is a
+      --  process that signals itself, which is in its own invocation,
+      --  not receiving (#1229).
 
       if Signal_Endpoint /= 0
         and then not P.Flags (Wait_Reply)
-        and then not P.Flags (Restore_Notice)
         and then Is_Blocked_On_Endpoint (Process, Signal_Endpoint)
       then
-         Send_Signals (Process);
+         declare
+            Receiving_On : constant Rose.Objects.Endpoint_Index :=
+                             (if P.Flags (Receive_Any) then 0
+                              else Cap_Layout (Process, P.Receive_Cap)
+                                .Header.Endpoint);
+         begin
+            --  A restore notice comes first, but only on a receive that
+            --  can take it: on any endpoint, or on Restored's. A process
+            --  that receives only on Signal's, as Rose.Timer_Waits does,
+            --  is told now. Its bit used to wait for another receive, and
+            --  the supervisor waited for the timer until the next restore
+            --  (#1239).
+
+            if not Has_Restore_Notice (Process, Receiving_On) then
+               Send_Signals (Process);
+            end if;
+         end;
       end if;
    end Raise_Signal;
 

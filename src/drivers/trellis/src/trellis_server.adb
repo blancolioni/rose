@@ -1,10 +1,10 @@
-with Ada.Streams;
 with System.Storage_Elements;
 
 with Interfaces;
 
 with Rose.Drawing;
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.Server;
 with Rose.Shared_Regions;
 with Rose.Surface_Events;
@@ -32,6 +32,7 @@ package body Trellis_Server is
    use type System.Address;
    use type Rose.Capabilities.Capability;
 
+   package Display_Server renames Rose.Interfaces.Screens.Display.Server;
    package Surface_Server renames Rose.Interfaces.Screens.Surface.Server;
    package Reader_Server renames
      Rose.Interfaces.Streams.Releasable_Reader.Server;
@@ -47,13 +48,17 @@ package body Trellis_Server is
 
    subtype Window_Index is Positive range 1 .. Max_Windows;
 
+   subtype Object_Index is Natural range 0 .. Max_Windows;
+   --  The window of a surface or of its events, or 0 for the spares,
+   --  which belong to no window.
+
    Windows_Allowed : constant := 2;
    --  Windows that can exist at once: one, which has the whole root, or
    --  two, side by side, until #585 tiles more.
 
    type Window_Surface is limited new Surface_Server.Surface_Interface
      with record
-        Index : Window_Index := 1;
+        Index : Object_Index := 0;
      end record;
    --  A client's surface, served by trellis.
 
@@ -105,7 +110,7 @@ package body Trellis_Server is
    type Window_Events is limited new
      Reader_Server.Releasable_Reader_Interface
      with record
-        Index : Window_Index := 1;
+        Index : Object_Index := 0;
      end record;
    --  A client's surface's events. They are a Releasable_Reader only so
    --  that trellis can detach them when the surface is released, which
@@ -181,14 +186,69 @@ package body Trellis_Server is
          --  The shape it asked for, which is drawn from #589.
       end record;
 
-   Context     : Rose.Server.Server_Context;
+   Context     : aliased Rose.Server.Server_Context;
    The_Display : aliased Display_Object;
    Windows     : array (Window_Index) of Window;
    Surfaces    : array (Window_Index) of aliased Window_Surface;
    Readers     : array (Window_Index) of aliased Window_Events;
 
+   Spare_Surface : aliased Window_Surface;
+   Spare_Reader  : aliased Window_Events;
+   --  A surface and its events that are attached when trellis starts, and
+   --  never given out. A server package registers its endpoints when its
+   --  first object is attached, so without them, a version that had had a
+   --  window would have endpoints that a new version with none lacks, and
+   --  the kernel would refuse to swap them (ADR 0032, #866). A call to
+   --  either fails.
+
+   Buffers : Rose.Capabilities.Capability :=
+               Rose.Capabilities.Null_Capability;
+   --  A bank below trellis's own, which the windows' buffers are reserved
+   --  from. When a new version takes over, the old version's own bank is
+   --  destroyed, but the banks below it move to the new version (ADR 0032,
+   --  section 5), so the buffers, and the clients' caps to them, outlive
+   --  the handover.
+
+   Service_Cap : Rose.Capabilities.Capability :=
+                   Rose.Capabilities.Null_Capability;
+   --  The cap set server's Constructor, for Rose.Replacement.
+
+   Taken_Over  : Boolean := False;
+   Display_Id  : Rose.Objects.Capability_Identifier := 0;
+   Surface_Ids : array (Window_Index) of Rose.Objects.Capability_Identifier :=
+                   (others => 0);
+   Reader_Ids  : array (Window_Index) of Rose.Objects.Capability_Identifier :=
+                   (others => 0);
+   --  The identifiers of the objects in the version that this one took
+   --  over from, if it did.
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of trellis's part of the state (ADR 0032):
+   --
+   --    the Display's identifier
+   --    for each window, whether it is used, and for each that is:
+   --      the identifiers of its surface and of its events
+   --      its area, its Resized flag, its cursor, and its queue of events
+   --
+   --  and the caps that it names:
+   --
+   --    Buffers              the bank of the windows' buffers
+   --    Root_Events          the root's events
+   --    Window.I.Region      window I's buffer, Current: Region
+   --    Window.I.Access      and Region_Access
+   --    Window.I.Old_Region  its Old buffer, if it has one
+   --    Window.I.Old_Access
+   --    Window.I.Signal      its client's signal cap, if it gave one
+   --
+   --  Root and Cap_Set_Service are the command's arguments, which
+   --  Rose.Replacement hands over (#901). The root's signal cap names
+   --  trellis's object id, which the new version takes, so the root goes
+   --  on signalling it without being told.
+
    Root          : Rose.Interfaces.Screens.Surface.Client.Surface_Client;
    Root_Events   : Rose.Interfaces.Streams.Reader.Client.Reader_Client;
+   Root_Events_Cap : Rose.Capabilities.Capability :=
+                       Rose.Capabilities.Null_Capability;
    Root_Address  : System.Address := System.Null_Address;
    Root_Width    : Natural := 0;
    Root_Height   : Natural := 0;
@@ -205,6 +265,9 @@ package body Trellis_Server is
 
    function Root_Bitmap return Rose.Drawing.Bitmap
    is (Rose.Drawing.To_Bitmap (Root_Address, Root_Width, Root_Height));
+
+   function Cap_Prefix (Index : Window_Index) return String;
+   --  The start of the names of window Index's caps in the state.
 
    procedure Damage_Root (Area : Trellis_Layout.Rectangle);
    --  Tell the root that Area of its buffer has changed.
@@ -232,51 +295,117 @@ package body Trellis_Server is
    --  root again: the background, and the windows whose clients have
    --  their buffers.
 
+   procedure Map_Buffer (Item : in out Buffer);
+   --  Map Item, if it is a buffer.
+
    procedure Map_Root;
    --  Read the root's size, and map its buffer.
 
    function Window_Count return Natural;
 
-   --------------------
+   function Window_Of (Index : Object_Index) return Window_Index;
+   --  Index, which a call names through a surface or its events. A spare
+   --  belongs to no window, and a call to one fails.
+
+   ----------------
+   -- Cap_Prefix --
+   ----------------
+
+   function Cap_Prefix (Index : Window_Index) return String is
+      Image : constant String := Window_Index'Image (Index);
+   begin
+      return "Window." & Image (Image'First + 1 .. Image'Last) & ".";
+   end Cap_Prefix;
+
+   -------------------
    -- Create_Server --
-   --------------------
+   -------------------
 
    procedure Create_Server
-     (Root   : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
-      Served : out Rose.Capabilities.Capability)
+     (Root            : in out
+        Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+      Cap_Set_Service : Rose.Capabilities.Capability;
+      Served          : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
    is
    begin
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
+      if not Taken_Over then
+         Service_Cap := Cap_Set_Service;
+      end if;
+
       Rose.Interfaces.Screens.Surface.Client.Open
         (Trellis_Server.Root, Root.Surface_Cap);
       Map_Root;
-
-      declare
-         Events : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
-                    Trellis_Server.Root.Events;
-      begin
-         Rose.Interfaces.Streams.Reader.Client.Open
-           (Root_Events, Events.Reader_Cap);
-      end;
-
-      Draw_Background ((0, 0, Root_Width, Root_Height));
-      Damage_Root ((0, 0, Root_Width, Root_Height));
 
       for Index in Window_Index loop
          Surfaces (Index).Index := Index;
          Readers (Index).Index := Index;
       end loop;
 
-      Rose.Interfaces.Screens.Display.Server.Publish
-        (Context, The_Display'Access);
+      if Taken_Over then
+
+         --  The root's buffer has the screen that the old version drew,
+         --  and the windows' buffers are as it left them: map them, and
+         --  attach each object with the identifier that its clients' caps
+         --  name. The root's signal cap names trellis's object id, which
+         --  is this version's once the handover commits, so the root
+         --  isn't asked for a new one: if the handover fails, the old
+         --  version goes on hearing from the root.
+
+         Display_Server.Attach (Context, The_Display'Access, Display_Id);
+         for Index in Window_Index loop
+            if Windows (Index).Used then
+               Map_Buffer (Windows (Index).Current);
+               Map_Buffer (Windows (Index).Old);
+               Surface_Server.Attach
+                 (Context, Surfaces (Index)'Access, Surface_Ids (Index));
+               Reader_Server.Attach
+                 (Context, Readers (Index)'Access, Reader_Ids (Index));
+            end if;
+         end loop;
+      else
+         declare
+            Own  : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                     Rose.Interfaces.Storage.Bank.Client.From_Cap
+                       (Rose.System_Calls.Own_Bank.Cap);
+            Bank : constant Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                     Own.Create_Sub_Bank (0, 0);
+         begin
+            Buffers := Bank.Bank_Cap;
+         end;
+
+         declare
+            Events : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
+                       Trellis_Server.Root.Events;
+         begin
+            Root_Events_Cap := Events.Reader_Cap;
+            Rose.Interfaces.Streams.Reader.Client.Open
+              (Root_Events, Root_Events_Cap);
+         end;
+
+         Draw_Background ((0, 0, Root_Width, Root_Height));
+         Damage_Root ((0, 0, Root_Width, Root_Height));
+
+         Display_Server.Publish (Context, The_Display'Access);
+      end if;
+
+      Surface_Server.Attach (Context, Spare_Surface'Access);
+      Reader_Server.Attach (Context, Spare_Reader'Access);
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Service_Cap);
+
       Served := The_Display.Display_Cap;
+      Control := Rose.Replacement.Replaceable_Cap;
 
       Rose.Server.Set_Signal_Handler
         (Context, Root_Signal_Bit, On_Root_Events'Access);
-      Trellis_Server.Root.Notify
-        (Rose.System_Calls.Create_Signal_Cap (Root_Signal_Bit));
+      if not Taken_Over then
+         Trellis_Server.Root.Notify
+           (Rose.System_Calls.Create_Signal_Cap (Root_Signal_Bit));
+      end if;
    end Create_Server;
 
    --------------------
@@ -337,7 +466,7 @@ package body Trellis_Server is
       Width  : Rose.Words.Word;
       Height : Rose.Words.Word)
    is
-      W    : Window renames Windows (Item.Index);
+      W    : Window renames Windows (Window_Of (Item.Index));
       Part : constant Trellis_Layout.Rectangle :=
                Trellis_Layout.Clip
                  (X, Y, Width, Height, W.Area.Width, W.Area.Height);
@@ -425,7 +554,7 @@ package body Trellis_Server is
      (Item : in out Window_Surface)
       return Rose.Interfaces.Streams.Reader.Reader_Object'Class
    is (Rose.Interfaces.Streams.Reader.Client.From_Cap
-         (Readers (Item.Index).Reader_Cap));
+         (Readers (Window_Of (Item.Index)).Reader_Cap));
 
    ----------
    -- Free --
@@ -458,7 +587,7 @@ package body Trellis_Server is
      (Item : in out Window_Surface)
       return Rose.Interfaces.Storage.Region_Access.Region_Access_Object'Class
    is
-      W : Window renames Windows (Item.Index);
+      W : Window renames Windows (Window_Of (Item.Index));
    begin
 
       --  After a resize, the client asks for the new buffer: it has
@@ -504,7 +633,7 @@ package body Trellis_Server is
       Width  : out Rose.Words.Word;
       Height : out Rose.Words.Word)
    is
-      W : Window renames Windows (Item.Index);
+      W : Window renames Windows (Window_Of (Item.Index));
    begin
       Width := Word (W.Area.Width);
       Height := Word (W.Area.Height);
@@ -596,6 +725,24 @@ package body Trellis_Server is
       Damage_Root ((0, 0, Root_Width, Root_Height));
    end Lay_Out;
 
+   ----------------
+   -- Map_Buffer --
+   ----------------
+
+   procedure Map_Buffer (Item : in out Buffer) is
+   begin
+      if Item.Region_Access /= Rose.Capabilities.Null_Capability then
+         declare
+            Region : Rose.Interfaces.Storage.Region_Access.Client
+              .Region_Access_Client :=
+                Rose.Interfaces.Storage.Region_Access.Client.From_Cap
+                  (Item.Region_Access);
+         begin
+            Item.Address := Rose.Shared_Regions.Map (Region);
+         end;
+      end if;
+   end Map_Buffer;
+
    --------------
    -- Map_Root --
    --------------
@@ -626,8 +773,7 @@ package body Trellis_Server is
 
    function New_Buffer (Area : Trellis_Layout.Rectangle) return Buffer is
       Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                 Rose.Interfaces.Storage.Bank.Client.From_Cap
-                   (Rose.System_Calls.Own_Bank.Cap);
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Buffers);
       Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
                  Bank.Reserve_Storage
                    (Word_64'Max
@@ -648,7 +794,7 @@ package body Trellis_Server is
       Signal : Rose.Capabilities.Capability)
    is
    begin
-      Windows (Item.Index).Signal := Signal;
+      Windows (Window_Of (Item.Index)).Signal := Signal;
    end Notify;
 
    --------------------
@@ -719,7 +865,7 @@ package body Trellis_Server is
       Buffer : out Ada.Streams.Stream_Element_Array;
       Last   : out Ada.Streams.Stream_Element_Offset)
    is
-      W : Window renames Windows (Item.Index);
+      W : Window renames Windows (Window_Of (Item.Index));
    begin
       if Rose.Surface_Events.Is_Empty (W.Queue)
         and then W.Signal = Rose.Capabilities.Null_Capability
@@ -731,6 +877,77 @@ package body Trellis_Server is
          Rose.Surface_Events.Take (W.Queue, Buffer, Last);
       end if;
    end Read;
+
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "trellis: unknown format";
+      end if;
+
+      --  A saved state names no caps, and its buffers can't be restored:
+      --  trellis only takes over from a running version.
+
+      Buffers := Named.Cap ("Buffers");
+      Root_Events_Cap := Named.Cap ("Root_Events");
+      if Buffers = Rose.Capabilities.Null_Capability
+        or else Root_Events_Cap = Rose.Capabilities.Null_Capability
+      then
+         raise Rose.Replacement.Bad_State
+           with "trellis: no buffers to take over";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Display_Id);
+
+      for Index in Window_Index loop
+         declare
+            W      : Window renames Windows (Index);
+            Prefix : constant String := Cap_Prefix (Index);
+         begin
+            Boolean'Read (Stream, W.Used);
+            if W.Used then
+               Rose.Objects.Capability_Identifier'Read
+                 (Stream, Surface_Ids (Index));
+               Rose.Objects.Capability_Identifier'Read
+                 (Stream, Reader_Ids (Index));
+               Trellis_Layout.Rectangle'Read (Stream, W.Area);
+               Boolean'Read (Stream, W.Resized);
+               Rose.Interfaces.Screens.Surface.Cursor_Shape'Read
+                 (Stream, W.Cursor);
+               Rose.Surface_Events.Event_Queue'Read (Stream, W.Queue);
+               W.Current :=
+                 (Region        => Named.Cap (Prefix & "Region"),
+                  Region_Access => Named.Cap (Prefix & "Access"),
+                  Address       => System.Null_Address);
+               W.Old :=
+                 (Region        => Named.Cap (Prefix & "Old_Region"),
+                  Region_Access => Named.Cap (Prefix & "Old_Access"),
+                  Address       => System.Null_Address);
+               W.Signal := Named.Cap (Prefix & "Signal");
+
+               if W.Current.Region = Rose.Capabilities.Null_Capability
+                 or else W.Current.Region_Access
+                   = Rose.Capabilities.Null_Capability
+               then
+                  raise Rose.Replacement.Bad_State
+                    with "trellis: a window has no buffer";
+               end if;
+            end if;
+         end;
+      end loop;
+
+      Rose.Interfaces.Streams.Reader.Client.Open
+        (Root_Events, Root_Events_Cap);
+      Taken_Over := True;
+   end Read_State;
 
    ----------------
    -- Reader_Cap --
@@ -770,7 +987,7 @@ package body Trellis_Server is
    -------------
 
    overriding procedure Release (Item : in out Window_Surface) is
-      W : Window renames Windows (Item.Index);
+      W : Window renames Windows (Window_Of (Item.Index));
    begin
       if not W.Used then
          return;
@@ -779,7 +996,7 @@ package body Trellis_Server is
       --  The generated handler detaches the surface. Its events go with
       --  it, and the other windows take its place.
 
-      Reader_Server.Detach (Context, Readers (Item.Index)'Access);
+      Reader_Server.Detach (Context, Readers (Window_Of (Item.Index))'Access);
       Free (W.Current);
       Free (W.Old);
       W := (others => <>);
@@ -817,7 +1034,7 @@ package body Trellis_Server is
       Shape : Rose.Interfaces.Screens.Surface.Cursor_Shape)
    is
    begin
-      Windows (Item.Index).Cursor := Shape;
+      Windows (Window_Of (Item.Index)).Cursor := Shape;
    end Set_Cursor;
 
    ------------------
@@ -852,5 +1069,83 @@ package body Trellis_Server is
       end loop;
       return Count;
    end Window_Count;
+
+   ---------------
+   -- Window_Of --
+   ---------------
+
+   function Window_Of (Index : Object_Index) return Window_Index is
+   begin
+      if Index = 0 then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "not a surface of trellis";
+      end if;
+      return Index;
+   end Window_Of;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      procedure Add
+        (Name : String;
+         Cap  : Rose.Capabilities.Capability);
+      --  Name Cap, if it is a cap.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add
+        (Name : String;
+         Cap  : Rose.Capabilities.Capability)
+      is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Named.Add (Name, Cap);
+         end if;
+      end Add;
+
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Display_Server.Identifier_Of (Context, The_Display'Access));
+
+      for Index in Window_Index loop
+         declare
+            W      : Window renames Windows (Index);
+            Prefix : constant String := Cap_Prefix (Index);
+         begin
+            Boolean'Write (Stream, W.Used);
+            if W.Used then
+               Rose.Objects.Capability_Identifier'Write
+                 (Stream,
+                  Surface_Server.Identifier_Of
+                    (Context, Surfaces (Index)'Access));
+               Rose.Objects.Capability_Identifier'Write
+                 (Stream,
+                  Reader_Server.Identifier_Of
+                    (Context, Readers (Index)'Access));
+               Trellis_Layout.Rectangle'Write (Stream, W.Area);
+               Boolean'Write (Stream, W.Resized);
+               Rose.Interfaces.Screens.Surface.Cursor_Shape'Write
+                 (Stream, W.Cursor);
+               Rose.Surface_Events.Event_Queue'Write (Stream, W.Queue);
+               Add (Prefix & "Region", W.Current.Region);
+               Add (Prefix & "Access", W.Current.Region_Access);
+               Add (Prefix & "Old_Region", W.Old.Region);
+               Add (Prefix & "Old_Access", W.Old.Region_Access);
+               Add (Prefix & "Signal", W.Signal);
+            end if;
+         end;
+      end loop;
+
+      Add ("Buffers", Buffers);
+      Add ("Root_Events", Root_Events_Cap);
+   end Write_State;
 
 end Trellis_Server;
