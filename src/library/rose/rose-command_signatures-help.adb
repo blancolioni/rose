@@ -14,7 +14,7 @@ package body Rose.Command_Signatures.Help is
          Put (" [OPTION]...");
       end if;
       for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
-         if Argument.Short_Name = ' ' then
+         if Argument.Short_Name = ' ' and then not Argument.Is_View then
             declare
                Upper : String := Value (Item, Argument.Name);
             begin
@@ -44,7 +44,9 @@ package body Rose.Command_Signatures.Help is
       --  so it is only in the usage line.
 
       for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
-         if Argument.Of_Type /= String_List_Type then
+         if Argument.Of_Type /= String_List_Type
+           and then not Argument.Is_View
+         then
             declare
                Long : String := Value (Item, Argument.Name);
             begin

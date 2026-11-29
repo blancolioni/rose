@@ -11,6 +11,7 @@
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 UTILITIES=$HERE/../src/utilities
+TESTS=$HERE/../src/tests
 
 mkdir -p "${ROSE_TEST_DIR:-$HOME/scratch}"
 WORK=$(mktemp -d "${ROSE_TEST_DIR:-$HOME/scratch}/rose-host.XXXXXX") || exit 2
@@ -19,8 +20,14 @@ status=0
 pass () { echo "PASS $1"; }
 fail () { echo "FAIL $1"; status=1; }
 
-for name in echo cat list touch copy mkdir remove rename date; do
+for name in echo cat list touch copy mkdir remove rename date sort; do
   if [ ! -x "$UTILITIES/$name/build/host/bin/$name" ]; then
+    echo "test-host: $name isn't built for the host (make host-commands)"
+    exit 2
+  fi
+done
+for name in make_files show_files; do
+  if [ ! -x "$TESTS/$name/build/host/bin/$name" ]; then
     echo "test-host: $name isn't built for the host (make host-commands)"
     exit 2
   fi
@@ -154,6 +161,41 @@ case $out in
 esac
 run date
 check "date writes UTC" "0 1" "$code $(echo "$out" | grep -c ' UTC ')"
+
+# sort (#1226): a command generic over its records (idle#142), on lists of
+# Core.Files.File_Info that make_files writes from NAME:SIZE, read back as
+# "NAME SIZE" lines by show_files. Both are built only for the host, in
+# src/tests.
+
+make_files () { "$TESTS/make_files/build/host/bin/make_files" "$@"; }
+show_files () { "$TESTS/show_files/build/host/bin/show_files" "$@"; }
+sort_list () { "$UTILITIES/sort/build/host/bin/sort" "$@"; }
+
+shown () { show_files | tr '\n' ' '; }
+
+(cd "$WORK" && make_files a:3 b:1 c:2 > in.list)
+check "sort by a number" "b 1 c 2 a 3 " \
+  "$(cd "$WORK" && sort_list size in.list | shown)"
+check "sort -r" "a 3 c 2 b 1 " \
+  "$(cd "$WORK" && sort_list -r size in.list | shown)"
+check "sort by a string, from standard input" "a 0 b 0 c 0 " \
+  "$(make_files b:0 a:0 c:0 | sort_list name | shown)"
+check "sort keeps the order of equal keys" "c 0 a 1 b 1 d 1 " \
+  "$(make_files a:1 b:1 c:0 d:1 | sort_list SIZE | shown)"
+check "sort by an enumeration" "a 1 b 2 " \
+  "$(make_files a:1 b:2 | sort_list kind | shown)"
+check "sort of an empty list" "0" \
+  "$(sort_list size < /dev/null | wc -c | tr -d ' ')"
+(cd "$WORK" && sort_list --key size --input in.list sorted.list)
+check "sort to a file named for Output" "b 1 c 2 a 3 " \
+  "$(cd "$WORK" && show_files sorted.list | tr '\n' ' ')"
+rm -f "$WORK/in.list" "$WORK/sorted.list"
+result=$(make_files a:1 | { sort_list colour > /dev/null 2> "$WORK/../err.$$"; echo $?; })
+check "sort of an unknown field fails" "1 sort: no field 'colour'" \
+  "$result $(cat "$WORK/../err.$$")"
+rm -f "$WORK/../err.$$"
+result=$(echo hello | { sort_list size > /dev/null 2>&1; echo $?; })
+check "sort of text that isn't a list fails" "1" "$result"
 
 if [ $status -eq 0 ]; then
   rm -rf "$WORK"

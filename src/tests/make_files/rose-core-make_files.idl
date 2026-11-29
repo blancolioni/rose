@@ -1,0 +1,10 @@
+command Rose.Core.Make_Files
+  with Summary => "Write a list of file records, for the host tests."
+is
+   Output : in Streams.Writer (Core.Files.File_Info)
+     := Streams.Standard_Output
+     with Short_Name => 'o',
+          Help       => "where to write the list";
+   Entries : String_List
+     with Help => "NAME:SIZE for each record, in order";
+end Rose.Core.Make_Files;
