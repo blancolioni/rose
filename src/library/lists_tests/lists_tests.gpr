@@ -24,6 +24,9 @@ project Lists_Tests is
       for Switches ("rose-lists-typed.adb") use Checked;
       for Switches ("rose-lists-any.adb") use Checked;
       for Switches ("rose-lists-any-views.adb") use Checked;
+      for Switches ("rose-lists-text.adb") use Checked;
+      for Switches ("rose-lists-values.adb") use Checked;
+      for Switches ("rose-lists-json.adb") use Checked;
    end Compiler;
 
 end Lists_Tests;

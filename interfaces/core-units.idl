@@ -1,17 +1,18 @@
 --  Quantities and moments that typed streams carry (ADR 0048, #140). Each
 --  is a distinct type, so a size can't be mixed with a count, or a
---  duration with a time. Their units' symbols, for text, come with
---  idle#118.
+--  duration with a time. Each names the unit it is stored in, which a
+--  list's field table carries for the display form (ADR 0049, idle#118).
 
 interface Core.Units is
 
-   type Bytes is new Word_64;
+   type Bytes is new Word_64 with Unit => "B", Prefixes => Binary;
    --  A size, in bytes.
 
-   type Duration is new Integer_64;
+   type Duration is new Integer_64 with Unit => "ns";
    --  A length of time, in nanoseconds. Negative for one that goes back.
 
-   type Time is new Word_64;
+   type Time is new Word_64
+     with Unit => "ns", Epoch => "1970-01-01T00:00:00Z";
    --  A moment, in nanoseconds since 1970-01-01 00:00:00 UTC, without leap
    --  seconds, as Time.Clock.Realtime gives it.
 

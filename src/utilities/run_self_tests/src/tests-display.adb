@@ -1,6 +1,8 @@
 with Ada.Streams;
 with Ada.Text_IO;
 
+with Interfaces;
+
 with System;
 
 with Rose.Capabilities;
@@ -15,6 +17,8 @@ with Rose.Core.Trellis_Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Process_Control;
+with Rose.Interfaces.Processes.Replacement;
+with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Screens.Display.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Test_Surface.Client;
@@ -24,11 +28,13 @@ with Rose.Interfaces.Storage.Region_Access;
 with Rose.Interfaces.Streams.Reader;
 
 with Tests.Registry;
+with Tests.Replacement;
 
 package body Tests.Display is
 
    use Rose.Words;
    use type Rose.Capabilities.Capability;
+   use type Interfaces.Integer_32;
 
    subtype Surface_Class is
      Rose.Interfaces.Screens.Surface.Surface_Object'Class;
@@ -42,6 +48,12 @@ package body Tests.Display is
    Other : constant Word_32 := 16#0012_3456#;
 
    type Pixel_Array is array (0 .. Width * Height - 1) of Word_32;
+
+   function Cursor_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Start trellis in In_Bank on a test surface that it is given as a
+   --  screen, and test the cursor that it draws (#589).
 
    procedure Draw
      (Surface    : in out Surface_Class;
@@ -60,15 +72,214 @@ package body Tests.Display is
    --  True if the next event that Surface's events give is Kind, with
    --  First and Second. Waits for one.
 
-   function Start_Trellis
-     (Root    : Rose.Capabilities.Capability;
-      In_Bank : Rose.Capabilities.Capability)
-      return Rose.Capabilities.Capability;
-   --  Start trellis on the surface Root, in In_Bank, and return its
-   --  Display, or null.
+   function Pointer_Is
+     (Surface : in out Surface_Class;
+      Over    : Boolean;
+      X, Y    : Interfaces.Integer_32;
+      Buttons : Word)
+      return Boolean;
+   --  True if Surface's Get_Pointer gives Over, X, Y and Buttons.
+
+   function Replace_Trellis
+     (Control : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Replace the trellis whose Replaceable interface is Control with a
+   --  new version, which is given Previous alone, and takes the rest from
+   --  the old version (ADR 0032, #901). True if the replacement commits.
+
+   procedure Start_Trellis
+     (Root     : Rose.Capabilities.Capability;
+      In_Bank  : Rose.Capabilities.Capability;
+      Served   : out Rose.Capabilities.Capability;
+      Control  : out Rose.Capabilities.Capability;
+      Selector : Natural := 0);
+   --  Start trellis on the surface Root, in In_Bank. Served is its
+   --  Display, and Control its Replaceable interface, or null caps if it
+   --  didn't start. Root is given as a plain Surface, with Selector 0, or
+   --  as a Screen, with Selector 1, on which trellis draws the cursor.
 
    function Weave (X, Y : Natural) return Word_32;
    --  The background's pixel at X, Y: X's root weave.
+
+   -----------------
+   -- Cursor_Test --
+   -----------------
+
+   function Cursor_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                   Tests.Registry.Launcher ("memory_surface");
+      Process  : Rose.Interfaces.Processes.Process_Control
+        .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
+      Root     : Rose.Interfaces.Screens.Test_Surface.Client
+        .Test_Surface_Client;
+      Served   : Rose.Capabilities.Capability;
+      Control  : Rose.Capabilities.Capability;
+      Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
+      Passed   : Boolean := True;
+
+      Text_Pixels : constant := 72;
+      --  The pixels of the Text cursor that aren't transparent.
+
+   begin
+      Rose.Interfaces.Screens.Test_Surface.Client.Open
+        (Root, Process.Published_Interface);
+      Start_Trellis
+        (Root.Surface_Cap, In_Bank, Served, Control, Selector => 1);
+      if Served = Rose.Capabilities.Null_Capability then
+         return Fail ("trellis didn't start on a screen");
+      end if;
+      Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
+
+      declare
+         Root_Buffer  : Rose.Interfaces.Storage.Region_Access
+           .Region_Access_Object'Class := Root.Get_Buffer;
+         Root_Address : constant System.Address :=
+                          Rose.Shared_Regions.Map (Root_Buffer);
+         Screen       : Pixel_Array with Import, Address => Root_Address;
+
+         function Marked
+           (X, Y   : Integer;
+            Colour : Word_32)
+            return Natural;
+         --  The pixels that aren't Colour within a cursor's reach of X, Y.
+
+         function Marked_Anywhere (Colour : Word_32) return Natural;
+         --  The pixels that aren't Colour on the whole screen.
+
+         ------------
+         -- Marked --
+         ------------
+
+         function Marked
+           (X, Y   : Integer;
+            Colour : Word_32)
+            return Natural
+         is
+            Reach : constant := 48;
+            Count : Natural := 0;
+         begin
+            for Row in Integer'Max (0, Y - Reach)
+              .. Integer'Min (Height - 1, Y + Reach)
+            loop
+               for Col in Integer'Max (0, X - Reach)
+                 .. Integer'Min (Width - 1, X + Reach)
+               loop
+                  if Screen (Row * Width + Col) /= Colour then
+                     Count := Count + 1;
+                  end if;
+               end loop;
+            end loop;
+            return Count;
+         end Marked;
+
+         ---------------------
+         -- Marked_Anywhere --
+         ---------------------
+
+         function Marked_Anywhere (Colour : Word_32) return Natural is
+            Count : Natural := 0;
+         begin
+            for Pixel of Screen loop
+               if Pixel /= Colour then
+                  Count := Count + 1;
+               end if;
+            end loop;
+            return Count;
+         end Marked_Anywhere;
+
+         Surface : Surface_Class := Display.Create_Surface (1, 1);
+         Count   : Natural;
+      begin
+
+         --  Step 12: the rose at the pointer, which starts in the middle
+         --  of the screen, over a surface that hasn't chosen a cursor.
+
+         Draw (Surface, 0, 0, Width, Height, Drawn);
+         Count := Marked (Width / 2, Height / 2, Drawn);
+         if Count = 0 then
+            Passed := Fail ("no cursor at the pointer");
+         elsif Marked_Anywhere (Drawn) /= Count then
+            Passed := Fail ("the cursor isn't only at the pointer");
+         end if;
+
+         --  Step 13: the cursor follows the pointer, and what was under
+         --  it comes back.
+
+         if Passed then
+            Root.Inject (Rose.Surface_Events.Pointer_Event, 20, 30, 0);
+            if not Next_Event
+              (Surface, Rose.Surface_Events.Pointer_Event, 20, 30)
+            then
+               Passed := Fail ("the pointer didn't reach the window");
+            elsif Marked (Width / 2, Height / 2, Drawn) /= 0 then
+               Passed := Fail ("the cursor's old place wasn't put back");
+            elsif Marked (20, 30, Drawn) = 0
+              or else Marked_Anywhere (Drawn) /= Marked (20, 30, Drawn)
+            then
+               Passed := Fail ("the cursor didn't follow the pointer");
+            end if;
+         end if;
+
+         --  Step 14: a surface's choice of cursor is drawn over it.
+
+         if Passed then
+            Surface.Set_Cursor (Rose.Interfaces.Screens.Surface.Text);
+            Count := Marked (20, 30, Drawn);
+            if Count /= Text_Pixels
+              or else Marked_Anywhere (Drawn) /= Count
+            then
+               Passed := Fail
+                 ("the Text cursor has" & Natural'Image (Count)
+                  & " pixels");
+            end if;
+         end if;
+
+         --  Step 15: a trellis nested in a surface of this one draws no
+         --  cursor, and the pointer reaches its surface through both.
+
+         if Passed then
+            declare
+               Inner_Served  : Rose.Capabilities.Capability;
+               Inner_Control : Rose.Capabilities.Capability;
+               Inner         : Rose.Interfaces.Screens.Display.Client
+                 .Display_Client;
+            begin
+               Start_Trellis
+                 (Surface.Surface_Cap, In_Bank, Inner_Served, Inner_Control);
+               if Inner_Served = Rose.Capabilities.Null_Capability then
+                  Passed := Fail ("nested trellis didn't start");
+               else
+                  Rose.Interfaces.Screens.Display.Client.Open
+                    (Inner, Inner_Served);
+                  declare
+                     Nested : Surface_Class := Inner.Create_Surface (1, 1);
+                  begin
+                     Draw (Nested, 0, 0, Width, Height, Other);
+                     Root.Inject
+                       (Rose.Surface_Events.Pointer_Event, 100, 50, 0);
+                     if not Next_Event
+                       (Nested, Rose.Surface_Events.Pointer_Event, 100, 50)
+                     then
+                        Passed :=
+                          Fail ("the pointer didn't reach the nested surface");
+                     elsif Marked (100, 50, Other) /= Text_Pixels
+                       or else Marked_Anywhere (Other) /= Text_Pixels
+                     then
+                        Passed := Fail ("the nested trellis drew a cursor");
+                     end if;
+                  end;
+               end if;
+            end;
+         end if;
+
+         Rose.Shared_Regions.Unmap (Root_Address);
+      end;
+
+      return Passed;
+   end Cursor_Test;
 
    ------------------
    -- Display_Test --
@@ -123,6 +334,7 @@ package body Tests.Display is
          Root     : Rose.Interfaces.Screens.Test_Surface.Client
            .Test_Surface_Client;
          Served   : Rose.Capabilities.Capability;
+         Control  : Rose.Capabilities.Capability;
          Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
       begin
          Rose.Interfaces.Screens.Test_Surface.Client.Open
@@ -130,8 +342,10 @@ package body Tests.Display is
 
          --  Step 1: trellis on the test surface.
 
-         Served := Start_Trellis (Root.Surface_Cap, In_Bank);
-         if Served = Rose.Capabilities.Null_Capability then
+         Start_Trellis (Root.Surface_Cap, In_Bank, Served, Control);
+         if Served = Rose.Capabilities.Null_Capability
+           or else Control = Rose.Capabilities.Null_Capability
+         then
             Passed := Fail ("trellis didn't start");
          else
             Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
@@ -192,17 +406,30 @@ package body Tests.Display is
                      Surface.Damage (300, 190, 16#FFFF_FFFF#, 100);
                   end if;
 
-                  --  Step 8: keys reach the surface; the pointer and the
-                  --  wheel don't, until #589.
+                  --  Step 8: the pointer, the wheel and keys reach the
+                  --  surface, in the order they came. The surface has the
+                  --  whole root, so the pointer's place in it is its place
+                  --  on the root, which Get_Pointer gives as well (#589).
 
                   if Passed then
-                     Root.Inject (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
+                     Root.Inject (Rose.Surface_Events.Pointer_Event, 5, 6, 0);
                      Root.Inject (Rose.Surface_Events.Wheel_Event, 1, 0, 0);
                      Root.Inject (Rose.Surface_Events.Key_Event, 16#62#, 0, 0);
                      if not Next_Event
+                       (Surface, Rose.Surface_Events.Pointer_Event, 5, 6)
+                     then
+                        Passed := Fail ("the pointer didn't come first");
+                     elsif not Next_Event
+                       (Surface, Rose.Surface_Events.Wheel_Event, 1, 0)
+                     then
+                        Passed := Fail ("the wheel didn't come second");
+                     elsif not Next_Event
                        (Surface, Rose.Surface_Events.Key_Event, 16#62#, 0)
                      then
-                        Passed := Fail ("the key didn't come first");
+                        Passed := Fail ("the key didn't come third");
+                     elsif not Pointer_Is (Surface, True, 5, 6, 0) then
+                        Passed :=
+                          Fail ("Get_Pointer is wrong over the surface");
                      end if;
                   end if;
 
@@ -229,6 +456,8 @@ package body Tests.Display is
                           or else W2 /= Width / 2 or else H2 /= Height
                         then
                            Passed := Fail ("the halves aren't half the root");
+                        elsif Display.Surface_Count /= 2 then
+                           Passed := Fail ("the display doesn't count two");
                         end if;
 
                         --  Step 6: damage from the first surface's old
@@ -259,6 +488,73 @@ package body Tests.Display is
                            end if;
                         end if;
 
+                        --  Step 11: the pointer goes to the surface that
+                        --  it is over, in that surface's pixels. A button
+                        --  that goes down over a surface grabs the pointer
+                        --  for it until every button is up: the surface is
+                        --  told of the pointer past its own edge, and the
+                        --  other surface isn't told.
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 7, 9, 0);
+                           if not Next_Event
+                             (Second, Rose.Surface_Events.Pointer_Event, 7, 9)
+                           then
+                              Passed :=
+                                Fail ("the pointer didn't reach the second");
+                           end if;
+                        end if;
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 8, 9, 1);
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Pointer_Event, 5, 5)
+                             or else not Next_Event
+                               (Surface, Rose.Surface_Events.Pointer_Event,
+                                Width / 2 + 8, 9)
+                           then
+                              Passed :=
+                                Fail ("the grab didn't keep the pointer");
+                           elsif not Pointer_Is
+                             (Surface, True, Width / 2 + 8, 9, 1)
+                           then
+                              Passed :=
+                                Fail ("Get_Pointer is wrong in a grab");
+                           end if;
+                        end if;
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 8, 10, 0);
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 9, 9, 0);
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Pointer_Event,
+                              Width / 2 + 8, 10)
+                           then
+                              Passed :=
+                                Fail ("the grab's release wasn't given");
+                           elsif not Next_Event
+                             (Second, Rose.Surface_Events.Pointer_Event, 9, 9)
+                           then
+                              Passed :=
+                                Fail ("the second had the pointer in a grab");
+                           elsif not Pointer_Is (Second, True, 9, 9, 0)
+                             or else not Pointer_Is (Surface, False, 0, 0, 0)
+                           then
+                              Passed :=
+                                Fail ("Get_Pointer is wrong after the grab");
+                           end if;
+                        end if;
+
                         --  Step 7: releasing the second gives the first
                         --  the whole root, and every buffer it had is
                         --  freed once it has the new one.
@@ -270,6 +566,8 @@ package body Tests.Display is
                               Width, Height)
                            then
                               Passed := Fail ("no Size event for the whole");
+                           elsif Display.Surface_Count /= 1 then
+                              Passed := Fail ("the display doesn't count one");
                            else
                               Draw (Surface, 0, 0, 1, 1, Drawn);
                               if Regions /= Before then
@@ -319,18 +617,114 @@ package body Tests.Display is
                      end;
                   end if;
 
+                  --  Step 10: a new version of trellis takes over. The
+                  --  surface still has the old buffer from the last
+                  --  resize, which the new version frees when it is asked
+                  --  for the new one. The surface, its buffers and its
+                  --  events go on as they were, the root's keys reach the
+                  --  new version, and a split from it frees its buffers.
+                  --  Without a Replacer, as in petal, there is no
+                  --  handover.
+
+                  if Passed then
+                     if Tests.Registry.Replacer
+                       = Rose.Capabilities.Null_Capability
+                       or else Tests.Registry.Cap_Sets
+                         = Rose.Capabilities.Null_Capability
+                     then
+                        Ada.Text_IO.Put (" (not replaced: no Replacer)");
+                     elsif not Replace_Trellis (Control) then
+                        Passed := Fail ("the new version didn't take over");
+                     else
+                        declare
+                           W, H  : Word;
+                           After : Word;
+                        begin
+                           Surface.Get_Size (W, H);
+                           if W /= Width or else H /= Height then
+                              Passed := Fail ("the handover changed the size");
+                           elsif not Is_Weave (0, 0, Width, Height) then
+                              Passed := Fail ("the handover changed the root");
+                           end if;
+
+                           if Passed then
+                              Draw (Surface, 10, 10, 5, 5, Other);
+                              if At_Root (12, 12) /= Other then
+                                 Passed := Fail
+                                   ("damage didn't reach the root after"
+                                    & " the handover");
+                              end if;
+                           end if;
+
+                           if Passed then
+                              Root.Inject
+                                (Rose.Surface_Events.Key_Event, 16#63#, 0, 0);
+                              if not Next_Event
+                                (Surface, Rose.Surface_Events.Key_Event,
+                                 16#63#, 0)
+                              then
+                                 Passed := Fail
+                                   ("the key didn't reach the new version");
+                              end if;
+                           end if;
+
+                           if Passed then
+                              After := Regions;
+                              declare
+                                 Second : Surface_Class :=
+                                            Display.Create_Surface (10, 10);
+                              begin
+                                 if not Next_Event
+                                   (Surface, Rose.Surface_Events.Size_Event,
+                                    Width / 2, Height)
+                                 then
+                                    Passed := Fail
+                                      ("no Size event from the new version");
+                                 end if;
+                                 Second.Release;
+                              end;
+
+                              if Passed then
+                                 if not Next_Event
+                                   (Surface, Rose.Surface_Events.Size_Event,
+                                    Width, Height)
+                                 then
+                                    Passed := Fail
+                                      ("no Size event for the whole from the"
+                                       & " new version");
+                                 else
+                                    Draw (Surface, 0, 0, 1, 1, Drawn);
+                                    if Regions /= After then
+                                       Passed := Fail
+                                         ("a buffer wasn't freed after the"
+                                          & " handover: regions"
+                                          & Word'Image (After) & ","
+                                          & Word'Image (Regions));
+                                    end if;
+                                 end if;
+                              end if;
+                           end if;
+                        end;
+                     end if;
+                  end if;
+
                   --  Step 9: trellis nested in a surface of trellis. Its
                   --  surface has the whole of its root, and its damage
                   --  reaches the outer root through both.
 
                   if Passed then
                      declare
-                        Inner_Served : constant Rose.Capabilities.Capability
-                          := Start_Trellis (Surface.Surface_Cap, In_Bank);
-                        Inner : Rose.Interfaces.Screens.Display.Client
-                          .Display_Client;
+                        Inner_Served  : Rose.Capabilities.Capability;
+                        Inner_Control : Rose.Capabilities.Capability;
+                        Inner         : Rose.Interfaces.Screens.Display
+                          .Client.Display_Client;
                      begin
+                        Start_Trellis
+                          (Surface.Surface_Cap, In_Bank,
+                           Inner_Served, Inner_Control);
                         if Inner_Served = Rose.Capabilities.Null_Capability
+                          or else Inner_Control
+                            = Rose.Capabilities.Null_Capability
                         then
                            Passed := Fail ("nested trellis didn't start");
                         else
@@ -372,6 +766,10 @@ package body Tests.Display is
             end;
          end if;
       end;
+
+      if Passed then
+         Passed := Cursor_Test (In_Bank);
+      end if;
 
       Test_Bank.Destroy;
       return Passed;
@@ -438,26 +836,118 @@ package body Tests.Display is
         and then Rose.Surface_Events.Word_At (Buffer, 9) = Second;
    end Next_Event;
 
+   ----------------
+   -- Pointer_Is --
+   ----------------
+
+   function Pointer_Is
+     (Surface : in out Surface_Class;
+      Over    : Boolean;
+      X, Y    : Interfaces.Integer_32;
+      Buttons : Word)
+      return Boolean
+   is
+      Got_Over    : Boolean;
+      Got_X       : Interfaces.Integer_32;
+      Got_Y       : Interfaces.Integer_32;
+      Got_Buttons : Word;
+   begin
+      Surface.Get_Pointer (Got_Over, Got_X, Got_Y, Got_Buttons);
+      return Got_Over = Over
+        and then Got_X = X
+        and then Got_Y = Y
+        and then Got_Buttons = Buttons;
+   end Pointer_Is;
+
+   ---------------------
+   -- Replace_Trellis --
+   ---------------------
+
+   function Replace_Trellis
+     (Control : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      Null_Cap    : constant Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+      Replacer    : Rose.Interfaces.Processes.Replacer.Client
+        .Replacer_Client :=
+          Rose.Interfaces.Processes.Replacer.Client.From_Cap
+            (Tests.Registry.Replacer);
+      Replacement : Rose.Interfaces.Processes.Replacement
+        .Replacement_Object'Class :=
+          Replacer.Replace_Process (Control);
+      Committed   : Boolean := False;
+   begin
+      if Replacement.Replacement_Cap = Null_Cap then
+         return False;
+      end if;
+
+      declare
+         Ready       : Boolean := False;
+         Sibling     : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                         Replacement.Bank;
+         Trellis     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                         Tests.Registry.Launcher ("trellis");
+         New_Version : Rose.Capabilities.Capability;
+         Served      : Rose.Capabilities.Capability;
+         New_Control : Rose.Capabilities.Capability;
+      begin
+         for Attempt in 1 .. 100_000 loop
+            Ready := Replacement.Ready;
+            exit when Ready;
+         end loop;
+
+         if Ready then
+            New_Version := Trellis.Launch_Command (Sibling.Bank_Cap);
+            if New_Version /= Null_Cap then
+               Replacement.Allow (New_Version);
+               Rose.Core.Trellis_Client.Call
+                 (Endpoint        => New_Version,
+                  Create_Endpoint => Null_Cap,
+                  Create_Signal   => Null_Cap,
+                  Cap_Set_Service => Null_Cap,
+                  Root            => Null_Cap,
+                  Served          => Served,
+                  Control         => New_Control,
+                  Previous        => Control);
+               Committed :=
+                 Served /= Null_Cap
+                 and then New_Control /= Null_Cap
+                 and then Tests.Replacement.Commit_When_Ready (Replacement);
+            end if;
+         end if;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Committed := False;
+      end;
+
+      Replacement.Release;
+      return Committed;
+   end Replace_Trellis;
+
    -------------------
    -- Start_Trellis --
    -------------------
 
-   function Start_Trellis
-     (Root    : Rose.Capabilities.Capability;
-      In_Bank : Rose.Capabilities.Capability)
-      return Rose.Capabilities.Capability
+   procedure Start_Trellis
+     (Root     : Rose.Capabilities.Capability;
+      In_Bank  : Rose.Capabilities.Capability;
+      Served   : out Rose.Capabilities.Capability;
+      Control  : out Rose.Capabilities.Capability;
+      Selector : Natural := 0)
    is
       Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
                   Tests.Registry.Launcher ("trellis");
-      Served  : Rose.Capabilities.Capability;
    begin
       Rose.Core.Trellis_Client.Call
         (Endpoint        => Trellis.Launch_Command (In_Bank),
          Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
+         Cap_Set_Service => Tests.Registry.Cap_Sets,
          Root            => Root,
-         Served          => Served);
-      return Served;
+         Root_Selector   => Selector,
+         Served          => Served,
+         Control         => Control);
    end Start_Trellis;
 
    -----------

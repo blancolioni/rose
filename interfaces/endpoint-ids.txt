@@ -234,6 +234,8 @@
 16#5C1D_A9E9_B9ED_FF7F#  rose.interfaces.processes.starting_process.bank return interface rose.interfaces.storage.bank
 16#FC2A_E690_EF9A_715A#  interface rose.interfaces.screens.display
 16#B7E0_2BA3_9AA4_2465#  rose.interfaces.screens.display.create_surface(in word; in word) return interface rose.interfaces.screens.surface
+16#2889_E0B8_DCF3_9A09#  rose.interfaces.screens.display.surface_count return word
+16#8791_4232_E35C_8D8B#  interface rose.interfaces.screens.screen
 16#8FFE_549A_483A_1162#  interface rose.interfaces.screens.supervisor
 16#19A7_9A5D_A31E_4B5D#  rose.interfaces.screens.supervisor.start
 16#39A2_5FBE_F70E_01A5#  interface rose.interfaces.screens.surface
@@ -244,6 +246,8 @@
 16#D3B0_9A6C_D86C_16EF#  rose.interfaces.screens.surface.events return interface rose.interfaces.streams.reader
 16#7DEB_5980_F979_E236#  rose.interfaces.screens.surface.get_pointer(out boolean; out integer_32; out integer_32; out word)
 16#0446_6DE8_E2EC_40DA#  rose.interfaces.screens.surface.set_cursor(in rose.interfaces.screens.surface.cursor_shape)
+16#55FF_BC71_7530_557C#  interface rose.interfaces.screens.surface_console
+16#4F76_1DEC_3400_A530#  rose.interfaces.screens.surface_console.set_display_server(in interface rose.interfaces.processes.launch; in interface rose.interfaces.caps.bank_constructor)
 16#251C_3179_372B_12A2#  interface rose.interfaces.screens.terminal
 16#CE9B_E82D_3647_FAF4#  rose.interfaces.screens.terminal.get_size(out word; out word)
 16#B403_1F79_E058_BD20#  rose.interfaces.screens.terminal.move_cursor(in word; in word)

@@ -170,7 +170,7 @@ This is how Haskell passes type-class dictionaries: the bound is the constraint,
 
 - **A field can be a record,** and a view can reach into it with a dotted path. A nested record's fields are in the schema, as a table within the table.
 - **A field can't be a list** for now. A list in a record needs a length in each element, and nothing needs one yet.
-- **A record file stays flat** (ADR 0047 section 4). A record with nested fields is written to a record file only after flattening, and ADR 0047 doesn't need that yet.
+- **A record file is a list** (ADR 0047 section 4, as amended), so its record may have record fields, and `Records.Sequence` names a field within one by a dotted path.
 
 ### 7. A list's bytes
 
@@ -178,7 +178,7 @@ Added for #140, which builds the header of section 5. Words are little-endian, a
 
 - **A typed stream is a byte stream whose bytes are a list.** It is a `Streams.Reader` or `Streams.Writer`, not an interface generic over its element (ADR 0013 section 2), so idle needs no generic interfaces. The list's header names its record, and a role will name it in a command's signature.
 - **The header:**
-  - a word, 16#3153_4C52#, which is "RLS1" in its bytes
+  - a word, 16#3253_4C52#, which is "RLS2" in its bytes (ADR 0049, section 5; "RLS1" had only the unit's symbol, which was always empty)
   - the record's type id, two words, low first
   - the length of the field table in bytes, a word
   - the field table
@@ -187,7 +187,7 @@ Added for #140, which builds the header of section 5. Words are little-endian, a
   - the canonical form of its type, as `idle --list-fields` writes it
   - its kind, a word: 1 unsigned word, 2 unsigned double word, 3 signed word, 4 signed double word, 5 Boolean, 6 enumeration, 7 string, 8 record
   - for an enumeration, the number of its literals, a word, and each literal, in lower case
-  - for kinds 1 to 4, its unit's symbol, empty until idle#118
+  - for kinds 1 to 4, its unit (ADR 0049, section 5): the unit's symbol, empty for none; its prefixes, a word, 0 for none, 1 decimal, 2 binary; and its epoch, empty if it isn't a moment
   - for a record, its own field table
 - **The records follow the header,** each its own encoding, which starts with its length and its number of fields (idle#114). A reader finds each record's end without the table, and its codec copes with fields added or missing.
 - **A `Write` sends whole records,** with the header before the first. A record longer than the writer's buffer is sent by itself.

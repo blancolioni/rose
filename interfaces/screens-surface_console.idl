@@ -1,0 +1,19 @@
+--  The persistent console on a surface (#653), which can move onto a
+--  surface of the display server and back (#655). The console publishes
+--  this interface in place of Terminal, its ancestor, so that the
+--  installer can reach both: it takes Terminal as the ancestor, as it
+--  takes the keyboard from the ps2 driver's Input_Controller.
+
+interface Screens.Surface_Console : Screens.Terminal is
+
+   procedure Set_Display_Server
+     (Server          : interface Processes.Launch;
+      Cap_Set_Service : interface Caps.Bank_Constructor);
+   --  The display server, trellis, which the console launches on the
+   --  screen's surface when Ctrl+Alt+D is typed, and the cap set
+   --  server's Constructor, which trellis is given for its Replaceable
+   --  interface. The installer calls this once the install has saved
+   --  trellis and launched the cap set server, both of which come after
+   --  the console. Until then, Ctrl+Alt+D does nothing.
+
+end Screens.Surface_Console;

@@ -1,6 +1,7 @@
+with System;
+
 with Rose.Drawing.Text;
 with Rose.Shared_Regions;
-with Rose.Words;
 
 with Rose.Interfaces.Storage.Region_Access;
 with Rose.Interfaces.Streams.Reader.Client;
@@ -19,11 +20,36 @@ package body Surface_Console.Screen is
    Background : constant Pixel := 0;
    --  The VGA console's light grey on black, and white for bold.
 
+   use type System.Address;
+   use type Rose.Capabilities.Capability;
+
    Surface : Rose.Interfaces.Screens.Surface.Client.Surface_Client;
    Events  : Rose.Interfaces.Streams.Reader.Client.Reader_Client;
    Target  : Bitmap;
-   Width   : Word := 0;
-   Height  : Word := 0;
+   Surface_Width  : Word := 0;
+   Surface_Height : Word := 0;
+
+   On_Surface     : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+   --  The surface the console is on: the screen's, or one of the display
+   --  server's (#655).
+
+   Mapped         : System.Address := System.Null_Address;
+   --  Where its buffer is mapped, or null once Unmap has let it go.
+
+   Events_Signal  : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+   --  The signal cap that Notify gave, which each surface is given.
+
+   procedure Attach (Fresh : Boolean);
+   --  Map the buffer of the surface the console is on, and size the cells
+   --  to it: blank them if Fresh, and keep the ones that fit if not. Then
+   --  draw them all.
+
+   function Cell_Columns return Positive
+   is (Natural'Max (1, Natural'Min (256, Text.Columns (Target))));
+
+   function Cell_Rows return Positive;
 
    Max_Rows : constant := 128;
 
@@ -78,6 +104,43 @@ package body Surface_Console.Screen is
         Clear       => Clear,
         Show_Cursor => Show_Cursor,
         Flush       => Flush);
+
+   ------------
+   -- Attach --
+   ------------
+
+   procedure Attach (Fresh : Boolean) is
+   begin
+      Surface.Get_Size (Surface_Width, Surface_Height);
+
+      declare
+         Buffer : Rose.Interfaces.Storage.Region_Access
+                    .Region_Access_Object'Class :=
+                      Surface.Get_Buffer;
+      begin
+         Mapped := Rose.Shared_Regions.Map (Buffer);
+         Target :=
+           To_Bitmap
+             (Mapped, Natural (Surface_Width), Natural (Surface_Height));
+      end;
+
+      if Fresh then
+         Cells.Set_Size (Columns => Cell_Columns, Rows => Cell_Rows);
+      else
+         Cells.Resize (Columns => Cell_Columns, Rows => Cell_Rows);
+      end if;
+
+      Changed := (others => Undamaged);
+      Clear;
+      Cells.Redraw;
+   end Attach;
+
+   ---------------
+   -- Cell_Rows --
+   ---------------
+
+   function Cell_Rows return Positive
+   is (Natural'Max (1, Natural'Min (Max_Rows, Text.Rows (Target))));
 
    -----------
    -- Clear --
@@ -172,7 +235,7 @@ package body Surface_Console.Screen is
                   Y      => Word (First * Text.Cell_Height),
                   Width  =>
                     (if Span.Last = Cells.Columns - 1
-                     then Width - X
+                     then Surface_Width - X
                      else Word ((Span.Last - Span.First + 1)
                                 * Text.Cell_Width)),
                   Height => Word ((Row - First) * Text.Cell_Height));
@@ -196,12 +259,53 @@ package body Surface_Console.Screen is
       end if;
    end Hide_Cursor;
 
+   ---------------------
+   -- Current_Surface --
+   ---------------------
+
+   function Current_Surface return Rose.Capabilities.Capability
+   is (On_Surface);
+
+   ------------
+   -- Height --
+   ------------
+
+   function Height return Word is (Surface_Height);
+
+   -------------
+   -- Move_To --
+   -------------
+
+   procedure Move_To (Surface : Rose.Capabilities.Capability) is
+   begin
+      Unmap;
+      On_Surface := Surface;
+      Rose.Interfaces.Screens.Surface.Client.Open
+        (Screen.Surface, Surface);
+
+      declare
+         Stream : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
+                    Screen.Surface.Events;
+      begin
+         Rose.Interfaces.Streams.Reader.Client.Open
+           (Events, Stream.Reader_Cap);
+      end;
+
+      if Events_Signal /= Rose.Capabilities.Null_Capability then
+         Screen.Surface.Notify (Events_Signal);
+      end if;
+
+      Cursor_Shown := False;
+      Attach (Fresh => False);
+   end Move_To;
+
    ------------
    -- Notify --
    ------------
 
    procedure Notify (Signal : Rose.Capabilities.Capability) is
    begin
+      Events_Signal := Signal;
       Surface.Notify (Signal);
    end Notify;
 
@@ -211,19 +315,8 @@ package body Surface_Console.Screen is
 
    procedure Open is
    begin
+      On_Surface := Surface_Cap;
       Rose.Interfaces.Screens.Surface.Client.Open (Surface, Surface_Cap);
-      Surface.Get_Size (Width, Height);
-
-      declare
-         Buffer : Rose.Interfaces.Storage.Region_Access
-                    .Region_Access_Object'Class :=
-                      Surface.Get_Buffer;
-      begin
-         Target :=
-           To_Bitmap
-             (Rose.Shared_Regions.Map (Buffer),
-              Natural (Width), Natural (Height));
-      end;
 
       declare
          Stream : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
@@ -233,13 +326,7 @@ package body Surface_Console.Screen is
            (Events, Stream.Reader_Cap);
       end;
 
-      Cells.Set_Size
-        (Columns =>
-           Natural'Max (1, Natural'Min (256, Text.Columns (Target))),
-         Rows    =>
-           Natural'Max (1, Natural'Min (Max_Rows, Text.Rows (Target))));
-      Clear;
-      Cells.Redraw;
+      Attach (Fresh => True);
    end Open;
 
    -------------
@@ -273,6 +360,17 @@ package body Surface_Console.Screen is
       Rose.Interfaces.Streams.Reader.Client.Read (Events, Buffer, Last);
    end Read_Events;
 
+   -------------
+   -- Resized --
+   -------------
+
+   procedure Resized is
+   begin
+      Unmap;
+      Cursor_Shown := False;
+      Attach (Fresh => False);
+   end Resized;
+
    ----------
    -- Rows --
    ----------
@@ -304,5 +402,23 @@ package body Surface_Console.Screen is
       Cursor_Row := Row;
       Damaged (Column, Row);
    end Show_Cursor;
+
+   -----------
+   -- Unmap --
+   -----------
+
+   procedure Unmap is
+   begin
+      if Mapped /= System.Null_Address then
+         Rose.Shared_Regions.Unmap (Mapped);
+         Mapped := System.Null_Address;
+      end if;
+   end Unmap;
+
+   -----------
+   -- Width --
+   -----------
+
+   function Width return Word is (Surface_Width);
 
 end Surface_Console.Screen;

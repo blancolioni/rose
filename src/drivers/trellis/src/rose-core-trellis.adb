@@ -1,16 +1,34 @@
 with Rose.Capabilities;
 with Rose.System_Calls;
 
+with Rose.Interfaces.Caps.Bank_Constructor;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Screens.Screen;
 
 with Trellis_Server;
 
 procedure Rose.Core.Trellis
   (Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Cap_Set_Service : in out
+     Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class;
    Root          : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
-   Served        : out Rose.Capabilities.Capability)
+   Served        : out Rose.Capabilities.Capability;
+   Control       : out Rose.Capabilities.Capability)
 is
    use type Rose.Capabilities.Capability;
+
+   Is_Screen : constant Boolean :=
+                 Root in Rose.Interfaces.Screens.Screen.Screen_Object'Class;
+
+   --  A Screen's operations are a Surface's, in the same order, so its
+   --  cap is used as a Surface's. A Screen client can't give its Surface
+   --  cap: that would ask the server for an ancestor interface.
+
+   Root_Cap : constant Rose.Capabilities.Capability :=
+                (if Is_Screen
+                 then Rose.Interfaces.Screens.Screen.Screen_Object'Class
+                        (Root).Screen_Cap
+                 else Root.Surface_Cap);
 begin
 
    --  The root signals trellis when it has events. Without a cap to make
@@ -24,5 +42,10 @@ begin
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
-   Trellis_Server.Create_Server (Root, Served);
+   Trellis_Server.Create_Server
+     (Root            => Root_Cap,
+      Is_Screen       => Is_Screen,
+      Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
+      Served          => Served,
+      Control         => Control);
 end Rose.Core.Trellis;
