@@ -119,6 +119,9 @@ jobs:
       - name: Test typed streams
         run: make test-typed-streams
 
+      - name: Test petal's decisions
+        run: make -C src/utilities/petal test
+
       - name: Test the commands built for the host
         run: make test-host
 

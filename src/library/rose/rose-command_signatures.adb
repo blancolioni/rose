@@ -89,16 +89,36 @@ package body Rose.Command_Signatures is
                   declare
                      Stream : Stream_Record renames
                        Result.Streams (Result.Stream_Count);
+                     Words  : Natural := 0;
+                     Start  : Positive := Field.First;
                   begin
+                     Stream := (others => <>);
                      if Starts (Item, "input ") then
-                        Stream := (Input_Stream, After (Item, "input "));
+                        Stream.Kind := Input_Stream;
+                        Stream.Cap_Index := After (Item, "input ");
                      elsif Starts (Item, "output ") then
-                        Stream := (Output_Stream, After (Item, "output "));
+                        Stream.Kind := Output_Stream;
+                        Stream.Cap_Index := After (Item, "output ");
                      elsif Starts (Item, "error ") then
-                        Stream := (Error_Stream, After (Item, "error "));
+                        Stream.Kind := Error_Stream;
+                        Stream.Cap_Index := After (Item, "error ");
                      else
                         Result.Stream_Count := Result.Stream_Count - 1;
                      end if;
+
+                     --  "stream output 0 Core.Files.File_Info 16#...#":
+                     --  the third word, if there is one, is the record the
+                     --  stream carries (#1216).
+
+                     for I in Field.First .. Field.Last + 1 loop
+                        if I > Field.Last or else Result.Text (I) = ' ' then
+                           Words := Words + 1;
+                           if Words = 3 and then I > Start then
+                              Stream.Record_Name := (Start, I - 1);
+                           end if;
+                           Start := I + 1;
+                        end if;
+                     end loop;
                   end;
                end if;
             elsif Key = "system" or else Key = "cap" then
