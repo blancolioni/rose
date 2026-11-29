@@ -1,17 +1,38 @@
+with Ada.Streams;
+
 with Rose.Capabilities;
+with Rose.Replacement;
 
 with Rose.Interfaces.Screens.Surface;
 
 package Trellis_Server is
 
-   --  The display server, trellis (ADR 0022, #583).
+   --  The display server, trellis (ADR 0022, #583). A new version of it
+   --  can take over from a running one (ADR 0032): the windows, their
+   --  buffers and the caps that clients hold go on as they were.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps);
+   --  Write trellis's state, for a new version to take over.
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps);
+   --  Read the state of the version that this one takes over from. A
+   --  saved state is refused: its buffers can't be restored.
 
    procedure Create_Server
-     (Root   : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
-      Served : out Rose.Capabilities.Capability);
-   --  Take Root as the surface to draw on: map its buffer, draw the
-   --  background on it, and ask it for a signal when it has events.
-   --  Served is the Display.
+     (Root            : in out
+        Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+      Cap_Set_Service : Rose.Capabilities.Capability;
+      Served          : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability);
+   --  Take Root as the surface to draw on: map its buffer, and, unless
+   --  this version took over from another, draw the background on it and
+   --  ask it for a signal when it has events. Served is the Display, and
+   --  Control its Replaceable interface. Cap_Set_Service is the cap set
+   --  server's Constructor, for Rose.Replacement.
 
    procedure Start_Server;
 

@@ -170,7 +170,7 @@ This is how Haskell passes type-class dictionaries: the bound is the constraint,
 
 - **A field can be a record,** and a view can reach into it with a dotted path. A nested record's fields are in the schema, as a table within the table.
 - **A field can't be a list** for now. A list in a record needs a length in each element, and nothing needs one yet.
-- **A record file stays flat** (ADR 0047 section 4). A record with nested fields is written to a record file only after flattening, and ADR 0047 doesn't need that yet.
+- **A record file is a list** (ADR 0047 section 4, as amended), so its record may have record fields, and `Records.Sequence` names a field within one by a dotted path.
 
 ### 7. A list's bytes
 
