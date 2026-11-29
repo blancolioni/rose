@@ -19,7 +19,9 @@ package Restore.Installer is
       Provides_Cap_Sets,
       Requires_Console,
       Test_Only,
-      Requires_Input_Controller);
+      Requires_Input_Controller,
+      Provides_Surface_Console,
+      Provides_Display_Server);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -57,6 +59,13 @@ package Restore.Installer is
    --  by its name in lower case, apart from Is_Driver, which the
    --  category sets. scripts/check-install-list reads the names from
    --  here.
+
+   --  Provides_Surface_Console: with Provides_Console, the console
+   --  publishes Surface_Console, whose ancestor is the Terminal (#655).
+   --  Provides_Display_Server: the program is the display server, which
+   --  the console on the surface launches; its Launch cap is given to
+   --  that console once the install has finished (#655). Both come after
+   --  init's bits, so they don't move.
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

@@ -38,6 +38,15 @@ package Text_Console.Cells is
    --  Blank every cell, and put the cursor at the top left. Nothing is
    --  drawn.
 
+   procedure Resize
+     (Columns : Positive;
+      Rows    : Positive)
+     with Pre => Columns <= Max_Columns and then Rows <= Max_Rows;
+   --  Change the size, and keep the cells that fit (#655). If the
+   --  cursor's row would be past the last row, the rows move up until it
+   --  is the last, as if the screen had scrolled. Cells that weren't on
+   --  the screen before are blank. Nothing is drawn: Redraw does that.
+
    function Columns return Positive;
    function Rows return Positive;
 

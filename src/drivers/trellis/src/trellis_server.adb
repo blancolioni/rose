@@ -151,6 +151,10 @@ package body Trellis_Server is
      (Item : in out Display_Object)
       return Rose.Capabilities.Capability;
 
+   overriding function Surface_Count
+     (Item : in out Display_Object)
+      return Rose.Words.Word;
+
    type Buffer is
       record
          Region        : Rose.Capabilities.Capability :=
@@ -1054,6 +1058,15 @@ package body Trellis_Server is
      (Item : in out Window_Surface)
       return Rose.Capabilities.Capability
    is (Surface_Server.Cap_Of (Context, Item));
+
+   -------------------
+   -- Surface_Count --
+   -------------------
+
+   overriding function Surface_Count
+     (Item : in out Display_Object)
+      return Rose.Words.Word
+   is (Rose.Words.Word (Window_Count));
 
    ------------------
    -- Window_Count --
