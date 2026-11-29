@@ -239,6 +239,7 @@ package body Rose.Server is
 
       declare
          Handled : Boolean := False;
+         Served  : Boolean := False;
       begin
          for I in 1 .. Context.Endpoint_Count loop
             declare
@@ -248,6 +249,17 @@ package body Rose.Server is
                                 Params;
             begin
                if Rec.Endpoint = Params.Endpoint then
+                  Served := True;
+               end if;
+
+               --  A handler with Owns serves only its own objects: two
+               --  interfaces that share an endpoint are told apart by
+               --  the identifier (#1220).
+
+               if Rec.Endpoint = Params.Endpoint
+                 and then (Rec.Owns = null
+                           or else Rec.Owns (Params.Identifier))
+               then
                   if Rec.Handler /= null then
                      Context.Block_Reply := False;
                      Call_Handler (Context, Rec.Handler, Params);
@@ -270,9 +282,19 @@ package body Rose.Server is
                Rose.System_Calls.Invoke_Capability (Params);
             end if;
          else
+
+            --  No handler took it, so the reply is the error, and it has
+            --  to be sent here: a caller waits for it (#1220).
+
             Rose.System_Calls.Initialize_Reply (Params, Params.Reply_Cap);
             Rose.System_Calls.Send_Error
-              (Params, Rose.Invocation.Invalid_Endpoint);
+              (Params,
+               (if Served
+                then Rose.Invocation.Invalid_Object
+                else Rose.Invocation.Invalid_Endpoint));
+            if Params.Cap /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Invoke_Capability (Params);
+            end if;
          end if;
       end;
 
@@ -286,6 +308,16 @@ package body Rose.Server is
      (Context  : in out Server_Context;
       Endpoint : Rose.Objects.Endpoint_Id;
       Handler  : Invocation_Handler)
+   is
+   begin
+      Register_Handler (Context, Endpoint, Handler, null);
+   end Register_Handler;
+
+   procedure Register_Handler
+     (Context  : in out Server_Context;
+      Endpoint : Rose.Objects.Endpoint_Id;
+      Handler  : Invocation_Handler;
+      Owns     : Owner_Function)
    is
       use type Rose.Capabilities.Capability;
    begin
@@ -317,6 +349,7 @@ package body Rose.Server is
         Endpoint_Record'
           (Endpoint => Endpoint,
            Handler  => Handler,
+           Owns     => Owns,
            Blocked  => False,
            Params   => <>);
    end Register_Handler;
@@ -403,11 +436,10 @@ package body Rose.Server is
             use type Rose.Objects.Endpoint_Id;
             Rec : Endpoint_Record renames Context.Endpoints (I);
          begin
-            if Rec.Endpoint = Endpoint then
-               if not Rec.Blocked then
-                  return;
-               end if;
+            --  Of the handlers that share Endpoint, the one that
+            --  blocked a request (#1220).
 
+            if Rec.Endpoint = Endpoint and then Rec.Blocked then
                if Rec.Handler /= null then
                   Params := Rec.Params;
                   Call_Handler (Context, Rec.Handler, Params);
@@ -428,11 +460,11 @@ package body Rose.Server is
          then
             Rose.System_Calls.Invoke_Capability (Params);
          end if;
-      else
-         Rose.System_Calls.Initialize_Reply (Params, Params.Reply_Cap);
-         Rose.System_Calls.Send_Error
-           (Params, Rose.Invocation.Invalid_Endpoint);
       end if;
+
+      --  With no blocked request on Endpoint, there is nothing to do:
+      --  Params holds no caller to reply to.
+
    end Unblock_Endpoint;
 
 end Rose.Server;

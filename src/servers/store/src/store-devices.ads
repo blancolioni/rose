@@ -128,6 +128,12 @@ package Store.Devices is
       return Boolean;
    --  As Owns_Region, for banks.
 
+   function Owns_Dependent
+     (Identifier : Rose.Objects.Capability_Identifier)
+      return Boolean;
+   --  As Owns_Region, for dependents. Their identifiers are above every
+   --  region's, since regions and dependents share Release (#1220).
+
    procedure Get_Range
      (Id    : Rose.Objects.Capability_Identifier;
       Base  : out Rose.Objects.Object_Id;
