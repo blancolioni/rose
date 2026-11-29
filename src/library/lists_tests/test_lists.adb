@@ -22,7 +22,8 @@ procedure Test_Lists is
 
    --  The tests of Rose.Lists (#140, #1226), on the host: lists through
    --  a pipe in memory that gives a few bytes to each Read; and the
-   --  canonical text of records (idle#118, ADR 0049).
+   --  canonical text of records (idle#118, ADR 0049), and the Image and
+   --  Value that idle generates from it.
 
    use Ada.Strings.Unbounded;
    use type Ada.Streams.Stream_Element_Array;
@@ -966,6 +967,81 @@ begin
       exception
          when Rose.Lists.Format_Error =>
             Check (True, "text: a negative Unsigned_Value");
+      end;
+   end;
+
+   ------------------------------------------------
+   -- Generated Image and Value (idle#118) --
+   ------------------------------------------------
+
+   declare
+      package Units renames Rose.Interfaces.Core.Units;
+      package Directory renames Rose.Interfaces.Files.Directory;
+      use type Test.Located;
+      use type Units.Bytes;
+      use type Units.Duration;
+      use type Directory.File_Kind;
+
+      Item : constant Test.Located :=
+        (Label => To_Unbounded_String ("first"),
+         Where => (File => To_Unbounded_String ("a.adb"), Line => 12),
+         Level => -5,
+         Flag  => True);
+      Line : constant String :=
+        "{""label"":""first"",""where"":{""file"":""a.adb"",""line"":12},"
+        & """level"":-5,""flag"":true}";
+
+      function Located_Value (Text : String) return Test.Located
+      is (Test.Value (Text));
+   begin
+      Check (Test.Image (Item) = Line, "generated: a record's Image");
+      Check (Located_Value (Line) = Item, "generated: a record's Value");
+      Check (Located_Value
+               ("{""label"":""x"",""where"":{""file"":""f""}}")
+               = (Label => To_Unbounded_String ("x"),
+                  Where => (File => To_Unbounded_String ("f"), Line => 0),
+                  Level => 0,
+                  Flag  => False),
+             "generated: Value gives missing fields their defaults");
+      begin
+         Check (Located_Value ("{""where"":{""file"":""f""}}") = Item,
+                "generated: a required field (expected Format_Error)");
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "generated: Value refuses a missing label");
+      end;
+
+      Check (Files.Image (Info ("main.adb", 4096))
+               = "{""name"":""main.adb"",""kind"":""ordinary_file"","
+                 & """size"":4096}",
+             "generated: File_Info's Image");
+
+      Check (Directory.Image (Directory.Ordinary_File) = """ordinary_file""",
+             "generated: an enumeration's Image");
+      Check (Directory.File_Kind'(Directory.Value (" ""Directory"" "))
+               = Directory.Directory,
+             "generated: an enumeration's Value, in any case");
+      begin
+         Check (Directory.File_Kind'(Directory.Value ("""socket"""))
+                  = Directory.Directory,
+                "generated: an unknown literal (expected Format_Error)");
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "generated: an enumeration's Value refuses one");
+      end;
+
+      Check (Units.Image (Units.Bytes (4096)) = "4096"
+               and then Units.Image (Units.Duration (-1_500)) = "-1500",
+             "generated: unit types' Image");
+      Check (Units.Bytes'(Units.Value (" 4096 ")) = 4096
+               and then Units.Duration'(Units.Value ("-1500")) = -1_500,
+             "generated: unit types' Value");
+      begin
+         Check (Units.Bytes'(Units.Value ("-1")) = 0,
+                "generated: a negative size (expected Format_Error)");
+      exception
+         when Rose.Lists.Format_Error =>
+            Check (True, "generated: a unit type's Value refuses one");
       end;
    end;
 
