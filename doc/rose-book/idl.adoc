@@ -804,6 +804,17 @@ The first interface is the parameter's type. Each later one must be a descendant
 The list goes from least capable to most, and the shell passes the rightmost one that it holds the right for.
 A default and aspects follow the list, as they follow a single type.
 A list is only for `in` arguments, and only on the user-mode target.
+* *Stream arguments.* An `in Streams.Reader` can default to `Streams.Standard_Input`, and an `in Streams.Writer` to `Streams.Standard_Output` (idle#52, idle#142).
+  Each is the command's end of a pipe, and a command has at most one of each, and not together with the role of the same stream.
+  Not given, petal passes the job's standard input or output: the console, or the file that `>` names.
+  Given, petal opens the file named: a reader on it, or for an output a new version that replaces it and is committed when the command completes, as for `> FILE`.
+  The command receives the stream's `Read` or `Write` cap, as for the role.
+  A stream argument can name what it carries, `Streams.Reader (Core.Files.File_Info)`, and is then passed a cursor or writer of `Rose.Lists`, as a stream role that names a record is.
+* *Generic commands.* `command Rose.Core.Sort (T)` declares a type parameter, and `(T as Core.Units.Dated)` one bounded by a record (idle#142).
+  An input that defaults to `Standard_Input` carries `T`, `Input : in Streams.Reader (T) := Streams.Standard_Input`, and its list's header says what `T` is; an output of `T` is started with the same header, so the record passes through.
+  `Key : field of T` is a field the user names, which the main finds in that header before it calls the command, and the command fails if the records don't have it.
+  `T` is `Rose.Lists.Any`, which reads any record through the list's field table.
+  A bound adds `To_Dated`, which reads a record through the view that the shell passes from `//system/views`; petal can't pass one until there are pipes (#341), and refuses such a command until then.
 * *List arguments.* The last positional argument may have the type `String_List`, which takes all remaining positional words, and can be none.
   At most one argument may do this.
   `String_List` is a predefined type in command declarations, generated as `Rose.Command_Line.String_List`.

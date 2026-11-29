@@ -80,6 +80,15 @@ package Rose.Command_Signatures is
          Selector_Word   : Natural := 0;
          --  The data word that says which of the list the cap is for: 0
          --  for the first, N for the Nth after it.
+         Carries         : Slice;
+         --  For a stream, what it carries: the command's type parameter,
+         --  or a record and its type id; empty for text (idle#142).
+         Field_Of        : Slice;
+         --  For "field of T", T: a field of the records of the input
+         --  that carries T, by name (idle#142).
+         Is_View         : Boolean := False;
+         --  The argument that the shell passes a bound's view in. It is
+         --  never given on the command line (idle#142).
       end record;
    --  A command's argument. One with a short name is an option, given by
    --  name; the others are positional, in declaration order.
@@ -154,6 +163,10 @@ package Rose.Command_Signatures is
          Streams        : Stream_Array;
          Role_Cap_Count : Natural := 0;
          Role_Caps      : Role_Cap_Array;
+         Type_Parameter : Slice;
+         Bound          : Slice;
+         --  A command generic over its records: its type parameter, and
+         --  the record it is bounded by, if it is (idle#142).
       end record;
 
    procedure Parse
@@ -215,6 +228,38 @@ package Rose.Command_Signatures is
    --  shell's own standard input. The command is given the Read cap of
    --  either, as it is for the Standard_Input role, and can't tell which
    --  it has.
+
+   function Is_Output_Stream
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Argument.Of_Type = Interface_Type
+       and then Argument.Mode = In_Mode
+       and then Argument.Has_Default
+       and then Value (Item, Argument.Default)
+                  = "Streams.Standard_Output");
+   --  True if Argument is an in Writer whose default is standard output
+   --  (idle#142, #1226). It names a file, which the shell writes as it
+   --  does for "> FILE", or if it is not given, it is the job's standard
+   --  output: the console, or the file that ">" names. The command is
+   --  given the Write cap of either.
+
+   function Carries_Records (Argument : Argument_Record) return Boolean
+   is (Argument.Carries.Last >= Argument.Carries.First);
+   --  True if Argument is a stream that carries records, not text.
+
+   function Carried
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return String;
+   --  What a stream that carries records carries: the type parameter, or
+   --  the record's name, without its type id.
+
+   function Is_Generic (Item : Signature) return Boolean
+   is (Item.Type_Parameter.Last >= Item.Type_Parameter.First);
+
+   function Is_Bounded (Item : Signature) return Boolean
+   is (Item.Bound.Last >= Item.Bound.First);
 
    function Same_Name
      (Item     : Signature;

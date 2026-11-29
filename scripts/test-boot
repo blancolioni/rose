@@ -156,6 +156,12 @@ set -- $(echo "$result" \
 [ $# -eq 2 ] && [ "$1" -gt 0 ] && [ "$1" -eq "$2" ] \
     || fail "not every self test passed"
 
+# The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
+# has to write it as UTF-8 (#1036).
+lambda=$(printf '\316\273')
+console_since "$mark" | grep -a -q "Wide_Wide text test $lambda" \
+    || fail "Wide_Wide_Text_IO did not write UTF-8"
+
 # Each run launches the servers that it tests against its own bank, so
 # they end when it does. The third run used to fill the process table
 # and hang (#724, ADR 0015).

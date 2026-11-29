@@ -33,6 +33,7 @@ with Tests.Streams;
 with Tests.Timers;
 with Tests.Unsaved_Memory;
 with Tests.Users;
+with Tests.Wide_Wide_Text;
 
 package Tests.Suite is
 
@@ -63,6 +64,7 @@ package Tests.Suite is
                    Tests.Numerics.Numerics_Test'Access,
                    Tests.Numerics.Arrays_Test'Access,
                    Tests.Float_Text.Float_Text_Test'Access,
+                   Tests.Wide_Wide_Text.Wide_Wide_Text_Test'Access,
                    Tests.Clock.Calendar_Test'Access,
                    Tests.Clock.Clock_Test'Access,
                    Tests.Timers.Timer_Test'Access,
@@ -86,6 +88,7 @@ package Tests.Suite is
                    Tests.Signals.Signal_Test'Access,
                    Tests.Banks.Dependent_Test'Access,
                    Tests.Banks.Reuse_Test'Access,
+                   Tests.Banks.Release_Test'Access,
                    Tests.Banks.Limit_Test'Access,
                    Tests.Cap_Sets.Cap_Set_Test'Access,
                    Tests.Cap_Sets.Bank_Set_Test'Access,

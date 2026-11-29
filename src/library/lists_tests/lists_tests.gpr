@@ -7,7 +7,8 @@ project Lists_Tests is
    --  units that the test needs are compiled.
 
    for Source_Dirs use
-     (".", "build/generated", "../rose", "../capabilities", "../../base");
+     (".", "build/generated", "../rose", "../host/src", "../capabilities",
+      "../../base");
    for Object_Dir use "build/obj";
    for Exec_Dir use "build";
    for Main use ("test_lists.adb");

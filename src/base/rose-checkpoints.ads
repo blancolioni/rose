@@ -338,7 +338,12 @@ package Rose.Checkpoints is
    Store_Table_Version : constant := 7;
 
    Max_Store_Slots    : constant := 255;
-   Retired_Generation : constant := 255;
+   Retired_Generation : constant := 127;
+   --  127, not 255, so that every region's and bank's identifier is
+   --  below 16#8000#: the store's dependents have the identifiers above
+   --  it, and a call to Release, which regions and dependents share, is
+   --  given to the one that owns its identifier (#1220). A wider
+   --  identifier would allow more (#1228).
 
    type Store_Generations is
      array (1 .. Max_Store_Slots) of Rose.Words.Word_8
