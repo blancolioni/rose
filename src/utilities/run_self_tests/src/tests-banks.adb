@@ -429,10 +429,19 @@ package body Tests.Banks is
             Check ("the new bank has the destroyed bank's index",
                    New_Bank.Index /= Old_Index);
 
-            Old_Bank.Get_Usage (Pages, Regions, Pages_Limit, Region_Count);
-            Check ("the destroyed bank's cap has the new bank's limits",
-                   Pages_Limit /= Page_Limit
-                   or else Region_Count /= Region_Limit);
+            --  The store refuses a destroyed bank's cap (#1220), which
+            --  is enough; an answer must at least not be the new bank's.
+
+            begin
+               Old_Bank.Get_Usage
+                 (Pages, Regions, Pages_Limit, Region_Count);
+               Check ("the destroyed bank's cap has the new bank's limits",
+                      Pages_Limit /= Page_Limit
+                      or else Region_Count /= Region_Limit);
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
 
             New_Bank.Destroy;
          end;

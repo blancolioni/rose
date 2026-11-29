@@ -19,6 +19,7 @@ with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Build;
+with Rose.Views;
 
 with Init.Calls;
 
@@ -346,6 +347,62 @@ package body Init.Users is
         .Linking_Directory_Client;
       Null_Directory : Rose.Interfaces.Files.Writable_Directory.Client
         .Writable_Directory_Client;
+
+      procedure Write_Read_Only
+        (Name : String;
+         Text : String);
+      --  Create the ordinary file Name in the system directory, write
+      --  Text to it, and make it read-only, with the right that only
+      --  init has (ADR 0036, section 8; #1121). Init keeps no cap to it.
+
+      ---------------------
+      -- Write_Read_Only --
+      ---------------------
+
+      procedure Write_Read_Only
+        (Name : String;
+         Text : String)
+      is
+         use Rose.Interfaces.Files.Writable_File.Client;
+         use Rose.Interfaces.Streams.Releasable_Writer.Client;
+         Piece     : constant := 256;
+         --  Text is written in pieces of at most this many bytes, so that
+         --  the stack is bounded (init is built with -Wstack-usage).
+         File      : Writable_File_Client :=
+           Rose.Interfaces.Files.Writable_Directory.Client.Create_File
+             (Directory, Name);
+         Protector : Rose.Interfaces.Files.Protecting_Directory.Client
+           .Protecting_Directory_Client;
+      begin
+         if Get_Interface_Cap (File) /= Rose.Capabilities.Null_Capability
+         then
+            declare
+               Writer : Releasable_Writer_Client := Rewrite (File);
+               Data   : Storage_Array (1 .. Piece);
+               Last   : Storage_Offset := 0;
+            begin
+               for Ch of Text loop
+                  Last := Last + 1;
+                  Data (Last) := Character'Pos (Ch);
+                  if Last = Piece then
+                     Write (Writer, Data);
+                     Last := 0;
+                  end if;
+               end loop;
+               if Last > 0 then
+                  Write (Writer, Data (1 .. Last));
+               end if;
+               Release (Writer);
+               Close (Writer);
+            end;
+            Close (File);
+            Rose.Interfaces.Files.Protecting_Directory.Client.Open
+              (Protector, Linking);
+            Rose.Interfaces.Files.Protecting_Directory.Client.Make_Read_Only
+              (Protector, Name);
+         end if;
+      end Write_Read_Only;
+
    begin
       System := Rose.Capabilities.Null_Capability;
 
@@ -440,42 +497,13 @@ package body Init.Users is
       Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
         (Linker, "null-directory", Null_Directory);
 
-      --  version, the Rose version and build id, as an ordinary file that
-      --  nobody can change: init writes it, and makes it read-only with
-      --  the right that only it has (ADR 0036, section 8; #1121). Init
-      --  keeps no cap to it.
+      --  version, the Rose version and build id, and views, the views
+      --  that the interfaces declare, which petal reads to pass a command
+      --  the view of its bound (ADR 0048, section 5; #1226), as ordinary
+      --  files that nobody can change.
 
-      declare
-         use Rose.Interfaces.Files.Writable_File.Client;
-         use Rose.Interfaces.Streams.Releasable_Writer.Client;
-         Text      : constant String := Rose.Build.Full_Name & ASCII.LF;
-         Data      : Storage_Array (1 .. Text'Length);
-         File      : Writable_File_Client :=
-           Rose.Interfaces.Files.Writable_Directory.Client.Create_File
-             (Directory, "version");
-         Protector : Rose.Interfaces.Files.Protecting_Directory.Client
-           .Protecting_Directory_Client;
-      begin
-         if Get_Interface_Cap (File) /= Rose.Capabilities.Null_Capability
-         then
-            for I in Text'Range loop
-               Data (Storage_Offset (I - Text'First + 1)) :=
-                 Character'Pos (Text (I));
-            end loop;
-            declare
-               Writer : Releasable_Writer_Client := Rewrite (File);
-            begin
-               Write (Writer, Data);
-               Release (Writer);
-               Close (Writer);
-            end;
-            Close (File);
-            Rose.Interfaces.Files.Protecting_Directory.Client.Open
-              (Protector, Linking);
-            Rose.Interfaces.Files.Protecting_Directory.Client.Make_Read_Only
-              (Protector, "version");
-         end if;
-      end;
+      Write_Read_Only ("version", Rose.Build.Full_Name & ASCII.LF);
+      Write_Read_Only ("views", Rose.Views.Text);
 
       Rose.System_Calls.Initialize_Send (Params, Served);
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Fixed_Ancestor));

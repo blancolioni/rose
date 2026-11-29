@@ -32,6 +32,29 @@ procedure Stream_Types_Test is
      & "stream output 1 Core.Units.Sample 16#0000_0000_0000_0001#" & LF
      & "stream error 2" & LF;
 
+   Generic_Metadata : constant String :=
+     "rose-command 1" & LF
+     & "name since" & LF
+     & "parameter T Core.Units.Dated" & LF
+     & "argument Key" & LF
+     & "type String" & LF
+     & "field T" & LF
+     & "place item 1" & LF
+     & "argument Input" & LF
+     & "type interface Streams.Reader" & LF
+     & "carries T" & LF
+     & "default Streams.Standard_Input" & LF
+     & "place cap 0" & LF
+     & "argument Output" & LF
+     & "type interface Streams.Writer" & LF
+     & "carries Core.Files.File_Info 16#0123_4567_89AB_CDEF#" & LF
+     & "default Streams.Standard_Output" & LF
+     & "place cap 1" & LF
+     & "argument T_View" & LF
+     & "type String" & LF
+     & "view T" & LF
+     & "place item 2" & LF;
+
    Item : Signature;
 
 begin
@@ -63,6 +86,37 @@ begin
           and then Item.Streams (3).Cap_Index = 2
           and then not Is_Typed (Item.Streams (3)),
           "standard error is text, at cap 2");
+
+   --  A command generic over its records (idle#142, #1226).
+
+   Parse (Generic_Metadata, Item);
+   Check (Item.Valid and then Item.Argument_Count = 4,
+          "the generic metadata parses");
+   Check (Is_Generic (Item) and then Is_Bounded (Item)
+          and then Value (Item, Item.Type_Parameter) = "T"
+          and then Value (Item, Item.Bound) = "Core.Units.Dated",
+          "the type parameter and its bound");
+   Check (Value (Item, Item.Arguments (1).Field_Of) = "T"
+          and then not Carries_Records (Item.Arguments (1)),
+          "a field of T");
+   Check (Is_Input_Stream (Item, Item.Arguments (2))
+          and then Carries_Records (Item.Arguments (2))
+          and then Carried (Item, Item.Arguments (2)) = "T",
+          "an input that carries T");
+   Check (Is_Output_Stream (Item, Item.Arguments (3))
+          and then not Is_Input_Stream (Item, Item.Arguments (3))
+          and then Carried (Item, Item.Arguments (3))
+                     = "Core.Files.File_Info",
+          "an output that carries a record, without its type id");
+   Check (Item.Arguments (4).Is_View
+          and then not Item.Arguments (1).Is_View,
+          "the view argument");
+
+   --  A command that isn't generic, parsed into the same Signature.
+
+   Parse (Metadata, Item);
+   Check (not Is_Generic (Item) and then not Is_Bounded (Item),
+          "a later parse clears the type parameter");
 
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("stream_types_test: ok");

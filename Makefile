@@ -12,7 +12,7 @@ PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
 DRIVERS=command ps2 exec file directory null_stream vga-console clock caps screen surface-console process_probe memory_surface trellis virtio_net
-UTILITIES=echo list cat touch mkdir rename remove rmdir copy clear date set_date uptime user auth rights login supervisor run_self_tests hold_derived hold_file hold_home swap_probe page_probe hold_pages hold_transient replaceable_test petal argv keytest kilo
+UTILITIES=echo list cat touch mkdir rename remove rmdir copy clear date set_date uptime user auth rights login supervisor run_self_tests hold_derived hold_file hold_home swap_probe page_probe hold_pages hold_transient replaceable_test petal argv keytest kilo sort
 
 # The boot modules are the ones boot.yaml lists (#374), which is also where
 # the GRUB menus' module2 lines come from.
@@ -136,11 +136,15 @@ test-drawing:
 # booting Rose (#1101): each with "make host" in its directory (mk/host.mk),
 # and idle --target host. They need idle, and nothing else that Rose
 # builds. test-host runs them (scripts/test-host).
-HOST_COMMANDS=echo cat list touch copy mkdir remove rename date
+HOST_COMMANDS=echo cat list touch copy mkdir remove rename date sort
+HOST_TEST_COMMANDS=make_files show_files
 
 host-commands:
 	for command in $(HOST_COMMANDS); do \
 	    $(MAKE) -C src/utilities/$$command host || exit 1; \
+	done
+	for command in $(HOST_TEST_COMMANDS); do \
+	    $(MAKE) -C src/tests/$$command host || exit 1; \
 	done
 
 test-host: host-commands
@@ -338,12 +342,14 @@ config:
 	mkdir -p $(DRIVERDIR)
 	mkdir -p ./build/install/drivers
 
-# Rose.Build, the build id in the boot banners, and Rose.Interface_Level,
-# the interfaces that a checkpoint records (#375), in build/version.  They
-# run on every build, and only rewrite a file when it changes.
+# Rose.Build, the build id in the boot banners, Rose.Interface_Level, the
+# interfaces that a checkpoint records (#375), and Rose.Views, the views
+# that init writes to //system/views (#1226), in build/version.  They run
+# on every build, and only rewrite a file when it changes.
 version:
 	sh ./scripts/make-build-id
 	sh ./scripts/make-interface-level
+	sh ./scripts/make-views-table
 
 # What the build makes, and nothing else: the generated interfaces, the run-time
 # systems (which clean themselves), the programs' build directories, the

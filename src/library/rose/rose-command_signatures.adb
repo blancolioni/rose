@@ -8,6 +8,40 @@ package body Rose.Command_Signatures is
    function To_Natural (Text : String) return Natural;
    --  The number at the start of Text, or zero.
 
+   function First_Word
+     (Text  : String;
+      Field : Slice)
+      return Slice;
+   --  The first word of Field, a slice of Text.
+
+   -------------
+   -- Carried --
+   -------------
+
+   function Carried
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return String
+   is (Value (Item, First_Word (Item.Text, Argument.Carries)));
+
+   ----------------
+   -- First_Word --
+   ----------------
+
+   function First_Word
+     (Text  : String;
+      Field : Slice)
+      return Slice
+   is
+   begin
+      for I in Field.First .. Field.Last loop
+         if Text (I) = ' ' then
+            return (Field.First, I - 1);
+         end if;
+      end loop;
+      return Field;
+   end First_Word;
+
    function Starts
      (Text   : String;
       Prefix : String)
@@ -83,6 +117,12 @@ package body Rose.Command_Signatures is
                Result.Summary := Field;
             elsif Key = "description" then
                Result.Description := Field;
+            elsif Key = "parameter" then
+               --  "parameter T", or "parameter T Bound" (idle#142).
+               Result.Type_Parameter := First_Word (Result.Text, Field);
+               if Result.Type_Parameter.Last < Field.Last then
+                  Result.Bound := (Result.Type_Parameter.Last + 2, Field.Last);
+               end if;
             elsif Key = "stream" then
                if Result.Stream_Count < Max_Streams then
                   Result.Stream_Count := Result.Stream_Count + 1;
@@ -248,6 +288,12 @@ package body Rose.Command_Signatures is
                   elsif Key = "mode" then
                      Argument.Mode :=
                        (if Item = "out" then Out_Mode else In_Mode);
+                  elsif Key = "carries" then
+                     Argument.Carries := Field;
+                  elsif Key = "field" then
+                     Argument.Field_Of := Field;
+                  elsif Key = "view" then
+                     Argument.Is_View := True;
                   elsif Key = "accepts" then
 
                      --  One of the later interfaces of a list. The
@@ -314,6 +360,8 @@ package body Rose.Command_Signatures is
       --  that this command's metadata leaves out must be cleared.
 
       Result.Valid := False;
+      Result.Type_Parameter := (others => <>);
+      Result.Bound := (others => <>);
       Result.Name := (others => <>);
       Result.Package_Name := (others => <>);
       Result.Title := (others => <>);

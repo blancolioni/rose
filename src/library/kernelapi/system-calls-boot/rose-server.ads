@@ -14,6 +14,22 @@ package Rose.Server is
       Endpoint : Rose.Objects.Endpoint_Id;
       Handler  : Invocation_Handler);
 
+   type Owner_Function is access
+     function (Identifier : Rose.Objects.Capability_Identifier)
+               return Boolean;
+
+   procedure Register_Handler
+     (Context  : in out Server_Context;
+      Endpoint : Rose.Objects.Endpoint_Id;
+      Handler  : Invocation_Handler;
+      Owns     : Owner_Function);
+   --  As Register_Handler, for a handler that serves only the objects
+   --  for which Owns is true, as in the user target (idle#84). Several
+   --  handlers can share an endpoint, as the server packages of two
+   --  interfaces with a common ancestor do: a call goes to the first
+   --  whose Owns is true for its identifier, or that has no Owns, and
+   --  fails with Invalid_Object if there is none (#1220).
+
    procedure Receive_Message
      (Context : in out Server_Context);
    --  wait for a single message on one of the context endpoints
@@ -98,6 +114,7 @@ private
       record
          Endpoint  : Rose.Objects.Endpoint_Id;
          Handler   : Invocation_Handler;
+         Owns      : Owner_Function;
          Blocked   : Boolean;
          Params    : Rose.Invocation.Invocation_Record;
       end record;
