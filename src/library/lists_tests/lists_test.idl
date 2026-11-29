@@ -1,7 +1,8 @@
 --  Records for the tests of Rose.Lists (#140, #1226): Entry_Info has a
 --  default, so a list from a program that knows only Name, or a field
 --  after Count, still reads; Located has a record in it and a signed and
---  a Boolean field; Dated is a bound, with defaults, for the views.
+--  a Boolean field; Dated is a bound, with defaults, for the views; Timed
+--  has unit types, one of them signed, for the canonical text (idle#118).
 
 interface Lists_Test is
 
@@ -25,6 +26,13 @@ interface Lists_Test is
    type Dated is record
       Stamp : Natural := 0;
       Label : String := "none";
+   end record;
+
+   type Timed is record
+      Name  : String;
+      Size  : Core.Units.Bytes;
+      Taken : Core.Units.Duration;
+      Stamp : Core.Units.Time;
    end record;
 
 end Lists_Test;
