@@ -150,7 +150,7 @@ package body Rose.Kernel.Processes is
    --  be taken as that reply (#270), so they wait for its next receive.
 
    function Can_Send_To_Memory return Boolean;
-   --  True if mem waits to receive, and not for the reply to a call.
+   --  True if mem is in a receive, so that a request can go to it now.
 
    procedure Send_Heap_Request;
    --  Ask mem for Heap_Request_Amount of memory.
@@ -227,11 +227,13 @@ package body Rose.Kernel.Processes is
    ------------------------
 
    function Can_Send_To_Memory return Boolean is
-      Mem : Kernel_Process_Entry renames Process_Table (Mem_Process);
    begin
-      return Mem.State = Blocked
-        and then (not Mem.Flags (Wait_Reply)
-                  or else Mem.Flags (Receive_Any));
+      --  Blocked alone isn't enough: mem may be waiting for a busy
+      --  receiver, or be in its own invocation of a kernel cap, and a
+      --  request sent then would be lost under that invocation (#1232).
+      --  A request that can't go now waits for mem's next receive.
+
+      return Current_Activity (Mem_Process) = Receiving;
    end Can_Send_To_Memory;
 
    ----------------
