@@ -1,4 +1,5 @@
-command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal
+command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
+  Caps.Cap_Set_Service
   with Summary     => "Serve a display on a surface.",
        Description => """
           Trellis is the display server (ADR 0022, #583): the lattice a
@@ -13,11 +14,22 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal
           It takes its input from the root's events: keys go to the
           first surface until focus comes (#584), and the pointer's
           events are dropped until #589.
+
+          A new version of the program can take over from a running one
+          (ADR 0032). The buffers are reserved from a bank below
+          trellis's own, which moves to the new version, so the clients
+          keep their surfaces, buffers and events, and the root keeps
+          what it shows. A client that is waiting in its events' Read
+          when the handover starts makes it fail, until #878; one that
+          gave a signal cap with Notify never waits there.
           """,
-       Server      => Trellis_Server.Start_Server
+       Server      => Trellis_Server.Start_Server,
+       Replaceable => Trellis_Server
 is
    Root : in Screens.Surface
      with Help => "the surface it draws on";
    Served : out Screens.Display
      with Help => "the display, which gives each client a surface";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
 end Rose.Core.Trellis;

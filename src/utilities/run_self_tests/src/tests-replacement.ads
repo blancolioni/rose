@@ -1,4 +1,15 @@
+with Rose.Interfaces.Processes.Replacement;
+
 package Tests.Replacement is
+
+   function Commit_When_Ready
+     (Replacement : in out Rose.Interfaces.Processes.Replacement
+        .Replacement_Object'Class)
+      return Boolean;
+   --  Commit Replacement once the old version is between calls again.
+   --  It has just answered the new version's calls, through Previous,
+   --  and may not be back at its receive yet (#926). False if it never
+   --  is, or if Commit is.
 
    function Replacement_Test return Boolean;
 

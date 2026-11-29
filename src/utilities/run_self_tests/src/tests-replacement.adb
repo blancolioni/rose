@@ -25,7 +25,6 @@ with Rose.Interfaces.Caps.Releasable_Cap_Set.Client;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Processes.Replaceable.Client;
-with Rose.Interfaces.Processes.Replacement;
 with Rose.Interfaces.Processes.Replacement.Client;
 with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Processes.Saveable.Client;
@@ -93,15 +92,6 @@ package body Tests.Replacement is
         .Replacement_Object'Class)
       return Boolean;
    --  Ask Replacement until the old version is between calls.
-
-   function Commit_When_Ready
-     (Replacement : in out Rose.Interfaces.Processes.Replacement
-        .Replacement_Object'Class)
-      return Boolean;
-   --  Commit Replacement once the old version is between calls again.
-   --  It has just answered the new version's calls, through Previous,
-   --  and may not be back at its receive yet (#926). False if it never
-   --  is, or if Commit is.
 
    function Name_Of (Server : Started) return String;
    --  What Server's Named interface says.
