@@ -1,14 +1,18 @@
 with Rose.Capabilities;
 with Rose.System_Calls;
 
+with Rose.Interfaces.Caps.Bank_Constructor;
 with Rose.Interfaces.Objects;
 
 with Trellis_Server;
 
 procedure Rose.Core.Trellis
   (Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Cap_Set_Service : in out
+     Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class;
    Root          : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
-   Served        : out Rose.Capabilities.Capability)
+   Served        : out Rose.Capabilities.Capability;
+   Control       : out Rose.Capabilities.Capability)
 is
    use type Rose.Capabilities.Capability;
 begin
@@ -24,5 +28,6 @@ begin
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
-   Trellis_Server.Create_Server (Root, Served);
+   Trellis_Server.Create_Server
+     (Root, Cap_Set_Service.Bank_Constructor_Cap, Served, Control);
 end Rose.Core.Trellis;
