@@ -148,26 +148,27 @@ press () {
     python3 "$HERE/qemu-keys.py" "$MONITOR" --key "$@"
 }
 
+# The wait_for functions look once a second, and give up when SECONDS
+# have passed since they started, however long each look takes.
+
 wait_for () {
     # wait_for TEXT SECONDS: wait until TEXT is on the screen
-    waited=0
-    while [ $waited -lt "$2" ]; do
+    deadline=$(( $(date +%s) + $2 ))
+    while :; do
         screen | grep -q -- "$1" && return 0
-        sleep 5
-        waited=$((waited + 5))
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
     done
-    return 1
 }
 
 wait_for_serial () {
     # wait_for_serial TEXT SECONDS: wait until TEXT is in the serial log
-    waited=0
-    while [ $waited -lt "$2" ]; do
+    deadline=$(( $(date +%s) + $2 ))
+    while :; do
         grep -q -- "$1" "$WORK/serial" 2> /dev/null && return 0
-        sleep 5
-        waited=$((waited + 5))
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
     done
-    return 1
 }
 
 wait_for_checkpoint () {
@@ -176,14 +177,13 @@ wait_for_checkpoint () {
     # and then "Leaving checkpoint" to the serial log, so once there are
     # more of the second than there were of the first, one has.
     entered=$(grep -a -c "Entering checkpoint" "$WORK/serial")
-    waited=0
-    while [ $waited -lt "$1" ]; do
+    deadline=$(( $(date +%s) + $1 ))
+    while :; do
         left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
         [ "$left" -gt "$entered" ] && return 0
-        sleep 5
-        waited=$((waited + 5))
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
     done
-    return 1
 }
 
 console_mark () {
@@ -204,13 +204,12 @@ console_since () {
 wait_for_console () {
     # wait_for_console TEXT SECONDS [MARK]: wait until TEXT is in CONSOLE,
     # after its first MARK lines if MARK is given
-    waited=0
-    while [ $waited -lt "$2" ]; do
+    deadline=$(( $(date +%s) + $2 ))
+    while :; do
         console_since "${3:-0}" | grep -q -- "$1" && return 0
-        sleep 5
-        waited=$((waited + 5))
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
     done
-    return 1
 }
 
 answered=
@@ -428,7 +427,6 @@ wait_for_install () {
 log_in () {
     # Log in as the first user, at the login prompt of a boot from the disk
     wait_for "login:" 200 || fail "no login prompt"
-    sleep 45
     type_text "$first_user
 "
     wait_for "password:" 20 || fail "no password prompt"
