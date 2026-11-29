@@ -254,6 +254,38 @@ package body Text_Console.Cells is
       Finish;
    end Redraw;
 
+   ------------
+   -- Resize --
+   ------------
+
+   procedure Resize
+     (Columns : Positive;
+      Rows    : Positive)
+   is
+      Shift : constant Natural :=
+                (if Line >= Rows then Line - Rows + 1 else 0);
+   begin
+
+      --  Row R takes row R + Shift. Going down the rows reads each one
+      --  before it is written.
+
+      for Row in Grid'Range (1) loop
+         for C in Grid'Range (2) loop
+            Grid (Row, C) :=
+              (if Row < Rows and then C < Columns
+                 and then Row + Shift < Num_Rows and then C < Num_Columns
+               then Grid (Row + Shift, C)
+               else Blank);
+         end loop;
+      end loop;
+
+      Num_Columns := Columns;
+      Num_Rows := Rows;
+      Line := Line - Shift;
+      Column := Natural'Min (Column, Columns - 1);
+      Wrap_Pending := False;
+   end Resize;
+
    ----------
    -- Rows --
    ----------

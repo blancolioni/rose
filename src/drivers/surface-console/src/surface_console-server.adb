@@ -8,12 +8,17 @@ with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Interfaces.Caps.Bank_Constructor;
+with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
-with Rose.Interfaces.Screens.Terminal.Server;
+with Rose.Interfaces.Screens.Surface_Console.Server;
+with Rose.Interfaces.Screens.Terminal;
+with Rose.Keys;
 
 with Text_Console;
 with Text_Console.Serial;
 
+with Surface_Console.Display;
 with Surface_Console.Line_Discipline;
 with Surface_Console.Screen;
 
@@ -31,13 +36,32 @@ package body Surface_Console.Server is
 
    Key_Event     : constant := 1;
    Pointer_Event : constant := 2;
+   Size_Event    : constant := 4;
    Wheel_Event   : constant := 5;
    Event_Bytes   : constant := 16;
 
+   package Console_Server renames
+     Rose.Interfaces.Screens.Surface_Console.Server;
+
+   --  The console publishes Surface_Console, whose ancestor is the
+   --  Terminal, so that the installer can give it the display server
+   --  (#655).
+
    type Console is limited new
-     Rose.Interfaces.Screens.Terminal.Server.Terminal_Interface
+     Console_Server.Surface_Console_Interface
      and Rose.Interfaces.Processes.Restorable.Server.Restorable_Interface
      with null record;
+
+   overriding procedure Set_Display_Server
+     (Item            : in out Console;
+      Server          : in out
+        Rose.Interfaces.Processes.Launch.Launch_Object'Class;
+      Cap_Set_Service : in out
+        Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class);
+
+   overriding function Surface_Console_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability;
 
    overriding procedure Read
      (Item   : in out Console;
@@ -106,6 +130,14 @@ package body Surface_Console.Server is
    overriding function Restorable_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability;
+
+   function Is_Display_Key
+     (Code      : Rose.Words.Word;
+      Modifiers : Rose.Words.Word)
+      return Boolean;
+   --  Code, typed with Modifiers, is Ctrl+Alt+D, which moves the console
+   --  onto the display server and back (#655). A letter typed with
+   --  Control is its control character, but D is taken too.
 
    procedure On_Events;
    --  The surface has events: read them all, and give each key to the
@@ -197,6 +229,23 @@ package body Surface_Console.Server is
       Rows := Rose.Words.Word (Surface_Console.Screen.Rows);
    end Get_Size;
 
+   --------------------
+   -- Is_Display_Key --
+   --------------------
+
+   function Is_Display_Key
+     (Code      : Rose.Words.Word;
+      Modifiers : Rose.Words.Word)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+   begin
+      return Modifiers = Rose.Keys.Control + Rose.Keys.Alt
+        and then (Code = 4
+                  or else Code = Character'Pos ('d')
+                  or else Code = Character'Pos ('D'));
+   end Is_Display_Key;
+
    -----------------
    -- Move_Cursor --
    -----------------
@@ -267,6 +316,9 @@ package body Surface_Console.Server is
          return Digits_Of (First .. Digits_Of'Last);
       end Image;
 
+      Resized : Boolean := False;
+      Toggle  : Boolean := False;
+
    begin
       loop
          Surface_Console.Screen.Read_Events (Buffer, Last);
@@ -276,10 +328,29 @@ package body Surface_Console.Server is
             Start : Stream_Element_Offset := Buffer'First;
          begin
             while Start + Event_Bytes - 1 <= Last loop
-               if Get_Word (Start) = Key_Event then
+               if Get_Word (Start) = Key_Event
+                 and then Is_Display_Key
+                   (Get_Word (Start + 4) mod 2 ** 24,
+                    Get_Word (Start + 8) mod 8)
+               then
+
+                  --  Ctrl+Alt+D moves the console onto the display
+                  --  server, or back (#655). It is the console's, and no
+                  --  reader sees it. The move waits until the events are
+                  --  read, since they are the surface's that the console
+                  --  is leaving.
+
+                  Toggle := True;
+               elsif Get_Word (Start) = Key_Event then
                   Surface_Console.Line_Discipline.On_Key
                     (Get_Word (Start + 4) mod 2 ** 24,
                      Get_Word (Start + 8) mod 8);
+
+               --  The display server has given the console's surface a
+               --  new size, and a new buffer (#655).
+
+               elsif Get_Word (Start) = Size_Event then
+                  Resized := True;
 
                --  The console has no use for the pointer (ADR 0022), and
                --  only traces it, with pointer-trace on the kernel's
@@ -298,6 +369,12 @@ package body Surface_Console.Server is
             end loop;
          end;
       end loop;
+
+      if Toggle then
+         Surface_Console.Display.Toggle;
+      elsif Resized then
+         Surface_Console.Screen.Resized;
+      end if;
 
       Unblock_Readers;
    end On_Events;
@@ -412,6 +489,23 @@ package body Surface_Console.Server is
         ((Text_Console.Set_Attributes, (Bold, Reverse_Video)));
    end Set_Attributes;
 
+   ------------------------
+   -- Set_Display_Server --
+   ------------------------
+
+   overriding procedure Set_Display_Server
+     (Item            : in out Console;
+      Server          : in out
+        Rose.Interfaces.Processes.Launch.Launch_Object'Class;
+      Cap_Set_Service : in out
+        Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Display.Set_Server
+        (Server.Launch_Cap, Cap_Set_Service.Bank_Constructor_Cap);
+   end Set_Display_Server;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -424,8 +518,7 @@ package body Surface_Console.Server is
 
       Surface_Console.Screen.Open;
 
-      Rose.Interfaces.Screens.Terminal.Server.Publish
-        (Server_Context, The_Console'Access);
+      Console_Server.Publish (Server_Context, The_Console'Access);
       Rose.Interfaces.Processes.Restorable.Server.Attach
         (Server_Context, The_Console'Access);
 
@@ -444,9 +537,9 @@ package body Surface_Console.Server is
    overriding function Stream_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of
+   is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Terminal.Stream_Interface));
+          Rose.Interfaces.Screens.Surface_Console.Stream_Interface));
 
    -----------------------
    -- Reader_Cap --
@@ -455,9 +548,9 @@ package body Surface_Console.Server is
    overriding function Reader_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of
+   is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Terminal.Reader_Interface));
+          Rose.Interfaces.Screens.Surface_Console.Reader_Interface));
 
    -----------------------
    -- Writer_Cap --
@@ -466,9 +559,9 @@ package body Surface_Console.Server is
    overriding function Writer_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of
+   is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Terminal.Writer_Interface));
+          Rose.Interfaces.Screens.Surface_Console.Writer_Interface));
 
    ------------------
    -- Terminal_Cap --
@@ -477,7 +570,18 @@ package body Surface_Console.Server is
    overriding function Terminal_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of (Server_Context, Item));
+   is (Console_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Surface_Console.Terminal_Interface));
+
+   -------------------------
+   -- Surface_Console_Cap --
+   -------------------------
+
+   overriding function Surface_Console_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability
+   is (Console_Server.Cap_Of (Server_Context, Item));
 
    ---------------------
    -- Unblock_Readers --

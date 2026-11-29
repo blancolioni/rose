@@ -50,7 +50,11 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-processes-replacement-client.o \
 	$(BUILDDIR)/rose-interfaces-screens.o \
 	$(BUILDDIR)/rose-interfaces-screens-terminal.o \
-	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o
+	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface_console.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface_console-client.o \
+	$(BUILDDIR)/rose-interfaces-caps-bank_constructor.o \
+	$(BUILDDIR)/rose-interfaces-caps-bank_constructor-client.o
 LOG_READER_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_reader.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_reader-client.o

@@ -1,6 +1,7 @@
 with Ada.Streams;
 
 with Rose.Capabilities;
+with Rose.Words;
 
 with Text_Console;
 
@@ -13,8 +14,29 @@ package Surface_Console.Screen is
    --  buffer, so the console has nothing to do.
 
    procedure Open;
-   --  Open the surface, map its buffer, size the cells to it, and draw
-   --  them.
+   --  Open the screen's surface, map its buffer, size the cells to it,
+   --  and draw them.
+
+   procedure Move_To (Surface : Rose.Capabilities.Capability);
+   --  Move onto Surface: the screen's, or one of the display server's
+   --  (#655). Let go of the buffer of the surface the console is on, if
+   --  Unmap hasn't, give Surface the signal cap that Notify gave, map its
+   --  buffer, keep the cells that fit it, and draw them all.
+
+   procedure Unmap;
+   --  Let go of the buffer of the surface the console is on, before that
+   --  surface goes. Until Move_To, nothing is drawn.
+
+   procedure Resized;
+   --  The surface has a new size and a new buffer: map it, keep the cells
+   --  that fit, and draw them all.
+
+   function Current_Surface return Rose.Capabilities.Capability;
+   --  The surface the console is on.
+
+   function Width return Rose.Words.Word;
+   function Height return Rose.Words.Word;
+   --  The size of that surface, in pixels.
 
    procedure Put (Text : String);
    --  Write Text, as Text_Console.Cells.Put does.
@@ -26,7 +48,8 @@ package Surface_Console.Screen is
    function Rows return Positive;
 
    procedure Notify (Signal : Rose.Capabilities.Capability);
-   --  Give the surface Signal, to invoke when it has events.
+   --  Give the surface Signal, to invoke when it has events, and keep it
+   --  for any surface that the console moves onto.
 
    procedure Read_Events
      (Buffer : out Ada.Streams.Stream_Element_Array;

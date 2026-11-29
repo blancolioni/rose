@@ -8,9 +8,13 @@ all: surface_console
 # the userland run-time system, and serves its interfaces through the
 # user-mode IDL target, like vga-console, whose packages come from the
 # userland library (projects/user_library.gpr, #1067). It holds the
-# surface's client, and maps its buffer with Rose.Shared_Regions.
+# surface's client, and maps its buffer with Rose.Shared_Regions. It
+# launches the display server, trellis, through the command's client,
+# which is generated in build/generated (#655).
 
 surface_console:
 	mkdir -p build/obj
 	mkdir -p build/bin
+	mkdir -p build/generated
+	$(USER_IDLE) --command-client ../trellis/rose-core-trellis.idl
 	gprbuild $(GPRBUILD_CARGS)
