@@ -1611,11 +1611,15 @@ package body Rose.Kernel.Processes is
          return True;
       end if;
 
-      if not Has_Cap (Pid, P.Receive_Cap) then
+      --  Blocked can also mean waiting for a reply, waiting for a busy
+      --  receiver, or in an invocation of its own that hasn't received
+      --  yet, with the last receive cap still recorded (#1229).
+
+      if Current_Activity (Pid) /= Receiving then
          return False;
       end if;
 
-      if P.Flags (Wait_Reply) then
+      if not Has_Cap (Pid, P.Receive_Cap) then
          return False;
       end if;
 
@@ -2255,13 +2259,10 @@ package body Rose.Kernel.Processes is
       --  A process that is waiting to receive is told now. One that is
       --  waiting for a reply, or that has a restore notice to come
       --  first, is told when it next receives. So is a process that
-      --  signals itself: it is in this invocation, not in a receive,
-      --  though its state says Blocked and its last receive cap is still
-      --  there, and a signal sent now would be lost under the
-      --  invocation's reply (#1073).
+      --  signals itself, which is in its own invocation, not receiving
+      --  (#1229).
 
       if Signal_Endpoint /= 0
-        and then Process /= Current_Process_Id
         and then not P.Flags (Wait_Reply)
         and then not P.Flags (Restore_Notice)
         and then Is_Blocked_On_Endpoint (Process, Signal_Endpoint)
@@ -3629,6 +3630,22 @@ package body Rose.Kernel.Processes is
       Rose.Boot.Console.Put (Addr);
       Rose.Boot.Console.New_Line;
    end Show_Address;
+
+   ----------------------
+   -- Start_Invocation --
+   ----------------------
+
+   procedure Start_Invocation (Pid : Process_Id) is
+      P : Kernel_Process_Entry renames Process_Table (Pid);
+   begin
+      --  Receive sets both again if this invocation receives. Until then
+      --  the process's state may say Blocked, and its last receive cap is
+      --  still there, but it isn't receiving: a message or signal sent to
+      --  it now would be lost under this invocation's reply (#1229).
+
+      P.Current_Params.Cap := Rose.Capabilities.Null_Capability;
+      P.Flags (Receive_Any) := False;
+   end Start_Invocation;
 
    -------------------
    -- Start_Process --
