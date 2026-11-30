@@ -38,6 +38,13 @@ package body Trellis_Layout is
       return Natural;
    --  How much of A_Start .. A_Start + A_Length - 1 is in B's range.
 
+   procedure Share_Limits
+     (Available : Natural;
+      Low       : out Share_Value;
+      High      : out Share_Value);
+   --  The shares that leave each side of a split with Available pixels,
+   --  after the gutter, at least Min_Size, if there is room for that.
+
    function Take_Node (Layout : in out Tree) return Node_Index;
    --  A node that isn't used, marked used.
 
@@ -129,6 +136,68 @@ package body Trellis_Layout is
       Window : Window_Index)
       return Boolean
    is (Leaf_Of (Layout, Window) /= 0);
+
+   ----------------
+   -- Divider_At --
+   ----------------
+
+   function Divider_At
+     (Layout : Tree;
+      Width  : Natural;
+      Height : Natural;
+      X, Y   : Natural)
+      return Node_Count
+   is
+      Nodes : constant Node_Areas := Lay_All (Layout, Width, Height);
+   begin
+      for Index in Node_Index loop
+         declare
+            N : Node renames Layout.Nodes (Index);
+            A : Rectangle renames Nodes (Index);
+         begin
+            if N.Used and then N.Window = 0 then
+               declare
+                  Start : constant Natural :=
+                            Divider_Start (Layout, Index, Width, Height);
+               begin
+                  if N.Split = Side_By_Side then
+                     if X >= Start and then X < Start + Gutter
+                       and then Y >= A.Y and then Y < A.Y + A.Height
+                     then
+                        return Index;
+                     end if;
+                  elsif Y >= Start and then Y < Start + Gutter
+                    and then X >= A.X and then X < A.X + A.Width
+                  then
+                     return Index;
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Divider_At;
+
+   -------------------
+   -- Divider_Start --
+   -------------------
+
+   function Divider_Start
+     (Layout : Tree;
+      Split  : Node_Index;
+      Width  : Natural;
+      Height : Natural)
+      return Natural
+   is
+      N : Node renames Layout.Nodes (Split);
+      A : constant Rectangle := Lay_All (Layout, Width, Height) (Split);
+   begin
+      if N.Split = Side_By_Side then
+         return A.X + First_Part (A.Width, N.Share);
+      else
+         return A.Y + First_Part (A.Height, N.Share);
+      end if;
+   end Divider_Start;
 
    ----------------
    -- First_Part --
@@ -316,6 +385,49 @@ package body Trellis_Layout is
       return 0;
    end Leaf_Of;
 
+   ------------------
+   -- Move_Divider --
+   ------------------
+
+   procedure Move_Divider
+     (Layout : in out Tree;
+      Split  : Node_Index;
+      Start  : Natural;
+      Width  : Natural;
+      Height : Natural;
+      Moved  : out Boolean)
+   is
+      N         : Node renames Layout.Nodes (Split);
+      A         : constant Rectangle :=
+                    Lay_All (Layout, Width, Height) (Split);
+      Origin    : constant Natural :=
+                    (if N.Split = Side_By_Side then A.X else A.Y);
+      Length    : constant Natural :=
+                    (if N.Split = Side_By_Side then A.Width else A.Height);
+      Available : constant Natural :=
+                    (if Length > Gutter then Length - Gutter else 0);
+      First     : constant Natural :=
+                    (if Start > Origin then Start - Origin else 0);
+      Low, High : Share_Value;
+      Share     : Natural;
+   begin
+      Moved := False;
+      if N.Window /= 0 or else Available = 0 then
+         return;
+      end if;
+
+      --  The least share whose first side is First pixels: First_Part
+      --  rounds down.
+
+      Share := Natural'Min
+        (Share_Scale, (First * Share_Scale + Available - 1) / Available);
+      Share_Limits (Available, Low, High);
+      Share := Natural'Max (Low, Natural'Min (High, Share));
+
+      Moved := Share /= N.Share;
+      N.Share := Share;
+   end Move_Divider;
+
    ---------------
    -- Neighbour --
    ---------------
@@ -486,20 +598,34 @@ package body Trellis_Layout is
          Available : constant Natural :=
                        (if Length > Gutter then Length - Gutter else 0);
          Up        : constant Boolean := Grow = (P.First = Leaf);
-         Low       : Share_Value := 0;
-         High      : Share_Value := Share_Scale;
+         Low, High : Share_Value;
          Share     : Integer := P.Share;
       begin
-         if Available >= 2 * Min_Size then
-            Low := (Min_Size * Share_Scale + Available - 1) / Available;
-            High := Share_Scale - Low;
-         end if;
-
+         Share_Limits (Available, Low, High);
          Share := (if Up then Share + Share_Step else Share - Share_Step);
          Share := Integer'Max (Low, Integer'Min (High, Share));
          P.Share := Share;
       end;
    end Resize;
+
+   ------------------
+   -- Share_Limits --
+   ------------------
+
+   procedure Share_Limits
+     (Available : Natural;
+      Low       : out Share_Value;
+      High      : out Share_Value)
+   is
+   begin
+      if Available >= 2 * Min_Size then
+         Low := (Min_Size * Share_Scale + Available - 1) / Available;
+         High := Share_Scale - Low;
+      else
+         Low := 0;
+         High := Share_Scale;
+      end if;
+   end Share_Limits;
 
    ----------
    -- Swap --

@@ -38,6 +38,7 @@ package body Trellis_Server is
    use type Rose.Capabilities.Capability;
    use type Interfaces.Integer_32;
    use type Interfaces.Integer_64;
+   use type Trellis_Layout.Split_Kind;
 
    package Display_Server renames Rose.Interfaces.Screens.Display.Server;
    package Surface_Server renames Rose.Interfaces.Screens.Surface.Server;
@@ -291,6 +292,19 @@ package body Trellis_Server is
    --  The split that a chord chose for the next window, if one did. It
    --  is used once; without it, a new window splits the focused one's
    --  longer side.
+
+   Dragging : Trellis_Layout.Node_Count := 0;
+   --  The split whose divider a button went down on, while any button is
+   --  still down, or 0 (#585). The drag is trellis's: no window is told
+   --  of the pointer during it.
+
+   Drag_Offset : Natural := 0;
+   --  How far into the gutter the button went down, so that the gutter
+   --  keeps its place under the pointer.
+
+   Drag_Pending : Boolean := False;
+   --  The pointer has moved in a drag, and the divider is to follow it
+   --  once the root's events have been read.
 
    Focused : Object_Index := 0;
    --  The window that has the keyboard, or 0 if there is none (#584). A
@@ -1058,11 +1072,32 @@ package body Trellis_Server is
             Focused := Grab;
             Update_Focus;
          end if;
+
+         --  A button going down on a gutter starts a drag of its divider.
+
+         if Grab = 0 and then X >= 0 and then Y >= 0 then
+            Dragging :=
+              Trellis_Layout.Divider_At
+                (Layout, Root_Width, Root_Height, Natural (X), Natural (Y));
+            if Dragging /= 0 then
+               Drag_Offset :=
+                 (if Layout.Nodes (Dragging).Split
+                    = Trellis_Layout.Side_By_Side
+                  then Natural (X) else Natural (Y))
+                 - Trellis_Layout.Divider_Start
+                     (Layout, Dragging, Root_Width, Root_Height);
+            end if;
+         end if;
       end if;
 
       Pointer_X := X;
       Pointer_Y := Y;
       Pointer_Buttons := Buttons;
+
+      if Dragging /= 0 then
+         Drag_Pending := True;
+         return;
+      end if;
 
       Target := (if Grab /= 0 then Grab else Window_At (X, Y));
       if Target /= 0 then
@@ -1098,6 +1133,7 @@ package body Trellis_Server is
       Resized : Boolean := False;
       Moved   : Boolean := False;
       Focus   : Boolean := False;
+      Relaid  : Boolean := False;
    begin
       loop
          Root_Events.Read (Buffer, Last);
@@ -1175,8 +1211,34 @@ package body Trellis_Server is
       --  The cursor is drawn once for all the events: Lay_Out draws it,
       --  after a new size.
 
+      --  A drag moves its divider to the pointer's last place, and ends
+      --  when the buttons are up.
+
+      if Drag_Pending then
+         declare
+            Along : constant Interfaces.Integer_32 :=
+                      (if Layout.Nodes (Dragging).Split
+                         = Trellis_Layout.Side_By_Side
+                       then Pointer_X else Pointer_Y)
+                      - Interfaces.Integer_32 (Drag_Offset);
+            Divider_Moved : Boolean;
+         begin
+            Trellis_Layout.Move_Divider
+              (Layout, Dragging,
+               Natural (Interfaces.Integer_32'Max (0, Along)),
+               Root_Width, Root_Height, Divider_Moved);
+            Relaid := Divider_Moved;
+         end;
+         Drag_Pending := False;
+         if Pointer_Buttons = 0 then
+            Dragging := 0;
+         end if;
+      end if;
+
       if Resized then
          Map_Root;
+         Lay_Out;
+      elsif Relaid then
          Lay_Out;
       elsif Moved then
          Move_Cursor;
@@ -1404,6 +1466,8 @@ package body Trellis_Server is
       Free (W.Old);
       W := (others => <>);
       Trellis_Layout.Remove (Layout, Window_Of (Item.Index));
+      Dragging := 0;
+      Drag_Pending := False;
 
       --  The focus goes to the first window left, if there is one.
 

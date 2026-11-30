@@ -1304,6 +1304,28 @@ package body Tests.Display is
             end;
          end if;
 
+         --  Step 27: a button going down on the gutter between B and
+         --  the column of A and C starts a drag of that divider. Neither
+         --  side is told of the pointer; when it moves, B is 198 wide,
+         --  and A and C have what is left, at their heights.
+
+         if Passed then
+            Root.Inject (Pointer_Event, Half + 1, 50, 1);
+            Root.Inject (Pointer_Event, 199, 60, 1);
+            Root.Inject (Pointer_Event, 199, 60, 0);
+            if not Sized (B, 198, Height) then
+               Passed := Fail ("the drag didn't widen the left");
+            elsif not Sized (A, Width - 198 - Gutter, 107)
+              or else not Sized (C, Width - 198 - Gutter, 89)
+            then
+               Passed := Fail ("the drag didn't narrow the right");
+            elsif (for some X in 198 .. 198 + Gutter - 1 =>
+                     Screen (150 * Width + X) /= Weave (X, 150))
+            then
+               Passed := Fail ("the gutter didn't move with the drag");
+            end if;
+         end if;
+
          C.Release;
          B.Release;
          A.Release;

@@ -105,7 +105,7 @@ There is no stacking and no overlap to begin with, so the server needs no clippi
 Amended by #585. The tiles are the leaves of a tree of splits:
 
 - **A new surface splits the focused tile** in two, along its longer side, and takes the focus. A tile is never split below 32 pixels in either direction; a surface that would need it is refused.
-- **Each split has a share,** which a chord or, later, dragging its divider moves. Closing a tile gives its space back to the other side of its split.
+- **Each split has a share,** which a chord or dragging its divider moves. A button going down on a gutter starts a drag of that divider, which no client is told of; each side keeps at least 32 pixels. Closing a tile gives its space back to the other side of its split.
 - **A gutter of 4 pixels** separates the two sides of a split, and shows the background. One surface still has the whole screen.
 - **The reserved chord is Control and Alt** with a key, which trellis acts on and forwards to no one:
   - an arrow moves the focus to the next tile that way;
