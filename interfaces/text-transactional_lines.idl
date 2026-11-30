@@ -1,0 +1,24 @@
+--  A version of a text file (ADR 0026, ADR 0047 section 6), whose lines
+--  can be replaced, inserted and deleted. Each change is to the version,
+--  as a write is, and the file changes when the version is committed.
+--
+--  Text is a line's bytes, without a line feed: a line feed in it fails.
+--  Insert_Line puts Text before line Before, which can be Line_Count + 1
+--  to add a last line. Replace_Line and Delete_Line of a line that isn't
+--  there fail.
+
+interface Text.Transactional_Lines
+  : Files.Transactional_Writable_File, Text.Writable_Lines
+is
+
+   procedure Replace_Line
+     (Index : Positive;
+      Text  : String);
+
+   procedure Insert_Line
+     (Before : Positive;
+      Text   : String);
+
+   procedure Delete_Line (Index : Positive);
+
+end Text.Transactional_Lines;
