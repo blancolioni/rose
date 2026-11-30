@@ -17,6 +17,14 @@ package Surface_Console.Screen is
    --  Open the screen's surface, map its buffer, size the cells to it,
    --  and draw them.
 
+   procedure Open_On (On : Rose.Capabilities.Capability);
+   --  Open the surface On, as Open opens the screen's: for a terminal in a
+   --  window of the display server (#586).
+
+   procedure Release_Surface;
+   --  Let go of the surface's buffer, and release the surface: the
+   --  terminal's window closes (#586).
+
    procedure Move_To (Surface : Rose.Capabilities.Capability);
    --  Move onto Surface: the screen's, or one of the display server's
    --  (#655). Let go of the buffer of the surface the console is on, if

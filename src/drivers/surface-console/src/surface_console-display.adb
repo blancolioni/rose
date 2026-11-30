@@ -33,6 +33,9 @@ package body Surface_Console.Display is
    Display_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  Trellis's Display, while the console is on it.
 
+   Request_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The console's signal cap for Ctrl+Alt+Return (#586).
+
    procedure Enter;
    --  Launch trellis on the screen's surface, and move onto a surface of
    --  its.
@@ -43,6 +46,13 @@ package body Surface_Console.Display is
 
    procedure Say (Text : String);
    --  Write Text on the console, on a line of its own.
+
+   --------------------
+   -- Display_Server --
+   --------------------
+
+   function Display_Server return Rose.Capabilities.Capability
+   is (Display_Cap);
 
    -----------
    -- Enter --
@@ -106,6 +116,12 @@ package body Surface_Console.Display is
                         Surface_Console.Screen.Height);
       begin
          Surface_Console.Screen.Move_To (Window.Surface_Cap);
+
+         --  Trellis tells the console when a new window is asked for.
+
+         if Request_Cap /= Null_Cap then
+            Display.Notify_Requests (Request_Cap);
+         end if;
       end;
 
       --  For scripts/test-screen, with pointer-trace on the kernel's
@@ -191,6 +207,15 @@ package body Surface_Console.Display is
         (Character'Val (13) & Character'Val (10) & Text
          & Character'Val (13) & Character'Val (10));
    end Say;
+
+   ------------------
+   -- Set_Requests --
+   ------------------
+
+   procedure Set_Requests (Signal : Rose.Capabilities.Capability) is
+   begin
+      Request_Cap := Signal;
+   end Set_Requests;
 
    ----------------
    -- Set_Server --

@@ -7,9 +7,12 @@ with Net;                        use Net;
 with Net.Addresses;
 with Net.ARP;
 with Net.Checksums;
+with Net.Echoes;
 with Net.Ethernet;
+with Net.ICMP;
 with Net.IPv4;
 with Net.Links;
+with Net.Pings;
 
 procedure Test_Net is
 
@@ -23,6 +26,8 @@ procedure Test_Net is
    use type Net.IPv4.Parse_Result;
    use type Net.Links.Counter;
    use type Net.Links.Send_Result;
+   use type Net.Echoes.Outcome;
+   use type Net.Pings.Counter;
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
@@ -57,12 +62,14 @@ procedure Test_Net is
 
    overriding procedure Receive
      (Item        : in out Catcher;
+      Now         : Time;
       Source      : IPv4_Address;
       Destination : IPv4_Address;
       Payload     : Octets);
 
    overriding procedure Unreachable
      (Item        : in out Catcher;
+      Now         : Time;
       Destination : IPv4_Address;
       Payload     : Octets);
 
@@ -100,9 +107,12 @@ procedure Test_Net is
    procedure Test_Addresses;
    procedure Test_ARP;
    procedure Test_Checksums;
+   procedure Test_Echoes;
    procedure Test_Ethernet;
+   procedure Test_ICMP;
    procedure Test_IPv4;
    procedure Test_Link;
+   procedure Test_Pings;
 
    ---------------
    -- ARP_Frame --
@@ -179,10 +189,12 @@ procedure Test_Net is
 
    overriding procedure Receive
      (Item        : in out Catcher;
+      Now         : Time;
       Source      : IPv4_Address;
       Destination : IPv4_Address;
       Payload     : Octets)
    is
+      pragma Unreferenced (Now);
    begin
       Item.Received := Item.Received + 1;
       Item.Source := Source;
@@ -358,6 +370,80 @@ procedure Test_Net is
              Checksum (Header (1 .. 0)) = 16#FFFF#);
    end Test_Checksums;
 
+   -----------------
+   -- Test_Echoes --
+   -----------------
+
+   procedure Test_Echoes is
+      use Net.Echoes;
+      T          : Table;
+      S1, S2, S3 : Unsigned_16;
+      Started    : Boolean;
+      Host       : Natural;
+      Result     : Outcome;
+      Trip       : Time;
+   begin
+      Start (T, 1, 0, 1_000, S1, Started);
+      Start (T, 1, 10, 1_000, S2, Started);
+      Start (T, 2, 20, 500, S3, Started);
+      Check ("start three echoes",
+             Started and then S1 /= S2 and then S2 /= S3
+             and then Count (T, 1) = 2 and then Count (T, 2) = 1);
+      Check ("the first deadline", Next_Deadline (T) = 520);
+
+      Reply (T, S2, 30, Host);
+      Check ("a reply names its host", Host = 1);
+      Check ("a later reply waits for the oldest",
+             not Oldest_Has_Ended (T, 1));
+      Take_Oldest (T, 1, Result, Trip);
+      Check ("so Take_Oldest gives nothing yet",
+             Result = Waiting and then Count (T, 1) = 2);
+
+      Tick (T, 999);
+      Check ("nothing times out early", not Oldest_Has_Ended (T, 1));
+      Tick (T, 1_000);
+      Check ("the oldest times out", Oldest_Has_Ended (T, 1));
+      Take_Oldest (T, 1, Result, Trip);
+      Check ("and is taken first", Result = Timed_Out);
+      Take_Oldest (T, 1, Result, Trip);
+      Check ("then the reply, with its round trip",
+             Result = Replied and then Trip = 20 and then Count (T, 1) = 0);
+
+      Check ("host 2's echo timed out at the same tick",
+             Oldest_Has_Ended (T, 2));
+      Reply (T, S3, 1_001, Host);
+      Check ("a reply after the timeout matches nothing", Host = 0);
+      Take_Oldest (T, 2, Result, Trip);
+      Check ("so it stays timed out", Result = Timed_Out);
+
+      Start (T, 3, 0, 100, S1, Started);
+      Fail (T, S1, Host);
+      Take_Oldest (T, 3, Result, Trip);
+      Check ("an echo that fails", Host = 3 and then Result = Failed);
+
+      Start (T, 3, 0, 100, S1, Started);
+      Cancel (T, S1);
+      Check ("a cancelled echo is forgotten", Count (T, 3) = 0);
+
+      Start (T, 4, 0, 100, S1, Started);
+      Fail_All (T);
+      Take_Oldest (T, 4, Result, Trip);
+      Check ("Fail_All fails what is waiting", Result = Failed);
+
+      for I in 1 .. Max_Echoes loop
+         Start (T, 5, 0, 100, S1, Started);
+      end loop;
+      Check ("the table holds Max_Echoes", Started);
+      Start (T, 6, 0, 100, S2, Started);
+      Check ("and refuses one more", not Started);
+      declare
+         Empty : Table;
+      begin
+         Check ("an empty table has no deadline",
+                Next_Deadline (Empty) = Time'Last);
+      end;
+   end Test_Echoes;
+
    -------------------
    -- Test_Ethernet --
    -------------------
@@ -382,6 +468,34 @@ procedure Test_Net is
       Net.Ethernet.Parse (Frame (1 .. 13), Header, Valid);
       Check ("refuse a short frame", not Valid);
    end Test_Ethernet;
+
+   ---------------
+   -- Test_ICMP --
+   ---------------
+
+   procedure Test_ICMP is
+      Message : Octets (1 .. Net.ICMP.Header_Size + 4) := (others => 0);
+      Item    : Net.ICMP.Message;
+      Valid   : Boolean;
+   begin
+      Net.ICMP.Put_Echo
+        (Message, Net.ICMP.Echo_Request, 16#1234#, 7, (1, 2, 3, 4));
+      Check ("an echo request's checksum covers it all",
+             Net.Checksums.Checksum (Message) = 0);
+      Net.ICMP.Parse (Message, Item, Valid);
+      Check ("read it back",
+             Valid
+             and then Item.Kind = Net.ICMP.Echo_Request
+             and then Item.Code = 0
+             and then Item.Identifier = 16#1234#
+             and then Item.Sequence = 7
+             and then Message (9 .. 12) = (1, 2, 3, 4));
+      Message (12) := 5;
+      Net.ICMP.Parse (Message, Item, Valid);
+      Check ("refuse a bad checksum", not Valid);
+      Net.ICMP.Parse (Message (1 .. 7), Item, Valid);
+      Check ("refuse a short message", not Valid);
+   end Test_ICMP;
 
    ---------------
    -- Test_IPv4 --
@@ -799,15 +913,242 @@ procedure Test_Net is
              Upper.Received = 4 and then Upper.Payload (1) = 9);
    end Test_Link;
 
+   ----------------
+   -- Test_Pings --
+   ----------------
+
+   procedure Test_Pings is
+      Device  : aliased Recorder;
+      UDP     : aliased Catcher;
+      L       : aliased Net.Links.Link (Device'Access);
+      P       : Net.Pings.Pinger (L'Access);
+      Started : Boolean;
+      Result  : Net.Echoes.Outcome;
+      Trip    : Time;
+      Ours    : constant Unsigned_16 := 16#BEEF#;
+
+      function ICMP_Frame
+        (Destination : IPv4_Address;
+         Message     : Octets)
+         return Octets;
+      --  A frame from the gateway to us with an ICMP message.
+
+      procedure Last_Echo
+        (Kind       : out Octet;
+         Identifier : out Unsigned_16;
+         Sequence   : out Unsigned_16;
+         To         : out IPv4_Address);
+      --  The ICMP message in the last frame that the link sent.
+
+      function Unreachable_For
+        (Protocol : Octet;
+         Quoted   : Octets)
+         return Octets;
+      --  A destination unreachable that quotes a packet from us to the
+      --  gateway, of Protocol, whose payload starts with Quoted.
+
+      ----------------
+      -- ICMP_Frame --
+      ----------------
+
+      function ICMP_Frame
+        (Destination : IPv4_Address;
+         Message     : Octets)
+         return Octets
+      is
+      begin
+         return IPv4_Frame
+           (Our_MAC, Gateway_IP, Destination, Net.IPv4.Protocol_ICMP,
+            Message);
+      end ICMP_Frame;
+
+      ---------------
+      -- Last_Echo --
+      ---------------
+
+      procedure Last_Echo
+        (Kind       : out Octet;
+         Identifier : out Unsigned_16;
+         Sequence   : out Unsigned_16;
+         To         : out IPv4_Address)
+      is
+         Frame  : constant Octets := Last_Frame (Device);
+         Header : Net.IPv4.Header;
+         Parsed : Net.IPv4.Parse_Result;
+         Item   : Net.ICMP.Message;
+         Valid  : Boolean;
+      begin
+         Net.IPv4.Parse (Frame (15 .. Frame'Last), Header, Parsed);
+         Net.ICMP.Parse
+           (Frame (35 .. 14 + Index (Header.Total_Length)), Item, Valid);
+         Kind := Item.Kind;
+         Identifier := Item.Identifier;
+         Sequence := Item.Sequence;
+         To := Header.Destination;
+      end Last_Echo;
+
+      ---------------------
+      -- Unreachable_For --
+      ---------------------
+
+      function Unreachable_For
+        (Protocol : Octet;
+         Quoted   : Octets)
+         return Octets
+      is
+         Message : Octets (1 .. 8 + 20 + 8) := (others => 0);
+      begin
+         Message (1) := Net.ICMP.Destination_Unreachable;
+         Message (2) := 1;
+         Net.IPv4.Put
+           (Message (9 .. 28), Our_IP, Gateway_IP, Protocol, 1, 8);
+         Message (29 .. 36) := Quoted;
+         Net.Put_16 (Message, 3, Net.Checksums.Checksum (Message));
+         return Message;
+      end Unreachable_For;
+
+      Kind       : Octet;
+      Identifier : Unsigned_16;
+      Sequence   : Unsigned_16;
+      To         : IPv4_Address;
+
+   begin
+      L.Start (Our_MAC);
+      P.Start (Ours);
+      P.Echo (0, 1, Gateway_IP, 1_000, Started);
+      Check ("no echo without an address",
+             not Started and then P.Next_Deadline = Time'Last);
+
+      L.Set_Address (Our_IP, 24, Gateway_IP);
+      L.Add_Static (Gateway_IP, Gateway_MAC);
+      L.Set_Receiver (Net.IPv4.Protocol_UDP, UDP'Unchecked_Access);
+
+      --  Answering.
+
+      declare
+         Request : Octets (1 .. Net.ICMP.Header_Size + 3) := (others => 0);
+      begin
+         Net.ICMP.Put_Echo
+           (Request, Net.ICMP.Echo_Request, 16#4321#, 9, (7, 8, 9));
+         Device.Sent := 0;
+         L.Receive_Frame (100, ICMP_Frame (Our_IP, Request));
+         Last_Echo (Kind, Identifier, Sequence, To);
+         Check ("answer an echo request",
+                Device.Sent = 1
+                and then Kind = Net.ICMP.Echo_Reply
+                and then Identifier = 16#4321#
+                and then Sequence = 9
+                and then To = Gateway_IP
+                and then P.Counts.Requests_Answered = 1);
+
+         L.Receive_Frame
+           (101, ICMP_Frame (16#0A_00_02_FF#, Request));
+         Check ("but not one sent to a broadcast address",
+                Device.Sent = 1);
+      end;
+
+      --  An echo and its reply.
+
+      P.Clear_Ended;
+      Device.Sent := 0;
+      P.Echo (200, 1, Gateway_IP, 1_000, Started);
+      Last_Echo (Kind, Identifier, Sequence, To);
+      Check ("send an echo request",
+             Started and then Device.Sent = 1
+             and then Kind = Net.ICMP.Echo_Request
+             and then Identifier = Ours and then To = Gateway_IP);
+      Check ("its deadline", P.Next_Deadline = 1_200);
+
+      declare
+         Reply : Octets (1 .. Net.ICMP.Header_Size) := (others => 0);
+      begin
+         Net.ICMP.Put_Echo
+           (Reply, Net.ICMP.Echo_Reply, 16#1111#, Sequence, (1 .. 0 => 0));
+         L.Receive_Frame (205, ICMP_Frame (Our_IP, Reply));
+         Check ("a reply with another identifier matches nothing",
+                not P.Has_Ended and then P.Counts.Unmatched = 1);
+
+         Net.ICMP.Put_Echo
+           (Reply, Net.ICMP.Echo_Reply, Ours, Sequence, (1 .. 0 => 0));
+         L.Receive_Frame (207, ICMP_Frame (Our_IP, Reply));
+      end;
+      P.Take_Oldest (1, Result, Trip);
+      Check ("the reply ends the echo, with its round trip",
+             P.Counts.Replies = 1
+             and then Result = Net.Echoes.Replied and then Trip = 7);
+
+      --  A destination unreachable fails the echo that it quotes.
+
+      P.Clear_Ended;
+      P.Echo (300, 2, Gateway_IP, 1_000, Started);
+      declare
+         Request : constant Octets := Last_Frame (Device);
+      begin
+         L.Receive_Frame
+           (301, ICMP_Frame
+                   (Our_IP,
+                    Unreachable_For
+                      (Net.IPv4.Protocol_ICMP, Request (35 .. 42))));
+      end;
+      P.Take_Oldest (2, Result, Trip);
+      Check ("an unreachable fails its echo",
+             P.Has_Ended and then Result = Net.Echoes.Failed);
+
+      L.Receive_Frame
+        (302, ICMP_Frame
+                (Our_IP,
+                 Unreachable_For
+                   (Net.IPv4.Protocol_UDP, (1, 2, 3, 4, 5, 6, 7, 8))));
+      Check ("and goes to another protocol's receiver",
+             UDP.Unreachable_Count = 1
+             and then UDP.Unreachable_To = Gateway_IP
+             and then UDP.Unreachable_Size = 8);
+
+      --  A neighbour that never answers ARP fails its echo.
+
+      P.Echo (400, 3, 16#0A_00_02_63#, 10_000, Started);
+      Check ("an echo for an unknown neighbour waits for ARP", Started);
+      L.Tick (1_400);
+      L.Tick (2_400);
+      L.Tick (3_400);
+      P.Take_Oldest (3, Result, Trip);
+      Check ("and fails when ARP gives up", Result = Net.Echoes.Failed);
+
+      --  Timeouts.
+
+      P.Echo (500, 4, Gateway_IP, 100, Started);
+      P.Tick (599);
+      Check ("no timeout early", not P.Oldest_Has_Ended (4));
+      P.Clear_Ended;
+      P.Tick (600);
+      P.Take_Oldest (4, Result, Trip);
+      Check ("a timeout",
+             P.Has_Ended and then Result = Net.Echoes.Timed_Out);
+
+      P.Echo (700, 5, Gateway_IP, 100, Started);
+      P.Fail_All;
+      P.Take_Oldest (5, Result, Trip);
+      Check ("a restore fails every echo", Result = Net.Echoes.Failed);
+
+      --  No route.
+
+      L.Set_Address (Our_IP, 24, Any_Address);
+      P.Echo (800, 6, Remote_IP, 100, Started);
+      Check ("no echo without a route",
+             not Started and then P.Next_Deadline = Time'Last);
+   end Test_Pings;
+
    -----------------
    -- Unreachable --
    -----------------
 
    overriding procedure Unreachable
      (Item        : in out Catcher;
+      Now         : Time;
       Destination : IPv4_Address;
       Payload     : Octets)
    is
+      pragma Unreferenced (Now);
    begin
       Item.Unreachable_Count := Item.Unreachable_Count + 1;
       Item.Unreachable_To := Destination;
@@ -821,6 +1162,9 @@ begin
    Test_ARP;
    Test_IPv4;
    Test_Link;
+   Test_ICMP;
+   Test_Echoes;
+   Test_Pings;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

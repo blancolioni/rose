@@ -102,6 +102,11 @@ package body Init.Run is
                                    Null_Capability;
       --  The console as a Terminal, for the console role (#454).
 
+      Session_Console_Cap      : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  The console on a surface, which opens windows for a session
+      --  (#586), or null.
+
       Clock_Cap                : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock interface, from the installer (ADR 0020).
@@ -654,6 +659,7 @@ package body Init.Run is
                Keyboard_Interface_Cap := Params.Caps (0);
                Console_Input_Stream_Cap := Params.Caps (1);
                Console_Terminal_Cap := Params.Caps (2);
+               Session_Console_Cap := Params.Caps (3);
                if Console_Input_Stream_Cap = Null_Capability then
                   Init.Calls.Send_String
                     (Console_Stream_Cap,
@@ -1199,6 +1205,7 @@ package body Init.Run is
          Rights          => Rights_Cap,
          System          => System_Directory_Cap,
          Auth            => Auth_Cap,
+         Sessions        => Session_Console_Cap,
          Control         => Supervisor_Control)
       then
          Init.Calls.Send_String
