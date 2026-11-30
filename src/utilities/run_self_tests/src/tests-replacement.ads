@@ -11,6 +11,15 @@ package Tests.Replacement is
    --  and may not be back at its receive yet (#926). False if it never
    --  is, or if Commit is.
 
+   function Deferral_Test return Boolean;
+   --  Calls deferred for each object (#1072), with the test server
+   --  replaceable_test: make a second Held_Call object, start a helper
+   --  that waits on each, and check that both objects still answer other
+   --  calls while they hold the waits; answer the second object's and
+   --  then the first's, each of which reaches only its own helper; and
+   --  release the second object while a third helper waits on it, which
+   --  fails that helper's call. Skipped without the Cap_Set_Service role.
+
    function Replacement_Test return Boolean;
 
    function Replace_Auth_Test return Boolean;

@@ -1,0 +1,31 @@
+project Net_Tests is
+
+   --  The tests of the network server's protocol code (#296), built and
+   --  run on the host with its own GNAT and run-time system:
+   --
+   --     gprbuild -P net_tests.gpr && ./build/test_net
+   --
+   --  or "make test-net" at the top. The Net packages need only
+   --  Ada.Streams and Interfaces.
+
+   for Source_Dirs use (".", "../src");
+   for Source_Files use
+     ("test_net.adb",
+      "net.ads", "net.adb",
+      "net-addresses.ads", "net-addresses.adb",
+      "net-arp.ads", "net-arp.adb",
+      "net-checksums.ads", "net-checksums.adb",
+      "net-ethernet.ads", "net-ethernet.adb",
+      "net-ipv4.ads", "net-ipv4.adb",
+      "net-links.ads", "net-links.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_net.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Net_Tests;

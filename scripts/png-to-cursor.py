@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Make trellis's rose cursor from a picture of a rose (#589).
 
-    scripts/png-to-cursor.py [IMAGE [PACKAGE]]
+    scripts/png-to-cursor.py [--size N] [--dark SHARE] [IMAGE [PACKAGE]]
 
 IMAGE is a PNG of a dark-outlined rose, by default icons/rose-cursor.png,
 and PACKAGE the Ada spec to write, by default
@@ -12,20 +12,23 @@ The picture's background may be painted in (a checkerboard, say) rather
 than transparent. The rose is what the background can't reach: a flood
 fill from the edges, over every pixel that isn't dark, finds the outside,
 and the rose's dark outline stops it. The rose is cut out, made square,
-and shrunk to SIZE by SIZE cells. A cell is transparent if less than half
-of it is rose, black if at least half of its rose is dark, and white
-otherwise. The hotspot is the middle.
+and shrunk to N by N cells, 32 by default. A cell is transparent if less
+than half of it is rose, black if at least SHARE of its rose is dark, and
+white otherwise. SHARE is a third by default: at 32 cells, a half breaks
+the outlines up, and the petals run together. The hotspot is the middle.
 
 Only the standard library is used: the PNG is decoded here (8-bit RGB or
 RGBA, not interlaced).
 """
 
+import argparse
 import struct
 import sys
 import zlib
 from collections import deque
 
-SIZE = 48
+SIZE = 32
+DARK_SHARE = 1 / 3
 DARK = 3 * 110
 # A pixel is dark when its red, green and blue add up to less than this.
 
@@ -92,7 +95,7 @@ def read_png(path):
     return width, height, rows
 
 
-def cursor(path):
+def cursor(path, size, dark_share):
     """The rose as SIZE strings of SIZE characters: '#', 'o' or '.'."""
     width, height, rows = read_png(path)
 
@@ -135,13 +138,13 @@ def cursor(path):
     top = (y0 + y1) // 2 - side // 2
 
     result = []
-    for r in range(SIZE):
+    for r in range(size):
         line = ""
-        for c in range(SIZE):
+        for c in range(size):
             total = rose = black = 0
-            for y in range(top + r * side // SIZE, top + (r + 1) * side // SIZE):
-                for x in range(left + c * side // SIZE,
-                               left + (c + 1) * side // SIZE):
+            for y in range(top + r * side // size, top + (r + 1) * side // size):
+                for x in range(left + c * side // size,
+                               left + (c + 1) * side // size):
                     total += 1
                     if (0 <= x < width and 0 <= y < height
                             and not outside[y * width + x]):
@@ -150,7 +153,7 @@ def cursor(path):
                             black += 1
             if rose * 2 < total:
                 line += "."
-            elif black * 2 >= rose:
+            elif black >= dark_share * rose:
                 line += "#"
             else:
                 line += "o"
@@ -169,8 +172,8 @@ def write_package(path, image, rows):
         "   --  The rose: trellis's cursor wherever no surface has chosen a",
         "   --  shape (#589). Its hotspot is the middle.",
         "",
-        "   Hot_X : constant := %d;" % (SIZE // 2),
-        "   Hot_Y : constant := %d;" % (SIZE // 2),
+        "   Hot_X : constant := %d;" % (len(rows) // 2),
+        "   Hot_Y : constant := %d;" % (len(rows) // 2),
         "",
         "   Image : constant Cursor_Image :=",
     ]
@@ -184,9 +187,20 @@ def write_package(path, image, rows):
 
 
 def main():
-    image = sys.argv[1] if len(sys.argv) > 1 else DEFAULT_IMAGE
-    package = sys.argv[2] if len(sys.argv) > 2 else DEFAULT_PACKAGE
-    write_package(package, image, cursor(image))
+    parser = argparse.ArgumentParser(
+        description="Make trellis's rose cursor from a picture of a rose.")
+    parser.add_argument("--size", type=int, default=SIZE,
+                        help="the cursor's width and height (%(default)s)")
+    parser.add_argument("--dark", type=float, default=DARK_SHARE,
+                        help="the share of a cell's rose that must be dark"
+                             " for the cell to be black (a third)")
+    parser.add_argument("image", nargs="?", default=DEFAULT_IMAGE)
+    parser.add_argument("package", nargs="?", default=DEFAULT_PACKAGE)
+    args = parser.parse_args()
+    if not 1 <= args.size <= 48:
+        sys.exit("--size: from 1 to 48, Trellis_Cursors.Max_Size")
+    write_package(args.package, args.image,
+                  cursor(args.image, args.size, args.dark))
 
 
 if __name__ == "__main__":

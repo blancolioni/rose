@@ -41,7 +41,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-store test-ps2 test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-store test-ps2 test-net test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -159,6 +159,12 @@ test-store:
 test-ps2:
 	cd src/drivers/ps2/tests && gprbuild -q -P mouse_packets_tests.gpr \
 	    && ./build/test_mouse_packets
+
+# The tests of the network server's protocol code: Ethernet, ARP and IPv4
+# (#296), built and run on the host, in a few seconds.  CI runs them.
+test-net:
+	cd src/drivers/net/tests && gprbuild -q -P net_tests.gpr \
+	    && ./build/test_net
 
 # The tests of the surfaces' event queue and of the display server's
 # layout (#583), built and run on the host, in a few seconds.  CI runs

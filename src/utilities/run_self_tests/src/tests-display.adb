@@ -6,6 +6,7 @@ with Interfaces;
 with System;
 
 with Rose.Capabilities;
+with Rose.Keys;
 with Rose.Shared_Regions;
 with Rose.Surface_Events;
 with Rose.System_Calls;
@@ -42,6 +43,13 @@ package body Tests.Display is
    Width  : constant := 320;
    Height : constant := 200;
 
+   Gutter  : constant := 4;
+   Half    : constant := (Width - Gutter) / 2;
+   Right_X : constant := Half + Gutter;
+   --  Two surfaces side by side: each is Half wide, with Gutter pixels of
+   --  the background between them, so the right one starts at Right_X
+   --  (#585).
+
    Black : constant Word_32 := 0;
    White : constant Word_32 := 16#00FF_FFFF#;
    Drawn : constant Word_32 := 16#00AB_CDEF#;
@@ -54,6 +62,12 @@ package body Tests.Display is
       return Boolean;
    --  Start trellis in In_Bank on a test surface that it is given as a
    --  screen, and test the cursor that it draws (#589).
+
+   function Tiling_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Start trellis in In_Bank on a test surface, and test its tiles and
+   --  its chords (#585).
 
    procedure Draw
      (Surface    : in out Surface_Class;
@@ -193,6 +207,11 @@ package body Tests.Display is
          Surface : Surface_Class := Display.Create_Surface (1, 1);
          Count   : Natural;
       begin
+         if not Next_Event
+           (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+         then
+            Passed := Fail ("the window on the screen wasn't focused");
+         end if;
 
          --  Step 12: the rose at the pointer, which starts in the middle
          --  of the screen, over a surface that hasn't chosen a cursor.
@@ -261,7 +280,9 @@ package body Tests.Display is
                      Root.Inject
                        (Rose.Surface_Events.Pointer_Event, 100, 50, 0);
                      if not Next_Event
-                       (Nested, Rose.Surface_Events.Pointer_Event, 100, 50)
+                       (Nested, Rose.Surface_Events.Focus_Event, 1, 0)
+                       or else not Next_Event
+                         (Nested, Rose.Surface_Events.Pointer_Event, 100, 50)
                      then
                         Passed :=
                           Fail ("the pointer didn't reach the nested surface");
@@ -389,6 +410,15 @@ package body Tests.Display is
                      Passed := Fail ("the surface isn't the root's size");
                   end if;
 
+                  --  Step 16: a new surface takes the focus (#584).
+
+                  if Passed
+                    and then not Next_Event
+                      (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+                  then
+                     Passed := Fail ("a new surface didn't take the focus");
+                  end if;
+
                   --  Step 3: damage reaches the root, and nothing else
                   --  does. Damage past the surface is cut to it.
 
@@ -449,15 +479,37 @@ package body Tests.Display is
                         Second.Get_Size (W2, H2);
                         if not Next_Event
                           (Surface, Rose.Surface_Events.Size_Event,
-                           Width / 2, Height)
+                           Half, Height)
                         then
                            Passed := Fail ("no Size event for the split");
-                        elsif W1 /= Width / 2 or else H1 /= Height
-                          or else W2 /= Width / 2 or else H2 /= Height
+                        elsif W1 /= Half or else H1 /= Height
+                          or else W2 /= Half or else H2 /= Height
                         then
                            Passed := Fail ("the halves aren't half the root");
                         elsif Display.Surface_Count /= 2 then
                            Passed := Fail ("the display doesn't count two");
+                        end if;
+
+                        --  Step 17: the second surface takes the focus
+                        --  from the first, and the keys go to it alone.
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Key_Event, 16#64#, 0, 0);
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Focus_Event, 0, 0)
+                           then
+                              Passed :=
+                                Fail ("the first didn't lose the focus");
+                           elsif not Next_Event
+                             (Second, Rose.Surface_Events.Focus_Event, 1, 0)
+                             or else not Next_Event
+                               (Second, Rose.Surface_Events.Key_Event,
+                                16#64#, 0)
+                           then
+                              Passed :=
+                                Fail ("the key didn't go to the second");
+                           end if;
                         end if;
 
                         --  Step 6: damage from the first surface's old
@@ -478,11 +530,11 @@ package body Tests.Display is
                            Draw (Surface, 0, 0, 5, 5, Drawn);
                            Draw (Second, 0, 0, 5, 5, Other);
                            if At_Root (2, 2) /= Drawn
-                             or else At_Root (Width / 2 + 2, 2) /= Other
+                             or else At_Root (Right_X + 2, 2) /= Other
                            then
                               Passed := Fail ("the halves aren't drawn");
-                           elsif At_Root (Width / 2 + 10, 10)
-                             /= Weave (Width / 2 + 10, 10)
+                           elsif At_Root (Right_X + 10, 10)
+                             /= Weave (Right_X + 10, 10)
                            then
                               Passed := Fail ("too much of a half is drawn");
                            end if;
@@ -498,7 +550,7 @@ package body Tests.Display is
                         if Passed then
                            Root.Inject
                              (Rose.Surface_Events.Pointer_Event,
-                              Width / 2 + 7, 9, 0);
+                              Right_X + 7, 9, 0);
                            if not Next_Event
                              (Second, Rose.Surface_Events.Pointer_Event, 7, 9)
                            then
@@ -512,17 +564,22 @@ package body Tests.Display is
                              (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
                            Root.Inject
                              (Rose.Surface_Events.Pointer_Event,
-                              Width / 2 + 8, 9, 1);
+                              Right_X + 8, 9, 1);
                            if not Next_Event
+                             (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+                           then
+                              Passed :=
+                                Fail ("a press didn't give the focus");
+                           elsif not Next_Event
                              (Surface, Rose.Surface_Events.Pointer_Event, 5, 5)
                              or else not Next_Event
                                (Surface, Rose.Surface_Events.Pointer_Event,
-                                Width / 2 + 8, 9)
+                                Right_X + 8, 9)
                            then
                               Passed :=
                                 Fail ("the grab didn't keep the pointer");
                            elsif not Pointer_Is
-                             (Surface, True, Width / 2 + 8, 9, 1)
+                             (Surface, True, Right_X + 8, 9, 1)
                            then
                               Passed :=
                                 Fail ("Get_Pointer is wrong in a grab");
@@ -532,18 +589,21 @@ package body Tests.Display is
                         if Passed then
                            Root.Inject
                              (Rose.Surface_Events.Pointer_Event,
-                              Width / 2 + 8, 10, 0);
+                              Right_X + 8, 10, 0);
                            Root.Inject
                              (Rose.Surface_Events.Pointer_Event,
-                              Width / 2 + 9, 9, 0);
+                              Right_X + 9, 9, 0);
                            if not Next_Event
                              (Surface, Rose.Surface_Events.Pointer_Event,
-                              Width / 2 + 8, 10)
+                              Right_X + 8, 10)
                            then
                               Passed :=
                                 Fail ("the grab's release wasn't given");
                            elsif not Next_Event
-                             (Second, Rose.Surface_Events.Pointer_Event, 9, 9)
+                             (Second, Rose.Surface_Events.Focus_Event, 0, 0)
+                             or else not Next_Event
+                               (Second, Rose.Surface_Events.Pointer_Event,
+                                9, 9)
                            then
                               Passed :=
                                 Fail ("the second had the pointer in a grab");
@@ -552,6 +612,29 @@ package body Tests.Display is
                            then
                               Passed :=
                                 Fail ("Get_Pointer is wrong after the grab");
+                           end if;
+                        end if;
+
+                        --  Step 18: the keys follow the focus to the first
+                        --  surface. The wheel, over the second, goes there
+                        --  and doesn't move the focus.
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Wheel_Event, 1, 0, 0);
+                           Root.Inject
+                             (Rose.Surface_Events.Key_Event, 16#65#, 0, 0);
+                           if not Next_Event
+                             (Second, Rose.Surface_Events.Wheel_Event, 1, 0)
+                           then
+                              Passed :=
+                                Fail ("the wheel didn't go to the second");
+                           elsif not Next_Event
+                             (Surface, Rose.Surface_Events.Key_Event,
+                              16#65#, 0)
+                           then
+                              Passed :=
+                                Fail ("the key didn't follow the focus");
                            end if;
                         end if;
 
@@ -585,34 +668,32 @@ package body Tests.Display is
                      end;
                   end if;
 
-                  --  A third surface is refused, until #585.
+                  --  A split comes and goes again.
 
                   if Passed then
                      declare
                         Second : Surface_Class :=
                                    Display.Create_Surface (10, 10);
                      begin
-                        begin
-                           declare
-                              Third : Surface_Class :=
-                                        Display.Create_Surface (10, 10);
-                           begin
-                              Third.Release;
-                              Passed := Fail ("a third surface was given");
-                           end;
-                        exception
-                           when Rose.Interfaces.Objects.Invocation_Error =>
-                              null;
-                        end;
                         Second.Release;
                         if not Next_Event
                           (Surface, Rose.Surface_Events.Size_Event,
-                           Width / 2, Height)
+                           Half, Height)
                           or else not Next_Event
-                            (Surface, Rose.Surface_Events.Size_Event,
-                             Width, Height)
+                            (Surface, Rose.Surface_Events.Focus_Event, 0, 0)
                         then
-                           Passed := Fail ("the split didn't come and go");
+                           Passed := Fail ("the split didn't come");
+
+                        --  Step 19: when the focused surface goes, the
+                        --  one left takes the focus.
+
+                        elsif not Next_Event
+                          (Surface, Rose.Surface_Events.Size_Event,
+                           Width, Height)
+                          or else not Next_Event
+                            (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+                        then
+                           Passed := Fail ("the split didn't go");
                         end if;
                      end;
                   end if;
@@ -676,7 +757,10 @@ package body Tests.Display is
                               begin
                                  if not Next_Event
                                    (Surface, Rose.Surface_Events.Size_Event,
-                                    Width / 2, Height)
+                                    Half, Height)
+                                   or else not Next_Event
+                                     (Surface,
+                                      Rose.Surface_Events.Focus_Event, 0, 0)
                                  then
                                     Passed := Fail
                                       ("no Size event from the new version");
@@ -688,6 +772,9 @@ package body Tests.Display is
                                  if not Next_Event
                                    (Surface, Rose.Surface_Events.Size_Event,
                                     Width, Height)
+                                   or else not Next_Event
+                                     (Surface,
+                                      Rose.Surface_Events.Focus_Event, 1, 0)
                                  then
                                     Passed := Fail
                                       ("no Size event for the whole from the"
@@ -749,6 +836,56 @@ package body Tests.Display is
                                       ("nested damage didn't reach the root");
                                  end if;
                               end if;
+
+                              --  Step 20: the nested surface has its
+                              --  trellis's focus, loses it when another
+                              --  surface of the outer trellis takes it
+                              --  from the root, and has it back when that
+                              --  one goes.
+
+                              if Passed
+                                and then not Next_Event
+                                  (Nested, Rose.Surface_Events.Focus_Event,
+                                   1, 0)
+                              then
+                                 Passed :=
+                                   Fail ("the nested surface wasn't focused");
+                              end if;
+
+                              if Passed then
+                                 declare
+                                    Beside : Surface_Class :=
+                                               Display.Create_Surface (1, 1);
+                                 begin
+                                    if not Next_Event
+                                      (Nested,
+                                       Rose.Surface_Events.Size_Event,
+                                       Half, Height)
+                                      or else not Next_Event
+                                        (Nested,
+                                         Rose.Surface_Events.Focus_Event,
+                                         0, 0)
+                                    then
+                                       Passed := Fail
+                                         ("the nested surface kept the focus");
+                                    end if;
+                                    Beside.Release;
+                                 end;
+                              end if;
+
+                              if Passed
+                                and then
+                                  (not Next_Event
+                                     (Nested, Rose.Surface_Events.Size_Event,
+                                      Width, Height)
+                                   or else not Next_Event
+                                     (Nested,
+                                      Rose.Surface_Events.Focus_Event, 1, 0))
+                              then
+                                 Passed := Fail
+                                   ("the nested surface didn't get the focus"
+                                    & " back");
+                              end if;
                            end;
                         end if;
                      end;
@@ -769,6 +906,10 @@ package body Tests.Display is
 
       if Passed then
          Passed := Cursor_Test (In_Bank);
+      end if;
+
+      if Passed then
+         Passed := Tiling_Test (In_Bank);
       end if;
 
       Test_Bank.Destroy;
@@ -949,6 +1090,250 @@ package body Tests.Display is
          Served          => Served,
          Control         => Control);
    end Start_Trellis;
+
+   -----------------
+   -- Tiling_Test --
+   -----------------
+
+   function Tiling_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use Rose.Surface_Events;
+
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                   Tests.Registry.Launcher ("memory_surface");
+      Process  : Rose.Interfaces.Processes.Process_Control
+        .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
+      Root     : Rose.Interfaces.Screens.Test_Surface.Client
+        .Test_Surface_Client;
+      Served   : Rose.Capabilities.Capability;
+      Control  : Rose.Capabilities.Capability;
+      Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
+      Passed   : Boolean := True;
+
+      Ctrl_Alt : constant Word := Rose.Keys.Control + Rose.Keys.Alt;
+
+      procedure Chord
+        (Code    : Word;
+         Shifted : Boolean := False);
+      --  Type Code with Control and Alt, and Shift if Shifted, as the
+      --  root's keyboard.
+
+      function Sized
+        (Surface : in out Surface_Class;
+         W, H    : Word)
+         return Boolean;
+      --  True if Surface's next event is a Size event for W by H, and
+      --  Get_Size agrees.
+
+      -----------
+      -- Chord --
+      -----------
+
+      procedure Chord
+        (Code    : Word;
+         Shifted : Boolean := False)
+      is
+      begin
+         Root.Inject
+           (Key_Event, Code,
+            Ctrl_Alt + (if Shifted then Rose.Keys.Shift else 0), 0);
+      end Chord;
+
+      -----------
+      -- Sized --
+      -----------
+
+      function Sized
+        (Surface : in out Surface_Class;
+         W, H    : Word)
+         return Boolean
+      is
+         Got_W, Got_H : Word;
+      begin
+         if not Next_Event (Surface, Size_Event, W, H) then
+            return False;
+         end if;
+         Surface.Get_Size (Got_W, Got_H);
+         return Got_W = W and then Got_H = H;
+      end Sized;
+
+   begin
+      Rose.Interfaces.Screens.Test_Surface.Client.Open
+        (Root, Process.Published_Interface);
+      Start_Trellis (Root.Surface_Cap, In_Bank, Served, Control);
+      if Served = Rose.Capabilities.Null_Capability then
+         return Fail ("trellis didn't start for the tiles");
+      end if;
+      Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
+
+      declare
+         Root_Buffer  : Rose.Interfaces.Storage.Region_Access
+           .Region_Access_Object'Class := Root.Get_Buffer;
+         Root_Address : constant System.Address :=
+                          Rose.Shared_Regions.Map (Root_Buffer);
+         Screen       : Pixel_Array with Import, Address => Root_Address;
+
+         A : Surface_Class := Display.Create_Surface (1, 1);
+         B : Surface_Class := Display.Create_Surface (1, 1);
+         C : Surface_Class := Display.Create_Surface (1, 1);
+         W, H : Word;
+      begin
+
+         --  Step 21: each new surface splits the focused one's longer
+         --  side, and takes the focus. A and B are side by side, and C
+         --  is below B.
+
+         if not Next_Event (A, Focus_Event, 1, 0)
+           or else not Sized (A, Half, Height)
+           or else not Next_Event (A, Focus_Event, 0, 0)
+         then
+            Passed := Fail ("the first didn't give half to the second");
+         elsif not Next_Event (B, Focus_Event, 1, 0)
+           or else not Sized (B, Half, (Height - Gutter) / 2)
+           or else not Next_Event (B, Focus_Event, 0, 0)
+         then
+            Passed := Fail ("the second didn't give half to the third");
+         elsif not Next_Event (C, Focus_Event, 1, 0) then
+            Passed := Fail ("the third didn't take the focus");
+         else
+            C.Get_Size (W, H);
+            if W /= Half or else H /= (Height - Gutter) / 2 then
+               Passed := Fail ("the third's size is wrong");
+            end if;
+         end if;
+
+         --  The gutter shows the background.
+
+         if Passed then
+            Draw (A, 0, 0, Half, Height, Drawn);
+            if Screen (50 * Width + Half - 1) /= Drawn then
+               Passed := Fail ("the first isn't drawn up to its edge");
+            elsif (for some X in Half .. Right_X - 1 =>
+                     Screen (50 * Width + X) /= Weave (X, 50))
+            then
+               Passed := Fail ("the gutter isn't the background");
+            end if;
+         end if;
+
+         --  Step 22: Ctrl+Alt+Left moves the focus from C to A, and goes
+         --  to neither; the next key goes to A. Ctrl+Alt+D isn't one of
+         --  trellis's chords, and goes to A as typed.
+
+         if Passed then
+            Chord (Rose.Keys.Left);
+            Root.Inject (Key_Event, 16#78#, 0, 0);
+            Chord (Character'Pos ('d') mod 32);
+            if not Next_Event (A, Focus_Event, 1, 0)
+              or else not Next_Event (C, Focus_Event, 0, 0)
+            then
+               Passed := Fail ("Ctrl+Alt+Left didn't move the focus");
+            elsif not Next_Event (A, Key_Event, 16#78#, 0) then
+               Passed := Fail ("the key after a chord didn't follow it");
+            elsif not Next_Event (A, Key_Event, 4, Ctrl_Alt) then
+               Passed := Fail ("Ctrl+Alt+D didn't reach the surface");
+            end if;
+         end if;
+
+         --  Step 23: Ctrl+Alt+Shift+Right swaps A with the nearest
+         --  surface to its right that shares the most of its edge, the
+         --  first of the two: B.
+
+         if Passed then
+            Chord (Rose.Keys.Right, Shifted => True);
+            if not Sized (A, Half, (Height - Gutter) / 2)
+              or else not Sized (B, Half, Height)
+            then
+               Passed := Fail ("Ctrl+Alt+Shift+Right didn't swap");
+            end if;
+         end if;
+
+         --  Step 24: Ctrl+Alt+] gives A a twentieth more of its split
+         --  with C.
+
+         if Passed then
+            Chord (Character'Pos (']'));
+            if not Sized (A, Half, 107)
+              or else not Sized (C, Half, 89)
+            then
+               Passed := Fail ("Ctrl+Alt+] didn't widen the surface");
+            end if;
+         end if;
+
+         --  Step 25: after Ctrl+Alt+V, a new surface goes below A,
+         --  though A is wider than it is tall.
+
+         if Passed then
+            Chord (Character'Pos ('v'));
+            declare
+               D : Surface_Class := Display.Create_Surface (1, 1);
+            begin
+               if not Sized (A, Half, 51)
+                 or else not Next_Event (A, Focus_Event, 0, 0)
+                 or else not Next_Event (D, Focus_Event, 1, 0)
+               then
+                  Passed := Fail ("Ctrl+Alt+V didn't split above and below");
+               else
+                  D.Get_Size (W, H);
+                  if W /= Half or else H /= 52 then
+                     Passed := Fail ("the fourth's size is wrong");
+                  end if;
+               end if;
+
+               --  Step 26: Ctrl+Alt+W asks D's client to close it, and
+               --  D stays until it is released; then A has its space
+               --  and the focus back.
+
+               if Passed then
+                  Chord (Character'Pos ('w'));
+                  if not Next_Event (D, Close_Event, 0, 0) then
+                     Passed := Fail ("Ctrl+Alt+W didn't ask to close");
+                  elsif Display.Surface_Count /= 4 then
+                     Passed := Fail ("Ctrl+Alt+W closed the surface");
+                  end if;
+               end if;
+
+               D.Release;
+               if Passed
+                 and then (not Sized (A, Half, 107)
+                           or else not Next_Event (A, Focus_Event, 1, 0))
+               then
+                  Passed := Fail ("closing gave nothing back");
+               end if;
+            end;
+         end if;
+
+         --  Step 27: a button going down on the gutter between B and
+         --  the column of A and C starts a drag of that divider. Neither
+         --  side is told of the pointer; when it moves, B is 198 wide,
+         --  and A and C have what is left, at their heights.
+
+         if Passed then
+            Root.Inject (Pointer_Event, Half + 1, 50, 1);
+            Root.Inject (Pointer_Event, 199, 60, 1);
+            Root.Inject (Pointer_Event, 199, 60, 0);
+            if not Sized (B, 198, Height) then
+               Passed := Fail ("the drag didn't widen the left");
+            elsif not Sized (A, Width - 198 - Gutter, 107)
+              or else not Sized (C, Width - 198 - Gutter, 89)
+            then
+               Passed := Fail ("the drag didn't narrow the right");
+            elsif (for some X in 198 .. 198 + Gutter - 1 =>
+                     Screen (150 * Width + X) /= Weave (X, 150))
+            then
+               Passed := Fail ("the gutter didn't move with the drag");
+            end if;
+         end if;
+
+         C.Release;
+         B.Release;
+         A.Release;
+         Rose.Shared_Regions.Unmap (Root_Address);
+      end;
+
+      return Passed;
+   end Tiling_Test;
 
    -----------
    -- Weave --
