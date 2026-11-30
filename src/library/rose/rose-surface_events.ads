@@ -18,6 +18,7 @@ package Rose.Surface_Events with Pure is
    Focus_Event   : constant := 3;
    Size_Event    : constant := 4;
    Wheel_Event   : constant := 5;
+   Close_Event   : constant := 6;
 
    Event_Bytes : constant := 16;
 
