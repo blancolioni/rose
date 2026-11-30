@@ -19,6 +19,8 @@ command Rose.Core.Supervisor
 is
    Auth : in Users.Auth
      with Help => "the Auth interface, which login checks passwords with";
+   Sessions : in Screens.Session_Console
+     with Help => "the console that opens windows for a session, or none";
    Control : out Screens.Supervisor
      with Help => "its Supervisor interface, whose Start init calls";
 end Rose.Core.Supervisor;

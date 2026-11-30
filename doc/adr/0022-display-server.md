@@ -152,12 +152,20 @@ The interfaces are declared in `interfaces/` (#581): the display server (create 
 - **Overlapping windows now.** They need clipping, damage tracking between windows and a stacking order. A tiled layout needs none, and floating windows can be added on the same surface interface.
 - **A pointer cap for clients.** It would let every client read the pointer's position everywhere, as X does.
 
+Amended by #586. A terminal in a new window is the same user's session:
+
+- **The server only signals.** Control, Alt and Return is another of the server's chords. The server invokes a signal cap that it was given with `Display.Notify_Requests`, and opens nothing itself: it never calls a client, and a program starting on a new surface calls it.
+- **The console opens the window.** The console on the screen launched the server and gave it the signal cap. When signalled, it creates a surface and launches `terminal` on it.
+- **The window is the signed-in user's.** The console supervisor gives the console each session's caps when the session starts (`Screens.Session_Console`), with a bank below the session's for the windows, and takes them back when it ends. With nobody signed in, no window opens.
+- **`terminal`** is the console's drawing and line editing on the window. It launches `session`, which runs the user's first program on it and waits, as the supervisor does at the console. A process can't serve a terminal and wait in a call at once, so they are two.
+- **A window ends** when its program ends, or when a Close event asks it to. The terminal releases its surface and ends, and its bank goes with it, the session's among it. Signing out destroys the session's bank, which ends every window of the session; the console then releases their surfaces, since the server can't see a client end.
+
 ## Open questions
 
 - **A framebuffer that was there and now isn't.** A checkpoint saved with a `screen` driver running, restored on a boot where GRUB gave no framebuffer. Future work.
 - **How the mode is changed.** The command that asks the console to switch, and where the console gets the cap that starts the display server (#655).
 - **The pixel format** if the mode GRUB gives isn't 32-bit. The `screen` driver could convert, or treat the mode as no framebuffer.
-- **Who starts what runs in a window.** The server creates a window on request, for example from the key chord for a new window, and the request has to name or reach whatever receives the surface and manages it. The server might hold a cap to a launcher for this, or the request might carry one. Which, and where that cap comes from, is not decided here.
+- **Who starts what runs in a window.** The server creates a window on request, for example from the key chord for a new window, and the request has to name or reach whatever receives the surface and manages it. The server might hold a cap to a launcher for this, or the request might carry one. Which, and where that cap comes from, is not decided here. Answered by #586, below.
 - **The cursor.** A software cursor needs the pixels under it saved and restored, or redrawn with each composed frame. Which is simpler depends on how the server composes.
 - **Other pointers.** USB mice and touch need a USB stack, which Rose doesn't have. The pointer interface should not assume PS/2.
 - **Vsync and tearing.** Copying while the display scans out can tear, and nothing in Rose gives a vertical blank.

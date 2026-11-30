@@ -5,12 +5,33 @@ package body Net.IPv4 is
    use Interfaces;
    use type Ada.Streams.Stream_Element;
 
+   procedure Parse_Header
+     (Data   : Octets;
+      Whole  : Boolean;
+      Item   : out Header;
+      Result : out Parse_Result);
+   --  Parse, if Whole, or Parse_Quoted, if not.
+
    -----------
    -- Parse --
    -----------
 
    procedure Parse
      (Data   : Octets;
+      Item   : out Header;
+      Result : out Parse_Result)
+   is
+   begin
+      Parse_Header (Data, True, Item, Result);
+   end Parse;
+
+   ------------------
+   -- Parse_Header --
+   ------------------
+
+   procedure Parse_Header
+     (Data   : Octets;
+      Whole  : Boolean;
       Item   : out Header;
       Result : out Parse_Result)
    is
@@ -37,7 +58,7 @@ package body Net.IPv4 is
             Result := Bad_Header_Length;
             return;
          elsif Total_Length < Header_Length
-           or else Total_Length > Data'Length
+           or else (Whole and then Total_Length > Data'Length)
          then
             Result := Bad_Total_Length;
             return;
@@ -61,7 +82,20 @@ package body Net.IPv4 is
             Destination     => Get_IPv4 (Data, F + 16));
          Result := Valid;
       end;
-   end Parse;
+   end Parse_Header;
+
+   ------------------
+   -- Parse_Quoted --
+   ------------------
+
+   procedure Parse_Quoted
+     (Data   : Octets;
+      Item   : out Header;
+      Result : out Parse_Result)
+   is
+   begin
+      Parse_Header (Data, False, Item, Result);
+   end Parse_Quoted;
 
    ---------
    -- Put --

@@ -159,6 +159,10 @@ package body Trellis_Server is
      (Item : in out Display_Object)
       return Rose.Words.Word;
 
+   overriding procedure Notify_Requests
+     (Item   : in out Display_Object;
+      Signal : Rose.Capabilities.Capability);
+
    type Buffer is
       record
          Region        : Rose.Capabilities.Capability :=
@@ -270,6 +274,7 @@ package body Trellis_Server is
    --    Window.I.Old_Region  its Old buffer, if it has one
    --    Window.I.Old_Access
    --    Window.I.Signal      its client's signal cap, if it gave one
+   --    Requests             the signal cap of Notify_Requests, if any
    --
    --  Root and Cap_Set_Service are the command's arguments, which
    --  Rose.Replacement hands over (#901). The root's signal cap names
@@ -305,6 +310,11 @@ package body Trellis_Server is
    Drag_Pending : Boolean := False;
    --  The pointer has moved in a drag, and the divider is to follow it
    --  once the root's events have been read.
+
+   Request_Signal : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+   --  The signal cap that Notify_Requests gave, which Ctrl+Alt+Return
+   --  invokes (#586), or null.
 
    Focused : Object_Index := 0;
    --  The window that has the keyboard, or 0 if there is none (#584). A
@@ -1052,6 +1062,19 @@ package body Trellis_Server is
       Windows (Window_Of (Item.Index)).Signal := Signal;
    end Notify;
 
+   ---------------------
+   -- Notify_Requests --
+   ---------------------
+
+   overriding procedure Notify_Requests
+     (Item   : in out Display_Object;
+      Signal : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Request_Signal := Signal;
+   end Notify_Requests;
+
    ----------------
    -- On_Pointer --
    ----------------
@@ -1308,6 +1331,7 @@ package body Trellis_Server is
 
       Buffers := Named.Cap ("Buffers");
       Root_Events_Cap := Named.Cap ("Root_Events");
+      Request_Signal := Named.Cap ("Requests");
       if Buffers = Rose.Capabilities.Null_Capability
         or else Root_Events_Cap = Rose.Capabilities.Null_Capability
       then
@@ -1724,6 +1748,19 @@ package body Trellis_Server is
          Move (Trellis_Layout.Up);
       elsif Code = Down then
          Move (Trellis_Layout.Down);
+      elsif Code = 10 or else Code = 13 then
+
+         --  Ctrl+Alt+Return asks for a new window. Trellis only says so:
+         --  whoever gave it the signal cap opens the window (#586).
+
+         if Request_Signal /= Rose.Capabilities.Null_Capability then
+            declare
+               Params : aliased Rose.Invocation.Invocation_Record;
+            begin
+               Rose.System_Calls.Initialize_Send (Params, Request_Signal);
+               Rose.System_Calls.Invoke_Capability (Params);
+            end;
+         end if;
       elsif Is_Letter ('h') then
          Next_Split := Trellis_Layout.Side_By_Side;
          Split_Chosen := True;
@@ -1932,6 +1969,7 @@ package body Trellis_Server is
 
       Add ("Buffers", Buffers);
       Add ("Root_Events", Root_Events_Cap);
+      Add ("Requests", Request_Signal);
    end Write_State;
 
 end Trellis_Server;
