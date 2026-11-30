@@ -143,6 +143,36 @@ package Trellis_Layout with Pure is
    --  keeping each side at least Min_Size on a root of Width by Height.
    --  Nothing changes if Window has the whole root.
 
+   function Divider_At
+     (Layout : Tree;
+      Width  : Natural;
+      Height : Natural;
+      X, Y   : Natural)
+      return Node_Count;
+   --  The split whose gutter has the pixel X, Y, on a root of Width by
+   --  Height, or 0 if none has.
+
+   function Divider_Start
+     (Layout : Tree;
+      Split  : Node_Index;
+      Width  : Natural;
+      Height : Natural)
+      return Natural;
+   --  The first column of Split's gutter on a root of Width by Height, if
+   --  its sides are side by side, or else its first row.
+
+   procedure Move_Divider
+     (Layout : in out Tree;
+      Split  : Node_Index;
+      Start  : Natural;
+      Width  : Natural;
+      Height : Natural;
+      Moved  : out Boolean);
+   --  Move Split's divider so that its gutter starts at Start, a column
+   --  or a row of a root of Width by Height as for Divider_Start, or as
+   --  near as each side's Min_Size allows (#585). Moved is True if the
+   --  layout changed.
+
    function Longer_Split (Area : Rectangle) return Split_Kind
    is (if Area.Width >= Area.Height then Side_By_Side else Above_And_Below);
    --  The split that halves Area's longer side.

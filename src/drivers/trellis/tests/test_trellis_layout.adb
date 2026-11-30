@@ -194,6 +194,59 @@ begin
                      <= Areas (Layout, 1024, 768) (I).Y)));
    end;
 
+   --  Dividers (#585).
+
+   declare
+      Layout   : Tree;
+      Inserted : Boolean;
+      Moved    : Boolean;
+      A        : Window_Areas;
+      Split    : Node_Count;
+   begin
+      Insert (Layout, 1, 0, Side_By_Side, 320, 200, True, Inserted);
+      Check ("one window has no divider",
+             Divider_At (Layout, 320, 200, 160, 100) = 0);
+      Insert (Layout, 2, 1, Side_By_Side, 320, 200, True, Inserted);
+      Split := Divider_At (Layout, 320, 200, 159, 50);
+      Check ("the gutter is a divider", Split /= 0);
+      Check ("the gutter's last column is the same divider",
+             Divider_At (Layout, 320, 200, 161, 199) = Split);
+      Check ("a tile isn't a divider",
+             Divider_At (Layout, 320, 200, 157, 50) = 0
+             and then Divider_At (Layout, 320, 200, 162, 50) = 0);
+      Check ("the divider starts after the left tile",
+             Divider_Start (Layout, Split, 320, 200) = 158);
+
+      Move_Divider (Layout, Split, 198, 320, 200, Moved);
+      A := Areas (Layout, 320, 200);
+      Check ("moving the divider moves the gutter",
+             Moved and then A (1) = (0, 0, 198, 200)
+             and then A (2) = (202, 0, 118, 200));
+      Move_Divider (Layout, Split, 198, 320, 200, Moved);
+      Check ("moving it to where it is changes nothing", not Moved);
+
+      Move_Divider (Layout, Split, 5, 320, 200, Moved);
+      Check ("the left keeps its least width",
+             Areas (Layout, 320, 200) (1).Width = Min_Size);
+      Move_Divider (Layout, Split, 400, 320, 200, Moved);
+      Check ("the right keeps its least width",
+             Areas (Layout, 320, 200) (2).Width >= Min_Size
+             and then Areas (Layout, 320, 200) (2).X
+               + Areas (Layout, 320, 200) (2).Width = 320);
+
+      Move_Divider (Layout, Split, 158, 320, 200, Moved);
+      Insert (Layout, 3, 2, Above_And_Below, 320, 200, True, Inserted);
+      Split := Divider_At (Layout, 320, 200, 200, 99);
+      Check ("a gutter one above the other is a divider",
+             Split /= 0 and then Divider_At (Layout, 320, 200, 100, 99) = 0);
+      Check ("its start is a row",
+             Divider_Start (Layout, Split, 320, 200) = 98);
+      Move_Divider (Layout, Split, 150, 320, 200, Moved);
+      A := Areas (Layout, 320, 200);
+      Check ("moving it moves the row",
+             A (2) = (162, 0, 158, 150) and then A (3) = (162, 154, 158, 46));
+   end;
+
    Check ("the longer side of a wide area is split side by side",
           Longer_Split ((0, 0, 100, 50)) = Side_By_Side);
    Check ("and of a tall one, above and below",
