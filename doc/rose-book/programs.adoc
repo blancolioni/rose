@@ -154,6 +154,25 @@ An operation fails its call by raising, and the caller gets `Invocation_Error`.
 `null_stream` is installed and launched once, by the installer.
 A server can also be launched from petal, but petal keeps nothing that a command returns, so its results would be lost.
 
+=== Holding a call
+
+An operation that can't answer yet, such as a `Read` with no data, holds the call instead of waiting: it calls `Rose.Server.Block_Current_Request` and returns.
+`Rose.Server` keeps the call, with its reply cap, and goes on serving other calls, so the wait stops only the caller.
+
+When the operation can go ahead, the server unblocks the call.
+`Rose.Server` calls the operation again with the same call, and it either answers or holds the call again:
+
+* `Rose.Server.Unblock (Context, Endpoint, Identifier)` unblocks the calls held on `Endpoint` for one object, in the order they came in (#1072).
+  A server with many objects, such as one connection each, holds a `Read` for each and answers each when its own data arrives.
+* `Rose.Server.Unblock_Endpoint (Context, Endpoint)` unblocks the calls held on `Endpoint` for every object.
+
+An operation can unblock calls while it serves another, as a console does when a key completes a line, and its own call is still answered.
+
+A context holds 64 calls at most, unless the server sets another limit with `Set_Deferred_Limit`.
+A call past the limit fails with `Request_Would_Block`.
+When an object is released, or its server detaches it, the calls held for it fail with `Closed`.
+A new version of a replaceable server takes over the calls that the old one holds (ADR 0032).
+
 == What Is Different
 
 A Rose program has no ambient authority: nothing that every process can reach, such as a file system, an environment or a clock.

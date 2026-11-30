@@ -8,8 +8,13 @@
 --  that its server holds the caller's buffer while it defers the call.
 --  Waiting is the number of calls of either that are deferred, and
 --  Answer answers both.
+--
+--  Each Held_Call object defers its own calls (#1072): Waiting counts
+--  only the calls for it, and Answer answers only those. Another makes a
+--  new object, and Release ends one, which fails the calls deferred for
+--  it. Objects made with Another are not carried to a new version.
 
-interface Held_Call is
+interface Held_Call : Common.Resource is
 
    function Wait return Natural;
 
@@ -18,5 +23,7 @@ interface Held_Call is
    function Waiting return Natural;
 
    procedure Answer (Value : Natural);
+
+   function Another return interface Held_Call;
 
 end Held_Call;
