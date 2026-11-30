@@ -48,6 +48,28 @@ package body Replaceable_Test_Server is
       return Rose.Capabilities.Capability
    is (Rose.Interfaces.Held_Call.Server.Cap_Of (Context, Item));
 
+   overriding function Resource_Cap
+     (Item : in out Held_Server)
+      return Rose.Capabilities.Capability
+   is (Rose.Interfaces.Held_Call.Server.Cap_Of
+         (Context, Item, Rose.Interfaces.Held_Call.Resource_Interface));
+
+   overriding procedure Release (Item : in out Held_Server) is null;
+   --  The generated server detaches the object after this, which fails
+   --  the calls deferred for it (#1072).
+
+   overriding function Another
+     (Item : in out Held_Server)
+      return Rose.Interfaces.Held_Call.Held_Call_Object'Class;
+
+   type Held_Access is access all Held_Server;
+
+   function Identifier_Of
+     (Item : in out Held_Server'Class)
+      return Rose.Objects.Capability_Identifier
+   is (Rose.Interfaces.Held_Call.Server.Identifier_Of
+         (Context, Item'Unchecked_Access));
+
    overriding function Wait (Item : in out Held_Server) return Natural;
 
    overriding function Wait_With
@@ -74,12 +96,29 @@ package body Replaceable_Test_Server is
 
    Answering       : Boolean := False;
    Answer_Value    : Natural := 0;
-   --  Answer is unblocking the deferred Wait, with Answer_Value.
+   --  Answer is unblocking the deferred Wait, with Answer_Value. It
+   --  unblocks only the calls for its own object, so only they see it.
 
    Target_Cap      : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    Waited          : Ada.Strings.Unbounded.Unbounded_String;
    --  A helper's target, and what its Wait returned.
+
+   -------------
+   -- Another --
+   -------------
+
+   overriding function Another
+     (Item : in out Held_Server)
+      return Rose.Interfaces.Held_Call.Held_Call_Object'Class
+   is
+      pragma Unreferenced (Item);
+      Object : constant Held_Access := new Held_Server;
+   begin
+      Rose.Interfaces.Held_Call.Server.Attach (Context, Object);
+      return Rose.Interfaces.Held_Call.Client.From_Cap
+        (Rose.Interfaces.Held_Call.Server.Cap_Of (Context, Object.all));
+   end Another;
 
    ------------
    -- Answer --
@@ -89,14 +128,15 @@ package body Replaceable_Test_Server is
      (Item  : in out Held_Server;
       Value : Natural)
    is
-      pragma Unreferenced (Item);
+      Identifier : constant Rose.Objects.Capability_Identifier :=
+        Identifier_Of (Item);
    begin
       Answering := True;
       Answer_Value := Value;
-      Rose.Server.Unblock_Endpoint
-        (Context, Rose.Interfaces.Held_Call.Wait_Endpoint);
-      Rose.Server.Unblock_Endpoint
-        (Context, Rose.Interfaces.Held_Call.Wait_With_Endpoint);
+      Rose.Server.Unblock
+        (Context, Rose.Interfaces.Held_Call.Wait_Endpoint, Identifier);
+      Rose.Server.Unblock
+        (Context, Rose.Interfaces.Held_Call.Wait_With_Endpoint, Identifier);
       Answering := False;
    end Answer;
 
@@ -275,9 +315,11 @@ package body Replaceable_Test_Server is
    -------------
 
    overriding function Waiting (Item : in out Held_Server) return Natural is
-      pragma Unreferenced (Item);
+      use type Rose.Objects.Capability_Identifier;
       use type Rose.Objects.Endpoint_Id;
-      Count : Natural := 0;
+      Identifier : constant Rose.Objects.Capability_Identifier :=
+        Identifier_Of (Item);
+      Count      : Natural := 0;
 
       procedure Count_Wait
         (Params : in out Rose.Invocation.Invocation_Record;
@@ -293,9 +335,11 @@ package body Replaceable_Test_Server is
       is
          pragma Unreferenced (Keep);
       begin
-         if Params.Endpoint = Rose.Interfaces.Held_Call.Wait_Endpoint
-           or else Params.Endpoint
-             = Rose.Interfaces.Held_Call.Wait_With_Endpoint
+         if Params.Identifier = Identifier
+           and then
+             (Params.Endpoint = Rose.Interfaces.Held_Call.Wait_Endpoint
+              or else Params.Endpoint
+                = Rose.Interfaces.Held_Call.Wait_With_Endpoint)
          then
             Count := Count + 1;
          end if;
