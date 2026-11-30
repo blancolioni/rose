@@ -28,6 +28,7 @@ package Net.Links is
 
    procedure Receive
      (Item        : in out Receiver;
+      Now         : Time;
       Source      : IPv4_Address;
       Destination : IPv4_Address;
       Payload     : Octets)
@@ -36,6 +37,7 @@ package Net.Links is
 
    procedure Unreachable
      (Item        : in out Receiver;
+      Now         : Time;
       Destination : IPv4_Address;
       Payload     : Octets)
    is abstract;
@@ -125,6 +127,16 @@ package Net.Links is
       Frame : Octets);
    --  Handle a frame from the device: answer ARP, learn from it, and
    --  give IPv4 packets for this host to their protocol's receiver.
+
+   procedure Report_Unreachable
+     (Item        : in out Link;
+      Now         : Time;
+      Protocol    : Octet;
+      Destination : IPv4_Address;
+      Payload     : Octets);
+   --  Tell Protocol's receiver, if it has one, that a packet it sent to
+   --  Destination was unreachable. Payload is what is known of that
+   --  packet's payload, such as the 8 bytes that an ICMP error quotes.
 
    function Next_Deadline (Item : Link) return Time;
    --  When Tick next has something to do, or Time'Last if never.

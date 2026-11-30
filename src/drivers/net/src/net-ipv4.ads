@@ -50,6 +50,14 @@ package Net.IPv4 is
    --  frame is padded: the packet is the first Item.Total_Length bytes,
    --  and its payload starts Item.Header_Length bytes in.
 
+   procedure Parse_Quoted
+     (Data   : Octets;
+      Item   : out Header;
+      Result : out Parse_Result);
+   --  As Parse, for the header that an ICMP error quotes (RFC 792): the
+   --  packet's header and only the first 8 bytes of its payload, so the
+   --  packet's total length isn't checked against Data.
+
    function Is_Fragment (Item : Header) return Boolean
    is (Item.More_Fragments or else Item.Fragment_Offset /= 0);
    --  Whether Item's packet is part of a larger one. net drops these, as

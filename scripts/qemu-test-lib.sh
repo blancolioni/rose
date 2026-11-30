@@ -325,6 +325,11 @@ check_install () {
         grep -q "virtio-net test: another reply after the acknowledge: ok" \
             "$CONSOLE" \
             || { echo "FAIL: the virtio-net driver's interrupt was not unmasked"; exit 1; }
+
+        # net (#296) must have taken QEMU's address and resolved the
+        # gateway's Ethernet address with ARP.
+        grep -q "net test: gateway 10.0.2.2 is at [0-9a-f:]*: ok" "$CONSOLE" \
+            || { echo "FAIL: net did not resolve the gateway"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its
