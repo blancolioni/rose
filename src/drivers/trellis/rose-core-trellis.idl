@@ -12,7 +12,11 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           stippled black and white weave.
 
           It takes its input from the root's events: keys go to the
-          first surface until focus comes (#584). The pointer and the
+          focused surface, and to no other (#584). A new surface takes
+          the focus, as does a surface that a button goes down over;
+          each is told with a Focus event when it gains or loses it. A
+          nested trellis's surfaces lose the focus with its root. The
+          pointer and the
           wheel go to the surface under the pointer, in its pixels; a
           button that goes down over a surface keeps the pointer's events
           for it until every button is up (#589). If the root is the

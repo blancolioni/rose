@@ -193,6 +193,11 @@ package body Tests.Display is
          Surface : Surface_Class := Display.Create_Surface (1, 1);
          Count   : Natural;
       begin
+         if not Next_Event
+           (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+         then
+            Passed := Fail ("the window on the screen wasn't focused");
+         end if;
 
          --  Step 12: the rose at the pointer, which starts in the middle
          --  of the screen, over a surface that hasn't chosen a cursor.
@@ -261,7 +266,9 @@ package body Tests.Display is
                      Root.Inject
                        (Rose.Surface_Events.Pointer_Event, 100, 50, 0);
                      if not Next_Event
-                       (Nested, Rose.Surface_Events.Pointer_Event, 100, 50)
+                       (Nested, Rose.Surface_Events.Focus_Event, 1, 0)
+                       or else not Next_Event
+                         (Nested, Rose.Surface_Events.Pointer_Event, 100, 50)
                      then
                         Passed :=
                           Fail ("the pointer didn't reach the nested surface");
@@ -389,6 +396,15 @@ package body Tests.Display is
                      Passed := Fail ("the surface isn't the root's size");
                   end if;
 
+                  --  Step 16: a new surface takes the focus (#584).
+
+                  if Passed
+                    and then not Next_Event
+                      (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+                  then
+                     Passed := Fail ("a new surface didn't take the focus");
+                  end if;
+
                   --  Step 3: damage reaches the root, and nothing else
                   --  does. Damage past the surface is cut to it.
 
@@ -460,6 +476,28 @@ package body Tests.Display is
                            Passed := Fail ("the display doesn't count two");
                         end if;
 
+                        --  Step 17: the second surface takes the focus
+                        --  from the first, and the keys go to it alone.
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Key_Event, 16#64#, 0, 0);
+                           if not Next_Event
+                             (Surface, Rose.Surface_Events.Focus_Event, 0, 0)
+                           then
+                              Passed :=
+                                Fail ("the first didn't lose the focus");
+                           elsif not Next_Event
+                             (Second, Rose.Surface_Events.Focus_Event, 1, 0)
+                             or else not Next_Event
+                               (Second, Rose.Surface_Events.Key_Event,
+                                16#64#, 0)
+                           then
+                              Passed :=
+                                Fail ("the key didn't go to the second");
+                           end if;
+                        end if;
+
                         --  Step 6: damage from the first surface's old
                         --  buffer is ignored, until it asks for the new
                         --  one.
@@ -514,6 +552,11 @@ package body Tests.Display is
                              (Rose.Surface_Events.Pointer_Event,
                               Width / 2 + 8, 9, 1);
                            if not Next_Event
+                             (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+                           then
+                              Passed :=
+                                Fail ("a press didn't give the focus");
+                           elsif not Next_Event
                              (Surface, Rose.Surface_Events.Pointer_Event, 5, 5)
                              or else not Next_Event
                                (Surface, Rose.Surface_Events.Pointer_Event,
@@ -543,7 +586,10 @@ package body Tests.Display is
                               Passed :=
                                 Fail ("the grab's release wasn't given");
                            elsif not Next_Event
-                             (Second, Rose.Surface_Events.Pointer_Event, 9, 9)
+                             (Second, Rose.Surface_Events.Focus_Event, 0, 0)
+                             or else not Next_Event
+                               (Second, Rose.Surface_Events.Pointer_Event,
+                                9, 9)
                            then
                               Passed :=
                                 Fail ("the second had the pointer in a grab");
@@ -552,6 +598,29 @@ package body Tests.Display is
                            then
                               Passed :=
                                 Fail ("Get_Pointer is wrong after the grab");
+                           end if;
+                        end if;
+
+                        --  Step 18: the keys follow the focus to the first
+                        --  surface. The wheel, over the second, goes there
+                        --  and doesn't move the focus.
+
+                        if Passed then
+                           Root.Inject
+                             (Rose.Surface_Events.Wheel_Event, 1, 0, 0);
+                           Root.Inject
+                             (Rose.Surface_Events.Key_Event, 16#65#, 0, 0);
+                           if not Next_Event
+                             (Second, Rose.Surface_Events.Wheel_Event, 1, 0)
+                           then
+                              Passed :=
+                                Fail ("the wheel didn't go to the second");
+                           elsif not Next_Event
+                             (Surface, Rose.Surface_Events.Key_Event,
+                              16#65#, 0)
+                           then
+                              Passed :=
+                                Fail ("the key didn't follow the focus");
                            end if;
                         end if;
 
@@ -609,10 +678,20 @@ package body Tests.Display is
                           (Surface, Rose.Surface_Events.Size_Event,
                            Width / 2, Height)
                           or else not Next_Event
-                            (Surface, Rose.Surface_Events.Size_Event,
-                             Width, Height)
+                            (Surface, Rose.Surface_Events.Focus_Event, 0, 0)
                         then
-                           Passed := Fail ("the split didn't come and go");
+                           Passed := Fail ("the split didn't come");
+
+                        --  Step 19: when the focused surface goes, the
+                        --  one left takes the focus.
+
+                        elsif not Next_Event
+                          (Surface, Rose.Surface_Events.Size_Event,
+                           Width, Height)
+                          or else not Next_Event
+                            (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
+                        then
+                           Passed := Fail ("the split didn't go");
                         end if;
                      end;
                   end if;
@@ -677,6 +756,9 @@ package body Tests.Display is
                                  if not Next_Event
                                    (Surface, Rose.Surface_Events.Size_Event,
                                     Width / 2, Height)
+                                   or else not Next_Event
+                                     (Surface,
+                                      Rose.Surface_Events.Focus_Event, 0, 0)
                                  then
                                     Passed := Fail
                                       ("no Size event from the new version");
@@ -688,6 +770,9 @@ package body Tests.Display is
                                  if not Next_Event
                                    (Surface, Rose.Surface_Events.Size_Event,
                                     Width, Height)
+                                   or else not Next_Event
+                                     (Surface,
+                                      Rose.Surface_Events.Focus_Event, 1, 0)
                                  then
                                     Passed := Fail
                                       ("no Size event for the whole from the"
@@ -748,6 +833,56 @@ package body Tests.Display is
                                     Passed := Fail
                                       ("nested damage didn't reach the root");
                                  end if;
+                              end if;
+
+                              --  Step 20: the nested surface has its
+                              --  trellis's focus, loses it when another
+                              --  surface of the outer trellis takes it
+                              --  from the root, and has it back when that
+                              --  one goes.
+
+                              if Passed
+                                and then not Next_Event
+                                  (Nested, Rose.Surface_Events.Focus_Event,
+                                   1, 0)
+                              then
+                                 Passed :=
+                                   Fail ("the nested surface wasn't focused");
+                              end if;
+
+                              if Passed then
+                                 declare
+                                    Beside : Surface_Class :=
+                                               Display.Create_Surface (1, 1);
+                                 begin
+                                    if not Next_Event
+                                      (Nested,
+                                       Rose.Surface_Events.Size_Event,
+                                       Width / 2, Height)
+                                      or else not Next_Event
+                                        (Nested,
+                                         Rose.Surface_Events.Focus_Event,
+                                         0, 0)
+                                    then
+                                       Passed := Fail
+                                         ("the nested surface kept the focus");
+                                    end if;
+                                    Beside.Release;
+                                 end;
+                              end if;
+
+                              if Passed
+                                and then
+                                  (not Next_Event
+                                     (Nested, Rose.Surface_Events.Size_Event,
+                                      Width, Height)
+                                   or else not Next_Event
+                                     (Nested,
+                                      Rose.Surface_Events.Focus_Event, 1, 0))
+                              then
+                                 Passed := Fail
+                                   ("the nested surface didn't get the focus"
+                                    & " back");
                               end if;
                            end;
                         end if;
