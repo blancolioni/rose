@@ -17,6 +17,7 @@ with Tests.Memory;
 with Tests.Numerics;
 with Tests.Processes;
 with Tests.Regions;
+with Tests.Network;
 with Tests.Replacement;
 with Tests.Reply_Caps;
 with Tests.Rights;
@@ -104,6 +105,7 @@ package Tests.Suite is
                    Tests.Replacement.Replace_Directory_Test'Access,
                    Tests.Replacement.Replace_Auth_Test'Access,
                    Tests.Replacement.Replace_User_Test'Access,
+                   Tests.Network.Echo_Test'Access,
                    Tests.Signed.Signed_Test'Access);
 
 end Tests.Suite;

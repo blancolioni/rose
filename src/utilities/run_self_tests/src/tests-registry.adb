@@ -36,6 +36,10 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Replacer_Cap        : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
+   Remote_Hosts_Cap    : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
+   Network_Status_Cap  : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
 
    ----------
    -- Bank --
@@ -265,6 +269,24 @@ package body Tests.Registry is
       return Program.Launch_Cap;
    end Launcher_Cap;
 
+   --------------------
+   -- Network_Status --
+   --------------------
+
+   function Network_Status return Rose.Capabilities.Capability is
+   begin
+      return Network_Status_Cap;
+   end Network_Status;
+
+   ------------------
+   -- Remote_Hosts --
+   ------------------
+
+   function Remote_Hosts return Rose.Capabilities.Capability is
+   begin
+      return Remote_Hosts_Cap;
+   end Remote_Hosts;
+
    --------------
    -- Replacer --
    --------------
@@ -330,6 +352,24 @@ package body Tests.Registry is
    begin
       Registry.Open (Commands.Lookup_Cap);
    end Set_Commands;
+
+   ------------------------
+   -- Set_Network_Status --
+   ------------------------
+
+   procedure Set_Network_Status (Status : Rose.Capabilities.Capability) is
+   begin
+      Network_Status_Cap := Status;
+   end Set_Network_Status;
+
+   ----------------------
+   -- Set_Remote_Hosts --
+   ----------------------
+
+   procedure Set_Remote_Hosts (Hosts : Rose.Capabilities.Capability) is
+   begin
+      Remote_Hosts_Cap := Hosts;
+   end Set_Remote_Hosts;
 
    ------------------
    -- Set_Replacer --

@@ -64,6 +64,18 @@ package Tests.Registry is
    function Timer return Rose.Capabilities.Capability;
    --  The timer's Timer interface, or the null cap.
 
+   procedure Set_Remote_Hosts (Hosts : Rose.Capabilities.Capability);
+   --  net's Remote_Hosts, which Run_Self_Tests is given for its
+   --  Remote_Hosts_Service role on a fresh install (#297), or the null
+   --  cap.
+
+   function Remote_Hosts return Rose.Capabilities.Capability;
+
+   procedure Set_Network_Status (Status : Rose.Capabilities.Capability);
+   --  net's Status, for the Status_Service role (#297), or the null cap.
+
+   function Network_Status return Rose.Capabilities.Capability;
+
    function Commands return Rose.Capabilities.Capability;
    --  The command registry's Commands interface, which Run_Self_Tests is
    --  given for its Find_Command role.
