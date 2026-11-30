@@ -53,10 +53,15 @@ clock              drivers  launch  provides_clock
 caps               drivers  launch  provides_cap_sets requires_console
 
 # QEMU's virtio network card (#295). It writes to the console only on a
-# test install, or when the card won't start. Without a card, it serves
-# nothing.
+# test install, or when the card won't start. Without a card, it serves a
+# Network_Device whose MAC address is 0 (#296).
 
-virtio_net         drivers  launch  requires_console
+virtio_net         drivers  launch  requires_console provides_network_device
+
+# The network stack (ADR 0007, #296), on the card's Network_Device. It
+# writes to the console only on a test install.
+
+net                drivers  launch  requires_network_device
 
 # Saved, not launched: each file and directory is its own process,
 # launched when it is created (ADR 0003).

@@ -241,7 +241,7 @@ QEMU's scripts and the boot tests give the guest the card, on QEMU's user-mode n
 
 Provides:: `Network_Device` (#294), published, and `Restorable`.
 Requests:: `create-endpoint`, `boot-tag 1` (the kernel's command line), `device-pages 16 16` (the 64 KiB at `10000`, see <<dma-pages>>), and then the card: `pci-device 0x1AF4 0x1000 0`, its BAR 0 as 8-, 16- and 32-bit input and output ports, and `pci-interrupt` (see <<pci-devices>>). It also has the console.
-Used by:: nothing yet; `net` will be its client (#296, ADR 0007).
+Used by:: `net`, which the installer gives its `Network_Device` (`provides_network_device`).
 
 The card's two queues and their buffers are in the DMA pages, which are mapped at their own addresses, so an address in them is also the address to give the card.
 Each queue takes three pages, for up to 256 entries.
@@ -254,11 +254,32 @@ The driver accepts only the card's MAC address feature.
 * **The interrupt** says that the card has used a buffer. The driver reads the card's ISR status, which makes the card drop its line, and raises the signal that `Notify` gave it, if a frame is waiting. The line is level-triggered, so the kernel masks it, and the driver unmasks it with its acknowledge capability (see <<_interrupt_capabilities>>).
 * **`Link_Up`** is true while the card is started: the card's link status isn't negotiated.
 
-The card's requests come last in its list. On a machine without the card, `init` refuses all of them, so the caps before them keep their numbers, and the console is given in the slot where the card's `PCI_Device` would have been. The driver knows that there is no card because the slot where the console would be is empty, and then it serves nothing.
+The card's requests come last in its list. On a machine without the card, `init` refuses all of them, so the caps before them keep their numbers, and the console is given in the slot where the card's `PCI_Device` would have been. The driver knows that there is no card because the slot where the console would be is empty. It publishes its `Network_Device` all the same, with a MAC address of 0 and no frames, as it does when the card won't start: the installer waits for the published interface, to give it to `net` (#296).
 
 When it is restored, the driver maps its pages again, switches on the card's I/O space and bus mastering, and starts the card again: the card has been reset, and the DMA pages are never saved (ADR 0030).
 
 On a test install, with `self-tests` on the kernel's command line, the driver sends an ARP request for `10.0.2.2`, QEMU's gateway, and a second one once it has acknowledged the interrupt of the first reply. The boot tests require both replies: the second shows that the line was unmasked.
+
+=== `net`
+
+The network stack (ADR 0007, #296): Ethernet, ARP and IPv4 for now, on one card.
+
+Provides:: `Network.Configuration`, which is a `Network.Status`, published, and `Restorable`.
+Requests:: `create-endpoint`, `create-signal`, `timer`, `get-ticks` and `boot-tag 1` (the kernel's command line). The installer gives it the card's `Network_Device` and then the console (`requires_network_device`): it is the only program given two capabilities.
+Used by:: nothing yet; `Network.Full_Access` and the commands that use the network come with ICMP (#297).
+
+Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make test-net` tests it on the host.
+`Net.Links` is one link and its address: it is given each frame and the time, and sends through its device, so it needs no clock of its own.
+
+* **Frames come up as a signal** (ADR 0007, section 2). `net` gives the card a signal capability with `Notify`; when the signal comes, it takes frames with `Receive_Frame` until there are none. It calls only the card and the timer, which answer at once.
+* **ARP** keeps 32 neighbours. It answers requests for its address, and learns from ARP as RFC 826 says. It holds one packet for each neighbour it is asking for, asks three times a second apart, and then gives the packet back to its protocol as unreachable. It forgets an answer after ten minutes.
+* **IPv4** sends to hosts on the link, or through the gateway, and never fragments. It accepts packets for its address and for broadcasts, and drops fragments. Without an address, it sends and accepts only broadcasts, from `0.0.0.0`, as DHCP will need (#299).
+* **Deadlines** are the timer's: `net` sets a timer, with a signal capability, for the link's next deadline. The time is the kernel's tick count, in milliseconds.
+* **`Set_Static`** gives it an address, a prefix and a gateway, and empties the name servers. `Use_DHCP` and `Renew_Lease` fail until #299.
+* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, and keeps its address.
+* **It isn't replaceable yet** (#1262): an update replaces a command, and `net` is launched as a driver.
+
+On a test install, with `self-tests` on the kernel's command line, `net` takes QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer.
 
 === `clock`
 

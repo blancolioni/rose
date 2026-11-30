@@ -156,12 +156,23 @@ package body Virtio_Net.Server is
    -------------------
 
    procedure Create_Server is
-      Started : Boolean;
+      Has_Console : constant Boolean := Open_Console;
+      --  Before anything is attached: without a card, the console's slot
+      --  is empty, but the caps that attaching makes would fill it, and
+      --  the driver would then send to its own endpoint and wait for good
+      --  (#296).
+      Started     : Boolean;
    begin
       Rose.Interfaces.Processes.Restorable.Server.Attach
         (Context, The_Card'Access);
 
-      if not Open_Console then
+      --  Network_Device is published with or without a card, so that
+      --  the installer, which waits for it, can give it to net (#296).
+      --  Without a card, its MAC address is 0, and it has no frames.
+
+      if not Has_Console then
+         Rose.Interfaces.Devices.Network_Device.Server.Publish
+           (Context, The_Card'Access);
          return;
       end if;
 
@@ -171,6 +182,8 @@ package body Virtio_Net.Server is
 
       if not Started then
          Put_Line ("virtio-net: the card did not start");
+         Rose.Interfaces.Devices.Network_Device.Server.Publish
+           (Context, The_Card'Access);
          return;
       end if;
 
@@ -340,7 +353,7 @@ package body Virtio_Net.Server is
    is
       pragma Unreferenced (Item);
    begin
-      return Virtio_Net.Device.MAC_Address;
+      return (if Has_Card then Virtio_Net.Device.MAC_Address else 0);
    end Mac_Address;
 
    ------------------------
@@ -427,8 +440,12 @@ package body Virtio_Net.Server is
    is
       pragma Unreferenced (Item);
    begin
-      Virtio_Net.Device.Receive (Frame, Last);
-      Acknowledge;
+      if Has_Card then
+         Virtio_Net.Device.Receive (Frame, Last);
+         Acknowledge;
+      else
+         Last := Frame'First - 1;
+      end if;
    end Receive_Frame;
 
    ------------------
