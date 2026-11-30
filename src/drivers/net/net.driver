@@ -1,0 +1,5 @@
+create-endpoint
+create-signal
+timer                          # Set_Timer, for ARP's retries and expiry
+get-ticks                      # the kernel's 64-bit tick count
+boot-tag           1           # the kernel's command line, for self-tests
