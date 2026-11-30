@@ -14,8 +14,8 @@ with Rose.Interfaces.Streams.Seekable_Reader;
 with Rose.Interfaces.Streams.Seekable_Reader.Client;
 with Rose.Interfaces.Streams.Seekable_Reader.Server;
 with Rose.Interfaces.Files.Transactional_Writable_File;
+with Rose.Interfaces.Files.Transactional_Writable_File.Client;
 with Rose.Interfaces.Text.Transactional_Lines;
-with Rose.Interfaces.Text.Transactional_Lines.Client;
 with Rose.Interfaces.Text.Transactional_Lines.Server;
 with Rose.Interfaces.Text.Writable_Lines;
 with Rose.Interfaces.Text.Writable_Lines.Server;
@@ -863,7 +863,15 @@ package body File_Server is
       Copy (From => File_Buffer, To => Version_Buffer);
       The_Version.Open := True;
       Version_Server.Attach (Context, The_Version'Access);
-      return Versions.Client.From_Cap (The_Version.Transactional_Lines_Cap);
+
+      --  The result is a Transactional_Writable_File client of the
+      --  version's own cap, which is a Text.Transactional_Lines cap. The
+      --  generated handler sends the result's Transactional_Writable_File
+      --  cap, which a Transactional_Lines client would ask this server
+      --  for, as an ancestor's, while it is still handling this call.
+
+      return Rose.Interfaces.Files.Transactional_Writable_File.Client.From_Cap
+        (The_Version.Transactional_Lines_Cap);
    end New_Version;
 
    -----------------
