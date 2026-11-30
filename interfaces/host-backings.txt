@@ -11,6 +11,9 @@ Files.Writable_Directory           Rose.Host.Files.Directory
 Files.File                         Rose.Host.Files.File
 Files.Writable_File                Rose.Host.Files.File
 Files.Transactional_Writable_File  Rose.Host.Files.Version
+Text.Lines                         Rose.Host.Files.File
+Text.Writable_Lines                Rose.Host.Files.File
+Text.Transactional_Lines           Rose.Host.Files.Version
 
 Streams.Reader                     Rose.Host.Streams.Reader
 Streams.Releasable_Reader          Rose.Host.Streams.Reader

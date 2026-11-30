@@ -15,6 +15,7 @@ with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Streams.Seekable_Reader;
 with Rose.Interfaces.Streams.Stream;
+with Rose.Interfaces.Text.Transactional_Lines;
 
 private with Ada.Finalization;
 private with Ada.Strings.Unbounded;
@@ -40,17 +41,19 @@ package Rose.Host.Files is
    --  directory Name. Raises Command_Failed if there is none.
 
    type File is limited new
-     Rose.Interfaces.Files.Transactional_Writable_File
-       .Transactional_Writable_File_Object
+     Rose.Interfaces.Text.Transactional_Lines.Transactional_Lines_Object
      with private;
    --  A file, which is written in place. Commit and Rollback do nothing,
-   --  and New_Version gives a Version of it.
+   --  and New_Version gives a Version of it. Every file is text (ADR 0047,
+   --  section 6), and its lines are read and changed by reading and
+   --  writing the whole of it.
 
    procedure Open
      (Item : in out File;
       Name : String);
-   --  The backing of a File or Writable_File argument: the file Name,
-   --  which must be there. Raises Command_Failed if it isn't.
+   --  The backing of a File, Writable_File, Text.Lines or
+   --  Text.Writable_Lines argument: the file Name, which must be there.
+   --  Raises Command_Failed if it isn't.
 
    --  The operations of the interfaces. A call that fails raises
    --  Rose.Interfaces.Objects.Invocation_Error.
@@ -245,6 +248,39 @@ package Rose.Host.Files is
      (Item : in out File)
       return Rose.Capabilities.Capability;
 
+   overriding function Lines_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability;
+
+   overriding function Line_Count (Item : in out File) return Natural;
+
+   overriding function Get_Line
+     (Item  : in out File;
+      Index : Positive)
+      return String;
+
+   overriding function Writable_Lines_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability;
+
+   overriding function Transactional_Lines_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Replace_Line
+     (Item  : in out File;
+      Index : Positive;
+      Text  : String);
+
+   overriding procedure Insert_Line
+     (Item   : in out File;
+      Before : Positive;
+      Text   : String);
+
+   overriding procedure Delete_Line
+     (Item  : in out File;
+      Index : Positive);
+
    type Version is new File with private;
    --  A version of a file (ADR 0026): a copy of it, written beside it,
    --  which Commit puts in its place. A version that is released, rolled
@@ -254,7 +290,8 @@ package Rose.Host.Files is
    overriding procedure Open
      (Item : in out Version;
       Name : String);
-   --  The backing of a Transactional_Writable_File argument: a version of
+   --  The backing of a Transactional_Writable_File or
+   --  Text.Transactional_Lines argument: a version of
    --  the file Name, which is made, empty, if there is none, as petal
    --  makes it. Raises Command_Failed if it can't be.
 
@@ -275,8 +312,7 @@ private
    overriding procedure Finalize (Item : in out Version_Cleanup);
 
    type File is limited new
-     Rose.Interfaces.Files.Transactional_Writable_File
-       .Transactional_Writable_File_Object with
+     Rose.Interfaces.Text.Transactional_Lines.Transactional_Lines_Object with
       record
          Path         : Unbounded_String;
          --  The file.

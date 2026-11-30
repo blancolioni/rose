@@ -58,6 +58,33 @@ package body Rose.Host.Files is
    procedure Discard_Version (Item : in out File'Class);
    --  Delete Item's version, if it has one that isn't committed.
 
+   function Contents (Item : File'Class) return String;
+   --  The whole of Current (Item). Fails if it can't be read.
+
+   procedure Set_Contents
+     (Item : File'Class;
+      Text : String);
+   --  Make Text the whole of Current (Item). Fails if it can't be written.
+
+   procedure Find_Line
+     (Text  : String;
+      Index : Positive;
+      First : out Positive;
+      Last  : out Natural;
+      Next  : out Positive);
+   --  Line Index of Text is First .. Last, without its line feed or
+   --  carriage return and line feed, and the next line, or the end, is
+   --  at Next, as the file command finds it (ADR 0047, section 6). Fails
+   --  if there is no line Index.
+
+   function Count_Lines (Text : String) return Natural;
+
+   procedure Check_Line (Text : String);
+   --  Fail if Text has a line feed.
+
+   LF : constant Character := Character'Val (10);
+   CR : constant Character := Character'Val (13);
+
    ----------------------
    -- Add_Special_File --
    ----------------------
@@ -86,6 +113,17 @@ package body Rose.Host.Files is
          Rose.Host.Streams.Open_Path (Writer, Current (Item), Append => True);
       end return;
    end Append;
+
+   ----------------
+   -- Check_Line --
+   ----------------
+
+   procedure Check_Line (Text : String) is
+   begin
+      if (for some Ch of Text => Ch = LF) then
+         Fail ("a line has no line feed");
+      end if;
+   end Check_Line;
 
    ----------------
    -- Child_Path --
@@ -125,6 +163,43 @@ package body Rose.Host.Files is
       when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error =>
          Fail ("cannot commit " & Path);
    end Commit;
+
+   --------------
+   -- Contents --
+   --------------
+
+   function Contents (Item : File'Class) return String is
+      use Ada.Streams.Stream_IO;
+      Handle : File_Type;
+   begin
+      Open (Handle, In_File, Current (Item));
+      declare
+         Result : String (1 .. Natural (Size (Handle)));
+      begin
+         String'Read (Stream (Handle), Result);
+         Close (Handle);
+         return Result;
+      end;
+   exception
+      when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+         | Ada.IO_Exceptions.End_Error =>
+         Fail ("cannot read " & Current (Item));
+   end Contents;
+
+   -----------------
+   -- Count_Lines --
+   -----------------
+
+   function Count_Lines (Text : String) return Natural is
+      Count : Natural := (if Text'Length = 0 then 0 else 1);
+   begin
+      for Position in Text'First .. Text'Last - 1 loop
+         if Text (Position) = LF then
+            Count := Count + 1;
+         end if;
+      end loop;
+      return Count;
+   end Count_Lines;
 
    ----------------------
    -- Create_Directory --
@@ -227,6 +302,23 @@ package body Rose.Host.Files is
       when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error =>
          Fail ("cannot delete " & Path);
    end Delete_File;
+
+   -----------------
+   -- Delete_Line --
+   -----------------
+
+   overriding procedure Delete_Line
+     (Item  : in out File;
+      Index : Positive)
+   is
+      Text        : constant String := Contents (Item);
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Find_Line (Text, Index, First, Last, Next);
+      Set_Contents
+        (Item, Text (Text'First .. First - 1) & Text (Next .. Text'Last));
+   end Delete_Line;
 
    -------------------
    -- Directory_Cap --
@@ -423,6 +515,46 @@ package body Rose.Host.Files is
       return (if Index = Name_Vectors.No_Index then 0 else Index);
    end Find_Entry;
 
+   ---------------
+   -- Find_Line --
+   ---------------
+
+   procedure Find_Line
+     (Text  : String;
+      Index : Positive;
+      First : out Positive;
+      Last  : out Natural;
+      Next  : out Positive)
+   is
+      Line : Positive := 1;
+   begin
+      if Index > Count_Lines (Text) then
+         Fail ("no line" & Index'Image);
+      end if;
+
+      First := Text'First;
+      while Line < Index loop
+         while Text (First) /= LF loop
+            First := First + 1;
+         end loop;
+         First := First + 1;
+         Line := Line + 1;
+      end loop;
+
+      Next := First;
+      while Next <= Text'Last and then Text (Next) /= LF loop
+         Next := Next + 1;
+      end loop;
+      Last := Next - 1;
+      if Last >= First and then Text (Last) = CR and then Next <= Text'Last
+      then
+         Last := Last - 1;
+      end if;
+      if Next <= Text'Last then
+         Next := Next + 1;
+      end if;
+   end Find_Line;
+
    -------------------------
    -- Fixed_Directory_Cap --
    -------------------------
@@ -509,6 +641,23 @@ package body Rose.Host.Files is
       end return;
    end Get_Leaf;
 
+   --------------
+   -- Get_Line --
+   --------------
+
+   overriding function Get_Line
+     (Item  : in out File;
+      Index : Positive)
+      return String
+   is
+      Text        : constant String := Contents (Item);
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Find_Line (Text, Index, First, Last, Next);
+      return Text (First .. Last);
+   end Get_Line;
+
    -----------------------
    -- Get_Ordinary_File --
    -----------------------
@@ -589,6 +738,55 @@ package body Rose.Host.Files is
          Result.Path := To_Unbounded_String (Path);
       end return;
    end Get_Writable_File;
+
+   -----------------
+   -- Insert_Line --
+   -----------------
+
+   overriding procedure Insert_Line
+     (Item   : in out File;
+      Before : Positive;
+      Text   : String)
+   is
+      Old         : constant String := Contents (Item);
+      Count       : constant Natural := Count_Lines (Old);
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Check_Line (Text);
+      if Before <= Count then
+         Find_Line (Old, Before, First, Last, Next);
+         Set_Contents
+           (Item,
+            Old (Old'First .. First - 1) & Text & LF
+            & Old (First .. Old'Last));
+      elsif Before = Count + 1 then
+         Set_Contents
+           (Item,
+            Old
+            & (if Old'Length > 0 and then Old (Old'Last) /= LF then (1 => LF)
+               else "")
+            & Text & LF);
+      else
+         Fail ("no line" & Before'Image);
+      end if;
+   end Insert_Line;
+
+   ----------------
+   -- Line_Count --
+   ----------------
+
+   overriding function Line_Count (Item : in out File) return Natural
+   is (Count_Lines (Contents (Item)));
+
+   ---------------
+   -- Lines_Cap --
+   ---------------
+
+   overriding function Lines_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
 
    -----------------
    -- New_Version --
@@ -748,6 +946,26 @@ package body Rose.Host.Files is
    end Rename;
 
    ------------------
+   -- Replace_Line --
+   ------------------
+
+   overriding procedure Replace_Line
+     (Item  : in out File;
+      Index : Positive;
+      Text  : String)
+   is
+      Old         : constant String := Contents (Item);
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Check_Line (Text);
+      Find_Line (Old, Index, First, Last, Next);
+      Set_Contents
+        (Item,
+         Old (Old'First .. First - 1) & Text & Old (Last + 1 .. Old'Last));
+   end Replace_Line;
+
+   ------------------
    -- Resource_Cap --
    ------------------
 
@@ -781,6 +999,25 @@ package body Rose.Host.Files is
    begin
       Discard_Version (Item);
    end Rollback;
+
+   ------------------
+   -- Set_Contents --
+   ------------------
+
+   procedure Set_Contents
+     (Item : File'Class;
+      Text : String)
+   is
+      use Ada.Streams.Stream_IO;
+      Handle : File_Type;
+   begin
+      Open (Handle, Out_File, Current (Item));
+      String'Write (Stream (Handle), Text);
+      Close (Handle);
+   exception
+      when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error =>
+         Fail ("cannot write " & Current (Item));
+   end Set_Contents;
 
    ----------
    -- Size --
@@ -837,6 +1074,15 @@ package body Rose.Host.Files is
       return Rose.Capabilities.Capability
    is (Rose.Capabilities.Null_Capability);
 
+   -----------------------------
+   -- Transactional_Lines_Cap --
+   -----------------------------
+
+   overriding function Transactional_Lines_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
+
    -------------------------------------
    -- Transactional_Writable_File_Cap --
    -------------------------------------
@@ -860,6 +1106,15 @@ package body Rose.Host.Files is
    -----------------------
 
    overriding function Writable_File_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
+
+   ------------------------
+   -- Writable_Lines_Cap --
+   ------------------------
+
+   overriding function Writable_Lines_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability
    is (Rose.Capabilities.Null_Capability);
