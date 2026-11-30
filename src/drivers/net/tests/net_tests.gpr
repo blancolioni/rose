@@ -15,6 +15,9 @@ project Net_Tests is
       "net-addresses.ads", "net-addresses.adb",
       "net-arp.ads", "net-arp.adb",
       "net-checksums.ads", "net-checksums.adb",
+      "net-echoes.ads", "net-echoes.adb",
+      "net-icmp.ads", "net-icmp.adb",
+      "net-pings.ads", "net-pings.adb",
       "net-ethernet.ads", "net-ethernet.adb",
       "net-ipv4.ads", "net-ipv4.adb",
       "net-links.ads", "net-links.adb");
