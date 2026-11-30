@@ -15,9 +15,10 @@ with Rose.Interfaces.Streams.Seekable_Reader.Client;
 with Rose.Interfaces.Streams.Seekable_Reader.Server;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
-with Rose.Interfaces.Files.Transactional_Writable_File.Server;
-with Rose.Interfaces.Files.Writable_File;
-with Rose.Interfaces.Files.Writable_File.Server;
+with Rose.Interfaces.Text.Transactional_Lines;
+with Rose.Interfaces.Text.Transactional_Lines.Server;
+with Rose.Interfaces.Text.Writable_Lines;
+with Rose.Interfaces.Text.Writable_Lines.Server;
 
 package body File_Server is
 
@@ -31,13 +32,15 @@ package body File_Server is
      .Server;
    package Writer_Server renames Rose.Interfaces.Streams.Releasable_Writer
      .Server;
-   package File_Interfaces renames Rose.Interfaces.Files.Writable_File.Server;
+   package File_Interfaces renames Rose.Interfaces.Text.Writable_Lines.Server;
+   package Files renames Rose.Interfaces.Text.Writable_Lines;
    package Version_Server renames
-     Rose.Interfaces.Files.Transactional_Writable_File.Server;
-   package Versions renames Rose.Interfaces.Files.Transactional_Writable_File;
+     Rose.Interfaces.Text.Transactional_Lines.Server;
+   package Versions renames Rose.Interfaces.Text.Transactional_Lines;
 
    subtype Version_Class is
-     Versions.Transactional_Writable_File_Object'Class;
+     Rose.Interfaces.Files.Transactional_Writable_File
+       .Transactional_Writable_File_Object'Class;
    subtype Writer_Class is
      Rose.Interfaces.Streams.Releasable_Writer.Releasable_Writer_Object'Class;
 
@@ -118,30 +121,104 @@ package body File_Server is
    --  section 4). A write that would make the file too long for a vector,
    --  or that there is no memory for, raises, and writes nothing.
 
-   --  The file is an object served through Writable_File.
+   --  Lines (ADR 0047, section 6). Each buffer has an index of where its
+   --  lines start, made the first time a line is asked for after the
+   --  buffer changes, so a line is found without reading the file. The
+   --  index isn't part of the state: it is made again from the contents.
+
+   package Start_Vectors is
+     new Ada.Containers.Vectors (Positive, Positive);
+
+   type Line_Index is
+      record
+         Valid  : Boolean := False;
+         Starts : Start_Vectors.Vector;
+         --  The position in the buffer of each line's first byte.
+      end record;
+
+   Lines : array (Buffer_Index) of Line_Index;
+
+   Line_Feed       : constant Stream_Element := 10;
+   Carriage_Return : constant Stream_Element := 13;
+
+   procedure Changed (Buffer : Buffer_Index);
+   --  Buffer's contents have changed, so its index is made again when a
+   --  line is next asked for, and a reader past its end moves back to it.
+
+   function Line_Count (Buffer : Buffer_Index) return Natural;
+
+   procedure Find_Line
+     (Buffer : Buffer_Index;
+      Index  : Positive;
+      First  : out Positive;
+      Last   : out Natural;
+      Next   : out Positive);
+   --  Line Index of Buffer is First .. Last, without its line feed or
+   --  carriage return and line feed, and the next line, or the end, is at
+   --  Next. Raise Constraint_Error if there is no line Index.
+
+   function Get_Line
+     (Buffer : Buffer_Index;
+      Index  : Positive)
+      return String;
+
+   procedure Splice
+     (Buffer : Buffer_Index;
+      First  : Positive;
+      Count  : Natural;
+      Text   : String;
+      Ending : Boolean);
+   --  Replace the Count bytes of Buffer from First with Text, followed by
+   --  a line feed if Ending is True. Room is made first, so a splice that
+   --  fails leaves the buffer as it was.
+
+   procedure Check_Line (Text : String);
+   --  Raise Constraint_Error if Text has a line feed.
+
+   --  The file is an object served through Text.Writable_Lines, so that
+   --  every ordinary file is text (ADR 0047, section 6). Its File_Cap is
+   --  that of its Text.Lines interface, which the directory gives readers.
 
    Context : aliased Rose.Server.Server_Context;
 
    type File_Object is
-     limited new File_Interfaces.Writable_File_Interface with null record;
+     limited new File_Interfaces.Writable_Lines_Interface with null record;
 
    overriding function Readable_Cap
      (Item : in out File_Object)
       return Rose.Capabilities.Capability
-   is (File_Interfaces.Cap_Of
-         (Context, Item,
-          Rose.Interfaces.Files.Writable_File.Readable_Interface));
+   is (File_Interfaces.Cap_Of (Context, Item, Files.Readable_Interface));
 
    overriding function File_Cap
      (Item : in out File_Object)
       return Rose.Capabilities.Capability
-   is (File_Interfaces.Cap_Of
-         (Context, Item, Rose.Interfaces.Files.Writable_File.File_Interface));
+   is (File_Interfaces.Cap_Of (Context, Item, Files.Lines_Interface));
+
+   overriding function Lines_Cap
+     (Item : in out File_Object)
+      return Rose.Capabilities.Capability
+   is (File_Interfaces.Cap_Of (Context, Item, Files.Lines_Interface));
 
    overriding function Writable_File_Cap
      (Item : in out File_Object)
       return Rose.Capabilities.Capability
    is (File_Interfaces.Cap_Of (Context, Item));
+
+   overriding function Writable_Lines_Cap
+     (Item : in out File_Object)
+      return Rose.Capabilities.Capability
+   is (File_Interfaces.Cap_Of (Context, Item));
+
+   overriding function Line_Count
+     (Item : in out File_Object)
+      return Natural
+   is (Line_Count (File_Buffer));
+
+   overriding function Get_Line
+     (Item  : in out File_Object;
+      Index : Positive)
+      return String
+   is (Get_Line (File_Buffer, Index));
 
    overriding function Size
      (Item : in out File_Object)
@@ -174,13 +251,14 @@ package body File_Server is
      (Item : in out File_Object)
       return Version_Class;
 
-   --  The version is an object served through Transactional_Writable_File
-   --  (ADR 0026). The file has at most one at a time. Releasing it
-   --  detaches it, and New_Version attaches the same object again, with a
-   --  new identifier, so that the caps of a released version fail.
+   --  The version is an object served through Text.Transactional_Lines
+   --  (ADR 0026, ADR 0047 section 6). The file has at most one at a time.
+   --  Releasing it detaches it, and New_Version attaches the same object
+   --  again, with a new identifier, so that the caps of a released version
+   --  fail.
 
    type Version_Object is
-     limited new Version_Server.Transactional_Writable_File_Interface with
+     limited new Version_Server.Transactional_Lines_Interface with
       record
          Open : Boolean := False;
       end record;
@@ -193,13 +271,24 @@ package body File_Server is
    overriding function File_Cap
      (Item : in out Version_Object)
       return Rose.Capabilities.Capability
-   is (Version_Server.Cap_Of (Context, Item, Versions.File_Interface));
+   is (Version_Server.Cap_Of (Context, Item, Versions.Lines_Interface));
+
+   overriding function Lines_Cap
+     (Item : in out Version_Object)
+      return Rose.Capabilities.Capability
+   is (Version_Server.Cap_Of (Context, Item, Versions.Lines_Interface));
 
    overriding function Writable_File_Cap
      (Item : in out Version_Object)
       return Rose.Capabilities.Capability
    is (Version_Server.Cap_Of
-         (Context, Item, Versions.Writable_File_Interface));
+         (Context, Item, Versions.Writable_Lines_Interface));
+
+   overriding function Writable_Lines_Cap
+     (Item : in out Version_Object)
+      return Rose.Capabilities.Capability
+   is (Version_Server.Cap_Of
+         (Context, Item, Versions.Writable_Lines_Interface));
 
    overriding function Transactional_Cap
      (Item : in out Version_Object)
@@ -216,6 +305,36 @@ package body File_Server is
      (Item : in out Version_Object)
       return Rose.Capabilities.Capability
    is (Version_Server.Cap_Of (Context, Item));
+
+   overriding function Transactional_Lines_Cap
+     (Item : in out Version_Object)
+      return Rose.Capabilities.Capability
+   is (Version_Server.Cap_Of (Context, Item));
+
+   overriding function Line_Count
+     (Item : in out Version_Object)
+      return Natural
+   is (Line_Count (Version_Buffer));
+
+   overriding function Get_Line
+     (Item  : in out Version_Object;
+      Index : Positive)
+      return String
+   is (Get_Line (Version_Buffer, Index));
+
+   overriding procedure Replace_Line
+     (Item  : in out Version_Object;
+      Index : Positive;
+      Text  : String);
+
+   overriding procedure Insert_Line
+     (Item   : in out Version_Object;
+      Before : Positive;
+      Text   : String);
+
+   overriding procedure Delete_Line
+     (Item  : in out Version_Object;
+      Index : Positive);
 
    overriding function Size
      (Item : in out Version_Object)
@@ -423,6 +542,26 @@ package body File_Server is
       Length : Storage_Count);
    --  Write Length, then the first Length bytes of Buffer, in one piece.
 
+   -------------
+   -- Changed --
+   -------------
+
+   procedure Changed (Buffer : Buffer_Index) is
+      Length : constant Storage_Count := Length_Of (Buffer);
+      Reader : Reader_Access := Readers;
+   begin
+      Lines (Buffer).Valid := False;
+      while Reader /= null loop
+         if Reader.Open
+           and then Reader.Buffer = Buffer
+           and then Reader.Position > Length
+         then
+            Reader.Position := Length;
+         end if;
+         Reader := Reader.Next;
+      end loop;
+   end Changed;
+
    -----------
    -- Check --
    -----------
@@ -444,6 +583,17 @@ package body File_Server is
          raise Ended_Version;
       end if;
    end Check;
+
+   ----------------
+   -- Check_Line --
+   ----------------
+
+   procedure Check_Line (Text : String) is
+   begin
+      if (for some Ch of Text => Character'Pos (Ch) = 10) then
+         raise Constraint_Error with "a line has no line feed";
+      end if;
+   end Check_Line;
 
    ------------
    -- Commit --
@@ -469,6 +619,7 @@ package body File_Server is
       Copied : Byte_Vectors.Vector := Contents (From);
    begin
       Contents (To).Move (Copied);
+      Lines (To).Valid := False;
       while Reader /= null loop
          if Reader.Open
            and then Reader.Buffer = To
@@ -532,6 +683,21 @@ package body File_Server is
       Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
+   -----------------
+   -- Delete_Line --
+   -----------------
+
+   overriding procedure Delete_Line
+     (Item  : in out Version_Object;
+      Index : Positive)
+   is
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Find_Line (Version_Buffer, Index, First, Last, Next);
+      Splice (Version_Buffer, First, Next - First, "", Ending => False);
+   end Delete_Line;
+
    -----------
    -- Empty --
    -----------
@@ -539,7 +705,63 @@ package body File_Server is
    procedure Empty (Buffer : Buffer_Index) is
    begin
       Contents (Buffer) := Byte_Vectors.Empty_Vector;
+      Lines (Buffer).Valid := False;
    end Empty;
+
+   ---------------
+   -- Find_Line --
+   ---------------
+
+   procedure Find_Line
+     (Buffer : Buffer_Index;
+      Index  : Positive;
+      First  : out Positive;
+      Last   : out Natural;
+      Next   : out Positive)
+   is
+      Source : Byte_Vectors.Vector renames Contents (Buffer);
+      Count  : constant Natural := Line_Count (Buffer);
+      Starts : Start_Vectors.Vector renames Lines (Buffer).Starts;
+   begin
+      if Index > Count then
+         raise Constraint_Error with "no such line";
+      end if;
+
+      First := Starts.Element (Index);
+      Next :=
+        (if Index < Count then Starts.Element (Index + 1)
+         else Natural (Source.Length) + 1);
+      Last := Next - 1;
+      if Last >= First and then Source.Element (Last) = Line_Feed then
+         Last := Last - 1;
+         if Last >= First and then Source.Element (Last) = Carriage_Return
+         then
+            Last := Last - 1;
+         end if;
+      end if;
+   end Find_Line;
+
+   --------------
+   -- Get_Line --
+   --------------
+
+   function Get_Line
+     (Buffer : Buffer_Index;
+      Index  : Positive)
+      return String
+   is
+      Source      : Byte_Vectors.Vector renames Contents (Buffer);
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Find_Line (Buffer, Index, First, Last, Next);
+      return Result : String (1 .. Last - First + 1) do
+         for I in Result'Range loop
+            Result (I) :=
+              Character'Val (Source.Element (First + I - 1));
+         end loop;
+      end return;
+   end Get_Line;
 
    ----------
    -- Grow --
@@ -565,6 +787,65 @@ package body File_Server is
    end Grow;
 
    -----------------
+   -- Insert_Line --
+   -----------------
+
+   --  A line added after a last line that has no line feed gives that
+   --  line one first.
+
+   overriding procedure Insert_Line
+     (Item   : in out Version_Object;
+      Before : Positive;
+      Text   : String)
+   is
+      Source : Byte_Vectors.Vector renames Contents (Version_Buffer);
+      Count  : constant Natural := Line_Count (Version_Buffer);
+   begin
+      Check_Line (Text);
+      if Before <= Count then
+         Splice
+           (Version_Buffer, Lines (Version_Buffer).Starts.Element (Before),
+            0, Text, Ending => True);
+      elsif Before = Count + 1 then
+         if not Source.Is_Empty
+           and then Source.Last_Element /= Line_Feed
+         then
+            Splice
+              (Version_Buffer, Natural (Source.Length) + 1, 0, "",
+               Ending => True);
+         end if;
+         Splice
+           (Version_Buffer, Natural (Source.Length) + 1, 0, Text,
+            Ending => True);
+      else
+         raise Constraint_Error with "no such line";
+      end if;
+   end Insert_Line;
+
+   ----------------
+   -- Line_Count --
+   ----------------
+
+   function Line_Count (Buffer : Buffer_Index) return Natural is
+      Index  : Line_Index renames Lines (Buffer);
+      Source : Byte_Vectors.Vector renames Contents (Buffer);
+   begin
+      if not Index.Valid then
+         Index.Starts.Clear;
+         if not Source.Is_Empty then
+            Index.Starts.Append (1);
+            for Position in 1 .. Natural (Source.Length) - 1 loop
+               if Source.Element (Position) = Line_Feed then
+                  Index.Starts.Append (Position + 1);
+               end if;
+            end loop;
+         end if;
+         Index.Valid := True;
+      end if;
+      return Natural (Index.Starts.Length);
+   end Line_Count;
+
+   -----------------
    -- New_Version --
    -----------------
 
@@ -582,8 +863,15 @@ package body File_Server is
       Copy (From => File_Buffer, To => Version_Buffer);
       The_Version.Open := True;
       Version_Server.Attach (Context, The_Version'Access);
-      return Versions.Client.From_Cap
-        (The_Version.Transactional_Writable_File_Cap);
+
+      --  The result is a Transactional_Writable_File client of the
+      --  version's own cap, which is a Text.Transactional_Lines cap. The
+      --  generated handler sends the result's Transactional_Writable_File
+      --  cap, which a Transactional_Lines client would ask this server
+      --  for, as an ancestor's, while it is still handling this call.
+
+      return Rose.Interfaces.Files.Transactional_Writable_File.Client.From_Cap
+        (The_Version.Transactional_Lines_Cap);
    end New_Version;
 
    -----------------
@@ -759,6 +1047,7 @@ package body File_Server is
          end loop;
          Left := Left - Storage_Count (Last);
       end loop;
+      Lines (Buffer).Valid := False;
    end Read_Contents;
 
    ----------------
@@ -877,6 +1166,27 @@ package body File_Server is
       Item.Open := False;
    end Release;
 
+   ------------------
+   -- Replace_Line --
+   ------------------
+
+   --  The line keeps its ending, a line feed or a carriage return and a
+   --  line feed, or none for a last line without one.
+
+   overriding procedure Replace_Line
+     (Item  : in out Version_Object;
+      Index : Positive;
+      Text  : String)
+   is
+      First, Next : Positive;
+      Last        : Natural;
+   begin
+      Check_Line (Text);
+      Find_Line (Version_Buffer, Index, First, Last, Next);
+      Splice (Version_Buffer, First, Last - First + 1, Text,
+              Ending => False);
+   end Replace_Line;
+
    --------------
    -- Rollback --
    --------------
@@ -905,6 +1215,48 @@ package body File_Server is
          then Length
          else Storage_Count (Offset_From_Start));
    end Seek;
+
+   ------------
+   -- Splice --
+   ------------
+
+   procedure Splice
+     (Buffer : Buffer_Index;
+      First  : Positive;
+      Count  : Natural;
+      Text   : String;
+      Ending : Boolean)
+   is
+      use Ada.Containers;
+      Target : Byte_Vectors.Vector renames Contents (Buffer);
+      Added  : constant Count_Type :=
+        Count_Type (Text'Length) + (if Ending then 1 else 0);
+      Piece  : Byte_Vectors.Vector;
+   begin
+      Piece.Reserve_Capacity (Added);
+      for Ch of Text loop
+         Piece.Append (Stream_Element (Character'Pos (Ch)));
+      end loop;
+      if Ending then
+         Piece.Append (Line_Feed);
+      end if;
+
+      if Added > Count_Type (Count)
+        and then Added - Count_Type (Count)
+                   > Count_Type'Last - Target.Length
+      then
+         raise Constraint_Error with "the file is too long";
+      end if;
+      Grow (Buffer, Target.Length - Count_Type (Count) + Added);
+
+      if Count > 0 then
+         Target.Delete (First, Count_Type (Count));
+      end if;
+      if Added > 0 then
+         Target.Insert (First, Piece);
+      end if;
+      Changed (Buffer);
+   end Splice;
 
    ------------------
    -- Start_Server --
@@ -936,6 +1288,7 @@ package body File_Server is
       for Element of Data loop
          Target.Append (Element);
       end loop;
+      Lines (Buffer).Valid := False;
    end Write;
 
    -----------

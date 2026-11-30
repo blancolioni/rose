@@ -1,0 +1,15 @@
+command Rose.Core.Head : Streams.Standard_Output
+  with Summary     => "Write the first lines of a file to standard output.",
+       Description => """
+          Head writes the first Count lines of File, each followed by a
+          line feed, or all of them if it has fewer. It reads the file as
+          text (ADR 0047, section 6), one line at a time, so only the lines
+          it writes are read.
+          """
+is
+   File : in Text.Lines
+     with Help => "the file to read";
+   Count : Natural := 10
+     with Short_Name => 'n',
+          Help       => "the number of lines (default: 10)";
+end Rose.Core.Head;

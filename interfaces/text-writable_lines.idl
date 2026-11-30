@@ -1,0 +1,7 @@
+--  A writable file that is also read as lines (ADR 0047, section 6).
+--  Its lines are changed only through a version, which New_Version gives
+--  as a Text.Transactional_Lines. It is what the file command serves, so
+--  that every ordinary file is text.
+
+interface Text.Writable_Lines : Files.Writable_File, Text.Lines is
+end Text.Writable_Lines;

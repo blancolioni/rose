@@ -1,0 +1,17 @@
+--  A file read as lines of text (ADR 0047, section 6). Text is UTF-8,
+--  and its bytes are given as they are. A line is the bytes before a line
+--  feed, without it, or without a carriage return and line feed; the
+--  text after the last line feed is a last line if it isn't empty, so an
+--  empty file has no lines. Lines are numbered from 1.
+--
+--  Get_Line gives at most as much of a line as the caller's buffer
+--  holds; a reader that needs every byte of a longer line reads it from
+--  Open_Reader. Get_Line of a line that isn't there fails.
+
+interface Text.Lines : Files.File is
+
+   function Line_Count return Natural;
+
+   function Get_Line (Index : Positive) return String;
+
+end Text.Lines;

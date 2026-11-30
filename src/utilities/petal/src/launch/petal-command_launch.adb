@@ -113,13 +113,30 @@ package body Petal.Command_Launch is
    procedure Warn (Message : String);
    --  Report the warning Message. The command still runs.
 
+   --  Each form of a file has a text form (ADR 0047, section 6), which
+   --  petal binds as it does the file's: the file command serves every
+   --  ordinary file as text, so the caps that a directory gives are
+   --  already caps of the text interfaces. Until directories record kinds
+   --  (#1155), petal can't tell a file that isn't text, such as one of
+   --  isofs, and a command given one fails at its first line call.
+
+   function Is_File_Name (Name : String) return Boolean
+   is (Name = "Files.File" or else Name = "Text.Lines");
+
+   function Is_Writable_File_Name (Name : String) return Boolean
+   is (Name = "Files.Writable_File" or else Name = "Text.Writable_Lines");
+
+   function Is_Version_Name (Name : String) return Boolean
+   is (Name = "Files.Transactional_Writable_File"
+       or else Name = "Text.Transactional_Lines");
+
    function Is_In_File
      (Item     : Signature;
       Argument : Argument_Record)
       return Boolean
    is (Argument.Of_Type = Interface_Type
        and then Argument.Mode = In_Mode
-       and then Value (Item, Argument.Interface_Name) = "Files.File");
+       and then Is_File_Name (Value (Item, Argument.Interface_Name)));
    --  True if Argument is an in File, which names a file in the current
    --  directory (#344). It must be given, unless it has a default.
 
@@ -129,8 +146,8 @@ package body Petal.Command_Launch is
       return Boolean
    is (Argument.Of_Type = Interface_Type
        and then Argument.Mode = In_Mode
-       and then Value (Item, Argument.Interface_Name)
-                  = "Files.Writable_File");
+       and then Is_Writable_File_Name
+                  (Value (Item, Argument.Interface_Name)));
    --  True if Argument is an in Writable_File, which names a file in the
    --  current directory. The command gets the file itself, which must
    --  exist (ADR 0026).
@@ -142,8 +159,7 @@ package body Petal.Command_Launch is
    is (Argument.Of_Type = Interface_Type
        and then Argument.Mode = In_Mode
        and then Argument.Transactional
-       and then Value (Item, Argument.Interface_Name)
-                  = "Files.Transactional_Writable_File");
+       and then Is_Version_Name (Value (Item, Argument.Interface_Name)));
    --  True if Argument is an in Transactional_Writable_File, which names
    --  a file in the current directory. The command gets a version of it,
    --  or of a new file if there is none, and commits it (ADR 0026).
@@ -172,12 +188,11 @@ package body Petal.Command_Launch is
        then Directory_Kind
        elsif Form_Name (Item, Argument, Form) = "Files.Writable_Directory"
        then Writable_Directory_Kind
-       elsif Form_Name (Item, Argument, Form) = "Files.File"
+       elsif Is_File_Name (Form_Name (Item, Argument, Form))
        then File_Kind
-       elsif Form_Name (Item, Argument, Form) = "Files.Writable_File"
+       elsif Is_Writable_File_Name (Form_Name (Item, Argument, Form))
        then Writable_File_Kind
-       elsif Form_Name (Item, Argument, Form)
-               = "Files.Transactional_Writable_File"
+       elsif Is_Version_Name (Form_Name (Item, Argument, Form))
          and then (if Form = 0 then Argument.Transactional
                    else Argument.Accepts (Form).Transactional)
        then Transactional_File_Kind
