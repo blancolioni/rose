@@ -97,6 +97,9 @@ package body Restore.Installer is
    Console_Writer_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  The Terminal's Writer, for init and for Requires_Console.
+   Network_Device_Cap     : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  The card's Network_Device, for Requires_Network_Device (#296).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -352,6 +355,10 @@ package body Restore.Installer is
                Matches := Word = "provides_surface_console";
             when Provides_Display_Server =>
                Matches := Word = "provides_display_server";
+            when Provides_Network_Device =>
+               Matches := Word = "provides_network_device";
+            when Requires_Network_Device =>
+               Matches := Word = "requires_network_device";
          end case;
 
          if Matches then
@@ -930,6 +937,13 @@ package body Restore.Installer is
             Rose.System_Calls.Send_Cap (Params, Input_Controller_Cap);
          elsif Flags (Requires_Screen) then
             Rose.System_Calls.Send_Cap (Params, Screen_Surface_Cap);
+         elsif Flags (Requires_Network_Device) then
+
+            --  net: the card, and the console for its test (#296). With
+            --  the two streams, that is the four caps a message holds.
+
+            Rose.System_Calls.Send_Cap (Params, Network_Device_Cap);
+            Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
          elsif Flags (Requires_Console) then
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
          end if;
@@ -981,6 +995,12 @@ package body Restore.Installer is
                            Keyboard_Interface_Cap :=
                              Get_Ancestor_Interface
                                (Input_Controller_Cap, Event_Source_Ancestor);
+                        end if;
+
+                        if Flags (Provides_Network_Device) then
+                           Network_Device_Cap :=
+                             Get_Public_Interface_From_Process
+                               (Rose.Invocation.Sent_Cap (Reply, 0));
                         end if;
 
                         if Flags (Provides_Clock) then

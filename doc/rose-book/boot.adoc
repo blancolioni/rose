@@ -166,7 +166,7 @@ Each program on the install media comes with a list of the capabilities it asks 
 `init` grants each request that its policy allows, and leaves out the rest:
 
 * any program may have `create-endpoint`, and `create-signal`, which makes signal capabilities for its own signal bits (see <<signals>>);
-* only drivers, the programs in the install media's `drivers` directory, may have the others: deleting and rescinding caps, interrupts, ports and device pages, `device-pages FIRST COUNT` (one capability for a DMA range; see <<dma-pages>>), a PCI device and its hardware (see <<pci-devices>>), `framebuffer` (the boot loader's linear framebuffer, if it gave one), `boot-tag 8` (the framebuffer's geometry), and `bank PAGES REGIONS` (a bank of its own under the root bank, with those limits, which must not be zero; see ADR 0014);
+* only drivers, the programs in the install media's `drivers` directory, may have the others: deleting and rescinding caps, the kernel's tick count (`get-ticks`), the timer's `Set_Timer` (`timer`), interrupts, ports and device pages, `device-pages FIRST COUNT` (one capability for a DMA range; see <<dma-pages>>), a PCI device and its hardware (see <<pci-devices>>), `framebuffer` (the boot loader's linear framebuffer, if it gave one), `boot-tag 8` (the framebuffer's geometry), and `bank PAGES REGIONS` (a bank of its own under the root bank, with those limits, which must not be zero; see ADR 0014);
 * hardware that another program already has is refused (see <<_init>>).
 
 A number in a request is decimal, or hexadecimal after `0x`.

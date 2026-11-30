@@ -523,7 +523,7 @@ package body Init.Run is
       begin
          loop
             Rose.System_Calls.Initialize_Receive (Params, Install_Receiver);
-            Rose.System_Calls.Receive_Caps (Params, 3);
+            Rose.System_Calls.Receive_Caps (Params, 4);
             Rose.System_Calls.Receive_Words (Params, 3);
             Rose.System_Calls.Receive_Buffer (Params, 4096);
             Rose.System_Calls.Invoke_Capability (Params);
@@ -831,13 +831,23 @@ package body Init.Run is
             else
 
                declare
+                  --  What the program requires, after its own caps: none,
+                  --  or one, or two for net (the card and the console,
+                  --  #296). A null cap before the last keeps its slot, so
+                  --  that the program finds the last where it expects it.
+
+                  Sent       : constant Natural :=
+                    Rose.Invocation.Sent_Cap_Count (Params);
                   Extra_Caps : constant
-                    Init.Calls.Array_Of_Capabilities (1 .. 1)
-                    := (1 => Params.Caps (2));
+                    Init.Calls.Array_Of_Capabilities (1 .. 2)
+                    := (1 => (if Sent > 2 then Params.Caps (2)
+                              else Null_Capability),
+                        2 => (if Sent > 3 then Params.Caps (3)
+                              else Null_Capability));
                   Last_Cap   : constant Natural
-                    := (if Params.Caps (2)
-                        = Null_Capability
-                        then 0 else 1);
+                    := (if Extra_Caps (2) /= Null_Capability then 2
+                        elsif Extra_Caps (1) /= Null_Capability then 1
+                        else 0);
                   Name       : String (1 .. 64);
                   Name_Last  : Natural := 0;
                   Launch     : Capability;
