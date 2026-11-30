@@ -113,17 +113,51 @@ package Rose.Server is
      (Context : in out Server_Context);
    --  receive messages until the server is killed
 
+   --  A call that a handler blocks with Block_Current_Request is deferred:
+   --  Rose.Server keeps it, with its reply cap, and goes on receiving.
+   --  Unblocking it calls its handler again with the same call, which
+   --  answers it, or blocks it again. Calls are deferred for each object
+   --  (#1072): a server can hold a call for each of its objects, or more
+   --  than one for an object, and unblock those of one object, in the
+   --  order they came in. A new version of a replaceable server takes
+   --  over the old version's deferred calls (ADR 0032, #879).
+
    procedure Block_Current_Request
      (Context : in out Server_Context);
+   --  Defer the call that the handler is serving, once it returns. If
+   --  Context has Deferred_Limit calls deferred already, the call fails
+   --  with Request_Would_Block instead.
+
+   procedure Unblock
+     (Context    : in out Server_Context;
+      Endpoint   : Rose.Objects.Endpoint_Id;
+      Identifier : Rose.Objects.Capability_Identifier);
+   --  Call the handlers of the calls deferred on Endpoint for the object
+   --  Identifier again, in the order they came in. A call that blocks
+   --  again keeps its place. A handler can unblock calls while it serves
+   --  another, which it still answers.
 
    procedure Unblock_Endpoint
      (Context  : in out Server_Context;
       Endpoint : Rose.Objects.Endpoint_Id);
+   --  As Unblock, for the calls deferred on Endpoint for every object.
 
-   --  A call that a handler blocks with Block_Current_Request is deferred:
-   --  Rose.Server keeps it, with its reply cap, until Unblock_Endpoint
-   --  answers it. A new version of a replaceable server takes over the
-   --  old version's deferred calls (ADR 0032, #879).
+   procedure Close_Deferred_Calls
+     (Identifier : Rose.Objects.Capability_Identifier);
+   --  Fail every call deferred for the object Identifier, in any context,
+   --  with Closed: the object is gone. Remove_Instance does it, so a
+   --  server that idle generates does it when an object is released or
+   --  detached; another server calls it when it ends an object. Nothing
+   --  is done for identifier 0, which is not an object's.
+
+   Default_Deferred_Limit : constant := 64;
+
+   procedure Set_Deferred_Limit
+     (Context : in out Server_Context;
+      Limit   : Natural);
+   --  Hold at most Limit deferred calls for Context, which holds
+   --  Default_Deferred_Limit until this is called. Calls deferred already
+   --  are kept.
 
    type Receive_Hook is access procedure
      (Params : Rose.Invocation.Invocation_Record);
@@ -139,19 +173,20 @@ package Rose.Server is
       Update  : not null access procedure
         (Params : in out Rose.Invocation.Invocation_Record;
          Keep   : in out Boolean));
-   --  Call Update with each deferred call, in the order of the handlers,
-   --  with Keep True. The call stays deferred, as Update leaves Params, if
-   --  Keep is still True, and is forgotten, with no reply, if not.
+   --  Call Update with each call deferred for Context, in the order they
+   --  came in, with Keep True. The call stays deferred, as Update leaves
+   --  Params, if Keep is still True, and is forgotten, with no reply, if
+   --  not.
 
    procedure Defer_Call
      (Context  : in out Server_Context;
       Params   : Rose.Invocation.Invocation_Record;
       Deferred : out Boolean);
    --  Keep Params as a deferred call of the handler that would serve it,
-   --  as if that handler had blocked it, so that Unblock_Endpoint answers
-   --  it, and set Deferred. Deferred is False, and nothing is kept, if no
-   --  handler would serve it, or if that handler has a deferred call
-   --  already.
+   --  after those deferred already, as if that handler had blocked it, so
+   --  that unblocking it answers it, and set Deferred. Deferred is False,
+   --  and nothing is kept, if no handler would serve it, or if Context
+   --  holds Deferred_Limit calls already.
 
    --  Signals (ADR 0006, #708). A process makes signal caps for its own
    --  bits with Rose.System_Calls.Create_Signal_Cap, and gives them to
@@ -188,7 +223,8 @@ package Rose.Server is
      (Instance   : in out Server_Instance;
       Identifier : Rose.Objects.Capability_Identifier);
    --  Delete the caps of the endpoints for Identifier in Instance, and
-   --  forget them: the object Identifier is gone.
+   --  forget them: the object Identifier is gone. Its deferred calls fail
+   --  (Close_Deferred_Calls).
 
    function Get_Instance_Cap
      (Instance   : Server_Instance;
@@ -254,11 +290,10 @@ private
          Owns         : Owner_Function;
          With_Context : Context_Handler;
          Context_Owns : Context_Owner_Function;
-         Blocked      : Boolean;
-         Params       : Rose.Invocation.Invocation_Record;
       end record;
    --  A handler is either Handler, with Owns, or With_Context, with
-   --  Context_Owns.
+   --  Context_Owns. Its deferred calls are kept in the body, with every
+   --  other context's, so that an object's can be found when it is gone.
 
    type Table_Record is
       record
@@ -279,6 +314,7 @@ private
          Endpoint_Count : Natural := 0;
          Endpoints      : Endpoint_Array;
          Block_Reply    : Boolean := False;
+         Deferred_Limit : Natural := Default_Deferred_Limit;
          Has_Signals    : Boolean := False;
          Hook           : Receive_Hook := null;
          Tables         : Table_Vectors.Vector;
