@@ -1385,6 +1385,7 @@ package body Petal.Command_Launch is
                   end if;
                when Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap | Timer_Service_Cap
+                  | Remote_Hosts_Service_Cap | Status_Service_Cap
                =>
                   Caps (Role.Cap_Index + 1) :=
                     Rose.Capabilities.Null_Capability;

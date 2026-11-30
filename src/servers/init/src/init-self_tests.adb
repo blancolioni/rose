@@ -1454,7 +1454,9 @@ package body Init.Self_Tests is
       Create_Signal   : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
       Replace_Process : Rose.Capabilities.Capability;
-      Timer           : Rose.Capabilities.Capability)
+      Timer           : Rose.Capabilities.Capability;
+      Remote_Hosts    : Rose.Capabilities.Capability;
+      Network_Status  : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Words.Word;
@@ -1490,7 +1492,9 @@ package body Init.Self_Tests is
           Create_Signal,
           Cap_Sets,
           Replace_Process,
-          Timer));
+          Timer,
+          Remote_Hosts,
+          Network_Status));
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 

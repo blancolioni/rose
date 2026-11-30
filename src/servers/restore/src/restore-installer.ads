@@ -23,7 +23,8 @@ package Restore.Installer is
       Provides_Surface_Console,
       Provides_Display_Server,
       Provides_Network_Device,
-      Requires_Network_Device);
+      Requires_Network_Device,
+      Provides_Network);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -73,7 +74,9 @@ package Restore.Installer is
    --  such as virtio_net, which publishes Devices.Network_Device with or
    --  without a card (#296). Requires_Network_Device: the program is net,
    --  which is given that Network_Device and then the console's Writer
-   --  after its own caps: the only program given two.
+   --  after its own caps: the only program given two. Provides_Network:
+   --  the program is net, which publishes Network.Stack, and whose
+   --  Remote_Hosts and Status init gets (#297).
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 
