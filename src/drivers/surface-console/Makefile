@@ -10,11 +10,13 @@ all: surface_console
 # userland library (projects/user_library.gpr, #1067). It holds the
 # surface's client, and maps its buffer with Rose.Shared_Regions. It
 # launches the display server, trellis, through the command's client,
-# which is generated in build/generated (#655).
+# which is generated in build/generated (#655), and opens windows with
+# terminal, whose client is generated there too (#586).
 
 surface_console:
 	mkdir -p build/obj
 	mkdir -p build/bin
 	mkdir -p build/generated
 	$(USER_IDLE) --command-client ../trellis/rose-core-trellis.idl
+	$(USER_IDLE) --command-client ../terminal/rose-core-terminal.idl
 	gprbuild $(GPRBUILD_CARGS)

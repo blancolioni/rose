@@ -315,8 +315,17 @@ package body Surface_Console.Screen is
 
    procedure Open is
    begin
-      On_Surface := Surface_Cap;
-      Rose.Interfaces.Screens.Surface.Client.Open (Surface, Surface_Cap);
+      Open_On (Surface_Cap);
+   end Open;
+
+   -------------
+   -- Open_On --
+   -------------
+
+   procedure Open_On (On : Rose.Capabilities.Capability) is
+   begin
+      On_Surface := On;
+      Rose.Interfaces.Screens.Surface.Client.Open (Surface, On);
 
       declare
          Stream : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
@@ -327,7 +336,7 @@ package body Surface_Console.Screen is
       end;
 
       Attach (Fresh => True);
-   end Open;
+   end Open_On;
 
    -------------
    -- Operate --
@@ -359,6 +368,16 @@ package body Surface_Console.Screen is
    begin
       Rose.Interfaces.Streams.Reader.Client.Read (Events, Buffer, Last);
    end Read_Events;
+
+   ---------------------
+   -- Release_Surface --
+   ---------------------
+
+   procedure Release_Surface is
+   begin
+      Unmap;
+      Surface.Release;
+   end Release_Surface;
 
    -------------
    -- Resized --

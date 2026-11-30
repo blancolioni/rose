@@ -18,7 +18,9 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           swap the two; with H or V they choose to split the focused
           surface side by side, or one above the other, for the next
           new surface; with [ or ] they narrow or widen it; and with W
-          they ask its client to close it. These keys go to no client.
+          they ask its client to close it; and with Return they ask
+          for a new window, which whoever gave Notify_Requests a signal
+          cap opens (#586). These keys go to no client.
           A gutter can be dragged with the pointer, to move the divider
           between the surfaces on either side.
 

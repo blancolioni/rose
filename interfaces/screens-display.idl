@@ -22,4 +22,11 @@ interface Screens.Display is
    --  display server (#655), goes back to the screen only when its own
    --  is the last.
 
+   procedure Notify_Requests (Signal : Capability);
+   --  Signal is a signal cap (ADR 0006), which the server invokes, never
+   --  waiting, when a new window is asked for with its chord, Control,
+   --  Alt and Return (#586). The server only says so: whoever gave the
+   --  signal cap opens the window, with Create_Surface, and decides what
+   --  runs in it. A later call replaces the signal cap.
+
 end Screens.Display;
