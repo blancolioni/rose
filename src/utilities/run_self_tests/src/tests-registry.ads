@@ -1,6 +1,8 @@
 with Rose.Capabilities;
+with Rose.Objects;
 
 with Rose.Interfaces.Commands.Lookup;
+with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Processes.Launch;
 
 package Tests.Registry is
@@ -102,20 +104,39 @@ package Tests.Registry is
       Served   : out Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability;
       Previous : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Kinds    : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability);
    --  Make the launch call of the directory command whose endpoint is
-   --  Endpoint, with the file and directory launch caps and the cap set
-   --  server, taking over from Previous if it is a cap, and return its
-   --  Writable_Directory and its Replaceable interface. Raises
-   --  Invocation_Error if the call fails.
+   --  Endpoint, with the file and directory launch caps, the cap set
+   --  server and the table of kinds Kinds, taking over from Previous if it
+   --  is a cap, and return its Writable_Directory and its Replaceable
+   --  interface. Raises Invocation_Error if the call fails.
 
    function Launch_Directory
-     (Bank : Rose.Capabilities.Capability :=
+     (Bank  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Kinds : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability;
    --  Launch a new directory against Bank, as Directory_Endpoint does,
-   --  and return its Writable_Directory, or the null cap if the launch
-   --  failed.
+   --  with the table of kinds Kinds, and return its Writable_Directory,
+   --  or the null cap if the launch failed.
+
+   Test_Kind : constant Rose.Objects.Endpoint_Id :=
+     Rose.Interfaces.Files.Writable_File.Writable_File_Interface;
+   --  The kind of file that Test_Kinds has (ADR 0047, section 1). The
+   --  file command serves it, so a file of it is an ordinary file in all
+   --  but its kind, and its id is an interface's, Writable_File's, which
+   --  is neither of the ids of an ordinary file.
+
+   function Test_Kinds
+     (Bank : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
+      return Rose.Capabilities.Capability;
+   --  Launch the kinds command against Bank, or Run_Self_Tests' own bank
+   --  if it is null, add Test_Kind to it, served by the file command, and
+   --  return its Kind_Table, or the null cap if any of it failed.
 
    --  The file server is a command, Rose.Core.File (#867).
 

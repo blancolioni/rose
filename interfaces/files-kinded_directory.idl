@@ -1,0 +1,14 @@
+--  A directory that says what kind each of its files is (ADR 0047,
+--  section 1). A kind is named by its interface's endpoint id, and is the
+--  interface that a reader of the file gets from Get_Ordinary_File: an
+--  ordinary file is text, so its kind is Text.Lines's id. Entry_Kind of an
+--  entry that isn't a file fails.
+--
+--  A directory gives this as its Directory interface, so a holder of any
+--  of its forms reaches it by asking for the Directory ancestor.
+
+interface Files.Kinded_Directory : Files.Directory is
+
+   function Entry_Kind (Index : Positive) return Endpoint;
+
+end Files.Kinded_Directory;

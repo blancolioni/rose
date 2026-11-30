@@ -1421,7 +1421,7 @@ package body Init.Self_Tests is
       --  which a new version takes from the old one; and its results
       --  User and Control. Then the directory command's, as src/drivers/
       --  directory/rose-core-directory.idl declares it: Create_Endpoint,
-      --  Cap_Set_Service, File_Launch and Directory_Launch, then
+      --  Cap_Set_Service, File_Launch, Directory_Launch and Kinds, then
       --  Previous; and its results Served and Control.
 
       return Replace
@@ -1435,7 +1435,7 @@ package body Init.Self_Tests is
           (Replace_Process => Replace_Process,
            Control         => Home_Ctl,
            Program         => Home_Cap,
-           Null_Caps       => 4,
+           Null_Caps       => 5,
            Empty_Strings   => 0,
            Results         => 2);
    end Replace_Held_User;

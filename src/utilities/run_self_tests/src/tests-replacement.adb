@@ -5,6 +5,7 @@ with System.Storage_Elements;
 with Rose.Capabilities;
 with Rose.Core.Auth_Client;
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
 with Rose.Words;
@@ -30,6 +31,7 @@ with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Processes.Saveable.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Users.User.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
 
@@ -41,6 +43,7 @@ package body Tests.Replacement is
 
    use type Ada.Streams.Stream_Element_Array;
    use type Rose.Capabilities.Capability;
+   use type Rose.Objects.Endpoint_Id;
 
    Name_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
@@ -465,14 +468,21 @@ package body Tests.Replacement is
              .Replacer);
          Endpoint  : constant Rose.Capabilities.Capability :=
            Tests.Registry.Directory_Endpoint (Test_Bank.Bank_Cap);
+         Kinds     : constant Rose.Capabilities.Capability :=
+           Tests.Registry.Test_Kinds (Test_Bank.Bank_Cap);
+         --  The table that the directory has, which a new version takes
+         --  from the old one, with the kinds of its files (ADR 0047).
          Served    : Rose.Capabilities.Capability := Null_Cap;
          Control   : Rose.Capabilities.Capability := Null_Cap;
          Top       : Rose.Interfaces.Files.Writable_Directory.Client
            .Writable_Directory_Client;
+         Kinded    : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+           .Kinded_Writable_Directory_Client;
       begin
-         if Endpoint /= Null_Cap then
+         if Endpoint /= Null_Cap and then Kinds /= Null_Cap then
             begin
-               Tests.Registry.Start_Directory (Endpoint, Served, Control);
+               Tests.Registry.Start_Directory
+                 (Endpoint, Served, Control, Kinds => Kinds);
             exception
                when Rose.Interfaces.Objects.Invocation_Error =>
                   null;
@@ -486,6 +496,7 @@ package body Tests.Replacement is
          end if;
 
          Top.Open (Served);
+         Kinded.Open (Served);
 
          --  A file with contents, and an empty subdirectory. The test
          --  keeps a writable and a read-only cap to each, which the
@@ -495,7 +506,8 @@ package body Tests.Replacement is
 
          declare
             File      : Rose.Interfaces.Files.Writable_File
-              .Writable_File_Object'Class := Top.Create_File ("a");
+              .Writable_File_Object'Class :=
+                Kinded.Create_File_Of_Kind ("a", Tests.Registry.Test_Kind);
             Sub       : Rose.Interfaces.Files.Writable_Directory
               .Writable_Directory_Object'Class :=
                 Top.Create_Directory ("sub");
@@ -569,6 +581,21 @@ package body Tests.Replacement is
                       and then Top.Find_Entry ("sub") = 2);
                Check ("the file's size is wrong",
                       Top.Entry_Size (1) = Hello'Length);
+               Check ("the file lost its kind",
+                      Kinded.Entry_Kind (1) = Tests.Registry.Test_Kind);
+
+               --  The new version took the table from the old one.
+
+               declare
+                  Typed : Rose.Interfaces.Files.Writable_File
+                    .Writable_File_Object'Class :=
+                      Kinded.Create_File_Of_Kind
+                        ("b", Tests.Registry.Test_Kind);
+               begin
+                  Check ("the new version has no kinds",
+                         Typed.Writable_File_Cap /= Null_Cap);
+               end;
+               Top.Delete_File ("b");
                declare
                   Again     : Rose.Interfaces.Files.Writable_File
                     .Writable_File_Object'Class := Top.Get_Writable_File (1);

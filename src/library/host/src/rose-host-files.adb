@@ -5,6 +5,7 @@ with Ada.Streams.Stream_IO;
 
 with Rose.Command_Line;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Text.Lines;
 
 with Rose.Host.Streams;
 
@@ -261,6 +262,26 @@ package body Rose.Host.Files is
       end return;
    end Create_File;
 
+   -------------------------
+   -- Create_File_Of_Kind --
+   -------------------------
+
+   overriding function Create_File_Of_Kind
+     (Item : in out Directory;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class
+   is
+      use type Rose.Objects.Endpoint_Id;
+   begin
+      if Kind /= Rose.Interfaces.Text.Lines.Lines_Interface
+        and then Kind /= Rose.Interfaces.Files.File.File_Interface
+      then
+         Fail (Name & ": the host has no kinds of file");
+      end if;
+      return Item.Create_File (Name);
+   end Create_File_Of_Kind;
+
    ----------------------
    -- Delete_Directory --
    ----------------------
@@ -400,6 +421,22 @@ package body Rose.Host.Files is
             return Rose.Interfaces.Files.Directory.Special_File;
       end case;
    end Entry_File_Kind;
+
+   ----------------
+   -- Entry_Kind --
+   ----------------
+
+   overriding function Entry_Kind
+     (Item  : in out Directory;
+      Index : Positive)
+      return Rose.Objects.Endpoint_Id
+   is
+   begin
+      if Kind_Of (Entry_Path (Item, Index)) /= Ordinary_File then
+         Fail ("entry" & Index'Image & " is not a file");
+      end if;
+      return Rose.Interfaces.Text.Lines.Lines_Interface;
+   end Entry_Kind;
 
    -------------------
    -- Entry_Kind_Of --
@@ -771,6 +808,24 @@ package body Rose.Host.Files is
          Fail ("no line" & Before'Image);
       end if;
    end Insert_Line;
+
+   --------------------------
+   -- Kinded_Directory_Cap --
+   --------------------------
+
+   overriding function Kinded_Directory_Cap
+     (Item : in out Directory)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
+
+   -----------------------------------
+   -- Kinded_Writable_Directory_Cap --
+   -----------------------------------
+
+   overriding function Kinded_Writable_Directory_Cap
+     (Item : in out Directory)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
 
    ----------------
    -- Line_Count --

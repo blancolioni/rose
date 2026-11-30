@@ -11,6 +11,7 @@ with Tests.Files;
 with Tests.Finalization;
 with Tests.Float_Text;
 with Tests.Heap;
+with Tests.Kinds;
 with Tests.Invalid_Caps;
 with Tests.Memory;
 with Tests.Numerics;
@@ -62,6 +63,7 @@ package Tests.Suite is
                    Tests.Directories.Directory_Test'Access,
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,
+                   Tests.Kinds.Kind_Test'Access,
                    Tests.Users.User_Test'Access,
                    Tests.Users.Session_Test'Access,
                    Tests.Numerics.Numerics_Test'Access,
