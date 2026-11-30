@@ -44,8 +44,6 @@ package body Tests.Records is
    package Sequences renames Rose.Interfaces.Records.Sequence.Client;
    package Versions renames Rose.Interfaces.Records.Sequence_Version.Client;
 
-   use type Core_Files.File_Info;
-
    subtype Writable_File_Class is
      Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class;
 
@@ -82,6 +80,10 @@ package body Tests.Records is
    function Decoded
      (Bytes : Stream_Element_Array)
       return Core_Files.File_Info;
+
+   function Same (Left, Right : Core_Files.File_Info) return Boolean;
+   --  Left and Right have the same name, kind and size, compared field
+   --  by field.
 
    function Run (Bank : Rose.Capabilities.Capability) return Boolean;
    --  The test, with its processes in Bank.
@@ -218,23 +220,27 @@ package body Tests.Records is
             return False;
          end if;
 
-         declare
-            Value : constant Boolean := Rows.Get_Boolean (1, 1);
-            pragma Unreferenced (Value);
          begin
-            Ada.Text_IO.Put (": a string was read as a Boolean");
-            return False;
+            declare
+               Value : constant Boolean := Rows.Get_Boolean (1, 1);
+               pragma Unreferenced (Value);
+            begin
+               Ada.Text_IO.Put (": a string was read as a Boolean");
+               return False;
+            end;
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
          end;
 
-         declare
-            Value : constant String := Rows.Get_String (3, 1);
-            pragma Unreferenced (Value);
          begin
-            Ada.Text_IO.Put (": a row that isn't there was read");
-            return False;
+            declare
+               Value : constant String := Rows.Get_String (3, 1);
+               pragma Unreferenced (Value);
+            begin
+               Ada.Text_IO.Put (": a row that isn't there was read");
+               return False;
+            end;
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
@@ -247,7 +253,7 @@ package body Tests.Records is
             Last   : Stream_Element_Offset;
          begin
             Rows.Read_Row (2, Buffer, Last);
-            if Decoded (Buffer (1 .. Last)) /= Second then
+            if not Same (Decoded (Buffer (1 .. Last)), Second) then
                Ada.Text_IO.Put (": a row doesn't decode");
                return False;
             end if;
@@ -311,12 +317,16 @@ package body Tests.Records is
                Input : Info_Lists.Cursor (Reader'Access, 64);
             begin
                Input.Start;
-               if not Input.Has_Element or else Input.Element /= Third then
+               if not Input.Has_Element
+                 or else not Same (Input.Element, Third)
+               then
                   Ada.Text_IO.Put (": the bytes aren't the rows");
                   return False;
                end if;
                Input.Next;
-               if not Input.Has_Element or else Input.Element /= Second then
+               if not Input.Has_Element
+                 or else not Same (Input.Element, Second)
+               then
                   Ada.Text_IO.Put (": the bytes aren't the rows");
                   return False;
                end if;
@@ -365,12 +375,14 @@ package body Tests.Records is
          Tests.Files.Append
            (File, (Character'Pos ('h'), Character'Pos ('i'), 10));
          Rows.Open (File.File_Cap);
-         declare
-            Count : constant Natural := Rows.Row_Count;
-            pragma Unreferenced (Count);
          begin
-            Ada.Text_IO.Put (": text was read as records");
-            return False;
+            declare
+               Count : constant Natural := Rows.Row_Count;
+               pragma Unreferenced (Count);
+            begin
+               Ada.Text_IO.Put (": text was read as records");
+               return False;
+            end;
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
@@ -383,6 +395,19 @@ package body Tests.Records is
 
       return True;
    end Run;
+
+   ----------
+   -- Same --
+   ----------
+
+   function Same (Left, Right : Core_Files.File_Info) return Boolean is
+      use type Rose.Interfaces.Core.Units.Bytes;
+      use type Rose.Interfaces.Files.Directory.File_Kind;
+   begin
+      return To_String (Left.Name) = To_String (Right.Name)
+        and then Left.Kind = Right.Kind
+        and then Left.Size = Right.Size;
+   end Same;
 
    ----------------
    -- Write_List --
