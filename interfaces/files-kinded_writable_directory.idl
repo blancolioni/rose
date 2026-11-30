@@ -1,0 +1,20 @@
+--  A writable directory that can create a file of a kind (ADR 0047,
+--  section 1). Create_File_Of_Kind launches the command that serves Kind
+--  in place of the file command, and gives the file's Writable_File, which
+--  the creator opens the kind's client on. Files.File's and Text.Lines's
+--  ids make an ordinary file, as Create_File does. A kind that the
+--  directory doesn't know fails, and makes no entry; so does a name that
+--  is already an entry of another kind.
+--
+--  A directory gives this as its Writable_Directory interface.
+
+interface Files.Kinded_Writable_Directory
+  : Files.Writable_Directory, Files.Kinded_Directory
+is
+
+   function Create_File_Of_Kind
+     (Name : String;
+      Kind : Endpoint)
+      return interface Files.Writable_File;
+
+end Files.Kinded_Writable_Directory;

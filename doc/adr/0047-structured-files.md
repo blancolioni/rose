@@ -1,7 +1,7 @@
 # 47. Structured files: a server for each kind
 
 - **Status:** Proposed
-- **Date:** 2026-11-26, amended 2026-11-29
+- **Date:** 2026-11-26, amended 2026-11-29 and 2026-11-30
 - **Related:** #1147 (this decision), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed streams, IDL record types), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types, `or` lists), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0042](0042-configuration-as-a-tree.md) (configuration as a tree), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0048](0048-records-and-views.md) (records, views and lists), #140 (core stream interfaces and unit types), #731 (configuration server), #732 (`Rose.Configuration` library), #1155, #1156, #1157 (the follow-up work), #1226 (`Rose.Lists`), idle#113 (record types)
 
 ## Context
@@ -31,9 +31,12 @@ Rose already avoids this in two places. A program finds out what it was given fr
 - **Nothing guesses a file's kind** from its name or its contents. The kind is recorded with the directory entry when the file is created.
 - **A kind is named by its interface,** by the endpoint id that idle gives the interface, such as `Records.Sequence`'s. A program names a kind as it asks for one in its signature, by what the file does and not by the program that serves it, and a kind that doesn't exist is a constant that doesn't compile.
 - **A kind is served by a command of its own.** A directory already launches a process for each file. For a file of a kind, it launches that kind's command in place of the file command, and the process keeps the file's bytes itself, as the file command does.
-- **The directory holds a table of kinds:** for each, the interface's endpoint id and the launch cap of the command that serves it, given to the directory as its arguments, as the file command's launch cap is. A directory hands its table to the directories it creates. Which command serves a kind can change without changing a program that creates or reads one.
-- **Each kind's command takes on the file command's role,** so the directory launches and calls every kind as it does the file command: it is given the cap set service, and gives back the file's `Writable_File` and its `Replaceable`. Idle checks the role.
-- **`Create_File` is unchanged** and makes an ordinary file. A new descendant of `Files.Writable_Directory` adds `Create_File (Name, Kind)`, which finds `Kind` in the table, and refuses a kind that isn't there, and `Entry_Kind (Index)`, which gives an entry's kind, `Files.File`'s id for an ordinary file. `Files.Directory` and its `File_Kind` don't change.
+- **The directory is given a table of kinds,** `Files.Kind_Table`, as its `Kinds` argument: `Launch_For (Kind)` gives the launch interface of the command that serves a kind, and fails for one the table doesn't have. A directory hands its table to the directories it creates, and one without a table makes only ordinary files. Which command serves a kind can change without changing a program that creates or reads one, or the directory.
+- **The `kinds` command serves a table,** as `Files.Kind_Registry`, which adds `Add_Kind (Kind, Launch)`. Its launcher adds the kinds, and gives directories the table alone, as the registry's `Kind_Table` ancestor. A table served in the process that creates files of its kinds would deadlock: the directory calls the table while the creator waits on the directory.
+- **Each kind's command takes the file command's arguments and gives its results,** in the same order, so the directory launches and calls every kind as it does the file command: it is given the cap set service, and gives back the file's `Writable_File` and its `Replaceable`. An IDL role can't say this, since a role has no results, so `Files.Kind_Table`'s package says it.
+- **`Create_File` is unchanged** and makes an ordinary file. `Files.Kinded_Writable_Directory`, a descendant of `Files.Writable_Directory`, adds `Create_File_Of_Kind (Name, Kind)`, which finds `Kind` in the table and refuses one that isn't there, making no entry. `Files.File`'s and `Text.Lines`'s ids make an ordinary file. `Files.Directory` and its `File_Kind` don't change.
+- **Readers learn a file's kind too.** `Files.Kinded_Directory`, a descendant of `Files.Directory`, adds `Entry_Kind (Index)`: the interface that a reader of the file gets, which for an ordinary file is `Text.Lines`'s id (section 6). `Files.Kinded_Writable_Directory` descends from it as well.
+- **Kinds sit beside the directory's rights, not above them.** The directory command's object is `Files.Full_Directory`, which descends from `Files.Protecting_Directory` and `Files.Kinded_Writable_Directory` and declares nothing. Its `Directory_Cap` gives `Kinded_Directory`, and its `Writable_Directory_Cap` gives `Kinded_Writable_Directory`; the rights to link and to protect stay with those who were given them. A holder of any form reaches `Entry_Kind` by asking for the `Directory` ancestor, since a server answers that from the object (idle#158).
 - **A directory treats every file alike.** It records each entry's kind, and keeps the kind's caps as it keeps a file's, but never calls a kind's interface. A new kind needs a new command and an entry in the table, and no change to the directory.
 - **Readers are given the kind's interface** through `File_Cap`. A kind's command answers `File_Cap` with the cap of its most capable read-only interface, such as `Records.Sequence`, which descends from `Files.File`. The directory hands it out as a `Files.File`, as it does today, and the reader, or petal for an `or` list, opens the kind's client on it.
 
@@ -123,14 +126,15 @@ Rose already avoids this in two places. A program finds out what it was given fr
 
 - **Large values,** such as an image in a configuration leaf. ADR 0042 reads them through `Get_Reader`, and they may need a value kind of their own.
 - **Colours,** which ADR 0042 spells `#rrggbb`: a value kind, or a spelling of an unsigned word.
-- **How a creator reaches the kind's writable interface.** `Create_File (Name, Kind)` returns a `Files.Writable_File`, and generated conversions only go from an interface to its ancestors. The creator knows the kind it asked for, and can open the kind's client on the cap it was given, which nothing checks; a create for each kind would be checked, but would change the directory's interface with every kind.
+- **How petal learns a file's kind.** It can read `Entry_Kind` from a directory that has it, but some directories, such as `isofs`'s, don't, and asking a directory whether it does is a probe.
+- **How a creator reaches the kind's writable interface.** `Create_File_Of_Kind (Name, Kind)` returns a `Files.Writable_File`, and generated conversions only go from an interface to its ancestors. The creator knows the kind it asked for, and can open the kind's client on the cap it was given, which nothing checks; a create for each kind would be checked, but would change the directory's interface with every kind.
 - **Changing a file's kind,** such as serving a list written with `>` as records: whether petal creates a file of the records kind when a command's output carries records, or a command converts one.
 
 ## Follow-up work
 
 - #731 and #732: `Values.Value`, and the value kinds and their spellings (sections 3 and 7).
 - #1156: `Text.Lines`, in the file command (section 6).
-- #1155: kinds in directories, the directory interface that creates a file of a kind, and the file command's role (section 1).
+- #1155: kinds in directories, the kinds command, and the directory interfaces that create a file of a kind and give its kind (section 1).
 - #1157: `Records.Sequence`, the records command, and the generic by row (sections 4 and 5).
 - ADR 0048 section 6: the amendment above.
 - The Rose Book: `files.adoc`, on what kinds of file there are.

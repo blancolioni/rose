@@ -8,6 +8,8 @@
 Files.Directory                    Rose.Host.Files.Directory
 Files.Fixed_Directory              Rose.Host.Files.Directory
 Files.Writable_Directory           Rose.Host.Files.Directory
+Files.Kinded_Directory             Rose.Host.Files.Directory
+Files.Kinded_Writable_Directory    Rose.Host.Files.Directory
 Files.File                         Rose.Host.Files.File
 Files.Writable_File                Rose.Host.Files.File
 Files.Transactional_Writable_File  Rose.Host.Files.Version

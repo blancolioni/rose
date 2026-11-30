@@ -109,6 +109,7 @@ package body Home_Holder is
             Cap_Set_Service  => Cap_Set_Service,
             File_Launch      => File_Launch.Launch_Cap,
             Directory_Launch => Directory_Launch.Launch_Cap,
+            Kinds            => Rose.Capabilities.Null_Capability,
             Served           => Served_Home,
             Control          => Home_Control,
             Linking          => Home_Linking);

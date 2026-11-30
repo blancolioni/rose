@@ -57,6 +57,10 @@ interface Screens.Surface : Common.Resource is
    --     Kind 5, Wheel:    Kind, Steps, 0, 0
    --        Steps is an Integer_32 word: how far the wheel turned,
    --        positive towards the user (#588).
+   --     Kind 6, Close:    Kind, 0, 0, 0
+   --        The user asks for the surface to be closed (#585). The
+   --        client releases it when it is ready, or ignores the event;
+   --        the surface stays until it is released.
    --
    --  A Read returns the whole events that are ready, and waits only if
    --  there are none and Notify hasn't been called. This is a byte stream until typed streams exist

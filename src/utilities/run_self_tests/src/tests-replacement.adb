@@ -5,6 +5,7 @@ with System.Storage_Elements;
 with Rose.Capabilities;
 with Rose.Core.Auth_Client;
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
 with Rose.Words;
@@ -30,6 +31,7 @@ with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Processes.Saveable.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Users.User.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
 
@@ -41,6 +43,7 @@ package body Tests.Replacement is
 
    use type Ada.Streams.Stream_Element_Array;
    use type Rose.Capabilities.Capability;
+   use type Rose.Objects.Endpoint_Id;
 
    Name_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
@@ -166,6 +169,157 @@ package body Tests.Replacement is
    begin
       return Wait_Until_Ready (Replacement) and then Replacement.Commit;
    end Commit_When_Ready;
+
+   -------------------
+   -- Deferral_Test --
+   -------------------
+
+   function Deferral_Test return Boolean is
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      function Waiting_For
+        (Held  : in out Rose.Interfaces.Held_Call.Held_Call_Object'Class;
+         Count : Natural)
+         return Boolean;
+      --  Ask Held how many calls it has deferred until it has Count of
+      --  them, as Wait_For_Caller does.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+      -----------------
+      -- Waiting_For --
+      -----------------
+
+      function Waiting_For
+        (Held  : in out Rose.Interfaces.Held_Call.Held_Call_Object'Class;
+         Count : Natural)
+         return Boolean
+      is
+      begin
+         for Attempt in 1 .. 100_000 loop
+            if Held.Waiting >= Count then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Waiting_For;
+
+   begin
+      Ada.Text_IO.Put ("Deferral test");
+
+      if Tests.Registry.Cap_Sets = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no cap set server)");
+         return True;
+      end if;
+
+      declare
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+           Rose.Interfaces.Storage.Bank.Client.From_Cap
+             (Rose.System_Calls.Own_Bank.Cap);
+         Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+           Own.Create_Sub_Bank (0, 0);
+         Server    : constant Started :=
+           Start ("deferral", Bank => Test_Bank.Bank_Cap);
+      begin
+         if not Is_Started (Server) then
+            Test_Bank.Destroy;
+            Ada.Text_IO.Put (": cannot start replaceable_test");
+            return False;
+         end if;
+
+         declare
+            First    : Rose.Interfaces.Held_Call.Client.Held_Call_Client :=
+              Rose.Interfaces.Held_Call.Client.From_Cap (Server.Held);
+            Second   : Rose.Interfaces.Held_Call.Held_Call_Object'Class :=
+              First.Another;
+            Second_Cap : constant Rose.Capabilities.Capability :=
+              Second.Held_Call_Cap;
+            A_Helper : constant Started :=
+              Start ("helper", Target => Server.Held,
+                     Bank => Test_Bank.Bank_Cap);
+            B_Helper : constant Started :=
+              Start ("helper", Target => Second_Cap,
+                     Bank => Test_Bank.Bank_Cap);
+         begin
+            Check ("a helper did not start",
+                   Is_Started (A_Helper) and then Is_Started (B_Helper));
+
+            --  Each object holds its own helper's call, and both still
+            --  answer other calls meanwhile: Waiting is one of them.
+
+            Check ("the first object's call was not deferred",
+                   Waiting_For (First, 1));
+            Check ("the second object's call was not deferred",
+                   Waiting_For (Second, 1));
+            Check ("the first object holds other calls",
+                   First.Waiting = 1);
+            Check ("the second object holds other calls",
+                   Second.Waiting = 1);
+
+            --  Answer them the other way round: each answer reaches only
+            --  its own object's call.
+
+            Second.Answer (2);
+            declare
+               Name : constant String := Name_Of (B_Helper);
+            begin
+               Check ("second helper " & Name, Name = "waited 2");
+            end;
+            Check ("answering the second object answered the first",
+                   First.Waiting = 1);
+
+            First.Answer (1);
+            declare
+               Name : constant String := Name_Of (A_Helper);
+            begin
+               Check ("first helper " & Name, Name = "waited 1");
+            end;
+
+            --  An object that is released fails the call it holds.
+
+            declare
+               C_Helper : constant Started :=
+                 Start ("helper", Target => Second_Cap,
+                        Bank => Test_Bank.Bank_Cap);
+            begin
+               Check ("the third helper did not start",
+                      Is_Started (C_Helper));
+               Check ("the third helper's call was not deferred",
+                      Waiting_For (Second, 1));
+               Second.Release;
+               declare
+                  Name : constant String := Name_Of (C_Helper);
+               begin
+                  Check ("third helper " & Name, Name = "waited error");
+               end;
+            end;
+
+            Check ("the first object holds a call after the release",
+                   First.Waiting = 0);
+         end;
+
+         Test_Bank.Destroy;
+      end;
+
+      return Passed;
+
+   exception
+      when others =>
+         Ada.Text_IO.Put (": raised");
+         return False;
+   end Deferral_Test;
 
    -------------
    -- Name_Of --
@@ -465,14 +619,21 @@ package body Tests.Replacement is
              .Replacer);
          Endpoint  : constant Rose.Capabilities.Capability :=
            Tests.Registry.Directory_Endpoint (Test_Bank.Bank_Cap);
+         Kinds     : constant Rose.Capabilities.Capability :=
+           Tests.Registry.Test_Kinds (Test_Bank.Bank_Cap);
+         --  The table that the directory has, which a new version takes
+         --  from the old one, with the kinds of its files (ADR 0047).
          Served    : Rose.Capabilities.Capability := Null_Cap;
          Control   : Rose.Capabilities.Capability := Null_Cap;
          Top       : Rose.Interfaces.Files.Writable_Directory.Client
            .Writable_Directory_Client;
+         Kinded    : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+           .Kinded_Writable_Directory_Client;
       begin
-         if Endpoint /= Null_Cap then
+         if Endpoint /= Null_Cap and then Kinds /= Null_Cap then
             begin
-               Tests.Registry.Start_Directory (Endpoint, Served, Control);
+               Tests.Registry.Start_Directory
+                 (Endpoint, Served, Control, Kinds => Kinds);
             exception
                when Rose.Interfaces.Objects.Invocation_Error =>
                   null;
@@ -486,6 +647,7 @@ package body Tests.Replacement is
          end if;
 
          Top.Open (Served);
+         Kinded.Open (Served);
 
          --  A file with contents, and an empty subdirectory. The test
          --  keeps a writable and a read-only cap to each, which the
@@ -495,7 +657,8 @@ package body Tests.Replacement is
 
          declare
             File      : Rose.Interfaces.Files.Writable_File
-              .Writable_File_Object'Class := Top.Create_File ("a");
+              .Writable_File_Object'Class :=
+                Kinded.Create_File_Of_Kind ("a", Tests.Registry.Test_Kind);
             Sub       : Rose.Interfaces.Files.Writable_Directory
               .Writable_Directory_Object'Class :=
                 Top.Create_Directory ("sub");
@@ -569,6 +732,21 @@ package body Tests.Replacement is
                       and then Top.Find_Entry ("sub") = 2);
                Check ("the file's size is wrong",
                       Top.Entry_Size (1) = Hello'Length);
+               Check ("the file lost its kind",
+                      Kinded.Entry_Kind (1) = Tests.Registry.Test_Kind);
+
+               --  The new version took the table from the old one.
+
+               declare
+                  Typed : Rose.Interfaces.Files.Writable_File
+                    .Writable_File_Object'Class :=
+                      Kinded.Create_File_Of_Kind
+                        ("b", Tests.Registry.Test_Kind);
+               begin
+                  Check ("the new version has no kinds",
+                         Typed.Writable_File_Cap /= Null_Cap);
+               end;
+               Top.Delete_File ("b");
                declare
                   Again     : Rose.Interfaces.Files.Writable_File
                     .Writable_File_Object'Class := Top.Get_Writable_File (1);

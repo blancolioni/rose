@@ -3,10 +3,12 @@ with Rose.System_Calls.Own_Bank;
 with Rose.System_Calls;
 
 with Rose.Core.Directory_Client;
+with Rose.Core.Kinds_Client;
 with Rose.Core.File_Client;
 with Rose.Core.Null_Stream_Client;
 
 with Rose.Interfaces.Commands.Lookup.Client;
+with Rose.Interfaces.Files.Kind_Registry.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Process_Control;
 
@@ -164,7 +166,9 @@ package body Tests.Registry is
    ----------------------
 
    function Launch_Directory
-     (Bank : Rose.Capabilities.Capability :=
+     (Bank  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Kinds : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability
    is
@@ -177,7 +181,7 @@ package body Tests.Registry is
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
       end if;
-      Start_Directory (Endpoint, Served, Control);
+      Start_Directory (Endpoint, Served, Control, Kinds => Kinds);
       return Served;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
@@ -363,6 +367,8 @@ package body Tests.Registry is
       Served   : out Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability;
       Previous : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Kinds    : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability)
    is
       use type Rose.Capabilities.Capability;
@@ -389,6 +395,7 @@ package body Tests.Registry is
          Directory_Launch =>
            (if Fresh then Launcher_Cap ("directory")
             else Rose.Capabilities.Null_Capability),
+         Kinds            => Given (Kinds),
          Served           => Served,
          Control          => Control,
          Linking          => Linking,
@@ -457,6 +464,44 @@ package body Tests.Registry is
          Served := Rose.Capabilities.Null_Capability;
          Null_Dir := Rose.Capabilities.Null_Capability;
    end Start_Null_Stream;
+
+   ----------------
+   -- Test_Kinds --
+   ----------------
+
+   function Test_Kinds
+     (Bank : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+        Launcher ("kinds");
+      Endpoint : constant Rose.Capabilities.Capability :=
+        Program.Launch_Command
+          ((if Bank = Rose.Capabilities.Null_Capability
+            then Rose.System_Calls.Own_Bank.Cap
+            else Bank));
+      Registry : Rose.Capabilities.Capability;
+      Table    : Rose.Interfaces.Files.Kind_Registry.Client
+        .Kind_Registry_Client;
+      File     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+        Launcher ("file");
+   begin
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      Rose.Core.Kinds_Client.Call
+        (Endpoint        => Endpoint,
+         Create_Endpoint => Create_Endpoint,
+         Registry        => Registry);
+      Table.Open (Registry);
+      Table.Add_Kind (Test_Kind, File);
+      return Table.Kind_Table_Cap;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return Rose.Capabilities.Null_Capability;
+   end Test_Kinds;
 
    -----------
    -- Timer --
