@@ -25,6 +25,7 @@ package body Net.Links is
 
    procedure Give_Up
      (Item : in out Link;
+      Now  : Time;
       Slot : Positive);
    --  Free the entry at Slot, whose neighbour never answered, and tell the
    --  receiver of the packet it held, if it held one.
@@ -45,6 +46,7 @@ package body Net.Links is
 
    procedure Receive_IPv4
      (Item : in out Link;
+      Now  : Time;
       Data : Octets);
 
    procedure Send_Ethernet
@@ -222,6 +224,7 @@ package body Net.Links is
 
    procedure Give_Up
      (Item : in out Link;
+      Now  : Time;
       Slot : Positive)
    is
       Size   : constant Index := Item.Table (Slot).Held_Size;
@@ -238,7 +241,8 @@ package body Net.Links is
          begin
             if Target /= null then
                Target.Unreachable
-                 (Destination => Get_IPv4 (Packet, 17),
+                 (Now         => Now,
+                  Destination => Get_IPv4 (Packet, 17),
                   Payload     => Packet (IPv4.Min_Header_Size + 1 .. Size));
             end if;
          end;
@@ -452,7 +456,7 @@ package body Net.Links is
             when Ethernet.Type_ARP =>
                Receive_ARP (Item, Now, Payload);
             when Ethernet.Type_IPv4 =>
-               Receive_IPv4 (Item, Payload);
+               Receive_IPv4 (Item, Now, Payload);
             when others =>
                Item.Stats.Unknown_Type := Item.Stats.Unknown_Type + 1;
          end case;
@@ -465,6 +469,7 @@ package body Net.Links is
 
    procedure Receive_IPv4
      (Item : in out Link;
+      Now  : Time;
       Data : Octets)
    is
       use type IPv4.Parse_Result;
@@ -483,13 +488,32 @@ package body Net.Links is
          Item.Stats.No_Receiver := Item.Stats.No_Receiver + 1;
       else
          Item.Receivers (Header.Protocol).Receive
-           (Source      => Header.Source,
+           (Now         => Now,
+            Source      => Header.Source,
             Destination => Header.Destination,
             Payload     =>
               Data (Data'First + Index (Header.Header_Length)
                     .. Data'First + Index (Header.Total_Length) - 1));
       end if;
    end Receive_IPv4;
+
+   ------------------------
+   -- Report_Unreachable --
+   ------------------------
+
+   procedure Report_Unreachable
+     (Item        : in out Link;
+      Now         : Time;
+      Protocol    : Octet;
+      Destination : IPv4_Address;
+      Payload     : Octets)
+   is
+      Target : constant Receiver_Access := Item.Receivers (Protocol);
+   begin
+      if Target /= null then
+         Target.Unreachable (Now, Destination, Payload);
+      end if;
+   end Report_Unreachable;
 
    ----------
    -- Send --
@@ -709,7 +733,7 @@ package body Net.Links is
                Item.Table (I).Deadline := Now + Request_Period;
                Send_Request (Item, Item.Table (I).Address);
             else
-               Give_Up (Item, I);
+               Give_Up (Item, Now, I);
             end if;
          elsif Item.Table (I).State = Reachable
            and then Now >= Item.Table (I).Deadline
