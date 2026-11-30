@@ -62,6 +62,7 @@ virtio_net         drivers  launch  requires_console
 # launched when it is created (ADR 0003).
 
 file               drivers  save
+records            drivers  save
 directory          drivers  save
 
 # Saved, not launched: init launches it once, for the system directory's

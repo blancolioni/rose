@@ -241,6 +241,23 @@
 16#C2DE_3307_4855_4505#  rose.interfaces.processes.starting_process.add_cap(in capability)
 16#85CC_015E_7E38_3EB0#  rose.interfaces.processes.starting_process.start return capability
 16#5C1D_A9E9_B9ED_FF7F#  rose.interfaces.processes.starting_process.bank return interface rose.interfaces.storage.bank
+16#5CC8_A3B0_E92C_239B#  interface rose.interfaces.records.sequence
+16#9CC7_5154_F8EE_3902#  rose.interfaces.records.sequence.type_id return endpoint
+16#83E0_FF0E_9EEE_67D6#  rose.interfaces.records.sequence.row_count return natural
+16#5265_E0BD_F0CB_961D#  rose.interfaces.records.sequence.field_count return natural
+16#A7BE_0D5F_92DF_AF9A#  rose.interfaces.records.sequence.field_name(in positive) return string
+16#CA8B_3D19_3170_7C13#  rose.interfaces.records.sequence.field_kind(in positive) return rose.interfaces.records.sequence.value_kind
+16#74F2_4EFE_EF33_F2FF#  rose.interfaces.records.sequence.get_unsigned(in positive; in positive) return word_64
+16#0F44_8CD7_1AEF_8B08#  rose.interfaces.records.sequence.get_signed(in positive; in positive) return integer_64
+16#8818_26CC_87A2_EF2B#  rose.interfaces.records.sequence.get_boolean(in positive; in positive) return boolean
+16#6BEA_5388_EEFE_4A59#  rose.interfaces.records.sequence.get_enumeration(in positive; in positive) return string
+16#D9F2_65BE_37E3_8DE7#  rose.interfaces.records.sequence.get_string(in positive; in positive) return string
+16#786F_8DCC_2141_D5DE#  rose.interfaces.records.sequence.read_row(in positive; out stream_element_array; out stream_element_offset)
+16#F674_222A_8078_9039#  interface rose.interfaces.records.sequence_version
+16#D07A_F24C_E990_D3A8#  rose.interfaces.records.sequence_version.append_row(in stream_element_array)
+16#81A4_F2CC_ADB0_AE97#  rose.interfaces.records.sequence_version.set_row(in positive; in stream_element_array)
+16#4EB4_88E4_028F_9807#  rose.interfaces.records.sequence_version.delete_row(in positive)
+16#FB2A_AF56_59E3_2F54#  interface rose.interfaces.records.writable_sequence
 16#FC2A_E690_EF9A_715A#  interface rose.interfaces.screens.display
 16#B7E0_2BA3_9AA4_2465#  rose.interfaces.screens.display.create_surface(in word; in word) return interface rose.interfaces.screens.surface
 16#2889_E0B8_DCF3_9A09#  rose.interfaces.screens.display.surface_count return word

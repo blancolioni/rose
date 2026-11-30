@@ -487,6 +487,8 @@ package body Tests.Registry is
         .Kind_Registry_Client;
       File     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
         Launcher ("file");
+      Records  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+        Launcher ("records");
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
@@ -497,6 +499,7 @@ package body Tests.Registry is
          Registry        => Registry);
       Table.Open (Registry);
       Table.Add_Kind (Test_Kind, File);
+      Table.Add_Kind (Records_Kind, Records);
       return Table.Kind_Table_Cap;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
