@@ -9,10 +9,18 @@ with Rose.System_Calls;
 with Rose.Words;
 
 with Rose.Interfaces.Caps.Bank_Constructor;
+with Rose.Interfaces.Caps.Cap;
+with Rose.Interfaces.Commands.Lookup;
+with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
-with Rose.Interfaces.Screens.Surface_Console.Server;
+with Rose.Interfaces.Screens.Session_Console;
+with Rose.Interfaces.Screens.Session_Console.Server;
 with Rose.Interfaces.Screens.Terminal;
+with Rose.Interfaces.Storage.Bank;
+with Rose.Interfaces.Time.Clock;
+with Rose.Interfaces.Users.Rights;
+with Rose.Interfaces.Users.User;
 with Rose.Keys;
 
 with Text_Console;
@@ -21,6 +29,7 @@ with Text_Console.Serial;
 with Surface_Console.Display;
 with Surface_Console.Line_Discipline;
 with Surface_Console.Screen;
+with Surface_Console.Windows;
 
 package body Surface_Console.Server is
 
@@ -34,6 +43,9 @@ package body Surface_Console.Server is
    Events_Signal : constant := 8;
    --  The console's own signal bit for the surface's events.
 
+   Request_Signal : constant := 9;
+   --  Its signal bit for Ctrl+Alt+Return, from the display server (#586).
+
    Key_Event     : constant := 1;
    Pointer_Event : constant := 2;
    Size_Event    : constant := 4;
@@ -41,14 +53,17 @@ package body Surface_Console.Server is
    Event_Bytes   : constant := 16;
 
    package Console_Server renames
-     Rose.Interfaces.Screens.Surface_Console.Server;
+     Rose.Interfaces.Screens.Session_Console.Server;
+   package Console_Interfaces renames
+     Rose.Interfaces.Screens.Session_Console;
 
-   --  The console publishes Surface_Console, whose ancestor is the
-   --  Terminal, so that the installer can give it the display server
-   --  (#655).
+   --  The console publishes Session_Console, whose ancestors are
+   --  Surface_Console and the Terminal, so that the installer can give it
+   --  the display server (#655), and the supervisor the session, for the
+   --  windows it opens (#586).
 
    type Console is limited new
-     Console_Server.Surface_Console_Interface
+     Console_Server.Session_Console_Interface
      and Rose.Interfaces.Processes.Restorable.Server.Restorable_Interface
      with null record;
 
@@ -60,6 +75,26 @@ package body Surface_Console.Server is
         Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class);
 
    overriding function Surface_Console_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Set_Session
+     (Item     : in out Console;
+      User     : in out Rose.Interfaces.Users.User.User_Object'Class;
+      Commands : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
+      Windows  : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      Rescind  : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class);
+
+   overriding procedure Set_Services
+     (Item   : in out Console;
+      Clock  : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+      Rights : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
+      System : in out
+        Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class);
+
+   overriding procedure End_Session (Item : in out Console);
+
+   overriding function Session_Console_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability;
 
@@ -213,6 +248,16 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Line_Discipline.Set_Editing (True);
    end Enable_Line_Editing;
+
+   -----------------
+   -- End_Session --
+   -----------------
+
+   overriding procedure End_Session (Item : in out Console) is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.End_Session;
+   end End_Session;
 
    --------------
    -- Get_Size --
@@ -507,6 +552,41 @@ package body Surface_Console.Server is
    end Set_Display_Server;
 
    ------------------
+   -- Set_Services --
+   ------------------
+
+   overriding procedure Set_Services
+     (Item   : in out Console;
+      Clock  : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+      Rights : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
+      System : in out
+        Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Services
+        (Clock.Clock_Cap, Rights.Rights_Cap, System.Fixed_Directory_Cap);
+   end Set_Services;
+
+   -----------------
+   -- Set_Session --
+   -----------------
+
+   overriding procedure Set_Session
+     (Item     : in out Console;
+      User     : in out Rose.Interfaces.Users.User.User_Object'Class;
+      Commands : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
+      Windows  : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      Rescind  : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Session
+        (User.User_Cap, Commands.Lookup_Cap, Windows.Bank_Cap,
+         Rescind.Cap_Cap);
+   end Set_Session;
+
+   ------------------
    -- Start_Server --
    ------------------
 
@@ -527,6 +607,12 @@ package body Surface_Console.Server is
       Signal := Rose.System_Calls.Create_Signal_Cap (Events_Signal);
       Surface_Console.Screen.Notify (Signal);
 
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Request_Signal,
+         Surface_Console.Windows.Open_Window'Access);
+      Surface_Console.Display.Set_Requests
+        (Rose.System_Calls.Create_Signal_Cap (Request_Signal));
+
       Rose.Server.Start_Server (Server_Context);
    end Start_Server;
 
@@ -539,7 +625,7 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Surface_Console.Stream_Interface));
+          Console_Interfaces.Stream_Interface));
 
    -----------------------
    -- Reader_Cap --
@@ -550,7 +636,7 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Surface_Console.Reader_Interface));
+          Console_Interfaces.Reader_Interface));
 
    -----------------------
    -- Writer_Cap --
@@ -561,7 +647,7 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Surface_Console.Writer_Interface));
+          Console_Interfaces.Writer_Interface));
 
    ------------------
    -- Terminal_Cap --
@@ -572,13 +658,24 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Console_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Surface_Console.Terminal_Interface));
+          Console_Interfaces.Terminal_Interface));
 
    -------------------------
    -- Surface_Console_Cap --
    -------------------------
 
    overriding function Surface_Console_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability
+   is (Console_Server.Cap_Of
+         (Server_Context, Item,
+          Console_Interfaces.Surface_Console_Interface));
+
+   -------------------------
+   -- Session_Console_Cap --
+   -------------------------
+
+   overriding function Session_Console_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
    is (Console_Server.Cap_Of (Server_Context, Item));

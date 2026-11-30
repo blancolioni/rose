@@ -715,6 +715,7 @@ package body Init.Users is
       Rights          : Rose.Capabilities.Capability;
       System          : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
+      Sessions        : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
       return Boolean
    is
@@ -738,9 +739,9 @@ package body Init.Users is
          return False;
       end if;
 
-      --  Its roles' caps and its Auth argument, as src/utilities/
-      --  supervisor/rose-core-supervisor.idl declares them; and its
-      --  result, Control.
+      --  Its roles' caps and its Auth and Sessions arguments, as
+      --  src/utilities/supervisor/rose-core-supervisor.idl declares them;
+      --  and its result, Control.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.System_Calls.Send_Caps
@@ -754,7 +755,8 @@ package body Init.Users is
           Clock,
           Rights,
           System,
-          Auth));
+          Auth,
+          Sessions));
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);

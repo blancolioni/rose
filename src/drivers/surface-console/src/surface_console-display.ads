@@ -24,6 +24,13 @@ package Surface_Console.Display is
    --  screen, and back if it isn't. The console says why if it can't.
 
    function On_Display return Boolean;
+
+   function Display_Server return Rose.Capabilities.Capability;
+   --  The display server's Display, while the console is on it, or null.
+
+   procedure Set_Requests (Signal : Rose.Capabilities.Capability);
+   --  Signal is the console's signal cap for Ctrl+Alt+Return (#586),
+   --  which the display server is given each time it is launched.
    --  The console is on a surface of the display server.
 
 end Surface_Console.Display;

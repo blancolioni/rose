@@ -221,6 +221,45 @@ pointer "pointer: 30 20 0" "the button up, through trellis" \
 pointer "wheel: -1" "the wheel, through trellis" \
     monitor "mouse_move 0 0 1"
 
+# A terminal in a window (#586). Ctrl+Alt+Return on the display server
+# opens a window beside the console, with a session of the user signed in,
+# and the window has the keys. Its text isn't on the screen's grid of
+# cells, so the test has the window's petal make a file, which the console
+# lists afterwards. Leaving the display server is refused while the window
+# is open. Ctrl+D ends the window's petal, which closes the window; a
+# second window closes with Ctrl+Alt+W.
+echo "Opening a terminal window"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-ret"
+wait_for_console "^window: open\$" 30 "$mark" \
+    || fail "Ctrl+Alt+Return didn't open a window"
+sleep 5
+type_text "touch made-in-a-win""dow
+"
+sleep 5
+
+echo "Leaving the display server with the window open"
+monitor "sendkey ctrl-alt-left"
+sleep 1
+monitor "sendkey ctrl-alt-d"
+wait_for "other windows are open" 20 \
+    || fail "the console left the display server with a window open"
+
+echo "Closing the window by ending its session"
+monitor "sendkey ctrl-alt-right"
+sleep 1
+monitor "sendkey ctrl-d"
+sleep 5
+
+echo "Closing a second window with Ctrl+Alt+W"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-ret"
+wait_for_console "^window: open\$" 30 "$mark" \
+    || fail "Ctrl+Alt+Return didn't open a second window"
+sleep 5
+monitor "sendkey ctrl-alt-w"
+sleep 5
+
 echo "Moving the console back onto the screen"
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
@@ -229,6 +268,10 @@ wait_for_console "^display: off\$" 30 "$mark" \
 type_text "echo on-con""sole
 "
 wait_for "^on-console" 20 || fail "the console back on the screen"
+type_text "list
+"
+wait_for "made-in-a-window" 20 \
+    || fail "the window's session didn't make its file"
 
 echo "Waiting for a checkpoint, then stopping the machine"
 sleep 45

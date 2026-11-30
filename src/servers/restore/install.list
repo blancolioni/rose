@@ -87,6 +87,14 @@ memory_surface     drivers  save    test_only
 # cap once it has finished (#655). The self tests run it too.
 
 trellis            drivers  save    provides_display_server
+
+# Saved, not launched: a terminal in a window of the display server, and
+# the session that it runs, for the user signed in at the console. The
+# console launches terminal when Ctrl+Alt+Return is typed on the display
+# server (#586).
+
+terminal           drivers  save
+session            bin      save
 echo               bin      save
 list               bin      save
 cat                bin      save

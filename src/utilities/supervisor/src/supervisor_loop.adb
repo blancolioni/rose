@@ -6,14 +6,19 @@ with Rose.System_Calls.Own_Bank;
 with Rose.Timer_Waits;
 with Rose.Words;
 
+with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
+with Rose.Interfaces.Files.Fixed_Directory.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Screens.Session_Console.Client;
 with Rose.Interfaces.Screens.Supervisor.Server;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Storage.Bank;
+with Rose.Interfaces.Time.Clock.Client;
 with Rose.Interfaces.Time.Timer.Client;
+with Rose.Interfaces.Users.Rights.Client;
 with Rose.Interfaces.Users.User.Client;
 
 package body Supervisor_Loop is
@@ -49,6 +54,9 @@ package body Supervisor_Loop is
    System_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
+
+   Sessions_Cap         : Rose.Capabilities.Capability := 0;
+   --  The console's Session_Console, or null (#586).
 
    type Restorable_Object is
      limited new Rose.Interfaces.Processes.Restorable.Server
@@ -91,6 +99,16 @@ package body Supervisor_Loop is
 
    procedure Wait (Milliseconds : Rose.Words.Word);
 
+   procedure Give_Session
+     (Session  : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      User_Cap : Rose.Capabilities.Capability);
+   --  Give the console the session's caps, so that it can open windows
+   --  for it, in a bank below Session (#586). A console that can't take
+   --  them, as a VGA console can't, is left alone.
+
+   procedure Take_Session;
+   --  Tell the console that the session has ended, if it was given it.
+
    -------------------
    -- Create_Server --
    -------------------
@@ -103,9 +121,11 @@ package body Supervisor_Loop is
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
+      Sessions : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
    is
    begin
+      Sessions_Cap := Sessions;
       Rose.Interfaces.Screens.Terminal.Client.Open
         (Supervisor_Loop.Console, Console);
       Rose.Interfaces.Commands.Lookup.Client.Open
@@ -125,6 +145,51 @@ package body Supervisor_Loop is
         Rose.Interfaces.Screens.Supervisor.Server.Cap_Of
           (Context, The_Supervisor);
    end Create_Server;
+
+   ------------------
+   -- Give_Session --
+   ------------------
+
+   procedure Give_Session
+     (Session  : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      User_Cap : Rose.Capabilities.Capability)
+   is
+   begin
+      if Sessions_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      declare
+         Console : Rose.Interfaces.Screens.Session_Console.Client
+           .Session_Console_Client :=
+             Rose.Interfaces.Screens.Session_Console.Client.From_Cap
+               (Sessions_Cap);
+         Windows : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                     Session.Create_Sub_Bank (0, 0);
+         User    : Rose.Interfaces.Users.User.Client.User_Client :=
+                     Rose.Interfaces.Users.User.Client.From_Cap (User_Cap);
+         Rescind : Rose.Interfaces.Caps.Cap.Client.Cap_Client :=
+                     Rose.Interfaces.Caps.Cap.Client.From_Cap
+                       (Rose.System_Calls.Rescind_Cap_Capability);
+         Clock   : Rose.Interfaces.Time.Clock.Client.Clock_Client :=
+                     Rose.Interfaces.Time.Clock.Client.From_Cap
+                       (Clock_Interface_Cap);
+         Rights  : Rose.Interfaces.Users.Rights.Client.Rights_Client :=
+                     Rose.Interfaces.Users.Rights.Client.From_Cap
+                       (Rights_Interface_Cap);
+         System  : Rose.Interfaces.Files.Fixed_Directory.Client
+           .Fixed_Directory_Client :=
+             Rose.Interfaces.Files.Fixed_Directory.Client.From_Cap
+               (System_Interface_Cap);
+      begin
+         Console.Set_Session (User, Commands, Windows, Rescind);
+         Console.Set_Services (Clock, Rights, System);
+      end;
+
+   exception
+      when others =>
+         null;
+   end Give_Session;
 
    ---------
    -- Put --
@@ -245,6 +310,8 @@ package body Supervisor_Loop is
          --  returns when petal logs out (#458), and waits through a
          --  restore (#519).
 
+         Give_Session (Session, User_Cap);
+
          Rose.System_Calls.Initialize_Send (Params, Endpoint);
          Rose.System_Calls.Send_Caps
            (Params,
@@ -266,8 +333,10 @@ package body Supervisor_Loop is
          Rose.System_Calls.Delete_Cap (Endpoint);
 
          --  Ending the session destroys its bank: whatever the session
-         --  left running ends, and what it reserved is released.
+         --  left running ends, its windows among them (#586), and what
+         --  it reserved is released.
 
+         Take_Session;
          Session.Destroy;
       end;
 
@@ -330,6 +399,28 @@ package body Supervisor_Loop is
          end;
       end loop;
    end Start_Server;
+
+   ------------------
+   -- Take_Session --
+   ------------------
+
+   procedure Take_Session is
+   begin
+      if Sessions_Cap /= Rose.Capabilities.Null_Capability then
+         declare
+            Console : Rose.Interfaces.Screens.Session_Console.Client
+              .Session_Console_Client :=
+                Rose.Interfaces.Screens.Session_Console.Client.From_Cap
+                  (Sessions_Cap);
+         begin
+            Console.End_Session;
+         end;
+      end if;
+
+   exception
+      when others =>
+         null;
+   end Take_Session;
 
    ----------
    -- Wait --

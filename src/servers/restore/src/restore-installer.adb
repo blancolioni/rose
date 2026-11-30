@@ -767,6 +767,13 @@ package body Restore.Installer is
          Rose.System_Calls.Send_Cap (Params, Keyboard_Interface_Cap);
          Rose.System_Calls.Send_Cap (Params, Input_Stream_Cap);
          Rose.System_Calls.Send_Cap (Params, Terminal_Cap);
+
+         --  The console on a surface, whose published interface is its
+         --  Session_Console: init gives it to the supervisor, which gives
+         --  it each session's caps, for the windows it opens (#586). Null
+         --  for the VGA console.
+
+         Rose.System_Calls.Send_Cap (Params, Surface_Console_Cap);
          Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
          Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(99));
 
