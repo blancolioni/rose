@@ -1,0 +1,19 @@
+command Rose.Core.Games.Delve_Map : Streams.Standard_Output
+  with Summary     => "Write a level of delve as text.",
+       Description => """
+          Delve_map makes the level of delve, the roguelike (#1040), that
+          SEED gives, and writes its map to standard output: 21 rows of 80
+          squares, without the spaces at the end of a row. A space is solid
+          rock, # is wall, . is floor, + is a door, ' is an open doorway, =
+          is a hidden door, @ is the start and > is the stairs down. The
+          same seed always gives the same level.
+          """
+is
+   Seed : Natural
+     with Help => "the number the level is made from";
+   Rooms : Boolean := False
+     with Short_Name => 'r',
+          Help       => "after the map, list the rooms, one a line: the"
+                        & " column and row of the floor's top left square,"
+                        & " and its width and height";
+end Rose.Core.Games.Delve_Map;
