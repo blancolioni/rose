@@ -20,11 +20,12 @@ with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Files.Kind_Table.Client;
+with Rose.Interfaces.Files.Full_Directory;
+with Rose.Interfaces.Files.Full_Directory.Server;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Files.Writable_Directory.Client;
-with Rose.Interfaces.Files.Protecting_Directory;
-with Rose.Interfaces.Files.Protecting_Directory.Server;
 with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Readable;
@@ -33,23 +34,40 @@ with Rose.Interfaces.Streams.Reader;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Stream;
 with Rose.Interfaces.Streams.Stream.Client;
+with Rose.Interfaces.Text.Lines;
 
 package body Directory_Server is
 
    use type Rose.Capabilities.Capability;
    use type Rose.Interfaces.Files.Directory.File_Kind;
+   use type Rose.Objects.Endpoint_Id;
    use type Rose.Words.Word_32;
 
    package Directory_Clients renames
      Rose.Interfaces.Files.Writable_Directory.Client;
    package File_Clients renames Rose.Interfaces.Files.Writable_File.Client;
+   package Kinded renames Rose.Interfaces.Files.Full_Directory;
+   package Kinded_Server renames
+     Rose.Interfaces.Files.Full_Directory.Server;
+
+   Text_Kind : constant Rose.Objects.Endpoint_Id :=
+     Rose.Interfaces.Text.Lines.Lines_Interface;
+   --  The kind of an ordinary file, which the file command serves as text
+   --  (ADR 0047, section 6).
+
+   function Is_Ordinary_Kind
+     (Kind : Rose.Objects.Endpoint_Id)
+      return Boolean
+   is (Kind = Text_Kind
+       or else Kind = Rose.Interfaces.Files.File.File_Interface);
+   --  True if Kind names an ordinary file.
 
    subtype Writable_Directory_Class is
      Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
    subtype Fixed_Directory_Class is
      Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class;
 
-   Format : constant Rose.Words.Word_32 := 4;
+   Format : constant Rose.Words.Word_32 := 5;
    --  The version of this server's part of the state (#831):
    --
    --    the directory's identifier
@@ -70,6 +88,10 @@ package body Directory_Server is
    --  and so does a linked directory, its Writable_Directory. Format 1 is
    --  format 2 without special files, and format 2 is format 3 without
    --  the Boolean and links, so a state in any of them is read.
+   --
+   --  After those, format 5 has each entry's kind (ADR 0047, section 1),
+   --  an endpoint id, which is 0 for an ordinary file, and an entry of an
+   --  older format is one.
    --
    --  The launch caps and Cap_Set_Service are its command's arguments,
    --  which Rose.Replacement hands over (#901).
@@ -122,14 +144,19 @@ package body Directory_Server is
          --  An ordinary file that Make_Read_Only made read-only (ADR 0036,
          --  section 8): it is handed out as a File through every view,
          --  and Get_Writable_File fails for it.
+         Of_Kind   : Rose.Objects.Endpoint_Id := 0;
+         --  The kind of a file that was created as one, which its own
+         --  command serves (ADR 0047, section 1), or 0 for an ordinary
+         --  file, which the file command serves.
       end record;
 
-   --  The directory is one object, served through Writable_Directory
-   --  with the user-mode IDL target (#528).
+   --  The directory is one object, served with the user-mode IDL target
+   --  (#528) through Full_Directory, whose own cap it gives
+   --  no one: each right is the interface for it, and its Directory and
+   --  Writable_Directory are the kinded ones (ADR 0047, section 1).
 
    type Directory_Object is limited new
-     Rose.Interfaces.Files.Protecting_Directory.Server
-       .Protecting_Directory_Interface
+     Kinded_Server.Full_Directory_Interface
      with null record;
 
    overriding function Tree_Cap
@@ -147,6 +174,35 @@ package body Directory_Server is
    overriding function Writable_Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability;
+
+   overriding function Kinded_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Kinded_Writable_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Full_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Entry_Kind
+     (Item  : in out Directory_Object;
+      Index : Positive)
+      return Rose.Objects.Endpoint_Id;
+   --  The kind of the file Index: Text.Lines's id for an ordinary one.
+   --  Raises if it isn't a file.
+
+   overriding function Create_File_Of_Kind
+     (Item : in out Directory_Object;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class;
+   --  Create Name as a file of Kind, launched by the command that Kinds
+   --  gives for it, or as an ordinary file for Files.File's and
+   --  Text.Lines's ids. Raises if the kind is unknown or the entry can't
+   --  be made.
 
    overriding function Entry_Count
      (Item : in out Directory_Object)
@@ -317,17 +373,26 @@ package body Directory_Server is
      Rose.Capabilities.Null_Capability;
    Cap_Set_Service_Cap  : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
-   --  The launch interfaces of the file and directory commands, and the
-   --  cap set server's Constructor, which each entry is given.
+   Kinds_Cap            : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   Kinds_Table          : Rose.Interfaces.Files.Kind_Table.Client
+     .Kind_Table_Client;
+   --  Kinds_Cap's client, open if it isn't null.
+   --  The launch interfaces of the file and directory commands, the
+   --  cap set server's Constructor, which each entry is given, and the
+   --  table of kinds, which each directory entry is given.
 
    function Add_Entry
-     (Name : String;
-      Kind : Rose.Interfaces.Files.Directory.File_Kind)
+     (Name    : String;
+      Kind    : Rose.Interfaces.Files.Directory.File_Kind;
+      Of_Kind : Rose.Objects.Endpoint_Id := 0;
+      Launch  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability;
    --  Launch a file or directory, add it as Name, and return its
    --  writable interface; or return the existing entry Name if it has
    --  the same kind. Null if Name is another kind, or too long, or the
-   --  launch fails.
+   --  launch fails. A file of a kind, Of_Kind, is launched with Launch.
 
    function Cap_Name
      (Index : Positive;
@@ -339,16 +404,21 @@ package body Directory_Server is
    --  The index of the entry Name, or 0 if there is none.
 
    function Insert_Entry
-     (Name : String;
-      Kind : Rose.Interfaces.Files.Directory.File_Kind)
+     (Name    : String;
+      Kind    : Rose.Interfaces.Files.Directory.File_Kind;
+      Of_Kind : Rose.Objects.Endpoint_Id;
+      Launch  : Rose.Capabilities.Capability)
       return Boolean;
    --  Launch a file or directory, and add it as the entry Name. False,
    --  with nothing added, if the launch fails.
 
-   procedure Launch_Entry (Item : in out Entry_Record);
+   procedure Launch_Entry
+     (Item   : in out Entry_Record;
+      Launch : Rose.Capabilities.Capability);
    --  Make a bank for a new entry, and launch the file or directory
-   --  command against it, as Item.Kind says. Raises Invocation_Error if
-   --  either fails, and then destroys the bank, if there is one.
+   --  command against it, as Item.Kind says, or Launch for a file of a
+   --  kind. Raises Invocation_Error if either fails, and then destroys
+   --  the bank, if there is one.
 
    function Is_Kind
      (Index : Positive;
@@ -408,8 +478,11 @@ package body Directory_Server is
    ---------------
 
    function Add_Entry
-     (Name : String;
-      Kind : Rose.Interfaces.Files.Directory.File_Kind)
+     (Name    : String;
+      Kind    : Rose.Interfaces.Files.Directory.File_Kind;
+      Of_Kind : Rose.Objects.Endpoint_Id := 0;
+      Launch  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability
    is
       Existing   : constant Natural := Find (Name);
@@ -417,7 +490,9 @@ package body Directory_Server is
       Saved_Last : Natural;
    begin
       if Existing > 0 then
-         if Entries (Existing).Kind /= Kind then
+         if Entries (Existing).Kind /= Kind
+           or else Entries (Existing).Of_Kind /= Of_Kind
+         then
             return Rose.Capabilities.Null_Capability;
          else
             return Entries (Existing).Served;
@@ -434,7 +509,9 @@ package body Directory_Server is
       Saved_Name (1 .. Name'Length) := Name;
       Saved_Last := Name'Length;
 
-      if not Insert_Entry (Saved_Name (1 .. Saved_Last), Kind) then
+      if not Insert_Entry
+               (Saved_Name (1 .. Saved_Last), Kind, Of_Kind, Launch)
+      then
          return Rose.Capabilities.Null_Capability;
       end if;
 
@@ -523,6 +600,58 @@ package body Directory_Server is
         (Add_Entry (Name, Rose.Interfaces.Files.Directory.Ordinary_File));
    end Create_File;
 
+   -------------------------
+   -- Create_File_Of_Kind --
+   -------------------------
+
+   --  The kind's launch interface comes from the table, and is deleted
+   --  once the file is launched, as the directory keeps only the entry's
+   --  caps.
+
+   overriding function Create_File_Of_Kind
+     (Item : in out Directory_Object;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class
+   is
+      Launch     : Rose.Capabilities.Capability;
+      Saved_Name : String (1 .. Max_Name_Length);
+      Saved_Last : Natural;
+   begin
+      if Is_Ordinary_Kind (Kind) then
+         return Item.Create_File (Name);
+      elsif Kinds_Cap = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error with "create file: no kinds";
+      elsif Name'Length = 0 or else Name'Length > Max_Name_Length then
+         raise Constraint_Error with "create file: bad name";
+      end if;
+
+      --  Name is in the invoke buffer, which the table's call overwrites.
+
+      Saved_Name (1 .. Name'Length) := Name;
+      Saved_Last := Name'Length;
+
+      declare
+         Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Kinds_Table.Launch_For (Kind);
+      begin
+         Launch := Program.Launch_Cap;
+      end;
+
+      declare
+         Cap : constant Rose.Capabilities.Capability :=
+           Add_Entry
+             (Saved_Name (1 .. Saved_Last),
+              Rose.Interfaces.Files.Directory.Ordinary_File, Kind, Launch);
+      begin
+         Rose.System_Calls.Delete_Cap (Launch);
+         if Cap = Rose.Capabilities.Null_Capability then
+            raise Constraint_Error with "create file: no entry made";
+         end if;
+         return File_Clients.From_Cap (Cap);
+      end;
+   end Create_File_Of_Kind;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -534,6 +663,7 @@ package body Directory_Server is
    procedure Create_Server
      (File_Launch      : Rose.Capabilities.Capability;
       Directory_Launch : Rose.Capabilities.Capability;
+      Kinds            : Rose.Capabilities.Capability;
       Cap_Set_Service  : Rose.Capabilities.Capability;
       Served           : out Rose.Capabilities.Capability;
       Control          : out Rose.Capabilities.Capability;
@@ -545,6 +675,10 @@ package body Directory_Server is
 
       File_Launch_Cap := File_Launch;
       Directory_Launch_Cap := Directory_Launch;
+      Kinds_Cap := Kinds;
+      if Kinds /= Rose.Capabilities.Null_Capability then
+         Kinds_Table.Open (Kinds);
+      end if;
       Cap_Set_Service_Cap := Cap_Set_Service;
 
       for Item of Entries loop
@@ -562,8 +696,7 @@ package body Directory_Server is
          end case;
       end loop;
 
-      Rose.Interfaces.Files.Protecting_Directory.Server.Attach
-        (Context, The_Directory'Access, Directory_Id);
+      Kinded_Server.Attach (Context, The_Directory'Access, Directory_Id);
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Cap_Set_Service);
 
@@ -624,9 +757,8 @@ package body Directory_Server is
    overriding function Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Files.Protecting_Directory.Server.Cap_Of
-         (Context, Item,
-          Rose.Interfaces.Files.Protecting_Directory.Directory_Interface));
+   is (Kinded_Server.Cap_Of
+         (Context, Item, Kinded.Kinded_Directory_Interface));
 
    -----------------
    -- Entry_Count --
@@ -658,6 +790,27 @@ package body Directory_Server is
          return Entries (Index).Kind;
       end if;
    end Entry_File_Kind;
+
+   ----------------
+   -- Entry_Kind --
+   ----------------
+
+   overriding function Entry_Kind
+     (Item  : in out Directory_Object;
+      Index : Positive)
+      return Rose.Objects.Endpoint_Id
+   is
+      pragma Unreferenced (Item);
+   begin
+      if not Is_Kind (Index, Rose.Interfaces.Files.Directory.Ordinary_File)
+      then
+         raise Constraint_Error with "entry kind: not a file";
+      elsif Entries (Index).Of_Kind = 0 then
+         return Text_Kind;
+      else
+         return Entries (Index).Of_Kind;
+      end if;
+   end Entry_Kind;
 
    -------------------
    -- Entry_Kind_Of --
@@ -763,10 +916,18 @@ package body Directory_Server is
    overriding function Fixed_Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Files.Protecting_Directory.Server.Cap_Of
+   is (Kinded_Server.Cap_Of
          (Context, Item,
-          Rose.Interfaces.Files.Protecting_Directory
-            .Fixed_Directory_Interface));
+          Kinded.Fixed_Directory_Interface));
+
+   ------------------------
+   -- Full_Directory_Cap --
+   ------------------------
+
+   overriding function Full_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability
+   is (Kinded_Server.Cap_Of (Context, Item));
 
    ----------------
    -- Get_Branch --
@@ -966,8 +1127,10 @@ package body Directory_Server is
    ------------------
 
    function Insert_Entry
-     (Name : String;
-      Kind : Rose.Interfaces.Files.Directory.File_Kind)
+     (Name    : String;
+      Kind    : Rose.Interfaces.Files.Directory.File_Kind;
+      Of_Kind : Rose.Objects.Endpoint_Id;
+      Launch  : Rose.Capabilities.Capability)
       return Boolean
    is
       New_Entry : Entry_Access := new Entry_Record;
@@ -975,9 +1138,10 @@ package body Directory_Server is
       New_Entry.Name (1 .. Name'Length) := Name;
       New_Entry.Name_Last := Name'Length;
       New_Entry.Kind := Kind;
+      New_Entry.Of_Kind := Of_Kind;
 
       begin
-         Launch_Entry (New_Entry.all);
+         Launch_Entry (New_Entry.all, Launch);
       exception
          when Rose.Interfaces.Objects.Invocation_Error =>
             Free (New_Entry);
@@ -988,6 +1152,26 @@ package body Directory_Server is
       return True;
    end Insert_Entry;
 
+   --------------------------
+   -- Kinded_Directory_Cap --
+   --------------------------
+
+   overriding function Kinded_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability
+   is (Kinded_Server.Cap_Of
+         (Context, Item, Kinded.Kinded_Directory_Interface));
+
+   -----------------------------------
+   -- Kinded_Writable_Directory_Cap --
+   -----------------------------------
+
+   overriding function Kinded_Writable_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability
+   is (Kinded_Server.Cap_Of
+         (Context, Item, Kinded.Kinded_Writable_Directory_Interface));
+
    ------------------
    -- Launch_Entry --
    ------------------
@@ -996,9 +1180,15 @@ package body Directory_Server is
    --  the directory command, Rose.Core.Directory (#831). Each runs in a
    --  bank of its own, so that a new version of it, which is launched
    --  against the same bank, is ended with it too (ADR 0032, section 3).
-   --  A subdirectory can create files and directories too.
+   --  A subdirectory can create files and directories too, of the same
+   --  kinds. A file of a kind is its kind's command, which takes the file
+   --  command's arguments, so it is called as the file command is (ADR
+   --  0047, section 1).
 
-   procedure Launch_Entry (Item : in out Entry_Record) is
+   procedure Launch_Entry
+     (Item   : in out Entry_Record;
+      Launch : Rose.Capabilities.Capability)
+   is
       Is_File  : constant Boolean :=
         Item.Kind = Rose.Interfaces.Files.Directory.Ordinary_File;
       Own      : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
@@ -1016,7 +1206,9 @@ package body Directory_Server is
 
       begin
          Launcher.Open
-           (if Is_File then File_Launch_Cap else Directory_Launch_Cap);
+           (if Item.Of_Kind /= 0 then Launch
+            elsif Is_File then File_Launch_Cap
+            else Directory_Launch_Cap);
          Endpoint := Launcher.Launch_Command (Item.Bank.Bank_Cap);
          if Endpoint = Rose.Capabilities.Null_Capability then
             raise Rose.Interfaces.Objects.Invocation_Error
@@ -1043,6 +1235,7 @@ package body Directory_Server is
                   Cap_Set_Service  => Cap_Set_Service_Cap,
                   File_Launch      => File_Launch_Cap,
                   Directory_Launch => Directory_Launch_Cap,
+                  Kinds            => Kinds_Cap,
                   Served           => Item.Served,
                   Control          => Item.Control,
                   Linking          => Linking);
@@ -1069,10 +1262,9 @@ package body Directory_Server is
    overriding function Linking_Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Files.Protecting_Directory.Server.Cap_Of
+   is (Kinded_Server.Cap_Of
          (Context, Item,
-          Rose.Interfaces.Files.Protecting_Directory
-            .Linking_Directory_Interface));
+          Kinded.Linking_Directory_Interface));
 
    --------------------
    -- Make_Read_Only --
@@ -1103,8 +1295,8 @@ package body Directory_Server is
    overriding function Protecting_Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Files.Protecting_Directory.Server.Cap_Of
-         (Context, Item));
+   is (Kinded_Server.Cap_Of
+         (Context, Item, Kinded.Protecting_Directory_Interface));
 
    ----------------
    -- Read_State --
@@ -1144,6 +1336,9 @@ package body Directory_Server is
             end if;
             if Version >= 4 then
                Boolean'Read (Stream, Item.Made_Read_Only);
+            end if;
+            if Version >= 5 then
+               Rose.Objects.Endpoint_Id'Read (Stream, Item.Of_Kind);
             end if;
 
             Item.Served := Named.Cap (Cap_Name (Index, "Served"));
@@ -1268,9 +1463,9 @@ package body Directory_Server is
    overriding function Tree_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Files.Protecting_Directory.Server.Cap_Of
+   is (Kinded_Server.Cap_Of
          (Context, Item,
-          Rose.Interfaces.Files.Protecting_Directory.Tree_Interface));
+          Kinded.Tree_Interface));
 
    ----------------------------
    -- Writable_Directory_Cap --
@@ -1279,10 +1474,8 @@ package body Directory_Server is
    overriding function Writable_Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Files.Protecting_Directory.Server.Cap_Of
-         (Context, Item,
-          Rose.Interfaces.Files.Protecting_Directory
-            .Writable_Directory_Interface));
+   is (Kinded_Server.Cap_Of
+         (Context, Item, Kinded.Kinded_Writable_Directory_Interface));
 
    -----------------
    -- Write_State --
@@ -1296,8 +1489,7 @@ package body Directory_Server is
       Rose.Words.Word_32'Write (Stream, Format);
       Rose.Objects.Capability_Identifier'Write
         (Stream,
-         Rose.Interfaces.Files.Protecting_Directory.Server.Identifier_Of
-           (Context, The_Directory'Access));
+         Kinded_Server.Identifier_Of (Context, The_Directory'Access));
       Natural'Write (Stream, Entry_Count);
 
       for Index in 1 .. Entry_Count loop
@@ -1312,6 +1504,7 @@ package body Directory_Server is
               .Kind);
             Boolean'Write (Stream, Item.Linked);
             Boolean'Write (Stream, Item.Made_Read_Only);
+            Rose.Objects.Endpoint_Id'Write (Stream, Item.Of_Kind);
 
             Named.Add (Cap_Name (Index, "Served"), Item.Served);
             if Item.Kind /= Rose.Interfaces.Files.Directory.Special_File

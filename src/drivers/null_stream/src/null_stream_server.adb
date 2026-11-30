@@ -1,6 +1,7 @@
 with Ada.Streams;
 with System.Storage_Elements;
 
+with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
 
@@ -12,9 +13,10 @@ with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Server;
 with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Interfaces.Files.Writable_Directory.Client;
-with Rose.Interfaces.Files.Writable_Directory.Server;
 with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Readable;
@@ -75,12 +77,16 @@ package body Null_Stream_Server is
    --  Each operation that needs an entry raises, as for a name that isn't
    --  there, and so does each change.
 
+   --  It is served through Kinded_Writable_Directory, as a directory is,
+   --  and has no files, so no kinds (ADR 0047, section 1).
+
    package Directory_Server renames
-     Rose.Interfaces.Files.Writable_Directory.Server;
+     Rose.Interfaces.Files.Kinded_Writable_Directory.Server;
    package Writable renames Rose.Interfaces.Files.Writable_Directory;
+   package Kinded renames Rose.Interfaces.Files.Kinded_Writable_Directory;
 
    type Null_Directory is limited new
-     Directory_Server.Writable_Directory_Interface with null record;
+     Directory_Server.Kinded_Writable_Directory_Interface with null record;
 
    procedure Refuse
      (Item      : in out Null_Directory'Class;
@@ -95,7 +101,32 @@ package body Null_Stream_Server is
    overriding function Directory_Cap
      (Item : in out Null_Directory)
       return Rose.Capabilities.Capability
-   is (Directory_Server.Cap_Of (Context, Item, Writable.Directory_Interface));
+   is (Directory_Server.Cap_Of
+         (Context, Item, Kinded.Kinded_Directory_Interface));
+
+   overriding function Kinded_Directory_Cap
+     (Item : in out Null_Directory)
+      return Rose.Capabilities.Capability
+   is (Directory_Server.Cap_Of
+         (Context, Item, Kinded.Kinded_Directory_Interface));
+
+   overriding function Kinded_Writable_Directory_Cap
+     (Item : in out Null_Directory)
+      return Rose.Capabilities.Capability
+   is (Directory_Server.Cap_Of (Context, Item));
+
+   overriding function Entry_Kind
+     (Item  : in out Null_Directory;
+      Index : Positive)
+      return Rose.Objects.Endpoint_Id;
+   --  Raises: there are no entries.
+
+   overriding function Create_File_Of_Kind
+     (Item : in out Null_Directory;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class;
+   --  Raises, as Create_File does.
 
    overriding function Fixed_Directory_Cap
      (Item : in out Null_Directory)
@@ -261,6 +292,23 @@ package body Null_Stream_Server is
         (Rose.Capabilities.Null_Capability);
    end Create_File;
 
+   -------------------------
+   -- Create_File_Of_Kind --
+   -------------------------
+
+   overriding function Create_File_Of_Kind
+     (Item : in out Null_Directory;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class
+   is
+      pragma Unreferenced (Name, Kind);
+   begin
+      Refuse (Item, "create file");
+      return Rose.Interfaces.Files.Writable_File.Client.From_Cap
+        (Rose.Capabilities.Null_Capability);
+   end Create_File_Of_Kind;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -318,6 +366,21 @@ package body Null_Stream_Server is
       Refuse (Item, "entry file kind");
       return Rose.Interfaces.Files.Directory.Special_File;
    end Entry_File_Kind;
+
+   ----------------
+   -- Entry_Kind --
+   ----------------
+
+   overriding function Entry_Kind
+     (Item  : in out Null_Directory;
+      Index : Positive)
+      return Rose.Objects.Endpoint_Id
+   is
+      pragma Unreferenced (Index);
+   begin
+      Refuse (Item, "entry kind");
+      return 0;
+   end Entry_Kind;
 
    -------------------
    -- Entry_Kind_Of --

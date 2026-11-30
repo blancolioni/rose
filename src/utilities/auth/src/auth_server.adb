@@ -473,6 +473,7 @@ package body Auth_Server is
                Cap_Set_Service  => Cap_Sets,
                File_Launch      => File_Launch.Launch_Cap,
                Directory_Launch => Directory_Launch.Launch_Cap,
+               Kinds            => Rose.Capabilities.Null_Capability,
                Served           => Home,
                Control          => Home_Ctl,
                Linking          => Home_Linking);

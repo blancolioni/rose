@@ -415,10 +415,11 @@ package body Init.Users is
 
       --  The directory command's roles' caps, as src/drivers/directory/
       --  rose-core-directory.idl declares them: Create_Endpoint,
-      --  Cap_Set_Service, File_Launch and Directory_Launch, then
-      --  Previous, which is null for a new directory; and its results
-      --  Served and Control. Nothing holds its Control yet, so
-      --  the system directory isn't replaced by an update.
+      --  Cap_Set_Service, File_Launch, Directory_Launch and Kinds, which
+      --  is null, since the system directory creates no files of a kind
+      --  (ADR 0047, section 1), then Previous, which is null for a new
+      --  directory; and its results Served and Control. Nothing holds its
+      --  Control yet, so the system directory isn't replaced by an update.
 
       Endpoint := Launch_Command (Directory_Launch);
       if Endpoint = Rose.Capabilities.Null_Capability then
@@ -432,6 +433,7 @@ package body Init.Users is
           Cap_Sets,
           File_Launch,
           Directory_Launch,
+          Rose.Capabilities.Null_Capability,
           Rose.Capabilities.Null_Capability));
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);

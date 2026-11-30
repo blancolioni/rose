@@ -1,0 +1,15 @@
+command Rose.Core.Kinds : Caps.Create_Endpoint
+  with Summary     => "Serve a table of the kinds of file.",
+       Description => """
+          Kinds serves a table of the kinds of file that directories can
+          create (ADR 0047, section 1): for each kind, its interface's
+          endpoint id and the launch interface of the command that serves
+          it. Its launcher adds the kinds, through Registry, and gives
+          directories the table alone, as Registry's Kind_Table ancestor.
+          It holds only launch caps, and starts empty.
+          """,
+       Server      => Kinds_Server.Start_Server
+is
+   Registry : out Files.Kind_Registry
+     with Help => "the table, with the right to add kinds";
+end Rose.Core.Kinds;

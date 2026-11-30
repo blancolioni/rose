@@ -1,11 +1,13 @@
 with System.Storage_Elements;
 
 with Rose.Capabilities;
+with Rose.Objects;
 
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.Fixed_Directory;
+with Rose.Interfaces.Files.Kinded_Writable_Directory;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Interfaces.Files.Writable_File;
@@ -28,10 +30,12 @@ package Rose.Host.Files is
    --  path, so a name with a / in it can't be one.
 
    type Directory is limited new
-     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object
+     Rose.Interfaces.Files.Kinded_Writable_Directory
+       .Kinded_Writable_Directory_Object
      with private;
    --  A directory, and anything under it, can be changed: the host's
-   --  permissions are what stop a change.
+   --  permissions are what stop a change. Its files are ordinary files,
+   --  which are text (ADR 0047, section 1): it makes no other kind.
 
    procedure Open
      (Item : in out Directory;
@@ -185,6 +189,28 @@ package Rose.Host.Files is
       File : in out Rose.Interfaces.Streams.Stream.Stream_Object'Class);
    --  Always fails: the host has no special files.
 
+   overriding function Kinded_Directory_Cap
+     (Item : in out Directory)
+      return Rose.Capabilities.Capability;
+
+   overriding function Kinded_Writable_Directory_Cap
+     (Item : in out Directory)
+      return Rose.Capabilities.Capability;
+
+   overriding function Entry_Kind
+     (Item  : in out Directory;
+      Index : Positive)
+      return Rose.Objects.Endpoint_Id;
+   --  Text.Lines's id for an ordinary file. Fails for anything else.
+
+   overriding function Create_File_Of_Kind
+     (Item : in out Directory;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class;
+   --  Create_File, for Files.File's and Text.Lines's ids. Fails for any
+   --  other kind.
+
    overriding function Readable_Cap
      (Item : in out File)
       return Rose.Capabilities.Capability;
@@ -300,7 +326,8 @@ private
    use Ada.Strings.Unbounded;
 
    type Directory is limited new
-     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object with
+     Rose.Interfaces.Files.Kinded_Writable_Directory
+       .Kinded_Writable_Directory_Object with
       record
          Path : Unbounded_String;
       end record;

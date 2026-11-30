@@ -1,0 +1,12 @@
+--  A table of kinds of file that kinds can be added to (ADR 0047, section
+--  1). Whoever launches the kinds command holds this, and gives
+--  directories the table alone, as its Kind_Table ancestor. Add_Kind of a
+--  kind that the table has already fails.
+
+interface Files.Kind_Registry : Files.Kind_Table is
+
+   procedure Add_Kind
+     (Kind   : Endpoint;
+      Launch : interface Processes.Launch);
+
+end Files.Kind_Registry;

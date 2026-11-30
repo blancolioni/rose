@@ -7,7 +7,9 @@ command Rose.Core.Directory : Caps.Create_Endpoint, Caps.Cap_Set_Service
           destroys. It is given the launch caps of the file and directory
           commands, so that it can create only files and directories, and
           the cap set server's Constructor, Cap_Set_Service, which it
-          gives each entry.
+          gives each entry, and the table of the kinds of file that it can
+          create (ADR 0047, section 1), which it gives the directories it
+          creates.
 
           A new version of the program can take over from a running one
           (ADR 0032, #831). Its state is the entries' names and kinds,
@@ -27,6 +29,8 @@ is
      with Help => "the launch interface of the file command";
    Directory_Launch : in Processes.Launch
      with Help => "the launch interface of the directory command";
+   Kinds : in Files.Kind_Table
+     with Help => "the kinds of file it can create, or none if null";
    Served : out Files.Writable_Directory
      with Help => "the directory";
    Control : out Processes.Replaceable

@@ -1,0 +1,10 @@
+--  The directory command's object (ADR 0047, section 1): a directory with
+--  every right, protecting and kinded. It declares nothing. Its own cap
+--  is given to no one: the directory gives each right as the interface
+--  for it, with kinds beside the rights to link and protect, not above
+--  them.
+
+interface Files.Full_Directory
+  : Files.Protecting_Directory, Files.Kinded_Writable_Directory
+is
+end Files.Full_Directory;

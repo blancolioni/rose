@@ -13,7 +13,8 @@ HOST_INTERFACES= \
 	streams-releasable_reader streams-releasable_writer \
 	streams-seekable streams-seekable_reader streams-stream \
 	time-clock core-units core-files \
-	text-lines text-writable_lines text-transactional_lines
+	text-lines text-writable_lines text-transactional_lines \
+	files-kinded_directory files-kinded_writable_directory
 
 all:
 	mkdir -p build/generated build/obj

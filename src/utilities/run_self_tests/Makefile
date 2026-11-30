@@ -21,6 +21,7 @@ run_self_tests:
 	    ../../drivers/file/rose-core-file.idl \
 	    ../../drivers/directory/rose-core-directory.idl \
 	    ../../drivers/null_stream/rose-core-null_stream.idl \
+	    ../../drivers/kinds/rose-core-kinds.idl \
 	    ../../drivers/trellis/rose-core-trellis.idl
 	$(USER_IDLE) --command-client \
 	    ../user/rose-core-user.idl \

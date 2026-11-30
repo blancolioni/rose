@@ -29,6 +29,7 @@ package Directory_Server is
    procedure Create_Server
      (File_Launch      : Rose.Capabilities.Capability;
       Directory_Launch : Rose.Capabilities.Capability;
+      Kinds            : Rose.Capabilities.Capability;
       Cap_Set_Service  : Rose.Capabilities.Capability;
       Served           : out Rose.Capabilities.Capability;
       Control          : out Rose.Capabilities.Capability;
@@ -36,7 +37,10 @@ package Directory_Server is
    --  Attach the directory, with the identifier that the state had, and
    --  the Replaceable interface, and return their caps. The entries that
    --  the state had are the directory's. File_Launch and Directory_Launch
-   --  launch new entries, and Cap_Set_Service is given to each.
+   --  launch new entries, and Cap_Set_Service is given to each. Kinds is
+   --  the table of the kinds of file it can create, or null for none
+   --  (ADR 0047, section 1).
+
 
    procedure Start_Server;
    --  Serve, and never return.
