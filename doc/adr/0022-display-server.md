@@ -102,6 +102,20 @@ The server, not the clients, decides where each surface goes. It tiles the scree
 
 There is no stacking and no overlap to begin with, so the server needs no clipping against other windows, and a client can't cover another. Floating windows are the obvious next step now that there is a pointer, and they belong in a later ADR.
 
+Amended by #585. The tiles are the leaves of a tree of splits:
+
+- **A new surface splits the focused tile** in two, along its longer side, and takes the focus. A tile is never split below 32 pixels in either direction; a surface that would need it is refused.
+- **Each split has a share,** which a chord or, later, dragging its divider moves. Closing a tile gives its space back to the other side of its split.
+- **A gutter of 4 pixels** separates the two sides of a split, and shows the background. One surface still has the whole screen.
+- **The reserved chord is Control and Alt** with a key, which trellis acts on and forwards to no one:
+  - an arrow moves the focus to the next tile that way;
+  - Shift and an arrow swap the focused tile with that one;
+  - H or V chooses whether the next new surface goes beside the focused one or below it;
+  - `[` and `]` narrow and widen the focused tile, moving the divider of its own split;
+  - W asks the focused surface's client to close it.
+  Any other key with Control and Alt goes to the focused surface, as the console's Ctrl+Alt+D does.
+- **Closing is a request.** A Close event, a sixth kind, asks the client to release its surface; the tile stays until it does. The server never releases a client's surface itself: a client, the console among them, may refuse.
+
 ### 6. Persistence
 
 - **Surfaces are ordinary memory,** so the memory server saves them with the client's other pages, and a checkpoint holds every surface as it was.
