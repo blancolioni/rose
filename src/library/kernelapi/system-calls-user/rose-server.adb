@@ -1,3 +1,7 @@
+with Ada.Containers.Ordered_Maps;
+
+with System;
+
 with Rose.Capabilities.Standard;
 with Rose.Interfaces.Processes.Process;
 with Rose.Interfaces.Processes.Restorable;
@@ -46,6 +50,67 @@ package body Rose.Server is
    --  callers weren't restored, and their buffers are no longer mapped,
    --  so answering them would fault (#1114). The notice comes before any
    --  other message, so no new call has been given one of those numbers.
+
+   --  The calls deferred in every context, in the order they came in
+   --  (#1072). They are kept here, and not in their contexts, so that the
+   --  calls for an object can be found when it is gone, which
+   --  Remove_Instance learns with no context. A server is persistent, so
+   --  they are in its checkpoints with the rest of its heap.
+
+   type Arrival is mod 2 ** 64;
+   --  Calls are numbered as they are deferred. A call that blocks again
+   --  when it is unblocked keeps its number, and so its place.
+
+   type Deferred_Call is
+      record
+         Context : System.Address;
+         Handler : Positive;
+         Params  : Rose.Invocation.Invocation_Record;
+      end record;
+   --  A call deferred in the context at Context (a Server_Context is
+   --  limited, so it is passed by reference and stays where it is), by
+   --  the handler at Handler in its endpoints, as it was received.
+
+   package Deferred_Maps is
+     new Ada.Containers.Ordered_Maps (Arrival, Deferred_Call);
+
+   package Arrival_Vectors is
+     new Ada.Containers.Vectors (Positive, Arrival);
+
+   Held_Calls   : Deferred_Maps.Map;
+   Next_Arrival : Arrival := 0;
+
+   function Select_Calls
+     (Wanted : not null access
+        function (Call : Deferred_Call) return Boolean)
+      return Arrival_Vectors.Vector;
+   --  The numbers of the deferred calls for which Wanted is True, in
+   --  order. Handlers run for them can defer, unblock and close calls, so
+   --  the map is not walked while they run.
+
+   function Deferred_Count (Context : Server_Context) return Natural;
+   --  How many calls are deferred in Context.
+
+   procedure Defer
+     (Context : in out Server_Context;
+      Handler : Positive;
+      Params  : Rose.Invocation.Invocation_Record;
+      Kept    : out Boolean);
+   --  Keep Params as a call deferred by the handler at Handler, after the
+   --  others, unless Context holds its limit of them already. Kept is
+   --  True if it was kept.
+
+   procedure Reply_Error
+     (Call  : Rose.Invocation.Invocation_Record;
+      Error : Rose.Invocation.Invocation_Error);
+   --  Answer Call with Error, if it has a reply cap.
+
+   procedure Unblock_Calls
+     (Context    : in out Server_Context;
+      Endpoint   : Rose.Objects.Endpoint_Id;
+      Identifier : Rose.Objects.Capability_Identifier;
+      Any_Object : Boolean);
+   --  Unblock, or Unblock_Endpoint if Any_Object.
 
    type Identifier_Set is
      array (Rose.Objects.Capability_Identifier) of Boolean
@@ -107,9 +172,7 @@ package body Rose.Server is
            Handler      => Handler,
            Owns         => Owns,
            With_Context => With_Context,
-           Context_Owns => Context_Owns,
-           Blocked      => False,
-           Params       => <>);
+           Context_Owns => Context_Owns);
    end Add_Handler;
 
    ---------------
@@ -157,6 +220,33 @@ package body Rose.Server is
       end if;
    end Call_Handler;
 
+   --------------------------
+   -- Close_Deferred_Calls --
+   --------------------------
+
+   procedure Close_Deferred_Calls
+     (Identifier : Rose.Objects.Capability_Identifier)
+   is
+      use type Rose.Objects.Capability_Identifier;
+
+      function For_Object (Call : Deferred_Call) return Boolean
+      is (Call.Params.Identifier = Identifier);
+
+   begin
+      if Identifier = 0 then
+         return;
+      end if;
+
+      for Key of Select_Calls (For_Object'Access) loop
+         declare
+            Call : constant Deferred_Call := Held_Calls.Element (Key);
+         begin
+            Held_Calls.Delete (Key);
+            Reply_Error (Call.Params, Rose.Invocation.Closed);
+         end;
+      end loop;
+   end Close_Deferred_Calls;
+
    -------------------------------
    -- Create_Anonymous_Endpoint --
    -------------------------------
@@ -184,6 +274,29 @@ package body Rose.Server is
          Endpoint_Id, Identifier);
    end Create_Endpoint;
 
+   -----------
+   -- Defer --
+   -----------
+
+   procedure Defer
+     (Context : in out Server_Context;
+      Handler : Positive;
+      Params  : Rose.Invocation.Invocation_Record;
+      Kept    : out Boolean)
+   is
+   begin
+      Kept := Deferred_Count (Context) < Context.Deferred_Limit;
+      if Kept then
+         Held_Calls.Insert
+           (Next_Arrival,
+            Deferred_Call'
+              (Context => Context'Address,
+               Handler => Handler,
+               Params  => Params));
+         Next_Arrival := Next_Arrival + 1;
+      end if;
+   end Defer;
+
    ----------------
    -- Defer_Call --
    ----------------
@@ -203,16 +316,30 @@ package body Rose.Server is
             if Rec.Endpoint = Params.Endpoint
               and then Serves (Context, Rec, Params.Identifier)
             then
-               if not Rec.Blocked then
-                  Rec.Blocked := True;
-                  Rec.Params := Params;
-                  Deferred := True;
+               if Rec.Handler /= null or else Rec.With_Context /= null then
+                  Defer (Context, I, Params, Deferred);
                end if;
                return;
             end if;
          end;
       end loop;
    end Defer_Call;
+
+   --------------------
+   -- Deferred_Count --
+   --------------------
+
+   function Deferred_Count (Context : Server_Context) return Natural is
+      use type System.Address;
+      Count : Natural := 0;
+   begin
+      for Call of Held_Calls loop
+         if Call.Context = Context'Address then
+            Count := Count + 1;
+         end if;
+      end loop;
+      return Count;
+   end Deferred_Count;
 
    ---------------------------
    -- Forget_Orphaned_Calls --
@@ -223,26 +350,39 @@ package body Rose.Server is
       Notice  : Rose.Invocation.Invocation_Record)
    is
       use type Rose.Capabilities.Capability;
+      use type System.Address;
+
+      function Orphaned (Call : Deferred_Call) return Boolean;
+
+      --------------
+      -- Orphaned --
+      --------------
+
+      function Orphaned (Call : Deferred_Call) return Boolean is
+      begin
+         if Call.Context /= Context'Address then
+            return False;
+         end if;
+
+         for W in Rose.Invocation.Parameter_Word_Index range
+           0 .. Notice.Control.Last_Sent_Word
+         loop
+            if Call.Params.Reply_Cap
+              = Rose.Capabilities.Capability (Notice.Data (W))
+            then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Orphaned;
+
    begin
       if not Notice.Control.Flags (Rose.Invocation.Send_Words) then
          return;
       end if;
 
-      for W in Rose.Invocation.Parameter_Word_Index range
-        0 .. Notice.Control.Last_Sent_Word
-      loop
-         for I in 1 .. Context.Endpoint_Count loop
-            declare
-               Rec : Endpoint_Record renames Context.Endpoints (I);
-            begin
-               if Rec.Blocked
-                 and then Rec.Params.Reply_Cap
-                   = Rose.Capabilities.Capability (Notice.Data (W))
-               then
-                  Rec.Blocked := False;
-               end if;
-            end;
-         end loop;
+      for Key of Select_Calls (Orphaned'Access) loop
+         Held_Calls.Delete (Key);
       end loop;
    end Forget_Orphaned_Calls;
 
@@ -474,8 +614,20 @@ package body Rose.Server is
                      Call_Handler
                        (Context, Rec.Handler, Rec.With_Context, Params);
                      if Context.Block_Reply then
-                        Rec.Blocked := True;
-                        Rec.Params := Saved_Params;
+                        declare
+                           Kept : Boolean;
+                        begin
+                           Defer (Context, I, Saved_Params, Kept);
+
+                           --  With too many calls waiting, this one fails,
+                           --  since its handler can't answer it now.
+
+                           if not Kept then
+                              Reply_Error
+                                (Saved_Params,
+                                 Rose.Invocation.Request_Would_Block);
+                           end if;
+                        end;
                      end if;
                   end if;
                   Handled := True;
@@ -568,7 +720,46 @@ package body Rose.Server is
          end loop;
          Instance.Instances.Delete (Position);
       end if;
+
+      Close_Deferred_Calls (Identifier);
    end Remove_Instance;
+
+   -----------------
+   -- Reply_Error --
+   -----------------
+
+   procedure Reply_Error
+     (Call  : Rose.Invocation.Invocation_Record;
+      Error : Rose.Invocation.Invocation_Error)
+   is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Call.Reply_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Initialize_Reply (Params, Call.Reply_Cap);
+         Rose.System_Calls.Send_Error (Params, Error);
+         Rose.System_Calls.Invoke_Capability (Params);
+      end if;
+   end Reply_Error;
+
+   ------------------
+   -- Select_Calls --
+   ------------------
+
+   function Select_Calls
+     (Wanted : not null access
+        function (Call : Deferred_Call) return Boolean)
+      return Arrival_Vectors.Vector
+   is
+      Keys : Arrival_Vectors.Vector;
+   begin
+      for Position in Held_Calls.Iterate loop
+         if Wanted (Deferred_Maps.Element (Position)) then
+            Keys.Append (Deferred_Maps.Key (Position));
+         end if;
+      end loop;
+      return Keys;
+   end Select_Calls;
 
    ------------
    -- Serves --
@@ -589,6 +780,18 @@ package body Rose.Server is
          return True;
       end if;
    end Serves;
+
+   ------------------------
+   -- Set_Deferred_Limit --
+   ------------------------
+
+   procedure Set_Deferred_Limit
+     (Context : in out Server_Context;
+      Limit   : Natural)
+   is
+   begin
+      Context.Deferred_Limit := Limit;
+   end Set_Deferred_Limit;
 
    ----------------------
    -- Set_Instance_Cap --
@@ -688,6 +891,74 @@ package body Rose.Server is
       return null;
    end Table;
 
+   -------------
+   -- Unblock --
+   -------------
+
+   procedure Unblock
+     (Context    : in out Server_Context;
+      Endpoint   : Rose.Objects.Endpoint_Id;
+      Identifier : Rose.Objects.Capability_Identifier)
+   is
+   begin
+      Unblock_Calls (Context, Endpoint, Identifier, Any_Object => False);
+   end Unblock;
+
+   -------------------
+   -- Unblock_Calls --
+   -------------------
+
+   procedure Unblock_Calls
+     (Context    : in out Server_Context;
+      Endpoint   : Rose.Objects.Endpoint_Id;
+      Identifier : Rose.Objects.Capability_Identifier;
+      Any_Object : Boolean)
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Objects.Capability_Identifier;
+      use type Rose.Objects.Endpoint_Id;
+      use type System.Address;
+
+      Outer_Block : constant Boolean := Context.Block_Reply;
+      --  Whether the handler that is unblocking these, if one is, has
+      --  blocked its own call. Its call is answered, or deferred, as if
+      --  these had not run.
+
+      function Waiting (Call : Deferred_Call) return Boolean
+      is (Call.Context = Context'Address
+          and then Call.Params.Endpoint = Endpoint
+          and then (Any_Object or else Call.Params.Identifier = Identifier));
+
+   begin
+      for Key of Select_Calls (Waiting'Access) loop
+
+         --  A handler run for an earlier one may have closed it.
+
+         if Held_Calls.Contains (Key) then
+            declare
+               Call   : constant Deferred_Call := Held_Calls.Element (Key);
+               Rec    : Endpoint_Record renames
+                          Context.Endpoints (Call.Handler);
+               Params : aliased Rose.Invocation.Invocation_Record :=
+                          Call.Params;
+            begin
+               Held_Calls.Delete (Key);
+               Context.Block_Reply := False;
+               Call_Handler (Context, Rec.Handler, Rec.With_Context, Params);
+               if Context.Block_Reply then
+                  Held_Calls.Insert (Key, Call);
+               elsif Params.Control.Flags (Rose.Invocation.Reply)
+                 and then Params.Cap /= Rose.Capabilities.Null_Capability
+               then
+                  Rose.System_Calls.Invoke_Capability (Params);
+               end if;
+            end;
+         end if;
+      end loop;
+
+      Context.Block_Reply := Outer_Block;
+   end Unblock_Calls;
+
    ----------------------
    -- Unblock_Endpoint --
    ----------------------
@@ -696,52 +967,8 @@ package body Rose.Server is
      (Context  : in out Server_Context;
       Endpoint : Rose.Objects.Endpoint_Id)
    is
-      use type Rose.Capabilities.Capability;
-      Handled : Boolean := False;
-      Matched : Boolean := False;
-      Params  : aliased Rose.Invocation.Invocation_Record;
    begin
-      Context.Block_Reply := False;
-
-      --  Handlers can share the endpoint (idle#84), so the blocked
-      --  request can be any of theirs.
-
-      for I in 1 .. Context.Endpoint_Count loop
-         declare
-            use type Rose.Objects.Endpoint_Id;
-            Rec : Endpoint_Record renames Context.Endpoints (I);
-         begin
-            if Rec.Endpoint = Endpoint then
-               Matched := True;
-            end if;
-
-            if Rec.Endpoint = Endpoint and then Rec.Blocked then
-               if Rec.Handler /= null or else Rec.With_Context /= null then
-                  Params := Rec.Params;
-                  Call_Handler
-                    (Context, Rec.Handler, Rec.With_Context, Params);
-                  if not Context.Block_Reply then
-                     Rec.Blocked := False;
-                  end if;
-               end if;
-               Handled := True;
-               exit;
-            end if;
-         end;
-      end loop;
-
-      if Handled then
-         if not Context.Block_Reply
-           and then Params.Control.Flags (Rose.Invocation.Reply)
-           and then Params.Cap /= Rose.Capabilities.Null_Capability
-         then
-            Rose.System_Calls.Invoke_Capability (Params);
-         end if;
-      elsif not Matched then
-         Rose.System_Calls.Initialize_Reply (Params, Params.Reply_Cap);
-         Rose.System_Calls.Send_Error
-           (Params, Rose.Invocation.Invalid_Endpoint);
-      end if;
+      Unblock_Calls (Context, Endpoint, 0, Any_Object => True);
    end Unblock_Endpoint;
 
    ---------------------------
@@ -754,19 +981,26 @@ package body Rose.Server is
         (Params : in out Rose.Invocation.Invocation_Record;
          Keep   : in out Boolean))
    is
+      use type System.Address;
+
+      function Of_Context (Call : Deferred_Call) return Boolean
+      is (Call.Context = Context'Address);
+
    begin
-      for I in 1 .. Context.Endpoint_Count loop
-         declare
-            Rec  : Endpoint_Record renames Context.Endpoints (I);
-            Keep : Boolean := True;
-         begin
-            if Rec.Blocked then
-               Update (Rec.Params, Keep);
-               if not Keep then
-                  Rec.Blocked := False;
+      for Key of Select_Calls (Of_Context'Access) loop
+         if Held_Calls.Contains (Key) then
+            declare
+               Call : Deferred_Call := Held_Calls.Element (Key);
+               Keep : Boolean := True;
+            begin
+               Update (Call.Params, Keep);
+               if Keep then
+                  Held_Calls.Replace (Key, Call);
+               else
+                  Held_Calls.Delete (Key);
                end if;
-            end if;
-         end;
+            end;
+         end if;
       end loop;
    end Update_Deferred_Calls;
 
