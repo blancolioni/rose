@@ -3,8 +3,6 @@ with Ada.Streams;
 with Rose.Capabilities;
 with Rose.Replacement;
 
-with Rose.Interfaces.Screens.Surface;
-
 package Trellis_Server is
 
    --  The display server, trellis (ADR 0022, #583). A new version of it
@@ -23,16 +21,20 @@ package Trellis_Server is
    --  saved state is refused: its buffers can't be restored.
 
    procedure Create_Server
-     (Root            : in out
-        Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+     (Root            : Rose.Capabilities.Capability;
+      Is_Screen       : Boolean;
       Cap_Set_Service : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
-   --  Take Root as the surface to draw on: map its buffer, and, unless
-   --  this version took over from another, draw the background on it and
-   --  ask it for a signal when it has events. Served is the Display, and
-   --  Control its Replaceable interface. Cap_Set_Service is the cap set
-   --  server's Constructor, for Rose.Replacement.
+   --  Take Root, a Surface or a Screen, as the surface to draw on: map
+   --  its buffer, and, unless this version took over from another, draw
+   --  the background on it and ask it for a signal when it has events.
+   --  Is_Screen is True if Root
+   --  is the screen itself, and trellis is to draw the pointer's cursor
+   --  on it (#589); a version that takes over has that from the state.
+   --  Served is the Display, and Control its Replaceable interface.
+   --  Cap_Set_Service is the cap set server's Constructor, for
+   --  Rose.Replacement.
 
    procedure Start_Server;
 
