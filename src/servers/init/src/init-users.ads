@@ -87,11 +87,14 @@ package Init.Users is
       Rights          : Rose.Capabilities.Capability;
       System          : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
+      Sessions        : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
       return Boolean;
    --  Launch the console supervisor as a command (#526). It completes its
    --  launch call with its Supervisor interface, Control, and launches
    --  login once it is restored, or once Control's Start is called.
+   --  Sessions is the console's Session_Console, which opens windows for
+   --  a session (#586), or null.
    --  False if it can't be launched.
 
    procedure Start_Console (Control : Rose.Capabilities.Capability);

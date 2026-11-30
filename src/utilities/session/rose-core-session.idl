@@ -1,0 +1,21 @@
+command Rose.Core.Session
+  : Caps.Create_Endpoint, Caps.Rescind_Cap, Commands.Find_Command,
+    Screens.Console, Time.Clock_Service, Users.Rights_Service,
+    Files.System_Directory
+  with Summary     => "Run a user's first program on a terminal window.",
+       Description => """
+          Session runs the user's first program, petal, on the console it
+          is given, against a bank below its own, and waits for it, as
+          the console supervisor does for the session at the console
+          (#526). When the program ends, it releases Window, and ends.
+          A terminal window launches it (#586): the launch completes at
+          once, and the session goes on afterwards, so that the terminal
+          can serve the program.
+          """,
+       Server      => Session_Run.Run
+is
+   User : in Users.User
+     with Help => "the user whose program it runs";
+   Window : in Common.Resource
+     with Help => "the terminal's window, which it releases at the end";
+end Rose.Core.Session;

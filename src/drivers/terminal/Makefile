@@ -1,0 +1,20 @@
+ROOT=../../..
+include $(ROOT)/mk/common.mk
+
+all: terminal
+	cp ./build/bin/terminal ../../../build/$(ARCH)/drivers/terminal
+
+# A text terminal in a window of the display server (#586): the console's
+# drawing and line discipline, from src/drivers/surface-console and
+# src/drivers/text-console, on the surface it is given. It is built with
+# the userland run-time system, and serves its Terminal through the
+# user-mode IDL target. It launches session through the command's client,
+# which is generated in build/generated.
+
+terminal:
+	mkdir -p build/obj
+	mkdir -p build/bin
+	mkdir -p build/generated
+	$(USER_IDLE) rose-core-terminal.idl
+	$(USER_IDLE) --command-client ../../utilities/session/rose-core-session.idl
+	gprbuild $(GPRBUILD_CARGS)

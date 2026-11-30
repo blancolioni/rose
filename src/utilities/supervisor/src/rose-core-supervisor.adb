@@ -15,6 +15,8 @@ procedure Rose.Core.Supervisor
    System_Directory : in out Rose.Interfaces.Files.Fixed_Directory
      .Fixed_Directory_Object'Class;
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
+   Sessions         : in out Rose.Interfaces.Screens.Session_Console
+     .Session_Console_Object'Class;
    Control          : out Rose.Capabilities.Capability)
 is
 begin
@@ -33,5 +35,6 @@ begin
       Rights   => Rights_Service.Rights_Cap,
       System   => System_Directory.Fixed_Directory_Cap,
       Auth     => Auth.Auth_Cap,
+      Sessions => Sessions.Session_Console_Cap,
       Control  => Control);
 end Rose.Core.Supervisor;
