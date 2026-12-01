@@ -70,7 +70,7 @@ jobs:
               git-core make gcc gcc-gnat gprbuild binutils findutils gawk sed \
               python3 python3-pyyaml xorriso grub2-tools grub2-tools-extra \
               grub2-pc-modules mtools qemu-img qemu-system-x86-core \
-              curl unzip
+              curl unzip diffutils
 
       - uses: actions/checkout@v4
 
