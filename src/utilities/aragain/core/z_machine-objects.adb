@@ -6,6 +6,13 @@ package body Z_Machine.Objects is
    Property_Offset : constant Address := 7;
    --  Each object is 4 bytes of attributes, then these.
 
+   Attribute_Bits : constant array (0 .. 7) of Byte :=
+                      (128, 64, 32, 16, 8, 4, 2, 1);
+   --  The bit of attribute N in its byte is Attribute_Bits (N mod 8):
+   --  attribute 0 is the top bit of the first byte. This is a table, not
+   --  2 ** (7 - N mod 8), because the userland run-time system has no
+   --  exponentiation of modular types.
+
    function Object_Address
      (Story  : Story_Memory;
       Object : Object_Number)
@@ -122,7 +129,7 @@ package body Z_Machine.Objects is
       end if;
       return (Get_Byte (Story,
               Object_Address (Story, Object) + Address (Attribute / 8))
-              and 2 ** (7 - Attribute mod 8)) /= 0;
+              and Attribute_Bits (Attribute mod 8)) /= 0;
    end Has_Attribute;
 
    ------------
@@ -366,7 +373,7 @@ package body Z_Machine.Objects is
       Value     : Boolean)
    is
       Place : Address;
-      Bit   : constant Byte := 2 ** (7 - Attribute mod 8);
+      Bit   : constant Byte := Attribute_Bits (Attribute mod 8);
    begin
       if Object = 0 then
          return;
