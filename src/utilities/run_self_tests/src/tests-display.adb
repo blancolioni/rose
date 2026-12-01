@@ -798,16 +798,30 @@ package body Tests.Display is
                   --  Step 9: trellis nested in a surface of trellis. Its
                   --  surface has the whole of its root, and its damage
                   --  reaches the outer root through both.
+                  --
+                  --  The nested trellis maps its surface's buffer as its
+                  --  root, so it is in a bank of its own, which goes
+                  --  before the surface does. Otherwise it would go on
+                  --  mapping a released buffer until the test's bank goes,
+                  --  and a checkpoint taken meanwhile would have a segment
+                  --  on a region that the store no longer has (#1268).
 
                   if Passed then
                      declare
+                        Outer_Bank    : Rose.Interfaces.Storage.Bank.Client
+                          .Bank_Client :=
+                            Rose.Interfaces.Storage.Bank.Client.From_Cap
+                              (In_Bank);
+                        Inner_Bank    : Rose.Interfaces.Storage.Bank
+                          .Bank_Object'Class :=
+                            Outer_Bank.Create_Sub_Bank (0, 0);
                         Inner_Served  : Rose.Capabilities.Capability;
                         Inner_Control : Rose.Capabilities.Capability;
                         Inner         : Rose.Interfaces.Screens.Display
                           .Client.Display_Client;
                      begin
                         Start_Trellis
-                          (Surface.Surface_Cap, In_Bank,
+                          (Surface.Surface_Cap, Inner_Bank.Bank_Cap,
                            Inner_Served, Inner_Control);
                         if Inner_Served = Rose.Capabilities.Null_Capability
                           or else Inner_Control
@@ -888,6 +902,7 @@ package body Tests.Display is
                               end if;
                            end;
                         end if;
+                        Inner_Bank.Destroy;
                      end;
                   end if;
 
