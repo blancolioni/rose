@@ -144,6 +144,7 @@ kilo               bin      save
 sort               bin      save
 head               bin      save
 delve_map          bin      save
+delve              bin      save
 petal              bin      save    requires_input_stream
 
 # The library (ADR 0050): Zork I, for aragain (#1039).

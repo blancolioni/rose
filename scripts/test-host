@@ -240,6 +240,24 @@ check "delve_map writes 21 rows without --rooms" "21" \
 result=$(delve_map > /dev/null 2>&1; echo $?)
 check "delve_map with no seed is a wrong command line" "2" "$result"
 
+# What can be seen from the start of a level (#1272), checked by
+# check-level-view against the whole map.
+
+bad=""
+for seed in $(seq 1 50); do
+  delve_map --rooms "$seed" > "$WORK/level"
+  delve_map --seen "$seed" > "$WORK/seen"
+  python3 "$HERE/check-level-view" "$WORK/level" "$WORK/seen" > /dev/null \
+    || bad="$bad $seed"
+done
+rm -f "$WORK/level" "$WORK/seen"
+check "delve_map --seen shows what the start sees, levels 1 to 50" "" "$bad"
+if [ "$(delve_map --seen 7)" = "$(delve_map 7)" ]; then
+  fail "delve_map --seen 7 shows the whole level"
+else
+  pass "delve_map --seen hides what is out of sight"
+fi
+
 if [ $status -eq 0 ]; then
   rm -rf "$WORK"
 else
