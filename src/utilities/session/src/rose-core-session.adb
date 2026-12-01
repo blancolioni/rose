@@ -17,6 +17,8 @@ procedure Rose.Core.Session
      Rose.Interfaces.Network.Remote_Hosts.Remote_Hosts_Object'Class;
    Status_Service   : in out
      Rose.Interfaces.Network.Status.Status_Object'Class;
+   Window_Service   : in out
+     Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    User             : in out Rose.Interfaces.Users.User.User_Object'Class;
    Window           : in out
      Rose.Interfaces.Common.Resource.Resource_Object'Class)
@@ -34,5 +36,6 @@ begin
       Rights   => Rights_Service.Rights_Cap,
       System   => System_Directory.Fixed_Directory_Cap,
       Hosts    => Remote_Hosts_Service.Remote_Hosts_Cap,
-      Status   => Status_Service.Status_Cap);
+      Status   => Status_Service.Status_Cap,
+      Windows  => Window_Service.Window_Opener_Cap);
 end Rose.Core.Session;

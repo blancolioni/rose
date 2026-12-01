@@ -1,0 +1,4 @@
+role Screens.Window_Service : Screens.Window_Opener;
+--  The console's window opening for the session (#1270). Petal gives it to
+--  a command, or a null cap when the console has no display server, and
+--  the command must say so.

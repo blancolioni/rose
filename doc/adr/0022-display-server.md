@@ -155,10 +155,17 @@ The interfaces are declared in `interfaces/` (#581): the display server (create 
 Amended by #586. A terminal in a new window is the same user's session:
 
 - **The server only signals.** Control, Alt and Return is another of the server's chords. The server invokes a signal cap that it was given with `Display.Notify_Requests`, and opens nothing itself: it never calls a client, and a program starting on a new surface calls it.
-- **The console opens the window.** The console on the screen launched the server and gave it the signal cap. When signalled, it creates a surface and launches `terminal` on it.
+- **The console opens the window.** The console on the screen launched the server and gave it the signal cap. When signalled, it creates a surface and launches `window-terminal` on it (`terminal` until #1270).
 - **The window is the signed-in user's.** The console supervisor gives the console each session's caps when the session starts (`Screens.Session_Console`), with a bank below the session's for the windows, and takes them back when it ends. With nobody signed in, no window opens.
-- **`terminal`** is the console's drawing and line editing on the window. It launches `session`, which runs the user's first program on it and waits, as the supervisor does at the console. A process can't serve a terminal and wait in a call at once, so they are two.
+- **`window-terminal`** is the console's drawing and line editing on the window. It launches `session`, which runs the user's first program on it and waits, as the supervisor does at the console. A process can't serve a terminal and wait in a call at once, so they are two.
 - **A window ends** when its program ends, or when a Close event asks it to. The terminal releases its surface and ends, and its bank goes with it, the session's among it. Signing out destroys the session's bank, which ends every window of the session; the console then releases their surfaces, since the server can't see a client end.
+
+Amended by #1270. A session can ask for a window too:
+
+- **The console serves a `Screens.Window_Opener`,** with one operation, `Open_Window`, which opens a window as the chord does, and fails if the console isn't on the display server or the session has eight windows. The supervisor asks for it with `Session_Console.Window_Opener` when a session starts, and gives it to petal for the `Screens.Window_Service` role. A window's petal gets it through `window-terminal` and `session`.
+- **The console rescinds it when the session ends.** The opener is attached once, and every copy that a session was given fails after the rescind, wherever it went; the copies for the next session work.
+- **The `terminal` command** asks for a window with it. The window program was `terminal`, and is now `window-terminal`, so that the command can have the name. In text mode petal gives the command a null cap, and it says that the console has no display server.
+- **No right is needed.** The opener is the authority, and only sessions at the console have it, as only they can type the chord.
 
 ## Open questions
 

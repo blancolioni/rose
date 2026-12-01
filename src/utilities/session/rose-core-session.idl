@@ -2,7 +2,8 @@ command Rose.Core.Session
   : Caps.Create_Endpoint, Caps.Rescind_Cap, Caps.Create_Signal,
     Commands.Find_Command, Screens.Console, Time.Clock_Service,
     Time.Timer_Service, Users.Rights_Service, Files.System_Directory,
-    Network.Remote_Hosts_Service, Network.Status_Service
+    Network.Remote_Hosts_Service, Network.Status_Service,
+    Screens.Window_Service
   with Summary     => "Run a user's first program on a terminal window.",
        Description => """
           Session runs the user's first program, petal, on the console it
