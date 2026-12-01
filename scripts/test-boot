@@ -217,6 +217,32 @@ for run in 2 3; do
              fail "not every self test passed in run $run"; }
 done
 
+# A command whose records reach the console shows them as a table,
+# through render, petal's text adapter (ADR 0049, section 6; #1217). The
+# test install's library has a list of Core.Files.File_Info to sort: the
+# rows come out by size, sizes scaled, and a long name cut.
+echo "Showing records at the console"
+mark=$(console_mark)
+type_text "sort size //library/samples/files.list
+"
+wait_for_console "4.8 MiB" 60 "$mark" \
+    || fail "sort's records were not shown as a table"
+table=$(console_since "$mark")
+echo "$table" | grep -v "^petal" | head -6
+rows=$(echo "$table" | grep -n \
+    -e '^name  *kind  *size$' \
+    -e '^samples  *directory  *0 B$' \
+    -e '^notes.txt  *ordinary_file  *1.2 KiB$' \
+    -e '^zork1.z3  *ordinary_file  *90 KiB$' \
+    -e '^a-file-whose-name-is-longer-than-forty-[^ ]*  *ordinary_file  *4.8 MiB$' \
+    | cut -d: -f1 | tr '\n' ' ')
+set -- $rows
+[ $# -eq 5 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
+    && [ "$3" -lt "$4" ] && [ "$4" -lt "$5" ] \
+    || fail "sort's table is wrong (rows at lines: $rows)"
+echo "$table" | grep -q "longer-than-forty-characters" \
+    && fail "a long name in the table was not cut"
+
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 

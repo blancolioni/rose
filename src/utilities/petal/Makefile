@@ -14,6 +14,7 @@ petal:
 	mkdir -p build/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-petal.idl
+	$(USER_IDLE) --command-client ../render/rose-core-render.idl
 	gprbuild petal.gpr $(GPRBUILD_CARGS)
 
 # The decisions of sudo, and of how a stream reaches its consumer (#1216),

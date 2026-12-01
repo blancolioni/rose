@@ -4,8 +4,9 @@ package Restore.Installer is
 
    type Install_Action is (Launch, Save, Copy);
    --  Copy is for a file of the library (ADR 0050), which init copies
-   --  to the same path in the library directory. Init reads the
-   --  action's position, so they keep their order.
+   --  to the same path in the library directory. Its only flag is
+   --  Test_Only, for a file that only a test install copies. Init reads
+   --  the action's position, so they keep their order.
 
    type Install_Flag is
      (Provides_Keyboard_Interface,
