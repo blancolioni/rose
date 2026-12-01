@@ -1,0 +1,21 @@
+command Rose.Core.Ping
+  : Streams.Standard_Output, Caps.Create_Signal, Time.Timer_Service
+  with Summary     => "Ask a host for echoes, and write their round trips.",
+       Description => """
+          Ping sends Count ICMP echo requests to Host, one after another,
+          through its Echo operation (ADR 0007, #297), and writes the
+          round trip of each in milliseconds, or that no reply came
+          within Timeout milliseconds, and then how many came back. It
+          waits a second between echoes. It fails if none came back.
+          Host is the only part of the network it can reach.
+          """
+is
+   Host : in Network.Host
+     with Help => "the host to ask";
+   Count : Natural := 4
+     with Short_Name => 'c',
+          Help       => "how many echoes to ask for";
+   Timeout : Natural := 2000
+     with Short_Name => 'W',
+          Help       => "how long to wait for each reply, in milliseconds";
+end Rose.Core.Ping;

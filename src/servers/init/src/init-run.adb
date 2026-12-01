@@ -102,9 +102,20 @@ package body Init.Run is
                                    Null_Capability;
       --  The console as a Terminal, for the console role (#454).
 
+      Session_Console_Cap      : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  The console on a surface, which opens windows for a session
+      --  (#586), or null.
+
       Clock_Cap                : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock interface, from the installer (ADR 0020).
+      Network_Hosts_Cap        : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      Network_Status_Cap       : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  net's Remote_Hosts and Status interfaces, from the installer
+      --  (#297).
       Clock_Admin_Cap          : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock_Admin interface, which init gives to the rights
@@ -381,7 +392,9 @@ package body Init.Run is
             Create_Signal   => Rose.Init_Capabilities.Create_Signal_Cap,
             Cap_Sets        => Cap_Sets_Cap,
             Replace_Process => Init.Boot.Mem_Replace_Process_Cap,
-            Timer           => Init.Boot.Timer_Interface_Cap)
+            Timer           => Init.Boot.Timer_Interface_Cap,
+            Remote_Hosts    => Network_Hosts_Cap,
+            Network_Status  => Network_Status_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);
@@ -654,6 +667,7 @@ package body Init.Run is
                Keyboard_Interface_Cap := Params.Caps (0);
                Console_Input_Stream_Cap := Params.Caps (1);
                Console_Terminal_Cap := Params.Caps (2);
+               Session_Console_Cap := Params.Caps (3);
                if Console_Input_Stream_Cap = Null_Capability then
                   Init.Calls.Send_String
                     (Console_Stream_Cap,
@@ -752,6 +766,13 @@ package body Init.Run is
                --  The screen driver is running, and cap 0 is its surface.
 
                Screen_Cap := Params.Caps (0);
+            elsif Params.Data (1) = 92 then
+
+               --  net is running. Cap 0 is its Remote_Hosts interface,
+               --  and cap 1 its Status (#297).
+
+               Network_Hosts_Cap := Params.Caps (0);
+               Network_Status_Cap := Params.Caps (1);
             elsif Params.Data (1) = 97 then
 
                --  The clock is running. Its Clock_Admin interface is cap
@@ -1199,6 +1220,7 @@ package body Init.Run is
          Rights          => Rights_Cap,
          System          => System_Directory_Cap,
          Auth            => Auth_Cap,
+         Sessions        => Session_Console_Cap,
          Control         => Supervisor_Control)
       then
          Init.Calls.Send_String

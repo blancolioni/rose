@@ -3,8 +3,11 @@ with Rose.Capabilities;
 package Net.Server is
 
    --  The network server's process (ADR 0007, #296). It keeps one
-   --  Net.Links.Link on the card's Devices.Network_Device, and serves
-   --  Network.Configuration, which is a Network.Status, and Restorable.
+   --  Net.Links.Link on the card's Devices.Network_Device, with a
+   --  Net.Pings.Pinger for ICMP, and publishes Network.Stack (#297): the
+   --  whole network, as Full_Access, and its Configuration. It serves a
+   --  Host for each address that it is asked for, whose Echo it holds
+   --  until the reply comes, and Remote_Hosts restricted to a network.
    --
    --  Frames arrive by a signal from the card's process, and deadlines by
    --  a signal from the timer (ADR 0007, section 2): net calls only the

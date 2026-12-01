@@ -174,6 +174,7 @@
 16#1A17_498B_5660_FC0E#  interface rose.interfaces.network.service
 16#CA7F_406C_6671_F4DD#  rose.interfaces.network.service.connect return interface rose.interfaces.network.connection
 16#50AC_910A_021C_5D4F#  rose.interfaces.network.service.open_datagram return interface rose.interfaces.network.datagram
+16#1E40_AB26_6B68_EDF4#  interface rose.interfaces.network.stack
 16#9524_9146_C968_6F89#  interface rose.interfaces.network.status
 16#6151_0B9E_A8E3_A917#  rose.interfaces.network.status.local_address return string
 16#C781_27AE_9415_A982#  rose.interfaces.network.status.prefix_length return natural
@@ -261,7 +262,12 @@
 16#FC2A_E690_EF9A_715A#  interface rose.interfaces.screens.display
 16#B7E0_2BA3_9AA4_2465#  rose.interfaces.screens.display.create_surface(in word; in word) return interface rose.interfaces.screens.surface
 16#2889_E0B8_DCF3_9A09#  rose.interfaces.screens.display.surface_count return word
+16#F53A_B1E6_3E68_07AA#  rose.interfaces.screens.display.notify_requests(in capability)
 16#8791_4232_E35C_8D8B#  interface rose.interfaces.screens.screen
+16#7EC4_0737_ABC1_69F9#  interface rose.interfaces.screens.session_console
+16#472E_183A_9337_BCDD#  rose.interfaces.screens.session_console.set_session(in interface rose.interfaces.users.user; in interface rose.interfaces.commands.lookup; in interface rose.interfaces.storage.bank; in interface rose.interfaces.caps.cap)
+16#506B_BED3_A4EB_5AAF#  rose.interfaces.screens.session_console.set_services(in interface rose.interfaces.time.clock; in interface rose.interfaces.time.timer; in interface rose.interfaces.users.rights; in interface rose.interfaces.files.fixed_directory)
+16#D529_56C7_CED0_F9BD#  rose.interfaces.screens.session_console.end_session
 16#8FFE_549A_483A_1162#  interface rose.interfaces.screens.supervisor
 16#19A7_9A5D_A31E_4B5D#  rose.interfaces.screens.supervisor.start
 16#39A2_5FBE_F70E_01A5#  interface rose.interfaces.screens.surface

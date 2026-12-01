@@ -1,0 +1,29 @@
+with Rose.System_Calls;
+
+with Terminal_Server;
+
+procedure Rose.Core.Terminal
+  (Create_Signal    : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Find_Command     : in out
+     Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
+   Clock_Service    : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+   Timer_Service    : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
+   Rights_Service   : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
+   System_Directory : in out
+     Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class;
+   Surface          : in out
+     Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+   User             : in out Rose.Interfaces.Users.User.User_Object'Class)
+is
+begin
+   Rose.System_Calls.Use_Capabilities
+     (Create_Signal => Create_Signal.Cap_Cap);
+   Terminal_Server.Create_Server
+     (Surface  => Surface.Surface_Cap,
+      User     => User.User_Cap,
+      Commands => Find_Command.Lookup_Cap,
+      Clock    => Clock_Service.Clock_Cap,
+      Timer    => Timer_Service.Timer_Cap,
+      Rights   => Rights_Service.Rights_Cap,
+      System   => System_Directory.Fixed_Directory_Cap);
+end Rose.Core.Terminal;

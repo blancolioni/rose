@@ -201,6 +201,16 @@ console_since () {
     tail -n "+$(( $1 + 1 ))" "$CONSOLE" 2> /dev/null
 }
 
+show_failed_tests () {
+    # show_failed_tests [MARK]: each self test that failed in CONSOLE,
+    # after its first MARK lines, with what it wrote before its FAIL. The
+    # screen that fail shows has only the end of the table, and CI keeps
+    # no console, so this is where a failing test is named.
+    console_since "${1:-0}" | tr -d '\r' \
+        | grep -a -B 4 "FAIL$" | grep -a -v "^Test result:" \
+        | sed 's/^/    /'
+}
+
 wait_for_console () {
     # wait_for_console TEXT SECONDS [MARK]: wait until TEXT is in CONSOLE,
     # after its first MARK lines if MARK is given
@@ -348,6 +358,7 @@ check_install () {
     # server, which petal doesn't give (#825).
     if grep -q "self tests failed" "$CONSOLE"; then
         echo "FAIL: the install's self tests failed"
+        show_failed_tests
         exit 1
     fi
     check_install_test "Cap set test"

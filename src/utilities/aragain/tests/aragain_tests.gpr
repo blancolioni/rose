@@ -1,0 +1,24 @@
+project Aragain_Tests is
+
+   --  The tests of aragain's core, the Z-machine (#1287), built and run
+   --  on the host with its own GNAT and run-time system:
+   --
+   --     gprbuild -P aragain_tests.gpr
+   --     ./build/test_aragain ../../../../stories/zork1.z3 zork1.commands
+   --
+   --  or "make test-aragain" at the top, which compares the output with
+   --  zork1.expected. The core needs nothing from Rose; its switches are
+   --  kilo's, less the userland run-time system.
+
+   for Source_Dirs use (".", "../core");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_aragain.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnato", "-gnatwael", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Aragain_Tests;

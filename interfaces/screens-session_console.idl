@@ -1,0 +1,35 @@
+interface Screens.Session_Console : Screens.Surface_Console is
+
+   --  The console on a surface, which opens terminal windows on the
+   --  display server for the user signed in at it (#586). The console
+   --  supervisor gives it the session's caps when a session starts, and
+   --  takes them back when it ends. With them, Ctrl+Alt+Return on the
+   --  display server opens a window that runs a session of the same
+   --  user, in a bank below the session's own, so that it ends with the
+   --  session. Without them, no window opens.
+
+   procedure Set_Session
+     (User     : interface Users.User;
+      Commands : interface Commands.Lookup;
+      Windows  : interface Storage.Bank;
+      Rescind  : interface Caps.Cap);
+   --  The user signed in; the commands that the console finds terminal
+   --  with, and a window's session its programs; a bank below the
+   --  session's, for the windows; and the session's Rescind_Cap. A
+   --  session that is still set is ended first, as End_Session does.
+
+   procedure Set_Services
+     (Clock  : interface Time.Clock;
+      Timer  : interface Time.Timer;
+      Rights : interface Users.Rights;
+      System : interface Files.Fixed_Directory);
+   --  The rest of what a session is given: the clock, the timer (#1280),
+   --  the rights broker and the system directory. A call carries at most
+   --  four caps, so the session's caps come in two calls.
+
+   procedure End_Session;
+   --  The session has ended. No more windows open, and those that are
+   --  open are released: their sessions end with the session's bank, and
+   --  the display server can't see them go.
+
+end Screens.Session_Console;

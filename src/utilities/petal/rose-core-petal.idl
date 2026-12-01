@@ -1,12 +1,9 @@
---  Caps.Delete_Cap is retired (#1023): petal deletes its own caps with
---  the Delete flag (#1022), and is given a null cap for the role. The
---  role stays because the supervisor sends petal its caps by position
---  (supervisor_loop.adb), and a supervisor is persistent: one installed
---  by an earlier release keeps sending this layout after an update.
+--  The supervisor sends petal its caps by position, in this order
+--  (supervisor_loop.adb, Run_Session), so the two change together.
 command Rose.Core.Petal
-  : Streams.Standard_IO, Caps.Create_Endpoint, Caps.Delete_Cap, Caps.Rescind_Cap, Commands.Find_Command,
-    Screens.Console, Time.Clock_Service, Users.Rights_Service,
-    Files.System_Directory
+  : Streams.Standard_IO, Caps.Create_Endpoint, Caps.Rescind_Cap, Caps.Create_Signal,
+    Commands.Find_Command, Screens.Console, Time.Clock_Service, Time.Timer_Service,
+    Users.Rights_Service, Files.System_Directory
   with Summary     => "Run the shell for a user.",
        Description => """
           Petal is the shell. It runs the user's .petalrc, then reads
