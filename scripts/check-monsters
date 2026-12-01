@@ -1,0 +1,97 @@
+#!/usr/bin/env python3
+"""Check where delve_map --monsters puts the rats of a level (#1273).
+
+usage: check-monsters FULL MONSTERS
+
+FULL is what "delve_map --rooms SEED" writes: the whole map, then the
+rooms. MONSTERS is what "delve_map --rooms --monsters SEED" writes: the
+same, with each rat drawn as r. It checks, without using the game's own
+code, that:
+
+- the two are the same but for the rats, and each rat is on a square of
+  floor, not on the start or the stairs;
+- there are 2 packs, each of 3 to 5 rats on the floor of a room of its
+  own;
+- no rat is in the room that @ starts in.
+
+It prints each problem, and exits with 1 if there is one.
+"""
+
+import sys
+
+WIDTH = 80
+HEIGHT = 21
+PACKS = 2
+MIN_PACK, MAX_PACK = 3, 5
+
+
+def read(path):
+    with open(path) as f:
+        lines = f.read().split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    rows = [line.ljust(WIDTH) for line in lines[:HEIGHT]]
+    if len(rows) != HEIGHT or any(len(row) != WIDTH for row in rows):
+        sys.exit("check-monsters: a map is not 21 rows of 80 squares")
+    return rows, lines[HEIGHT:]
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__.strip().splitlines()[2])
+
+    full, room_lines = read(sys.argv[1])
+    shown, shown_rooms = read(sys.argv[2])
+    problems = []
+
+    if shown_rooms != room_lines:
+        problems.append("the rooms differ")
+    rooms = [tuple(int(f) for f in line.split()) for line in room_lines]
+
+    def room_of(x, y):
+        for index, (left, top, columns, rows) in enumerate(rooms):
+            if left <= x < left + columns and top <= y < top + rows:
+                return index
+        return None
+
+    rats = []
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            if shown[y][x] == "r":
+                rats.append((x, y))
+                if full[y][x] != ".":
+                    problems.append(f"a rat at {x}, {y} is on {full[y][x]!r}")
+            elif shown[y][x] != full[y][x]:
+                problems.append(f"{x}, {y} is {shown[y][x]!r}, "
+                                f"not {full[y][x]!r}")
+
+    starts = [(x, y) for y in range(HEIGHT) for x in range(WIDTH)
+              if full[y][x] == "@"]
+    if len(starts) != 1:
+        problems.append(f"{len(starts)} starts")
+        start_room = None
+    else:
+        start_room = room_of(*starts[0])
+
+    packs = {}
+    for x, y in rats:
+        room = room_of(x, y)
+        if room is None:
+            problems.append(f"a rat at {x}, {y} is not on a room's floor")
+        else:
+            packs[room] = packs.get(room, 0) + 1
+
+    if len(packs) != PACKS:
+        problems.append(f"rats in {len(packs)} rooms, not {PACKS}")
+    for room, size in sorted(packs.items()):
+        if not MIN_PACK <= size <= MAX_PACK:
+            problems.append(f"{size} rats in room {room + 1}")
+        if room == start_room:
+            problems.append(f"rats in the start room, room {room + 1}")
+
+    for problem in problems:
+        print(f"check-monsters: {problem}")
+    sys.exit(1 if problems else 0)
+
+
+main()

@@ -2,25 +2,29 @@ with Ada.Text_IO;
 
 with Delve.Dice;
 with Delve.Levels.Generation;
+with Delve.Monsters;
 with Delve.Vision;
 
 procedure Rose.Core.Games.Delve_Map
   (Seed  : Natural;
    Rooms : Boolean := False;
-   Seen  : Boolean := False)
+   Seen     : Boolean := False;
+   Monsters : Boolean := False)
 is
    use Delve.Levels;
 
    Dice  : Delve.Dice.Generator;
    Map   : Level;
    Sight : Delve.Vision.Sight_Map;
+   Rats  : Delve.Monsters.Monster_List;
 
    function Glyph
      (X : X_Coordinate;
       Y : Y_Coordinate)
       return Character;
    --  The character for the square of Map at X, Y, or a space if Seen
-   --  is True and it can't be seen from the start.
+   --  is True and it can't be seen from the start. If Monsters is True,
+   --  a monster there is drawn instead of the square.
 
    function Image (Value : Natural) return String;
    --  Value in decimal, without a leading space.
@@ -41,6 +45,17 @@ is
 
       if X = Map.Start.X and then Y = Map.Start.Y then
          return '@';
+      end if;
+
+      if Monsters then
+         declare
+            Index : constant Natural :=
+              Delve.Monsters.Monster_At (Rats, (X, Y));
+         begin
+            if Index /= 0 then
+               return Delve.Monsters.Symbol (Rats.Element (Index).Kind);
+            end if;
+         end;
       end if;
 
       case Map.Tiles (X, Y) is
@@ -76,6 +91,7 @@ is
 begin
    Delve.Dice.Reset (Dice, Seed);
    Delve.Levels.Generation.Generate (Map, Dice);
+   Delve.Monsters.Place (Map, Dice, Rats);
    Delve.Vision.Look
      (Map, Map.Start, Delve.Vision.Default_Radius, Sight);
 

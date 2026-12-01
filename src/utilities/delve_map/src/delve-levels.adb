@@ -1,5 +1,27 @@
 package body Delve.Levels is
 
+   --------------
+   -- Can_Step --
+   --------------
+
+   function Can_Step
+     (Item : Level;
+      From : Position;
+      To   : Position)
+      return Boolean
+   is
+      DX : constant Integer := To.X - From.X;
+      DY : constant Integer := To.Y - From.Y;
+   begin
+      return abs DX <= 1 and then abs DY <= 1
+        and then (DX /= 0 or else DY /= 0)
+        and then Is_Passable (Item.Tiles (To.X, To.Y))
+        and then (DX = 0 or else DY = 0
+                  or else (not Is_Doorway (Item.Tiles (From.X, From.Y))
+                           and then not Is_Doorway
+                                          (Item.Tiles (To.X, To.Y))));
+   end Can_Step;
+
    ------------
    -- Centre --
    ------------

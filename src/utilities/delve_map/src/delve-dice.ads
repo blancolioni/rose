@@ -8,6 +8,12 @@ package Delve.Dice is
 
    type Generator is limited private;
 
+   type Throw is record
+      Count : Positive := 1;
+      Sides : Positive := 1;
+   end record;
+   --  Count dice of Sides sides each, such as 1d3.
+
    procedure Reset
      (Dice : in out Generator;
       Seed : Natural);

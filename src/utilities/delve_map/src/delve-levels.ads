@@ -31,6 +31,16 @@ package Delve.Levels is
    --  Whether something can go through a square of Item, once any door
    --  there has been found and opened.
 
+   function Is_Passable (Item : Tile) return Boolean
+   is (Item in Floor | Corridor | Open_Door | Doorway | Stairs);
+   --  Whether something can step onto a square of Item as it is now: not
+   --  a closed door, or a door that hasn't been found.
+
+   function Is_Doorway (Item : Tile) return Boolean
+   is (Item in Open_Door | Doorway);
+   --  Whether a square of Item is a way through a room's wall, which can
+   --  be gone through only straight.
+
    type Room is record
       Left    : X_Coordinate := 0;
       Top     : Y_Coordinate := 0;
@@ -79,5 +89,14 @@ package Delve.Levels is
       Place : Position)
       return Room_Count;
    --  The room whose floor or wall Place is on, or 0 if there is none.
+
+   function Can_Step
+     (Item : Level;
+      From : Position;
+      To   : Position)
+      return Boolean;
+   --  Whether something on From can step onto To, or attack what is
+   --  there: To is next to From, and passable, and if the step is
+   --  diagonal, neither From nor To is a doorway or an open door.
 
 end Delve.Levels;
