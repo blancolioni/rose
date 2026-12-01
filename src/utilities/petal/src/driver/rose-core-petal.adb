@@ -17,12 +17,17 @@ procedure Rose.Core.Petal
    Rights_Service : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
    System_Directory : in out Rose.Interfaces.Files.Fixed_Directory
      .Fixed_Directory_Object'Class;
+   Remote_Hosts_Service : in out Rose.Interfaces.Network.Remote_Hosts
+     .Remote_Hosts_Object'Class;
+   Status_Service : in out Rose.Interfaces.Network.Status
+     .Status_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class)
 is
 begin
    --  Petal gives its Create_Signal cap and the timer to the commands
    --  that have the Create_Signal and Timer_Service roles, so that they
-   --  can wait (#1280).
+   --  can wait (#1280). It binds network words and roles with the
+   --  network's Remote_Hosts and Status (#1188).
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
@@ -31,6 +36,8 @@ begin
       Terminal => Console.Terminal_Cap,
       Clock    => Clock_Service.Clock_Cap,
       Timer    => Timer_Service.Timer_Cap,
+      Hosts    => Remote_Hosts_Service.Remote_Hosts_Cap,
+      Status   => Status_Service.Status_Cap,
       Rights   => Rights_Service.Rights_Cap);
 
    Ada.Text_IO.Put_Line

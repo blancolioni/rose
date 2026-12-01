@@ -258,6 +258,21 @@ else
   pass "delve_map --seen hides what is out of sight"
 fi
 
+# Where the rats of a level are (#1273), checked by check-monsters against
+# the map without them.
+
+bad=""
+for seed in $(seq 1 50); do
+  delve_map --rooms "$seed" > "$WORK/level"
+  delve_map --rooms --monsters "$seed" > "$WORK/monsters"
+  python3 "$HERE/check-monsters" "$WORK/level" "$WORK/monsters" > /dev/null \
+    || bad="$bad $seed"
+done
+rm -f "$WORK/level" "$WORK/monsters"
+check "delve_map --monsters places the rats, levels 1 to 50" "" "$bad"
+check "delve_map: the same seed places the same rats" \
+  "$(delve_map --monsters 7)" "$(delve_map --monsters 7)"
+
 if [ $status -eq 0 ]; then
   rm -rf "$WORK"
 else

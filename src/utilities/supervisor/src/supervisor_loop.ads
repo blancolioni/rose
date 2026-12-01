@@ -12,12 +12,16 @@ package Supervisor_Loop is
       Clock    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
    --  Keep the caps that login and the sessions are given: the console's
    --  Terminal, the command registry, the timer, the clock, the rights
-   --  broker, the system directory and auth. Sessions is the console's
+   --  broker, the system directory, the network's Remote_Hosts and
+   --  Status, which are null if there is no network (#1188), and auth.
+   --  Sessions is the console's
    --  Session_Console, which is given each session's caps so that it can
    --  open windows for it (#586), or null. Serve Restorable and
    --  Supervisor, whose interface cap is Control.

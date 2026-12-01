@@ -178,7 +178,9 @@ package body Terminal_Server is
       Clock    : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
-      System   : Rose.Capabilities.Capability)
+      System   : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability)
    is
    begin
       Rose.System_Calls.Use_Buffer
@@ -222,6 +224,8 @@ package body Terminal_Server is
             Timer_Service    => Timer,
             Rights_Service   => Rights,
             System_Directory => System,
+            Remote_Hosts_Service => Hosts,
+            Status_Service   => Status,
             User             => User,
             Window           => The_Window.Resource_Cap);
       end;
