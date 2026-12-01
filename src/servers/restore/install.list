@@ -142,6 +142,7 @@ replaceable_test   bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save
+aragain            bin      save
 sort               bin      save
 head               bin      save
 delve_map          bin      save
