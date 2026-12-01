@@ -1,0 +1,540 @@
+with Ada.Strings.Unbounded;
+
+with Rose.Lists.Values;
+
+package body Rose.Lists.Display is
+
+   use Interfaces;
+
+   Micro    : constant String :=
+     Character'Val (16#C2#) & Character'Val (16#B5#);
+   Ellipsis : constant String :=
+     Character'Val (16#E2#) & Character'Val (16#80#) & Character'Val (16#A6#);
+   --  "µ" and "…", in UTF-8.
+
+   subtype Decimal_Index is Integer range -3 .. 6;
+   --  An SI prefix, as a power of 1000: n, µ, m, none, k, M, G, T, P, E.
+
+   function Decimal_Name (Index : Decimal_Index) return String
+   is (case Index is
+          when -3 => "n",
+          when -2 => Micro,
+          when -1 => "m",
+          when 0  => "",
+          when 1  => "k",
+          when 2  => "M",
+          when 3  => "G",
+          when 4  => "T",
+          when 5  => "P",
+          when 6  => "E");
+
+   subtype Binary_Index is Integer range 0 .. 6;
+   --  An IEC prefix, as a power of 1024: none, Ki, Mi, Gi, Ti, Pi, Ei.
+
+   function Binary_Name (Index : Binary_Index) return String
+   is (case Index is
+          when 0 => "",
+          when 1 => "Ki",
+          when 2 => "Mi",
+          when 3 => "Gi",
+          when 4 => "Ti",
+          when 5 => "Pi",
+          when 6 => "Ei");
+
+   procedure Split_Unit
+     (Unit   : String;
+      Prefix : out Decimal_Index;
+      Base   : out Ada.Strings.Unbounded.Unbounded_String);
+   --  Unit as an SI prefix and its base unit, such as "ms" as -1 and "s".
+   --  A unit with no prefix, or one that is only a prefix's letter, such
+   --  as "m", has prefix 0.
+
+   function Image (Value : Unsigned_64) return String
+   is (Rose.Lists.Values.Unsigned_Image (Value));
+
+   function Plain (Text : String) return String;
+   --  Text with each control character as a space.
+
+   function Spaces (Count : Natural) return String
+   is (1 .. Count => ' ');
+
+   ---------
+   -- Add --
+   ---------
+
+   procedure Add
+     (Item  : in out Table;
+      Bytes : Storage_Array)
+   is
+   begin
+      for Value in 1 .. Item.Columns loop
+         declare
+            Text : constant String := Cut (Cell (Item.Schema, Value, Bytes));
+         begin
+            Item.Cells.Append (Text);
+            Item.Widths (Value) :=
+              Natural'Max (Item.Widths (Value), Width (Text));
+         end;
+      end loop;
+      Item.Rows := Item.Rows + 1;
+   end Add;
+
+   ----------
+   -- Cell --
+   ----------
+
+   function Cell
+     (Item  : Rose.Lists.Schema.Schema;
+      Value : Positive;
+      Bytes : Storage_Array)
+      return String
+   is
+      Unit  : constant String := Item.Value_Unit (Value);
+      Epoch : constant String := Item.Value_Epoch (Value);
+   begin
+      case Item.Value_Kind (Value) is
+         when Unsigned_Field =>
+            declare
+               Count : constant Unsigned_64 :=
+                 Item.Get_Unsigned (Value, Bytes);
+            begin
+               if Epoch /= ""
+                 and then Count <= Unsigned_64 (Integer_64'Last)
+               then
+                  return Moment (Integer_64 (Count), Unit, Epoch);
+               else
+                  return Scaled (Count, Unit, Item.Value_Prefixes (Value));
+               end if;
+            end;
+
+         when Signed_Field =>
+            declare
+               Count     : constant Integer_64 :=
+                 Item.Get_Signed (Value, Bytes);
+               Magnitude : constant Unsigned_64 :=
+                 (if Count < 0 then Unsigned_64 (-(Count + 1)) + 1
+                  else Unsigned_64 (Count));
+            begin
+               if Epoch /= "" then
+                  return Moment (Count, Unit, Epoch);
+               else
+                  return (if Count < 0 then "-" else "")
+                    & Scaled (Magnitude, Unit, Item.Value_Prefixes (Value));
+               end if;
+            end;
+
+         when Boolean_Field =>
+            return (if Item.Get_Boolean (Value, Bytes) then "true"
+                    else "false");
+
+         when Enumeration_Field =>
+            return Item.Get_Enumeration (Value, Bytes);
+
+         when String_Field =>
+            return Plain (Item.Get_String (Value, Bytes));
+
+         when Record_Field =>
+            return "";
+      end case;
+   exception
+      when Format_Error =>
+         return "";
+   end Cell;
+
+   ---------
+   -- Cut --
+   ---------
+
+   function Cut (Text : String) return String is
+      Seen : Natural := 0;
+   begin
+      if Width (Text) <= Max_Width then
+         return Text;
+      end if;
+
+      --  Keep the first Max_Width - 1 characters: stop at the byte that
+      --  starts the next one.
+
+      for Index in Text'Range loop
+         if (Unsigned_8 (Character'Pos (Text (Index))) and 16#C0#) /= 16#80#
+         then
+            if Seen = Max_Width - 1 then
+               return Text (Text'First .. Index - 1) & Ellipsis;
+            end if;
+            Seen := Seen + 1;
+         end if;
+      end loop;
+      return Text;
+   end Cut;
+
+   ----------
+   -- Line --
+   ----------
+
+   function Line
+     (Item  : Table;
+      Index : Positive)
+      return String
+   is
+      use Ada.Strings.Unbounded;
+      Result : Unbounded_String;
+   begin
+      for Value in 1 .. Item.Columns loop
+         declare
+            Text : constant String :=
+              Item.Cells ((Index - 1) * Item.Columns + Value);
+            Pad  : constant Natural := Item.Widths (Value) - Width (Text);
+         begin
+            if Value > 1 then
+               Append (Result, Separator);
+            end if;
+            if Item.Numeric (Value) then
+               Append (Result, Spaces (Pad) & Text);
+            else
+               Append (Result, Text & Spaces (Pad));
+            end if;
+         end;
+      end loop;
+
+      declare
+         Text : constant String := To_String (Result);
+         Last : Natural := Text'Last;
+      begin
+         while Last >= Text'First and then Text (Last) = ' ' loop
+            Last := Last - 1;
+         end loop;
+         return Text (Text'First .. Last);
+      end;
+   end Line;
+
+   ----------------
+   -- Line_Count --
+   ----------------
+
+   function Line_Count (Item : Table) return Natural
+   is (if Item.Is_Started then 1 + Item.Rows else 0);
+
+   ------------
+   -- Moment --
+   ------------
+
+   function Moment
+     (Count : Integer_64;
+      Unit  : String;
+      Epoch : String)
+      return String
+   is
+      Fallback : constant String :=
+        Rose.Lists.Values.Signed_Image (Count)
+        & (if Unit = "" then "" else " " & Unit);
+
+      function Digits_At (First, Last : Positive) return Integer_64;
+      --  The decimal number in Epoch (First .. Last), or -1 if it isn't
+      --  one.
+
+      function Days_From_Civil (Y, M, D : Integer_64) return Integer_64;
+      --  Days since 1970-01-01 of the date Y-M-D (Howard Hinnant's
+      --  algorithm).
+
+      function Padded (Value : Integer_64; Size : Positive) return String;
+      --  Value in decimal, with leading zeros to Size digits.
+
+      ---------------------
+      -- Days_From_Civil --
+      ---------------------
+
+      function Days_From_Civil (Y, M, D : Integer_64) return Integer_64 is
+         Year : constant Integer_64 := (if M <= 2 then Y - 1 else Y);
+         Era  : constant Integer_64 :=
+           (if Year >= 0 then Year else Year - 399) / 400;
+         Yoe  : constant Integer_64 := Year - Era * 400;
+         Doy  : constant Integer_64 :=
+           (153 * (if M > 2 then M - 3 else M + 9) + 2) / 5 + D - 1;
+         Doe  : constant Integer_64 := Yoe * 365 + Yoe / 4 - Yoe / 100 + Doy;
+      begin
+         return Era * 146097 + Doe - 719468;
+      end Days_From_Civil;
+
+      ---------------
+      -- Digits_At --
+      ---------------
+
+      function Digits_At (First, Last : Positive) return Integer_64 is
+         Result : Integer_64 := 0;
+      begin
+         for Index in First .. Last loop
+            if Epoch (Epoch'First + Index - 1) not in '0' .. '9' then
+               return -1;
+            end if;
+            Result := Result * 10
+              + Character'Pos (Epoch (Epoch'First + Index - 1))
+              - Character'Pos ('0');
+         end loop;
+         return Result;
+      end Digits_At;
+
+      ------------
+      -- Padded --
+      ------------
+
+      function Padded (Value : Integer_64; Size : Positive) return String is
+         Text : constant String :=
+           Rose.Lists.Values.Unsigned_Image (Unsigned_64 (abs Value));
+      begin
+         if Text'Length >= Size then
+            return Text;
+         else
+            return (1 .. Size - Text'Length => '0') & Text;
+         end if;
+      end Padded;
+
+      Divisor : Integer_64;
+   begin
+      if Unit = "s" then
+         Divisor := 1;
+      elsif Unit = "ms" then
+         Divisor := 1_000;
+      elsif Unit = Micro & "s" or else Unit = "us" then
+         Divisor := 1_000_000;
+      elsif Unit = "ns" then
+         Divisor := 1_000_000_000;
+      else
+         return Fallback;
+      end if;
+
+      --  "YYYY-MM-DDTHH:MM:SSZ"
+
+      if Epoch'Length /= 20
+        or else Epoch (Epoch'First + 4) /= '-'
+        or else Epoch (Epoch'First + 7) /= '-'
+        or else Epoch (Epoch'First + 10) /= 'T'
+        or else Epoch (Epoch'First + 13) /= ':'
+        or else Epoch (Epoch'First + 16) /= ':'
+        or else Epoch (Epoch'First + 19) /= 'Z'
+      then
+         return Fallback;
+      end if;
+
+      declare
+         Year    : constant Integer_64 := Digits_At (1, 4);
+         Month   : constant Integer_64 := Digits_At (6, 7);
+         Day     : constant Integer_64 := Digits_At (9, 10);
+         Hour    : constant Integer_64 := Digits_At (12, 13);
+         Minute  : constant Integer_64 := Digits_At (15, 16);
+         Second  : constant Integer_64 := Digits_At (18, 19);
+      begin
+         if Year < 0 or else Month not in 1 .. 12 or else Day not in 1 .. 31
+           or else Hour not in 0 .. 23 or else Minute not in 0 .. 59
+           or else Second not in 0 .. 59
+         then
+            return Fallback;
+         end if;
+
+         declare
+            Whole : constant Integer_64 :=
+              Count / Divisor
+              - (if Count < 0 and then Count rem Divisor /= 0 then 1 else 0);
+            --  Seconds after the epoch, rounded down.
+            Total : constant Integer_64 :=
+              Days_From_Civil (Year, Month, Day) * 86_400
+              + Hour * 3_600 + Minute * 60 + Second + Whole;
+            Days  : constant Integer_64 :=
+              Total / 86_400 - (if Total < 0 and then Total rem 86_400 /= 0
+                                then 1 else 0);
+            Rest  : constant Integer_64 := Total - Days * 86_400;
+
+            --  The date of Days (Howard Hinnant's civil_from_days).
+
+            Z     : constant Integer_64 := Days + 719_468;
+            Era   : constant Integer_64 :=
+              (if Z >= 0 then Z else Z - 146_096) / 146_097;
+            Doe   : constant Integer_64 := Z - Era * 146_097;
+            Yoe   : constant Integer_64 :=
+              (Doe - Doe / 1_460 + Doe / 36_524 - Doe / 146_096) / 365;
+            Doy   : constant Integer_64 :=
+              Doe - (365 * Yoe + Yoe / 4 - Yoe / 100);
+            Mp    : constant Integer_64 := (5 * Doy + 2) / 153;
+            D     : constant Integer_64 := Doy - (153 * Mp + 2) / 5 + 1;
+            M     : constant Integer_64 :=
+              (if Mp < 10 then Mp + 3 else Mp - 9);
+            Y     : constant Integer_64 :=
+              Yoe + Era * 400 + (if M <= 2 then 1 else 0);
+         begin
+            return Padded (Y, 4) & "-" & Padded (M, 2) & "-" & Padded (D, 2)
+              & " " & Padded (Rest / 3_600, 2)
+              & ":" & Padded (Rest / 60 mod 60, 2)
+              & ":" & Padded (Rest mod 60, 2);
+         end;
+      end;
+   end Moment;
+
+   -----------
+   -- Plain --
+   -----------
+
+   function Plain (Text : String) return String is
+      Result : String := Text;
+   begin
+      for Ch of Result loop
+         if Character'Pos (Ch) < 32 or else Character'Pos (Ch) = 127 then
+            Ch := ' ';
+         end if;
+      end loop;
+      return Result;
+   end Plain;
+
+   ------------
+   -- Scaled --
+   ------------
+
+   function Scaled
+     (Count    : Unsigned_64;
+      Unit     : String;
+      Prefixes : Prefix_Kind)
+      return String
+   is
+      use Ada.Strings.Unbounded;
+      Step   : constant Unsigned_64 :=
+        (if Prefixes = Binary then 1024 else 1000);
+      Start  : Integer := 0;
+      Last   : Integer := Binary_Index'Last;
+      Base   : Unbounded_String := To_Unbounded_String (Unit);
+      K      : Natural := 0;
+      B      : Unsigned_64 := 1;
+      Q, R   : Unsigned_64;
+      N      : Unsigned_64;
+
+      function Suffix return String
+      is (" " & (if Prefixes = Binary then Binary_Name (Start + K)
+                 else Decimal_Name (Start + K))
+          & To_String (Base));
+
+   begin
+      if Unit = "" then
+         return Image (Count);
+      elsif Prefixes = No_Prefixes then
+         return Image (Count) & " " & Unit;
+      end if;
+
+      if Prefixes = Decimal then
+         declare
+            Prefix : Decimal_Index;
+         begin
+            Split_Unit (Unit, Prefix, Base);
+            Start := Prefix;
+            Last := Decimal_Index'Last;
+         end;
+      end if;
+
+      --  The largest prefix whose step the count reaches.
+
+      while Start + K < Last and then Count / B >= Step loop
+         B := B * Step;
+         K := K + 1;
+      end loop;
+
+      if K = 0 then
+         return Image (Count) & " " & Unit;
+      end if;
+
+      --  Three significant figures: one decimal below 10, and whole
+      --  numbers above, rounded half up. A count that rounds to 1000 or
+      --  more moves to the next prefix.
+
+      loop
+         Q := Count / B;
+         R := Count mod B;
+         if Q < 10 then
+            declare
+               Tenths : constant Unsigned_64 :=
+                 Q * 10 + (R * 10 + B / 2) / B;
+            begin
+               if Tenths < 100 then
+                  return Image (Tenths / 10) & "." & Image (Tenths mod 10)
+                    & Suffix;
+               end if;
+            end;
+         end if;
+         N := Q + (if R >= B - R then 1 else 0);
+         exit when N < 1000 or else Start + K >= Last;
+         K := K + 1;
+         B := B * Step;
+      end loop;
+      return Image (N) & Suffix;
+   end Scaled;
+
+   ----------------
+   -- Split_Unit --
+   ----------------
+
+   procedure Split_Unit
+     (Unit   : String;
+      Prefix : out Decimal_Index;
+      Base   : out Ada.Strings.Unbounded.Unbounded_String)
+   is
+   begin
+      for Index in Decimal_Index loop
+         declare
+            Name : constant String := Decimal_Name (Index);
+         begin
+            if Index /= 0
+              and then Unit'Length > Name'Length
+              and then Unit (Unit'First .. Unit'First + Name'Length - 1)
+                = Name
+            then
+               Prefix := Index;
+               Base := Ada.Strings.Unbounded.To_Unbounded_String
+                 (Unit (Unit'First + Name'Length .. Unit'Last));
+               return;
+            end if;
+         end;
+      end loop;
+      Prefix := 0;
+      Base := Ada.Strings.Unbounded.To_Unbounded_String (Unit);
+   end Split_Unit;
+
+   -----------
+   -- Start --
+   -----------
+
+   procedure Start
+     (Item   : in out Table;
+      Header : Storage_Array)
+   is
+   begin
+      Item.Schema := Rose.Lists.Schema.Read (Header);
+      Item.Columns := Item.Schema.Value_Count;
+      Item.Rows := 0;
+      Item.Cells.Clear;
+      Item.Widths.Clear;
+      Item.Numeric.Clear;
+      for Value in 1 .. Item.Columns loop
+         declare
+            Name : constant String := Cut (Item.Schema.Value_Name (Value));
+         begin
+            Item.Cells.Append (Name);
+            Item.Widths.Append (Width (Name));
+            Item.Numeric.Append
+              (Item.Schema.Value_Kind (Value) in Unsigned_Field | Signed_Field
+               and then Item.Schema.Value_Epoch (Value) = "");
+         end;
+      end loop;
+      Item.Is_Started := True;
+   end Start;
+
+   -----------
+   -- Width --
+   -----------
+
+   function Width (Text : String) return Natural is
+      Count : Natural := 0;
+   begin
+      for Ch of Text loop
+         if (Unsigned_8 (Character'Pos (Ch)) and 16#C0#) /= 16#80# then
+            Count := Count + 1;
+         end if;
+      end loop;
+      return Count;
+   end Width;
+
+end Rose.Lists.Display;

@@ -1,0 +1,26 @@
+command Rose.Core.Render : Caps.Create_Endpoint, Streams.Standard_Output
+  with Summary     => "Write a list of records as text.",
+       Description => """
+          Render takes a list of records (ADR 0048, section 7) through
+          Input, a writer, and writes it to standard output as text, in
+          one of ADR 0049's two forms: the display form, a table, for the
+          console, or, with Canonical, the canonical form, one JSON object
+          to a line, for a command that reads text. It reads the list's
+          field table, and needs nothing compiled for the record.
+
+          Petal launches it as the text adapter (ADR 0013, section 5;
+          #1217), gives the command that writes the list Input, and
+          releases Input when the command ends. A table needs every row
+          for its columns' widths, so it is written then. Canonical lines
+          are written as each record arrives. Bytes that aren't a list
+          are written as they are.
+          """,
+       Server      => Render_Server.Start_Server
+is
+   Canonical : Boolean := False
+     with Short_Name => 'c',
+          Help       => "write JSON lines, not a table";
+   Input : out Streams.Releasable_Writer
+     with Help => "the writer that takes the list; releasing it ends the"
+                  & " list";
+end Rose.Core.Render;

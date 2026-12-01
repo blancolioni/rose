@@ -58,6 +58,30 @@ package Rose.Lists.Schema is
      with Pre => Value <= Item.Value_Count,
           Post => Value_Kind'Result /= Record_Field;
 
+   function Value_Unit
+     (Item  : Schema;
+      Value : Positive)
+      return String
+     with Pre => Value <= Item.Value_Count;
+   --  The symbol of a number's unit (ADR 0049, section 5), or "" if it
+   --  has none.
+
+   function Value_Prefixes
+     (Item  : Schema;
+      Value : Positive)
+      return Prefix_Kind
+     with Pre => Value <= Item.Value_Count;
+   --  How a number's unit is scaled for display: No_Prefixes if it has
+   --  no unit.
+
+   function Value_Epoch
+     (Item  : Schema;
+      Value : Positive)
+      return String
+     with Pre => Value <= Item.Value_Count;
+   --  The epoch of a number that is a moment, in ISO 8601 UTC, as
+   --  "1970-01-01T00:00:00Z", or "" if it isn't one.
+
    --  The getters each take a value of the record and Bytes, the encoding
    --  of one of its records. Each raises Constraint_Error for a value of
    --  another kind, and Format_Error if the record is cut short or

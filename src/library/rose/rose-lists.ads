@@ -19,6 +19,10 @@ package Rose.Lists is
    type Field_Kind is
      (Unsigned_Field, Signed_Field, Boolean_Field, Enumeration_Field,
       String_Field, Record_Field);
+
+   type Prefix_Kind is (No_Prefixes, Decimal, Binary);
+   --  How a number's unit is scaled for display, by the word that the
+   --  field table gives: 0, 1 or 2 (ADR 0049, section 5).
    --  The kind of a field, from its list's field table.
 
 end Rose.Lists;
