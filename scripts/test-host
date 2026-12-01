@@ -128,13 +128,20 @@ check "mkdir: it already exists" \
   "1 mkdir: cannot create directory 'sub': it already exists" "$code $err"
 run mkdir inner sub
 check "mkdir in a given directory" "0 inner" "$code $(ls "$WORK/sub")"
-run list
-check "list writes the entries in order" "a.txt
-b.txt
-c.txt
-sub  (directory)" "$out"
-run list sub
-check "list of a given directory" "inner  (directory)" "$out"
+# list writes a Core.Files.File_Info for each entry (#1218). show_files
+# reads a list of them and writes "NAME SIZE" for each, with the kind
+# after it for anything but an ordinary file. It is built only for the
+# host, in src/tests.
+
+show_files () { "$TESTS/show_files/build/host/bin/show_files" "$@"; }
+listed () {
+  (cd "$WORK" && "$UTILITIES/list/build/host/bin/list" "$@" | show_files)
+}
+check "list writes the entries in order" "a.txt $(wc -c < "$WORK/a.txt")
+b.txt $(wc -c < "$WORK/b.txt")
+c.txt $(wc -c < "$WORK/c.txt")
+sub 0 directory" "$(listed)"
+check "list of a given directory" "inner 0 directory" "$(listed sub)"
 run list nosuch
 check "list: no such directory" "1 list: no directory named 'nosuch'" \
   "$code $err"
@@ -164,12 +171,11 @@ run date
 check "date writes UTC" "0 1" "$code $(echo "$out" | grep -c ' UTC ')"
 
 # sort (#1226): a command generic over its records (idle#142), on lists of
-# Core.Files.File_Info that make_files writes from NAME:SIZE, read back as
-# "NAME SIZE" lines by show_files. Both are built only for the host, in
+# Core.Files.File_Info that make_files writes from NAME:SIZE, and
+# show_files reads back. make_files is built only for the host, in
 # src/tests.
 
 make_files () { "$TESTS/make_files/build/host/bin/make_files" "$@"; }
-show_files () { "$TESTS/show_files/build/host/bin/show_files" "$@"; }
 sort_list () { "$UTILITIES/sort/build/host/bin/sort" "$@"; }
 
 shown () { show_files | tr '\n' ' '; }
