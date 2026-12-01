@@ -450,10 +450,10 @@ package body Tests.Replacement is
       --  Auth, and the user's bank, home directory and user server, which
       --  auth makes in its own bank, are in a bank of the test's own,
       --  which it destroys at the end (#724). That is four processes at
-      --  once with the new version, as the install's self tests come
-      --  close to the kernel's 64 (#915). The table of kinds, and a
-      --  second user, with a record file, after the handover, add four
-      --  more.
+      --  once with the new version. The table of kinds, and a second
+      --  user, with a record file, after the handover, add four more. The
+      --  install's self tests come close to the kernel's limit of 80
+      --  (#913), past which a launch is refused.
 
       declare
          Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
