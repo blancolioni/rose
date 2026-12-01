@@ -30,6 +30,8 @@ package body Surface_Console.Windows is
    Timer_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Rights_Cap   : Rose.Capabilities.Capability := Null_Cap;
    System_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   Hosts_Cap    : Rose.Capabilities.Capability := Null_Cap;
+   Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
    Max_Windows : constant := 8;
@@ -80,6 +82,8 @@ package body Surface_Console.Windows is
       Drop (Timer_Cap);
       Drop (Rights_Cap);
       Drop (System_Cap);
+      Drop (Hosts_Cap);
+      Drop (Status_Cap);
    end End_Session;
 
    -----------------
@@ -149,6 +153,8 @@ package body Surface_Console.Windows is
             Timer_Service    => Timer_Cap,
             Rights_Service   => Rights_Cap,
             System_Directory => System_Cap,
+            Remote_Hosts_Service => Hosts_Cap,
+            Status_Service   => Status_Cap,
             Surface          => Surface_Cap,
             User             => User_Cap);
       end;
@@ -181,6 +187,19 @@ package body Surface_Console.Windows is
       when others =>
          null;
    end Release;
+
+   -----------------
+   -- Set_Network --
+   -----------------
+
+   procedure Set_Network
+     (Hosts  : Rose.Capabilities.Capability;
+      Status : Rose.Capabilities.Capability)
+   is
+   begin
+      Hosts_Cap := Hosts;
+      Status_Cap := Status;
+   end Set_Network;
 
    ------------------
    -- Set_Services --

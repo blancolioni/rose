@@ -45,6 +45,9 @@ package body Rose.Kernel.Heap is
    Free_Pages : Virtual_Page_Address := 0;
    --  The first of the pages given back by Free_Page, or zero. Each free
    --  page holds the next in its first word.
+   Free_Page_Count : Natural := 0;
+   --  How many pages Free_Pages holds, which Available_Heap counts: a
+   --  process's pages go back there when it ends (#1286).
    Next_Region         : Heap_Region_Index := 0;
    Initial_Physical_Bound : Physical_Page_Address;
    Initial_Virtual_Bound  : Virtual_Page_Address;
@@ -119,6 +122,7 @@ package body Rose.Kernel.Heap is
             pragma Import (Ada, Block);
          begin
             Free_Pages := Next;
+            Free_Page_Count := Free_Page_Count - 1;
             Block := (others => 0);
             return Page;
          end;
@@ -137,7 +141,8 @@ package body Rose.Kernel.Heap is
 
    function Available_Heap return Physical_Bytes is
    begin
-      return Physical_Bytes (Heap_Bound - Heap_End);
+      return Physical_Bytes (Heap_Bound - Heap_End)
+        + Physical_Bytes (Free_Page_Count) * Physical_Page_Bytes;
    end Available_Heap;
 
    ----------
@@ -162,6 +167,7 @@ package body Rose.Kernel.Heap is
    begin
       Next := Free_Pages;
       Free_Pages := Page;
+      Free_Page_Count := Free_Page_Count + 1;
    end Free_Page;
 
    --------------------------

@@ -6,6 +6,8 @@ package Rose.Kernel.Heap is
      (Required : Physical_Bytes);
 
    function Available_Heap return Physical_Bytes;
+   --  The heap below the bound that is not yet allocated, and the pages
+   --  that Free_Page gave back.
 
    procedure Increase_Heap_Bound
      (Start  : Physical_Address;
