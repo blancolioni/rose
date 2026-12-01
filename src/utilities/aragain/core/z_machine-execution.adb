@@ -18,6 +18,11 @@ package body Z_Machine.Execution is
    Variable       : constant Operand_Kind := 2;
    --  Operand types (standard, section 4.2). 3 is "omitted".
 
+   Type_Divisors : constant array (1 .. 4) of Byte := (64, 16, 4, 1);
+   --  Where each operand's type is in a byte of types, the first in the
+   --  top two bits. This is a table, not 4 ** (4 - I), because the
+   --  userland run-time system has no exponentiation of modular types.
+
    procedure Branch
      (M         : in out Machine;
       Condition : Boolean);
@@ -1055,7 +1060,7 @@ package body Z_Machine.Execution is
             Kind  : Operand_Kind;
          begin
             for I in Operand_Array'Range loop
-               Kind := Operand_Kind (Types / 4 ** (4 - I) mod 4);
+               Kind := Operand_Kind (Types / Type_Divisors (I) mod 4);
                exit when Kind = 3;
                Fetch_Operand (M, Kind, Operands (I));
                Count := I;

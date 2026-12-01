@@ -85,6 +85,8 @@ package body Z_Machine.Memory is
    begin
       if Image'Length < 64 then
          raise Machine_Error with "the story is too short for a header";
+      elsif Image (Image'First) not in 1 .. 8 then
+         raise Machine_Error with "this isn't a Z-machine story";
       elsif Image (Image'First) /= 3 then
          raise Machine_Error with
            "this is a version"
