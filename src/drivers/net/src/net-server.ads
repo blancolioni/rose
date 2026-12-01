@@ -29,9 +29,10 @@ package Net.Server is
 
    procedure Create_Server;
    --  Open the console, the timer and the card, ask the card for its
-   --  signal, and publish Network.Configuration. With no card (a MAC
-   --  address of 0), net serves its configuration and nothing else. On
-   --  a test install, it takes QEMU's address and asks for the gateway's.
+   --  signal, publish Network.Configuration, and start DHCP (#299). With
+   --  no card (a MAC address of 0), net serves its configuration and
+   --  loopback, and nothing else. On a test install, once DHCP has given
+   --  it an address, it asks for the gateway's.
 
    procedure Start_Server;
 
