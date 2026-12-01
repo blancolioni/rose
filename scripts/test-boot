@@ -173,6 +173,15 @@ set -- $(echo "$result" \
 console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
     || fail "the Timer test didn't run from petal"
 
+# Petal gives run_self_tests the network's Remote_Hosts and Status
+# (#1188), so the Network echo test runs from the prompt as well, when
+# the machine has a card.
+if [ "$NETWORK_CARD" = virtio ]; then
+    console_since "$mark" | grep -a "Network echo test" \
+        | grep -q -v "skipped" \
+        || fail "the Network echo test didn't run from petal"
+fi
+
 # The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
 # has to write it as UTF-8 (#1036).
 lambda=$(printf '\316\273')
@@ -356,6 +365,23 @@ type_text "cat x:y
 "
 wait_for_console "knows no scheme" 20 "$mark" \
     || fail "petal did not refuse a scheme"
+
+# Petal binds an in Network.Host word with the network's Remote_Hosts
+# (#1188). QEMU's user-mode network answers echoes from its gateway.
+# A word that isn't an address names no host.
+echo "Pinging from the prompt"
+if [ "$NETWORK_CARD" = virtio ]; then
+    mark=$(console_mark)
+    type_text "ping -c 2 10.0.2.2
+"
+    wait_for_console "^2 sent, 2 received" 30 "$mark" \
+        || { console_since "$mark"; fail "ping from the prompt had no replies"; }
+fi
+mark=$(console_mark)
+type_text "ping 10.0.2
+"
+wait_for_console "no host '10.0.2'" 20 "$mark" \
+    || { console_since "$mark"; fail "petal found a host for '10.0.2'"; }
 
 # An end of file logs out of petal (#458). Login then destroys the
 # session's bank, and makes a new one from the user's bank for the next

@@ -23,6 +23,8 @@ package body Session_Run is
    Timer_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Rights_Cap   : Rose.Capabilities.Capability := Null_Cap;
    System_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   Hosts_Cap    : Rose.Capabilities.Capability := Null_Cap;
+   Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
 
    procedure Release_Window;
    --  Release the terminal's window, which ends the terminal, and the
@@ -40,7 +42,9 @@ package body Session_Run is
       Clock    : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
-      System   : Rose.Capabilities.Capability)
+      System   : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability)
    is
    begin
       Console_Cap := Console;
@@ -51,6 +55,8 @@ package body Session_Run is
       Timer_Cap := Timer;
       Rights_Cap := Rights;
       System_Cap := System;
+      Hosts_Cap := Hosts;
+      Status_Cap := Status;
    end Keep;
 
    --------------------
@@ -93,7 +99,7 @@ package body Session_Run is
       begin
 
          --  Petal's roles and its User argument, as the console
-         --  supervisor gives them (#526, #1280). The call returns when
+         --  supervisor gives them (#526, #1280, #1188). The call returns when
          --  petal logs out.
 
          Rose.Core.Petal_Client.Call
@@ -110,6 +116,8 @@ package body Session_Run is
             Timer_Service    => Timer_Cap,
             Rights_Service   => Rights_Cap,
             System_Directory => System_Cap,
+            Remote_Hosts_Service => Hosts_Cap,
+            Status_Service   => Status_Cap,
             User             => User_Cap);
       end;
       Release_Window;

@@ -18,6 +18,7 @@ package Rose.Timer_Waits is
    --  Set a timer of Milliseconds, and return when it fires. The timer
    --  signals a cap for Wait_Bit (ADR 0006, section 7), so the expiry
    --  isn't lost even if it comes before Wait receives. Raises
-   --  Program_Error if the program has no Create_Signal cap.
+   --  Program_Error if the program has no Create_Signal cap, or no
+   --  Create_Endpoint cap.
 
 end Rose.Timer_Waits;

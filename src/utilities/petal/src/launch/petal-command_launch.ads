@@ -13,15 +13,22 @@ package Petal.Command_Launch is
       Terminal : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability);
    --  Use Commands, the command registry's Commands interface, to find
    --  commands, give Terminal, the console, to a command with the
    --  Console role (#454), give Clock, the clock's Clock interface, to
    --  one with the Clock_Service role (ADR 0020), give Timer, the timer
    --  server's Timer interface, to one with the Timer_Service role
-   --  (#1280), and ask Rights, the rights broker's Rights interface, for
-   --  the authority of a command's categorised roles (ADR 0021). Petal's
-   --  command declaration gives all five (rose-core-petal.idl).
+   --  (#1280), give Hosts and Status, the network's Remote_Hosts and
+   --  Status, to one with the Remote_Hosts_Service and Status_Service
+   --  roles, and bind in Network.Host and in Network.Service words with
+   --  Hosts (#1188), and ask Rights, the rights broker's Rights
+   --  interface, for the authority of a command's categorised roles (ADR
+   --  0021). Petal's command declaration gives all seven
+   --  (rose-core-petal.idl). Hosts and Status are null if there is no
+   --  network.
 
    procedure Run (Line : String);
    --  Run the command line Line: a command name and its arguments, as

@@ -697,6 +697,8 @@ package body Init.Users is
       Clock           : Rose.Capabilities.Capability;
       Rights          : Rose.Capabilities.Capability;
       System          : Rose.Capabilities.Capability;
+      Hosts           : Rose.Capabilities.Capability;
+      Status          : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -738,6 +740,8 @@ package body Init.Users is
           Clock,
           Rights,
           System,
+          Hosts,
+          Status,
           Auth,
           Sessions));
       Rose.System_Calls.Receive_Words (Params, 1);

@@ -256,6 +256,10 @@ package body Aragain_Terminals is
       Flush_Word (Item);
       Last := Text'First - 1;
 
+      --  The cursor is put back before each key is echoed, as well as
+      --  before each is read: another process can write to the console
+      --  while aragain waits for a key, which moves its cursor.
+
       loop
          Move (Item, Item.Column, Item.Row);
          Item.Console.Read_Key (Key, Modifiers);
@@ -279,6 +283,7 @@ package body Aragain_Terminals is
          then
             Last := Last + 1;
             Text (Last) := Character'Val (Natural (Key));
+            Move (Item, Item.Column, Item.Row);
             Put_Text (Item, (1 => Text (Last)));
             Item.Column := Item.Column + 1;
          end if;
