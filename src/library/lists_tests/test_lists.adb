@@ -1,6 +1,7 @@
 with Ada.Command_Line;
 with Ada.Containers.Vectors;
 with Ada.Streams;
+with Ada.Streams.Stream_IO;
 with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
@@ -98,6 +99,14 @@ procedure Test_Lists is
    procedure Write_Located (Channel : in out Pipe);
    --  A list of two Located.
 
+   Sample_Path : constant String := "../../../samples/files.list";
+   --  The sample list, from this directory, where make runs the tests.
+
+   procedure Write_Sample (Channel : in out Pipe);
+   --  The sample list, of Core.Files.File_Info, that a test install's
+   --  library has (#1217), for test-boot to show at the prompt: four
+   --  files, one with a name longer than the display form shows.
+
    -----------
    -- Check --
    -----------
@@ -152,7 +161,53 @@ procedure Test_Lists is
       Output.Flush;
    end Write_Located;
 
+   ------------------
+   -- Write_Sample --
+   ------------------
+
+   procedure Write_Sample (Channel : in out Pipe) is
+      use Rose.Interfaces.Files.Directory;
+      Output : File_Lists.Writer (Channel'Access, 64);
+
+      function Sample
+        (Name : String;
+         Kind : File_Kind;
+         Size : Natural)
+         return Files.File_Info
+      is ((Name => To_Unbounded_String (Name),
+           Kind => Kind,
+           Size => Rose.Interfaces.Core.Units.Bytes (Size)));
+
+   begin
+      Output.Put (Sample ("zork1.z3", Ordinary_File, 92_160));
+      Output.Put (Sample ("notes.txt", Ordinary_File, 1_234));
+      Output.Put (Sample ("samples", Directory, 0));
+      Output.Put
+        (Sample ("a-file-whose-name-is-longer-than-forty-characters.txt",
+                 Ordinary_File, 5_000_000));
+      Output.Flush;
+   end Write_Sample;
+
 begin
+   --  make sample-lists writes the sample list, and does nothing else.
+
+   if Ada.Command_Line.Argument_Count = 2
+     and then Ada.Command_Line.Argument (1) = "--write-sample"
+   then
+      declare
+         Channel : aliased Pipe;
+         File    : Ada.Streams.Stream_IO.File_Type;
+      begin
+         Write_Sample (Channel);
+         Ada.Streams.Stream_IO.Create
+           (File, Ada.Streams.Stream_IO.Out_File,
+            Ada.Command_Line.Argument (2));
+         Ada.Streams.Stream_IO.Write (File, Channel.Data (1 .. Channel.Last));
+         Ada.Streams.Stream_IO.Close (File);
+      end;
+      return;
+   end if;
+
 
    ---------------------
    -- Rose.Lists.Typed --
@@ -1259,6 +1314,36 @@ begin
             end if;
          end;
       end;
+   end;
+
+   --  The committed sample list is what Write_Sample writes now, so it
+   --  changes when Core.Files.File_Info does.
+
+   declare
+      Channel : aliased Pipe;
+      File    : Ada.Streams.Stream_IO.File_Type;
+   begin
+      Write_Sample (Channel);
+      Ada.Streams.Stream_IO.Open
+        (File, Ada.Streams.Stream_IO.In_File, Sample_Path);
+      declare
+         Size  : constant Ada.Streams.Stream_Element_Offset :=
+           Ada.Streams.Stream_Element_Offset
+             (Ada.Streams.Stream_IO.Size (File));
+         Bytes : Ada.Streams.Stream_Element_Array (1 .. Size);
+         Last  : Ada.Streams.Stream_Element_Offset;
+      begin
+         Ada.Streams.Stream_IO.Read (File, Bytes, Last);
+         Ada.Streams.Stream_IO.Close (File);
+         Check (Last = Channel.Last
+                and then Bytes (1 .. Last) = Channel.Data (1 .. Channel.Last),
+                "sample: samples/files.list is current"
+                & " (make sample-lists writes it)");
+      end;
+   exception
+      when Ada.Streams.Stream_IO.Name_Error =>
+         Check (False, "sample: no samples/files.list"
+                & " (make sample-lists writes it)");
    end;
 
    if Failures > 0 then

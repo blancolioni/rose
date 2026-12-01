@@ -3,12 +3,14 @@ with System.Storage_Elements;
 
 with Ada_Text_IO;
 
+with Rose.Core.Render_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Network.Host.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Users.Rights.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
@@ -345,6 +347,17 @@ package body Petal.Command_Launch is
       --  The command's standard output: petal's own, or the writer on the
       --  file it is redirected to.
 
+      Wants_Render : Boolean := False;
+      Have_Render  : Boolean := False;
+      Render_Open  : Boolean := False;
+      Render_Bank  : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+      Render_Input : Rose.Interfaces.Streams.Releasable_Writer.Client
+        .Releasable_Writer_Client;
+      --  A command whose records reach the console writes them to render,
+      --  petal's text adapter, which shows them as a table (ADR 0049,
+      --  section 6; #1217). Render runs in Render_Bank, a sub-bank of
+      --  petal's own, and Render_Input is its writer.
+
       Target       : Redirection := Output;
       --  Where standard output goes: Output, or the file given for an
       --  argument that defaults to Standard_Output, which is written as
@@ -396,6 +409,14 @@ package body Petal.Command_Launch is
 
       procedure Release_Network;
       --  Delete the caps that Bind_Network got for the command.
+
+      procedure Start_Render;
+      --  Launch render in Render_Bank, and make Output_Cap its writer's
+      --  Write cap, as a command's standard output is. Fail if it can't.
+
+      procedure End_Render;
+      --  If render was started: release its writer, which writes the
+      --  table, and destroy Render_Bank, which ends render.
 
       procedure Request_Role
         (Role : Role_Cap_Record;
@@ -674,6 +695,38 @@ package body Petal.Command_Launch is
                Fail ("no host '" & Address & "'");
          end;
       end Bind_Network;
+
+      ----------------
+      -- End_Render --
+      ----------------
+
+      procedure End_Render is
+      begin
+         if not Have_Render then
+            return;
+         end if;
+
+         if Render_Open then
+            begin
+               Render_Input.Close;
+            exception
+               when Invocation_Error =>
+                  Error ("render failed to show the records");
+            end;
+            Render_Open := False;
+         end if;
+
+         --  The bank is gone already if the session's bank was destroyed.
+
+         begin
+            Render_Bank.Destroy;
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+         Render_Bank.Close;
+         Have_Render := False;
+      end End_Render;
 
       ----------
       -- Fail --
@@ -1022,6 +1075,63 @@ package body Petal.Command_Launch is
          end case;
       end Set_Value;
 
+      ------------------
+      -- Start_Render --
+      ------------------
+
+      procedure Start_Render is
+         Taker : Rose.Capabilities.Capability;
+      begin
+         if Rose.System_Calls.Own_Bank.Cap = Rose.Capabilities.Null_Capability
+         then
+            Fail ("writes records, and petal has no bank for render");
+            return;
+         end if;
+
+         if not Own_Bank_Open then
+            Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
+            Own_Bank_Open := True;
+         end if;
+
+         declare
+            Sub : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                    Own_Bank.Create_Sub_Bank (0, 0);
+         begin
+            if Sub.Bank_Cap = Rose.Capabilities.Null_Capability then
+               Fail ("writes records, and petal has no bank for render");
+               return;
+            end if;
+            Render_Bank.Open (Sub.Bank_Cap);
+         end;
+         Have_Render := True;
+
+         declare
+            Found    : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+              Registry.Find ("render");
+            Endpoint : constant Rose.Capabilities.Capability :=
+              Found.Launch_Command (Render_Bank.Bank_Cap);
+         begin
+            if Endpoint = Rose.Capabilities.Null_Capability then
+               Fail ("writes records, and render can't be launched");
+               return;
+            end if;
+            Rose.Core.Render_Client.Call
+              (Endpoint        => Endpoint,
+               Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
+               Standard_Output => Rose.Standard_Streams.Standard_Output,
+               Canonical       => False,
+               Input           => Taker);
+            Rose.System_Calls.Delete_Cap (Endpoint);
+         end;
+
+         Render_Input.Open (Taker);
+         Render_Open := True;
+         Output_Cap := Render_Input.Get_Write_Cap;
+      exception
+         when Invocation_Error =>
+            Fail ("writes records, and render can't be started");
+      end Start_Render;
+
       -------------------
       -- Warn_Unneeded --
       -------------------
@@ -1299,9 +1409,9 @@ package body Petal.Command_Launch is
 
       --  A stream that carries records (#1216) goes to the console, which
       --  shows text, unless standard output is redirected, when the file
-      --  holds the list. Records to text need the text adapter (#1217),
-      --  and text to records is refused (ADR 0013, section 5), so for
-      --  now each is an error here, before the command starts.
+      --  holds the list. Records to text go through render, the text
+      --  adapter (#1217), and text to records is refused (ADR 0013,
+      --  section 5), as an error here, before the command starts.
 
       if not Failed then
          for Stream of Item.Streams (1 .. Item.Stream_Count) loop
@@ -1319,8 +1429,7 @@ package body Petal.Command_Launch is
                      Consumer => (if Input then Name else ""))
                   is
                      when Text_Adapter =>
-                        Fail ("writes " & Name & " records, which the"
-                              & " console can't show yet");
+                        Wants_Render := True;
                      when Refused =>
                         Fail ("reads " & Name & " records, and the console"
                               & " gives text");
@@ -1360,8 +1469,7 @@ package body Petal.Command_Launch is
             elsif Is_Output_Stream (Item, Argument)
               and then Target.Kind = Console_Output
             then
-               Fail ("writes" & What & " records, which the console can't"
-                     & " show yet");
+               Wants_Render := True;
             end if;
          end;
       end loop;
@@ -1376,7 +1484,12 @@ package body Petal.Command_Launch is
                & ", which petal can't give it yet");
       end if;
 
+      if not Failed and then Wants_Render then
+         Start_Render;
+      end if;
+
       if Failed then
+         End_Render;
          Release_Network;
          return;
       end if;
@@ -1583,6 +1696,7 @@ package body Petal.Command_Launch is
          end loop;
 
          if Failed then
+            End_Render;
             Release_Grants;
             Release_Command_Bank;
             Release_Network;
@@ -1600,6 +1714,7 @@ package body Petal.Command_Launch is
          Rose.Trace.Event ("launched");
          if Endpoint = Rose.Capabilities.Null_Capability then
             Fail ("cannot launch");
+            End_Render;
             Release_Grants;
             Release_Command_Bank;
             Release_Network;
@@ -1619,6 +1734,7 @@ package body Petal.Command_Launch is
          Rose.System_Calls.Receive_Words (Params, 2);
          Rose.System_Calls.Invoke_Capability (Params);
          Rose.Trace.Event ("reply received");
+         End_Render;
 
          if Gave_Console then
             Reset_Console;

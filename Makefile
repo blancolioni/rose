@@ -14,7 +14,7 @@ PROJDRIVERS=projects/drivers_$(ARCH).gpr
 DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
-LIBRARY=stories/zork1.z3
+LIBRARY=stories/zork1.z3 samples/files.list
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -201,6 +201,20 @@ test-surfaces:
 # generates first. CI runs them.
 
 LISTS_TESTS=src/library/lists_tests
+
+# The sample list that a test install's library has (#1217), as the host
+# tests write it. test-lists fails when the committed copy is stale.
+sample-lists: test-lists-build
+	cd $(LISTS_TESTS) && ./build/test_lists --write-sample \
+	    ../../../samples/files.list
+
+test-lists-build:
+	rm -rf $(LISTS_TESTS)/build/generated
+	mkdir -p $(LISTS_TESTS)/build/generated
+	$(IDLE) --target user -I interfaces \
+	    -o $(LISTS_TESTS)/build/generated \
+	    interfaces/*.idl $(LISTS_TESTS)/lists_test.idl
+	cd $(LISTS_TESTS) && gprbuild -q -P lists_tests.gpr
 
 test-lists:
 	rm -rf $(LISTS_TESTS)/build/generated

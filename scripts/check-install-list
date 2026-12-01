@@ -76,8 +76,8 @@ def main():
                         f"start with .")
             if action != "copy":
                 problem(number, "a library file's action is copy")
-            if line_flags:
-                problem(number, "a library file has no flags")
+            if line_flags not in ([], ["test_only"]):
+                problem(number, "a library file's only flag is test_only")
         else:
             if len(name) > MAX_NAME:
                 problem(number, "the name is too long")

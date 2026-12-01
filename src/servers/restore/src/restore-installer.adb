@@ -699,8 +699,15 @@ package body Restore.Installer is
                        "a library file's action is copy, and nothing "
                        & "else is copied");
                return;
-            elsif Action = Copy and then Count > 3 then
-               Refuse (Line_Number, "a library file has no flags");
+            elsif Action = Copy
+              and then (Count > 4
+                        or else (Count = 4
+                                 and then Line (Fields (4).First
+                                                .. Fields (4).Last)
+                                   /= "test_only"))
+            then
+               Refuse (Line_Number,
+                       "a library file's only flag is test_only");
                return;
             end if;
 
@@ -997,8 +1004,13 @@ package body Restore.Installer is
       Flag_Word      : Natural := 0;
       Flag_Bit       : Positive := 1;
    begin
+      --  A library file for the tests is copied only by a test install,
+      --  as a program for the tests is installed (#1217).
+
       if Action = Copy then
-         Copy_Library_File (Directory, Name);
+         if not Skip_Test_Program (Name, Flags) then
+            Copy_Library_File (Directory, Name);
+         end if;
          return;
       end if;
 

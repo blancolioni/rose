@@ -661,7 +661,7 @@ Its cursor's `Element` decodes the current record. It refuses a list of another 
 * *The `render` command* writes a list as text: as a table, or with `Canonical`, as one JSON line for each record.
   It serves a writer, which a command that writes records is given as its output; a table is written when the writer is released, since it needs every row for its columns' widths.
   Bytes that aren't a list are written as they are.
-  It is petal's text adapter (ADR 0013, section 5).
+  It is petal's text adapter (ADR 0013, section 5): petal launches it when a command's records reach the console, gives the command its writer, and releases the writer when the command ends.
 
 The core records and quantities that typed streams carry are in `Core.Files` and `Core.Units`.
 
