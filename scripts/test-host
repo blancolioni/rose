@@ -20,7 +20,8 @@ status=0
 pass () { echo "PASS $1"; }
 fail () { echo "FAIL $1"; status=1; }
 
-for name in echo cat list touch copy mkdir remove rename date sort head; do
+for name in echo cat list touch copy mkdir remove rename date sort head \
+    delve_map; do
   if [ ! -x "$UTILITIES/$name/build/host/bin/$name" ]; then
     echo "test-host: $name isn't built for the host (make host-commands)"
     exit 2
@@ -215,6 +216,29 @@ check "head of a long file" "10" "$(head_file "$WORK/text" | wc -l | tr -d ' ')"
 rm -f "$WORK/text"
 result=$(head_file "$WORK/missing" > /dev/null 2>&1; echo $?)
 check "head of a missing file fails" "1" "$result"
+
+# delve_map (#1271): the levels of delve, checked by check-level-map,
+# which knows the rules but not the generator's code.
+
+delve_map () { "$UTILITIES/delve_map/build/host/bin/delve_map" "$@"; }
+
+bad=""
+for seed in $(seq 1 50); do
+  delve_map --rooms "$seed" | python3 "$HERE/check-level-map" > /dev/null \
+    || bad="$bad $seed"
+done
+check "delve_map levels 1 to 50 keep to the rules" "" "$bad"
+check "delve_map: the same seed gives the same level" \
+  "$(delve_map --rooms 7)" "$(delve_map --rooms 7)"
+if [ "$(delve_map 7)" = "$(delve_map 8)" ]; then
+  fail "delve_map: seeds 7 and 8 give the same level"
+else
+  pass "delve_map: different seeds give different levels"
+fi
+check "delve_map writes 21 rows without --rooms" "21" \
+  "$(delve_map 7 | wc -l | tr -d ' ')"
+result=$(delve_map > /dev/null 2>&1; echo $?)
+check "delve_map with no seed is a wrong command line" "2" "$result"
 
 if [ $status -eq 0 ]; then
   rm -rf "$WORK"
