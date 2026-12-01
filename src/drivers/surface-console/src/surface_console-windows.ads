@@ -19,9 +19,10 @@ package Surface_Console.Windows is
 
    procedure Set_Services
      (Clock  : Rose.Capabilities.Capability;
+      Timer  : Rose.Capabilities.Capability;
       Rights : Rose.Capabilities.Capability;
       System : Rose.Capabilities.Capability);
-   --  The clock, the rights broker and the system directory.
+   --  The clock, the timer, the rights broker and the system directory.
 
    procedure End_Session;
    --  Release the windows opened for the session, and forget its caps.

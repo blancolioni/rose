@@ -20,11 +20,12 @@ interface Screens.Session_Console : Screens.Surface_Console is
 
    procedure Set_Services
      (Clock  : interface Time.Clock;
+      Timer  : interface Time.Timer;
       Rights : interface Users.Rights;
       System : interface Files.Fixed_Directory);
-   --  The rest of what a session is given: the clock, the rights broker
-   --  and the system directory. A call carries at most four caps, so the
-   --  session's caps come in two calls.
+   --  The rest of what a session is given: the clock, the timer (#1280),
+   --  the rights broker and the system directory. A call carries at most
+   --  four caps, so the session's caps come in two calls.
 
    procedure End_Session;
    --  The session has ended. No more windows open, and those that are
