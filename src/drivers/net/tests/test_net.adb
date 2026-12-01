@@ -119,6 +119,7 @@ procedure Test_Net is
    procedure Test_ICMP;
    procedure Test_IPv4;
    procedure Test_Link;
+   procedure Test_Loopback;
    procedure Test_Pings;
    procedure Test_UDP;
 
@@ -1180,6 +1181,139 @@ procedure Test_Net is
              Upper.Received = 4 and then Upper.Payload (1) = 9);
    end Test_Link;
 
+   -------------------
+   -- Test_Loopback --
+   -------------------
+
+   procedure Test_Loopback is
+      Device  : aliased Recorder;
+      L       : aliased Net.Links.Link (Device'Access);
+      P       : Net.Pings.Pinger (L'Access);
+      D       : Net.Datagrams.Endpoints (L'Access);
+      Started : Boolean;
+      Result  : Net.Echoes.Outcome;
+      Trip    : Time;
+      Sent    : Net.Links.Send_Result;
+      A, B    : Net.Datagrams.Endpoint_Id;
+      Took    : Net.Datagrams.Take_Result;
+      Buffer  : Octets (1 .. 8);
+      Last    : Index;
+
+      Home : constant IPv4_Address := 16#7F_00_00_01#;  --  127.0.0.1
+
+   begin
+      L.Start (Our_MAC);
+      P.Start (16#BEEF#);
+      D.Start;
+
+      Check ("127.0.0.0/8 is loopback",
+             Net.Addresses.Is_Loopback (Home)
+             and then Net.Addresses.Is_Loopback (16#7F_FF_FF_FF#)
+             and then not Net.Addresses.Is_Loopback (16#80_00_00_01#)
+             and then not Net.Addresses.Is_Loopback (Our_IP));
+      Check ("127.0.0.1 is local without an address",
+             L.Is_Local (Home) and then not L.Is_Local (Our_IP)
+             and then L.Source_For (Home) = Home
+             and then L.Source_For (Gateway_IP) = Any_Address);
+
+      --  An echo to 127.0.0.1, with no address: the request and its
+      --  reply go round the loop, and never reach the card.
+
+      P.Echo (100, 1, Home, 1_000, Started);
+      Check ("an echo to 127.0.0.1 waits in the loop queue",
+             Started and then L.Has_Looped and then Device.Sent = 0
+             and then not P.Has_Ended);
+      L.Deliver_Looped (103);
+      P.Take_Oldest (1, Result, Trip);
+      Check ("delivering it answers it, request and reply",
+             Result = Net.Echoes.Replied and then Trip = 3
+             and then not L.Has_Looped and then Device.Sent = 0
+             and then L.Counts.Looped = 2
+             and then P.Counts.Requests_Answered = 1);
+
+      --  The link's own address is local once it has one.
+
+      L.Set_Address (Our_IP, 24, Gateway_IP);
+      L.Add_Static (Gateway_IP, Gateway_MAC);
+      Check ("the link's own address is local",
+             L.Is_Local (Our_IP) and then L.Source_For (Home) = Home
+             and then L.Source_For (Gateway_IP) = Our_IP);
+      P.Echo (200, 1, Our_IP, 1_000, Started);
+      L.Deliver_Looped (201);
+      P.Take_Oldest (1, Result, Trip);
+      Check ("an echo to the link's own address goes round the loop",
+             Started and then Result = Net.Echoes.Replied
+             and then Device.Sent = 0 and then L.Counts.Looped = 4);
+
+      P.Echo (300, 1, 16#7F_01_02_03#, 1_000, Started);
+      L.Deliver_Looped (300);
+      P.Take_Oldest (1, Result, Trip);
+      Check ("so does one to any address in 127.0.0.0/8",
+             Started and then Result = Net.Echoes.Replied
+             and then Device.Sent = 0);
+
+      --  Martians: nothing from or to 127.0.0.0/8 comes from the wire.
+
+      declare
+         Request : Octets (1 .. Net.ICMP.Header_Size) := (others => 0);
+      begin
+         Net.ICMP.Put_Echo
+           (Request, Net.ICMP.Echo_Request, 1, 1, (1 .. 0 => 0));
+         L.Receive_Frame
+           (400, IPv4_Frame (Our_MAC, Home, Our_IP,
+                             Net.IPv4.Protocol_ICMP, Request));
+         L.Receive_Frame
+           (401, IPv4_Frame (Our_MAC, Gateway_IP, Home,
+                             Net.IPv4.Protocol_ICMP, Request));
+         Check ("packets from the wire from or to 127.0.0.0/8 are dropped",
+                L.Counts.Martians = 2 and then Device.Sent = 0
+                and then not L.Has_Looped);
+      end;
+
+      --  The queue is bounded.
+
+      for I in 1 .. Net.Links.Loop_Size loop
+         L.Send (500, Home, 99, (1, 2, 3), Sent);
+      end loop;
+      Check ("the loop queue holds Loop_Size packets",
+             Sent = Net.Links.Sent);
+      L.Send (500, Home, 99, (1, 2, 3), Sent);
+      Check ("and then is busy", Sent = Net.Links.Busy);
+      L.Deliver_Looped (501);
+      Check ("delivering a protocol with no receiver",
+             not L.Has_Looped
+             and then L.Counts.No_Receiver = Net.Links.Loop_Size);
+
+      L.Send (600, Home, 99, (1, 2, 3), Sent);
+      L.Forget_Neighbours;
+      Check ("a restore empties the loop queue", not L.Has_Looped);
+
+      --  Two UDP endpoints on 127.0.0.1, each the other's remote end: A
+      --  is given the first ephemeral port, and B the next.
+
+      D.Open (Home, Net.Datagrams.First_Ephemeral + 1, 0, A);
+      D.Open (Home, Net.Datagrams.First_Ephemeral, 0, B);
+      Check ("two endpoints on 127.0.0.1",
+             D.Local_Port (A) = Net.Datagrams.First_Ephemeral
+             and then D.Local_Port (B) = Net.Datagrams.First_Ephemeral + 1);
+      D.Send (700, A, (4, 5, 6), Sent);
+      Check ("a datagram to 127.0.0.1 waits in the loop queue",
+             Sent = Net.Links.Sent and then L.Has_Looped
+             and then Device.Sent = 0);
+      L.Deliver_Looped (701);
+      D.Take (B, Buffer, Last, Took);
+      Check ("and reaches the other endpoint",
+             Took = Net.Datagrams.Taken and then Last = 3
+             and then Buffer (1 .. 3) = (4, 5, 6)
+             and then not D.Is_Ready (A));
+      D.Send (702, B, (7, 8), Sent);
+      L.Deliver_Looped (703);
+      D.Take (A, Buffer, Last, Took);
+      Check ("and back",
+             Took = Net.Datagrams.Taken and then Last = 2
+             and then Buffer (1 .. 2) = (7, 8));
+   end Test_Loopback;
+
    ----------------
    -- Test_Pings --
    ----------------
@@ -1483,6 +1617,7 @@ begin
    Test_ARP;
    Test_IPv4;
    Test_Link;
+   Test_Loopback;
    Test_ICMP;
    Test_Echoes;
    Test_Pings;

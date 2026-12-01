@@ -260,6 +260,17 @@ package body Tests.Network is
                Check ("no echo from the gateway", False);
          end;
 
+         declare
+            Home : Rose.Interfaces.Network.Host.Host_Object'Class :=
+              Hosts.Get_Host ("127.0.0.1");
+         begin
+            Check ("a round trip to 127.0.0.1 of more than the timeout",
+                   Home.Echo (2_000) <= 2_000);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Check ("no echo from 127.0.0.1", False);
+         end;
+
          Check ("an address that doesn't parse",
                 Refuses (Hosts, "10.0.2"));
 

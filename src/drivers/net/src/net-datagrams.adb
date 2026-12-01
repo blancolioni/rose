@@ -262,11 +262,10 @@ package body Net.Datagrams is
       end if;
 
       --  An endpoint is connected, so a datagram to a broadcast address
-      --  is for none of them.
+      --  is for none of them. One to 127.0.0.0/8 comes from this host
+      --  (#1318).
 
-      if not Item.Link.Has_Address
-        or else Destination /= Item.Link.Address
-      then
+      if not Item.Link.Is_Local (Destination) then
          Item.Stats.Unmatched := Item.Stats.Unmatched + 1;
          return;
       end if;
@@ -350,9 +349,7 @@ package body Net.Datagrams is
       begin
          Net.UDP.Put
            (Datagram,
-            Source           =>
-              (if Item.Link.Has_Address then Item.Link.Address
-               else Any_Address),
+            Source           => Item.Link.Source_For (E.Remote),
             Destination      => E.Remote,
             Source_Port      => E.Local_Port,
             Destination_Port => E.Remote_Port,

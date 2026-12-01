@@ -33,6 +33,11 @@ package Net.Addresses is
    is ((Address and Mask (Length)) = (Network and Mask (Length)));
    --  Whether Address is on the network of Network with prefix Length.
 
+   function Is_Loopback (Address : IPv4_Address) return Boolean
+   is ((Address and 16#FF00_0000#) = 16#7F00_0000#);
+   --  Whether Address is in 127.0.0.0/8, the host's own loopback
+   --  network, which is never on the wire (RFC 1122, 3.2.1.3).
+
    function Subnet_Broadcast
      (Address : IPv4_Address;
       Length  : Prefix_Length)

@@ -262,7 +262,7 @@ On a test install, with `self-tests` on the kernel's command line, the driver se
 
 === `net`
 
-The network stack (ADR 0007, #296): Ethernet, ARP, IPv4, ICMP and UDP for now, on one card.
+The network stack (ADR 0007, #296): Ethernet, ARP, IPv4, ICMP and UDP for now, on one card, and loopback.
 
 Provides:: `Network.Stack` (#297), published, which is `Network.Full_Access` and `Network.Configuration` together; `Remote_Hosts` restricted to a network; a `Host` for each address; a `Service` for each port on one; a `Datagram` for each endpoint opened on a service (#298); and `Restorable`.
 Requests:: `create-endpoint`, `rescind-endpoint`, `create-signal`, `timer`, `get-ticks` and `boot-tag 1` (the kernel's command line). The installer gives it the card's `Network_Device` and then the console (`requires_network_device`): it is the only program given two capabilities.
@@ -273,8 +273,9 @@ Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make 
 
 * **Frames come up as a signal** (ADR 0007, section 2). `net` gives the card a signal capability with `Notify`; when the signal comes, it takes frames with `Receive_Frame` until there are none. It calls only the card and the timer, which answer at once.
 * **ARP** keeps 32 neighbours. It answers requests for its address, and learns from ARP as RFC 826 says. It holds one packet for each neighbour it is asking for, asks three times a second apart, and then gives the packet back to its protocol as unreachable. It forgets an answer after ten minutes.
-* **IPv4** sends to hosts on the link, or through the gateway, and never fragments. It accepts packets for its address and for broadcasts, and drops fragments. Without an address, it sends and accepts only broadcasts, from `0.0.0.0`, as DHCP will need (#299).
-* **ICMP** (`Net.Pings`) answers echo requests for its address, and not those sent to a broadcast address. A destination unreachable fails the echo that it quotes, or goes to the protocol whose packet it quotes.
+* **IPv4** sends to hosts on the link, or through the gateway, and never fragments. It accepts packets for its address and for broadcasts, and drops fragments, and packets from or to 127.0.0.0/8, which never come from the wire (RFC 1122). Without an address, it sends and accepts only broadcasts, from `0.0.0.0`, as DHCP will need (#299).
+* **Loopback** (#1318): a packet for the host itself, to 127.0.0.0/8 or to its own address, never reaches the card. The link keeps up to 8 in a loop queue, and `net` raises a signal of its own, a bit apart from the card's, and delivers them to their protocols when it comes, as if they had arrived. A protocol is never called back from inside its own send, so an `Echo` is held before its reply comes. 127.0.0.0/8 works with no address and no card, so `ping 127.0.0.1` works before DHCP (#299).
+* **ICMP** (`Net.Pings`) answers echo requests for its address and for 127.0.0.0/8, and not those sent to a broadcast address. A destination unreachable fails the echo that it quotes, or goes to the protocol whose packet it quotes.
 * **`Remote_Hosts`**: `Get_Host` gives the `Host` for an address in the set, and `Restrict` the addresses in both networks. The whole network is the stack itself, and each restricted set is an object of its own.
 * **`Host`** is one object for each address, kept for good: it holds authority, not state (ADR 0007, section 3). `Echo` sends an echo request and holds the call (#1072). When an echo ends, `net` runs the host's held calls again in order, and each answers once the oldest echo has ended, so the callers on one host are answered in the order they asked. `Get_Service` gives the `Service` for a port, from 1 to 65535.
 * **`Service`** is one object for each address and port, kept for good like a `Host`. `Open_Datagram` opens a datagram endpoint, and `Connect` fails until TCP (#301), as does `Get_Local_Port`.
@@ -282,7 +283,7 @@ Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make 
 * **`Datagram`** is one object for each endpoint. `Send` sends one datagram. `Receive` takes the oldest, cut short to the caller's buffer, and holds the call while there is none (#1072), until `Notify` gives a signal capability: then `net` raises the signal when a datagram arrives, and `Receive` returns nothing rather than waiting. A destination unreachable that quotes one of the endpoint's datagrams makes the next `Receive` fail, once. `Release` frees the port and the buffers, and rescinds the endpoint's capabilities, so that none of them reaches the next endpoint opened in its place; a `Receive` still held then fails.
 * **Deadlines** are the timer's: `net` sets a timer, with a signal capability, for the next deadline of ARP or of an echo. The time is the kernel's tick count, in milliseconds.
 * **`Set_Static`** gives it an address, a prefix and a gateway, and empties the name servers. `Use_DHCP` and `Renew_Lease` fail until #299.
-* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, fails the echoes that were waiting, empties the datagram endpoints' queues, and keeps its address and its endpoints (ADR 0007, section 6).
+* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, empties the loop queue, fails the echoes that were waiting, empties the datagram endpoints' queues, and keeps its address and its endpoints (ADR 0007, section 6).
 * **The ICMP identifier** comes from `Rose.Random`, so that someone off the path can't forge replies (#1260).
 * **It isn't replaceable yet** (#1262): an update replaces a command, and `net` is launched as a driver.
 

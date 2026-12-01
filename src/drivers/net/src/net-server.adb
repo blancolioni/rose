@@ -46,6 +46,10 @@ package body Net.Server is
 
    Card_Signal_Bit  : constant := 8;
    Timer_Signal_Bit : constant := 9;
+   Loop_Signal_Bit  : constant := 10;
+   --  net raises its loop signal itself, when packets for the host wait
+   --  in the link's loop queue (#1318). It has its own bit, not the
+   --  card's, so that loopback works without a card.
 
    Max_Name_Servers : constant := 4;
    Max_Hosts        : constant := 256;
@@ -304,6 +308,8 @@ package body Net.Server is
                     Rose.Capabilities.Null_Capability;
    Timer_Signal : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
+   Loop_Signal  : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
 
    Timer_Due : Time := Time'Last;
    --  When the earliest timer that is set will expire, or Time'Last if
@@ -374,6 +380,9 @@ package body Net.Server is
    procedure On_Card_Signal;
    --  Frames have arrived: give each to the link.
 
+   procedure On_Loop_Signal;
+   --  Packets for the host wait: deliver them, and answer what they end.
+
    procedure On_Timer_Signal;
    --  A timer has expired: let the link and the pinger do what is due.
 
@@ -389,7 +398,8 @@ package body Net.Server is
 
    procedure Reschedule;
    --  Set a timer for the next deadline of the link or the pinger, unless
-   --  one is set for that time or earlier.
+   --  one is set for that time or earlier, and raise the loop signal if
+   --  packets wait in the link's loop queue.
 
    function Random_16 return Interfaces.Unsigned_16;
    --  Two bytes from Rose.Random, which someone off the path shouldn't
@@ -566,10 +576,13 @@ package body Net.Server is
       Rose.Interfaces.Time.Timer.Client.Open (Timer, Timer_Cap);
       Timer_Signal := Rose.System_Calls.Create_Signal_Cap (Timer_Signal_Bit);
       Card_Signal := Rose.System_Calls.Create_Signal_Cap (Card_Signal_Bit);
+      Loop_Signal := Rose.System_Calls.Create_Signal_Cap (Loop_Signal_Bit);
       Rose.Server.Set_Signal_Handler
         (Context, Timer_Signal_Bit, On_Timer_Signal'Access);
       Rose.Server.Set_Signal_Handler
         (Context, Card_Signal_Bit, On_Card_Signal'Access);
+      Rose.Server.Set_Signal_Handler
+        (Context, Loop_Signal_Bit, On_Loop_Signal'Access);
 
       --  The card's process serves Network_Device with or without a
       --  card, and gives a MAC address of 0 without one.
@@ -984,6 +997,18 @@ package body Net.Server is
       Reschedule;
    end On_Card_Signal;
 
+   --------------------
+   -- On_Loop_Signal --
+   --------------------
+
+   procedure On_Loop_Signal is
+   begin
+      Link.Deliver_Looped (Now);
+      Answer_Echoes;
+      Answer_Datagrams;
+      Reschedule;
+   end On_Loop_Signal;
+
    ---------------------
    -- On_Timer_Signal --
    ---------------------
@@ -1190,6 +1215,15 @@ package body Net.Server is
       Deadline : constant Time :=
         Time'Min (Link.Next_Deadline, Pinger.Next_Deadline);
    begin
+      if Link.Has_Looped then
+         declare
+            Params : aliased Rose.Invocation.Invocation_Record;
+         begin
+            Rose.System_Calls.Initialize_Send (Params, Loop_Signal);
+            Rose.System_Calls.Invoke_Capability (Params);
+         end;
+      end if;
+
       if Deadline = Time'Last or else Deadline >= Timer_Due then
          return;
       end if;
