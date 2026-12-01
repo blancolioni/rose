@@ -1,0 +1,27 @@
+open mailbox
+take leaflet
+read leaflet
+south
+east
+open window
+west
+west
+take lamp
+take sword
+move rug
+open trap door
+turn on lamp
+down
+inventory
+score
+$verify
+save
+drop sword
+inventory
+restore
+inventory
+restart
+y
+look
+quit
+y
