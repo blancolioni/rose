@@ -12,6 +12,8 @@ with Rose.Interfaces.Caps.Bank_Constructor;
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Commands.Lookup;
 with Rose.Interfaces.Files.Fixed_Directory;
+with Rose.Interfaces.Network.Remote_Hosts;
+with Rose.Interfaces.Network.Status;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Session_Console;
@@ -93,6 +95,12 @@ package body Surface_Console.Server is
       Rights : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
       System : in out
         Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class);
+
+   overriding procedure Set_Network
+     (Item   : in out Console;
+      Hosts  : in out
+        Rose.Interfaces.Network.Remote_Hosts.Remote_Hosts_Object'Class;
+      Status : in out Rose.Interfaces.Network.Status.Status_Object'Class);
 
    overriding procedure End_Session (Item : in out Console);
 
@@ -552,6 +560,22 @@ package body Surface_Console.Server is
       Surface_Console.Display.Set_Server
         (Server.Launch_Cap, Cap_Set_Service.Bank_Constructor_Cap);
    end Set_Display_Server;
+
+   -----------------
+   -- Set_Network --
+   -----------------
+
+   overriding procedure Set_Network
+     (Item   : in out Console;
+      Hosts  : in out
+        Rose.Interfaces.Network.Remote_Hosts.Remote_Hosts_Object'Class;
+      Status : in out Rose.Interfaces.Network.Status.Status_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Network
+        (Hosts.Remote_Hosts_Cap, Status.Status_Cap);
+   end Set_Network;
 
    ------------------
    -- Set_Services --

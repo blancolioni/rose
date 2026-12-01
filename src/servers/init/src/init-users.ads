@@ -89,6 +89,8 @@ package Init.Users is
       Clock           : Rose.Capabilities.Capability;
       Rights          : Rose.Capabilities.Capability;
       System          : Rose.Capabilities.Capability;
+      Hosts           : Rose.Capabilities.Capability;
+      Status          : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -97,7 +99,9 @@ package Init.Users is
    --  launch call with its Supervisor interface, Control, and launches
    --  login once it is restored, or once Control's Start is called.
    --  Sessions is the console's Session_Console, which opens windows for
-   --  a session (#586), or null.
+   --  a session (#586), or null. Hosts and Status are net's Remote_Hosts
+   --  and Status, which petal binds network words and roles with
+   --  (#1188), or null if there is no network.
    --  False if it can't be launched.
 
    procedure Start_Console (Control : Rose.Capabilities.Capability);

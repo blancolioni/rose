@@ -1247,6 +1247,8 @@ package body Init.Run is
          Clock           => Clock_Cap,
          Rights          => Rights_Cap,
          System          => System_Directory_Cap,
+         Hosts           => Network_Hosts_Cap,
+         Status          => Network_Status_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Control         => Supervisor_Control)

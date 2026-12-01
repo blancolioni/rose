@@ -41,6 +41,13 @@ package body Rose.Timer_Waits is
               Rose.Interfaces.Processes.Signalled.Signal_Endpoint);
       end if;
 
+      --  Without a Create_Endpoint cap there is nothing to receive the
+      --  signal on, and the loop below would never end.
+
+      if Receive_Cap = Rose.Capabilities.Null_Capability then
+         raise Program_Error with "no endpoint cap for the timer";
+      end if;
+
       declare
          Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
                     Timer.Set_Timer (Milliseconds, Signal_Cap);
