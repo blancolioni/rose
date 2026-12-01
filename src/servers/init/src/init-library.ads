@@ -14,9 +14,11 @@ package Init.Library is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Linking         : out Rose.Capabilities.Capability);
-   --  Launch a directory as a command, against init's own bank. Served
+   --  Launch a directory as a command, against init's own bank, with the
+   --  table of kinds Kinds, or none if it is null (ADR 0047). Served
    --  is its Writable_Directory, and Linking its Protecting_Directory,
    --  the directory command's Served and Linking results (ADR 0036,
    --  sections 7 and 8). Its Control is deleted, so the directory isn't

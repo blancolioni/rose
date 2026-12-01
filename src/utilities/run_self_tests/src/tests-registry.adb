@@ -523,6 +523,7 @@ package body Tests.Registry is
             then Rose.System_Calls.Own_Bank.Cap
             else Bank));
       Registry : Rose.Capabilities.Capability;
+      Control  : Rose.Capabilities.Capability;
       Table    : Rose.Interfaces.Files.Kind_Registry.Client
         .Kind_Registry_Client;
       File     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
@@ -536,7 +537,10 @@ package body Tests.Registry is
       Rose.Core.Kinds_Client.Call
         (Endpoint        => Endpoint,
          Create_Endpoint => Create_Endpoint,
-         Registry        => Registry);
+         Cap_Set_Service => Cap_Sets,
+         Registry        => Registry,
+         Control         => Control);
+      Rose.System_Calls.Delete_Cap (Control);
       Table.Open (Registry);
       Table.Add_Kind (Test_Kind, File);
       Table.Add_Kind (Records_Kind, Records);

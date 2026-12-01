@@ -366,13 +366,15 @@ check_install () {
     # The test of Replaceable needs the cap set server too (#865), and the
     # tests of replacing a running server need mem's Replacer, which only
     # the install's run has: a process (#866), a file server with files
-    # open (#867), and a user server, a directory and auth (#831).
+    # open (#867), a user server, a directory and auth (#831), and the
+    # table of kinds (#1157).
     check_install_test "Replacement test"
     check_install_test "Replace process test"
     check_install_test "Replace file test"
     check_install_test "Replace user test"
     check_install_test "Replace directory test"
     check_install_test "Replace auth test"
+    check_install_test "Replace kinds test"
 
     # The tests that need a bank of their own skip themselves in petal's
     # runs, so only the install's run checks them (#982).

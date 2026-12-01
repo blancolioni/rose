@@ -8,21 +8,27 @@ command Rose.Core.Auth : Caps.Create_Endpoint, Commands.Find_Command, Caps.Cap_S
           home directory. It then keeps serving them. It gives each
           home directory the cap set server's Constructor, its
           Cap_Set_Service, which the directory gives each of its files
-          (#867).
+          (#867), and its table of the kinds of file, Kinds, so that a
+          user can create files of a kind, such as record files (ADR
+          0047, #1157).
 
           A new version of the program can take over from a running one
           (ADR 0032, #831). Its state is the users: each one's name and
           password hash, and the caps it holds for each, the user's User
           interface and the Replaceable interfaces of the user's server
-          and home directory, which only auth holds. Find_Command and
-          Cap_Set_Service are its arguments, which the handover passes on
-          (#901), so a new version is launched with Previous alone. A
+          and home directory, which only auth holds. Find_Command,
+          Cap_Set_Service and Kinds are its arguments, which the handover
+          passes on (#901), so a new version is launched with Previous
+          alone. A
           saved state has no caps, so auth with users can't be restored
           from one.
           """,
        Server      => Auth_Server.Start_Server,
        Replaceable => Auth_Server
 is
+   Kinds : in Files.Kind_Table
+     with Help => "the kinds of file that home directories can create,"
+                  & " or none if null";
    Auth : out Users.Auth
      with Help => "the Auth interface, for logging in";
    Admin : out Users.Auth_Admin

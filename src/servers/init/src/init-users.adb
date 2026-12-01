@@ -18,6 +18,8 @@ with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
+with Rose.Interfaces.Files.Kind_Registry.Client;
+with Rose.Interfaces.Records.Sequence;
 with Rose.Build;
 with Rose.Views;
 
@@ -298,6 +300,7 @@ package body Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability)
    is
@@ -412,7 +415,7 @@ package body Init.Users is
       --  isn't replaced by an update.
 
       Init.Library.Launch_Directory
-        (Find_Cap, Create_Endpoint, Cap_Sets, Served, Linking);
+        (Find_Cap, Create_Endpoint, Cap_Sets, Kinds, Served, Linking);
       if Served = Rose.Capabilities.Null_Capability then
          return;
       end if;
@@ -559,6 +562,7 @@ package body Init.Users is
       Create_Endpoint : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Auth            : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -588,12 +592,14 @@ package body Init.Users is
 
       --  Its roles' caps, as src/utilities/auth/rose-core-auth.idl
       --  declares them: Create_Endpoint, Find_Command, then
-      --  Cap_Set_Service; and its results Auth, Admin and Control.
+      --  Cap_Set_Service; its argument Kinds; and its results Auth, Admin
+      --  and Control.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
       Rose.System_Calls.Send_Cap (Params, Commands);
       Rose.System_Calls.Send_Cap (Params, Cap_Sets);
+      Rose.System_Calls.Send_Cap (Params, Kinds);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -622,6 +628,99 @@ package body Init.Users is
       Rose.Interfaces.Screens.Supervisor.Client.Open (Supervisor, Control);
       Rose.Interfaces.Screens.Supervisor.Client.Start (Supervisor);
    end Start_Console;
+
+   -----------------
+   -- Start_Kinds --
+   -----------------
+
+   procedure Start_Kinds
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Table           : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Words.Word;
+      Kinds_Launch   : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "kinds");
+      Records_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "records");
+
+      Kind_Table_Ancestor : constant := 1;
+      --  Asked for its first ancestor, a Kind_Registry interface cap gives
+      --  Kind_Table, as the generated clients ask for it.
+
+      Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Records  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Registry : Rose.Interfaces.Files.Kind_Registry.Client
+        .Kind_Registry_Client;
+      Endpoint : Rose.Capabilities.Capability;
+      Params   : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Table := Rose.Capabilities.Null_Capability;
+
+      if Kinds_Launch = Rose.Capabilities.Null_Capability
+        or else Records_Launch = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Kinds_Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  Its roles' caps, as src/drivers/kinds/rose-core-kinds.idl
+      --  declares them: Create_Endpoint, then Cap_Set_Service; and its
+      --  results Registry and Control. Nothing keeps Control: an update
+      --  replaces kinds as it does every restored server that answers
+      --  Replaceable (ADR 0031, section 4).
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
+      Rose.System_Calls.Send_Cap (Params, Cap_Sets);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 2);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return;
+      end if;
+
+      Rose.System_Calls.Delete_Cap (Params.Caps (1));
+      Rose.Interfaces.Files.Kind_Registry.Client.Open
+        (Registry, Params.Caps (0));
+
+      --  The record file (ADR 0047, sections 4 and 5).
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Records, Records_Launch);
+      Rose.Interfaces.Files.Kind_Registry.Client.Add_Kind
+        (Registry, Rose.Interfaces.Records.Sequence.Sequence_Interface,
+         Records);
+
+      if not Rose.Interfaces.Files.Kind_Registry.Client.Has_Error then
+         Rose.System_Calls.Initialize_Send
+           (Params,
+            Rose.Interfaces.Files.Kind_Registry.Client.Get_Interface_Cap
+              (Registry));
+         Rose.System_Calls.Send_Word
+           (Params, Rose.Words.Word (Kind_Table_Ancestor));
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if not Params.Control.Flags (Rose.Invocation.Error) then
+            Table := Params.Caps (0);
+         end if;
+      end if;
+
+      Rose.Interfaces.Files.Kind_Registry.Client.Close (Registry);
+   end Start_Kinds;
 
    ------------------
    -- Start_Rights --

@@ -80,6 +80,13 @@ if grep -q "init: cannot copy\|init: unable to create the library" \
     fail "init did not make the library"
 fi
 
+# The table of kinds (#1157), which init gives the system directory and
+# auth, and auth each home. A home without one makes only ordinary files,
+# which no other check would notice.
+if grep -q "init: unable to start kinds" "$CONSOLE"; then
+    fail "init did not start kinds"
+fi
+
 echo "Booting from the disk, which restores the install's checkpoint"
 start_qemu
 choose_last_entry

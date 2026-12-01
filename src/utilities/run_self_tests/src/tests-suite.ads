@@ -106,6 +106,7 @@ package Tests.Suite is
                    Tests.Replacement.Replace_File_Test'Access,
                    Tests.Replacement.Replace_Directory_Test'Access,
                    Tests.Replacement.Replace_Auth_Test'Access,
+                   Tests.Replacement.Replace_Kinds_Test'Access,
                    Tests.Replacement.Replace_User_Test'Access,
                    Tests.Network.Echo_Test'Access,
                    Tests.Network.Datagram_Test'Access,
