@@ -382,8 +382,8 @@ The default entries of the install media's GRUB menu and the disk's keep the fra
 The persistent console, and the terminal, on the screen's surface (ADR 0005, ADR 0022, #653): `vga-console`'s successor when the boot loader gives a framebuffer.
 
 Provides:: `Terminal`, as `vga-console` does.
-Requests:: `create-endpoint` and `create-signal`; and, from `restore`, the `screen` driver's surface.
-Used by:: Everything installed after it, as its standard output, and the shell, as `vga-console` is.
+Requests:: `create-endpoint`, `create-signal` and `rescind-endpoint`; and, from `restore`, the `screen` driver's surface.
+Used by:: Everything installed after it, as its standard output, and the shell, as `vga-console` is; and `supervisor`, through `Session_Console`, for the terminal windows (see <<The Display>>).
 
 * *It shares its cells and its line discipline with `vga-console`* (`src/drivers/text-console`).
   The cells are drawn into the surface's buffer, which it maps shared with `Rose.Shared_Regions`, with the Spleen font of `Rose.Drawing.Text`, light grey on black, with an underline cursor.
@@ -468,7 +468,7 @@ Used by:: `init`, which launches it at the end of an install.
 
 * *It launches nothing until it is restored,* or until `init` calls `Start` on an install that doesn't restart, so that nothing reads the console before the restart (#512).
 * *It launches `login`, and waits for the user it gives.* If the call fails, as it does when a restore has ended the transient `login`, it launches `login` again.
-* *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. Among them are its `Create_Signal` cap and the timer, which petal gives to the commands that have those roles, so that they can wait (#1280), and the network's `Remote_Hosts` and `Status`, which petal binds network words and roles with (#1188). A terminal window's petal gets the same caps, through the console's `Session_Console`. It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
+* *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. Among them are its `Create_Signal` cap and the timer, which petal gives to the commands that have those roles, so that they can wait (#1280), and the network's `Remote_Hosts` and `Status`, which petal binds network words and roles with (#1188). A terminal window's petal gets the same caps, through the console's `Session_Console`. It also asks the console for the session's `Window_Opener`, which petal gives to the `terminal` command, or a null cap when there is no display server (#1270). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
 * *A user with no first program is refused.*
 * *It is always in one of its two calls,* and never receives again once it has started. A restore during a session finds it waiting for `petal` (#519).
 
@@ -514,7 +514,15 @@ Used by:: `init`, which launches it on a first boot, with the clock's `Clock_Adm
 * *It writes a line to standard output for every request,* with the user, the role, its category, whether it was under `sudo`, and whether it was granted.
 * *The policy and the grants are in the process's memory,* so they persist with it.
 
-=== `terminal`
+=== `window-terminal`
 
-The source of this driver is in `src/drivers`, but the build does not include it.
-`terminal` serves a `Writer` that writes to an output device.
+A text terminal in a window of the display server (#586): the console's cells and line discipline, on a surface that the console gives it.
+
+Provides:: `Terminal`, to the session it launches, and `Resource`, which that session releases when its program ends.
+Requests:: The caps that petal needs, among them the console's `Window_Opener` for the session (#1270), and the surface and the user.
+Used by:: `surface-console`, which launches it when a window is asked for, with Ctrl+Alt+Return or the `terminal` command.
+
+* *It launches `session`,* which runs the user's first program on it and waits.
+  A process can't serve a terminal and wait in a call at once, so they are two.
+* *It drops chords with Control and Alt,* so the program in the window never sees them.
+* *It ends when the program ends, or when a Close event asks it to,* and releases its surface first.

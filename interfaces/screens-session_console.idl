@@ -37,6 +37,12 @@ interface Screens.Session_Console : Screens.Surface_Console is
    procedure End_Session;
    --  The session has ended. No more windows open, and those that are
    --  open are released: their sessions end with the session's bank, and
-   --  the display server can't see them go.
+   --  the display server can't see them go. The session's Window_Opener
+   --  is rescinded.
+
+   function Window_Opener return interface Screens.Window_Opener;
+   --  The session's way to open windows (#1270), which the supervisor
+   --  gives to petal. It opens them as Ctrl+Alt+Return does, and works
+   --  until the session ends. It fails if no session is set.
 
 end Screens.Session_Console;

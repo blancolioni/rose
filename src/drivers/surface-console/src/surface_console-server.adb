@@ -19,6 +19,9 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Session_Console;
 with Rose.Interfaces.Screens.Session_Console.Server;
 with Rose.Interfaces.Screens.Terminal;
+with Rose.Interfaces.Screens.Window_Opener;
+with Rose.Interfaces.Screens.Window_Opener.Client;
+with Rose.Interfaces.Screens.Window_Opener.Server;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock;
 with Rose.Interfaces.Time.Timer;
@@ -108,6 +111,34 @@ package body Surface_Console.Server is
      (Item : in out Console)
       return Rose.Capabilities.Capability;
 
+   overriding function Window_Opener
+     (Item : in out Console)
+      return Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
+   --  The session's Window_Opener (#1270), or raise if no session is set.
+
+   package Opener_Server renames
+     Rose.Interfaces.Screens.Window_Opener.Server;
+
+   --  The session's way to open windows (#1270). It is attached once.
+   --  When a session ends, the console rescinds its cap: every copy that
+   --  the session was given fails, wherever it went, and the copies that
+   --  the next session is given work.
+
+   type Opener is limited new Opener_Server.Window_Opener_Interface
+     with null record;
+
+   overriding procedure Open_Window (Item : in out Opener);
+
+   overriding function Window_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability;
+
+   procedure Start_Opener;
+   --  A session is set: give the windows a copy of the opener's cap.
+
+   procedure End_Opener;
+   --  The session has ended: rescind the copies of the opener's cap.
+
    overriding procedure Read
      (Item   : in out Console;
       Buffer : out Ada.Streams.Stream_Element_Array;
@@ -194,6 +225,9 @@ package body Surface_Console.Server is
 
    Server_Context : Rose.Server.Server_Context;
    The_Console    : aliased Console;
+   The_Opener     : aliased Opener;
+   Opener_Set     : Boolean := False;
+   --  A session is set, and its copies of the opener's cap work.
 
    Console_Buffer : Storage_Array (1 .. 4096)
      with Alignment => 4096;
@@ -259,6 +293,19 @@ package body Surface_Console.Server is
       Surface_Console.Line_Discipline.Set_Editing (True);
    end Enable_Line_Editing;
 
+   ----------------
+   -- End_Opener --
+   ----------------
+
+   procedure End_Opener is
+   begin
+      if Opener_Set then
+         Rose.System_Calls.Rescind_Cap
+           (Opener_Server.Cap_Of (Server_Context, The_Opener));
+         Opener_Set := False;
+      end if;
+   end End_Opener;
+
    -----------------
    -- End_Session --
    -----------------
@@ -267,6 +314,7 @@ package body Surface_Console.Server is
       pragma Unreferenced (Item);
    begin
       Surface_Console.Windows.End_Session;
+      End_Opener;
    end End_Session;
 
    --------------
@@ -433,6 +481,16 @@ package body Surface_Console.Server is
 
       Unblock_Readers;
    end On_Events;
+
+   -----------------
+   -- Open_Window --
+   -----------------
+
+   overriding procedure Open_Window (Item : in out Opener) is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Open;
+   end Open_Window;
 
    ----------
    -- Read --
@@ -612,7 +670,20 @@ package body Surface_Console.Server is
       Surface_Console.Windows.Set_Session
         (User.User_Cap, Commands.Lookup_Cap, Windows.Bank_Cap,
          Rescind.Cap_Cap);
+      Start_Opener;
    end Set_Session;
+
+   ------------------
+   -- Start_Opener --
+   ------------------
+
+   procedure Start_Opener is
+   begin
+      End_Opener;
+      Opener_Set := True;
+      Surface_Console.Windows.Set_Opener
+        (Opener_Server.Cap_Of (Server_Context, The_Opener));
+   end Start_Opener;
 
    ------------------
    -- Start_Server --
@@ -629,6 +700,7 @@ package body Surface_Console.Server is
       Console_Server.Publish (Server_Context, The_Console'Access);
       Rose.Interfaces.Processes.Restorable.Server.Attach
         (Server_Context, The_Console'Access);
+      Opener_Server.Attach (Server_Context, The_Opener'Access);
 
       Rose.Server.Set_Signal_Handler
         (Server_Context, Events_Signal, On_Events'Access);
@@ -729,6 +801,33 @@ package body Surface_Console.Server is
              .Read_Key_Endpoint);
       end if;
    end Unblock_Readers;
+
+   -------------------
+   -- Window_Opener --
+   -------------------
+
+   overriding function Window_Opener
+     (Item : in out Console)
+      return Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      if not Opener_Set then
+         raise Program_Error with "no session is set";
+      end if;
+
+      return Rose.Interfaces.Screens.Window_Opener.Client.From_Cap
+        (Opener_Server.Cap_Of (Server_Context, The_Opener));
+   end Window_Opener;
+
+   -----------------------
+   -- Window_Opener_Cap --
+   -----------------------
+
+   overriding function Window_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability
+   is (Opener_Server.Cap_Of (Server_Context, Item));
 
    -----------
    -- Write --

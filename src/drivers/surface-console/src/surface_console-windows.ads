@@ -6,8 +6,9 @@ package Surface_Console.Windows is
    --  the console (#586). The console supervisor gives the session's caps
    --  when a session starts, and takes them back when it ends. Between
    --  the two, Ctrl+Alt+Return on the display server opens a window and
-   --  launches terminal on it, in a bank below the session's, which runs
-   --  a session of the same user there.
+   --  launches window-terminal on it, in a bank below the session's, which
+   --  runs a session of the same user there. The terminal command opens
+   --  one too, through the session's Window_Opener (#1270).
 
    procedure Set_Session
      (User     : Rose.Capabilities.Capability;
@@ -30,12 +31,24 @@ package Surface_Console.Windows is
    --  The network's Remote_Hosts and Status, or null caps if there is no
    --  network (#1188).
 
+   procedure Set_Opener (Opener : Rose.Capabilities.Capability);
+   --  The session's Window_Opener, which the console serves, for the
+   --  windows' sessions (#1270). End_Session forgets it.
+
    procedure End_Session;
    --  Release the windows opened for the session, and forget its caps.
 
+   function Has_Session return Boolean;
+   --  A session is set: someone is signed in at the console.
+
+   procedure Open;
+   --  Open a window, and launch window-terminal on it. If nobody is signed
+   --  in, the console isn't on the display server, the session has as
+   --  many windows as it may, or the terminal doesn't start, trace why,
+   --  and raise Program_Error.
+
    procedure Open_Window;
-   --  Ctrl+Alt+Return, from the display server: open a window, and launch
-   --  terminal on it. Nothing opens if nobody is signed in, or if the
-   --  console isn't on the display server; the console traces why.
+   --  Ctrl+Alt+Return, from the display server: Open, and ignore a
+   --  failure, which Open has traced.
 
 end Surface_Console.Windows;

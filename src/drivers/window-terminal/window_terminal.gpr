@@ -2,7 +2,7 @@ with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
 
-project Terminal is
+project Window_Terminal is
 
    --  Built with the userland run-time system (#490), which has Rose's
    --  base, capability and system call packages, and the user-mode IDL
@@ -24,12 +24,12 @@ project Terminal is
        "../../library/drawing");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
-   for Main use ("rose-core-terminal_main.adb");
+   for Main use ("rose-core-window_terminal_main.adb");
 
    package Builder is
-      for Global_Configuration_Pragmas use "terminal-pragmas.config";
+      for Global_Configuration_Pragmas use "window_terminal-pragmas.config";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/i686-rose");
-      for Executable ("rose-core-terminal_main.adb") use "terminal";
+      for Executable ("rose-core-window_terminal_main.adb") use "window-terminal";
    end Builder;
 
    package Compiler is
@@ -49,4 +49,4 @@ project Terminal is
       for Default_Switches ("ada") use ("-M72");
    end Pretty_Printer;
 
-end Terminal;
+end Window_Terminal;

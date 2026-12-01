@@ -1,6 +1,6 @@
 with Rose.System_Calls;
 
-with Rose.Core.Terminal_Client;
+with Rose.Core.Window_Terminal_Client;
 
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Processes.Launch;
@@ -34,6 +34,10 @@ package body Surface_Console.Windows is
    Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
+   Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   --  The session's Window_Opener, which the console serves, for the
+   --  windows' sessions (#1270). Set_Opener sets it.
+
    Max_Windows : constant := 8;
 
    Opened : array (1 .. Max_Windows) of Rose.Capabilities.Capability :=
@@ -48,6 +52,13 @@ package body Surface_Console.Windows is
 
    procedure Release (Surface : Rose.Capabilities.Capability);
    --  Release Surface, if it is still a surface.
+
+   procedure Open_On
+     (Display_Cap : Rose.Capabilities.Capability;
+      Surface_Cap : out Rose.Capabilities.Capability);
+   --  Make a surface of the display server, and launch window-terminal on
+   --  it. Surface_Cap is the surface. If either fails, release the
+   --  surface, if there is one, and raise.
 
    ----------
    -- Drop --
@@ -84,23 +95,39 @@ package body Surface_Console.Windows is
       Drop (System_Cap);
       Drop (Hosts_Cap);
       Drop (Status_Cap);
+
+      --  The server rescinds the Window_Opener; this is a copy of its
+      --  cap, which it keeps.
+
+      Opener_Cap := Null_Cap;
    end End_Session;
 
    -----------------
-   -- Open_Window --
+   -- Has_Session --
    -----------------
 
-   procedure Open_Window is
+   function Has_Session return Boolean is
+   begin
+      return User_Cap /= Null_Cap and then System_Cap /= Null_Cap;
+   end Has_Session;
+
+   ----------
+   -- Open --
+   ----------
+
+   procedure Open is
       Display_Cap : constant Rose.Capabilities.Capability :=
                       Surface_Console.Display.Display_Server;
       Slot        : Natural := 0;
       Surface_Cap : Rose.Capabilities.Capability := Null_Cap;
    begin
-      if Display_Cap = Null_Cap then
-         return;
-      elsif User_Cap = Null_Cap or else System_Cap = Null_Cap then
+      if not Has_Session then
          Text_Console.Serial.Trace ("window: nobody is signed in");
-         return;
+         raise Program_Error with "nobody is signed in";
+      elsif Display_Cap = Null_Cap then
+         Text_Console.Serial.Trace
+           ("window: the console isn't on the display server");
+         raise Program_Error with "the console isn't on the display server";
       end if;
 
       for Index in Opened'Range loop
@@ -112,8 +139,35 @@ package body Surface_Console.Windows is
 
       if Slot = 0 then
          Text_Console.Serial.Trace ("window: too many windows");
-         return;
+         raise Program_Error with "too many windows";
       end if;
+
+      begin
+         Open_On (Display_Cap, Surface_Cap);
+      exception
+         when others =>
+            Text_Console.Serial.Trace ("window: the terminal didn't start");
+            raise Program_Error with "the terminal didn't start";
+      end;
+
+      Opened (Slot) := Surface_Cap;
+
+      --  For scripts/test-screen, with pointer-trace on the kernel's
+      --  command line.
+
+      Text_Console.Serial.Trace ("window: open");
+   end Open;
+
+   -------------
+   -- Open_On --
+   -------------
+
+   procedure Open_On
+     (Display_Cap : Rose.Capabilities.Capability;
+      Surface_Cap : out Rose.Capabilities.Capability)
+   is
+   begin
+      Surface_Cap := Null_Cap;
 
       declare
          Display : Rose.Interfaces.Screens.Display.Client.Display_Client :=
@@ -129,21 +183,22 @@ package body Surface_Console.Windows is
 
       --  The terminal runs in a bank below the one that the supervisor
       --  gave for the session's windows, which is below the session's
-      --  own: it ends with the session.
+      --  own: it ends with the session. It is given the session's
+      --  Window_Opener, which its petal gives to the terminal command.
 
       declare
          Lookup  : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client :=
                      Rose.Interfaces.Commands.Lookup.Client.From_Cap
                        (Commands_Cap);
          Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                     Lookup.Find ("terminal");
+                     Lookup.Find ("window-terminal");
          Windows : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
                      Rose.Interfaces.Storage.Bank.Client.From_Cap
                        (Windows_Cap);
          Bank    : constant Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                      Windows.Create_Sub_Bank (0, 0);
       begin
-         Rose.Core.Terminal_Client.Call
+         Rose.Core.Window_Terminal_Client.Call
            (Endpoint         => Program.Launch_Command (Bank.Bank_Cap),
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
             Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
@@ -155,23 +210,29 @@ package body Surface_Console.Windows is
             System_Directory => System_Cap,
             Remote_Hosts_Service => Hosts_Cap,
             Status_Service   => Status_Cap,
+            Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
             User             => User_Cap);
       end;
-
-      Opened (Slot) := Surface_Cap;
-
-      --  For scripts/test-screen, with pointer-trace on the kernel's
-      --  command line.
-
-      Text_Console.Serial.Trace ("window: open");
 
    exception
       when others =>
          if Surface_Cap /= Null_Cap then
             Release (Surface_Cap);
          end if;
-         Text_Console.Serial.Trace ("window: the terminal didn't start");
+         raise;
+   end Open_On;
+
+   -----------------
+   -- Open_Window --
+   -----------------
+
+   procedure Open_Window is
+   begin
+      Open;
+   exception
+      when others =>
+         null;
    end Open_Window;
 
    -------------
@@ -200,6 +261,15 @@ package body Surface_Console.Windows is
       Hosts_Cap := Hosts;
       Status_Cap := Status;
    end Set_Network;
+
+   ----------------
+   -- Set_Opener --
+   ----------------
+
+   procedure Set_Opener (Opener : Rose.Capabilities.Capability) is
+   begin
+      Opener_Cap := Opener;
+   end Set_Opener;
 
    ------------------
    -- Set_Services --

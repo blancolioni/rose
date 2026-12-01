@@ -1,8 +1,8 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-all: terminal
-	cp ./build/bin/terminal ../../../build/$(ARCH)/drivers/terminal
+all: window-terminal
+	cp ./build/bin/window-terminal ../../../build/$(ARCH)/drivers/window-terminal
 
 # A text terminal in a window of the display server (#586): the console's
 # drawing and line discipline, from src/drivers/surface-console and
@@ -11,10 +11,10 @@ all: terminal
 # user-mode IDL target. It launches session through the command's client,
 # which is generated in build/generated.
 
-terminal:
+window-terminal:
 	mkdir -p build/obj
 	mkdir -p build/bin
 	mkdir -p build/generated
-	$(USER_IDLE) rose-core-terminal.idl
+	$(USER_IDLE) rose-core-window_terminal.idl
 	$(USER_IDLE) --command-client ../../utilities/session/rose-core-session.idl
 	gprbuild $(GPRBUILD_CARGS)

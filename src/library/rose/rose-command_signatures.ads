@@ -115,7 +115,7 @@ package Rose.Command_Signatures is
       Screen_Service_Cap, Create_Signal_Cap, Cap_Set_Service_Cap,
       Package_State_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
-      Status_Service_Cap, Other_Role_Cap);
+      Status_Service_Cap, Window_Service_Cap, Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
    --  makes below its own for each command (ADR 0025, #517), the screen
@@ -129,7 +129,9 @@ package Rose.Command_Signatures is
    --  Replacer (#866), the timer server's Timer interface for the
    --  Timer_Service role (#1014, #1280), the network's Remote_Hosts and
    --  Status for the Remote_Hosts_Service and Status_Service roles
-   --  (#297, #1188), or a role the shell does not supply.
+   --  (#297, #1188), the console's Window_Opener for the session for the
+   --  Window_Service role, or the null cap when there is none (#1270), or
+   --  a role the shell does not supply.
 
    type Role_Cap_Record is
       record

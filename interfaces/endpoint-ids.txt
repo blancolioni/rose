@@ -269,6 +269,7 @@
 16#506B_BED3_A4EB_5AAF#  rose.interfaces.screens.session_console.set_services(in interface rose.interfaces.time.clock; in interface rose.interfaces.time.timer; in interface rose.interfaces.users.rights; in interface rose.interfaces.files.fixed_directory)
 16#9192_21A4_D2F5_9F95#  rose.interfaces.screens.session_console.set_network(in interface rose.interfaces.network.remote_hosts; in interface rose.interfaces.network.status)
 16#D529_56C7_CED0_F9BD#  rose.interfaces.screens.session_console.end_session
+16#0B03_739B_B543_2CB2#  rose.interfaces.screens.session_console.window_opener return interface rose.interfaces.screens.window_opener
 16#8FFE_549A_483A_1162#  interface rose.interfaces.screens.supervisor
 16#19A7_9A5D_A31E_4B5D#  rose.interfaces.screens.supervisor.start
 16#39A2_5FBE_F70E_01A5#  interface rose.interfaces.screens.surface
@@ -296,6 +297,8 @@
 16#8104_CF93_4EBE_67C0#  interface rose.interfaces.screens.test_surface
 16#E88C_615B_4406_4284#  rose.interfaces.screens.test_surface.inject(in word; in word; in word; in word)
 16#9E71_D427_D1A3_36B4#  rose.interfaces.screens.test_surface.set_size(in word; in word)
+16#092B_68C6_F5B9_982A#  interface rose.interfaces.screens.window_opener
+16#B235_7801_DE99_8A8B#  rose.interfaces.screens.window_opener.open_window
 16#E0C5_8BA1_30EC_B5E1#  interface rose.interfaces.storage.bank
 16#A9D1_CE2B_9717_7E2B#  rose.interfaces.storage.bank.reserve_storage(in word_64) return interface rose.interfaces.storage.region
 16#F659_471E_B358_EDEF#  rose.interfaces.storage.bank.create_sub_bank(in word_64; in word) return interface rose.interfaces.storage.bank

@@ -1,0 +1,15 @@
+command Rose.Core.Terminal : Screens.Window_Service
+  with Summary     => "Open a terminal window.",
+       Description => """
+          Terminal opens a window on the display server, with a terminal
+          that runs a session of the user signed in at the console, as
+          Ctrl+Alt+Return does (#1270). It works in a window's session as
+          well as at the console, so a script can open several windows.
+
+          It fails if the console isn't on the display server (Ctrl+Alt+D
+          moves it there), or if the session has as many windows as it
+          may have. Petal gives it the console's Window_Opener for the
+          session, or nothing when the console has no display server.
+          """
+is
+end Rose.Core.Terminal;
