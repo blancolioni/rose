@@ -88,6 +88,7 @@ package body Surface_Console.Server is
    overriding procedure Set_Services
      (Item   : in out Console;
       Clock  : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+      Timer  : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
       Rights : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
       System : in out
         Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class);
@@ -558,6 +559,7 @@ package body Surface_Console.Server is
    overriding procedure Set_Services
      (Item   : in out Console;
       Clock  : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+      Timer  : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
       Rights : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
       System : in out
         Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class)
@@ -565,7 +567,8 @@ package body Surface_Console.Server is
       pragma Unreferenced (Item);
    begin
       Surface_Console.Windows.Set_Services
-        (Clock.Clock_Cap, Rights.Rights_Cap, System.Fixed_Directory_Cap);
+        (Clock.Clock_Cap, Timer.Timer_Cap, Rights.Rights_Cap,
+         System.Fixed_Directory_Cap);
    end Set_Services;
 
    -----------------

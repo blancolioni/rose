@@ -20,6 +20,7 @@ package body Session_Run is
    Window_Cap   : Rose.Capabilities.Capability := Null_Cap;
    Commands_Cap : Rose.Capabilities.Capability := Null_Cap;
    Clock_Cap    : Rose.Capabilities.Capability := Null_Cap;
+   Timer_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Rights_Cap   : Rose.Capabilities.Capability := Null_Cap;
    System_Cap   : Rose.Capabilities.Capability := Null_Cap;
 
@@ -37,6 +38,7 @@ package body Session_Run is
       Window   : Rose.Capabilities.Capability;
       Commands : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
+      Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability)
    is
@@ -46,6 +48,7 @@ package body Session_Run is
       Window_Cap := Window;
       Commands_Cap := Commands;
       Clock_Cap := Clock;
+      Timer_Cap := Timer;
       Rights_Cap := Rights;
       System_Cap := System;
    end Keep;
@@ -90,9 +93,8 @@ package body Session_Run is
       begin
 
          --  Petal's roles and its User argument, as the console
-         --  supervisor gives them (#526). Its Delete_Cap role is retired
-         --  (#1023), and given the null cap. The call returns when petal
-         --  logs out.
+         --  supervisor gives them (#526, #1280). The call returns when
+         --  petal logs out.
 
          Rose.Core.Petal_Client.Call
            (Endpoint         => First.Launch_Command (Bank.Bank_Cap),
@@ -100,11 +102,12 @@ package body Session_Run is
             Standard_Output  => Console.Get_Write_Cap,
             Standard_Error   => Console.Get_Write_Cap,
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
-            Delete_Cap       => Null_Cap,
             Rescind_Cap      => Rose.System_Calls.Rescind_Cap_Capability,
+            Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
             Find_Command     => Commands_Cap,
             Console          => Console_Cap,
             Clock_Service    => Clock_Cap,
+            Timer_Service    => Timer_Cap,
             Rights_Service   => Rights_Cap,
             System_Directory => System_Cap,
             User             => User_Cap);

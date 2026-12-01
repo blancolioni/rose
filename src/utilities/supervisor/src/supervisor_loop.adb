@@ -174,6 +174,9 @@ package body Supervisor_Loop is
          Clock   : Rose.Interfaces.Time.Clock.Client.Clock_Client :=
                      Rose.Interfaces.Time.Clock.Client.From_Cap
                        (Clock_Interface_Cap);
+         Timer   : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
+                     Rose.Interfaces.Time.Timer.Client.From_Cap
+                       (Timer_Interface_Cap);
          Rights  : Rose.Interfaces.Users.Rights.Client.Rights_Client :=
                      Rose.Interfaces.Users.Rights.Client.From_Cap
                        (Rights_Interface_Cap);
@@ -183,7 +186,7 @@ package body Supervisor_Loop is
                (System_Interface_Cap);
       begin
          Console.Set_Session (User, Commands, Windows, Rescind);
-         Console.Set_Services (Clock, Rights, System);
+         Console.Set_Services (Clock, Timer, Rights, System);
       end;
 
    exception
