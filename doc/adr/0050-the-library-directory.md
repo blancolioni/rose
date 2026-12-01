@@ -80,7 +80,7 @@ Two facts about the code shape the decision:
 
 ## Open questions
 
-- **Who holds the right to write `library`, so that an update can add to it?** This is ADR 0035's open question on the writable `system`., followed up in #1302.
+- **Who holds the right to write `library`, so that an update can add to it?** This is ADR 0035's open question on the writable `system`, followed up in #1302.
 - **Publishing** (#1293).
 
 ## Follow-up work
