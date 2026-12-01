@@ -117,4 +117,25 @@ package body Net.Addresses is
       Valid := True;
    end Parse;
 
+   ---------------
+   -- Prefix_Of --
+   ---------------
+
+   procedure Prefix_Of
+     (Net_Mask : IPv4_Address;
+      Length   : out Prefix_Length;
+      Valid    : out Boolean)
+   is
+   begin
+      for L in Prefix_Length loop
+         if Mask (L) = Net_Mask then
+            Length := L;
+            Valid := True;
+            return;
+         end if;
+      end loop;
+      Length := 0;
+      Valid := False;
+   end Prefix_Of;
+
 end Net.Addresses;
