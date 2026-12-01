@@ -9,6 +9,8 @@ with Rose.Words;
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Network.Remote_Hosts.Client;
+with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
@@ -52,6 +54,8 @@ package body Supervisor_Loop is
    Clock_Interface_Cap  : Rose.Capabilities.Capability := 0;
    Rights_Interface_Cap : Rose.Capabilities.Capability := 0;
    System_Interface_Cap : Rose.Capabilities.Capability := 0;
+   Hosts_Interface_Cap  : Rose.Capabilities.Capability := 0;
+   Status_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -120,6 +124,8 @@ package body Supervisor_Loop is
       Clock    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
@@ -135,6 +141,8 @@ package body Supervisor_Loop is
       Clock_Interface_Cap := Clock;
       Rights_Interface_Cap := Rights;
       System_Interface_Cap := System;
+      Hosts_Interface_Cap := Hosts;
+      Status_Interface_Cap := Status;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -184,9 +192,17 @@ package body Supervisor_Loop is
            .Fixed_Directory_Client :=
              Rose.Interfaces.Files.Fixed_Directory.Client.From_Cap
                (System_Interface_Cap);
+         Hosts   : Rose.Interfaces.Network.Remote_Hosts.Client
+           .Remote_Hosts_Client :=
+             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
+               (Hosts_Interface_Cap);
+         Status  : Rose.Interfaces.Network.Status.Client.Status_Client :=
+                     Rose.Interfaces.Network.Status.Client.From_Cap
+                       (Status_Interface_Cap);
       begin
          Console.Set_Session (User, Commands, Windows, Rescind);
          Console.Set_Services (Clock, Timer, Rights, System);
+         Console.Set_Network (Hosts, Status);
       end;
 
    exception
@@ -309,7 +325,9 @@ package body Supervisor_Loop is
          --  now, and another will need its own. A standard stream is the
          --  cap of its Read or Write, which the run-time system invokes
          --  directly (Rose.Standard_Streams). Petal passes its
-         --  Create_Signal cap and the timer on to its commands (#1280).
+         --  Create_Signal cap and the timer on to its commands (#1280),
+         --  and binds network words and roles with the network's
+         --  Remote_Hosts and Status (#1188).
          --  The call returns when petal logs out (#458), and waits
          --  through a restore (#519).
 
@@ -330,6 +348,8 @@ package body Supervisor_Loop is
              Timer_Interface_Cap,
              Rights_Interface_Cap,
              System_Interface_Cap,
+             Hosts_Interface_Cap,
+             Status_Interface_Cap,
              User_Cap));
          Rose.System_Calls.Receive_Words (Params, 1);
          Rose.System_Calls.Invoke_Capability (Params);

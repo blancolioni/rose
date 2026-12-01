@@ -14,7 +14,9 @@ package Session_Run is
       Clock    : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
-      System   : Rose.Capabilities.Capability);
+      System   : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability);
    --  Keep the caps that Run needs. The launch completes after this, and
    --  before anything calls the terminal, which is waiting for it.
 

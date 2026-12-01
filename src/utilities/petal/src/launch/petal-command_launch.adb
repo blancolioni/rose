@@ -4,6 +4,9 @@ with System.Storage_Elements;
 with Ada_Text_IO;
 
 with Rose.Interfaces.Commands.Lookup.Client;
+with Rose.Interfaces.Network.Host.Client;
+with Rose.Interfaces.Network.Remote_Hosts.Client;
+with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Objects;
@@ -55,6 +58,19 @@ package body Petal.Command_Launch is
    --  The timer server's Timer interface, for the Timer_Service role
    --  (#1280).
 
+   Hosts_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The network's Remote_Hosts, for the Remote_Hosts_Service role, and
+   --  to bind Network.Host and Network.Service words with (ADR 0007,
+   --  section 11; #1188).
+
+   Hosts : Rose.Interfaces.Network.Remote_Hosts.Client.Remote_Hosts_Client;
+   --  The same Remote_Hosts, if there is one.
+
+   Status_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The network's Status, for the Status_Service role (#1188).
+
    Rights_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The rights broker's Rights interface, which grants the authority of
@@ -89,6 +105,9 @@ package body Petal.Command_Launch is
          Selector  : Rose.Words.Word := 0;
          --  For an argument whose type is a list of interfaces, which of
          --  them Cap is for: 0 for the first (ADR 0012, section 6).
+         Network   : Boolean := False;
+         --  Cap is a Host or a Service that petal got for the command, and
+         --  deletes when it ends (#1188).
       end record;
    --  The value bound to an argument: a data word, the text of a String
    --  in the command line or in the signature's default, or the cap of
@@ -156,6 +175,19 @@ package body Petal.Command_Launch is
    --  True if Argument is an in Writable_File, which names a file in the
    --  current directory. The command gets the file itself, which must
    --  exist (ADR 0026).
+
+   function Is_Network_Argument
+     (Item     : Signature;
+      Argument : Argument_Record;
+      Name     : String)
+      return Boolean
+   is (Argument.Of_Type = Interface_Type
+       and then Argument.Mode = In_Mode
+       and then Argument.Accept_Count = 0
+       and then Value (Item, Argument.Interface_Name) = Name);
+   --  True if Argument is an in argument of the network interface Name,
+   --  whose word petal looks up with the network's Remote_Hosts, and
+   --  never as a path (ADR 0007, section 11).
 
    function Is_Transactional_File
      (Item     : Signature;
@@ -348,6 +380,18 @@ package body Petal.Command_Launch is
       --  Tell the broker that the command has finished, so that it revokes
       --  the grants, and delete petal's copies of their caps.
 
+      procedure Bind_Network
+        (Index   : Positive;
+         Text    : String;
+         Service : Boolean);
+      --  Bind Text to argument Index, an in Network.Host, or if Service
+      --  is True an in Network.Service, whose word is HOST:PORT. HOST is
+      --  an address, which the network's Remote_Hosts gives a Host for.
+      --  Names wait for a resolver (#300).
+
+      procedure Release_Network;
+      --  Delete the caps that Bind_Network got for the command.
+
       procedure Request_Role
         (Role : Role_Cap_Record;
          Cap  : out Rose.Capabilities.Capability);
@@ -539,6 +583,93 @@ package body Petal.Command_Launch is
          end if;
       end Bind_List;
 
+      ------------------
+      -- Bind_Network --
+      ------------------
+
+      procedure Bind_Network
+        (Index   : Positive;
+         Text    : String;
+         Service : Boolean)
+      is
+         Value     : Bound_Value renames Values (Index);
+         Separator : Natural := 0;
+         Port      : Natural := 0;
+      begin
+         if Hosts_Cap = Rose.Capabilities.Null_Capability then
+            Fail ("petal has no network to find '" & Text & "' on");
+            return;
+         end if;
+
+         if Service then
+            for I in reverse Text'Range loop
+               if Text (I) = ':' then
+                  Separator := I;
+                  exit;
+               end if;
+            end loop;
+            if Separator = 0 or else Separator = Text'First
+              or else Separator = Text'Last
+              or else Text'Last - Separator > 5
+            then
+               Fail ("invalid service '" & Text & "' for "
+                     & Argument_Name (Index) & ": HOST:PORT");
+               return;
+            end if;
+            for Ch of Text (Separator + 1 .. Text'Last) loop
+               if Ch not in '0' .. '9' then
+                  Fail ("invalid port in '" & Text & "' for "
+                        & Argument_Name (Index));
+                  return;
+               end if;
+               Port := Port * 10 + Character'Pos (Ch) - 48;
+            end loop;
+         else
+            Separator := Text'Last + 1;
+         end if;
+
+         declare
+            Address  : String renames Text (Text'First .. Separator - 1);
+            Host_Cap : Rose.Capabilities.Capability :=
+              Rose.Capabilities.Null_Capability;
+         begin
+            declare
+               Found : Rose.Interfaces.Network.Host.Host_Object'Class :=
+                 Hosts.Get_Host (Address);
+            begin
+               Host_Cap := Found.Host_Cap;
+            end;
+
+            if not Service then
+               Value.Cap := Host_Cap;
+               Value.Network := True;
+               return;
+            end if;
+
+            declare
+               Host : Rose.Interfaces.Network.Host.Client.Host_Client :=
+                 Rose.Interfaces.Network.Host.Client.From_Cap (Host_Cap);
+            begin
+               begin
+                  declare
+                     Found : Rose.Interfaces.Network.Service
+                       .Service_Object'Class := Host.Get_Service (Port);
+                  begin
+                     Value.Cap := Found.Service_Cap;
+                     Value.Network := True;
+                  end;
+               exception
+                  when Invocation_Error =>
+                     Fail ("no service '" & Text & "'");
+               end;
+               Rose.Interfaces.Network.Host.Client.Close (Host);
+            end;
+         exception
+            when Invocation_Error =>
+               Fail ("no host '" & Address & "'");
+         end;
+      end Bind_Network;
+
       ----------
       -- Fail --
       ----------
@@ -682,6 +813,20 @@ package body Petal.Command_Launch is
          Grant_Count := 0;
       end Release_Grants;
 
+      ---------------------
+      -- Release_Network --
+      ---------------------
+
+      procedure Release_Network is
+      begin
+         for Value of Values loop
+            if Value.Network then
+               Rose.System_Calls.Delete_Cap (Value.Cap);
+               Value.Network := False;
+            end if;
+         end loop;
+      end Release_Network;
+
       ------------------
       -- Request_Role --
       ------------------
@@ -781,7 +926,12 @@ package body Petal.Command_Launch is
                   List_Words (List_Count) := Where;
                end if;
             when Interface_Type =>
-               if Argument.Accept_Count > 0 then
+               if Is_Network_Argument (Item, Argument, "Network.Host") then
+                  Bind_Network (Index, Text, Service => False);
+               elsif Is_Network_Argument (Item, Argument, "Network.Service")
+               then
+                  Bind_Network (Index, Text, Service => True);
+               elsif Argument.Accept_Count > 0 then
                   Bind_List (Index, Text, From_Current => False);
                elsif Is_In_Directory (Item, Argument) then
                   declare
@@ -860,7 +1010,8 @@ package body Petal.Command_Launch is
                   Fail ("cannot bind " & Argument_Name (Index)
                         & ": only in Directory, in Writable_Directory, in"
                         & " File, in Writable_File, in"
-                        & " Transactional_Writable_File and in Reader :="
+                        & " Transactional_Writable_File, in Network.Host,"
+                        & " in Network.Service and in Reader :="
                         & " Standard_Input arguments are supported");
                end if;
          end case;
@@ -1221,6 +1372,7 @@ package body Petal.Command_Launch is
       end if;
 
       if Failed then
+         Release_Network;
          return;
       end if;
 
@@ -1393,9 +1545,18 @@ package body Petal.Command_Launch is
                   then
                      Fail ("petal has no package state to give the command");
                   end if;
+               when Remote_Hosts_Service_Cap =>
+                  if Hosts_Cap = Rose.Capabilities.Null_Capability then
+                     Fail ("petal has no network to give the command");
+                  end if;
+                  Caps (Role.Cap_Index + 1) := Hosts_Cap;
+               when Status_Service_Cap =>
+                  if Status_Cap = Rose.Capabilities.Null_Capability then
+                     Fail ("petal has no network to give the command");
+                  end if;
+                  Caps (Role.Cap_Index + 1) := Status_Cap;
                when Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap
-                  | Remote_Hosts_Service_Cap | Status_Service_Cap
                =>
                   Caps (Role.Cap_Index + 1) :=
                     Rose.Capabilities.Null_Capability;
@@ -1413,6 +1574,7 @@ package body Petal.Command_Launch is
          if Failed then
             Release_Grants;
             Release_Command_Bank;
+            Release_Network;
             return;
          end if;
 
@@ -1429,6 +1591,7 @@ package body Petal.Command_Launch is
             Fail ("cannot launch");
             Release_Grants;
             Release_Command_Bank;
+            Release_Network;
             return;
          end if;
 
@@ -1479,6 +1642,7 @@ package body Petal.Command_Launch is
          Rose.System_Calls.Delete_Cap (Endpoint);
          Release_Grants;
          Release_Command_Bank;
+         Release_Network;
       end;
    end Launch;
 
@@ -1763,6 +1927,8 @@ package body Petal.Command_Launch is
       Terminal : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
+      Hosts    : Rose.Capabilities.Capability;
+      Status   : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
    begin
@@ -1774,6 +1940,12 @@ package body Petal.Command_Launch is
       end if;
       Clock_Cap := Clock;
       Timer_Cap := Timer;
+      Hosts_Cap := Hosts;
+      if Hosts_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Network.Remote_Hosts.Client.Open
+           (Command_Launch.Hosts, Hosts_Cap);
+      end if;
+      Status_Cap := Status;
       Rights_Cap := Rights;
       if Rights_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Users.Rights.Client.Open
