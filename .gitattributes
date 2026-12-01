@@ -2,4 +2,7 @@
 * text eol=lf
 *.gz binary
 *.png binary
+*.z3 binary
+*.z5 binary
+*.z8 binary
 *.bat text eol=crlf
