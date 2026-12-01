@@ -166,7 +166,7 @@ The defaults are the same for everyone. A user who wants something else override
    - an amendment to ADR 0022;
    - a note in ADR 0042, section 4, that the display's `launch/` example is replaced by section 6.
 
-Items 1 to 4 make a useful first step, the installed background, on their own. Items 5 and 6 are separate issues.
+Items 1 to 4 make a useful first step, the installed background, on their own. Items 5 and 6 are separate issues, #1326 and #1327.
 
 ## Consequences
 
@@ -194,8 +194,7 @@ Items 1 to 4 make a useful first step, the installed background, on their own. I
 
 - #705: items 1 to 4.
 - #1324: launch arguments by name (ADR 0052), which the `start` script needs.
-- New issues for:
-  - the user overrides (section 5);
-  - the `start` script (section 6);
-  - a surface for a graphical command (section 6), which the clock and the paint program need.
+- #1326: the user overrides (section 5).
+- #1327: the `start` script (section 6), after #1324.
+- A new issue for a surface for a graphical command (section 6), which the clock and the paint program need.
 - #732: the read side first, as item 2.
