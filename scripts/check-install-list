@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Check the install list (#1100) against the build.
 
-usage: check-install-list LIST INSTALLER_ADS DRIVERS UTILITIES
+usage: check-install-list LIST INSTALLER_ADS DRIVERS UTILITIES LIBRARY
 
 LIST is src/servers/restore/install.list, which the build copies to
 /rose/install/list, and restore-install reads. INSTALLER_ADS is
 restore-installer.ads, whose Install_Flag type gives the flags' names.
-DRIVERS and UTILITIES are the top Makefile's lists, each one argument.
+DRIVERS, UTILITIES and LIBRARY are the top Makefile's lists, each one
+argument.
 
 Each line must be one that restore-install reads, and the list must name
 each program the build installs, once, in its category (DRIVERS in
-drivers, UTILITIES in bin), and nothing else. Restore refuses a bad line
+drivers, UTILITIES in bin), and each file of LIBRARY, once, in library
+with the action copy (ADR 0050), and nothing else. Restore refuses a bad line
 at install time and goes on; this finds it when Rose is built.
 
 Run from the top of the tree, by "make check-install-list". It prints
@@ -22,6 +24,7 @@ import sys
 
 MAX_LINE = 200
 MAX_NAME = 100
+MAX_LIBRARY_PATH = 64
 
 
 def flag_names(ads_path):
@@ -35,12 +38,13 @@ def flag_names(ads_path):
 
 
 def main():
-    if len(sys.argv) != 5:
+    if len(sys.argv) != 6:
         sys.exit(__doc__.strip().splitlines()[2])
-    list_path, ads_path, drivers, utilities = sys.argv[1:]
+    list_path, ads_path, drivers, utilities, library = sys.argv[1:]
     flags = flag_names(ads_path)
     expected = {name: "drivers" for name in drivers.split()}
     expected.update({name: "bin" for name in utilities.split()})
+    expected.update({name: "library" for name in library.split()})
 
     problems = []
     seen = {}
@@ -62,14 +66,28 @@ def main():
             problem(number, "a line needs a name, a category and an action")
             continue
         name, category, action, *line_flags = fields
-        if len(name) > MAX_NAME:
-            problem(number, "the name is too long")
-        if name.startswith(".") or "/" in name:
-            problem(number, f"{name}: a name can't start with . or have /")
-        if category not in ("bin", "drivers"):
-            problem(number, f"unknown category {category}")
-        if action not in ("launch", "save"):
-            problem(number, f"unknown action {action}")
+        if category == "library":
+            if len(name) > MAX_LIBRARY_PATH:
+                problem(number, "the path is too long")
+            parts = name.split("/")
+            if any(not part or part.startswith(".") for part in parts):
+                problem(number,
+                        f"{name}: a path's parts can't be empty or "
+                        f"start with .")
+            if action != "copy":
+                problem(number, "a library file's action is copy")
+            if line_flags:
+                problem(number, "a library file has no flags")
+        else:
+            if len(name) > MAX_NAME:
+                problem(number, "the name is too long")
+            if name.startswith(".") or "/" in name:
+                problem(number,
+                        f"{name}: a name can't start with . or have /")
+            if category not in ("bin", "drivers"):
+                problem(number, f"unknown category {category}")
+            if action not in ("launch", "save"):
+                problem(number, f"unknown action {action}")
         for flag in line_flags:
             if flag not in flags:
                 problem(number, f"unknown flag {flag}")

@@ -37,7 +37,9 @@ package Petal.Session is
    --  the table (ADR 0035, section 2; ADR 0036, section 3; ADR 0044,
    --  section 3), unless it is null. Nothing in it can be added, renamed
    --  or deleted, and a command gets it, or a directory in it, only as a
-   --  read-only Directory.
+   --  read-only Directory. If it has a directory called library, name
+   --  that library too, read-only in the same way (ADR 0050). A system
+   --  installed before the library has none, and so no //library.
 
    procedure Add_Directory
      (Name      : String;

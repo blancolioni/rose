@@ -191,6 +191,10 @@ package body Petal.Session is
    --  The system directory (ADR 0035), which petal has as a
    --  Fixed_Directory.
 
+   Library_Name : constant String := "library";
+   --  The library (ADR 0050): the entry of the system directory, and
+   --  petal's name for it.
+
    --  The special files that are in use: a reader for an argument, or the
    --  output of a redirection. A special file isn't a version, so its
    --  output is never committed.
@@ -1635,10 +1639,43 @@ package body Petal.Session is
 
    procedure Set_System (Directory : Rose.Capabilities.Capability) is
    begin
-      if Directory /= Rose.Capabilities.Null_Capability then
-         Add_Entry
-           (System_Name, Open_Directory (Directory, Writable => False));
+      if Directory = Rose.Capabilities.Null_Capability then
+         return;
       end if;
+
+      declare
+         System_Directory : constant Directory_Access :=
+           Open_Directory (Directory, Writable => False);
+         Count            : constant Natural := Directory_Count;
+         Index            : Natural;
+      begin
+         Add_Entry (System_Name, System_Directory);
+
+         --  Looked up only once system is named, so that a failure here
+         --  loses only the library. A full table has closed system.
+
+         if Directory_Count = Count then
+            return;
+         end if;
+
+         Index := Entry_Index (System_Directory, Library_Name);
+         if Index /= 0
+           and then Entry_Kind (System_Directory, Index)
+             = Rose.Interfaces.Files.Directory.Directory
+         then
+            declare
+               Library : constant Directory_Access :=
+                 Child_Directory (System_Directory, Index);
+            begin
+               if Library /= null then
+                  Add_Entry (Library_Name, Library);
+               end if;
+            end;
+         end if;
+      end;
+   exception
+      when Invocation_Error =>
+         Ada_Text_IO.Put_Line ("petal: no library directory");
    end Set_System;
 
    -----------
