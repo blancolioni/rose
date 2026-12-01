@@ -122,15 +122,14 @@ package Rose.Command_Signatures is
    --  for the Screen_Service role, which petal gives as the null cap
    --  (#582), the cap set server for the Cap_Set_Service role, which
    --  petal gives as the null cap as well (#825), petal's own cap that
-   --  makes signal caps for the Create_Signal role, which it doesn't have
-   --  yet either (#708), the command registry's Commands interface for
-   --  the Find_Command role (#460), the console's Terminal for the
-   --  Console role (#454), the null cap for the Replace_Process role,
-   --  since petal holds no Replacer (#866), the null cap for the
-   --  Timer_Service role, since petal holds no timer (#1014), the null
-   --  cap for the network's Remote_Hosts_Service and Status_Service
-   --  roles, until petal holds the network (#297, #1188), or a role the
-   --  shell does not supply.
+   --  makes signal caps for the Create_Signal role (#708, #1280), the
+   --  command registry's Commands interface for the Find_Command role
+   --  (#460), the console's Terminal for the Console role (#454), the
+   --  null cap for the Replace_Process role, since petal holds no
+   --  Replacer (#866), the timer server's Timer interface for the
+   --  Timer_Service role (#1014, #1280), the null cap for the network's
+   --  Remote_Hosts_Service and Status_Service roles, until petal holds
+   --  the network (#297, #1188), or a role the shell does not supply.
 
    type Role_Cap_Record is
       record

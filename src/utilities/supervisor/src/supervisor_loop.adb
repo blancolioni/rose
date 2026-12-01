@@ -174,6 +174,9 @@ package body Supervisor_Loop is
          Clock   : Rose.Interfaces.Time.Clock.Client.Clock_Client :=
                      Rose.Interfaces.Time.Clock.Client.From_Cap
                        (Clock_Interface_Cap);
+         Timer   : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
+                     Rose.Interfaces.Time.Timer.Client.From_Cap
+                       (Timer_Interface_Cap);
          Rights  : Rose.Interfaces.Users.Rights.Client.Rights_Client :=
                      Rose.Interfaces.Users.Rights.Client.From_Cap
                        (Rights_Interface_Cap);
@@ -183,7 +186,7 @@ package body Supervisor_Loop is
                (System_Interface_Cap);
       begin
          Console.Set_Session (User, Commands, Windows, Rescind);
-         Console.Set_Services (Clock, Rights, System);
+         Console.Set_Services (Clock, Timer, Rights, System);
       end;
 
    exception
@@ -305,10 +308,10 @@ package body Supervisor_Loop is
          --  rose-core-petal.idl): petal is every user's first program for
          --  now, and another will need its own. A standard stream is the
          --  cap of its Read or Write, which the run-time system invokes
-         --  directly (Rose.Standard_Streams). Petal's Delete_Cap role is
-         --  retired (#1022, #1023), so it is given the null cap. The call
-         --  returns when petal logs out (#458), and waits through a
-         --  restore (#519).
+         --  directly (Rose.Standard_Streams). Petal passes its
+         --  Create_Signal cap and the timer on to its commands (#1280).
+         --  The call returns when petal logs out (#458), and waits
+         --  through a restore (#519).
 
          Give_Session (Session, User_Cap);
 
@@ -319,11 +322,12 @@ package body Supervisor_Loop is
              Console.Get_Write_Cap,
              Console.Get_Write_Cap,
              Rose.System_Calls.Create_Endpoint_Capability,
-             Rose.Capabilities.Null_Capability,
              Rose.System_Calls.Rescind_Cap_Capability,
+             Rose.System_Calls.Create_Signal_Capability,
              Commands.Lookup_Cap,
              Console.Terminal_Cap,
              Clock_Interface_Cap,
+             Timer_Interface_Cap,
              Rights_Interface_Cap,
              System_Interface_Cap,
              User_Cap));
