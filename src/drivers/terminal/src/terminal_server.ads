@@ -9,12 +9,13 @@ package Terminal_Server is
       User     : Rose.Capabilities.Capability;
       Commands : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
+      Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability);
    --  Draw on Surface, serve a Terminal there, and launch session, which
-   --  runs User's first program on it with Commands, Clock, Rights and
-   --  System. If the session can't start, say so, release Surface, and
-   --  end.
+   --  runs User's first program on it with Commands, Clock, Timer, Rights
+   --  and System, and the Create_Signal cap. If the session can't start,
+   --  say so, release Surface, and end.
 
    procedure Start_Server;
    --  Serve the Terminal, and the window that the session releases.

@@ -1,0 +1,15 @@
+command Rose.Core.Games.Aragain : Screens.Console, Time.Clock_Service
+  with Summary     => "Play a Z-code story.",
+       Description => """
+          Aragain plays STORY, a Z-machine story file (interactive
+          fiction) of version 3, such as Zork I. Type commands at the
+          prompt, and the story answers. The story's save keeps the game
+          inside aragain, and restore goes back to it: there are no save
+          files. The game itself is aragain's memory, so a game that is
+          left running survives a restart of Rose. The story's quit ends
+          it.
+          """
+is
+   Story : in Files.File
+     with Help => "the story file to play";
+end Rose.Core.Games.Aragain;

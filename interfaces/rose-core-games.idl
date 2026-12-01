@@ -1,0 +1,6 @@
+--  The games (#1039, #1040). The other aspects come from Rose.Core.
+
+package Rose.Core.Games
+  with Title => "Rose games"
+is
+end Rose.Core.Games;

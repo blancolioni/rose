@@ -14,6 +14,11 @@
 # of Restore.Installer.Install_Flag in lower case, apart from is_driver,
 # which the category sets. A # starts a comment.
 #
+# The category library is for files, not programs (ADR 0050). Its action
+# is copy, which copies the file at the path NAME below
+# /rose/install/library to the same path in //library, read-only, and it
+# has no flags. The update boot leaves the library as it is.
+#
 # restore-install refuses a line it can't read, and says why on the
 # console. scripts/check-install-list checks this file against the
 # Makefile's DRIVERS and UTILITIES when Rose is built.
@@ -67,6 +72,7 @@ net                drivers  launch  requires_network_device provides_network
 # launched when it is created (ADR 0003).
 
 file               drivers  save
+records            drivers  save
 directory          drivers  save
 
 # Saved, not launched: init launches it once, for the system directory's
@@ -136,6 +142,13 @@ replaceable_test   bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save
+aragain            bin      save
 sort               bin      save
 head               bin      save
+delve_map          bin      save
+delve              bin      save
 petal              bin      save    requires_input_stream
+
+# The library (ADR 0050): Zork I, for aragain (#1039).
+
+stories/zork1.z3   library  copy

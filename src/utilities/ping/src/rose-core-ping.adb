@@ -1,13 +1,23 @@
 with Ada.Text_IO;
 
+with Rose.Capabilities;
 with Rose.Command_Line;
 with Rose.Interfaces.Objects;
+with Rose.System_Calls;
+with Rose.Timer_Waits;
 
 procedure Rose.Core.Ping
-  (Host    : in out Rose.Interfaces.Network.Host.Host_Object'Class;
-   Count   : Natural := 4;
-   Timeout : Natural := 2000)
+  (Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Timer_Service : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
+   Host          : in out Rose.Interfaces.Network.Host.Host_Object'Class;
+   Count         : Natural := 4;
+   Timeout       : Natural := 2000)
 is
+   use type Rose.Capabilities.Capability;
+
+   Pause : constant := 1000;
+   --  Milliseconds between one echo's end and the next one's start.
+
    Address  : constant String := Host.Address;
    Received : Natural := 0;
 
@@ -25,7 +35,16 @@ is
    end Image;
 
 begin
+   Rose.System_Calls.Use_Capabilities
+     (Create_Signal => Create_Signal.Cap_Cap);
+
    for I in 1 .. Count loop
+      if I > 1
+        and then Timer_Service.Timer_Cap /= Rose.Capabilities.Null_Capability
+      then
+         Rose.Timer_Waits.Wait (Timer_Service, Pause);
+      end if;
+
       begin
          declare
             Round_Trip : constant Natural := Host.Echo (Timeout);

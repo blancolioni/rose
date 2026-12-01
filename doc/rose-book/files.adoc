@@ -71,10 +71,15 @@ A file or directory comes in two forms, and the type of a cap says which right i
 * *The system directory* is made at install, and holds `null`, the null stream: reading it gives end of file, and writing to it succeeds and keeps nothing.
   It also holds `version`, the Rose version and build id, and `views`, the views that the interfaces declare, one to a line as `idle --list-views` writes them (#1226), which petal reads to pass a command the view of its bound (ADR 0048, section 5).
   Init writes both and makes them read-only.
+* *The library* (ADR 0050) holds what comes with Rose, such as `stories/zork1.z3`, the story that `aragain` plays (#1039).
+  The installer copies the files that the install list's `library` lines name, makes each one read-only, and links the library into the system directory as `library`.
+  Petal names it `library` too, so `//library/stories/zork1.z3` and `//system/library/stories/zork1.z3` are the same file, and nobody can change it or add to the library.
+  A user's own content goes in their home.
+  A system installed before the library has none, even after an update.
 * *A file can be read-only* (ADR 0036, section 8).
   `Protecting_Directory.Make_Read_Only` marks an ordinary file, and from then on every view hands it out as a `File`: `Get_Writable_File` fails for it, so nothing can make a version of it either.
   Only whoever launches a directory has that right, as for linking a directory in, so `cat //system/version` works, `echo x > //system/version` is refused, and kilo opens it read-only.
-  Login gives it to petal as a `Fixed_Directory`, which petal names `system`, so `cat //system/null` and `echo hi > //system/null` work, and nobody can change what is in it.
+  The supervisor gives the system directory to petal as a `Fixed_Directory`, which petal names `system`, so `cat //system/null` and `echo hi > //system/null` work, and nobody can change what is in it.
   A command gets it only as an argument the user names.
 * *A directory is a tree* (ADR 0042).
   Through `Tree`, a directory is a branch, an ordinary file a leaf, and a special file another kind of entry, so a program that reads its configuration through `Tree` can be given a directory.
@@ -89,6 +94,9 @@ A file or directory comes in two forms, and the type of a cap says which right i
   A kind is the interface that a reader of the file gets, named by its endpoint id, and is served by a command of its own, which the directory launches in place of the file command.
   `Files.Kinded_Writable_Directory.Create_File_Of_Kind` creates a file of a kind, which the directory finds in the table of kinds it was given, a `Files.Kind_Table`, and `Files.Kinded_Directory.Entry_Kind` gives a file's kind: `Text.Lines`'s id for an ordinary file.
   The `kinds` command serves a table, which its launcher adds kinds to, and a directory gives its table to the directories it creates.
+* *A record file is a list of records* (ADR 0047, sections 4 and 5, #1157).
+  Its kind is `Records.Sequence`, which the `records` command serves: its bytes are a list (ADR 0048), and it gives each row's values by field, named by a dotted path through records within records.
+  A version of it appends, sets and deletes whole rows, and the file changes when the version is committed.
   A directory without a table makes only ordinary files; until record files (#1157), every directory is one.
 * *A file is not a stream.*
   It opens readers and writers, each a `Resource` that its client releases when it is done (ADR 0009, ADR 0010).
@@ -101,10 +109,10 @@ There is no root directory, and no path that every process shares.
 A directory doesn't know its parent, and has no `..` entry.
 A process can reach only the directories it holds caps to, and what is below them.
 
-Petal keeps a table of named directory caps, `home` and `system`, instead of a root and a working directory (ADR 0002, section 5).
+Petal keeps a table of named directory caps, `home`, `system` and `library`, instead of a root and a working directory (ADR 0002, section 5).
 Every path petal reads is a URI reference (ADR 0044), and the same rule holds for `cd`, for directory and file arguments, and for redirections:
 
-* `//name/path` starts from the named directory `name`, which is the reference's authority: `//home/src/rose`, `//system/null`;
+* `//name/path` starts from the named directory `name`, which is the reference's authority: `//home/src/rose`, `//system/null`, `//library/stories`;
 * `/path` starts from the root of the named directory that the current directory is in;
 * any other path starts from petal's current directory.
 

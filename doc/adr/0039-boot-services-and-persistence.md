@@ -55,7 +55,7 @@ To be decided by the investigation that #1001 asks for. For each option, it shou
 4. **Memory:** whether `Boot_Module_Pages` and the build-time table sizes go away, and what replaces them.
 5. **Caps:** whether the store can hand out derived caps that survive a restore (#1000, #967), and mem can hold bank caps (ADR 0015).
 6. **The rules of #914 and #997:** which processes may then call which while a fault is being served.
-7. **Updates and migration:** what a 0.5 update boot replaces, which data formats and interfaces change, and how a 0.4.x checkpoint moves over through the bridge release (#890, ADR 0031).
+7. **Updates and migration:** what a 0.5 update boot replaces, which data formats and interfaces change, and how a 0.5.x checkpoint moves to 0.6 through the bridge release (#890, ADR 0031). A 0.4 checkpoint doesn't move to 0.5: 0.5.0 is a fresh install (ADR 0031, section 7).
 
 The investigation should try the chosen direction on one service first. The store is the likely first case, since #1000 has already set out its blockers.
 
