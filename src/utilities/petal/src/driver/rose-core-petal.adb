@@ -1,25 +1,36 @@
 with Ada.Text_IO;
 
+with Rose.System_Calls;
+
 with Petal.Command_Launch;
 with Petal.Read;
 with Petal.Session;
 with Petal.Version;
 
 procedure Rose.Core.Petal
-  (Find_Command   : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
+  (Create_Signal  : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Find_Command   : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
    Console        : in out Rose.Interfaces.Screens.Terminal
      .Terminal_Object'Class;
    Clock_Service  : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+   Timer_Service  : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
    Rights_Service : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
    System_Directory : in out Rose.Interfaces.Files.Fixed_Directory
      .Fixed_Directory_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class)
 is
 begin
+   --  Petal gives its Create_Signal cap and the timer to the commands
+   --  that have the Create_Signal and Timer_Service roles, so that they
+   --  can wait (#1280).
+
+   Rose.System_Calls.Use_Capabilities
+     (Create_Signal => Create_Signal.Cap_Cap);
    Standard.Petal.Command_Launch.Set_Registry
      (Commands => Find_Command.Lookup_Cap,
       Terminal => Console.Terminal_Cap,
       Clock    => Clock_Service.Clock_Cap,
+      Timer    => Timer_Service.Timer_Cap,
       Rights   => Rights_Service.Rights_Cap);
 
    Ada.Text_IO.Put_Line

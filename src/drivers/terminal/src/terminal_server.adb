@@ -176,6 +176,7 @@ package body Terminal_Server is
       User     : Rose.Capabilities.Capability;
       Commands : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
+      Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability)
    is
@@ -214,9 +215,11 @@ package body Terminal_Server is
            (Endpoint         => Program.Launch_Command (Bank.Bank_Cap),
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
             Rescind_Cap      => Rose.System_Calls.Rescind_Cap_Capability,
+            Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
             Find_Command     => Commands,
             Console          => The_Terminal.Terminal_Cap,
             Clock_Service    => Clock,
+            Timer_Service    => Timer,
             Rights_Service   => Rights,
             System_Directory => System,
             User             => User,

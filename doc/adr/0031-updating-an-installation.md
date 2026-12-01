@@ -5,6 +5,7 @@
 - **Amended by:** #875, where a retired program image is freed once no process runs it (section 4)
 - **Related:** #738 (this decision), #375 (checkpoint format version and boot server updates), #737 (restore test from the 0.4.0 image), #736 (endpoint ids), #460 (the command registry), #413 (the install media boots hd0), #824 (replacing a running persistent process), #825 (cap sets), #829 (installing the commands again), [ADR 0008](0008-install-boot-and-pager-path.md) (install boot and pager path, whose open question on updating the pager path this answers), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), #890 (updating across a release series)
 - **Amended by:** #1138, where the 0.4 series freezes its interfaces at 0.4.1, not 0.4.0 (section 8)
+- **Amended by:** #890, where 0.5.0 takes no update from 0.4 (section 7)
 
 ## Context
 
@@ -112,21 +113,23 @@ The restore test from the frozen release's image (#737) checks section 2 on ever
 
 ### 7. Updating to a new series
 
-A new series updates a disk from one release of the series before it, its **bridge release**, and from no other. 0.5.0 updates a disk that 0.4.N wrote. A disk on an earlier 0.4.x is updated to 0.4.N first, with 0.4.N's install media, and then to 0.5.0. A disk on a later 0.4.x is refused.
+Amended by #890. **0.4 has no bridge release.** 0.5.0 doesn't update a 0.4 disk, so moving from 0.4 to 0.5 is a fresh install. 0.4 was the first series with a stable checkpoint, and 0.5 changes how persistent processes hand caps to each other: for example, the supervisor sends petal a new layout (#1280). Keeping 0.4.N's layouts and endpoint ids working would hold those changes back. 0.5.0's `restore` refuses a 0.4 entry by its series (section 2), and the release notes of 0.5.0 say that a 0.4 installation needs a new install. Bridge releases start with 0.5: 0.6.0 updates from 0.5.N. The rest of this section applies from then on.
 
-N is chosen when 0.5 starts, and is normally the last 0.4.x. The release notes of 0.5.0 name it.
+A new series updates a disk from one release of the series before it, its **bridge release**, and from no other. 0.6.0 updates a disk that 0.5.N wrote. A disk on an earlier 0.5.x is updated to 0.5.N first, with 0.5.N's install media, and then to 0.6.0. A disk on a later 0.5.x is refused.
+
+N is chosen when 0.6 starts, and is normally the last 0.5.x. The release notes of 0.6.0 name it.
 
 The update boot is the one of section 1. A new series doesn't need a separate mechanism, because it keeps its promises to the series before it in the same way as a release within a series, but only to one release.
 
-- **Table formats.** 0.5.0's `restore` reads 0.4.N's tables as well as its own, and converts them as it loads them. The checkpoint the update boot takes (section 1, step 5) is in 0.5's formats, so a later 0.5.y needn't read 0.4's. A change that can't be converted as it loads, such as a new log layout on disk, is converted by the update boot before the restore. That is still a conversion from one known format.
-- **Interfaces.** 0.5.0 accepts a log entry of series 0.4 only at 0.4.N's interface level. Any other entry is refused, and the message says what to do: `checkpoint: interfaces 0.4 level 198; this boot set updates from 0.4 level 213 (0.4.7): update to 0.4.7 first`.
-- **Endpoint ids.** The persistent processes that the update boot doesn't replace (section 5) still call through 0.4.N's interfaces. So 0.5.0 keeps every endpoint id of 0.4.N that one of them can call, including the retired ones (section 2), and answers it as 0.4.N did. A rename, such as ADR 0034's, pins the old id. The other ids of 0.4.N may change or go. `check-endpoint-ids` compares 0.5's list with 0.4.N's as well as with 0.5.0's, and the ids that 0.5 drops are listed in the tree, each with the reason it is safe.
-- **Replaceable servers.** The update boot replaces them as in section 5. The new version reads the state its 0.4.N predecessor saved (ADR 0032, section 2), so each such server's reader for 0.4.N's format stays in 0.5.0. Later 0.5.y releases read only what 0.5.0 saved.
-- **Processes that can't be replaced.** They are what keeps the 0.4.N interfaces in 0.5. A 0.4.x before N can shrink that set by making `exec` or the registry replaceable. That is an addition, so a 0.4.x can make it.
+- **Table formats.** 0.6.0's `restore` reads 0.5.N's tables as well as its own, and converts them as it loads them. The checkpoint the update boot takes (section 1, step 5) is in 0.6's formats, so a later 0.6.y needn't read 0.5's. A change that can't be converted as it loads, such as a new log layout on disk, is converted by the update boot before the restore. That is still a conversion from one known format.
+- **Interfaces.** 0.6.0 accepts a log entry of series 0.5 only at 0.5.N's interface level. Any other entry is refused, and the message says what to do: `checkpoint: interfaces 0.5 level 198; this boot set updates from 0.5 level 213 (0.5.7): update to 0.5.7 first`.
+- **Endpoint ids.** The persistent processes that the update boot doesn't replace (section 5) still call through 0.5.N's interfaces. So 0.6.0 keeps every endpoint id of 0.5.N that one of them can call, including the retired ones (section 2), and answers it as 0.5.N did. A rename, such as ADR 0034's, pins the old id. The other ids of 0.5.N may change or go. `check-endpoint-ids` compares 0.6's list with 0.5.N's as well as with 0.6.0's, and the ids that 0.6 drops are listed in the tree, each with the reason it is safe.
+- **Replaceable servers.** The update boot replaces them as in section 5. The new version reads the state its 0.5.N predecessor saved (ADR 0032, section 2), so each such server's reader for 0.5.N's format stays in 0.6.0. Later 0.6.y releases read only what 0.6.0 saved.
+- **Processes that can't be replaced.** They are what keeps the 0.5.N interfaces in 0.6. A 0.5.x before N can shrink that set by making `exec` or the registry replaceable. That is an addition, so a 0.5.x can make it.
 
-Nothing in this section is needed in 0.4.1 beyond what sections 2 and 5 already require: the interface level in each log entry, and `Replaceable` and `Saveable` in the servers that hold state. Anything else 0.5 needs from 0.4 can be added by a 0.4.x up to N.
+Nothing in this section is needed in 0.5.0 beyond what sections 2 and 5 already require: the interface level in each log entry, and `Replaceable` and `Saveable` in the servers that hold state. Anything else 0.6 needs from 0.5 can be added by a 0.5.x up to N.
 
-**Testing.** The tests of section 6 run for 0.5.0 against 0.4.N's image as well. `scripts/make-restore-fixture` makes an image from 0.4.N, which is uploaded to the 0.4.N release, and 0.5.0's update boot is run on it.
+**Testing.** The tests of section 6 run for 0.6.0 against 0.5.N's image as well. `scripts/make-restore-fixture` makes an image from 0.5.N, which is uploaded to the 0.5.N release, and 0.6.0's update boot is run on it.
 
 ### 8. The 0.4 series freezes at 0.4.1
 
@@ -147,9 +150,9 @@ Amended by #1138. 0.4.0 is a first draft of the 0.4 interfaces, and the series f
 - **Updating needs the install media,** as installing does. A network update can use the same steps once there is a network (ADR 0007), with the media replaced by a downloaded image.
 - **The boot partition holds two boot sets,** about 7 MB of its 16 MiB. A much larger boot set needs a larger boot partition, which needs a new install.
 - **An update boot is a restore,** so it runs the restore path with a new boot set, which is what #737 tests.
-- **Every series can take over the one before it,** from one release, so an installation can be updated indefinitely, through each bridge release in turn.
+- **From 0.5 on, every series can take over the one before it,** from one release, so an installation can be updated indefinitely, through each bridge release in turn.
 - **A new series carries a little of the old one** in its first release: readers for the bridge release's table and state formats, and the endpoint ids that its unreplaced processes call. A later release of the new series drops the readers.
-- **0.4.1 commits to nothing new for 0.5.** 0.5's needs are met by 0.4.N, which can still add to the 0.4 interfaces.
+- **A 0.4 installation doesn't carry over to 0.5.** 0.5.0 is a fresh install (section 7), so 0.4 commits to nothing for 0.5.
 
 ## Alternatives considered
 
