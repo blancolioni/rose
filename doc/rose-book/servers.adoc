@@ -262,11 +262,11 @@ On a test install, with `self-tests` on the kernel's command line, the driver se
 
 === `net`
 
-The network stack (ADR 0007, #296): Ethernet, ARP and IPv4 for now, on one card.
+The network stack (ADR 0007, #296): Ethernet, ARP, IPv4 and ICMP for now, on one card.
 
-Provides:: `Network.Configuration`, which is a `Network.Status`, published, and `Restorable`.
+Provides:: `Network.Stack` (#297), published, which is `Network.Full_Access` and `Network.Configuration` together; `Remote_Hosts` restricted to a network; a `Host` for each address; and `Restorable`.
 Requests:: `create-endpoint`, `create-signal`, `timer`, `get-ticks` and `boot-tag 1` (the kernel's command line). The installer gives it the card's `Network_Device` and then the console (`requires_network_device`): it is the only program given two capabilities.
-Used by:: nothing yet; `Network.Full_Access` and the commands that use the network come with ICMP (#297).
+Used by:: `init`, which the installer gives the stack's `Remote_Hosts` and `Status` (`provides_network`), and which gives them to `run_self_tests` for its `Remote_Hosts_Service` and `Status_Service` roles. Petal binds those roles to the null capability until #1188, and `ping` takes a `Host`.
 
 Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make test-net` tests it on the host.
 `Net.Links` is one link and its address: it is given each frame and the time, and sends through its device, so it needs no clock of its own.
@@ -274,12 +274,18 @@ Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make 
 * **Frames come up as a signal** (ADR 0007, section 2). `net` gives the card a signal capability with `Notify`; when the signal comes, it takes frames with `Receive_Frame` until there are none. It calls only the card and the timer, which answer at once.
 * **ARP** keeps 32 neighbours. It answers requests for its address, and learns from ARP as RFC 826 says. It holds one packet for each neighbour it is asking for, asks three times a second apart, and then gives the packet back to its protocol as unreachable. It forgets an answer after ten minutes.
 * **IPv4** sends to hosts on the link, or through the gateway, and never fragments. It accepts packets for its address and for broadcasts, and drops fragments. Without an address, it sends and accepts only broadcasts, from `0.0.0.0`, as DHCP will need (#299).
-* **Deadlines** are the timer's: `net` sets a timer, with a signal capability, for the link's next deadline. The time is the kernel's tick count, in milliseconds.
+* **ICMP** (`Net.Pings`) answers echo requests for its address, and not those sent to a broadcast address. A destination unreachable fails the echo that it quotes, or goes to the protocol whose packet it quotes.
+* **`Remote_Hosts`**: `Get_Host` gives the `Host` for an address in the set, and `Restrict` the addresses in both networks. The whole network is the stack itself, and each restricted set is an object of its own.
+* **`Host`** is one object for each address, kept for good: it holds authority, not state (ADR 0007, section 3). `Echo` sends an echo request and holds the call (#1072). When an echo ends, `net` runs the host's held calls again in order, and each answers once the oldest echo has ended, so the callers on one host are answered in the order they asked. `Get_Service` fails until #298 or #301, and `Get_Local_Port` until #301.
+* **Deadlines** are the timer's: `net` sets a timer, with a signal capability, for the next deadline of ARP or of an echo. The time is the kernel's tick count, in milliseconds.
 * **`Set_Static`** gives it an address, a prefix and a gateway, and empties the name servers. `Use_DHCP` and `Renew_Lease` fail until #299.
-* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, and keeps its address.
+* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, fails the echoes that were waiting, and keeps its address.
+* **The ICMP identifier** comes from `Rose.Random`, so that someone off the path can't forge replies (#1260).
 * **It isn't replaceable yet** (#1262): an update replaces a command, and `net` is launched as a driver.
 
-On a test install, with `self-tests` on the kernel's command line, `net` takes QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer.
+On a test install, with `self-tests` on the kernel's command line, `net` takes QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer. The `Network echo test` of `run_self_tests` then asks the gateway for an echo, through the `Remote_Hosts_Service` role.
+
+`ping HOST [-c COUNT] [-W TIMEOUT]` asks a `Network.Host` for echoes, one after another, and writes each round trip. It can't pause between them until petal holds a timer (#1280).
 
 === `clock`
 
