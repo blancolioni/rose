@@ -1,0 +1,6 @@
+--  A writable file that is also read as records (ADR 0047, section 5).
+--  Its rows are changed only through a version, which New_Version gives
+--  as a Records.Sequence_Version. It is what the records command serves.
+
+interface Records.Writable_Sequence : Files.Writable_File, Records.Sequence is
+end Records.Writable_Sequence;

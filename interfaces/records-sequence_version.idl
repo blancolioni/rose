@@ -1,0 +1,24 @@
+--  A version of a record file (ADR 0026, ADR 0047 section 5), whose rows
+--  can be appended, set and deleted. Each change is to the version, as a
+--  write is, and the file changes when the version is committed.
+--
+--  A row is given whole, as its record's encoding, which idle's codec
+--  makes: the encoding's first word gives its length, which must be
+--  Encoding'Length. A version with no header, as an empty file has, has
+--  no record, so a row fails: whoever creates a record file writes the
+--  list's header first, through Rewrite. Set_Row and Delete_Row of a row
+--  that isn't there fail.
+
+interface Records.Sequence_Version
+  : Files.Transactional_Writable_File, Records.Writable_Sequence
+is
+
+   procedure Append_Row (Encoding : Stream_Element_Array);
+
+   procedure Set_Row
+     (Row      : Positive;
+      Encoding : Stream_Element_Array);
+
+   procedure Delete_Row (Row : Positive);
+
+end Records.Sequence_Version;

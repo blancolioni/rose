@@ -272,6 +272,23 @@ wait_for "Read-only: kilo can.t change this file" 10 \
 press ctrl-q
 sleep 3
 
+# aragain, the Z-code interpreter (#1288), takes a story file. Given
+# //system/version, which isn't one, it fails before it takes over the
+# screen, saying so, and petal carries on. Playing the story in
+# //library is #1290.
+echo "Giving aragain a file that isn't a story"
+mark=$(console_mark)
+type_text "aragain //system/version
+"
+type_text "echo aragain done
+"
+wait_for_console "^aragain done" 30 "$mark" \
+    || fail "petal stopped after aragain //system/version"
+if ! console_since "$mark" | grep -q "isn.t a Z-machine story"; then
+    console_since "$mark"
+    fail "aragain did not say //system/version isn't a story"
+fi
+
 # The library (ADR 0050), which petal names //library, and which is also
 # //system/library: list shows the story, and writing to it, or adding to
 # the library, is refused.
