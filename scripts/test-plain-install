@@ -10,7 +10,9 @@
 #   1. restore-install skips the programs that only the tests use, and
 #      init runs none of its tests and starts no holder;
 #   2. the disk boots, restores no holder, and the first user can log in
-#      and run a command.
+#      and run a command;
+#   3. net has an address from DHCP without the tests' help, after the
+#      restore, so ping reaches QEMU's gateway (#299).
 #
 # It isn't part of "make test", or of CI. It takes about five minutes,
 # exits with 0 if everything passed, and keeps the disk image and QEMU's
@@ -71,6 +73,11 @@ wait_for "petal>" 60 || fail "could not log in"
 type_text "echo plain install
 "
 wait_for "^plain install" 20 || fail "the session does not run commands"
+if [ "$NETWORK_CARD" = virtio ]; then
+    type_text "ping -c 2 10.0.2.2
+"
+    wait_for "^2 sent, 2 received" 30 || fail "no address from DHCP"
+fi
 stop_qemu
 
 rm -rf "$WORK"

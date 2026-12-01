@@ -41,6 +41,21 @@ package Net.Datagrams is
    No_Endpoint : constant Endpoint_Id := 0;
    subtype Valid_Endpoint_Id is Endpoint_Id range 1 .. Max_Endpoints;
 
+   type Port_Receiver is limited interface;
+   --  What takes the datagrams to one local port from anyone, such as
+   --  the DHCP client (#299), rather than an endpoint.
+
+   procedure Receive_Datagram
+     (Item        : in out Port_Receiver;
+      Now         : Time;
+      Source      : IPv4_Address;
+      Source_Port : Port_Number;
+      Payload     : Octets)
+   is abstract;
+   --  A datagram to its port has arrived, for this host or a broadcast.
+
+   type Port_Receiver_Access is access all Port_Receiver'Class;
+
    type Endpoints (Link : not null access Net.Links.Link'Class) is
      limited new Net.Links.Receiver with private;
 
@@ -61,6 +76,16 @@ package Net.Datagrams is
 
    procedure Start (Item : in out Endpoints);
    --  Become the link's receiver for UDP.
+
+   procedure Set_Port_Receiver
+     (Item   : in out Endpoints;
+      Port   : Port_Number;
+      Target : Port_Receiver_Access)
+     with Pre => Port < First_Ephemeral;
+   --  Give the datagrams to Port to Target, whoever sends them, and
+   --  whether they are for this host or a broadcast. One port can have
+   --  a receiver: a later call replaces it, and a null Target removes
+   --  it.
 
    procedure Open
      (Item        : in out Endpoints;
@@ -194,6 +219,8 @@ private
          Pool       : Slot_Array;
          Next_Order : Interfaces.Unsigned_32 := 0;
          Arrived    : Boolean := False;
+         Port       : Port_Number := 0;
+         Port_Target : Port_Receiver_Access := null;
          Stats      : Statistics;
       end record;
 

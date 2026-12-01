@@ -218,22 +218,24 @@ package body Tests.Network is
    begin
       Ada.Text_IO.Put ("Network echo test");
 
-      if Tests.Registry.Remote_Hosts = Rose.Capabilities.Null_Capability
-        or else Tests.Registry.Network_Status
-          = Rose.Capabilities.Null_Capability
-      then
-         Ada.Text_IO.Put (" (skipped: no network)");
+      if not Network_Ready then
          return True;
       end if;
+
+      --  QEMU's DHCP server gives its gateway and its DNS forwarder
+      --  (#299).
 
       declare
          Status : Rose.Interfaces.Network.Status.Client.Status_Client :=
            Rose.Interfaces.Network.Status.Client.From_Cap
              (Tests.Registry.Network_Status);
       begin
-         if Status.Local_Address = "" then
-            Ada.Text_IO.Put (" (skipped: no address)");
-            return True;
+         Check ("the gateway is " & Status.Gateway,
+                Status.Gateway = Gateway);
+         Check ("no name server", Status.Name_Server_Count >= 1);
+         if Status.Name_Server_Count >= 1 then
+            Check ("the name server is " & Status.Name_Server (1),
+                   Status.Name_Server (1) = Name_Server);
          end if;
       end;
 
@@ -328,11 +330,29 @@ package body Tests.Network is
          return False;
       end if;
 
+      --  DHCP may still be at work just after boot (#299), so wait for
+      --  an address for up to five seconds, when there is a timer.
+
       declare
          Status : Rose.Interfaces.Network.Status.Client.Status_Client :=
            Rose.Interfaces.Network.Status.Client.From_Cap
              (Tests.Registry.Network_Status);
       begin
+         for Attempt in 1 .. 50 loop
+            exit when Status.Local_Address /= ""
+              or else Tests.Registry.Timer
+                = Rose.Capabilities.Null_Capability
+              or else Rose.System_Calls.Create_Signal_Capability
+                = Rose.Capabilities.Null_Capability;
+            declare
+               Timer : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
+                 Rose.Interfaces.Time.Timer.Client.From_Cap
+                   (Tests.Registry.Timer);
+            begin
+               Rose.Timer_Waits.Wait (Timer, 100);
+            end;
+         end loop;
+
          if Status.Local_Address = "" then
             Ada.Text_IO.Put (" (skipped: no address)");
             return False;

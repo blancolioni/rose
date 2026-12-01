@@ -250,7 +250,6 @@ package body Net.Datagrams is
       Destination : IPv4_Address;
       Payload     : Octets)
    is
-      pragma Unreferenced (Now);
       Header : Net.UDP.Header;
       Result : Net.UDP.Parse_Result;
       Id     : Endpoint_Id;
@@ -258,6 +257,19 @@ package body Net.Datagrams is
       Net.UDP.Parse (Payload, Source, Destination, Header, Result);
       if Net.UDP."/=" (Result, Net.UDP.Valid) then
          Item.Stats.Malformed := Item.Stats.Malformed + 1;
+         return;
+      end if;
+
+      --  The port receiver takes what is for its port, from anyone,
+      --  broadcasts too: the link has given only what is for this host.
+
+      if Item.Port_Target /= null
+        and then Header.Destination_Port = Item.Port
+      then
+         Item.Port_Target.Receive_Datagram
+           (Now, Source, Header.Source_Port,
+            Payload (Payload'First + Net.UDP.Header_Size
+                     .. Payload'First + Index (Header.Length) - 1));
          return;
       end if;
 
@@ -358,6 +370,20 @@ package body Net.Datagrams is
            (Now, E.Remote, IPv4.Protocol_UDP, Datagram, Result);
       end;
    end Send;
+
+   -----------------------
+   -- Set_Port_Receiver --
+   -----------------------
+
+   procedure Set_Port_Receiver
+     (Item   : in out Endpoints;
+      Port   : Port_Number;
+      Target : Port_Receiver_Access)
+   is
+   begin
+      Item.Port := Port;
+      Item.Port_Target := Target;
+   end Set_Port_Receiver;
 
    -----------
    -- Start --

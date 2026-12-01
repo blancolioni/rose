@@ -25,6 +25,13 @@ package Net.Addresses is
    function Mask (Length : Prefix_Length) return IPv4_Address;
    --  The network mask with Length leading ones.
 
+   procedure Prefix_Of
+     (Net_Mask : IPv4_Address;
+      Length   : out Prefix_Length;
+      Valid    : out Boolean);
+   --  The prefix length of Net_Mask, such as 24 for 255.255.255.0.
+   --  Valid is False, and Length 0, if its ones aren't all at the top.
+
    function On_Link
      (Address : IPv4_Address;
       Network : IPv4_Address;
