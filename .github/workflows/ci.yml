@@ -116,6 +116,9 @@ jobs:
       - name: Test the network server's protocol code
         run: make test-net
 
+      - name: Test aragain's Z-machine
+        run: make test-aragain
+
       - name: Test the surfaces' event queue
         run: make test-surfaces
 
