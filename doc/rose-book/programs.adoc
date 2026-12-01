@@ -219,7 +219,8 @@ A program is persistent like everything else: if it is still running at a checkp
 To add a program to Rose's own build:
 
 . Put it in `src/utilities/NAME`, with the files above, or in `src/drivers/NAME` with a `.driver` file in place of the `.caps`, if it needs hardware caps or is launched once at install.
-. Add `NAME` to `UTILITIES` (or `DRIVERS`) in the top-level `Makefile`.
+. For a driver, add `NAME` to `DRIVERS` in the top-level `Makefile`.
+  A utility needs no such line: every directory in `src/utilities` with a `Makefile` is in `UTILITIES`.
   A utility's executable is stripped into `build/install/bin`, with its `.caps`.
 . Add a line for it to the install list, `src/servers/restore/install.list`:
 +
@@ -288,7 +289,7 @@ To build a command for the host, its `Makefile` includes `mk/host.mk`, after its
 include $(ROOT)/mk/host.mk
 ----
 
-`make test-host` builds the commands that have it, which are listed in `HOST_COMMANDS` in the top-level `Makefile`, and runs `scripts/test-host`, which checks what each one writes, its exit status, and what it leaves in its directory.
+`make test-host` builds every command that has it, and runs `scripts/test-host`, which checks what each one writes, its exit status, and what it leaves in its directory.
 CI runs it before it builds Rose, since it needs only idle.
 
 Code that doesn't use Rose's interfaces can also be tested on its own, with a project that names its plain Ada sources:
