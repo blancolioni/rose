@@ -1,0 +1,18 @@
+command Rose.Core.Hold_Cap_Set
+  : Caps.Create_Endpoint, Streams.Standard_Output, Commands.Find_Command,
+    Caps.Cap_Set_Service
+  with Summary     => "Hold a cap set across a restore.",
+       Description => """
+          Hold_Cap_Set is a test of the cap set server's persistence
+          (#825, #1310). Init launches it on a new install. It makes a
+          cap set, and puts two persistent capabilities in it: the
+          command registry's Lookup interface and the cap set server's
+          own constructor. The set is in the cap set server's memory,
+          and the checkpoint saves both processes. Each time Hold_Cap_Set
+          is restored, it checks that the set still has its two
+          capabilities, and that both work, and writes the result to
+          standard output. It never completes.
+          """,
+       Server      => Cap_Set_Holder.Start_Server
+is
+end Rose.Core.Hold_Cap_Set;

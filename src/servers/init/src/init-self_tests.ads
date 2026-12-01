@@ -187,6 +187,21 @@ package Init.Self_Tests is
    --  the first time it is restored, it checks that Child still works
    --  and is revoked when it rescinds Parent.  True if it was launched.
 
+   function Start_Cap_Set_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_cap_set command, found through Find_Cap, with
+   --  Create_Endpoint, Standard_Output, Commands and Cap_Sets for its
+   --  roles (#1310). It makes a cap set through Cap_Sets, the cap set
+   --  server's Bank_Constructor, with two persistent capabilities in it.
+   --  Hold_cap_set and the cap set server are persistent, so the
+   --  checkpoint saves the set, and each time hold_cap_set is restored,
+   --  it checks the set. True if it was launched and made its set.
+
    function Start_Page_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

@@ -53,9 +53,9 @@ command            drivers  launch
 clock              drivers  launch  provides_clock
 
 # The cap sets of persistent processes, which a restore keeps (#825). It
-# writes to the console when it is restored.
+# writes nothing (#1310).
 
-caps               drivers  launch  provides_cap_sets requires_console
+caps               drivers  launch  provides_cap_sets
 
 # QEMU's virtio network card (#295). It writes to the console only on a
 # test install, or when the card won't start. Without a card, it serves a
@@ -130,6 +130,7 @@ run_self_tests     bin      save    test_only
 hold_derived       bin      save    test_only
 hold_file          bin      save    test_only
 hold_home          bin      save    test_only
+hold_cap_set       bin      save    test_only
 swap_probe         bin      save    test_only
 page_probe         bin      save    test_only
 hold_pages         bin      save    test_only
