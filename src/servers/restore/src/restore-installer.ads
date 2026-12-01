@@ -2,7 +2,10 @@ with Rose.Interfaces.Files.File_System.Client;
 
 package Restore.Installer is
 
-   type Install_Action is (Launch, Save);
+   type Install_Action is (Launch, Save, Copy);
+   --  Copy is for a file of the library (ADR 0050), which init copies
+   --  to the same path in the library directory. Init reads the
+   --  action's position, so they keep their order.
 
    type Install_Flag is
      (Provides_Keyboard_Interface,
@@ -84,9 +87,9 @@ package Restore.Installer is
      (File_System : Rose.Interfaces.Files.File_System.Client
        .File_System_Client);
    --  Install the programs that the install list, /rose/install/list
-   --  in File_System, names (#1100), in its order, from /rose/install.
-   --  A line of the list that can't be read is refused, and the console
-   --  says why.
+   --  in File_System, names (#1100), in its order, from /rose/install,
+   --  and give init the library's files (ADR 0050). A line of the list
+   --  that can't be read is refused, and the console says why.
 
    procedure Update
      (File_System : Rose.Interfaces.Files.File_System.Client

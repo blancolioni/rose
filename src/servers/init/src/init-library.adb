@@ -1,0 +1,497 @@
+with System.Storage_Elements;
+
+with Rose.Limits;
+with Rose.System_Calls;
+with Rose.Words;
+
+with Rose.Interfaces.Files.Linking_Directory.Client;
+with Rose.Interfaces.Files.Protecting_Directory.Client;
+with Rose.Interfaces.Files.Writable_Directory.Client;
+with Rose.Interfaces.Files.Writable_File.Client;
+with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Streams.Reader.Client;
+with Rose.Interfaces.Streams.Releasable_Writer.Client;
+
+with Init.Calls;
+
+package body Init.Library is
+
+   use System.Storage_Elements;
+   use type Rose.Capabilities.Capability;
+   use type Rose.Words.Word;
+
+   Completed : constant Rose.Words.Word := 0;
+
+   Max_Directories : constant := 8;
+   --  The library and the directories below it. Each is a process.
+
+   type Directory_Entry is
+      record
+         Path       : String (1 .. Max_Path_Length);
+         Last       : Natural := 0;
+         Served     : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+         Protecting : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+      end record;
+   --  A directory of the library: its path from the library, which is
+   --  empty for the library itself, its Writable_Directory, and its
+   --  Protecting_Directory.
+
+   Directories     : array (1 .. Max_Directories) of Directory_Entry;
+   Directory_Count : Natural := 0;
+   --  Directories (1) is the library, once it is launched.
+
+   Buffer : Storage_Array (1 .. Rose.Limits.Page_Size)
+     with Alignment => 4096;
+   --  What is read from a file on the install media, before it is written
+   --  to the library. It is here, not on the stack, which is bounded
+   --  (init is built with -Wstack-usage).
+
+   procedure Find_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String;
+      Index           : out Natural);
+   --  The index in Directories of the directory Path, which is launched,
+   --  with the directories above it, if it isn't there. Index is 0 if a
+   --  directory can't be launched or linked, or there are too many.
+
+   procedure Copy_Text
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Path            : String;
+      Reader          : Rose.Capabilities.Capability;
+      Size            : Rose.Words.Word;
+      Success         : out Boolean);
+   --  Copy_File, with Path as text, of 1 to Max_Path_Length characters.
+   --  Console says why if Success is False.
+
+   procedure Find_Or_Launch
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String;
+      Parent          : Natural;
+      Name            : String;
+      Index           : out Natural);
+   --  The index in Directories of the directory Path, which is launched if
+   --  it isn't there, and linked as Name into Directories (Parent), unless
+   --  Parent is 0, for the library itself. Index is 0 if it can't be
+   --  launched or linked, or there are too many.
+
+   function Parent_Last
+     (Path       : String;
+      Name_First : Positive)
+      return Natural
+   is (if Name_First > Path'First then Name_First - 2 else Path'First - 1);
+   --  The end of the path of the directory that the last name on Path,
+   --  which starts at Name_First, is in: before the '/' that comes before
+   --  it, or nothing if there is none.
+
+   ---------------
+   -- Copy_File --
+   ---------------
+
+   function Copy_File
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Message         : Rose.Invocation.Invocation_Record)
+      return Boolean
+   is
+      Length    : constant Storage_Count :=
+        (if Message.Control.Flags (Rose.Invocation.Send_Buffer)
+         then Message.Buffer_Length else 0);
+      Path      : Storage_Array (1 .. Length);
+      pragma Import (Ada, Path);
+      for Path'Address use Message.Buffer_Address;
+      Reader    : constant Rose.Capabilities.Capability :=
+        Message.Caps (0);
+      Path_Text : String (1 .. Max_Path_Length);
+      Path_Last : Natural := 0;
+      Success   : Boolean := False;
+   begin
+      if Path'Length in 1 .. Max_Path_Length then
+         for Element of Path loop
+            Path_Last := Path_Last + 1;
+            Path_Text (Path_Last) := Character'Val (Element);
+         end loop;
+
+         Copy_Text
+           (Find_Cap, Create_Endpoint, Cap_Sets, Console,
+            Path_Text (1 .. Path_Last), Reader, Message.Data (0), Success);
+      else
+         Rose.System_Calls.Delete_Cap (Reader);
+      end if;
+
+      if not Success then
+         Init.Calls.Send_String (Console, "init: cannot copy ");
+         Init.Calls.Send_String (Console, Path_Text (1 .. Path_Last));
+         Init.Calls.Send_String
+           (Console, " to the library" & Character'Val (10));
+      end if;
+
+      return Success;
+   end Copy_File;
+
+   ---------------
+   -- Copy_Text --
+   ---------------
+
+   procedure Copy_Text
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Path            : String;
+      Reader          : Rose.Capabilities.Capability;
+      Size            : Rose.Words.Word;
+      Success         : out Boolean)
+   is
+      use Rose.Interfaces.Files.Writable_File.Client;
+      use Rose.Interfaces.Streams.Releasable_Writer.Client;
+      Name_First : Positive := Path'First;
+      Index      : Natural;
+      Directory  : Rose.Interfaces.Files.Writable_Directory.Client
+        .Writable_Directory_Client;
+      Protector  : Rose.Interfaces.Files.Protecting_Directory.Client
+        .Protecting_Directory_Client;
+      From       : Rose.Interfaces.Streams.Reader.Client.Reader_Client;
+      Copied     : Storage_Count := 0;
+
+      procedure Say (Reason : String);
+      --  Say on Console why the file isn't copied.
+
+      procedure Say_Number (N : Storage_Count);
+      --  Write N in decimal on Console.
+
+      ---------
+      -- Say --
+      ---------
+
+      procedure Say (Reason : String) is
+      begin
+         Init.Calls.Send_String (Console, "init: library: ");
+         Init.Calls.Send_String (Console, Reason);
+         Init.Calls.Send_String (Console, (1 => Character'Val (10)));
+      end Say;
+
+      ----------------
+      -- Say_Number --
+      ----------------
+
+      procedure Say_Number (N : Storage_Count) is
+         Image : String (1 .. 12);
+         First : Positive := Image'Last + 1;
+         Rest  : Storage_Count := N;
+      begin
+         loop
+            First := First - 1;
+            Image (First) :=
+              Character'Val (Character'Pos ('0') + Integer (Rest mod 10));
+            Rest := Rest / 10;
+            exit when Rest = 0;
+         end loop;
+         Init.Calls.Send_String (Console, Image (First .. Image'Last));
+      end Say_Number;
+
+   begin
+      Success := False;
+
+      for I in Path'Range loop
+         if Path (I) = '/' then
+            Name_First := I + 1;
+         end if;
+      end loop;
+
+      if Name_First > Path'Last then
+         Say ("a path can't end with /");
+         Rose.System_Calls.Delete_Cap (Reader);
+         return;
+      end if;
+
+      Find_Directory
+        (Find_Cap, Create_Endpoint, Cap_Sets,
+         Path (Path'First .. Parent_Last (Path, Name_First)), Index);
+      if Index = 0 then
+         Say ("cannot launch or link a directory");
+         Rose.System_Calls.Delete_Cap (Reader);
+         return;
+      end if;
+
+      Rose.Interfaces.Files.Writable_Directory.Client.Open
+        (Directory, Directories (Index).Served);
+      Rose.Interfaces.Streams.Reader.Client.Open (From, Reader);
+
+      declare
+         Name : String renames Path (Name_First .. Path'Last);
+         File : Writable_File_Client :=
+                  Rose.Interfaces.Files.Writable_Directory.Client.Create_File
+                    (Directory, Name);
+      begin
+         if Get_Interface_Cap (File) /= Rose.Capabilities.Null_Capability
+         then
+            declare
+               Writer : Releasable_Writer_Client := Rewrite (File);
+               Last   : Storage_Offset;
+            begin
+               loop
+                  Rose.Interfaces.Streams.Reader.Client.Read
+                    (From, Buffer, Last);
+                  exit when Last < Buffer'First;
+                  Write (Writer, Buffer (Buffer'First .. Last));
+                  Copied := Copied + Last;
+               end loop;
+               Release (Writer);
+               Close (Writer);
+            end;
+            Close (File);
+
+            Rose.Interfaces.Files.Protecting_Directory.Client.Open
+              (Protector, Directories (Index).Protecting);
+            Rose.Interfaces.Files.Protecting_Directory.Client.Make_Read_Only
+              (Protector, Name);
+            if Rose.Interfaces.Files.Protecting_Directory.Client.Has_Error
+            then
+               Say ("cannot make the file read-only");
+            elsif Copied /= Storage_Count (Size) then
+               Init.Calls.Send_String (Console, "init: library: copied ");
+               Say_Number (Copied);
+               Init.Calls.Send_String (Console, " bytes of ");
+               Say_Number (Storage_Count (Size));
+               Init.Calls.Send_String (Console, (1 => Character'Val (10)));
+            else
+               Success := True;
+            end if;
+         else
+            Say ("cannot create the file");
+         end if;
+      end;
+
+      --  Closing a client deletes its interface cap, so the directory's
+      --  clients are left open: Directories keeps their caps. Closing the
+      --  reader deletes init's cap to it.
+
+      Rose.Interfaces.Streams.Reader.Client.Close (From);
+   end Copy_Text;
+
+   --------------------
+   -- Find_Directory --
+   --------------------
+
+   procedure Find_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String;
+      Index           : out Natural)
+   is
+      Parent : Natural;
+      Start  : Positive := Path'First;
+   begin
+      Index := 0;
+
+      --  The library, then each directory on Path in turn, found or
+      --  launched, and each linked into the one before it. (Init is
+      --  built with No_Recursion.)
+
+      Find_Or_Launch
+        (Find_Cap, Create_Endpoint, Cap_Sets,
+         Path => "", Parent => 0, Name => "", Index => Parent);
+      if Parent = 0 then
+         return;
+      end if;
+
+      if Path'Length > 0 then
+         for I in Path'First .. Path'Last + 1 loop
+            if I > Path'Last or else Path (I) = '/' then
+               declare
+                  Child : Natural;
+               begin
+                  Find_Or_Launch
+                    (Find_Cap, Create_Endpoint, Cap_Sets,
+                     Path   => Path (Path'First .. I - 1),
+                     Parent => Parent,
+                     Name   => Path (Start .. I - 1),
+                     Index  => Child);
+                  if Child = 0 then
+                     return;
+                  end if;
+                  Parent := Child;
+               end;
+               Start := I + 1;
+            end if;
+         end loop;
+      end if;
+
+      Index := Parent;
+   end Find_Directory;
+
+   --------------------
+   -- Find_Or_Launch --
+   --------------------
+
+   procedure Find_Or_Launch
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String;
+      Parent          : Natural;
+      Name            : String;
+      Index           : out Natural)
+   is
+      Served  : Rose.Capabilities.Capability;
+      Linking : Rose.Capabilities.Capability;
+   begin
+      Index := 0;
+
+      for I in 1 .. Directory_Count loop
+         if Directories (I).Path (1 .. Directories (I).Last) = Path then
+            Index := I;
+            return;
+         end if;
+      end loop;
+
+      if Directory_Count = Max_Directories
+        or else Path'Length > Max_Path_Length
+      then
+         return;
+      end if;
+
+      Launch_Directory (Find_Cap, Create_Endpoint, Cap_Sets, Served, Linking);
+      if Served = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      if Parent /= 0 then
+         declare
+            Linker : Rose.Interfaces.Files.Linking_Directory.Client
+              .Linking_Directory_Client;
+            Child  : Rose.Interfaces.Files.Writable_Directory.Client
+              .Writable_Directory_Client;
+         begin
+            Rose.Interfaces.Files.Writable_Directory.Client.Open
+              (Child, Served);
+            Rose.Interfaces.Files.Linking_Directory.Client.Open
+              (Linker, Directories (Parent).Protecting);
+            Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
+              (Linker, Name, Child);
+            if Rose.Interfaces.Files.Linking_Directory.Client.Has_Error then
+               return;
+            end if;
+
+            --  The clients aren't closed, which would delete their
+            --  interface caps, Served and the parent's Protecting, which
+            --  Directories keeps.
+         end;
+      end if;
+
+      Directory_Count := Directory_Count + 1;
+      Directories (Directory_Count) :=
+        (Path       => (others => ' '),
+         Last       => Path'Length,
+         Served     => Served,
+         Protecting => Linking);
+      Directories (Directory_Count).Path (1 .. Path'Length) := Path;
+      Index := Directory_Count;
+   end Find_Or_Launch;
+
+   ----------------------
+   -- Launch_Directory --
+   ----------------------
+
+   procedure Launch_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Served          : out Rose.Capabilities.Capability;
+      Linking         : out Rose.Capabilities.Capability)
+   is
+      Directory_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "directory");
+      File_Launch      : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "file");
+      Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint : Rose.Capabilities.Capability;
+      Params   : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Served := Rose.Capabilities.Null_Capability;
+      Linking := Rose.Capabilities.Null_Capability;
+
+      if Directory_Launch = Rose.Capabilities.Null_Capability
+        or else File_Launch = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open
+        (Launcher, Directory_Launch);
+      Endpoint := Rose.Interfaces.Processes.Launch.Client.Launch_Command
+        (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  The directory command's roles' caps, as src/drivers/directory/
+      --  rose-core-directory.idl declares them: Create_Endpoint,
+      --  Cap_Set_Service, File_Launch, Directory_Launch and Kinds, which
+      --  is null, since these directories create no files of a kind (ADR
+      --  0047, section 1), then Previous, which is null for a new
+      --  directory; and its results Served, Control and Linking.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Cap_Sets,
+          File_Launch,
+          Directory_Launch,
+          Rose.Capabilities.Null_Capability,
+          Rose.Capabilities.Null_Capability));
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 3);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return;
+      end if;
+
+      Served := Params.Caps (0);
+      Rose.System_Calls.Delete_Cap (Params.Caps (1));
+      Linking := Params.Caps (2);
+   end Launch_Directory;
+
+   -----------------------
+   -- Library_Directory --
+   -----------------------
+
+   function Library_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      Index : Natural;
+   begin
+      Find_Directory (Find_Cap, Create_Endpoint, Cap_Sets, "", Index);
+      if Index = 0 then
+         Init.Calls.Send_String
+           (Console,
+            "init: unable to create the library directory"
+            & Character'Val (10));
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Directories (Index).Served;
+   end Library_Directory;
+
+end Init.Library;

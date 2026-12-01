@@ -115,6 +115,21 @@ package body Restore.Installer is
    Max_Line      : constant := 200;
    Max_Name      : constant := 100;
 
+   Library_Category : constant String := "library";
+   Max_Library_Path : constant := 64;
+   --  The category of the library's files (ADR 0050), and the longest
+   --  path of one, which is the longest name that init takes.
+
+   function Is_Library_Path (Path : String) return Boolean;
+   --  True if Path is names separated by '/', none of them empty or
+   --  starting with '.'.
+
+   procedure Copy_Library_File
+     (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Path    : String);
+   --  Give init the file at Path in Library, /rose/install/library, to
+   --  copy to the same path in the library directory (ADR 0050).
+
    List_Text : System.Storage_Elements.Storage_Array (1 .. Max_List_Size);
    --  The install list (#1100), read whole before anything is installed,
    --  so that its reader is released first.
@@ -288,6 +303,107 @@ package body Restore.Installer is
          To (Last) := Ch;
       end loop;
    end Append;
+
+   -----------------------
+   -- Copy_Library_File --
+   -----------------------
+
+   procedure Copy_Library_File
+     (Library : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Path    : String)
+   is
+      use Rose.Interfaces.Files.Directory.Client;
+      use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      Directory : Directory_Client := Library;
+      Start     : Positive := Path'First;
+      Found     : Boolean;
+      Index     : Natural;
+      Reader    : Releasable_Reader_Client;
+
+      procedure Cannot_Find;
+
+      -----------------
+      -- Cannot_Find --
+      -----------------
+
+      procedure Cannot_Find is
+      begin
+         Rose.Console_IO.Put ("install: cannot find /rose/install/");
+         Rose.Console_IO.Put (Library_Category);
+         Rose.Console_IO.Put ("/");
+         Rose.Console_IO.Put (Path);
+         Rose.Console_IO.New_Line;
+      end Cannot_Find;
+
+   begin
+      for I in Path'Range loop
+         if Path (I) = '/' then
+            declare
+               Child : Directory_Client;
+            begin
+               Open_Directory (Directory, Path (Start .. I - 1), Child, Found);
+               if not Found then
+                  Cannot_Find;
+                  return;
+               end if;
+               Directory := Child;
+            end;
+            Start := I + 1;
+         end if;
+      end loop;
+
+      Index := Find_File (Directory, Path (Start .. Path'Last));
+      if Index = 0 then
+         Cannot_Find;
+         return;
+      end if;
+
+      Reader :=
+        Rose.Interfaces.Files.File.Client.Open_Reader
+          (Get_Ordinary_File (Directory, Index));
+
+      Rose.Console_IO.Put ("restore: copying: ");
+      Rose.Console_IO.Put (Path);
+      Rose.Console_IO.Put (": ");
+      Rose.Console_IO.Flush;
+
+      declare
+         use System.Storage_Elements;
+         Params : aliased Rose.Invocation.Invocation_Record;
+         Last   : Storage_Count := 0;
+      begin
+         Invoke_Buffer := (others => 0);
+         for Ch of Path loop
+            Last := Last + 1;
+            Invoke_Buffer (Last) := Character'Pos (Ch);
+         end loop;
+
+         --  As for a program, but with only the file's reader, and no
+         --  flags. Init replies with no caps.
+
+         Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+         Rose.System_Calls.Send_Cap
+           (Params,
+            Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
+              (Conversions.To_Reader (Reader)));
+         Rose.System_Calls.Send_Word
+           (Params, Natural (Entry_Size (Directory, Index)));
+         Rose.System_Calls.Send_Word
+           (Params, Rose.Words.Word'(Install_Action'Pos (Copy)));
+         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Buffer
+           (Params, Last, Invoke_Buffer'Address, False);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Rose.Console_IO.Put_Line ("FAIL");
+         else
+            Rose.Console_IO.Put_Line ("done");
+         end if;
+      end;
+
+      Release (Reader);
+   end Copy_Library_File;
 
    ---------------
    -- Find_File --
@@ -541,14 +657,28 @@ package body Restore.Installer is
                return;
             end if;
 
-            for Ch of Name loop
-               if Ch = '/' then
-                  Refuse (Line_Number, "a name can't have / in it");
+            if Category = Library_Category then
+               if Name'Length > Max_Library_Path then
+                  Refuse (Line_Number, "the path is too long");
+                  return;
+               elsif not Is_Library_Path (Name) then
+                  Refuse (Line_Number,
+                          "a path's parts can't be empty or start with .");
                   return;
                end if;
-            end loop;
+            else
+               for Ch of Name loop
+                  if Ch = '/' then
+                     Refuse (Line_Number, "a name can't have / in it");
+                     return;
+                  end if;
+               end loop;
+            end if;
 
-            if Category /= "bin" and then Category /= "drivers" then
+            if Category /= "bin"
+              and then Category /= "drivers"
+              and then Category /= Library_Category
+            then
                Refuse (Line_Number, "unknown category", Category);
                return;
             end if;
@@ -557,8 +687,20 @@ package body Restore.Installer is
                Action := Launch;
             elsif Act = "save" then
                Action := Save;
+            elsif Act = "copy" then
+               Action := Copy;
             else
                Refuse (Line_Number, "unknown action", Act);
+               return;
+            end if;
+
+            if (Action = Copy) /= (Category = Library_Category) then
+               Refuse (Line_Number,
+                       "a library file's action is copy, and nothing "
+                       & "else is copied");
+               return;
+            elsif Action = Copy and then Count > 3 then
+               Refuse (Line_Number, "a library file has no flags");
                return;
             end if;
 
@@ -855,6 +997,11 @@ package body Restore.Installer is
       Flag_Word      : Natural := 0;
       Flag_Bit       : Positive := 1;
    begin
+      if Action = Copy then
+         Copy_Library_File (Directory, Name);
+         return;
+      end if;
+
       if Skip_Test_Program (Name, Flags) then
          return;
       end if;
@@ -1092,6 +1239,13 @@ package body Restore.Installer is
                            Send_Forward_Test (Directory, Exec_Index);
                            Send_Copy_Test (Directory);
                         end if;
+
+                     when Copy =>
+
+                        --  Copy_Library_File sends a library file, and
+                        --  this isn't called for one.
+
+                        null;
                   end case;
                end;
             end if;
@@ -1101,6 +1255,25 @@ package body Restore.Installer is
       Release (Caps_Reader);
       Release (Binary_Reader);
    end Install_Executable;
+
+   ---------------------
+   -- Is_Library_Path --
+   ---------------------
+
+   function Is_Library_Path (Path : String) return Boolean is
+      Start : Positive := Path'First;
+   begin
+      for I in Path'Range loop
+         if Path (I) = '/' then
+            if I = Start or else Path (Start) = '.' then
+               return False;
+            end if;
+            Start := I + 1;
+         end if;
+      end loop;
+
+      return Start <= Path'Last and then Path (Start) /= '.';
+   end Is_Library_Path;
 
    --------------------
    -- Open_Directory --

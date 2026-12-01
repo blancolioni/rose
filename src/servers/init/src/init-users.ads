@@ -27,11 +27,14 @@ package Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability);
    --  Launch a directory for the system directory, launch the null
    --  stream, and add it to the directory as null (ADR 0035, sections 1
-   --  and 4). System is the directory's Fixed_Directory interface (ADR
-   --  0036, section 3), or the null cap if anything fails.
+   --  and 4). Link in Library, the library's Writable_Directory, as
+   --  library, unless it is null (ADR 0050). System is the directory's
+   --  Fixed_Directory interface (ADR 0036, section 3), or the null cap if
+   --  anything fails.
 
    Max_Name_Length     : constant := 64;
    Max_Password_Length : constant := 128;
