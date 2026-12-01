@@ -22,6 +22,7 @@ with Rose.Build;
 with Rose.Views;
 
 with Init.Calls;
+with Init.Library;
 
 package body Init.Users is
 
@@ -297,14 +298,11 @@ package body Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
 
-      Directory_Launch : constant Rose.Capabilities.Capability :=
-        Init.Calls.Find_In_Map (Find_Cap, "directory");
-      File_Launch      : constant Rose.Capabilities.Capability :=
-        Init.Calls.Find_In_Map (Find_Cap, "file");
       Null_Launch      : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "null_stream");
 
@@ -406,50 +404,18 @@ package body Init.Users is
    begin
       System := Rose.Capabilities.Null_Capability;
 
-      if Directory_Launch = Rose.Capabilities.Null_Capability
-        or else File_Launch = Rose.Capabilities.Null_Capability
-        or else Null_Launch = Rose.Capabilities.Null_Capability
-      then
+      if Null_Launch = Rose.Capabilities.Null_Capability then
          return;
       end if;
 
-      --  The directory command's roles' caps, as src/drivers/directory/
-      --  rose-core-directory.idl declares them: Create_Endpoint,
-      --  Cap_Set_Service, File_Launch, Directory_Launch and Kinds, which
-      --  is null, since the system directory creates no files of a kind
-      --  (ADR 0047, section 1), then Previous, which is null for a new
-      --  directory; and its results Served and Control. Nothing holds its
-      --  Control yet, so the system directory isn't replaced by an update.
+      --  Nothing holds the directory's Control, so the system directory
+      --  isn't replaced by an update.
 
-      Endpoint := Launch_Command (Directory_Launch);
-      if Endpoint = Rose.Capabilities.Null_Capability then
+      Init.Library.Launch_Directory
+        (Find_Cap, Create_Endpoint, Cap_Sets, Served, Linking);
+      if Served = Rose.Capabilities.Null_Capability then
          return;
       end if;
-
-      Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Caps
-        (Params,
-         (Create_Endpoint,
-          Cap_Sets,
-          File_Launch,
-          Directory_Launch,
-          Rose.Capabilities.Null_Capability,
-          Rose.Capabilities.Null_Capability));
-      Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 3);
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      if Params.Control.Flags (Rose.Invocation.Error)
-        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
-        or else Params.Data (0) /= Completed
-        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         return;
-      end if;
-
-      Served := Params.Caps (0);
-      Rose.System_Calls.Delete_Cap (Params.Caps (1));
-      Linking := Params.Caps (2);
 
       --  The null stream command's role, Create_Endpoint, and its results
       --  Served and Null_Directory (src/drivers/null_stream/
@@ -498,6 +464,21 @@ package body Init.Users is
       Rose.Interfaces.Files.Linking_Directory.Client.Open (Linker, Linking);
       Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
         (Linker, "null-directory", Null_Directory);
+
+      --  The library, which petal names //library, and which is
+      --  read-only to everyone through the system directory (ADR 0050).
+
+      if Library /= Rose.Capabilities.Null_Capability then
+         declare
+            Library_Directory : Rose.Interfaces.Files.Writable_Directory
+              .Client.Writable_Directory_Client;
+         begin
+            Rose.Interfaces.Files.Writable_Directory.Client.Open
+              (Library_Directory, Library);
+            Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
+              (Linker, "library", Library_Directory);
+         end;
+      end if;
 
       --  version, the Rose version and build id, and views, the views
       --  that the interfaces declare, which petal reads to pass a command

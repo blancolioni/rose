@@ -14,6 +14,7 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/init-run.o \
 	$(BUILDDIR)/init-self_tests.o \
 	$(BUILDDIR)/init-users.o \
+	$(BUILDDIR)/init-library.o \
 	$(BUILDDIR)/init.o \
 	$(BUILDDIR)/rose.o \
 	$(BUILDDIR)/rose-capabilities.o \

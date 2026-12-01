@@ -12,6 +12,9 @@ PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
 DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis terminal virtio_net net
+# The files that the installer copies to //library (ADR 0050), each by
+# its path from the top of the tree, which is its path in the library.
+LIBRARY=stories/zork1.z3
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -29,7 +32,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images exports stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library exports stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -44,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-store test-ps2 test-net test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-store test-ps2 test-net test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -77,7 +80,7 @@ INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
 
 check-install-list:
 	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
-	    "$(DRIVERS)" "$(UTILITIES)"
+	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY)"
 
 install-list: build/install/list
 
@@ -258,6 +261,16 @@ $(UTILITIES): %:
 copy-test-images: replaceable_test
 	sh ./scripts/make-copy-test-images build/install/bin/replaceable_test \
 	    build/install/bin
+
+# The library's files (ADR 0050), at their paths below build/install/
+# library, which is /rose/install/library on the ISO. The directory is made
+# again each time, so that a file taken out of LIBRARY isn't left there.
+library:
+	rm -rf build/install/library
+	for f in $(LIBRARY); do \
+	    mkdir -p build/install/library/$$(dirname $$f) && \
+	    cp $$f build/install/library/$$f || exit 1; \
+	done
 
 exports:
 	sh ./scripts/export-elf-trace

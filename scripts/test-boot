@@ -69,6 +69,17 @@ grep "hold_transient:" "$CONSOLE" | tail -1
 grep -q "hold_transient: holding its marker" "$CONSOLE" \
     || fail "hold_transient did not start at the install"
 
+# The library's story (ADR 0050, #1289): restore gives init the file, and
+# init copies it, checks that it copied as many bytes as the install media
+# has, and makes it read-only, or says that it can't.
+grep -q "restore: copying: stories/zork1.z3: done" "$CONSOLE" \
+    || fail "restore did not copy stories/zork1.z3 to the library"
+if grep -q "init: cannot copy\|init: unable to create the library" \
+    "$CONSOLE"; then
+    grep "init: cannot copy\|init: unable to create the library" "$CONSOLE"
+    fail "init did not make the library"
+fi
+
 echo "Booting from the disk, which restores the install's checkpoint"
 start_qemu
 choose_last_entry
@@ -251,6 +262,42 @@ wait_for "Read-only: kilo can.t change this file" 10 \
     || fail "kilo did not refuse to change //system/version"
 press ctrl-q
 sleep 3
+
+# The library (ADR 0050), which petal names //library, and which is also
+# //system/library: list shows the story, and writing to it, or adding to
+# the library, is refused.
+echo "Using //library"
+mark=$(console_mark)
+type_text "list //system
+"
+wait_for_console "^library  (directory)" 20 "$mark" \
+    || fail "list //system does not show the library"
+type_text "list //library
+"
+wait_for_console "^stories  (directory)" 20 "$mark" \
+    || fail "list //library does not show stories"
+type_text "list //library/stories
+"
+wait_for_console "^zork1.z3$" 20 "$mark" \
+    || fail "list //library/stories does not show zork1.z3"
+type_text "echo changed > //library/stories/zork1.z3
+"
+type_text "echo added > //library/added
+"
+type_text "list //library
+"
+type_text "echo library done
+"
+wait_for_console "^library done" 20 "$mark" \
+    || fail "petal stopped after writing to //library"
+if [ "$(console_since "$mark" | grep -c "petal: ")" -lt 2 ]; then
+    console_since "$mark"
+    fail "petal did not refuse to write to //library"
+fi
+if console_since "$mark" | grep -q "^added"; then
+    console_since "$mark"
+    fail "a file was added to //library"
+fi
 
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.

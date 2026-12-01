@@ -1,0 +1,56 @@
+with Rose.Capabilities;
+with Rose.Invocation;
+
+package Init.Library is
+
+   --  The library directory, //library (ADR 0050): what comes with Rose,
+   --  copied from the install media by the installer, and read-only to
+   --  everyone. Init launches it and each directory below it, so that it
+   --  holds the right to make each one's files read-only, and links each
+   --  into the one above it. The library itself is linked into the
+   --  system directory, as library, by Init.Users.Create_System_Directory.
+
+   procedure Launch_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Served          : out Rose.Capabilities.Capability;
+      Linking         : out Rose.Capabilities.Capability);
+   --  Launch a directory as a command, against init's own bank. Served
+   --  is its Writable_Directory, and Linking its Protecting_Directory,
+   --  the directory command's Served and Linking results (ADR 0036,
+   --  sections 7 and 8). Its Control is deleted, so the directory isn't
+   --  replaced by an update. Both are null if the launch fails.
+
+   Max_Path_Length : constant := 64;
+   --  The longest path of a library file, as restore's parser has it.
+
+   function Copy_File
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Message         : Rose.Invocation.Invocation_Record)
+      return Boolean;
+   --  Message is restore's install message for a file of the library:
+   --  cap 0 is a Reader interface that reads it, word 0 is its size, and
+   --  the buffer has its path, the bytes of names separated by '/'. Copy
+   --  what the reader reads to the file at the path in the library, and
+   --  make the file read-only, launching the library and the directories
+   --  on the path if they aren't there yet. False, and Console, a stream,
+   --  says so, if the path is empty or too long, a directory can't be
+   --  launched, the file can't be created, or what was read isn't the
+   --  size. Init's cap to the reader is deleted. This is a function, and
+   --  init's Run keeps nothing for it, because Run's stack is bounded.
+
+   function Library_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  The library's Writable_Directory, which is launched now, empty, if
+   --  no file has been copied, or null, which Console says, if it can't be
+   --  launched.
+
+end Init.Library;
