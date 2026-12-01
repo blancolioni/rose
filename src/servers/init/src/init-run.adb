@@ -133,10 +133,6 @@ package body Init.Run is
                                    Null_Capability;
       --  The userland cap set server's Constructor interface, from the
       --  installer (#825), for the self tests' Cap_Set_Service role.
-      Create_Cap_Set_Cap       : Rose.Capabilities.Capability :=
-                                   Null_Capability;
-      --  Its Create cap, for the set that init leaves for the restore
-      --  test.
 
       Exec_Update_Cap          : Rose.Capabilities.Capability :=
                                    Null_Capability;
@@ -427,21 +423,19 @@ package body Init.Run is
               (Console_Stream_Cap, "init: user replace test: FAIL" & NL);
          end if;
 
-         --  A cap set that the checkpoint keeps, so that the boot test can
-         --  see that a set made before a checkpoint is there after a restore:
-         --  the cap set server reports its sets when it is restored (#825).
-         --  It holds the registry's Commands interface and the clock, which
-         --  are persistent too.
+         --  A persistent holder of a cap set, which checks the set after a
+         --  restore (#825, #1310). Like hold_home, it comes after the self
+         --  tests, since it keeps a process.
 
-         if Create_Cap_Set_Cap /= Null_Capability then
-            if Init.Calls.Create_Cap_Set_With
-              (Create_Cap_Set_Cap, (Commands_Cap, Clock_Cap))
-              = Null_Capability
-            then
-               Init.Calls.Send_String
-                 (Console_Stream_Cap, "init: no cap set for the restore test"
-                  & NL);
-            end if;
+         if not Init.Self_Tests.Start_Cap_Set_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap,
+            Commands        => Commands_Cap,
+            Cap_Sets        => Cap_Sets_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: hold_cap_set did not start" & NL);
          end if;
       end Run_Install_Tests;
 
@@ -806,13 +800,7 @@ package body Init.Run is
                --  The userland cap set server is running, and cap 0 is
                --  its Constructor interface (#825).
 
-               declare
-                  Caps : Init.Calls.Array_Of_Capabilities (1 .. 1);
-               begin
-                  Cap_Sets_Cap := Params.Caps (0);
-                  Init.Calls.Open_Interface (Cap_Sets_Cap, Caps);
-                  Create_Cap_Set_Cap := Caps (1);
-               end;
+               Cap_Sets_Cap := Params.Caps (0);
             elsif Params.Data (1) = 98 then
 
                --  The persistent console is running.  The boot console
@@ -1276,9 +1264,9 @@ package body Init.Run is
       end if;
 
       --  The supervisor is the last launch. Init's derived capabilities
-      --  are with hold_derived (#691), and its test set with the userland
-      --  cap set server (#825), which are persistent, so the first
-      --  checkpoint has them.
+      --  are with hold_derived (#691), and hold_cap_set's set is with the
+      --  userland cap set server (#825, #1310), which are persistent, so
+      --  the first checkpoint has them.
 
       Init.Boot_Steps.End_Boot_Cap_Sets;
 

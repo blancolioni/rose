@@ -327,11 +327,11 @@ Holds cap sets for persistent processes (#825).
 The boot modules have their own cap set server, `bootcaps`, which ends after boot.
 
 Provides:: `Bank_Constructor`, whose `Create` makes a new, empty set, and whose `Create_In` makes one in a bank (#849); `Releasable_Cap_Set` for each set, with `Append`, `Get_Cap` and `Length` from `Cap_Set` and `Release` from `Resource`; and `Restorable`.
-Requests:: `create-endpoint`, `rescind-endpoint` and `create-signal`, and the persistent console's `Writer`, which the installer gives after them.
-Used by:: `init`, which gets `Bank_Constructor` from the installer, and leaves one set, of the registry's `Lookup` interface and the clock, for the boot test to find after a restore; and `run_self_tests`, through its `Cap_Set_Service` role.
+Requests:: `create-endpoint`, `rescind-endpoint` and `create-signal`. It writes nothing, so it has no console (#1310).
+Used by:: `init`, which gets `Bank_Constructor` from the installer; and `run_self_tests`, `hold_file`, `hold_home` and `hold_cap_set`, through their `Cap_Set_Service` role.
 
 * *It is installed and restored,* so its sets, which are in its memory, and their capabilities, which are in its capability table, survive a restore.
-  When it is restored it writes `caps: restored sets N; caps M` on the console, and the boot test compares the counts with the ones the install left.
+  On a test install, `hold_cap_set` makes a set of two capabilities, and checks it each time it is restored, which the boot test looks for (#1310).
 * *The sets share one limit.* Every capability in every set is a capability in the server's own table, which holds 4095, and the server keeps 128 of them for itself.
   A set also costs the server up to seven capabilities of its own: the set's, its four operations' and its two ancestors'.
 * *A set made in a bank belongs to the bank's holder* (ADR 0014).

@@ -13,7 +13,7 @@
 #      and that a restored process names them, and that hold_derived
 #      found its derived capability working and revoked by rescinding its
 #      parent (#691), that hold_pages found its 48 MiB intact (#975),
-#      and that the cap set server was restored with init's set (#825);
+#      and that hold_cap_set found its cap set intact (#825, #1310);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
 #      pass every test, then keytest, which has to draw in the corners of
@@ -153,12 +153,13 @@ grep "hold_pages: restore 1:" "$CONSOLE" | tail -1
 grep -q "hold_pages: restore 1: 12288 pages intact" "$CONSOLE" \
     || fail "hold_pages found its pages wrong after the restore"
 
-# caps writes what it holds when it is restored. Init leaves it one set,
-# of two capabilities, for this check (#825); the install's self tests
-# release theirs.
-grep "caps: restored" "$CONSOLE" | tail -1
-grep -q "caps: restored sets 1; caps 2" "$CONSOLE" \
-    || fail "the cap set server did not restore init's set"
+# Hold_cap_set holds a set of two capabilities in the cap set server,
+# and checks it each time it is restored (#825, #1310).
+wait_for_console "hold_cap_set: restored" 120 \
+    || fail "hold_cap_set did not report the restore"
+grep "hold_cap_set:" "$CONSOLE" | tail -1
+grep -q "hold_cap_set: restored: the set has its two capabilities" "$CONSOLE" \
+    || fail "hold_cap_set did not find its cap set intact after the restore"
 
 echo "Running the self tests"
 # Only this run's result counts: the install's is in CONSOLE too.
