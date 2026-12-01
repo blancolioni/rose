@@ -158,8 +158,8 @@ set -- $(echo "$result" \
 
 # Petal gives run_self_tests the timer and its Create_Signal cap
 # (#1280), so the Timer test runs from the prompt, and doesn't skip.
-console_since "$mark" | grep -a "Timer test" | grep -q "skipped" \
-    && fail "the Timer test skipped when run from petal"
+console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
+    || fail "the Timer test didn't run from petal"
 
 # The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
 # has to write it as UTF-8 (#1036).
