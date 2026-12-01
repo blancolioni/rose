@@ -63,8 +63,10 @@ Rose already avoids this in two places. A program finds out what it was given fr
 
 ### 5. Record files
 
-- **`Records.Sequence`** gives `Row_Count`, `Field_Count`, `Field_Name`, `Field_Kind`, and a getter for each value kind, such as `Get_Integer (Row, Field)`. A writable descendant adds `Append` and `Set`, and is `Common.Transactional`, so a command commits it (ADR 0026).
-- **The records command serves it,** and finds each row from the records' lengths when the file is opened or written.
+- **`Records.Sequence`** gives `Type_Id`, `Row_Count`, `Field_Count`, `Field_Name`, `Field_Kind`, a getter for each value kind, such as `Get_Unsigned (Row, Field)`, and `Read_Row`, a row's encoding. Its fields are the record's values: a field that is a record isn't one, and its own fields are, named by a dotted path.
+- **Rows are changed through a version,** as lines are. `Records.Writable_Sequence` is what the records command serves, and its version, `Records.Sequence_Version`, adds `Append_Row`, `Set_Row` and `Delete_Row`, each given a row's whole encoding. The version is `Common.Transactional`, so a command commits it (ADR 0026).
+- **An empty record file is an empty list,** of no record, whose `Type_Id` is 0, and it refuses a row. Whoever creates a record file writes the list's header first, through `Rewrite`, as `Rose.Lists.Typed`'s writer does.
+- **The records command serves it,** and finds each row from the records' lengths the first time a row is asked for after the file changes. It shares the file command's store of bytes, readers and writers, so its state is the file command's. A record file whose bytes aren't a list still has its bytes view, and its record operations fail.
 - **Reading in order needs no server.** `Rose.Lists.Typed` reads any file's bytes as a list of one record, and refuses a list of another (#1226). `Rose.Lists.Any` reads any record by its table.
 - **Typed access by row is an Ada generic** over `Records.Sequence`, like `Ada.Direct_IO`, instantiated with the type id, field table and codec that idle generates for a record. Opening a file through it compares the file's type id with the record's, and raises on a mismatch. Unlike `Direct_IO`, it never reads a file as a type it wasn't written as.
 
