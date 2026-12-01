@@ -285,7 +285,7 @@ Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make 
 
 On a test install, with `self-tests` on the kernel's command line, `net` takes QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer. The `Network echo test` of `run_self_tests` then asks the gateway for an echo, through the `Remote_Hosts_Service` role.
 
-`ping HOST [-c COUNT] [-W TIMEOUT]` asks a `Network.Host` for echoes, one after another, and writes each round trip. It can't pause between them until petal holds a timer (#1280).
+`ping HOST [-c COUNT] [-W TIMEOUT]` asks a `Network.Host` for echoes, a second apart, and writes each round trip. It waits with the timer that petal gives its `Timer_Service` role (#1280).
 
 === `clock`
 
@@ -457,7 +457,7 @@ Used by:: `init`, which launches it at the end of an install.
 
 * *It launches nothing until it is restored,* or until `init` calls `Start` on an install that doesn't restart, so that nothing reads the console before the restart (#512).
 * *It launches `login`, and waits for the user it gives.* If the call fails, as it does when a restore has ended the transient `login`, it launches `login` again.
-* *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
+* *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. Among them are its `Create_Signal` cap and the timer, which petal gives to the commands that have those roles, so that they can wait (#1280). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
 * *A user with no first program is refused.*
 * *It is always in one of its two calls,* and never receives again once it has started. A restore during a session finds it waiting for `petal` (#519).
 
