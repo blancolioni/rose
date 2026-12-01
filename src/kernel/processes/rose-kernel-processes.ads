@@ -39,6 +39,8 @@ package Rose.Kernel.Processes is
      return Process_Id;
    --  A Transient process is never saved in a checkpoint (#524): its
    --  entry doesn't have the Persistent flag, as a boot module's doesn't.
+   --  Null_Process_Id if the process table is full, or if the kernel's
+   --  heap is too low for another process (#1286).
 
    procedure Start_Process
      (Process : Process_Id;

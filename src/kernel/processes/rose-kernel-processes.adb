@@ -2089,7 +2089,21 @@ package body Rose.Kernel.Processes is
           else Pid + 1);
 
       Pid : Process_Id := Next_Pid;
+
+      Process_Heap_Reserve : constant := 64 * 1024;
+      --  A new process takes heap pages at once, and more as it runs, for
+      --  page tables and capabilities. Below this, it is refused, and the
+      --  heap is left to the processes there are, rather than panic when
+      --  mem can only add a few pages at a time (#1286).
+
    begin
+
+      if Rose.Kernel.Heap.Available_Heap < Process_Heap_Reserve then
+         Rose.Boot.Console.Put_Line
+           ("kernel: too little heap for a new process");
+         Expand_Heap (128 * 1024);
+         return Null_Process_Id;
+      end if;
 
       --  Look at each entry once, from where the last search stopped, so
       --  that entries freed by processes that have gone are used again.

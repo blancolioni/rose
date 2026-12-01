@@ -7,6 +7,7 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Lists.Any.Views;
+with Rose.Lists.Schema;
 with Rose.Lists.Text;
 with Rose.Lists.Typed;
 with Rose.Lists.Values;
@@ -1042,6 +1043,87 @@ begin
       exception
          when Rose.Lists.Format_Error =>
             Check (True, "generated: a unit type's Value refuses one");
+      end;
+   end;
+
+   -----------------------
+   -- Rose.Lists.Schema --
+   -----------------------
+
+   --  A list held whole, as the records command holds a record file (ADR
+   --  0047, section 5): its header's record, and values found in place,
+   --  through a record in a record.
+
+   declare
+      package Schema renames Rose.Lists.Schema;
+      package SE renames System.Storage_Elements;
+      use type Interfaces.Unsigned_64;
+      use type SE.Storage_Offset;
+      Channel : aliased Pipe;
+   begin
+      Write_Located (Channel);
+      declare
+         Bytes  : SE.Storage_Array (1 .. SE.Storage_Offset (Channel.Last));
+         Header : SE.Storage_Offset;
+         Item   : Schema.Schema;
+         Start  : SE.Storage_Offset;
+         Length : SE.Storage_Offset;
+      begin
+         for I in Bytes'Range loop
+            Bytes (I) :=
+              SE.Storage_Element
+                (Channel.Data (Ada.Streams.Stream_Element_Offset (I)));
+         end loop;
+         Header := Schema.Header_Length (Bytes (1 .. Schema.Header_Prefix));
+         Item := Schema.Read (Bytes (1 .. Header));
+         Check (Item.Type_Id = Interfaces.Unsigned_64 (Test.Located_Type_Id)
+                and then Item.Value_Count = 5
+                and then Item.Value_Name (1) = "label"
+                and then Item.Value_Name (2) = "where.file"
+                and then Item.Value_Name (3) = "where.line"
+                and then Item.Value_Name (4) = "level"
+                and then Item.Value_Kind (4) = Rose.Lists.Signed_Field
+                and then Item.Value_Kind (5) = Rose.Lists.Boolean_Field,
+                "schema: a record's values, by dotted path");
+
+         Start := Header + 1;
+         Length := Schema.Record_Length (Bytes (Start .. Bytes'Last));
+         declare
+            Row : SE.Storage_Array renames
+              Bytes (Start .. Start + Length - 1);
+         begin
+            Check (Item.Get_String (1, Row) = "first"
+                   and then Item.Get_String (2, Row) = "a.adb"
+                   and then Item.Get_Unsigned (3, Row) = 12
+                   and then Item.Get_Signed (4, Row) = -5
+                   and then Item.Get_Boolean (5, Row),
+                   "schema: the first record's values");
+            begin
+               Check (Item.Get_Boolean (1, Row),
+                      "schema: a string as a Boolean "
+                      & "(expected Constraint_Error)");
+            exception
+               when Constraint_Error =>
+                  Check (True, "schema: a value of another kind fails");
+            end;
+         end;
+
+         Start := Start + Length;
+         Length := Schema.Record_Length (Bytes (Start .. Bytes'Last));
+         Check (Start + Length - 1 = Bytes'Last
+                and then Item.Get_Signed
+                  (4, Bytes (Start .. Bytes'Last)) = 3
+                and then not Item.Get_Boolean
+                  (5, Bytes (Start .. Bytes'Last)),
+                "schema: the second record ends the list");
+
+         begin
+            Header := Schema.Header_Length (Bytes (5 .. 20));
+            Check (False, "schema: not a list (expected Format_Error)");
+         exception
+            when Rose.Lists.Format_Error =>
+               Check (True, "schema: bytes that aren't a list fail");
+         end;
       end;
    end;
 

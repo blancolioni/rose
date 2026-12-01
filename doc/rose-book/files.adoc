@@ -94,6 +94,9 @@ A file or directory comes in two forms, and the type of a cap says which right i
   A kind is the interface that a reader of the file gets, named by its endpoint id, and is served by a command of its own, which the directory launches in place of the file command.
   `Files.Kinded_Writable_Directory.Create_File_Of_Kind` creates a file of a kind, which the directory finds in the table of kinds it was given, a `Files.Kind_Table`, and `Files.Kinded_Directory.Entry_Kind` gives a file's kind: `Text.Lines`'s id for an ordinary file.
   The `kinds` command serves a table, which its launcher adds kinds to, and a directory gives its table to the directories it creates.
+* *A record file is a list of records* (ADR 0047, sections 4 and 5, #1157).
+  Its kind is `Records.Sequence`, which the `records` command serves: its bytes are a list (ADR 0048), and it gives each row's values by field, named by a dotted path through records within records.
+  A version of it appends, sets and deletes whole rows, and the file changes when the version is committed.
   A directory without a table makes only ordinary files; until record files (#1157), every directory is one.
 * *A file is not a stream.*
   It opens readers and writers, each a `Resource` that its client releases when it is done (ADR 0009, ADR 0010).

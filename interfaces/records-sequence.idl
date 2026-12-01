@@ -1,0 +1,52 @@
+--  A file read as a sequence of records (ADR 0047, sections 4 and 5). Its
+--  bytes are a list (ADR 0048, section 7): a header, with the record's
+--  type id and its field table, and then the records, which are its rows.
+--  An empty file is an empty list, of no record, whose Type_Id is 0.
+--
+--  Fields are the record's values, numbered from 1 in its field table's
+--  order. A field that is a record isn't one: its own fields are, named
+--  by a dotted path, such as "origin.x". Rows are numbered from 1.
+--
+--  Each getter gives the value of one kind, and fails for a field of
+--  another kind, a row or field that isn't there, or a row written by a
+--  program whose record didn't have the field yet. Read_Row gives a row's
+--  encoding, as idle's codec for the record decodes it, or as much of it
+--  as Buffer holds. Every operation but those of Files.File fails if the
+--  bytes aren't a list.
+
+interface Records.Sequence : Files.File is
+
+   type Value_Kind is
+     (Unsigned_Value, Signed_Value, Boolean_Value, Enumeration_Value,
+      String_Value);
+
+   function Type_Id return Endpoint;
+
+   function Row_Count return Natural;
+
+   function Field_Count return Natural;
+
+   function Field_Name (Field : Positive) return String;
+
+   function Field_Kind (Field : Positive) return Value_Kind;
+
+   function Get_Unsigned (Row : Positive; Field : Positive) return Word_64;
+
+   function Get_Signed (Row : Positive; Field : Positive) return Integer_64;
+
+   function Get_Boolean (Row : Positive; Field : Positive) return Boolean;
+
+   function Get_Enumeration
+     (Row   : Positive;
+      Field : Positive)
+      return String;
+   --  The literal, in lower case.
+
+   function Get_String (Row : Positive; Field : Positive) return String;
+
+   procedure Read_Row
+     (Row    : Positive;
+      Buffer : out Stream_Element_Array;
+      Last   : out Stream_Element_Offset);
+
+end Records.Sequence;

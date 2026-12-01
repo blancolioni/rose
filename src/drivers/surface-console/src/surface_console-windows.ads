@@ -24,6 +24,12 @@ package Surface_Console.Windows is
       System : Rose.Capabilities.Capability);
    --  The clock, the timer, the rights broker and the system directory.
 
+   procedure Set_Network
+     (Hosts  : Rose.Capabilities.Capability;
+      Status : Rose.Capabilities.Capability);
+   --  The network's Remote_Hosts and Status, or null caps if there is no
+   --  network (#1188).
+
    procedure End_Session;
    --  Release the windows opened for the session, and forget its caps.
 

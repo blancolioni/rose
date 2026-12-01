@@ -13,6 +13,10 @@ procedure Rose.Core.Session
    Rights_Service   : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
    System_Directory : in out
      Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class;
+   Remote_Hosts_Service : in out
+     Rose.Interfaces.Network.Remote_Hosts.Remote_Hosts_Object'Class;
+   Status_Service   : in out
+     Rose.Interfaces.Network.Status.Status_Object'Class;
    User             : in out Rose.Interfaces.Users.User.User_Object'Class;
    Window           : in out
      Rose.Interfaces.Common.Resource.Resource_Object'Class)
@@ -28,5 +32,7 @@ begin
       Clock    => Clock_Service.Clock_Cap,
       Timer    => Timer_Service.Timer_Cap,
       Rights   => Rights_Service.Rights_Cap,
-      System   => System_Directory.Fixed_Directory_Cap);
+      System   => System_Directory.Fixed_Directory_Cap,
+      Hosts    => Remote_Hosts_Service.Remote_Hosts_Cap,
+      Status   => Status_Service.Status_Cap);
 end Rose.Core.Session;

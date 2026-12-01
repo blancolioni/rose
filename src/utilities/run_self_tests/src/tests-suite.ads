@@ -16,6 +16,7 @@ with Tests.Invalid_Caps;
 with Tests.Memory;
 with Tests.Numerics;
 with Tests.Processes;
+with Tests.Records;
 with Tests.Regions;
 with Tests.Network;
 with Tests.Replacement;
@@ -65,6 +66,7 @@ package Tests.Suite is
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,
                    Tests.Kinds.Kind_Test'Access,
+                   Tests.Records.Records_Test'Access,
                    Tests.Users.User_Test'Access,
                    Tests.Users.Session_Test'Access,
                    Tests.Numerics.Numerics_Test'Access,

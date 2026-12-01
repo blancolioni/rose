@@ -4,6 +4,7 @@ with Rose.Objects;
 with Rose.Interfaces.Commands.Lookup;
 with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Records.Sequence;
 
 package Tests.Registry is
 
@@ -142,13 +143,19 @@ package Tests.Registry is
    --  but its kind, and its id is an interface's, Writable_File's, which
    --  is neither of the ids of an ordinary file.
 
+   Records_Kind : constant Rose.Objects.Endpoint_Id :=
+     Rose.Interfaces.Records.Sequence.Sequence_Interface;
+   --  The kind of a record file (ADR 0047, section 5), which the records
+   --  command serves.
+
    function Test_Kinds
      (Bank : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability;
    --  Launch the kinds command against Bank, or Run_Self_Tests' own bank
    --  if it is null, add Test_Kind to it, served by the file command, and
-   --  return its Kind_Table, or the null cap if any of it failed.
+   --  Records_Kind, served by the records command, and return its
+   --  Kind_Table, or the null cap if any of it failed.
 
    --  The file server is a command, Rose.Core.File (#867).
 
