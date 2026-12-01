@@ -1,0 +1,120 @@
+[#display]
+= The Display
+
+Rose's display server is `trellis` (ADR 0022).
+It shares the screen between windows, which it tiles: a window never overlaps another, and the screen is always filled.
+A window is a surface that a client asked trellis for, and the client draws in it as it would draw on the screen.
+
+This chapter says how to reach the display, and what each key chord does there.
+
+== Reaching the Display
+
+The display needs a framebuffer.
+The default entry of the boot menu keeps the one that GRUB sets up, and the console is then `surface-console`, which draws on the screen's surface (see <<Boot Sequence>>).
+The text mode entries have no framebuffer, and no display.
+
+*Ctrl+Alt+D* moves the console onto the display, and back.
+
+* *Onto the display:* the console launches trellis on the screen's surface, in a bank below its own, and asks it for a window.
+  The console is then the display's first window, and has the whole screen.
+* *Back:* the console moves back onto the screen, and ends trellis by destroying its bank.
+  While other windows are open, the console stays where it is, and says "display: other windows are open".
+
+The chord does nothing until the install has finished, since the installer gives the console trellis's launch cap.
+
+Nothing about the display is saved apart from the processes themselves.
+Trellis is in the console's bank tree, so a checkpoint holds it, its windows and their layout, and a restore brings them all back, with the console still on the display (see <<Persistence>>).
+
+== Windows
+
+A new window splits the focused window's tile in two, and takes the focus.
+The split is along the tile's longer side, unless a chord chose otherwise: a wide tile gets a window beside it, and a tall one a window below it.
+A tile is never made narrower or shorter than 32 pixels, and a window that would need it is refused.
+
+A gutter of 4 pixels separates the two sides of each split, and shows the background.
+Closing a window gives its tile's space to the other side of the split.
+
+*Ctrl+Alt+Return* opens a terminal window (#586).
+Trellis only signals that a window was asked for: the console opens it, and launches `terminal` there with a petal session of the user signed in at the console.
+Nothing opens if nobody is signed in.
+Ending the session closes its terminal windows.
+
+== Key Chords
+
+Control and Alt together are the display's modifier.
+Trellis acts on the chords in the first table itself, and no window sees them.
+It gives every other key to the focused window, chords with Control and Alt among them.
+
+.Trellis's chords
+[cols="1,3"]
+|===
+| Chord | What it does
+
+| Ctrl+Alt+arrow
+| Moves the focus to the next window that way.
+
+| Ctrl+Shift+Alt+arrow
+| Swaps the focused window with the next window that way.
+
+| Ctrl+Alt+H
+| The next new window goes beside the focused one.
+
+| Ctrl+Alt+V
+| The next new window goes below the focused one.
+
+| Ctrl+Alt+[
+| Narrows the focused window, by moving the divider of its own split.
+
+| Ctrl+Alt+]
+| Widens the focused window, the same way.
+
+| Ctrl+Alt+W
+| Asks the focused window's client to close it.
+
+| Ctrl+Alt+Return
+| Asks for a new terminal window.
+|===
+
+H and V choose only for the next window.
+After it opens, the split is along the longer side again.
+
+.Chords that windows act on
+[cols="1,1,3"]
+|===
+| Chord | Window | What it does
+
+| Ctrl+Alt+D
+| The console
+| Moves the console off the display, and ends trellis (see <<Reaching the Display>>).
+|===
+
+A terminal window ignores chords with Control and Alt that reach it, so a program running in it never sees them.
+Ctrl+Alt+D typed there would otherwise end the program's input.
+To leave the display, move the focus to the console first.
+
+== Closing a Window
+
+Closing is a request.
+Ctrl+Alt+W sends the focused window's client a Close event, and the tile stays until the client releases its surface.
+Trellis never releases a client's surface itself.
+
+* A terminal window ends its session and releases its surface.
+* The console ignores the request.
+  It leaves the display with Ctrl+Alt+D instead.
+
+== The Pointer
+
+Every pointer action has a chord as well, so the display works with only a keyboard.
+
+* *A button going down over a window* gives it the focus, and grabs the pointer for it until every button is up.
+* *A button going down on a gutter* starts a drag of that divider.
+  Each side keeps at least 32 pixels.
+  No client is told of the drag; the windows on each side only get their new sizes.
+* Trellis draws the cursor (#589).
+  It is a rose, unless the window under it has chosen a shape: an arrow, a text bar, a crosshair or busy.
+
+== Not Yet
+
+* A petal `terminal` command, which opens a terminal window from a session that is already there (#1270).
+* A configuration directory for the display, with its background and the programs to launch on it (#705).
+* Display tests with host, nested and QEMU screendumps (#587).
