@@ -19,6 +19,7 @@ with Rose.Interfaces.Screens.Session_Console.Server;
 with Rose.Interfaces.Screens.Terminal;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock;
+with Rose.Interfaces.Time.Timer;
 with Rose.Interfaces.Users.Rights;
 with Rose.Interfaces.Users.User;
 with Rose.Keys;
