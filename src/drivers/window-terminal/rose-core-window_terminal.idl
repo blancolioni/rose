@@ -1,20 +1,24 @@
-command Rose.Core.Terminal
+command Rose.Core.Window_Terminal
   : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Rescind_Cap,
     Commands.Find_Command, Time.Clock_Service, Time.Timer_Service,
     Users.Rights_Service, Files.System_Directory,
-    Network.Remote_Hosts_Service, Network.Status_Service
+    Network.Remote_Hosts_Service, Network.Status_Service,
+    Screens.Window_Service
   with Summary     => "Run a user's session in a window.",
        Description => """
-          Terminal is a text terminal in a window of the display server
-          (#586): the console's drawing, cursor, scrolling and line
+          Window-terminal is a text terminal in a window of the display
+          server (#586): the console's drawing, cursor, scrolling and line
           editing, on the surface it is given. It launches session, which
           runs the user's first program, petal, on it, in a bank below
           its own. When the program ends, or when the window is asked to
           close (Ctrl+Alt+W, a Close event), it releases its surface and
           ends, which ends the session with it.
 
-          The console on the screen launches it when Ctrl+Alt+Return is
-          typed on the display server, for the user signed in there.
+          The console on the screen launches it for the user signed in
+          there, when Ctrl+Alt+Return is typed on the display server, or
+          when the terminal command asks for a window (#1270). The
+          Window_Service role is the session's way to ask, which it
+          passes on to the window's petal.
           """,
        Server      => Terminal_Server.Start_Server
 is
@@ -22,4 +26,4 @@ is
      with Help => "the window, which the terminal draws on";
    User : in Users.User
      with Help => "the user whose session it runs";
-end Rose.Core.Terminal;
+end Rose.Core.Window_Terminal;

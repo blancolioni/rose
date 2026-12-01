@@ -35,9 +35,12 @@ A gutter of 4 pixels separates the two sides of each split, and shows the backgr
 Closing a window gives its tile's space to the other side of the split.
 
 *Ctrl+Alt+Return* opens a terminal window (#586).
-Trellis only signals that a window was asked for: the console opens it, and launches `terminal` there with a petal session of the user signed in at the console.
+Trellis only signals that a window was asked for: the console opens it, and launches `window-terminal` there with a petal session of the user signed in at the console.
 Nothing opens if nobody is signed in.
 Ending the session closes its terminal windows.
+
+The `terminal` command opens one too (#1270), from the console's petal or from a window's, so a script can open several.
+It fails if the console isn't on the display, or if the session already has eight windows, and in text mode it says that the console has no display server.
 
 == Key Chords
 
@@ -115,6 +118,5 @@ Every pointer action has a chord as well, so the display works with only a keybo
 
 == Not Yet
 
-* A petal `terminal` command, which opens a terminal window from a session that is already there (#1270).
 * A configuration directory for the display, with its background and the programs to launch on it (#705).
 * Display tests with host, nested and QEMU screendumps (#587).

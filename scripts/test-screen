@@ -192,6 +192,14 @@ type_text "ped
 "
 wait_for "^typed" 20 || fail "the keys were lost while the mouse moved"
 
+# The terminal command opens a window through the console (#1270), which
+# refuses while it isn't on the display server.
+echo "Asking for a window off the display server"
+type_text "terminal
+"
+wait_for "no window opened" 20 \
+    || fail "the terminal command didn't fail off the display server"
+
 # The console on the display server (#655). Ctrl+Alt+D launches trellis on
 # the screen's surface and moves the console onto a surface of its, so the
 # keys come through trellis and the text is drawn through it; the console
@@ -226,8 +234,9 @@ pointer "wheel: -1" "the wheel, through trellis" \
 # and the window has the keys. Its text isn't on the screen's grid of
 # cells, so the test has the window's petal make a file, which the console
 # lists afterwards. Leaving the display server is refused while the window
-# is open. Ctrl+D ends the window's petal, which closes the window; a
-# second window closes with Ctrl+Alt+W.
+# is open. Ctrl+D ends the window's petal, which closes the window. The
+# terminal command, typed at the console, opens a second window (#1270),
+# which closes with Ctrl+Alt+W.
 echo "Opening a terminal window"
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-ret"
@@ -251,11 +260,14 @@ sleep 1
 monitor "sendkey ctrl-d"
 sleep 5
 
-echo "Closing a second window with Ctrl+Alt+W"
+echo "Opening a second window with the terminal command"
 mark=$(console_mark)
-monitor "sendkey ctrl-alt-ret"
+type_text "terminal
+"
 wait_for_console "^window: open\$" 30 "$mark" \
-    || fail "Ctrl+Alt+Return didn't open a second window"
+    || fail "the terminal command didn't open a second window"
+
+echo "Closing the second window with Ctrl+Alt+W"
 sleep 5
 monitor "sendkey ctrl-alt-w"
 sleep 5

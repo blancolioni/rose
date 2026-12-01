@@ -1,0 +1,15 @@
+--  The console's window opening, for a session (#1270). The console
+--  supervisor asks the console for one when a session starts
+--  (Session_Console.Window_Opener) and gives it to petal, which gives it
+--  to the terminal command; a window's petal is given it too. The console
+--  rescinds it when the session ends.
+
+interface Screens.Window_Opener is
+
+   procedure Open_Window;
+   --  Open a window on the display server, with a terminal that runs a
+   --  session of the user signed in, as Ctrl+Alt+Return does (#586). It
+   --  fails if the console isn't on the display server, or if the
+   --  session has as many windows as it may have.
+
+end Screens.Window_Opener;

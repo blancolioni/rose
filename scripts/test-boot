@@ -390,6 +390,15 @@ type_text "ping 10.0.2
 wait_for_console "no host '10.0.2'" 20 "$mark" \
     || { console_since "$mark"; fail "petal found a host for '10.0.2'"; }
 
+# The terminal command opens a window on the display server (#1270). In
+# text mode the console has none, and petal gives the command no opener.
+echo "Asking for a window in text mode"
+mark=$(console_mark)
+type_text "terminal
+"
+wait_for_console "the console has no display server" 20 "$mark" \
+    || { console_since "$mark"; fail "terminal didn't say there is no display server"; }
+
 # An end of file logs out of petal (#458). Login then destroys the
 # session's bank, and makes a new one from the user's bank for the next
 # session (#450).

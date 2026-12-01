@@ -17,6 +17,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Session_Console.Client;
 with Rose.Interfaces.Screens.Supervisor.Server;
 with Rose.Interfaces.Screens.Terminal.Client;
+with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock.Client;
 with Rose.Interfaces.Time.Timer.Client;
@@ -61,6 +62,10 @@ package body Supervisor_Loop is
 
    Sessions_Cap         : Rose.Capabilities.Capability := 0;
    --  The console's Session_Console, or null (#586).
+
+   Opener_Cap           : Rose.Capabilities.Capability := 0;
+   --  The console's Window_Opener for the session, which petal is given
+   --  for the Window_Service role (#1270), or null.
 
    type Restorable_Object is
      limited new Rose.Interfaces.Processes.Restorable.Server
@@ -163,6 +168,8 @@ package body Supervisor_Loop is
       User_Cap : Rose.Capabilities.Capability)
    is
    begin
+      Opener_Cap := Rose.Capabilities.Null_Capability;
+
       if Sessions_Cap = Rose.Capabilities.Null_Capability then
          return;
       end if;
@@ -203,6 +210,13 @@ package body Supervisor_Loop is
          Console.Set_Session (User, Commands, Windows, Rescind);
          Console.Set_Services (Clock, Timer, Rights, System);
          Console.Set_Network (Hosts, Status);
+
+         declare
+            Opener : constant Rose.Interfaces.Screens.Window_Opener
+              .Window_Opener_Object'Class := Console.Window_Opener;
+         begin
+            Opener_Cap := Opener.Window_Opener_Cap;
+         end;
       end;
 
    exception
@@ -327,7 +341,9 @@ package body Supervisor_Loop is
          --  directly (Rose.Standard_Streams). Petal passes its
          --  Create_Signal cap and the timer on to its commands (#1280),
          --  and binds network words and roles with the network's
-         --  Remote_Hosts and Status (#1188).
+         --  Remote_Hosts and Status (#1188), and gives the console's
+         --  Window_Opener, which is null without a display server, to the
+         --  terminal command (#1270).
          --  The call returns when petal logs out (#458), and waits
          --  through a restore (#519).
 
@@ -350,6 +366,7 @@ package body Supervisor_Loop is
              System_Interface_Cap,
              Hosts_Interface_Cap,
              Status_Interface_Cap,
+             Opener_Cap,
              User_Cap));
          Rose.System_Calls.Receive_Words (Params, 1);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -362,6 +379,11 @@ package body Supervisor_Loop is
 
          Take_Session;
          Session.Destroy;
+
+         if Opener_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Opener_Cap);
+            Opener_Cap := Rose.Capabilities.Null_Capability;
+         end if;
       end;
 
       Rose.System_Calls.Delete_Cap (User_Cap);

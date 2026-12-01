@@ -180,7 +180,8 @@ package body Terminal_Server is
       Rights   : Rose.Capabilities.Capability;
       System   : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
-      Status   : Rose.Capabilities.Capability)
+      Status   : Rose.Capabilities.Capability;
+      Windows  : Rose.Capabilities.Capability)
    is
    begin
       Rose.System_Calls.Use_Buffer
@@ -226,6 +227,7 @@ package body Terminal_Server is
             System_Directory => System,
             Remote_Hosts_Service => Hosts,
             Status_Service   => Status,
+            Window_Service   => Windows,
             User             => User,
             Window           => The_Window.Resource_Cap);
       end;
@@ -233,7 +235,7 @@ package body Terminal_Server is
    exception
       when others =>
          Surface_Console.Screen.Put
-           ("terminal: the session didn't start"
+           ("window-terminal: the session didn't start"
             & Character'Val (13) & Character'Val (10));
          Finish;
    end Create_Server;

@@ -71,6 +71,11 @@ package body Petal.Command_Launch is
      Rose.Capabilities.Null_Capability;
    --  The network's Status, for the Status_Service role (#1188).
 
+   Windows_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The console's Window_Opener for the session, for the Window_Service
+   --  role (#1270), or null.
+
    Rights_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The rights broker's Rights interface, which grants the authority of
@@ -1555,6 +1560,12 @@ package body Petal.Command_Launch is
                      Fail ("petal has no network to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Status_Cap;
+               when Window_Service_Cap =>
+
+                  --  Null when the console has no display server, which
+                  --  the command says (#1270).
+
+                  Caps (Role.Cap_Index + 1) := Windows_Cap;
                when Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap
                =>
@@ -1929,6 +1940,7 @@ package body Petal.Command_Launch is
       Timer    : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
+      Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
    begin
@@ -1946,6 +1958,7 @@ package body Petal.Command_Launch is
            (Command_Launch.Hosts, Hosts_Cap);
       end if;
       Status_Cap := Status;
+      Windows_Cap := Windows;
       Rights_Cap := Rights;
       if Rights_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Users.Rights.Client.Open
