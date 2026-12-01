@@ -1,0 +1,120 @@
+#!/usr/bin/env python3
+"""Check what delve_map --seen shows of a level of delve (#1272).
+
+usage: check-level-view FULL SEEN
+
+FULL is what "delve_map SEED --rooms" writes: the whole map, then the
+rooms. SEEN is what "delve_map SEED --seen" writes: the same map with only
+the squares that can be seen from the start. It checks, without using the
+game's own code, that:
+
+- each square shown is the square of the whole map, and @ is where it is;
+- the room that @ starts in is shown whole, its wall included;
+- outside that room, nothing is shown further from @ than the radius;
+- the open squares shown are joined to @ through open squares shown, and
+  each wall or door shown is next to an open square shown, so nothing is
+  seen through a wall.
+
+It prints each problem, and exits with 1 if there is one.
+"""
+
+import sys
+
+WIDTH = 80
+HEIGHT = 21
+RADIUS = 6
+OPEN = set(".'/>@")
+SOLID = set("#+=")
+
+
+def read_map(lines):
+    rows = [line.rstrip("\n").ljust(WIDTH) for line in lines[:HEIGHT]]
+    if len(rows) != HEIGHT or any(len(row) != WIDTH for row in rows):
+        sys.exit("check-level-view: a map is not 21 rows of 80 squares")
+    return rows
+
+
+def find(rows, glyph):
+    return [(x, y) for y in range(HEIGHT) for x in range(WIDTH)
+            if rows[y][x] == glyph]
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit(__doc__.strip().splitlines()[2])
+    with open(sys.argv[1], encoding="utf-8") as f:
+        full_lines = f.readlines()
+    with open(sys.argv[2], encoding="utf-8") as f:
+        seen_lines = f.readlines()
+
+    full = read_map(full_lines)
+    seen = read_map(seen_lines)
+    rooms = [tuple(int(n) for n in line.split())
+             for line in full_lines[HEIGHT:] if line.strip()]
+    problems = []
+
+    starts = find(full, "@")
+    if len(starts) != 1 or find(seen, "@") != starts:
+        print("check-level-view: @ is not in one place in both maps")
+        return 1
+    sx, sy = starts[0]
+
+    shown = set()
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            if seen[y][x] != " ":
+                shown.add((x, y))
+                if seen[y][x] != full[y][x]:
+                    problems.append(f"{x},{y}: shown as {seen[y][x]!r},"
+                                    f" but is {full[y][x]!r}")
+
+    home = None
+    for left, top, columns, rows in rooms:
+        if left <= sx < left + columns and top <= sy < top + rows:
+            home = (left - 1, top - 1, left + columns, top + rows)
+    if home is None:
+        print("check-level-view: @ is not on the floor of a room")
+        return 1
+    x0, y0, x1, y1 = home
+
+    def in_home(x, y):
+        return x0 <= x <= x1 and y0 <= y <= y1
+
+    for y in range(y0, y1 + 1):
+        for x in range(x0, x1 + 1):
+            if (x, y) not in shown:
+                problems.append(f"{x},{y}: in the start room, not shown")
+
+    for x, y in shown:
+        dx, dy = x - sx, y - sy
+        if not in_home(x, y) and dx * dx + dy * dy > RADIUS * RADIUS + RADIUS:
+            problems.append(f"{x},{y}: shown, but too far from @")
+
+    joined = {(sx, sy)}
+    todo = [(sx, sy)]
+    while todo:
+        x, y = todo.pop()
+        for nx in range(x - 1, x + 2):
+            for ny in range(y - 1, y + 2):
+                if ((nx, ny) in shown and (nx, ny) not in joined
+                        and seen[ny][nx] in OPEN):
+                    joined.add((nx, ny))
+                    todo.append((nx, ny))
+
+    for x, y in sorted(shown):
+        glyph = seen[y][x]
+        if glyph in OPEN and (x, y) not in joined:
+            problems.append(f"{x},{y}: open, shown, but not joined to @")
+        elif glyph in SOLID and not any(
+                (nx, ny) in joined
+                for nx in range(x - 1, x + 2) for ny in range(y - 1, y + 2)):
+            problems.append(f"{x},{y}: {glyph!r} shown, but next to no"
+                            " open square that is")
+
+    for problem in problems:
+        print(f"check-level-view: {problem}")
+    return 1 if problems else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

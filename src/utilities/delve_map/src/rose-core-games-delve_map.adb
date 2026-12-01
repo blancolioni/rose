@@ -2,21 +2,25 @@ with Ada.Text_IO;
 
 with Delve.Dice;
 with Delve.Levels.Generation;
+with Delve.Vision;
 
 procedure Rose.Core.Games.Delve_Map
   (Seed  : Natural;
-   Rooms : Boolean := False)
+   Rooms : Boolean := False;
+   Seen  : Boolean := False)
 is
    use Delve.Levels;
 
-   Dice : Delve.Dice.Generator;
-   Map  : Level;
+   Dice  : Delve.Dice.Generator;
+   Map   : Level;
+   Sight : Delve.Vision.Sight_Map;
 
    function Glyph
      (X : X_Coordinate;
       Y : Y_Coordinate)
       return Character;
-   --  The character for the square of Map at X, Y.
+   --  The character for the square of Map at X, Y, or a space if Seen
+   --  is True and it can't be seen from the start.
 
    function Image (Value : Natural) return String;
    --  Value in decimal, without a leading space.
@@ -31,6 +35,10 @@ is
       return Character
    is
    begin
+      if Seen and then not Sight (X, Y) then
+         return ' ';
+      end if;
+
       if X = Map.Start.X and then Y = Map.Start.Y then
          return '@';
       end if;
@@ -44,6 +52,8 @@ is
             return '.';
          when Door =>
             return '+';
+         when Open_Door =>
+            return '/';
          when Doorway =>
             return ''';
          when Hidden_Door =>
@@ -66,6 +76,8 @@ is
 begin
    Delve.Dice.Reset (Dice, Seed);
    Delve.Levels.Generation.Generate (Map, Dice);
+   Delve.Vision.Look
+     (Map, Map.Start, Delve.Vision.Default_Radius, Sight);
 
    for Y in Y_Coordinate loop
       declare

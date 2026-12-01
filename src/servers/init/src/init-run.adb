@@ -18,6 +18,7 @@ with Init.Calls;
 with Init.Command_Line;
 with Init.Grants;
 with Init.Installer;
+with Init.Library;
 with Init.Self_Tests;
 with Init.Users;
 
@@ -28,6 +29,10 @@ package body Init.Run is
    Is_Driver_Flag     : constant := 32;
    --  Set in the flags of an install message for a program from the
    --  drivers directory (Restore.Installer.Is_Driver).
+
+   Copy_Action : constant := 2;
+   --  The action of an install message for a file of the library, the
+   --  position of Restore.Installer.Copy (ADR 0050).
 
    Requires_Framebuffer_Flag : constant := 128;
    Requires_No_Framebuffer_Flag : constant := 512;
@@ -761,6 +766,21 @@ package body Init.Run is
                         "init: exec copy test: PASS" & NL);
                   end if;
                end;
+            elsif Params.Data (1) = Copy_Action then
+
+               --  A file for the library (ADR 0050). Restore gets no caps
+               --  back.
+
+               if not Init.Library.Copy_File
+                 (Find_Cap        => Find_Cap,
+                  Create_Endpoint => Create_Endpoint_Cap,
+                  Cap_Sets        => Cap_Sets_Cap,
+                  Console         => Console_Stream_Cap,
+                  Message         => Params)
+               then
+                  Rose.System_Calls.Send_Error
+                    (Reply, Rose.Invocation.Request_Error);
+               end if;
             elsif Params.Data (1) = 96 then
 
                --  The screen driver is running, and cap 0 is its surface.
@@ -1081,12 +1101,20 @@ package body Init.Run is
       Clock_Admin_Cap := Null_Capability;
 
       --  The system directory, with the null stream in it as null (ADR
-      --  0035). Login gives it to petal, as a Fixed_Directory (ADR 0036).
+      --  0035), and the library, with the files that restore gave init,
+      --  or empty if there were none (ADR 0050). The supervisor gives it
+      --  to petal, as a Fixed_Directory (ADR 0036).
 
       Init.Users.Create_System_Directory
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
+         Library         =>
+           Init.Library.Library_Directory
+             (Find_Cap        => Find_Cap,
+              Create_Endpoint => Create_Endpoint_Cap,
+              Cap_Sets        => Cap_Sets_Cap,
+              Console         => Console_Stream_Cap),
          System          => System_Directory_Cap);
       if System_Directory_Cap = Null_Capability then
          Init.Calls.Send_String
