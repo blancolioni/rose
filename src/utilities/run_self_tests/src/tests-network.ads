@@ -19,7 +19,8 @@ package Tests.Network is
    --  that Run_Self_Tests is given for its Remote_Hosts_Service and
    --  Status_Service roles on a fresh install:
    --
-   --  - an echo to the gateway, 10.0.2.2 under QEMU, comes back;
+   --  - an echo to the gateway, 10.0.2.2 under QEMU, comes back, and so
+   --    does one to 127.0.0.1, without reaching the wire (#1318);
    --  - Get_Host refuses something that isn't an address;
    --  - an echo to 10.0.2.99, on the link but with nothing there, fails
    --    when ARP gives up, well before its timeout;
