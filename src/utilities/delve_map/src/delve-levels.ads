@@ -20,12 +20,14 @@ package Delve.Levels is
       Floor,        --  a room's floor
       Corridor,     --  a passage
       Door,         --  a closed door in a room's wall
+      Open_Door,    --  a door that has been opened
       Doorway,      --  an open doorway in a room's wall
       Hidden_Door,  --  a door that looks like wall until it is found
       Stairs);      --  the stairs down, on a room's floor
 
    function Is_Open (Item : Tile) return Boolean
-   is (Item in Floor | Corridor | Door | Doorway | Hidden_Door | Stairs);
+   is (Item in Floor | Corridor | Door | Open_Door | Doorway
+         | Hidden_Door | Stairs);
    --  Whether something can go through a square of Item, once any door
    --  there has been found and opened.
 
