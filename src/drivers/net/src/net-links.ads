@@ -13,6 +13,11 @@ package Net.Links is
    --  the time when its next deadline passes (Tick), and the link sends
    --  frames through its Device. Every operation takes the time, so that
    --  the link needs no clock, and the tests can set it.
+   --
+   --  A packet for the host itself, to 127.0.0.0/8 or to the link's own
+   --  address, never reaches the device (#1318). It waits in the link's
+   --  loop queue until its owner calls Deliver_Looped, so that a protocol
+   --  that sends one is never called back from inside its own Send.
 
    type Frame_Device is limited interface;
 
@@ -58,6 +63,9 @@ package Net.Links is
      Ethernet.Max_Payload_Size - IPv4.Min_Header_Size;
    --  Packets are never fragmented.
 
+   Loop_Size : constant := 8;
+   --  The packets for the host itself that can wait to be delivered.
+
    type Link (Device : not null access Frame_Device'Class) is
      tagged limited private;
 
@@ -87,6 +95,21 @@ package Net.Links is
    function Prefix (Item : Link) return Prefix_Length;
    function Gateway (Item : Link) return IPv4_Address;
 
+   function Is_Local
+     (Item        : Link;
+      Destination : IPv4_Address)
+      return Boolean;
+   --  Whether Destination is this host: 127.0.0.0/8, with or without an
+   --  address, or the link's own address.
+
+   function Source_For
+     (Item        : Link;
+      Destination : IPv4_Address)
+      return IPv4_Address;
+   --  The source address of a packet that Send sends to Destination:
+   --  Destination itself in 127.0.0.0/8, or the link's address, or
+   --  0.0.0.0 if it has none. UDP and TCP sum it in their checksums.
+
    procedure Set_Receiver
      (Item     : in out Link;
       Protocol : Octet;
@@ -98,8 +121,9 @@ package Net.Links is
       Held,        --  Held while ARP asks for the next hop's address.
       No_Address,  --  The link has no address, and this isn't a broadcast.
       No_Route,    --  Another network, and no gateway.
-      Busy,        --  The next hop has a packet held already, or the
-                   --  table is full of neighbours being asked for.
+      Busy,        --  The next hop has a packet held already, the
+                   --  table is full of neighbours being asked for, or
+                   --  the loop queue is full.
       Too_Long);   --  More than Max_Payload_Size bytes.
 
    procedure Send
@@ -112,7 +136,19 @@ package Net.Links is
    --  Send Payload to Destination in an IPv4 packet. A packet for a next
    --  hop whose address isn't known yet is held, one for each next hop,
    --  and sent when ARP answers, or given to Protocol's receiver as
-   --  Unreachable if it never does.
+   --  Unreachable if it never does. A packet for a local Destination is
+   --  Sent to the loop queue, with or without an address.
+
+   function Has_Looped (Item : Link) return Boolean;
+   --  Whether packets wait in the loop queue.
+
+   procedure Deliver_Looped
+     (Item : in out Link;
+      Now  : Time);
+   --  Give the packets in the loop queue to their protocols' receivers,
+   --  as if they had arrived. Packets that the receivers send to the
+   --  host itself meanwhile, such as an echo reply, are delivered too,
+   --  up to twice Loop_Size in all, so that a call always ends.
 
    procedure Probe
      (Item    : in out Link;
@@ -126,7 +162,8 @@ package Net.Links is
       Now   : Time;
       Frame : Octets);
    --  Handle a frame from the device: answer ARP, learn from it, and
-   --  give IPv4 packets for this host to their protocol's receiver.
+   --  give IPv4 packets for this host to their protocol's receiver. A
+   --  packet from or to 127.0.0.0/8 is dropped: none comes from the wire.
 
    procedure Report_Unreachable
      (Item        : in out Link;
@@ -157,8 +194,9 @@ package Net.Links is
 
    procedure Forget_Neighbours (Item : in out Link);
    --  Forget every neighbour that isn't static, and drop the packets held
-   --  for them, without telling their receivers. A restore does this,
-   --  since the hosts on the link may have changed (ADR 0007, section 6).
+   --  for them and the loop queue, without telling their receivers. A
+   --  restore does this, since the hosts on the link may have changed
+   --  (ADR 0007, section 6).
 
    procedure Lookup
      (Item    : Link;
@@ -184,6 +222,10 @@ package Net.Links is
          --  Packets for a protocol with no receiver.
          Unanswered      : Counter := 0;
          --  Neighbours that never answered.
+         Looped          : Counter := 0;
+         --  Packets delivered from the loop queue.
+         Martians        : Counter := 0;
+         --  Packets from the wire from or to 127.0.0.0/8.
       end record;
 
    function Counts (Item : Link) return Statistics;
@@ -211,6 +253,16 @@ private
 
    type Receiver_Array is array (Octet) of Receiver_Access;
 
+   type Looped_Packet is
+      record
+         Size : Index := 0;
+         Data : Octets (Held_Index) := (others => 0);
+      end record;
+
+   type Loop_Index is mod Loop_Size;
+
+   type Loop_Array is array (Loop_Index) of Looped_Packet;
+
    type Link (Device : not null access Frame_Device'Class) is
      tagged limited record
       Own_MAC     : MAC_Address := 0;
@@ -221,6 +273,9 @@ private
       Next_Id     : Interfaces.Unsigned_16 := 0;
       Table       : Neighbour_Array;
       Receivers   : Receiver_Array := (others => null);
+      Looped      : Loop_Array;
+      Loop_First  : Loop_Index := 0;
+      Loop_Count  : Natural := 0;
       Stats       : Statistics;
    end record;
 

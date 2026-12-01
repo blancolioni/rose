@@ -158,12 +158,11 @@ package body Net.Pings is
       case Message.Kind is
          when ICMP.Echo_Request =>
 
-            --  Only a request for this host's own address is answered,
-            --  not one sent to a broadcast address (RFC 1122, 3.2.2.6).
+            --  Only a request for this host's own address, or for
+            --  127.0.0.0/8 (#1318), is answered, not one sent to a
+            --  broadcast address (RFC 1122, 3.2.2.6).
 
-            if Item.Link.Has_Address
-              and then Destination = Item.Link.Address
-            then
+            if Item.Link.Is_Local (Destination) then
                declare
                   Reply  : Octets (Payload'Range) := (others => 0);
                   Result : Net.Links.Send_Result;

@@ -16,6 +16,14 @@ package body Net.Links is
       return Natural;
    --  The entry for Address, or 0 if there is none.
 
+   procedure Dispatch
+     (Item   : in out Link;
+      Now    : Time;
+      Header : IPv4.Header;
+      Data   : Octets);
+   --  Give the payload of the packet Data, whose header is Header, to its
+   --  protocol's receiver.
+
    function For_Us
      (Item        : Link;
       Destination : IPv4_Address)
@@ -157,6 +165,64 @@ package body Net.Links is
       return Item.Stats;
    end Counts;
 
+   --------------------
+   -- Deliver_Looped --
+   --------------------
+
+   procedure Deliver_Looped
+     (Item : in out Link;
+      Now  : Time)
+   is
+      use type IPv4.Parse_Result;
+      Budget : Natural := 2 * Loop_Size;
+   begin
+      while Item.Loop_Count > 0 and then Budget > 0 loop
+         declare
+            Size   : constant Index := Item.Looped (Item.Loop_First).Size;
+            Packet : constant Octets (1 .. Size) :=
+              Item.Looped (Item.Loop_First).Data (1 .. Size);
+            Header : IPv4.Header;
+            Result : IPv4.Parse_Result;
+         begin
+            Item.Loop_First := Item.Loop_First + 1;
+            Item.Loop_Count := Item.Loop_Count - 1;
+            Budget := Budget - 1;
+            Item.Stats.Looped := Item.Stats.Looped + 1;
+
+            IPv4.Parse (Packet, Header, Result);
+            if Result = IPv4.Valid then
+               Dispatch (Item, Now, Header, Packet);
+            else
+               Item.Stats.Malformed := Item.Stats.Malformed + 1;
+            end if;
+         end;
+      end loop;
+   end Deliver_Looped;
+
+   --------------
+   -- Dispatch --
+   --------------
+
+   procedure Dispatch
+     (Item   : in out Link;
+      Now    : Time;
+      Header : IPv4.Header;
+      Data   : Octets)
+   is
+   begin
+      if Item.Receivers (Header.Protocol) = null then
+         Item.Stats.No_Receiver := Item.Stats.No_Receiver + 1;
+      else
+         Item.Receivers (Header.Protocol).Receive
+           (Now         => Now,
+            Source      => Header.Source,
+            Destination => Header.Destination,
+            Payload     =>
+              Data (Data'First + Index (Header.Header_Length)
+                    .. Data'First + Index (Header.Total_Length) - 1));
+      end if;
+   end Dispatch;
+
    ----------
    -- Find --
    ----------
@@ -207,6 +273,7 @@ package body Net.Links is
             E.Held_Size := 0;
          end if;
       end loop;
+      Item.Loop_Count := 0;
    end Forget_Neighbours;
 
    -------------
@@ -257,6 +324,29 @@ package body Net.Links is
    begin
       return Item.Configured;
    end Has_Address;
+
+   ----------------
+   -- Has_Looped --
+   ----------------
+
+   function Has_Looped (Item : Link) return Boolean is
+   begin
+      return Item.Loop_Count > 0;
+   end Has_Looped;
+
+   --------------
+   -- Is_Local --
+   --------------
+
+   function Is_Local
+     (Item        : Link;
+      Destination : IPv4_Address)
+      return Boolean
+   is
+   begin
+      return Addresses.Is_Loopback (Destination)
+        or else (Item.Configured and then Destination = Item.Own_Address);
+   end Is_Local;
 
    -----------
    -- Learn --
@@ -480,20 +570,16 @@ package body Net.Links is
 
       if Result /= IPv4.Valid then
          Item.Stats.Malformed := Item.Stats.Malformed + 1;
+      elsif Addresses.Is_Loopback (Header.Source)
+        or else Addresses.Is_Loopback (Header.Destination)
+      then
+         Item.Stats.Martians := Item.Stats.Martians + 1;
       elsif IPv4.Is_Fragment (Header) then
          Item.Stats.Fragments := Item.Stats.Fragments + 1;
       elsif not For_Us (Item, Header.Destination) then
          Item.Stats.Not_For_Us := Item.Stats.Not_For_Us + 1;
-      elsif Item.Receivers (Header.Protocol) = null then
-         Item.Stats.No_Receiver := Item.Stats.No_Receiver + 1;
       else
-         Item.Receivers (Header.Protocol).Receive
-           (Now         => Now,
-            Source      => Header.Source,
-            Destination => Header.Destination,
-            Payload     =>
-              Data (Data'First + Index (Header.Header_Length)
-                    .. Data'First + Index (Header.Total_Length) - 1));
+         Dispatch (Item, Now, Header, Data);
       end if;
    end Receive_IPv4;
 
@@ -532,6 +618,33 @@ package body Net.Links is
    begin
       if Payload'Length > Max_Payload_Size then
          Result := Too_Long;
+         return;
+      elsif Is_Local (Item, Destination) then
+         if Item.Loop_Count = Loop_Size then
+            Result := Busy;
+            return;
+         end if;
+
+         declare
+            Size : constant Index := IPv4.Min_Header_Size + Payload'Length;
+            Slot : Looped_Packet renames
+              Item.Looped (Item.Loop_First + Loop_Index (Item.Loop_Count));
+         begin
+            Slot.Data (1 .. Size) := (others => 0);
+            IPv4.Put
+              (Data           => Slot.Data (1 .. Size),
+               Source         => Source_For (Item, Destination),
+               Destination    => Destination,
+               Protocol       => Protocol,
+               Identification => Item.Next_Id,
+               Payload_Length => Payload'Length);
+            Item.Next_Id := Item.Next_Id + 1;
+            Slot.Data (IPv4.Min_Header_Size + 1 .. Size) := Payload;
+            Slot.Size := Size;
+            Item.Loop_Count := Item.Loop_Count + 1;
+         end;
+
+         Result := Sent;
          return;
       elsif Destination = Broadcast_Address then
          Broadcast := True;
@@ -702,6 +815,25 @@ package body Net.Links is
    begin
       Item.Receivers (Protocol) := Target;
    end Set_Receiver;
+
+   ----------------
+   -- Source_For --
+   ----------------
+
+   function Source_For
+     (Item        : Link;
+      Destination : IPv4_Address)
+      return IPv4_Address
+   is
+   begin
+      if Addresses.Is_Loopback (Destination) then
+         return Destination;
+      elsif Item.Configured then
+         return Item.Own_Address;
+      else
+         return Any_Address;
+      end if;
+   end Source_For;
 
    -----------
    -- Start --
