@@ -1,10 +1,7 @@
 with Ada.Containers.Vectors;
-with Ada.Text_IO;
 
 with Rose.Capabilities;
-with Rose.Invocation;
 with Rose.Server;
-with Rose.Standard_Streams;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Caps.Bank_Constructor.Server;
@@ -43,8 +40,6 @@ package body Caps.Server is
    Used         : Natural := 0;
    --  The caps held for sets: their contents, Set_Overhead each, and
    --  Bank_Overhead for each set made in a bank.
-
-   Set_Count    : Natural := 0;
 
    Bank_Signal  : constant Rose.Server.Signal_Bit := 8;
    --  The bit of the signal that the storage server raises when a bank
@@ -176,9 +171,6 @@ package body Caps.Server is
    procedure On_Bank_Signal;
    --  A bank that a set was made in has been destroyed: release each set
    --  whose bank is gone, as if its holder had.
-
-   procedure Open_Console;
-   --  Write to the console's Writer, if the installer gave one.
 
    function Register (Set : not null Set_Access) return Boolean;
    --  Register Set with its bank. False if the bank refuses, because it
@@ -332,7 +324,6 @@ package body Caps.Server is
       Set.Caps.Clear;
       Rose.Interfaces.Caps.Releasable_Cap_Set.Server.Attach (Context, Set);
       Used := Used + Set_Overhead;
-      Set_Count := Set_Count + 1;
       return Set;
    end New_Set;
 
@@ -352,23 +343,6 @@ package body Caps.Server is
          Set := Set.Next;
       end loop;
    end On_Bank_Signal;
-
-   ------------------
-   -- Open_Console --
-   ------------------
-
-   procedure Open_Console is
-      Params : aliased Rose.Invocation.Invocation_Record;
-   begin
-      Rose.System_Calls.Initialize_Send (Params, Console_Writer_Cap);
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if not Params.Control.Flags (Rose.Invocation.Error)
-        and then Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         Rose.Standard_Streams.Set (Standard_Output => Params.Caps (0));
-      end if;
-   end Open_Console;
 
    --------------
    -- Register --
@@ -407,7 +381,6 @@ package body Caps.Server is
          end if;
       end loop;
       Used := Used - Natural (Item.Caps.Length) - Set_Overhead;
-      Set_Count := Set_Count - 1;
       Item.Caps.Clear;
       Item.Active := False;
 
@@ -442,13 +415,12 @@ package body Caps.Server is
    --  The sets are in this process's memory, and their caps in its table,
    --  so a restore brings them back as they were. Their registrations
    --  with their banks aren't saved, so each set made in a bank is
-   --  registered again, and released if its bank is gone. The boot test
-   --  compares the line it writes with what the install left (#825).
+   --  registered again, and released if its bank is gone. It writes
+   --  nothing: hold_cap_set checks a set after a restore (#825, #1310).
 
    overriding procedure Restored (Item : in out Constructor_Object) is
       pragma Unreferenced (Item);
-      Set  : Set_Access := Sets;
-      Held : Natural := 0;
+      Set : Set_Access := Sets;
    begin
       while Set /= null loop
          if Set.Active and then Set.In_Bank then
@@ -457,19 +429,8 @@ package body Caps.Server is
                Remove (Set);
             end if;
          end if;
-         if Set.Active then
-            Held := Held + Natural (Set.Caps.Length);
-         end if;
          Set := Set.Next;
       end loop;
-
-      if Rose.Standard_Streams.Standard_Output
-        /= Rose.Capabilities.Null_Capability
-      then
-         Ada.Text_IO.Put_Line
-           ("caps: restored sets " & Image (Set_Count)
-            & "; caps " & Image (Held));
-      end if;
    end Restored;
 
    ------------------
@@ -478,7 +439,6 @@ package body Caps.Server is
 
    procedure Start_Server is
    begin
-      Open_Console;
       Signal_Cap := Rose.System_Calls.Create_Signal_Cap (Bank_Signal);
       Rose.Server.Set_Signal_Handler
         (Context, Bank_Signal, On_Bank_Signal'Access);
