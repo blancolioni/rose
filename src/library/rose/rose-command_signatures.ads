@@ -127,9 +127,9 @@ package Rose.Command_Signatures is
    --  (#460), the console's Terminal for the Console role (#454), the
    --  null cap for the Replace_Process role, since petal holds no
    --  Replacer (#866), the timer server's Timer interface for the
-   --  Timer_Service role (#1014, #1280), the null cap for the network's Remote_Hosts_Service and Status_Service
-   --  roles, until petal holds the network (#297, #1188), or a role the
-   --  shell does not supply.
+   --  Timer_Service role (#1014, #1280), the null cap for the network's
+   --  Remote_Hosts_Service and Status_Service roles, until petal holds
+   --  the network (#297, #1188), or a role the shell does not supply.
 
    type Role_Cap_Record is
       record
