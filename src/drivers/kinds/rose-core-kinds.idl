@@ -1,4 +1,4 @@
-command Rose.Core.Kinds : Caps.Create_Endpoint
+command Rose.Core.Kinds : Caps.Create_Endpoint, Caps.Cap_Set_Service
   with Summary     => "Serve a table of the kinds of file.",
        Description => """
           Kinds serves a table of the kinds of file that directories can
@@ -6,10 +6,21 @@ command Rose.Core.Kinds : Caps.Create_Endpoint
           endpoint id and the launch interface of the command that serves
           it. Its launcher adds the kinds, through Registry, and gives
           directories the table alone, as Registry's Kind_Table ancestor.
-          It holds only launch caps, and starts empty.
+          It holds only launch caps, and starts empty. Init launches it,
+          and gives the table to the system directory and to auth, which
+          gives it to each home directory (#1157).
+
+          A new version of the program can take over from a running one
+          (ADR 0032). Its state is the table: each kind's endpoint id, and
+          the launch cap of the command that serves it. Cap_Set_Service is
+          its argument, which the handover passes on (#901), so a new
+          version is launched with Previous alone.
           """,
-       Server      => Kinds_Server.Start_Server
+       Server      => Kinds_Server.Start_Server,
+       Replaceable => Kinds_Server
 is
    Registry : out Files.Kind_Registry
      with Help => "the table, with the right to add kinds";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
 end Rose.Core.Kinds;

@@ -177,6 +177,7 @@ package body Init.Run is
         Null_Capability;
       --  The system directory, as a Fixed_Directory (ADR 0035, 0036).
       Auth_Control   : Rose.Capabilities.Capability;
+      Kinds_Cap      : Rose.Capabilities.Capability;
       --  Auth's Replaceable interface, which init replaces it through
       --  once the first user is made (#831), and then deletes.
       Supervisor_Control : Rose.Capabilities.Capability :=
@@ -1062,14 +1063,29 @@ package body Init.Run is
          Run_Install_Tests;
       end if;
 
+      --  The table of the kinds of file, which the system directory and
+      --  every home directory are given, so that they can create record
+      --  files (ADR 0047, #1157).
+
+      Init.Users.Start_Kinds
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint_Cap,
+         Cap_Sets        => Cap_Sets_Cap,
+         Table           => Kinds_Cap);
+      if Kinds_Cap = Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start kinds" & NL);
+      end if;
+
       --  The auth server, which keeps the users and their passwords
-      --  (#455).
+      --  (#455), and gives each home directory the table of kinds.
 
       Init.Users.Start_Auth
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Commands        => Commands_Cap,
          Cap_Sets        => Cap_Sets_Cap,
+         Kinds           => Kinds_Cap,
          Auth            => Auth_Cap,
          Admin           => Auth_Admin_Cap,
          Control         => Auth_Control);
@@ -1109,6 +1125,7 @@ package body Init.Run is
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
+         Kinds           => Kinds_Cap,
          Library         =>
            Init.Library.Library_Directory
              (Find_Cap        => Find_Cap,

@@ -363,7 +363,9 @@ package body Init.Library is
          return;
       end if;
 
-      Launch_Directory (Find_Cap, Create_Endpoint, Cap_Sets, Served, Linking);
+      Launch_Directory
+        (Find_Cap, Create_Endpoint, Cap_Sets,
+         Rose.Capabilities.Null_Capability, Served, Linking);
       if Served = Rose.Capabilities.Null_Capability then
          return;
       end if;
@@ -409,6 +411,7 @@ package body Init.Library is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Linking         : out Rose.Capabilities.Capability)
    is
@@ -440,7 +443,7 @@ package body Init.Library is
       --  The directory command's roles' caps, as src/drivers/directory/
       --  rose-core-directory.idl declares them: Create_Endpoint,
       --  Cap_Set_Service, File_Launch, Directory_Launch and Kinds, which
-      --  is null, since these directories create no files of a kind (ADR
+      --  is null for a directory that creates no files of a kind (ADR
       --  0047, section 1), then Previous, which is null for a new
       --  directory; and its results Served, Control and Linking.
 
@@ -451,7 +454,7 @@ package body Init.Library is
           Cap_Sets,
           File_Launch,
           Directory_Launch,
-          Rose.Capabilities.Null_Capability,
+          Kinds,
           Rose.Capabilities.Null_Capability));
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);

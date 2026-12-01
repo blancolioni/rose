@@ -11,30 +11,45 @@ package Init.Users is
    Mode_Granted : constant Rose.Words.Word := 2;
    --  The modes of Rights_Admin.Allow.
 
+   procedure Start_Kinds
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Table           : out Rose.Capabilities.Capability);
+   --  Launch the kinds command, add the kinds of file to its table, and
+   --  return the table's Kind_Table interface (ADR 0047, section 1;
+   --  #1157), or the null cap if any of it fails. The one kind is the
+   --  record file, Records.Sequence, which the records command serves.
+   --  Init keeps neither the right to add kinds nor kinds's Replaceable.
+
    procedure Start_Auth
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Auth            : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Launch auth as a command, and return its Auth, Auth_Admin and
    --  Replaceable interfaces (#831), or null caps if the launch fails.
-   --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service.
+   --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service,
+   --  and Kinds the table of kinds, which auth gives each home directory,
+   --  or the null cap.
 
    procedure Create_System_Directory
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability);
-   --  Launch a directory for the system directory, launch the null
-   --  stream, and add it to the directory as null (ADR 0035, sections 1
-   --  and 4). Link in Library, the library's Writable_Directory, as
-   --  library, unless it is null (ADR 0050). System is the directory's
-   --  Fixed_Directory interface (ADR 0036, section 3), or the null cap if
-   --  anything fails.
+   --  Launch a directory for the system directory, with the table of
+   --  kinds Kinds, or none if it is null, launch the null stream, and add
+   --  it to the directory as null (ADR 0035, sections 1 and 4). Link in
+   --  Library, the library's Writable_Directory, as library, unless it is
+   --  null (ADR 0050). System is the directory's Fixed_Directory
+   --  interface (ADR 0036, section 3), or the null cap if anything fails.
 
    Max_Name_Length     : constant := 64;
    Max_Password_Length : constant := 128;

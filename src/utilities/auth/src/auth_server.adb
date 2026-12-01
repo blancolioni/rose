@@ -56,8 +56,9 @@ package body Auth_Server is
    --    User.I.Control  the Replaceable interface of the user's server
    --    Home.I.Control  the Replaceable interface of the home directory
    --
-   --  Find_Command and Cap_Set_Service are its command's arguments, which
-   --  Rose.Replacement hands over (#901). The state has each password's
+   --  Find_Command, Cap_Set_Service and Kinds are its command's
+   --  arguments, which Rose.Replacement hands over (#901). The state has
+   --  each password's
    --  salted hash, as the process's memory does: only the holder of auth's
    --  Replaceable or Saveable interface, which is init, can read it.
 
@@ -127,6 +128,9 @@ package body Auth_Server is
    Cap_Sets  : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The cap set server's Constructor, for the home directories.
+   Kinds_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The table of the kinds of file, for the home directories (#1157).
    The_Auth  : aliased Auth_Object;
    The_Admin : aliased Admin_Object;
 
@@ -229,11 +233,13 @@ package body Auth_Server is
    procedure Create_Server
      (Commands        : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
       Rose.Interfaces.Commands.Lookup.Client.Open (Programs, Commands);
       Cap_Sets := Cap_Set_Service;
+      Kinds_Cap := Kinds;
       Rose.Interfaces.Users.Auth.Server.Attach
         (Context, The_Auth'Access, Auth_Id);
       Rose.Server.Publish_Interface
@@ -473,7 +479,7 @@ package body Auth_Server is
                Cap_Set_Service  => Cap_Sets,
                File_Launch      => File_Launch.Launch_Cap,
                Directory_Launch => Directory_Launch.Launch_Cap,
-               Kinds            => Rose.Capabilities.Null_Capability,
+               Kinds            => Kinds_Cap,
                Served           => Home,
                Control          => Home_Ctl,
                Linking          => Home_Linking);

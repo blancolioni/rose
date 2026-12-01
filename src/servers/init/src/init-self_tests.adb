@@ -1247,9 +1247,9 @@ package body Init.Self_Tests is
    ------------------
 
    --  The auth command's launch call, as src/utilities/auth/
-   --  rose-core-auth.idl declares it: Create_Endpoint, Find_Command and
-   --  Cap_Set_Service, then Previous; and its results Auth, Admin and
-   --  Control.
+   --  rose-core-auth.idl declares it: Create_Endpoint, Find_Command,
+   --  Cap_Set_Service and Kinds, then Previous; and its results Auth,
+   --  Admin and Control.
 
    function Replace_Auth
      (Find_Cap        : Rose.Capabilities.Capability;
@@ -1260,7 +1260,7 @@ package body Init.Self_Tests is
          (Replace_Process => Replace_Process,
           Control         => Control,
           Program         => Init.Calls.Find_In_Map (Find_Cap, "auth"),
-          Null_Caps       => 3,
+          Null_Caps       => 4,
           Empty_Strings   => 0,
           Results         => 3));
 

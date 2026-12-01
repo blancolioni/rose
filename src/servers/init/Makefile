@@ -41,6 +41,7 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-streams-readable-client.o \
 	$(BUILDDIR)/rose-interfaces-files-file-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-launch-client.o \
+	$(BUILDDIR)/rose-interfaces-files-kind_registry-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-process_banks-client.o \
 	$(BUILDDIR)/rose-interfaces-common-named-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions.o \
