@@ -25,5 +25,6 @@ run_self_tests:
 	    ../../drivers/trellis/rose-core-trellis.idl
 	$(USER_IDLE) --command-client \
 	    ../user/rose-core-user.idl \
-	    ../auth/rose-core-auth.idl
+	    ../auth/rose-core-auth.idl \
+	    ../render/rose-core-render.idl
 	gprbuild $(GPRBUILD_CARGS)

@@ -146,6 +146,7 @@ keytest            bin      save
 kilo               bin      save
 aragain            bin      save
 sort               bin      save
+render             bin      save
 head               bin      save
 delve_map          bin      save
 delve              bin      save

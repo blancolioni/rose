@@ -7,6 +7,14 @@ package body Rose.Lists.Schema is
    use type Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_64;
 
+   function Description
+     (Item  : Schema;
+      Value : Positive)
+      return Format.Field_Description
+   is (Item.Table.Fields
+         (Item.Paths (Value).Indices (Item.Paths (Value).Depth)));
+   --  The field table's description of Value.
+
    function Locate
      (Item  : Schema;
       Value : Positive;
@@ -285,6 +293,16 @@ package body Rose.Lists.Schema is
    function Value_Count (Item : Schema) return Natural
    is (Natural (Item.Paths.Length));
 
+   -----------------
+   -- Value_Epoch --
+   -----------------
+
+   function Value_Epoch
+     (Item  : Schema;
+      Value : Positive)
+      return String
+   is (Ada.Strings.Unbounded.To_String (Description (Item, Value).Epoch));
+
    ----------------
    -- Value_Kind --
    ----------------
@@ -304,5 +322,25 @@ package body Rose.Lists.Schema is
       Value : Positive)
       return String
    is (Ada.Strings.Unbounded.To_String (Item.Names (Value)));
+
+   --------------------
+   -- Value_Prefixes --
+   --------------------
+
+   function Value_Prefixes
+     (Item  : Schema;
+      Value : Positive)
+      return Prefix_Kind
+   is (Description (Item, Value).Prefixes);
+
+   ----------------
+   -- Value_Unit --
+   ----------------
+
+   function Value_Unit
+     (Item  : Schema;
+      Value : Positive)
+      return String
+   is (Ada.Strings.Unbounded.To_String (Description (Item, Value).Unit));
 
 end Rose.Lists.Schema;

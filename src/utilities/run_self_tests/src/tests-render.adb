@@ -1,0 +1,240 @@
+with Ada.Streams;
+with Ada.Strings.Unbounded;
+with Ada.Text_IO;
+
+with Rose.Capabilities;
+with Rose.Core.Render_Client;
+with Rose.Lists.Typed;
+with Rose.System_Calls.Own_Bank;
+
+with Rose.Interfaces.Core.Files;
+with Rose.Interfaces.Core.Units;
+with Rose.Interfaces.Files.Directory;
+with Rose.Interfaces.Files.Writable_Directory.Client;
+with Rose.Interfaces.Files.Writable_File;
+with Rose.Interfaces.Objects;
+with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Storage.Bank;
+with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Streams.Releasable_Reader;
+with Rose.Interfaces.Streams.Releasable_Writer;
+with Rose.Interfaces.Streams.Releasable_Writer.Client;
+
+with Tests.Registry;
+
+package body Tests.Render is
+
+   use Ada.Streams;
+   use Ada.Strings.Unbounded;
+   use type Rose.Capabilities.Capability;
+
+   package Core_Files renames Rose.Interfaces.Core.Files;
+
+   package Info_Lists is
+     new Rose.Lists.Typed
+       (Element_Type   => Core_Files.File_Info,
+        Type_Id        => Core_Files.File_Info_Type_Id,
+        Fields         => Core_Files.File_Info_Fields,
+        Encoded_Length => Core_Files.Encoded_Length,
+        Encode         => Core_Files.Encode,
+        Decode         => Core_Files.Decode);
+
+   function Info
+     (Name : String;
+      Kind : Rose.Interfaces.Files.Directory.File_Kind;
+      Size : Natural)
+      return Core_Files.File_Info
+   is (Name => To_Unbounded_String (Name),
+       Kind => Kind,
+       Size => Rose.Interfaces.Core.Units.Bytes (Size));
+
+   First  : constant Core_Files.File_Info :=
+     Info ("first", Rose.Interfaces.Files.Directory.Directory, 0);
+   Second : constant Core_Files.File_Info :=
+     Info ("second", Rose.Interfaces.Files.Directory.Ordinary_File, 1234);
+
+   type Input_Kind is (A_List, Not_A_List);
+
+   function Rendered
+     (Bank      : Rose.Capabilities.Capability;
+      Directory : in out Rose.Interfaces.Files.Writable_Directory.Client
+        .Writable_Directory_Client;
+      Name      : String;
+      Canonical : Boolean;
+      Input     : Input_Kind)
+      return String;
+   --  Launch render against Bank, with its standard output the new file
+   --  Name in Directory, write First and Second to it as a list, or text
+   --  that isn't a list, release its writer, and return what the file
+   --  holds then. Raises Invocation_Error if a call fails.
+
+   function Run (Bank : Rose.Capabilities.Capability) return Boolean;
+   --  The test, with its processes in Bank.
+
+   -----------------
+   -- Render_Test --
+   -----------------
+
+   function Render_Test return Boolean is
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+        Rose.Interfaces.Storage.Bank.Client.From_Cap
+          (Rose.System_Calls.Own_Bank.Cap);
+      Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+        Own.Create_Sub_Bank (0, 0);
+      Result    : Boolean;
+   begin
+      Ada.Text_IO.Put ("Render test");
+      Result := Run (Test_Bank.Bank_Cap);
+      Test_Bank.Destroy;
+      return Result;
+   end Render_Test;
+
+   --------------
+   -- Rendered --
+   --------------
+
+   function Rendered
+     (Bank      : Rose.Capabilities.Capability;
+      Directory : in out Rose.Interfaces.Files.Writable_Directory.Client
+        .Writable_Directory_Client;
+      Name      : String;
+      Canonical : Boolean;
+      Input     : Input_Kind)
+      return String
+   is
+      File     : Rose.Interfaces.Files.Writable_File
+        .Writable_File_Object'Class :=
+          Directory.Create_File (Name);
+      Output   : Rose.Interfaces.Streams.Releasable_Writer
+        .Releasable_Writer_Object'Class :=
+          File.Rewrite;
+      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+        Tests.Registry.Launcher ("render");
+      Endpoint : constant Rose.Capabilities.Capability :=
+        Program.Launch_Command (Bank);
+      Writes   : Rose.Interfaces.Streams.Releasable_Writer.Client
+        .Releasable_Writer_Client;
+      Taker    : Rose.Capabilities.Capability;
+      Stream   : aliased Rose.Interfaces.Streams.Releasable_Writer.Client
+        .Releasable_Writer_Client;
+   begin
+      --  A command's standard output is a stream's Write cap, as
+      --  Ada.Text_IO uses it (Rose.Standard_Streams).
+
+      Writes.Open (Output.Releasable_Writer_Cap);
+      Rose.Core.Render_Client.Call
+        (Endpoint        => Endpoint,
+         Create_Endpoint => Tests.Registry.Create_Endpoint,
+         Standard_Output => Writes.Get_Write_Cap,
+         Canonical       => Canonical,
+         Input           => Taker);
+      Stream.Open (Taker);
+
+      case Input is
+         when A_List =>
+            declare
+               Writer : Info_Lists.Writer (Stream'Access, 256);
+            begin
+               Writer.Put (First);
+               Writer.Put (Second);
+               Writer.Flush;
+            end;
+         when Not_A_List =>
+            declare
+               Text  : constant String := "this is not a list of records";
+               Bytes : Stream_Element_Array (1 .. Text'Length);
+            begin
+               for I in Bytes'Range loop
+                  Bytes (I) :=
+                    Character'Pos (Text (Text'First + Natural (I) - 1));
+               end loop;
+               Stream.Write (Bytes);
+            end;
+      end case;
+
+      --  Releasing render's writer ends the list, and render has written
+      --  everything once the call returns.
+
+      Stream.Close;
+      Output.Release;
+
+      declare
+         Reader : Rose.Interfaces.Streams.Releasable_Reader
+           .Releasable_Reader_Object'Class := File.Open_Reader;
+         Buffer : Stream_Element_Array (1 .. 256);
+         Last   : Stream_Element_Offset;
+         Result : Unbounded_String;
+      begin
+         loop
+            Reader.Read (Buffer, Last);
+            exit when Last < Buffer'First;
+            for Item of Buffer (Buffer'First .. Last) loop
+               Append (Result, Character'Val (Item));
+            end loop;
+         end loop;
+         Reader.Release;
+         return To_String (Result);
+      end;
+   end Rendered;
+
+   ---------
+   -- Run --
+   ---------
+
+   function Run (Bank : Rose.Capabilities.Capability) return Boolean is
+      LF        : constant String := (1 => ASCII.LF);
+      Passed    : Boolean := True;
+      Directory : Rose.Interfaces.Files.Writable_Directory.Client
+        .Writable_Directory_Client;
+
+      procedure Check
+        (Name     : String;
+         Got      : String;
+         Expected : String);
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check
+        (Name     : String;
+         Got      : String;
+         Expected : String)
+      is
+      begin
+         if Got /= Expected then
+            Ada.Text_IO.Put (": " & Name & ": [" & Got & "]");
+            Passed := False;
+         end if;
+      end Check;
+
+   begin
+      Directory.Open (Tests.Registry.Launch_Directory (Bank));
+      if Directory.Get_Interface_Cap = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put (": no directory");
+         return False;
+      end if;
+
+      Check ("the canonical form",
+             Rendered (Bank, Directory, "lines", True, A_List),
+             Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
+
+      Check ("the display form",
+             Rendered (Bank, Directory, "table", False, A_List),
+             "name  " & "  " & "kind         " & "  " & "   size" & LF
+             & "first " & "  " & "directory    " & "  " & "    0 B" & LF
+             & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB" & LF);
+
+      Check ("bytes that aren't a list",
+             Rendered (Bank, Directory, "text", False, Not_A_List),
+             "this is not a list of records");
+
+      return Passed;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         Ada.Text_IO.Put (": a call failed");
+         return False;
+   end Run;
+
+end Tests.Render;

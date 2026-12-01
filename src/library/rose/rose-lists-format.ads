@@ -144,10 +144,6 @@ private package Rose.Lists.Format is
    -- Tables --
    ------------
 
-   type Prefix_Kind is (No_Prefixes, Decimal, Binary);
-   --  How a number's unit is scaled for display, by the word that the
-   --  field table gives: 0, 1 or 2 (ADR 0049, section 5).
-
    type Wire_Kind is range 1 .. 8;
    --  A field's kind in its field table (idle#145): an unsigned word or
    --  double word, a signed word or double word, a Boolean, an

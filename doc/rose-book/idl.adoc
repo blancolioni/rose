@@ -652,6 +652,16 @@ Its cursor's `Element` decodes the current record. It refuses a list of another 
   `Image` gives the text of an encoding, and `Value` the encoding of a text.
   `Value` takes members in any order, ignores those the table doesn't have, and gives a missing field its value from the encoding of a record of defaults, unless it is required.
   A list rendered as text has one object to a line.
+* *`Rose.Lists.Display`* gives a list's display form, the table that the console shows (ADR 0049, section 6; #1217).
+  Its header row has the records' value names, by dotted path, and each record is a row.
+  Strings are shown without quotes, and one longer than 40 characters is cut, ending in "…".
+  A number with a unit is scaled to three significant figures with its prefix and symbol, as `4.0 KiB` and `1.5 s`, and a moment is a UTC date and time.
+  Numbers are right-aligned.
+  It is lossy, and nothing reads it back.
+* *The `render` command* writes a list as text: as a table, or with `Canonical`, as one JSON line for each record.
+  It serves a writer, which a command that writes records is given as its output; a table is written when the writer is released, since it needs every row for its columns' widths.
+  Bytes that aren't a list are written as they are.
+  It is petal's text adapter (ADR 0013, section 5).
 
 The core records and quantities that typed streams carry are in `Core.Files` and `Core.Units`.
 

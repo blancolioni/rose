@@ -7,6 +7,7 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Lists.Any.Views;
+with Rose.Lists.Display;
 with Rose.Lists.Schema;
 with Rose.Lists.Text;
 with Rose.Lists.Typed;
@@ -1123,6 +1124,139 @@ begin
          exception
             when Rose.Lists.Format_Error =>
                Check (True, "schema: bytes that aren't a list fail");
+         end;
+      end;
+   end;
+
+   --  The display form (ADR 0049, section 6; #1217).
+
+   declare
+      package Display renames Rose.Lists.Display;
+      use type Rose.Interfaces.Core.Units.Duration;
+      package Schema renames Rose.Lists.Schema;
+      package SE renames System.Storage_Elements;
+      package Timed_Lists is
+        new Rose.Lists.Typed
+          (Element_Type   => Test.Timed,
+           Type_Id        => Test.Timed_Type_Id,
+           Fields         => Test.Timed_Fields,
+           Encoded_Length => Test.Encoded_Length,
+           Encode         => Test.Encode,
+           Decode         => Test.Decode);
+      Ellipsis : constant String :=
+        Character'Val (16#E2#) & Character'Val (16#80#)
+        & Character'Val (16#A6#);
+      Micro    : constant String :=
+        Character'Val (16#C2#) & Character'Val (16#B5#);
+      Unix     : constant String := "1970-01-01T00:00:00Z";
+   begin
+      Check (Display.Scaled (4096, "B", Rose.Lists.Binary) = "4.0 KiB"
+             and then Display.Scaled (15_360, "B", Rose.Lists.Binary)
+                        = "15 KiB"
+             and then Display.Scaled (1023, "B", Rose.Lists.Binary)
+                        = "1023 B",
+             "display: binary prefixes");
+      Check (Display.Scaled (1_500_000_000, "ns", Rose.Lists.Decimal)
+               = "1.5 s"
+             and then Display.Scaled (250_000_000, "ns", Rose.Lists.Decimal)
+                        = "250 ms"
+             and then Display.Scaled (2_500, "ns", Rose.Lists.Decimal)
+                        = "2.5 " & Micro & "s"
+             and then Display.Scaled (999, "ns", Rose.Lists.Decimal)
+                        = "999 ns",
+             "display: decimal prefixes, from the unit's own");
+      Check (Display.Scaled (999_999, "B", Rose.Lists.Decimal) = "1.0 MB"
+             and then Display.Scaled (9_960, "B", Rose.Lists.Decimal)
+                        = "10 kB",
+             "display: rounding moves to the next figure or prefix");
+      Check (Display.Scaled (7, "B", Rose.Lists.No_Prefixes) = "7 B"
+             and then Display.Scaled (5, "", Rose.Lists.Decimal) = "5"
+             and then Display.Scaled (5_000, "m", Rose.Lists.Decimal)
+                        = "5.0 km",
+             "display: no prefixes, no unit, a one-letter unit");
+      Check (Display.Scaled
+               (Interfaces.Unsigned_64'Last, "B", Rose.Lists.Binary)
+               = "16 EiB",
+             "display: the largest count");
+
+      Check (Display.Moment (1_764_403_200_000_000_000, "ns", Unix)
+               = "2025-11-29 08:00:00"
+             and then Display.Moment (-1, "s", Unix)
+                        = "1969-12-31 23:59:59"
+             and then Display.Moment
+               (3_661_000, "ms", "2000-02-29T00:00:00Z")
+                        = "2000-02-29 01:01:01",
+             "display: moments as UTC dates");
+      Check (Display.Moment (5, "m", Unix) = "5 m"
+             and then Display.Moment (0, "ns", "1970-01-01") = "0 ns",
+             "display: a moment that isn't one is a number");
+
+      Check (Display.Width ("a" & Micro & "s") = 3
+             and then Display.Cut ((1 .. 40 => 'x')) = (1 .. 40 => 'x')
+             and then Display.Cut ((1 .. 41 => 'x'))
+                        = (1 .. 39 => 'x') & Ellipsis
+             and then Display.Width (Display.Cut ((1 .. 50 => 'x'))) = 40,
+             "display: widths are characters, and long text is cut");
+
+      declare
+         Channel : aliased Pipe;
+      begin
+         declare
+            Output : Timed_Lists.Writer (Channel'Access, 64);
+         begin
+            Output.Put
+              ((Name  => To_Unbounded_String ("t"),
+                Size  => 4096,
+                Taken => -1_500_000_000,
+                Stamp => 1_764_403_200_000_000_000));
+            Output.Put
+              ((Name  => To_Unbounded_String ("longer" & ASCII.HT & "name"),
+                Size  => 512,
+                Taken => 250_000_000,
+                Stamp => 0));
+            Output.Flush;
+         end;
+
+         declare
+            use type SE.Storage_Offset;
+            Bytes  : SE.Storage_Array
+              (1 .. SE.Storage_Offset (Channel.Last));
+            Header : SE.Storage_Offset;
+            Start  : SE.Storage_Offset;
+            Length : SE.Storage_Offset;
+            Table  : Display.Table;
+         begin
+            for I in Bytes'Range loop
+               Bytes (I) :=
+                 SE.Storage_Element
+                   (Channel.Data (Ada.Streams.Stream_Element_Offset (I)));
+            end loop;
+            Header :=
+              Schema.Header_Length (Bytes (1 .. Schema.Header_Prefix));
+            Table.Start (Bytes (1 .. Header));
+            Start := Header + 1;
+            while Start <= Bytes'Last loop
+               Length := Schema.Record_Length (Bytes (Start .. Bytes'Last));
+               Table.Add (Bytes (Start .. Start + Length - 1));
+               Start := Start + Length;
+            end loop;
+
+            Check (Table.Line_Count = 3
+                   and then Table.Line (1)
+                     = "name       " & "  " & "   size" & "  " & " taken"
+                       & "  " & "stamp"
+                   and then Table.Line (2)
+                     = "t          " & "  " & "4.0 KiB" & "  " & "-1.5 s"
+                       & "  " & "2025-11-29 08:00:00"
+                   and then Table.Line (3)
+                     = "longer name" & "  " & "  512 B" & "  " & "250 ms"
+                       & "  " & "1970-01-01 00:00:00",
+                   "display: a table, numbers right-aligned");
+            if Table.Line_Count = 3 then
+               for I in 1 .. 3 loop
+                  Ada.Text_IO.Put_Line ("  [" & Table.Line (I) & "]");
+               end loop;
+            end if;
          end;
       end;
    end;
