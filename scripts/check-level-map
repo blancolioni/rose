@@ -1,0 +1,157 @@
+#!/usr/bin/env python3
+"""Check a level of delve, as delve_map writes it (#1271).
+
+usage: delve_map --rooms SEED | check-level-map
+
+It reads the map and the list of rooms from standard input, and checks
+the rules of delve's levels (#1040) from them alone, without the
+generator's own code: 6 to 9 rooms of the right sizes, inside the map,
+with at least a square of rock between their walls; floors and walls
+where the rooms say; a door only in a wall, straight between a room's
+floor and a corridor, with no door next to it along the wall; one start
+and one stairs, in different rooms; and every open square reachable from
+the start, through hidden doors too.
+
+It prints each problem, and exits with 1 if there is one.
+"""
+
+import sys
+
+WIDTH, HEIGHT = 80, 21
+MIN_ROOMS, MAX_ROOMS = 6, 9
+OPEN = set(".@>+'=")
+DOORS = set("+'=")
+FLOOR = set(".@>")
+
+
+def main():
+    if len(sys.argv) != 1:
+        sys.exit(__doc__.strip().splitlines()[2])
+
+    lines = sys.stdin.read().split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    problems = []
+
+    if len(lines) < HEIGHT:
+        print(f"check-level-map: {len(lines)} lines, not {HEIGHT} or more")
+        sys.exit(1)
+
+    rows, room_lines = lines[:HEIGHT], lines[HEIGHT:]
+    for y, row in enumerate(rows):
+        if len(row) > WIDTH:
+            problems.append(f"row {y} is {len(row)} squares long")
+        if row != row.rstrip(" "):
+            problems.append(f"row {y} ends with a space")
+    grid = [row.ljust(WIDTH)[:WIDTH] for row in rows]
+
+    def at(x, y):
+        return grid[y][x]
+
+    rooms = []
+    for line in room_lines:
+        fields = line.split()
+        if len(fields) != 4 or not all(f.isdigit() for f in fields):
+            problems.append(f"not a room: {line!r}")
+            continue
+        rooms.append(tuple(int(f) for f in fields))
+
+    if not MIN_ROOMS <= len(rooms) <= MAX_ROOMS:
+        problems.append(f"{len(rooms)} rooms")
+
+    # Each room's floor and wall, as left, top, right, bottom of the wall.
+
+    walls = []
+    for index, (left, top, columns, rows_) in enumerate(rooms):
+        if not (4 <= columns <= 12 and 3 <= rows_ <= 7):
+            problems.append(f"room {index} is {columns} by {rows_}")
+        box = (left - 1, top - 1, left + columns, top + rows_)
+        if box[0] < 1 or box[1] < 1 or box[2] > WIDTH - 2 \
+                or box[3] > HEIGHT - 2:
+            problems.append(f"room {index}'s wall is at the edge of the map")
+            box = (max(box[0], 0), max(box[1], 0),
+                   min(box[2], WIDTH - 1), min(box[3], HEIGHT - 1))
+        walls.append(box)
+
+    for i, a in enumerate(walls):
+        for j in range(i + 1, len(walls)):
+            b = walls[j]
+            if not (a[2] + 1 < b[0] or b[2] + 1 < a[0]
+                    or a[3] + 1 < b[1] or b[3] + 1 < a[1]):
+                problems.append(f"rooms {i} and {j} are too close")
+
+    # What each square is part of: (room, "floor", "wall" or "corner").
+
+    owner = {}
+    for index, (left, top, right, bottom) in enumerate(walls):
+        for x in range(left, right + 1):
+            for y in range(top, bottom + 1):
+                on_x = x in (left, right)
+                on_y = y in (top, bottom)
+                kind = "corner" if on_x and on_y else \
+                    "wall" if on_x or on_y else "floor"
+                owner.setdefault((x, y), (index, kind))
+
+    for y in range(HEIGHT):
+        for x in range(WIDTH):
+            glyph = at(x, y)
+            room, kind = owner.get((x, y), (None, "outside"))
+            where = f"({x}, {y})"
+            if kind == "floor" and glyph not in FLOOR:
+                problems.append(f"{where}: {glyph!r} on room {room}'s floor")
+            elif kind == "corner" and glyph != "#":
+                problems.append(f"{where}: {glyph!r} at room {room}'s corner")
+            elif kind == "wall" and glyph not in DOORS and glyph != "#":
+                problems.append(f"{where}: {glyph!r} in room {room}'s wall")
+            elif kind == "outside" and glyph not in " .":
+                problems.append(f"{where}: {glyph!r} outside the rooms")
+
+            if glyph in DOORS and kind == "wall":
+                left, top, right, bottom = walls[room]
+                if x in (left, right):
+                    along = [(x, y - 1), (x, y + 1)]
+                    inside = (x + 1, y) if x == left else (x - 1, y)
+                    outside = (x - 1, y) if x == left else (x + 1, y)
+                else:
+                    along = [(x - 1, y), (x + 1, y)]
+                    inside = (x, y + 1) if y == top else (x, y - 1)
+                    outside = (x, y - 1) if y == top else (x, y + 1)
+                if any(at(*cell) != "#" for cell in along):
+                    problems.append(f"{where}: a door with no wall beside it")
+                if at(*inside) not in FLOOR:
+                    problems.append(f"{where}: a door with no floor inside")
+                if at(*outside) != "." or outside in owner:
+                    problems.append(f"{where}: a door with no corridor outside")
+
+    starts = [(x, y) for y in range(HEIGHT) for x in range(WIDTH)
+              if at(x, y) == "@"]
+    stairs = [(x, y) for y in range(HEIGHT) for x in range(WIDTH)
+              if at(x, y) == ">"]
+    if len(starts) != 1 or len(stairs) != 1:
+        problems.append(f"{len(starts)} starts and {len(stairs)} stairs")
+    elif owner.get(starts[0], (None,))[0] == owner.get(stairs[0], (None,))[0]:
+        problems.append("the start and the stairs are in the same room")
+
+    if starts:
+        reached = {starts[0]}
+        todo = [starts[0]]
+        while todo:
+            x, y = todo.pop()
+            for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
+                if 0 <= nx < WIDTH and 0 <= ny < HEIGHT \
+                        and (nx, ny) not in reached and at(nx, ny) in OPEN:
+                    reached.add((nx, ny))
+                    todo.append((nx, ny))
+        unreached = [(x, y) for y in range(HEIGHT) for x in range(WIDTH)
+                     if at(x, y) in OPEN and (x, y) not in reached]
+        if unreached:
+            problems.append(f"{len(unreached)} open squares can't be "
+                            f"reached from the start, such as {unreached[0]}")
+
+    for problem in problems:
+        print(f"check-level-map: {problem}")
+    sys.exit(1 if problems else 0)
+
+
+if __name__ == "__main__":
+    main()
