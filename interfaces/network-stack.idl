@@ -1,0 +1,8 @@
+--  The network stack's root object (ADR 0007, #297): the whole network,
+--  and its configuration. net publishes it, and the installer gives init
+--  its ancestors: Full_Access, which init keeps, and Remote_Hosts and
+--  Status, for the public roles Remote_Hosts_Service and Status_Service.
+--  Configuration stays with whoever holds this.
+
+interface Network.Stack : Network.Full_Access, Network.Configuration is
+end Network.Stack;

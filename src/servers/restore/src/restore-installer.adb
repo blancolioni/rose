@@ -70,6 +70,11 @@ package body Restore.Installer is
    Clock_Ancestor         : constant := 1;
    --  The ancestor of Clock_Admin (interfaces/clock_admin.idl).
 
+   Remote_Hosts_Ancestor  : constant := 1;
+   Network_Status_Ancestor : constant := 4;
+   --  The ancestors of Network.Stack (interfaces/network-stack.idl,
+   --  #297), after which come Local_Ports, Full_Access and Configuration.
+
    Event_Source_Ancestor  : constant := 1;
    --  The keyboard's ancestor of Input_Controller, which the ps2 driver
    --  publishes (interfaces/devices-input_controller.idl, #588).
@@ -234,6 +239,10 @@ package body Restore.Installer is
    --  installed.
 
    procedure Send_Clock (Admin_Cap : Rose.Capabilities.Capability);
+
+   procedure Send_Network (Stack_Cap : Rose.Capabilities.Capability);
+   --  Give init the Remote_Hosts and Status ancestors of net's
+   --  Network.Stack (#297).
    --  Give init the clock's Clock_Admin interface, and its Clock
    --  ancestor. Nothing is sent if there is no Clock_Admin, because a
    --  message with no caps is the restore server's last.
@@ -359,6 +368,8 @@ package body Restore.Installer is
                Matches := Word = "provides_network_device";
             when Requires_Network_Device =>
                Matches := Word = "requires_network_device";
+            when Provides_Network =>
+               Matches := Word = "provides_network";
          end case;
 
          if Matches then
@@ -1003,6 +1014,12 @@ package body Restore.Installer is
                                (Rose.Invocation.Sent_Cap (Reply, 0));
                         end if;
 
+                        if Flags (Provides_Network) then
+                           Send_Network
+                             (Get_Public_Interface_From_Process
+                                (Rose.Invocation.Sent_Cap (Reply, 0)));
+                        end if;
+
                         if Flags (Provides_Clock) then
                            Send_Clock
                              (Get_Public_Interface_From_Process
@@ -1392,6 +1409,39 @@ package body Restore.Installer is
 
       Release (Binary_Reader);
    end Send_Forward_Test;
+
+   ------------------
+   -- Send_Network --
+   ------------------
+
+   procedure Send_Network (Stack_Cap : Rose.Capabilities.Capability) is
+      use type Rose.Capabilities.Capability;
+      Hosts_Cap  : constant Rose.Capabilities.Capability :=
+                     (if Stack_Cap = Rose.Capabilities.Null_Capability
+                      then Rose.Capabilities.Null_Capability
+                      else Get_Ancestor_Interface
+                        (Stack_Cap, Remote_Hosts_Ancestor));
+      Status_Cap : constant Rose.Capabilities.Capability :=
+                     (if Stack_Cap = Rose.Capabilities.Null_Capability
+                      then Rose.Capabilities.Null_Capability
+                      else Get_Ancestor_Interface
+                        (Stack_Cap, Network_Status_Ancestor));
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Hosts_Cap = Rose.Capabilities.Null_Capability
+        or else Status_Cap = Rose.Capabilities.Null_Capability
+      then
+         Rose.Console_IO.Put_Line ("restore: no network interface");
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap (Params, Hosts_Cap);
+      Rose.System_Calls.Send_Cap (Params, Status_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(92));
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Send_Network;
 
    -----------------
    -- Send_Screen --
