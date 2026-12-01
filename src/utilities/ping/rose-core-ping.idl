@@ -1,5 +1,6 @@
 command Rose.Core.Ping
-  : Streams.Standard_Output, Caps.Create_Signal, Time.Timer_Service
+  : Streams.Standard_Output, Caps.Create_Endpoint, Caps.Create_Signal,
+    Time.Timer_Service
   with Summary     => "Ask a host for echoes, and write their round trips.",
        Description => """
           Ping sends Count ICMP echo requests to Host, one after another,
