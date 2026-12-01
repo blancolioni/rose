@@ -1,7 +1,14 @@
+with Ada.Streams;
 with Ada.Text_IO;
 
 with Rose.Capabilities;
+with Rose.System_Calls;
+with Rose.Timer_Waits;
+with Rose.Interfaces.Network.Connection;
+with Rose.Interfaces.Network.Datagram;
 with Rose.Interfaces.Network.Host;
+with Rose.Interfaces.Network.Service;
+with Rose.Interfaces.Time.Timer.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Objects;
@@ -11,9 +18,151 @@ with Tests.Registry;
 package body Tests.Network is
 
    use type Rose.Capabilities.Capability;
+   use type Ada.Streams.Stream_Element;
+   use type Ada.Streams.Stream_Element_Offset;
 
-   Gateway : constant String := "10.0.2.2";
-   Nobody  : constant String := "10.0.2.99";
+   Gateway     : constant String := "10.0.2.2";
+   Nobody      : constant String := "10.0.2.99";
+   Name_Server : constant String := "10.0.2.3";
+
+   Datagram_Bit : constant := 17;
+   --  The signal bit that the datagram endpoint is Notified with. The
+   --  signal and timer tests have bits 9 to 16, and Rose.Timer_Waits 8,
+   --  which discards this one if it arrives while it waits.
+
+   function Network_Ready return Boolean;
+   --  Whether the roles and an address are there: if not, report why the
+   --  test is skipped.
+
+   -------------------
+   -- Datagram_Test --
+   -------------------
+
+   function Datagram_Test return Boolean is
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+   begin
+      Ada.Text_IO.Put ("Network datagram test");
+
+      if not Network_Ready then
+         return True;
+      elsif Tests.Registry.Timer = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no timer)");
+         return True;
+      elsif Rose.System_Calls.Create_Signal_Capability
+        = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put (" (skipped: no Create_Signal cap)");
+         return True;
+      end if;
+
+      declare
+         use Ada.Streams;
+
+         Hosts : Rose.Interfaces.Network.Remote_Hosts.Client
+           .Remote_Hosts_Client :=
+             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
+               (Tests.Registry.Remote_Hosts);
+         Timer : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
+           Rose.Interfaces.Time.Timer.Client.From_Cap
+             (Tests.Registry.Timer);
+         Host  : Rose.Interfaces.Network.Host.Host_Object'Class :=
+           Hosts.Get_Host (Name_Server);
+
+         --  A query for the root's name servers (RFC 1035): the
+         --  identifier, recursion desired, one question, the root's
+         --  empty name, type NS and class IN.
+
+         Query : constant Stream_Element_Array (1 .. 17) :=
+           (16#12#, 16#98#, 16#01#, 16#00#, 0, 1, 0, 0, 0, 0, 0, 0,
+            0, 0, 2, 0, 1);
+      begin
+         declare
+            Service : Rose.Interfaces.Network.Service.Service_Object'Class
+              := Host.Get_Service (53);
+         begin
+            declare
+               Connection : Rose.Interfaces.Network.Connection
+                 .Connection_Object'Class := Service.Connect;
+               pragma Unreferenced (Connection);
+            begin
+               Check ("a connection before TCP", False);
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         declare
+            Service : Rose.Interfaces.Network.Service.Service_Object'Class
+              := Host.Get_Service (53);
+            Datagram : Rose.Interfaces.Network.Datagram.Datagram_Object'Class
+              := Service.Open_Datagram;
+            Reply    : Stream_Element_Array (1 .. 512);
+            Last     : Stream_Element_Offset := 0;
+         begin
+            Datagram.Notify
+              (Rose.System_Calls.Create_Signal_Cap (Datagram_Bit));
+            Datagram.Receive (Reply, Last);
+            Check ("a datagram before the query", Last < Reply'First);
+
+            Datagram.Send (Query);
+            for Attempt in 1 .. 50 loop
+               Datagram.Receive (Reply, Last);
+               exit when Last >= Reply'First;
+               Rose.Timer_Waits.Wait (Timer, 100);
+            end loop;
+
+            Check ("no answer from " & Name_Server, Last >= 4);
+            if Last >= 4 then
+               Check ("an answer to another query",
+                      Reply (1 .. 2) = Query (1 .. 2)
+                      and then (Reply (3) and 16#80#) /= 0);
+            end if;
+
+            Datagram.Release;
+            begin
+               Datagram.Send (Query);
+               Check ("a datagram sent after Release", False);
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Check ("the datagram endpoint failed", False);
+         end;
+
+         begin
+            declare
+               Service : Rose.Interfaces.Network.Service.Service_Object'Class
+                 := Host.Get_Service (0);
+               pragma Unreferenced (Service);
+            begin
+               Check ("a service on port 0", False);
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+      end;
+
+      return Passed;
+   end Datagram_Test;
 
    ---------------
    -- Echo_Test --
@@ -152,5 +301,34 @@ package body Tests.Network is
 
       return Passed;
    end Echo_Test;
+
+
+   -------------------
+   -- Network_Ready --
+   -------------------
+
+   function Network_Ready return Boolean is
+   begin
+      if Tests.Registry.Remote_Hosts = Rose.Capabilities.Null_Capability
+        or else Tests.Registry.Network_Status
+          = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put (" (skipped: no network)");
+         return False;
+      end if;
+
+      declare
+         Status : Rose.Interfaces.Network.Status.Client.Status_Client :=
+           Rose.Interfaces.Network.Status.Client.From_Cap
+             (Tests.Registry.Network_Status);
+      begin
+         if Status.Local_Address = "" then
+            Ada.Text_IO.Put (" (skipped: no address)");
+            return False;
+         end if;
+      end;
+
+      return True;
+   end Network_Ready;
 
 end Tests.Network;

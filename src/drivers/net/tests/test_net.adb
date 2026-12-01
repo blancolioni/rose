@@ -7,12 +7,14 @@ with Net;                        use Net;
 with Net.Addresses;
 with Net.ARP;
 with Net.Checksums;
+with Net.Datagrams;
 with Net.Echoes;
 with Net.Ethernet;
 with Net.ICMP;
 with Net.IPv4;
 with Net.Links;
 with Net.Pings;
+with Net.UDP;
 
 procedure Test_Net is
 
@@ -28,6 +30,10 @@ procedure Test_Net is
    use type Net.Links.Send_Result;
    use type Net.Echoes.Outcome;
    use type Net.Pings.Counter;
+   use type Net.UDP.Parse_Result;
+   use type Net.Datagrams.Counter;
+   use type Net.Datagrams.Endpoint_Id;
+   use type Net.Datagrams.Take_Result;
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
@@ -107,12 +113,14 @@ procedure Test_Net is
    procedure Test_Addresses;
    procedure Test_ARP;
    procedure Test_Checksums;
+   procedure Test_Datagrams;
    procedure Test_Echoes;
    procedure Test_Ethernet;
    procedure Test_ICMP;
    procedure Test_IPv4;
    procedure Test_Link;
    procedure Test_Pings;
+   procedure Test_UDP;
 
    ---------------
    -- ARP_Frame --
@@ -369,6 +377,265 @@ procedure Test_Net is
       Check ("nothing sums to 16#FFFF#",
              Checksum (Header (1 .. 0)) = 16#FFFF#);
    end Test_Checksums;
+
+   --------------------
+   -- Test_Datagrams --
+   --------------------
+
+   procedure Test_Datagrams is
+      Device : aliased Recorder;
+      L      : aliased Net.Links.Link (Device'Access);
+      D      : Net.Datagrams.Endpoints (L'Access);
+      P      : Net.Pings.Pinger (L'Access);
+      A, B, C : Net.Datagrams.Endpoint_Id;
+      Sent   : Net.Links.Send_Result;
+      Took   : Net.Datagrams.Take_Result;
+      Buffer : Octets (1 .. 16);
+      Last   : Index;
+      Ready  : Boolean;
+
+      DNS : constant Net.UDP.Port_Number := 53;
+
+      function UDP_Frame
+        (Source      : IPv4_Address;
+         Source_Port : Net.UDP.Port_Number;
+         Local_Port  : Net.UDP.Port_Number;
+         Payload     : Octets)
+         return Octets;
+      --  A frame to us with a datagram from Source and Source_Port.
+
+      ---------------
+      -- UDP_Frame --
+      ---------------
+
+      function UDP_Frame
+        (Source      : IPv4_Address;
+         Source_Port : Net.UDP.Port_Number;
+         Local_Port  : Net.UDP.Port_Number;
+         Payload     : Octets)
+         return Octets
+      is
+         Datagram : Octets (1 .. Net.UDP.Header_Size + Payload'Length) :=
+                      (others => 0);
+      begin
+         Net.UDP.Put
+           (Datagram, Source, Our_IP, Source_Port, Local_Port, Payload);
+         return IPv4_Frame
+           (Our_MAC, Source, Our_IP, Net.IPv4.Protocol_UDP, Datagram);
+      end UDP_Frame;
+
+   begin
+      L.Start (Our_MAC);
+      L.Set_Address (Our_IP, 24, Gateway_IP);
+      L.Add_Static (Gateway_IP, Gateway_MAC);
+      L.Add_Static (Other_IP, Other_MAC);
+      D.Start;
+      P.Start (16#BEEF#);
+
+      --  Ports.
+
+      D.Open (Other_IP, DNS, 0, A);
+      Check ("open an endpoint at the first ephemeral port",
+             A /= Net.Datagrams.No_Endpoint
+             and then D.Local_Port (A) = Net.Datagrams.First_Ephemeral);
+      D.Open (Other_IP, DNS, 0, B);
+      Check ("a second endpoint has the next port",
+             B /= Net.Datagrams.No_Endpoint and then B /= A
+             and then D.Local_Port (B) = Net.Datagrams.First_Ephemeral + 1);
+      D.Close (B);
+      Check ("a closed endpoint", not D.Is_Open (B));
+      D.Open (Other_IP, DNS, 16#3FFF#, B);
+      Check ("the random start can be the last port",
+             D.Local_Port (B) = Net.Datagrams.Last_Ephemeral);
+      D.Open (Other_IP, DNS, 16#3FFF#, C);
+      Check ("the search wraps round, past the ports in use",
+             D.Local_Port (C) = Net.Datagrams.First_Ephemeral + 1);
+      D.Close (B);
+      D.Close (C);
+      D.Open (Other_IP, DNS, 7, B);
+      Check ("the random start chooses the port",
+             D.Local_Port (B) = Net.Datagrams.First_Ephemeral + 7);
+      D.Close (B);
+
+      declare
+         Ids : array (1 .. Net.Datagrams.Max_Endpoints)
+           of Net.Datagrams.Endpoint_Id := (others => 0);
+         Full : Net.Datagrams.Endpoint_Id;
+      begin
+         Ids (1) := A;
+         for I in 2 .. Ids'Last loop
+            D.Open (Gateway_IP, 7, 0, Ids (I));
+         end loop;
+         Check ("every endpoint has its own port",
+                (for all I in Ids'Range =>
+                   Ids (I) /= Net.Datagrams.No_Endpoint
+                   and then
+                     (for all J in Ids'Range =>
+                        I = J
+                        or else D.Local_Port (Ids (I))
+                          /= D.Local_Port (Ids (J)))));
+         D.Open (Gateway_IP, 7, 0, Full);
+         Check ("no more than Max_Endpoints",
+                Full = Net.Datagrams.No_Endpoint);
+         for I in 2 .. Ids'Last loop
+            D.Close (Ids (I));
+         end loop;
+      end;
+
+      --  Sending.
+
+      Device.Sent := 0;
+      D.Send (10, A, (1, 2, 3), Sent);
+      declare
+         Frame  : constant Octets := Last_Frame (Device);
+         Header : Net.IPv4.Header;
+         Parsed : Net.IPv4.Parse_Result;
+         UDP    : Net.UDP.Header;
+         Result : Net.UDP.Parse_Result;
+      begin
+         Net.IPv4.Parse (Frame (15 .. Frame'Last), Header, Parsed);
+         Net.UDP.Parse
+           (Frame (35 .. 14 + Index (Header.Total_Length)),
+            Header.Source, Header.Destination, UDP, Result);
+         Check ("send a datagram",
+                Sent = Net.Links.Sent and then Device.Sent = 1
+                and then Header.Protocol = Net.IPv4.Protocol_UDP
+                and then Header.Destination = Other_IP
+                and then Result = Net.UDP.Valid
+                and then UDP.Source_Port = D.Local_Port (A)
+                and then UDP.Destination_Port = DNS
+                and then UDP.Length = 11
+                and then Frame (43 .. 45) = (1, 2, 3));
+      end;
+
+      declare
+         Long : constant Octets (1 .. Net.Datagrams.Max_Payload_Size + 1) :=
+                  (others => 0);
+      begin
+         Device.Sent := 0;
+         D.Send (11, A, Long, Sent);
+         Check ("a datagram too long for a frame",
+                Sent = Net.Links.Too_Long and then Device.Sent = 0);
+         D.Send (12, A, Long (2 .. Long'Last), Sent);
+         Check ("but one that just fits is sent",
+                Sent = Net.Links.Sent and then Device.Sent = 1);
+      end;
+
+      --  Receiving.
+
+      D.Take (A, Buffer, Last, Took);
+      Check ("nothing to take", Took = Net.Datagrams.Empty
+             and then Last = Buffer'First - 1
+             and then not D.Is_Ready (A));
+
+      D.Clear_Arrived;
+      L.Receive_Frame (20, UDP_Frame (Other_IP, DNS, D.Local_Port (A),
+                                      (4, 5)));
+      D.Take_Arrived (A, Ready);
+      Check ("a datagram arrives", D.Has_Arrived and then Ready
+             and then D.Is_Ready (A) and then D.Counts.Received = 1);
+      D.Take_Arrived (A, Ready);
+      Check ("and is reported once", not Ready);
+
+      L.Receive_Frame (21, UDP_Frame (Other_IP, DNS, D.Local_Port (A),
+                                      (6, 7, 8)));
+      D.Take (A, Buffer, Last, Took);
+      Check ("take the oldest first",
+             Took = Net.Datagrams.Taken and then Last = 2
+             and then Buffer (1 .. 2) = (4, 5));
+      D.Take (A, Buffer (1 .. 2), Last, Took);
+      Check ("a datagram is cut short to the buffer",
+             Took = Net.Datagrams.Taken and then Last = 2
+             and then Buffer (1 .. 2) = (6, 7) and then not D.Is_Ready (A));
+
+      L.Receive_Frame (22, UDP_Frame (Gateway_IP, DNS, D.Local_Port (A),
+                                      (1 => 9)));
+      L.Receive_Frame (23, UDP_Frame (Other_IP, 54, D.Local_Port (A),
+                                      (1 => 9)));
+      L.Receive_Frame (24, UDP_Frame (Other_IP, DNS, D.Local_Port (A) + 1,
+                                      (1 => 9)));
+      Check ("datagrams from another host or port, or to another port, "
+             & "match nothing",
+             not D.Is_Ready (A) and then D.Counts.Unmatched = 3);
+
+      declare
+         Frame : Octets := UDP_Frame (Other_IP, DNS, D.Local_Port (A),
+                                      (1, 2, 3, 4));
+      begin
+         Frame (43) := Frame (43) xor 1;
+         L.Receive_Frame (25, Frame);
+         Check ("a datagram with a bad checksum is dropped",
+                not D.Is_Ready (A) and then D.Counts.Malformed = 1);
+      end;
+
+      for I in 1 .. Net.Datagrams.Max_Queued + 1 loop
+         L.Receive_Frame (30, UDP_Frame (Other_IP, DNS, D.Local_Port (A),
+                                         (1 => Octet (I))));
+      end loop;
+      Check ("a full queue drops what comes next",
+             D.Counts.Dropped = 1);
+      for I in 1 .. Net.Datagrams.Max_Queued loop
+         D.Take (A, Buffer, Last, Took);
+      end loop;
+      Check ("the queue keeps its order",
+             Took = Net.Datagrams.Taken
+             and then Buffer (1) = Octet (Net.Datagrams.Max_Queued));
+
+      --  A destination unreachable refuses the endpoint, once.
+
+      declare
+         Datagram : Octets (1 .. 8) := (others => 0);
+         Message  : Octets (1 .. 8 + 20 + 8) := (others => 0);
+      begin
+         Net.UDP.Put
+           (Datagram, Our_IP, Other_IP, D.Local_Port (A), DNS,
+            (1 .. 0 => 0));
+         Message (1) := Net.ICMP.Destination_Unreachable;
+         Message (2) := 3;
+         Net.IPv4.Put
+           (Message (9 .. 28), Our_IP, Other_IP, Net.IPv4.Protocol_UDP,
+            1, 8);
+         Message (29 .. 36) := Datagram;
+         Net.Put_16 (Message, 3, Net.Checksums.Checksum (Message));
+
+         D.Clear_Arrived;
+         L.Receive_Frame
+           (40, IPv4_Frame (Our_MAC, Other_IP, Our_IP,
+                            Net.IPv4.Protocol_ICMP, Message));
+         D.Take_Arrived (A, Ready);
+         Check ("port unreachable reaches the endpoint",
+                Ready and then D.Is_Ready (A)
+                and then D.Counts.Refusals = 1);
+         D.Take (A, Buffer, Last, Took);
+         Check ("and refuses it", Took = Net.Datagrams.Refused);
+         D.Take (A, Buffer, Last, Took);
+         Check ("once", Took = Net.Datagrams.Empty);
+      end;
+
+      --  A restore empties the queues and keeps the endpoints.
+
+      L.Receive_Frame (50, UDP_Frame (Other_IP, DNS, D.Local_Port (A),
+                                      (1 => 1)));
+      D.Empty_Queues;
+      Check ("a restore empties the queue",
+             D.Is_Open (A) and then not D.Is_Ready (A)
+             and then not D.Has_Arrived);
+
+      --  Closing frees the endpoint's buffers.
+
+      L.Receive_Frame (51, UDP_Frame (Other_IP, DNS, D.Local_Port (A),
+                                      (1 => 1)));
+      D.Close (A);
+      L.Receive_Frame (52, UDP_Frame (Other_IP, DNS,
+                                      Net.Datagrams.First_Ephemeral,
+                                      (1 => 1)));
+      Check ("nothing reaches a closed endpoint",
+             D.Counts.Unmatched = 4);
+      D.Open (Other_IP, DNS, 0, A);
+      Check ("its port can be given again, with an empty queue",
+             D.Local_Port (A) = Net.Datagrams.First_Ephemeral
+             and then not D.Is_Ready (A));
+   end Test_Datagrams;
 
    -----------------
    -- Test_Echoes --
@@ -1138,6 +1405,60 @@ procedure Test_Net is
              not Started and then P.Next_Deadline = Time'Last);
    end Test_Pings;
 
+   --------------
+   -- Test_UDP --
+   --------------
+
+   procedure Test_UDP is
+      use Net.UDP;
+      Data   : Octets (1 .. 11) := (others => 0);
+      Item   : Header;
+      Result : Parse_Result;
+   begin
+      Put (Data, Our_IP, Other_IP, 16#C000#, 53, (1, 2, 3));
+      Check ("a datagram's header",
+             Get_16 (Data, 1) = 16#C000# and then Get_16 (Data, 3) = 53
+             and then Get_16 (Data, 5) = 11);
+      Check ("its checksum over the pseudo-header",
+             Get_16 (Data, 7) = 16#238F#);
+
+      Parse (Data, Our_IP, Other_IP, Item, Result);
+      Check ("parse it",
+             Result = Valid and then Item.Source_Port = 16#C000#
+             and then Item.Destination_Port = 53 and then Item.Length = 11);
+
+      Parse (Data, Our_IP, Gateway_IP, Item, Result);
+      Check ("the pseudo-header's addresses are checked",
+             Result = Bad_Checksum);
+
+      declare
+         Padded : Octets (1 .. 20) := (others => 0);
+      begin
+         Padded (1 .. 11) := Data;
+         Parse (Padded, Our_IP, Other_IP, Item, Result);
+         Check ("padding after the datagram is ignored",
+                Result = Valid and then Item.Length = 11);
+      end;
+
+      Data (7 .. 8) := (0, 0);
+      Parse (Data, Our_IP, Gateway_IP, Item, Result);
+      Check ("a checksum of 0 is none", Result = Valid);
+
+      Parse (Data (1 .. 7), Our_IP, Other_IP, Item, Result);
+      Check ("too short", Result = Too_Short);
+      Put_16 (Data, 5, 12);
+      Parse (Data, Our_IP, Other_IP, Item, Result);
+      Check ("a length longer than the data", Result = Bad_Length);
+      Put_16 (Data, 5, 7);
+      Parse (Data, Our_IP, Other_IP, Item, Result);
+      Check ("a length shorter than a header", Result = Bad_Length);
+
+      Check ("the ports of a quoted datagram",
+             Ports_Of ((16#C0#, 16#01#, 0, 53)).Source_Port = 16#C001#
+             and then Ports_Of ((16#C0#, 16#01#, 0, 53)).Destination_Port
+               = 53);
+   end Test_UDP;
+
    -----------------
    -- Unreachable --
    -----------------
@@ -1165,6 +1486,8 @@ begin
    Test_ICMP;
    Test_Echoes;
    Test_Pings;
+   Test_UDP;
+   Test_Datagrams;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

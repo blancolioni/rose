@@ -262,10 +262,10 @@ On a test install, with `self-tests` on the kernel's command line, the driver se
 
 === `net`
 
-The network stack (ADR 0007, #296): Ethernet, ARP, IPv4 and ICMP for now, on one card.
+The network stack (ADR 0007, #296): Ethernet, ARP, IPv4, ICMP and UDP for now, on one card.
 
-Provides:: `Network.Stack` (#297), published, which is `Network.Full_Access` and `Network.Configuration` together; `Remote_Hosts` restricted to a network; a `Host` for each address; and `Restorable`.
-Requests:: `create-endpoint`, `create-signal`, `timer`, `get-ticks` and `boot-tag 1` (the kernel's command line). The installer gives it the card's `Network_Device` and then the console (`requires_network_device`): it is the only program given two capabilities.
+Provides:: `Network.Stack` (#297), published, which is `Network.Full_Access` and `Network.Configuration` together; `Remote_Hosts` restricted to a network; a `Host` for each address; a `Service` for each port on one; a `Datagram` for each endpoint opened on a service (#298); and `Restorable`.
+Requests:: `create-endpoint`, `rescind-endpoint`, `create-signal`, `timer`, `get-ticks` and `boot-tag 1` (the kernel's command line). The installer gives it the card's `Network_Device` and then the console (`requires_network_device`): it is the only program given two capabilities.
 Used by:: `init`, which the installer gives the stack's `Remote_Hosts` and `Status` (`provides_network`), and which gives them to `run_self_tests` for its `Remote_Hosts_Service` and `Status_Service` roles, and to `supervisor`, which passes them on to petal (#1188). Petal gives them to the commands that have those roles, and `ping` takes a `Host`.
 
 Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make test-net` tests it on the host.
@@ -276,21 +276,24 @@ Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make 
 * **IPv4** sends to hosts on the link, or through the gateway, and never fragments. It accepts packets for its address and for broadcasts, and drops fragments. Without an address, it sends and accepts only broadcasts, from `0.0.0.0`, as DHCP will need (#299).
 * **ICMP** (`Net.Pings`) answers echo requests for its address, and not those sent to a broadcast address. A destination unreachable fails the echo that it quotes, or goes to the protocol whose packet it quotes.
 * **`Remote_Hosts`**: `Get_Host` gives the `Host` for an address in the set, and `Restrict` the addresses in both networks. The whole network is the stack itself, and each restricted set is an object of its own.
-* **`Host`** is one object for each address, kept for good: it holds authority, not state (ADR 0007, section 3). `Echo` sends an echo request and holds the call (#1072). When an echo ends, `net` runs the host's held calls again in order, and each answers once the oldest echo has ended, so the callers on one host are answered in the order they asked. `Get_Service` fails until #298 or #301, and `Get_Local_Port` until #301.
+* **`Host`** is one object for each address, kept for good: it holds authority, not state (ADR 0007, section 3). `Echo` sends an echo request and holds the call (#1072). When an echo ends, `net` runs the host's held calls again in order, and each answers once the oldest echo has ended, so the callers on one host are answered in the order they asked. `Get_Service` gives the `Service` for a port, from 1 to 65535.
+* **`Service`** is one object for each address and port, kept for good like a `Host`. `Open_Datagram` opens a datagram endpoint, and `Connect` fails until TCP (#301), as does `Get_Local_Port`.
+* **UDP** (`Net.Datagrams`) keeps up to 32 endpoints. Each is connected to its service's address and port, and has an ephemeral local port of its own, from 49152 to 65535: the search for a free one starts where `Rose.Random` says, so that someone off the path can't guess it (ADR 0007, section 9). It takes only datagrams from its service, which wait in a pool of 32 buffers, 8 at most for one endpoint. A datagram that finds no room is dropped, as on the wire. A datagram carries up to 1472 bytes, one frame's worth, since packets aren't fragmented.
+* **`Datagram`** is one object for each endpoint. `Send` sends one datagram. `Receive` takes the oldest, cut short to the caller's buffer, and holds the call while there is none (#1072), until `Notify` gives a signal capability: then `net` raises the signal when a datagram arrives, and `Receive` returns nothing rather than waiting. A destination unreachable that quotes one of the endpoint's datagrams makes the next `Receive` fail, once. `Release` frees the port and the buffers, and rescinds the endpoint's capabilities, so that none of them reaches the next endpoint opened in its place; a `Receive` still held then fails.
 * **Deadlines** are the timer's: `net` sets a timer, with a signal capability, for the next deadline of ARP or of an echo. The time is the kernel's tick count, in milliseconds.
 * **`Set_Static`** gives it an address, a prefix and a gateway, and empties the name servers. `Use_DHCP` and `Renew_Lease` fail until #299.
-* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, fails the echoes that were waiting, and keeps its address.
+* **After a restore,** it forgets its neighbours, since the hosts on the link may have changed, fails the echoes that were waiting, empties the datagram endpoints' queues, and keeps its address and its endpoints (ADR 0007, section 6).
 * **The ICMP identifier** comes from `Rose.Random`, so that someone off the path can't forge replies (#1260).
 * **It isn't replaceable yet** (#1262): an update replaces a command, and `net` is launched as a driver.
 
-On a test install, with `self-tests` on the kernel's command line, `net` takes QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer. The `Network echo test` of `run_self_tests` then asks the gateway for an echo, through the `Remote_Hosts_Service` role.
+On a test install, with `self-tests` on the kernel's command line, `net` takes QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer. The `Network echo test` of `run_self_tests` then asks the gateway for an echo, through the `Remote_Hosts_Service` role, and the `Network datagram test` asks QEMU's DNS forwarder, `10.0.2.3`, for the root's name servers, over UDP.
 
 `ping HOST [-c COUNT] [-W TIMEOUT]` asks a `Network.Host` for echoes, a second apart, and writes each round trip. It waits with the timer that petal gives its `Timer_Service` role (#1280).
 
 Petal binds a network argument from its word, by the argument's type (ADR 0007, section 11; #1188). The word is never a path, so `example.org:80` isn't read as a URI.
 
 * *An `in Network.Host` word is an address,* such as `10.0.2.2`, which petal gives to its `Remote_Hosts`'s `Get_Host`. `net` parses it, and refuses what isn't an address in the set: petal then says `no host 'WORD'`.
-* *An `in Network.Service` word is `HOST:PORT`,* split at the last colon. Petal gets the host as above, and then its `Get_Service`, which fails until UDP (#298) or TCP (#301).
+* *An `in Network.Service` word is `HOST:PORT`,* split at the last colon. Petal gets the host as above, and then its `Get_Service`, which refuses port 0 and ports over 65535.
 * *Names wait for a resolver* (#300). Until then a name is refused like any word that isn't an address.
 * *The command receives only the capability that results,* and petal deletes its own copy when the command ends.
 

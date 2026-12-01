@@ -10,17 +10,22 @@ with Rose.Words;
 
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Devices.Network_Device.Client;
+with Rose.Interfaces.Network.Connection;
+with Rose.Interfaces.Network.Datagram.Client;
+with Rose.Interfaces.Network.Datagram.Server;
 with Rose.Interfaces.Network.Host.Client;
 with Rose.Interfaces.Network.Host.Server;
 with Rose.Interfaces.Network.Local_Port;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Server;
-with Rose.Interfaces.Network.Service;
+with Rose.Interfaces.Network.Service.Client;
+with Rose.Interfaces.Network.Service.Server;
 with Rose.Interfaces.Network.Stack.Server;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Time.Timer.Client;
 
 with Net.Addresses;
+with Net.Datagrams;
 with Net.Echoes;
 with Net.Ethernet;
 with Net.Links;
@@ -28,6 +33,7 @@ with Net.Pings;
 
 package body Net.Server is
 
+   use type Rose.Capabilities.Capability;
    use type Rose.Words.Word_64;
    use type Interfaces.Unsigned_16;
    use type Interfaces.Unsigned_64;
@@ -35,6 +41,8 @@ package body Net.Server is
    package Stack_Server renames Rose.Interfaces.Network.Stack.Server;
    package Hosts_Server renames Rose.Interfaces.Network.Remote_Hosts.Server;
    package Host_Server renames Rose.Interfaces.Network.Host.Server;
+   package Service_Server renames Rose.Interfaces.Network.Service.Server;
+   package Datagram_Server renames Rose.Interfaces.Network.Datagram.Server;
 
    Card_Signal_Bit  : constant := 8;
    Timer_Signal_Bit : constant := 9;
@@ -42,10 +50,12 @@ package body Net.Server is
    Max_Name_Servers : constant := 4;
    Max_Hosts        : constant := 256;
    Max_Sets         : constant := 32;
+   Max_Services     : constant := 256;
    --  The Host objects, one for each address that Get_Host has been
-   --  asked for, and the restricted Remote_Hosts objects, one for each
-   --  network. They hold authority, not state (ADR 0007, section 3), and
-   --  are kept for good.
+   --  asked for, the restricted Remote_Hosts objects, one for each
+   --  network, and the Service objects, one for each address and port
+   --  that Get_Service has been asked for. They hold authority, not
+   --  state (ADR 0007, section 3), and are kept for good.
 
    Milliseconds_Per_Tick : constant := 10;
    --  The kernel's tick is 10.000150 ms (the clock driver's
@@ -199,7 +209,7 @@ package body Net.Server is
      (Item : in out Host_Object;
       Port : Natural)
       return Rose.Interfaces.Network.Service.Service_Object'Class;
-   --  Fails until net has UDP or TCP (#298, #301).
+   --  Fails if Port is 0 or more than 65535.
 
    overriding function Echo
      (Item    : in out Host_Object;
@@ -211,12 +221,81 @@ package body Net.Server is
 
    type Host_Access is access all Host_Object;
 
+   --  One port on one remote address.
+
+   type Service_Object is limited new Service_Server.Service_Interface with
+      record
+         Target : IPv4_Address := Any_Address;
+         Port   : Net.Datagrams.Port_Number := 0;
+      end record;
+
+   overriding function Service_Cap
+     (Item : in out Service_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Connect
+     (Item : in out Service_Object)
+      return Rose.Interfaces.Network.Connection.Connection_Object'Class;
+   --  Fails until net has TCP (#301).
+
+   overriding function Open_Datagram
+     (Item : in out Service_Object)
+      return Rose.Interfaces.Network.Datagram.Datagram_Object'Class;
+   --  A new endpoint for the service's address and port (#298). Fails if
+   --  there are Net.Datagrams.Max_Endpoints open.
+
+   type Service_Access is access all Service_Object;
+
+   --  A datagram endpoint (#298), one for each of Net.Datagrams', with
+   --  the same index. It is attached when the endpoint is opened, and
+   --  detached when it is released, which rescinds its caps, so that
+   --  none of them reaches the next endpoint with that index.
+
+   type Datagram_Object is limited new Datagram_Server.Datagram_Interface with
+      record
+         Endpoint : Net.Datagrams.Endpoint_Id := Net.Datagrams.No_Endpoint;
+         Target   : IPv4_Address := Any_Address;
+         Port     : Net.Datagrams.Port_Number := 0;
+         Notified : Boolean := False;
+         Signal   : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+      end record;
+
+   overriding function Datagram_Cap
+     (Item : in out Datagram_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Resource_Cap
+     (Item : in out Datagram_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Release (Item : in out Datagram_Object);
+   --  Close the endpoint, free its port, and detach it.
+
+   overriding procedure Send
+     (Item   : in out Datagram_Object;
+      Buffer : Ada.Streams.Stream_Element_Array);
+
+   overriding procedure Receive
+     (Item   : in out Datagram_Object;
+      Buffer : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset);
+   --  Take the oldest datagram, or fail once if the far end refused one.
+   --  With none, return nothing after Notify, and hold the call until one
+   --  arrives before it (#1072). A held call fails if the endpoint is
+   --  released.
+
+   overriding procedure Notify
+     (Item   : in out Datagram_Object;
+      Signal : Rose.Capabilities.Capability);
+
    Context   : Rose.Server.Server_Context;
    Card      : Rose.Interfaces.Devices.Network_Device.Client
                  .Network_Device_Client;
    Device    : aliased Card_Device;
    Link      : aliased Net.Links.Link (Device'Access);
    Pinger    : Net.Pings.Pinger (Link'Access);
+   Datagrams : Net.Datagrams.Endpoints (Link'Access);
    The_Stack : aliased Stack_Object;
    Timer     : Rose.Interfaces.Time.Timer.Client.Timer_Client;
 
@@ -241,6 +320,13 @@ package body Net.Server is
    Sets       : array (1 .. Max_Sets) of Hosts_Access := (others => null);
    Set_Count  : Natural := 0;
 
+   Services      : array (1 .. Max_Services) of Service_Access :=
+                     (others => null);
+   Service_Count : Natural := 0;
+
+   Endpoints : array (Net.Datagrams.Valid_Endpoint_Id)
+     of aliased Datagram_Object;
+
    Unblocking : Boolean := False;
    --  Answer_Echoes is running Echo's held calls again: each takes its
    --  host's oldest echo if it has ended, rather than starting one.
@@ -250,6 +336,10 @@ package body Net.Server is
 
    type Test_State is (Off, Waiting, Done);
    Test : Test_State := Off;
+
+   procedure Answer_Datagrams;
+   --  Signal the holders of the endpoints that something has arrived for,
+   --  and answer their held Receive calls.
 
    procedure Answer_Echoes;
    --  Answer the held Echo calls of each host whose oldest echo has ended.
@@ -301,6 +391,10 @@ package body Net.Server is
    --  Set a timer for the next deadline of the link or the pinger, unless
    --  one is set for that time or earlier.
 
+   function Random_16 return Interfaces.Unsigned_16;
+   --  Two bytes from Rose.Random, which someone off the path shouldn't
+   --  guess (#1260).
+
    function Restricted
      (Network       : IPv4_Address;
       Length        : Net.Prefix_Length;
@@ -317,6 +411,14 @@ package body Net.Server is
       return Hosts_Access;
    --  The Remote_Hosts object for a set, made the first time it is asked
    --  for. Raises Constraint_Error if there are Max_Sets already.
+
+   function Service_For
+     (Target : IPv4_Address;
+      Port   : Net.Datagrams.Port_Number)
+      return Service_Access;
+   --  The Service object for Target and Port, made the first time it is
+   --  asked for. Raises Constraint_Error if there are Max_Services
+   --  already.
 
    procedure Start_Test;
 
@@ -346,6 +448,44 @@ package body Net.Server is
    begin
       return Image (Item.Target);
    end Address;
+
+   ----------------------
+   -- Answer_Datagrams --
+   ----------------------
+
+   procedure Answer_Datagrams is
+      use type Net.Datagrams.Endpoint_Id;
+   begin
+      if not Datagrams.Has_Arrived then
+         return;
+      end if;
+
+      Datagrams.Clear_Arrived;
+
+      for Id in Endpoints'Range loop
+         declare
+            Item    : Datagram_Object renames Endpoints (Id);
+            Arrived : Boolean;
+         begin
+            Datagrams.Take_Arrived (Id, Arrived);
+            if Arrived and then Item.Endpoint /= Net.Datagrams.No_Endpoint
+            then
+               if Item.Signal /= Rose.Capabilities.Null_Capability then
+                  declare
+                     Params : aliased Rose.Invocation.Invocation_Record;
+                  begin
+                     Rose.System_Calls.Initialize_Send (Params, Item.Signal);
+                     Rose.System_Calls.Invoke_Capability (Params);
+                  end;
+               end if;
+
+               Rose.Server.Unblock
+                 (Context, Rose.Interfaces.Network.Datagram.Receive_Endpoint,
+                  Datagram_Server.Identifier_Of (Context, Item'Access));
+            end if;
+         end;
+      end loop;
+   end Answer_Datagrams;
 
    -------------------
    -- Answer_Echoes --
@@ -403,6 +543,15 @@ package body Net.Server is
          (Context, Item,
           Rose.Interfaces.Network.Stack.Configuration_Interface));
 
+   -------------
+   -- Connect --
+   -------------
+
+   overriding function Connect
+     (Item : in out Service_Object)
+      return Rose.Interfaces.Network.Connection.Connection_Object'Class
+   is (raise Program_Error with "net: no TCP yet (#301)");
+
    -------------------
    -- Create_Server --
    -------------------
@@ -443,14 +592,8 @@ package body Net.Server is
       --  Echo requests carry an identifier that someone off the path
       --  shouldn't guess, so that they can't forge replies (#1260).
 
-      declare
-         Random : System.Storage_Elements.Storage_Array (1 .. 2);
-      begin
-         Rose.Random.Fill (Random);
-         Pinger.Start
-           (Interfaces.Unsigned_16 (Random (1)) * 256
-            + Interfaces.Unsigned_16 (Random (2)));
-      end;
+      Pinger.Start (Random_16);
+      Datagrams.Start;
 
       Stack_Server.Publish (Context, The_Stack'Access);
 
@@ -460,6 +603,15 @@ package body Net.Server is
          Start_Test;
       end if;
    end Create_Server;
+
+   ------------------
+   -- Datagram_Cap --
+   ------------------
+
+   overriding function Datagram_Cap
+     (Item : in out Datagram_Object)
+      return Rose.Capabilities.Capability
+   is (Datagram_Server.Cap_Of (Context, Item));
 
    ----------
    -- Echo --
@@ -582,7 +734,18 @@ package body Net.Server is
      (Item : in out Host_Object;
       Port : Natural)
       return Rose.Interfaces.Network.Service.Service_Object'Class
-   is (raise Program_Error with "net: no UDP or TCP yet (#298, #301)");
+   is
+   begin
+      if Port = 0 or else Port > Natural (Net.Datagrams.Port_Number'Last)
+      then
+         raise Constraint_Error with "net: no port" & Natural'Image (Port);
+      end if;
+
+      return Rose.Interfaces.Network.Service.Client.From_Cap
+        (Service_Server.Cap_Of
+           (Context,
+            Service_For (Item.Target, Net.Datagrams.Port_Number (Port)).all));
+   end Get_Service;
 
    ------------------
    -- Has_Argument --
@@ -764,6 +927,22 @@ package body Net.Server is
       return Name_Server_Total;
    end Name_Server_Count;
 
+   ------------
+   -- Notify --
+   ------------
+
+   overriding procedure Notify
+     (Item   : in out Datagram_Object;
+      Signal : Rose.Capabilities.Capability)
+   is
+   begin
+      if Item.Signal /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Item.Signal);
+      end if;
+      Item.Signal := Signal;
+      Item.Notified := True;
+   end Notify;
+
    ---------
    -- Now --
    ---------
@@ -801,6 +980,7 @@ package body Net.Server is
 
       Check_Test;
       Answer_Echoes;
+      Answer_Datagrams;
       Reschedule;
    end On_Card_Signal;
 
@@ -816,6 +996,7 @@ package body Net.Server is
       Pinger.Tick (Current);
       Check_Test;
       Answer_Echoes;
+      Answer_Datagrams;
       Reschedule;
    end On_Timer_Signal;
 
@@ -838,6 +1019,36 @@ package body Net.Server is
          return False;
       end if;
    end Open_Console;
+
+   -------------------
+   -- Open_Datagram --
+   -------------------
+
+   overriding function Open_Datagram
+     (Item : in out Service_Object)
+      return Rose.Interfaces.Network.Datagram.Datagram_Object'Class
+   is
+      use type Net.Datagrams.Endpoint_Id;
+      Id : Net.Datagrams.Endpoint_Id;
+   begin
+      Datagrams.Open (Item.Target, Item.Port, Random_16, Id);
+      if Id = Net.Datagrams.No_Endpoint then
+         raise Constraint_Error with "net: too many datagram endpoints";
+      end if;
+
+      declare
+         Endpoint : Datagram_Object renames Endpoints (Id);
+      begin
+         Endpoint.Endpoint := Id;
+         Endpoint.Target := Item.Target;
+         Endpoint.Port := Item.Port;
+         Endpoint.Notified := False;
+         Endpoint.Signal := Rose.Capabilities.Null_Capability;
+         Datagram_Server.Attach (Context, Endpoint'Access);
+         return Rose.Interfaces.Network.Datagram.Client.From_Cap
+           (Datagram_Server.Cap_Of (Context, Endpoint));
+      end;
+   end Open_Datagram;
 
    -----------
    -- Parse --
@@ -876,6 +1087,70 @@ package body Net.Server is
       Ada.Text_IO.Put_Line (Text);
       Ada.Text_IO.Flush;
    end Put_Line;
+
+   ---------------
+   -- Random_16 --
+   ---------------
+
+   function Random_16 return Interfaces.Unsigned_16 is
+      Random : System.Storage_Elements.Storage_Array (1 .. 2);
+   begin
+      Rose.Random.Fill (Random);
+      return Interfaces.Unsigned_16 (Random (1)) * 256
+        + Interfaces.Unsigned_16 (Random (2));
+   end Random_16;
+
+   -------------
+   -- Receive --
+   -------------
+
+   overriding procedure Receive
+     (Item   : in out Datagram_Object;
+      Buffer : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset)
+   is
+      use type Net.Datagrams.Endpoint_Id;
+      Result : Net.Datagrams.Take_Result;
+   begin
+      if Item.Endpoint = Net.Datagrams.No_Endpoint then
+         raise Constraint_Error with "net: the endpoint is released";
+      end if;
+
+      Datagrams.Take (Item.Endpoint, Buffer, Last, Result);
+      case Result is
+         when Net.Datagrams.Taken =>
+            null;
+         when Net.Datagrams.Refused =>
+            raise Constraint_Error
+              with "net: " & Image (Item.Target) & " port"
+              & Natural'Image (Natural (Item.Port)) & " is unreachable";
+         when Net.Datagrams.Empty =>
+            if not Item.Notified then
+               Rose.Server.Block_Current_Request (Context);
+            end if;
+      end case;
+   end Receive;
+
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Datagram_Object) is
+      use type Net.Datagrams.Endpoint_Id;
+   begin
+      if Item.Endpoint = Net.Datagrams.No_Endpoint then
+         return;
+      end if;
+
+      Datagrams.Close (Item.Endpoint);
+      if Item.Signal /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Item.Signal);
+         Item.Signal := Rose.Capabilities.Null_Capability;
+      end if;
+      Item.Endpoint := Net.Datagrams.No_Endpoint;
+      Item.Notified := False;
+      Datagram_Server.Detach (Context, Item'Unchecked_Access);
+   end Release;
 
    ----------------------
    -- Remote_Hosts_Cap --
@@ -938,6 +1213,16 @@ package body Net.Server is
       end;
    end Reschedule;
 
+   ------------------
+   -- Resource_Cap --
+   ------------------
+
+   overriding function Resource_Cap
+     (Item : in out Datagram_Object)
+      return Rose.Capabilities.Capability
+   is (Datagram_Server.Cap_Of
+         (Context, Item, Rose.Interfaces.Network.Datagram.Resource_Interface));
+
    --------------------
    -- Restorable_Cap --
    --------------------
@@ -961,6 +1246,7 @@ package body Net.Server is
 
       Link.Forget_Neighbours;
       Pinger.Fail_All;
+      Datagrams.Empty_Queues;
       Timer_Due := Time'Last;
       Test := Off;
 
@@ -1046,6 +1332,35 @@ package body Net.Server is
         (Hosts_Server.Cap_Of (Context, Set.all));
    end Restricted;
 
+   ----------
+   -- Send --
+   ----------
+
+   overriding procedure Send
+     (Item   : in out Datagram_Object;
+      Buffer : Ada.Streams.Stream_Element_Array)
+   is
+      use type Net.Datagrams.Endpoint_Id;
+      Result : Net.Links.Send_Result;
+   begin
+      if Item.Endpoint = Net.Datagrams.No_Endpoint then
+         raise Constraint_Error with "net: the endpoint is released";
+      end if;
+
+      Datagrams.Send (Now, Item.Endpoint, Buffer, Result);
+      Reschedule;
+
+      case Result is
+         when Net.Links.Sent | Net.Links.Held =>
+            null;
+         when Net.Links.Too_Long =>
+            raise Constraint_Error with "net: the datagram is too long";
+         when others =>
+            raise Constraint_Error
+              with "net: cannot send to " & Image (Item.Target);
+      end case;
+   end Send;
+
    ----------------
    -- Send_Frame --
    ----------------
@@ -1061,6 +1376,43 @@ package body Net.Server is
       when others =>
          null;
    end Send_Frame;
+
+   -----------------
+   -- Service_Cap --
+   -----------------
+
+   overriding function Service_Cap
+     (Item : in out Service_Object)
+      return Rose.Capabilities.Capability
+   is (Service_Server.Cap_Of (Context, Item));
+
+   -----------------
+   -- Service_For --
+   -----------------
+
+   function Service_For
+     (Target : IPv4_Address;
+      Port   : Net.Datagrams.Port_Number)
+      return Service_Access
+   is
+   begin
+      for I in 1 .. Service_Count loop
+         if Services (I).Target = Target and then Services (I).Port = Port
+         then
+            return Services (I);
+         end if;
+      end loop;
+
+      if Service_Count = Max_Services then
+         raise Constraint_Error with "net: too many services";
+      end if;
+
+      Service_Count := Service_Count + 1;
+      Services (Service_Count) :=
+        new Service_Object'(Target => Target, Port => Port);
+      Service_Server.Attach (Context, Services (Service_Count));
+      return Services (Service_Count);
+   end Service_For;
 
    -------------
    -- Set_For --

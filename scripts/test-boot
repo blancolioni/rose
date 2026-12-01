@@ -181,12 +181,15 @@ console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
     || fail "the Timer test didn't run from petal"
 
 # Petal gives run_self_tests the network's Remote_Hosts and Status
-# (#1188), so the Network echo test runs from the prompt as well, when
-# the machine has a card.
+# (#1188), so the Network echo and datagram tests run from the prompt as
+# well, when the machine has a card. The datagram test asks QEMU's DNS
+# forwarder (#298).
 if [ "$NETWORK_CARD" = virtio ]; then
-    console_since "$mark" | grep -a "Network echo test" \
-        | grep -q -v "skipped" \
-        || fail "the Network echo test didn't run from petal"
+    for test in "Network echo test" "Network datagram test"; do
+        console_since "$mark" | grep -a "$test" \
+            | grep -q -v "skipped" \
+            || fail "the $test didn't run from petal"
+    done
 fi
 
 # The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which

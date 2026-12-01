@@ -1,5 +1,19 @@
 package Tests.Network is
 
+   function Datagram_Test return Boolean;
+   --  UDP end to end (#298), through the same Remote_Hosts:
+   --
+   --  - a datagram endpoint for 10.0.2.3, port 53, QEMU's DNS forwarder,
+   --    sends a query for the root's name servers, and the answer, with
+   --    the query's identifier, comes back within five seconds. The
+   --    endpoint is Notified, and polled with the timer, so that the
+   --    test can't hang;
+   --  - Get_Service refuses port 0, and Connect fails until TCP (#301);
+   --  - Send fails once the endpoint is released.
+   --
+   --  Skipped as the echo test is, and without the timer or the
+   --  Create_Signal cap.
+
    function Echo_Test return Boolean;
    --  The network end to end (#297), through the Remote_Hosts and Status
    --  that Run_Self_Tests is given for its Remote_Hosts_Service and
