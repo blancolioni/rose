@@ -26,13 +26,15 @@ package Auth_Server is
    procedure Create_Server
      (Commands        : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Serve Auth and Auth_Admin, each with the identifier that the state
    --  had, and Replaceable, whose cap is Control. Commands, the command
    --  registry's Commands interface, finds the directory and user
    --  programs that New_User launches. Cap_Set_Service, the cap set
    --  server's Constructor, is given to each home directory and user
-   --  (#867, #831).
+   --  (#867, #831). Kinds, a Files.Kind_Table or the null cap, is given
+   --  to each home directory (#1157).
 
    function Auth_Cap return Rose.Capabilities.Capability;
    function Admin_Cap return Rose.Capabilities.Capability;

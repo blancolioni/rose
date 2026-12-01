@@ -17,7 +17,8 @@ project Kinds is
 
    for Source_Dirs use
       ("src",
-       "build/generated");
+       "build/generated",
+       "../../library/replacement");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
    for Main use ("rose-core-kinds_main.adb");

@@ -4,6 +4,7 @@ with System.Storage_Elements;
 
 with Rose.Capabilities;
 with Rose.Core.Auth_Client;
+with Rose.Core.Kinds_Client;
 with Rose.Invocation;
 with Rose.Objects;
 with Rose.System_Calls;
@@ -31,6 +32,8 @@ with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Processes.Saveable.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Users.User.Client;
+with Rose.Interfaces.Files.Kind_Registry.Client;
+with Rose.Interfaces.Files.Kind_Table.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
@@ -346,14 +349,20 @@ package body Tests.Replacement is
 
       procedure Start_Auth
         (Endpoint : Rose.Capabilities.Capability;
+         Kinds    : Rose.Capabilities.Capability;
          Auth     : out Rose.Capabilities.Capability;
          Admin    : out Rose.Capabilities.Capability;
          Control  : out Rose.Capabilities.Capability;
          Previous : Rose.Capabilities.Capability := Null_Cap);
       --  Make the launch call of the auth command whose endpoint is
-      --  Endpoint, with the test's caps for its roles, or none, taking
-      --  over from Previous, if it is a cap. Raises Invocation_Error if
-      --  the call fails.
+      --  Endpoint, with the test's caps for its roles and Kinds, or none,
+      --  taking over from Previous, if it is a cap. Raises
+      --  Invocation_Error if the call fails.
+
+      function Makes_Record_File
+        (User : in out Rose.Interfaces.Users.User.User_Object'Class)
+         return Boolean;
+      --  User's home directory creates a record file (#1157).
 
       -----------
       -- Check --
@@ -367,12 +376,41 @@ package body Tests.Replacement is
          end if;
       end Check;
 
+      -----------------------
+      -- Makes_Record_File --
+      -----------------------
+
+      function Makes_Record_File
+        (User : in out Rose.Interfaces.Users.User.User_Object'Class)
+         return Boolean
+      is
+         Home : Rose.Interfaces.Files.Writable_Directory
+           .Writable_Directory_Object'Class :=
+           User.Home_Directory;
+         Kinded : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+           .Kinded_Writable_Directory_Client;
+      begin
+         Kinded.Open (Home.Writable_Directory_Cap);
+         declare
+            File : Rose.Interfaces.Files.Writable_File
+              .Writable_File_Object'Class :=
+              Kinded.Create_File_Of_Kind
+                ("scores", Tests.Registry.Records_Kind);
+         begin
+            return File.Writable_File_Cap /= Null_Cap;
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            return False;
+      end Makes_Record_File;
+
       ----------------
       -- Start_Auth --
       ----------------
 
       procedure Start_Auth
         (Endpoint : Rose.Capabilities.Capability;
+         Kinds    : Rose.Capabilities.Capability;
          Auth     : out Rose.Capabilities.Capability;
          Admin    : out Rose.Capabilities.Capability;
          Control  : out Rose.Capabilities.Capability;
@@ -392,6 +430,7 @@ package body Tests.Replacement is
             Create_Endpoint => Given (Tests.Registry.Create_Endpoint),
             Find_Command    => Given (Tests.Registry.Commands),
             Cap_Set_Service => Given (Tests.Registry.Cap_Sets),
+            Kinds           => Given (Kinds),
             Auth            => Auth,
             Admin           => Admin,
             Control         => Control,
@@ -411,8 +450,10 @@ package body Tests.Replacement is
       --  Auth, and the user's bank, home directory and user server, which
       --  auth makes in its own bank, are in a bank of the test's own,
       --  which it destroys at the end (#724). That is four processes at
-      --  once with the new version, as the install's self tests come
-      --  close to the kernel's 64 (#915).
+      --  once with the new version. The table of kinds, and a second
+      --  user, with a record file, after the handover, add four more. The
+      --  install's self tests come close to the kernel's limit of 80
+      --  (#913), past which a launch is refused.
 
       declare
          Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
@@ -428,13 +469,15 @@ package body Tests.Replacement is
            Tests.Registry.Launcher ("auth");
          Endpoint  : constant Rose.Capabilities.Capability :=
            Launcher.Launch_Command (Test_Bank.Bank_Cap);
+         Kinds     : constant Rose.Capabilities.Capability :=
+           Tests.Registry.Test_Kinds (Test_Bank.Bank_Cap);
          Auth_Cap  : Rose.Capabilities.Capability := Null_Cap;
          Admin_Cap : Rose.Capabilities.Capability := Null_Cap;
          Control   : Rose.Capabilities.Capability := Null_Cap;
       begin
-         if Endpoint /= Null_Cap then
+         if Endpoint /= Null_Cap and then Kinds /= Null_Cap then
             begin
-               Start_Auth (Endpoint, Auth_Cap, Admin_Cap, Control);
+               Start_Auth (Endpoint, Kinds, Auth_Cap, Admin_Cap, Control);
             exception
                when Rose.Interfaces.Objects.Invocation_Error =>
                   null;
@@ -496,8 +539,8 @@ package body Tests.Replacement is
                      Replacement.Allow (New_Version);
                      begin
                         Start_Auth
-                          (New_Version, New_Auth, New_Admin, New_Control,
-                           Previous => Control);
+                          (New_Version, Null_Cap, New_Auth, New_Admin,
+                           New_Control, Previous => Control);
                         Committed := Commit_When_Ready (Replacement);
                      exception
                         when Rose.Interfaces.Objects.Invocation_Error =>
@@ -541,6 +584,20 @@ package body Tests.Replacement is
                begin
                   Check ("the user was made twice",
                          Twice.User_Cap = Null_Cap);
+               end;
+
+               --  The new version has the table of kinds, which the
+               --  handover passed on, and gives it to a new user's home.
+
+               declare
+                  Bea : Rose.Interfaces.Users.User.User_Object'Class :=
+                    Admin.New_User ("bea", "secret");
+               begin
+                  Check ("no second user", Bea.User_Cap /= Null_Cap);
+                  if Bea.User_Cap /= Null_Cap then
+                     Check ("a home makes no record file",
+                            Makes_Record_File (Bea));
+                  end if;
                end;
 
                --  The user and the session from before still work.
@@ -1059,6 +1116,205 @@ package body Tests.Replacement is
 
       return Passed;
    end Replace_File_Test;
+
+   ------------------------
+   -- Replace_Kinds_Test --
+   ------------------------
+
+   function Replace_Kinds_Test return Boolean is
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+   begin
+      Ada.Text_IO.Put ("Replace kinds test");
+
+      if Tests.Registry.Replacer = Null_Cap
+        or else Tests.Registry.Cap_Sets = Null_Cap
+      then
+         Ada.Text_IO.Put (" (skipped: no Replacer)");
+         return True;
+      end if;
+
+      --  Kinds, its new version, and a directory with a record file, in a
+      --  bank of the test's own, which it destroys at the end.
+
+      declare
+         Own          : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+           Rose.Interfaces.Storage.Bank.Client.From_Cap
+             (Rose.System_Calls.Own_Bank.Cap);
+         Test_Bank    : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+           Own.Create_Sub_Bank (0, 0);
+         Replacer     : Rose.Interfaces.Processes.Replacer.Client
+           .Replacer_Client :=
+           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
+             .Replacer);
+         Launcher     : Rose.Interfaces.Processes.Launch
+           .Launch_Object'Class :=
+           Tests.Registry.Launcher ("kinds");
+         Endpoint     : constant Rose.Capabilities.Capability :=
+           Launcher.Launch_Command (Test_Bank.Bank_Cap);
+         Registry_Cap : Rose.Capabilities.Capability := Null_Cap;
+         Control      : Rose.Capabilities.Capability := Null_Cap;
+      begin
+         if Endpoint /= Null_Cap then
+            begin
+               Rose.Core.Kinds_Client.Call
+                 (Endpoint        => Endpoint,
+                  Create_Endpoint => Tests.Registry.Create_Endpoint,
+                  Cap_Set_Service => Tests.Registry.Cap_Sets,
+                  Registry        => Registry_Cap,
+                  Control         => Control);
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
+         end if;
+
+         if Registry_Cap = Null_Cap or else Control = Null_Cap then
+            Test_Bank.Destroy;
+            Ada.Text_IO.Put (": kinds did not start");
+            return False;
+         end if;
+
+         declare
+            Registry  : Rose.Interfaces.Files.Kind_Registry.Client
+              .Kind_Registry_Client :=
+              Rose.Interfaces.Files.Kind_Registry.Client.From_Cap
+                (Registry_Cap);
+            Table_Cap : constant Rose.Capabilities.Capability :=
+              Registry.Kind_Table_Cap;
+            Table     : Rose.Interfaces.Files.Kind_Table.Client
+              .Kind_Table_Client :=
+              Rose.Interfaces.Files.Kind_Table.Client.From_Cap (Table_Cap);
+            File      : Rose.Interfaces.Processes.Launch
+              .Launch_Object'Class :=
+              Tests.Registry.Launcher ("file");
+            Records   : Rose.Interfaces.Processes.Launch
+              .Launch_Object'Class :=
+              Tests.Registry.Launcher ("records");
+            Committed : Boolean := False;
+         begin
+            Registry.Add_Kind (Tests.Registry.Test_Kind, File);
+            Registry.Add_Kind (Tests.Registry.Records_Kind, Records);
+
+            declare
+               Replacement : Rose.Interfaces.Processes.Replacement
+                 .Replacement_Object'Class :=
+                   Replacer.Replace_Process (Control);
+            begin
+               Check ("no replacement",
+                      Replacement.Replacement_Cap /= Null_Cap);
+
+               if Replacement.Replacement_Cap /= Null_Cap then
+                  declare
+                     Ready        : Boolean := False;
+                     Sibling      : Rose.Interfaces.Storage.Bank
+                       .Bank_Object'Class :=
+                       Replacement.Bank;
+                     New_Version  : Rose.Capabilities.Capability;
+                     New_Registry : Rose.Capabilities.Capability;
+                     New_Control  : Rose.Capabilities.Capability;
+                  begin
+                     for Attempt in 1 .. 100_000 loop
+                        Ready := Replacement.Ready;
+                        exit when Ready;
+                     end loop;
+                     Check ("the old version is never ready", Ready);
+
+                     New_Version :=
+                       Launcher.Launch_Command (Sibling.Bank_Cap);
+                     Check ("the new version did not launch",
+                            New_Version /= Null_Cap);
+
+                     if Ready and then New_Version /= Null_Cap then
+                        Replacement.Allow (New_Version);
+                        begin
+                           Rose.Core.Kinds_Client.Call
+                             (Endpoint        => New_Version,
+                              Create_Endpoint => Null_Cap,
+                              Cap_Set_Service => Null_Cap,
+                              Registry        => New_Registry,
+                              Control         => New_Control,
+                              Previous        => Control);
+                           Committed := Commit_When_Ready (Replacement);
+                        exception
+                           when Rose.Interfaces.Objects.Invocation_Error =>
+                              Check ("the new version refused", False);
+                        end;
+                     end if;
+                  end;
+
+                  Check ("the replacement did not commit", Committed);
+                  Replacement.Release;
+               end if;
+            end;
+
+            --  The new version has the table, through the caps from
+            --  before: it has both kinds, refuses one of them again, and
+            --  a directory given the old Kind_Table cap creates a record
+            --  file.
+
+            if Committed then
+               declare
+                  Launch : Rose.Interfaces.Processes.Launch
+                    .Launch_Object'Class :=
+                    Table.Launch_For (Tests.Registry.Records_Kind);
+               begin
+                  Check ("the records kind is gone",
+                         Launch.Launch_Cap /= Null_Cap);
+               end;
+
+               begin
+                  Registry.Add_Kind (Tests.Registry.Test_Kind, File);
+                  Check ("a kind was added twice", False);
+               exception
+                  when Rose.Interfaces.Objects.Invocation_Error =>
+                     null;
+               end;
+
+               declare
+                  Top : Rose.Interfaces.Files.Kinded_Writable_Directory
+                    .Client.Kinded_Writable_Directory_Client;
+               begin
+                  Top.Open
+                    (Tests.Registry.Launch_Directory
+                       (Test_Bank.Bank_Cap, Table_Cap));
+                  declare
+                     Made : Rose.Interfaces.Files.Writable_File
+                       .Writable_File_Object'Class :=
+                       Top.Create_File_Of_Kind
+                         ("rows", Tests.Registry.Records_Kind);
+                  begin
+                     Check ("no record file",
+                            Made.Writable_File_Cap /= Null_Cap
+                            and then Top.Entry_Kind (1)
+                              = Tests.Registry.Records_Kind);
+                  end;
+               end;
+            end if;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Check ("a call to kinds failed", False);
+         end;
+
+         Test_Bank.Destroy;
+      end;
+
+      return Passed;
+   end Replace_Kinds_Test;
 
    --------------------------
    -- Replace_Process_Test --
