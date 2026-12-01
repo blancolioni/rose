@@ -7,6 +7,7 @@ procedure Rose.Core.Terminal
    Find_Command     : in out
      Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
    Clock_Service    : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+   Timer_Service    : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
    Rights_Service   : in out Rose.Interfaces.Users.Rights.Rights_Object'Class;
    System_Directory : in out
      Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class;
@@ -22,6 +23,7 @@ begin
       User     => User.User_Cap,
       Commands => Find_Command.Lookup_Cap,
       Clock    => Clock_Service.Clock_Cap,
+      Timer    => Timer_Service.Timer_Cap,
       Rights   => Rights_Service.Rights_Cap,
       System   => System_Directory.Fixed_Directory_Cap);
 end Rose.Core.Terminal;

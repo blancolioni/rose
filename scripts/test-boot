@@ -167,6 +167,11 @@ set -- $(echo "$result" \
 [ $# -eq 2 ] && [ "$1" -gt 0 ] && [ "$1" -eq "$2" ] \
     || { show_failed_tests "$mark"; fail "not every self test passed"; }
 
+# Petal gives run_self_tests the timer and its Create_Signal cap
+# (#1280), so the Timer test runs from the prompt, and doesn't skip.
+console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
+    || fail "the Timer test didn't run from petal"
+
 # The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
 # has to write it as UTF-8 (#1036).
 lambda=$(printf '\316\273')

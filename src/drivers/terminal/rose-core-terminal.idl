@@ -1,7 +1,7 @@
 command Rose.Core.Terminal
   : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Rescind_Cap,
-    Commands.Find_Command, Time.Clock_Service, Users.Rights_Service,
-    Files.System_Directory
+    Commands.Find_Command, Time.Clock_Service, Time.Timer_Service,
+    Users.Rights_Service, Files.System_Directory
   with Summary     => "Run a user's session in a window.",
        Description => """
           Terminal is a text terminal in a window of the display server

@@ -27,6 +27,7 @@ package body Surface_Console.Windows is
    Windows_Cap  : Rose.Capabilities.Capability := Null_Cap;
    Rescind_Cap  : Rose.Capabilities.Capability := Null_Cap;
    Clock_Cap    : Rose.Capabilities.Capability := Null_Cap;
+   Timer_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Rights_Cap   : Rose.Capabilities.Capability := Null_Cap;
    System_Cap   : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
@@ -76,6 +77,7 @@ package body Surface_Console.Windows is
       Drop (Windows_Cap);
       Drop (Rescind_Cap);
       Drop (Clock_Cap);
+      Drop (Timer_Cap);
       Drop (Rights_Cap);
       Drop (System_Cap);
    end End_Session;
@@ -144,6 +146,7 @@ package body Surface_Console.Windows is
             Rescind_Cap      => Rescind_Cap,
             Find_Command     => Commands_Cap,
             Clock_Service    => Clock_Cap,
+            Timer_Service    => Timer_Cap,
             Rights_Service   => Rights_Cap,
             System_Directory => System_Cap,
             Surface          => Surface_Cap,
@@ -185,11 +188,13 @@ package body Surface_Console.Windows is
 
    procedure Set_Services
      (Clock  : Rose.Capabilities.Capability;
+      Timer  : Rose.Capabilities.Capability;
       Rights : Rose.Capabilities.Capability;
       System : Rose.Capabilities.Capability)
    is
    begin
       Clock_Cap := Clock;
+      Timer_Cap := Timer;
       Rights_Cap := Rights;
       System_Cap := System;
    end Set_Services;

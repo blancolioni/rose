@@ -50,6 +50,11 @@ package body Petal.Command_Launch is
      Rose.Capabilities.Null_Capability;
    --  The clock's Clock interface, for the Clock_Service role (ADR 0020).
 
+   Timer_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The timer server's Timer interface, for the Timer_Service role
+   --  (#1280).
+
    Rights_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The rights broker's Rights interface, which grants the authority of
@@ -1369,6 +1374,11 @@ package body Petal.Command_Launch is
                      Fail ("petal has no clock to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Clock_Cap;
+               when Timer_Service_Cap =>
+                  if Timer_Cap = Rose.Capabilities.Null_Capability then
+                     Fail ("petal has no timer to give the command");
+                  end if;
+                  Caps (Role.Cap_Index + 1) := Timer_Cap;
                when Create_Signal_Cap =>
                   Caps (Role.Cap_Index + 1) :=
                     Rose.System_Calls.Create_Signal_Capability;
@@ -1384,7 +1394,7 @@ package body Petal.Command_Launch is
                      Fail ("petal has no package state to give the command");
                   end if;
                when Screen_Service_Cap | Cap_Set_Service_Cap
-                  | Replace_Process_Cap | Timer_Service_Cap
+                  | Replace_Process_Cap
                   | Remote_Hosts_Service_Cap | Status_Service_Cap
                =>
                   Caps (Role.Cap_Index + 1) :=
@@ -1752,6 +1762,7 @@ package body Petal.Command_Launch is
      (Commands : Rose.Capabilities.Capability;
       Terminal : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
+      Timer    : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
    begin
@@ -1762,6 +1773,7 @@ package body Petal.Command_Launch is
          Rose.Interfaces.Screens.Terminal.Client.Open (Console, Terminal_Cap);
       end if;
       Clock_Cap := Clock;
+      Timer_Cap := Timer;
       Rights_Cap := Rights;
       if Rights_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Users.Rights.Client.Open
