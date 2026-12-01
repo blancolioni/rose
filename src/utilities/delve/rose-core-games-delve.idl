@@ -1,0 +1,18 @@
+command Rose.Core.Games.Delve : Screens.Console, Time.Clock_Service
+  with Summary     => "Play delve, a roguelike.",
+       Description => """
+          Delve is a small roguelike (#1040): a level of rooms joined by
+          passages, made from a seed, to explore. The arrow keys or h, j,
+          k and l move, and y, u, b and n, or Home, Page Up, End and Page
+          Down, move diagonally. Walking into a closed door opens it, and
+          a doorway can't be gone through diagonally. What is in sight is
+          drawn bold, and what has been seen before is remembered and
+          drawn plain. Ctrl-L draws the screen again, and q quits, which
+          ends the game for good. The screen must be at least 80 columns
+          by 24 rows.
+          """
+is
+   Seed : Natural := 0
+     with Help => "the number the level is made from, for a test; 0, the"
+                  & " default, picks one from the clock";
+end Rose.Core.Games.Delve;

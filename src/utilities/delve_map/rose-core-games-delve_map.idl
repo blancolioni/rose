@@ -6,7 +6,8 @@ command Rose.Core.Games.Delve_Map : Streams.Standard_Output
           squares, without the spaces at the end of a row. A space is solid
           rock, # is wall, . is floor, + is a door, ' is an open doorway, =
           is a hidden door, @ is the start and > is the stairs down. The
-          same seed always gives the same level.
+          same seed always gives the same level. With --seen, only the
+          squares that can be seen from the start are written (#1272).
           """
 is
    Seed : Natural
@@ -16,4 +17,8 @@ is
           Help       => "after the map, list the rooms, one a line: the"
                         & " column and row of the floor's top left square,"
                         & " and its width and height";
+   Seen : Boolean := False
+     with Short_Name => 's',
+          Help       => "write only the squares that can be seen"
+                        & " from the start, and spaces for the rest";
 end Rose.Core.Games.Delve_Map;
