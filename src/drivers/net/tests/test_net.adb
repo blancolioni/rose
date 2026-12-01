@@ -8,6 +8,8 @@ with Net.Addresses;
 with Net.ARP;
 with Net.Checksums;
 with Net.Datagrams;
+with Net.DHCP;
+with Net.DHCP_Clients;
 with Net.Echoes;
 with Net.Ethernet;
 with Net.ICMP;
@@ -34,6 +36,11 @@ procedure Test_Net is
    use type Net.Datagrams.Counter;
    use type Net.Datagrams.Endpoint_Id;
    use type Net.Datagrams.Take_Result;
+   use type Net.DHCP.Message_Kind;
+   use type Net.DHCP_Clients.State;
+   use type Net.DHCP_Clients.Counter;
+
+   type Time_Array is array (Positive range <>) of Time;
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
@@ -114,6 +121,8 @@ procedure Test_Net is
    procedure Test_ARP;
    procedure Test_Checksums;
    procedure Test_Datagrams;
+   procedure Test_DHCP;
+   procedure Test_DHCP_Client;
    procedure Test_Echoes;
    procedure Test_Ethernet;
    procedure Test_ICMP;
@@ -637,6 +646,434 @@ procedure Test_Net is
              D.Local_Port (A) = Net.Datagrams.First_Ephemeral
              and then not D.Is_Ready (A));
    end Test_Datagrams;
+
+   ---------------
+   -- Test_DHCP --
+   ---------------
+
+   procedure Test_DHCP is
+      use Net.DHCP;
+      Data  : Octets (1 .. Message_Size) := (others => 0);
+      Item  : Message;
+      Valid : Boolean;
+      Reply : Octets (1 .. 300) := (others => 0);
+      Last  : Index := 240;
+
+      procedure Add (Code : Octet; Value : Octets);
+      --  Add option Code to Reply.
+
+      function Option_At (Code : Octet) return Index;
+      --  Where option Code's length is in Data, or 0.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Code : Octet; Value : Octets) is
+      begin
+         Reply (Last + 1) := Code;
+         Reply (Last + 2) := Octet (Value'Length);
+         Reply (Last + 3 .. Last + 2 + Value'Length) := Value;
+         Last := Last + 2 + Value'Length;
+      end Add;
+
+      ---------------
+      -- Option_At --
+      ---------------
+
+      function Option_At (Code : Octet) return Index is
+         I : Index := 241;
+      begin
+         while I < Data'Last and then Data (I) /= 255 loop
+            if Data (I) = Code then
+               return I + 1;
+            end if;
+            I := I + 2 + Index (Data (I + 1));
+         end loop;
+         return 0;
+      end Option_At;
+
+   begin
+      Put_Request (Data, Discover, 16#1234_5678#, Our_MAC, 0, 0, 0);
+      Check ("a DISCOVER's fixed fields",
+             Data (1) = 1 and then Data (2) = 1 and then Data (3) = 6
+             and then Get_32 (Data, 5) = 16#1234_5678#
+             and then Get_16 (Data, 11) = 16#8000#
+             and then Get_MAC (Data, 29) = Our_MAC
+             and then Get_32 (Data, 237) = 16#6382_5363#);
+      Check ("its message type, and no address or server",
+             Option_At (53) /= 0 and then Data (Option_At (53) + 1) = 1
+             and then Option_At (50) = 0 and then Option_At (54) = 0
+             and then Option_At (55) /= 0);
+
+      Put_Request (Data, Request, 7, Our_MAC, 0, Our_IP, Gateway_IP);
+      Check ("a REQUEST for an offer",
+             Data (Option_At (53) + 1) = 3
+             and then Get_IPv4 (Data, Option_At (50) + 1) = Our_IP
+             and then Get_IPv4 (Data, Option_At (54) + 1) = Gateway_IP);
+
+      Put_Request (Data, Request, 7, Our_MAC, Our_IP, 0, 0);
+      Check ("a renewal has ciaddr, and no broadcast flag",
+             Get_IPv4 (Data, 13) = Our_IP and then Get_16 (Data, 11) = 0
+             and then Option_At (50) = 0);
+
+      --  A reply, written by hand.
+
+      Reply (1) := 2;
+      Reply (2) := 1;
+      Reply (3) := 6;
+      Put_32 (Reply, 5, 99);
+      Put_IPv4 (Reply, 17, Our_IP);
+      Put_MAC (Reply, 29, Our_MAC);
+      Put_32 (Reply, 237, 16#6382_5363#);
+      Add (53, (1 => 5));
+      Add (54, (10, 0, 2, 2));
+      Add (51, (0, 1, 16#51#, 16#80#));
+      Add (1, (255, 255, 255, 0));
+      Add (3, (10, 0, 2, 2, 10, 0, 2, 9));
+      Add (6, (10, 0, 2, 3, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3,
+               4, 4, 4, 4));
+      Reply (Last + 1) := 0;
+      Reply (Last + 2) := 255;
+
+      Parse (Reply, Item, Valid);
+      Check ("parse an ACK",
+             Valid and then Item.Kind = Ack and then Item.Xid = 99
+             and then Item.Your_Address = Our_IP
+             and then Item.Client_MAC = Our_MAC
+             and then Item.Server_Id = Gateway_IP
+             and then Item.Lease_Time = 86_400
+             and then Item.Has_Mask and then Item.Mask = 16#FFFF_FF00#
+             and then Item.Router = Gateway_IP);
+      Check ("its first four name servers",
+             Item.Name_Server_Count = 4
+             and then Item.Name_Servers (1) = Other_IP
+             and then Item.Name_Servers (4) = 16#03_03_03_03#);
+
+      Parse (Reply (1 .. Last), Item, Valid);
+      Check ("options may end with the data", Valid);
+
+      Parse (Reply (1 .. Last - 1), Item, Valid);
+      Check ("an option that runs past the data", not Valid);
+
+      declare
+         Copy : Octets := Reply;
+      begin
+         Copy (1) := 1;
+         Parse (Copy, Item, Valid);
+         Check ("a BOOTREQUEST isn't a reply", not Valid);
+         Copy := Reply;
+         Copy (240) := 0;
+         Parse (Copy, Item, Valid);
+         Check ("a bad cookie", not Valid);
+         Copy := Reply;
+         Copy (242) := 2;
+         Parse (Copy, Item, Valid);
+         Check ("a message type of the wrong length", not Valid);
+         Copy := Reply;
+         Copy (241) := 0;
+         Copy (242) := 0;
+         Copy (243) := 0;
+         Parse (Copy, Item, Valid);
+         Check ("no message type", not Valid);
+      end;
+      Parse (Reply (1 .. 200), Item, Valid);
+      Check ("too short", not Valid);
+
+      declare
+         Length : Prefix_Length;
+         Ok     : Boolean;
+      begin
+         Net.Addresses.Prefix_Of (16#FFFF_FF00#, Length, Ok);
+         Check ("the prefix of 255.255.255.0", Ok and then Length = 24);
+         Net.Addresses.Prefix_Of (0, Length, Ok);
+         Check ("the prefix of 0.0.0.0", Ok and then Length = 0);
+         Net.Addresses.Prefix_Of (16#FF00_FF00#, Length, Ok);
+         Check ("a mask with a hole", not Ok);
+      end;
+   end Test_DHCP;
+
+   ----------------------
+   -- Test_DHCP_Client --
+   ----------------------
+
+   procedure Test_DHCP_Client is
+      Device : aliased Recorder;
+      L      : aliased Net.Links.Link (Device'Access);
+      D      : Net.Datagrams.Endpoints (L'Access);
+      C      : aliased Net.DHCP_Clients.Client (L'Access);
+
+      Next_Xid : Unsigned_32 := 16#1000#;
+
+      function Random return Unsigned_32;
+
+      type Sent_Message is
+         record
+            To        : IPv4_Address := 0;
+            From      : IPv4_Address := 0;
+            Kind      : Octet := 0;
+            Xid       : Unsigned_32 := 0;
+            Ciaddr    : IPv4_Address := 0;
+            Requested : IPv4_Address := 0;
+            Server    : IPv4_Address := 0;
+         end record;
+
+      function Last_Sent return Sent_Message;
+      --  The DHCP message in the last frame that the link sent.
+
+      procedure Answer
+        (Now   : Time;
+         Kind  : Octet;
+         Xid   : Unsigned_32;
+         Yours : IPv4_Address;
+         Lease : Unsigned_32 := 86_400;
+         MAC   : MAC_Address := Our_MAC);
+      --  Send the client a reply from QEMU's server, 10.0.2.2, as a
+      --  broadcast, with the mask, router and name server QEMU gives.
+
+      ------------
+      -- Answer --
+      ------------
+
+      procedure Answer
+        (Now   : Time;
+         Kind  : Octet;
+         Xid   : Unsigned_32;
+         Yours : IPv4_Address;
+         Lease : Unsigned_32 := 86_400;
+         MAC   : MAC_Address := Our_MAC)
+      is
+         Reply    : Octets (1 .. 280) := (others => 0);
+         Datagram : Octets (1 .. 288) := (others => 0);
+      begin
+         Reply (1 .. 3) := (2, 1, 6);
+         Put_32 (Reply, 5, Xid);
+         Put_IPv4 (Reply, 17, Yours);
+         Put_MAC (Reply, 29, MAC);
+         Put_32 (Reply, 237, 16#6382_5363#);
+         Reply (241 .. 243) := (53, 1, Kind);
+         Reply (244 .. 249) := (54, 4, 10, 0, 2, 2);
+         Reply (250 .. 251) := (51, 4);
+         Put_32 (Reply, 252, Lease);
+         Reply (256 .. 261) := (1, 4, 255, 255, 255, 0);
+         Reply (262 .. 267) := (3, 4, 10, 0, 2, 2);
+         Reply (268 .. 273) := (6, 4, 10, 0, 2, 3);
+         Reply (274) := 255;
+         Net.UDP.Put
+           (Datagram, Gateway_IP, Broadcast_Address, 67, 68, Reply);
+         L.Receive_Frame
+           (Now, IPv4_Frame (Our_MAC, Gateway_IP, Broadcast_Address,
+                             Net.IPv4.Protocol_UDP, Datagram));
+      end Answer;
+
+      ---------------
+      -- Last_Sent --
+      ---------------
+
+      function Last_Sent return Sent_Message is
+         Frame  : constant Octets := Last_Frame (Device);
+         Header : Net.IPv4.Header;
+         Parsed : Net.IPv4.Parse_Result;
+         Result : Sent_Message;
+         I      : Index := 14 + 20 + 8 + 241;
+      begin
+         Net.IPv4.Parse (Frame (15 .. Frame'Last), Header, Parsed);
+         Result.To := Header.Destination;
+         Result.From := Header.Source;
+         Result.Xid := Get_32 (Frame, 14 + 20 + 8 + 5);
+         Result.Ciaddr := Get_IPv4 (Frame, 14 + 20 + 8 + 13);
+         while I < Frame'Last and then Frame (I) /= 255 loop
+            case Frame (I) is
+               when 53 =>
+                  Result.Kind := Frame (I + 2);
+               when 50 =>
+                  Result.Requested := Get_IPv4 (Frame, I + 2);
+               when 54 =>
+                  Result.Server := Get_IPv4 (Frame, I + 2);
+               when others =>
+                  null;
+            end case;
+            I := I + 2 + Index (Frame (I + 1));
+         end loop;
+         return Result;
+      end Last_Sent;
+
+      ------------
+      -- Random --
+      ------------
+
+      function Random return Unsigned_32 is
+      begin
+         Next_Xid := Next_Xid + 1;
+         return Next_Xid;
+      end Random;
+
+      M     : Sent_Message;
+      Xid   : Unsigned_32;
+      Lease : constant Time := 86_400_000;
+
+   begin
+      L.Start (Our_MAC);
+      D.Start;
+      D.Set_Port_Receiver (68, C'Unchecked_Access);
+
+      --  The whole exchange.
+
+      C.Start (0, Random'Unrestricted_Access);
+      M := Last_Sent;
+      Check ("start with a DISCOVER, broadcast from 0.0.0.0",
+             C.Current_State = Net.DHCP_Clients.Selecting
+             and then M.Kind = 1 and then M.To = Broadcast_Address
+             and then M.From = Any_Address
+             and then C.Next_Deadline = 4_000);
+      Xid := M.Xid;
+
+      Answer (10, 2, Xid + 1, Our_IP);
+      Check ("an offer for another transaction is ignored",
+             C.Current_State = Net.DHCP_Clients.Selecting
+             and then C.Counts.Ignored = 1);
+      Answer (10, 2, Xid, Our_IP, MAC => Other_MAC);
+      Check ("and one for another card",
+             C.Current_State = Net.DHCP_Clients.Selecting
+             and then C.Counts.Ignored = 2);
+
+      Answer (20, 2, Xid, Our_IP);
+      M := Last_Sent;
+      Check ("an offer brings a REQUEST for it",
+             C.Current_State = Net.DHCP_Clients.Requesting
+             and then M.Kind = 3 and then M.Xid = Xid
+             and then M.Requested = Our_IP and then M.Server = Gateway_IP
+             and then M.To = Broadcast_Address);
+
+      Answer (30, 5, Xid, Our_IP);
+      Check ("the ACK binds the lease",
+             C.Current_State = Net.DHCP_Clients.Bound
+             and then L.Has_Address and then L.Address = Our_IP
+             and then L.Prefix = 24 and then L.Gateway = Gateway_IP
+             and then C.Server = Gateway_IP
+             and then C.Name_Server_Count = 1
+             and then C.Name_Server (1) = Other_IP);
+      Check ("and renews at half the lease",
+             C.Next_Deadline = 30 + Lease / 2);
+
+      --  Renewing, by unicast to the server, once its address is known.
+
+      L.Add_Static (Gateway_IP, Gateway_MAC);
+      Device.Sent := 0;
+      C.Tick (30 + Lease / 2 - 1);
+      Check ("nothing before the renewal time", Device.Sent = 0);
+      C.Tick (30 + Lease / 2);
+      M := Last_Sent;
+      Check ("renew with the server, from the lease's address",
+             C.Current_State = Net.DHCP_Clients.Renewing
+             and then M.Kind = 3 and then M.To = Gateway_IP
+             and then M.From = Our_IP and then M.Ciaddr = Our_IP
+             and then M.Requested = Any_Address);
+      Answer (30 + Lease / 2 + 5, 5, M.Xid, Our_IP);
+      Check ("the ACK extends the lease",
+             C.Current_State = Net.DHCP_Clients.Bound
+             and then C.Next_Deadline = 35 + Lease
+             and then C.Counts.Leases = 2);
+
+      --  No answer: rebind, then lose the lease.
+
+      declare
+         Start : constant Time := 35 + Lease / 2;
+      begin
+         C.Tick (35 + Lease);
+         Check ("renewing again",
+                C.Current_State = Net.DHCP_Clients.Renewing);
+         C.Tick (Start + Lease * 7 / 8);
+         M := Last_Sent;
+         Check ("rebind by broadcast at seven eighths",
+                C.Current_State = Net.DHCP_Clients.Rebinding
+                and then M.To = Broadcast_Address
+                and then M.Ciaddr = Our_IP);
+         C.Tick (Start + Lease);
+         M := Last_Sent;
+         Check ("the lease expires: no address, and a new DISCOVER",
+                C.Current_State = Net.DHCP_Clients.Selecting
+                and then not L.Has_Address and then M.Kind = 1
+                and then C.Counts.Expired = 1
+                and then C.Name_Server_Count = 0);
+      end;
+
+      --  Retries back off.
+
+      declare
+         Now : Time := 1_000_000_000;
+      begin
+         C.Start (Now, Random'Unrestricted_Access);
+         for Wait of Time_Array'(4_000, 8_000, 16_000, 32_000, 64_000,
+                                 64_000)
+         loop
+            Check ("a retry after" & Time'Image (Wait),
+                   C.Next_Deadline = Now + Wait);
+            Now := Now + Wait;
+            C.Tick (Now);
+         end loop;
+      end;
+
+      --  A REQUEST with no ACK gives up after Max_Requests, and a NAK
+      --  starts again.
+
+      declare
+         Now : constant Time := 2_000_000_000;
+      begin
+         C.Start (Now, Random'Unrestricted_Access);
+         Answer (Now, 2, Last_Sent.Xid, Our_IP);
+         for I in 1 .. Net.DHCP_Clients.Max_Requests - 1 loop
+            C.Tick (C.Next_Deadline);
+         end loop;
+         Check ("REQUESTs until Max_Requests",
+                C.Current_State = Net.DHCP_Clients.Requesting);
+         C.Tick (C.Next_Deadline);
+         Check ("then a DISCOVER",
+                C.Current_State = Net.DHCP_Clients.Selecting
+                and then Last_Sent.Kind = 1);
+
+         Answer (Now, 2, Last_Sent.Xid, Our_IP);
+         Answer (Now, 6, Last_Sent.Xid, Any_Address);
+         Check ("a NAK starts again",
+                C.Current_State = Net.DHCP_Clients.Selecting
+                and then C.Counts.Naks = 1 and then not L.Has_Address);
+      end;
+
+      --  After a restore: ask to keep the address.
+
+      Answer (10, 2, Last_Sent.Xid, Our_IP);
+      Answer (11, 5, Last_Sent.Xid, Our_IP);
+      C.Restored (100);
+      M := Last_Sent;
+      Check ("after a restore, REQUEST the address the link has",
+             C.Current_State = Net.DHCP_Clients.Rebooting
+             and then L.Address = Our_IP
+             and then M.Kind = 3 and then M.Requested = Our_IP
+             and then M.Server = Any_Address and then M.Ciaddr = Any_Address
+             and then M.To = Broadcast_Address);
+      Answer (105, 5, M.Xid, Our_IP);
+      Check ("an ACK keeps it",
+             C.Current_State = Net.DHCP_Clients.Bound
+             and then L.Address = Our_IP
+             and then C.Next_Deadline = 105 + Lease / 2);
+      C.Restored (200);
+      Answer (205, 6, Last_Sent.Xid, Any_Address);
+      Check ("a NAK clears it",
+             C.Current_State = Net.DHCP_Clients.Selecting
+             and then not L.Has_Address);
+
+      --  An address set by hand stops the client.
+
+      L.Set_Address (Our_IP, 24, Gateway_IP);
+      C.Stop;
+      Check ("stopped, with the address set by hand",
+             not C.Is_Running and then L.Has_Address
+             and then C.Next_Deadline = Time'Last);
+      Device.Sent := 0;
+      C.Tick (Time'Last - 1);
+      C.Restored (300);
+      Check ("and silent", Device.Sent = 0);
+   end Test_DHCP_Client;
 
    -----------------
    -- Test_Echoes --
@@ -1623,6 +2060,8 @@ begin
    Test_Pings;
    Test_UDP;
    Test_Datagrams;
+   Test_DHCP;
+   Test_DHCP_Client;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

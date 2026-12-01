@@ -26,6 +26,8 @@ with Rose.Interfaces.Time.Timer.Client;
 
 with Net.Addresses;
 with Net.Datagrams;
+with Net.DHCP;
+with Net.DHCP_Clients;
 with Net.Echoes;
 with Net.Ethernet;
 with Net.Links;
@@ -36,6 +38,7 @@ package body Net.Server is
    use type Rose.Capabilities.Capability;
    use type Rose.Words.Word_64;
    use type Interfaces.Unsigned_16;
+   use type Interfaces.Unsigned_32;
    use type Interfaces.Unsigned_64;
 
    package Stack_Server renames Rose.Interfaces.Network.Stack.Server;
@@ -300,6 +303,7 @@ package body Net.Server is
    Link      : aliased Net.Links.Link (Device'Access);
    Pinger    : Net.Pings.Pinger (Link'Access);
    Datagrams : Net.Datagrams.Endpoints (Link'Access);
+   DHCP      : aliased Net.DHCP_Clients.Client (Link'Access);
    The_Stack : aliased Stack_Object;
    Timer     : Rose.Interfaces.Time.Timer.Client.Timer_Client;
 
@@ -338,9 +342,10 @@ package body Net.Server is
    --  host's oldest echo if it has ended, rather than starting one.
 
    --  The test of a test install (self-tests on the kernel's command
-   --  line): take QEMU's address, and ask for the gateway's.
+   --  line): wait for DHCP to give QEMU's address, and ask for the
+   --  gateway's.
 
-   type Test_State is (Off, Waiting, Done);
+   type Test_State is (Off, Waiting_Address, Waiting, Done);
    Test : Test_State := Off;
 
    procedure Answer_Datagrams;
@@ -402,6 +407,9 @@ package body Net.Server is
    --  packets wait in the link's loop queue.
 
    function Random_16 return Interfaces.Unsigned_16;
+
+   function Random_32 return Interfaces.Unsigned_32;
+   --  Four bytes from Rose.Random, for DHCP's transaction identifiers.
    --  Two bytes from Rose.Random, which someone off the path shouldn't
    --  guess (#1260).
 
@@ -532,6 +540,13 @@ package body Net.Server is
       MAC   : MAC_Address;
       Found : Boolean;
    begin
+      if Test = Waiting_Address and then Link.Has_Address then
+         Put_Line ("net test: address " & Image (Link.Address)
+                   & " via " & Image (Link.Gateway) & ": ok");
+         Test := Waiting;
+         Link.Probe (Now, Link.Gateway);
+      end if;
+
       if Test = Waiting then
          Link.Lookup (Link.Gateway, MAC, Found);
          if Found then
@@ -607,14 +622,24 @@ package body Net.Server is
 
       Pinger.Start (Random_16);
       Datagrams.Start;
+      Datagrams.Set_Port_Receiver
+        (Net.DHCP.Client_Port, DHCP'Access);
 
       Stack_Server.Publish (Context, The_Stack'Access);
+
+      --  net configures itself (#299), as soon as it has a card.
+
+      if Has_Card then
+         DHCP.Start (Now, Random_32'Access);
+      end if;
 
       if Has_Card and then Has_Console
         and then Has_Argument (Command_Line_Cap, "self-tests")
       then
          Start_Test;
       end if;
+
+      Reschedule;
    end Create_Server;
 
    ------------------
@@ -921,10 +946,12 @@ package body Net.Server is
    is
       pragma Unreferenced (Item);
    begin
-      if Index > Name_Server_Total then
+      if Index <= DHCP.Name_Server_Count then
+         return Image (DHCP.Name_Server (Index));
+      elsif Index - DHCP.Name_Server_Count > Name_Server_Total then
          raise Constraint_Error with "net: no such name server";
       end if;
-      return Image (Name_Servers (Index));
+      return Image (Name_Servers (Index - DHCP.Name_Server_Count));
    end Name_Server;
 
    -----------------------
@@ -937,7 +964,7 @@ package body Net.Server is
    is
       pragma Unreferenced (Item);
    begin
-      return Name_Server_Total;
+      return DHCP.Name_Server_Count + Name_Server_Total;
    end Name_Server_Count;
 
    ------------
@@ -1019,6 +1046,7 @@ package body Net.Server is
       Timer_Due := Time'Last;
       Link.Tick (Current);
       Pinger.Tick (Current);
+      DHCP.Tick (Current);
       Check_Test;
       Answer_Echoes;
       Answer_Datagrams;
@@ -1125,6 +1153,16 @@ package body Net.Server is
         + Interfaces.Unsigned_16 (Random (2));
    end Random_16;
 
+   ---------------
+   -- Random_32 --
+   ---------------
+
+   function Random_32 return Interfaces.Unsigned_32 is
+   begin
+      return Interfaces.Unsigned_32 (Random_16) * 65_536
+        + Interfaces.Unsigned_32 (Random_16);
+   end Random_32;
+
    -------------
    -- Receive --
    -------------
@@ -1204,7 +1242,11 @@ package body Net.Server is
    overriding procedure Renew_Lease (Item : in out Stack_Object) is
       pragma Unreferenced (Item);
    begin
-      raise Program_Error with "net: no DHCP yet (#299)";
+      if not DHCP.Is_Running then
+         raise Constraint_Error with "net: not using DHCP";
+      end if;
+      DHCP.Renew (Now);
+      Reschedule;
    end Renew_Lease;
 
    ----------------
@@ -1213,7 +1255,8 @@ package body Net.Server is
 
    procedure Reschedule is
       Deadline : constant Time :=
-        Time'Min (Link.Next_Deadline, Pinger.Next_Deadline);
+        Time'Min (Time'Min (Link.Next_Deadline, Pinger.Next_Deadline),
+                  DHCP.Next_Deadline);
    begin
       if Link.Has_Looped then
          declare
@@ -1291,7 +1334,13 @@ package body Net.Server is
          Card.Notify (Card_Signal);
       end if;
 
+      --  The lease may have ended while the system was down, or the
+      --  machine moved: DHCP confirms the address (ADR 0007, section 6).
+
+      DHCP.Restored (Now);
+
       Answer_Echoes;
+      Reschedule;
    end Restored;
 
    --------------
@@ -1502,6 +1551,7 @@ package body Net.Server is
          raise Constraint_Error with "net: the prefix is too long";
       end if;
 
+      DHCP.Stop;
       Name_Server_Total := 0;
       Link.Set_Address (Own, Prefix_Length, Router);
       Reschedule;
@@ -1531,12 +1581,8 @@ package body Net.Server is
 
    procedure Start_Test is
    begin
-      The_Stack.Set_Static ("10.0.2.15", 24, "10.0.2.2");
-      Put_Line ("net test: address " & The_Stack.Local_Address
-                & " via " & The_Stack.Gateway & ": ok");
-      Test := Waiting;
-      Link.Probe (Now, Link.Gateway);
-      Reschedule;
+      Test := Waiting_Address;
+      Check_Test;
    end Start_Test;
 
    ----------------
@@ -1556,7 +1602,12 @@ package body Net.Server is
    overriding procedure Use_Dhcp (Item : in out Stack_Object) is
       pragma Unreferenced (Item);
    begin
-      raise Program_Error with "net: no DHCP yet (#299)";
+      if not Has_Card then
+         raise Constraint_Error with "net: no card";
+      end if;
+      Name_Server_Total := 0;
+      DHCP.Start (Now, Random_32'Access);
+      Reschedule;
    end Use_Dhcp;
 
 end Net.Server;
