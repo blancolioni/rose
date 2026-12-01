@@ -181,12 +181,15 @@ console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
     || fail "the Timer test didn't run from petal"
 
 # Petal gives run_self_tests the network's Remote_Hosts and Status
-# (#1188), so the Network echo test runs from the prompt as well, when
-# the machine has a card.
+# (#1188), so the Network echo and datagram tests run from the prompt as
+# well, when the machine has a card. The datagram test asks QEMU's DNS
+# forwarder (#298).
 if [ "$NETWORK_CARD" = virtio ]; then
-    console_since "$mark" | grep -a "Network echo test" \
-        | grep -q -v "skipped" \
-        || fail "the Network echo test didn't run from petal"
+    for test in "Network echo test" "Network datagram test"; do
+        console_since "$mark" | grep -a "$test" \
+            | grep -q -v "skipped" \
+            || fail "the $test didn't run from petal"
+    done
 fi
 
 # The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
@@ -384,6 +387,15 @@ if [ "$NETWORK_CARD" = virtio ]; then
     wait_for_console "^2 sent, 2 received" 30 "$mark" \
         || { console_since "$mark"; fail "ping from the prompt had no replies"; }
 fi
+
+# 127.0.0.1 is the host itself, with or without a card or an address
+# (#1318): net delivers the echoes itself, and none reaches the wire.
+mark=$(console_mark)
+type_text "ping -c 2 127.0.0.1
+"
+wait_for_console "^2 sent, 2 received" 30 "$mark" \
+    || { console_since "$mark"; fail "ping 127.0.0.1 had no replies"; }
+
 mark=$(console_mark)
 type_text "ping 10.0.2
 "

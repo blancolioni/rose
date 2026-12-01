@@ -3,6 +3,7 @@ with Tests.Banks;
 with Tests.Cap_Sets;
 with Tests.Clock;
 with Tests.Containers;
+with Tests.Direct;
 with Tests.Directories;
 with Tests.Display;
 with Tests.Dispatching;
@@ -67,6 +68,7 @@ package Tests.Suite is
                    Tests.Directories.Version_Test'Access,
                    Tests.Kinds.Kind_Test'Access,
                    Tests.Records.Records_Test'Access,
+                   Tests.Direct.Direct_Test'Access,
                    Tests.Users.User_Test'Access,
                    Tests.Users.Session_Test'Access,
                    Tests.Numerics.Numerics_Test'Access,
@@ -109,6 +111,7 @@ package Tests.Suite is
                    Tests.Replacement.Replace_Kinds_Test'Access,
                    Tests.Replacement.Replace_User_Test'Access,
                    Tests.Network.Echo_Test'Access,
+                   Tests.Network.Datagram_Test'Access,
                    Tests.Signed.Signed_Test'Access);
 
 end Tests.Suite;
