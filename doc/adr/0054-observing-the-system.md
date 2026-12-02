@@ -1,0 +1,135 @@
+# 54. Observing processes, memory and load
+
+- **Status:** Proposed
+- **Date:** 2026-12-02
+- **Related:** #1341 (this decision), #198 (`ps` and `stats`), #1266 (inspecting another process's caps), #1038 (`caps`), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0048](0048-records-and-views.md) (records), [ADR 0049](0049-text-renderings.md) (text renderings)
+
+## Context
+
+Nothing inside Rose can see what the system is doing. The kernel draws a status line on the console every 20 ticks, with the current process, the tick count, page faults, store reads, dirty pages, physical memory and the kernel heap. Everything else goes to the serial log. A user can't ask which processes are running, how much memory one uses, how busy the machine is, or what a process's caps really are.
+
+Some of the numbers exist:
+
+- **The kernel** has a table of processes, with each one's name, state and priority, and a count of page faults. It counts ticks, but doesn't charge them to processes, and doesn't count invocations.
+- **mem** counts each process's faults by kind, and knows its segments and the pages mapped for it.
+- **The store** knows each bank's pages and regions (`Storage.Bank.Get_Usage`), and which process owns which bank (`Storage.Process_Banks`).
+
+What's missing is a way to read these from a program, and a rule for who may read what.
+
+On Unix, `ps` shows every process on the machine to every user, with a few fields hidden by uid, and `/proc` puts the same in the file system. Neither fits Rose. There is no global namespace to put `/proc` in, and no uid to filter by. What a process may do is what its caps allow, and observing is something it does, so it needs a cap like anything else.
+
+Two things limit what observing may show:
+
+- **A holder never learns what its own caps are** (#1038). It may be given a cap without learning which process serves it, or which object or operation it names, so that proxies and membranes stay opaque.
+- **A process's authority over others comes from banks** (ADR 0015). A process runs against a bank, and whoever holds that bank can end it, or anything below it. The system, each user and each session have a bank (#450).
+
+## Decision
+
+### 1. What you may observe is what your bank holds
+
+- **An observer is scoped to a bank.** It sees the processes whose banks are that bank or below it, and nothing else. A session's observer sees the session's jobs, a user's sees all of that user's sessions, and the system's sees everything.
+- **The authority to observe is a read-only view of a bank,** `Storage.Bank_Observer`, which `Storage.Bank` gives with `Observer`. It can't reserve storage, make sub-banks or destroy anything, as ADR 0036's `Directory` is a read-only view of a writable directory. Whoever holds a bank can already end everything under it, so seeing it grants nothing new.
+- **At the edge of the scope, only interfaces show.** A cap held by a process in scope may be served by a process outside it. The observer then shows the cap's interface and operation, but not which process serves it or the server's identifier. So a user sees what their programs hold, but not how the system's servers are arranged.
+
+### 2. Roles
+
+```
+role Processes.Session_Observer_Service : Storage.Bank_Observer;
+role Processes.User_Observer_Service : Storage.Bank_Observer;
+role Processes.System_Observer_Service : Storage.Bank_Observer
+  with Category => "observe";
+role System.Statistics_Service : System.Statistics;
+```
+
+- **Petal gives the session and user observers** from the banks it already holds (#517). They're public: a user can always see their own processes.
+- **The system observer is categorised,** and comes from the rights broker (ADR 0021): `sudo observe ps`. Seeing every user's processes, and how the system's servers are arranged, is an administrator's authority.
+- **`System.Statistics` is public** (section 5). It gives totals only, no process names or counts per process.
+
+### 3. What an observer shows of a process
+
+`Processes.Observer` (served by the `observe` server, section 6) gives a list (ADR 0048) of `Core.Processes.Process_Info` records:
+
+| Field | Type | From |
+|---|---|---|
+| `Process` | the process's object id | kernel |
+| `Name` | `String` | kernel |
+| `State` | ready, running, waiting to receive, waiting for a reply, waiting for a page, ended | kernel |
+| `Priority` | `Natural` | kernel |
+| `CPU_Time` | `Core.Units.Duration` | kernel, ticks charged while it runs (section 4) |
+| `Invocations` | `Word_64`, calls and sends made | kernel |
+| `Received` | `Word_64`, messages delivered to it | kernel |
+| `Faults` | `Word_64`, page faults | mem |
+| `Resident` | `Core.Units.Bytes`, pages mapped for it now | mem |
+| `Reserved` | `Core.Units.Bytes`, pages reserved from its bank and the banks below it | store |
+| `Bank` | the bank's index | store |
+| `Parent_Bank` | the index of the bank it was launched against | store |
+| `Started` | `Core.Units.Time` | kernel: the tick count when it was created, which `observe` turns into a time with the clock |
+| `Persistent` | `Boolean`, false for a transient process (#524) | mem |
+
+- **A list, not a table of text.** `ps` writes the records to its standard output, and petal shows them through `render` (#1217), as `list` does for files. `ps | sort CPU_Time` and `ps | filter …` work with no code in `ps` for them.
+- **The record only gains fields,** at its end, each with a default (ADR 0048, section 4).
+- **Counters cover the process's whole life,** across restores, because a process outlives a boot. They are saved with the process in a checkpoint.
+- **`Caps (Process)`** gives a list of `Core.Processes.Cap_Info`: for each slot in use, its kind (endpoint, reply, kernel or none), its interface and operation (the endpoint id), its access flags, whether it is still valid, and its server's object id and identifier if the server is in scope (section 1). This is #1266's inspection. The process being looked at learns nothing from it. `Rose.Endpoint_Names`, generated from `endpoint-ids.txt`, turns endpoint ids into names for display.
+
+### 4. Load is counters, and observers compute rates
+
+- **The kernel counts; it doesn't average.** It charges each tick to the running process, or to idle if there is none. It also counts each process's invocations and messages received. These are plain counters that only go up.
+- **A rate is two readings apart.** "How busy" is the change in busy ticks divided by the change in all ticks, over whatever window the reader chooses. A `top`-like command reads twice, a second apart. Nothing in the kernel holds a window or a decay constant.
+- **The ready queue's length** is a reading, not a counter. It is in `System.Statistics` (section 5) for anyone who wants to see contention as it happens.
+- **A tick is 10 ms,** so CPU time is accurate to a tick, and a process that runs for less than a tick between two others may not be charged at all. Better accounting, with the time-stamp counter at each switch, can come later without changing the interface.
+
+### 5. Statistics for the whole system
+
+`System.Statistics` gives one `Core.System.Statistics` record, which `stats` writes:
+
+- **Time:** ticks since boot, busy ticks and idle ticks, and `Time.Clock`'s monotonic reading.
+- **Processes:** how many there are, how many are ready, and the limit.
+- **Memory:** physical pages in all, free, mapped and dirty, and the kernel heap's used and free bytes.
+- **Storage:** the root bank's pages and regions, and the store's reads and writes.
+- **Checkpoints:** when the last one ended, how long it took, and how many pages it wrote.
+
+These are totals, as the status line shows them now. They say how busy the machine is, which anyone at it can tell from how it responds, and nothing about which process is doing what. So the role is public.
+
+### 6. Where it is served
+
+- **The sources keep their own numbers.** The kernel keeps per-process counters in its process table, mem keeps faults and mapped pages, and the store keeps banks and their usage.
+- **A persistent server, `observe`, puts them together** and applies the scope. Init launches it, with a new kernel cap to read the process table and each process's cap slots, and caps for mem's and the store's new read-only interfaces. Nothing else holds those caps, so the scope can't be bypassed.
+- **It decides scope with the store's table** of which process owns which bank, which already survives a restore.
+- **It keeps no copies.** Each reading goes to the sources, so a list is as fresh as the call that makes it. A list is read process by process, so it isn't one instant, but each record is.
+- **It serves one `Processes.Observer` for each `Bank_Observer` it is shown,** and `System.Statistics` to anyone.
+
+### 7. Not in this decision
+
+- **Changing anything.** Ending, pausing or changing the priority of a process needs `Process_Control`, or the bank, not an observer.
+- **Trace flags and log levels** at run time (#198). Changing what a server logs is a change to the server, with authority of its own, and needs its own decision.
+- **Network counters,** which `Network.Status` will gain separately.
+
+## Consequences
+
+- **`ps`, `stats`, a `top`-like command and the cap inspection of #1266 can be written,** each as a short command over records.
+- **A user sees their own processes and nothing else** without asking anyone, and an administrator sees everything with `sudo observe`.
+- **Narrowing can be shown.** A command given `home` as `in Directory` holds `Directory` caps and not `Writable_Directory` ones, and `ps` and its cap listing show that while it runs.
+- **The kernel does a little more on each tick and each invocation:** one counter each. Its process entry grows by a few words, which the checkpoint saves.
+- **The status line can stay,** for the console during boot, or go once `stats` and a status bar on the display (project 54) replace it.
+- **Proxies and membranes stay opaque** to the processes inside them, and the system's arrangement stays hidden from a user, while a user can still see their own programs in full.
+
+## Alternatives considered
+
+- **`/proc`, or special files under `//system`** (ADR 0035). A directory entry is the same for everyone who can reach it, but what an observer may see depends on the bank it holds. It would also turn records back into text that every reader parses again.
+- **One public `ps` that shows everything.** That gives every user a map of every server and every other user's programs, which Rose otherwise keeps behind caps.
+- **A categorised role for everything,** so that even your own processes need `sudo`. Seeing your own programs is part of using them, and the bank already gives you more than seeing.
+- **Load averages in the kernel,** Unix's decaying one, five and fifteen minute figures. These are three arbitrary windows computed whether anyone reads them or not. Counters let a reader choose its window, and cost the kernel nothing between readings.
+- **A process describes its own caps.** #1038 rejected this: a holder that could see through its caps would see through proxies and membranes.
+- **Each source serves observers directly,** without `observe`. Each would then apply the scope itself, three times with three chances to get it wrong, and a process list would need three calls for each process.
+
+## Implementation
+
+1. IDL: `Storage.Bank_Observer` and `Bank.Observer`; `Processes.Observer`; `System.Statistics`; `Core.Processes.Process_Info`, `Core.Processes.Cap_Info` and `Core.System.Statistics`; the four roles, with the system observer's category.
+2. Kernel: ticks charged to processes and to idle, invocation and receive counters, the start time, saving them in a checkpoint, and a kernel cap that reads a process's entry and its cap slots (ADR 0023).
+3. mem and the store: read-only interfaces for faults, mapped pages, physical memory, banks and I/O counters.
+4. The `observe` server, launched by init, and the rights broker's table entry for `observe`.
+5. Petal: binding the session and user observer roles.
+6. `Rose.Endpoint_Names` from `endpoint-ids.txt` (#1266).
+7. Commands: `ps` (with `--caps PROCESS` or a `caps` argument, as #1266 decides) and `stats`.
+8. Tests: a self test that scope holds (a session observer doesn't see another session's processes, and doesn't see servers outside it), and a `test-boot` check that `ps` lists itself.
+9. The Rose Book: a section on observing the system.
