@@ -1,0 +1,26 @@
+command Rose.Core.Pipe : Caps.Create_Endpoint
+  with Summary     => "Carry a stream from one command to another.",
+       Description => """
+          Pipe joins two commands in a pipeline (ADR 0055): what is
+          written to Input is read from Output, in order. It holds what
+          has been written and not yet read, up to a limit. A read from
+          an empty pipe waits until something is written, and a write
+          that doesn't fit waits until the reader has made room, so each
+          side goes at the other's pace.
+          Releasing Input ends the stream: once everything written has
+          been read, every read returns nothing, which is the end of the
+          file (ADR 0011). Releasing Output closes the pipe: a write that
+          is waiting fails, and so does every later one, so a producer
+          whose reader has gone stops.
+          Petal launches a pipe in a bank of its own for each join in a
+          pipeline, and destroys the bank when the pipeline ends.
+          """,
+       Server      => Pipe_Server.Start_Server
+is
+   Input : out Streams.Releasable_Writer
+     with Help => "the writer, for the producer; releasing it ends the"
+                  & " stream";
+   Output : out Streams.Releasable_Reader
+     with Help => "the reader, for the consumer; releasing it closes the"
+                  & " pipe";
+end Rose.Core.Pipe;
