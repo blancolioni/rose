@@ -25,6 +25,7 @@ package body Session_Run is
    System_Cap   : Rose.Capabilities.Capability := Null_Cap;
    Hosts_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   Resolver_Cap : Rose.Capabilities.Capability := Null_Cap;
    Windows_Cap  : Rose.Capabilities.Capability := Null_Cap;
 
    procedure Release_Window;
@@ -46,6 +47,7 @@ package body Session_Run is
       System   : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
+      Resolver : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability)
    is
    begin
@@ -59,6 +61,7 @@ package body Session_Run is
       System_Cap := System;
       Hosts_Cap := Hosts;
       Status_Cap := Status;
+      Resolver_Cap := Resolver;
       Windows_Cap := Windows;
    end Keep;
 
@@ -102,7 +105,7 @@ package body Session_Run is
       begin
 
          --  Petal's roles and its User argument, as the console
-         --  supervisor gives them (#526, #1280, #1188, #1270). The call
+         --  supervisor gives them (#526, #1280, #1188, #1270, #300). The call
          --  returns when petal logs out.
 
          Rose.Core.Petal_Client.Call
@@ -121,6 +124,7 @@ package body Session_Run is
             System_Directory => System_Cap,
             Remote_Hosts_Service => Hosts_Cap,
             Status_Service   => Status_Cap,
+            Resolver_Service => Resolver_Cap,
             Window_Service   => Windows_Cap,
             User             => User_Cap);
       end;

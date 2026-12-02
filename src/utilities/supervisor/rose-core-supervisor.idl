@@ -2,7 +2,8 @@ command Rose.Core.Supervisor
   : Screens.Console, Caps.Create_Endpoint, Caps.Rescind_Cap,
     Caps.Create_Signal, Commands.Find_Command, Time.Timer_Service, Time.Clock_Service,
     Users.Rights_Service, Files.System_Directory,
-    Network.Remote_Hosts_Service, Network.Status_Service
+    Network.Remote_Hosts_Service, Network.Status_Service,
+    Network.Resolver_Service
   with Summary     => "Run login and sessions at the console.",
        Description => """
           The supervisor owns the console's sign-in (#512, #526). It is

@@ -34,4 +34,18 @@ package Tests.Network is
    --  network has no address five seconds on, as on a machine with no
    --  card.
 
+   function Resolver_Test return Boolean;
+   --  Names (#300), through the Resolver that Run_Self_Tests is given for
+   --  its Resolver_Service role:
+   --
+   --  - example.org has an address, from QEMU's DNS forwarder, and has
+   --    the same one when it is asked again, from dns's cache;
+   --  - an address is a host as it is, with no query;
+   --  - nothing.invalid has no address: .invalid never has (RFC 6761);
+   --  - a name with an empty label is refused.
+   --
+   --  Skipped as the echo test is, and without the role. It needs the
+   --  machine that runs QEMU to resolve names, as the datagram test needs
+   --  it to answer.
+
 end Tests.Network;

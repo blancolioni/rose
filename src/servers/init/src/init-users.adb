@@ -814,6 +814,7 @@ package body Init.Users is
       System          : Rose.Capabilities.Capability;
       Hosts           : Rose.Capabilities.Capability;
       Status          : Rose.Capabilities.Capability;
+      Resolver        : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -857,6 +858,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Network.Remote_Hosts_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Status_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Resolver_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.System_Calls.Send_Caps
@@ -872,6 +874,7 @@ package body Init.Users is
           System,
           Hosts,
           Status,
+          Resolver,
           Auth,
           Sessions));
       Rose.Launch_Calls.Send_Names (Params);

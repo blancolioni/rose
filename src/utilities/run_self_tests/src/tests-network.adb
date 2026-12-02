@@ -10,6 +10,7 @@ with Rose.Interfaces.Network.Host;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Time.Timer.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
+with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Objects;
 
@@ -361,5 +362,90 @@ package body Tests.Network is
 
       return True;
    end Network_Ready;
+
+   -------------------
+   -- Resolver_Test --
+   -------------------
+
+   function Resolver_Test return Boolean is
+      Passed : Boolean := True;
+
+      function Address_Of
+        (Resolver : in out Rose.Interfaces.Network.Resolver.Client
+           .Resolver_Client;
+         Name     : String)
+         return String;
+      --  The address that Resolver.Resolve (Name) gives, or "" if it
+      --  fails.
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      ----------------
+      -- Address_Of --
+      ----------------
+
+      function Address_Of
+        (Resolver : in out Rose.Interfaces.Network.Resolver.Client
+           .Resolver_Client;
+         Name     : String)
+         return String
+      is
+      begin
+         declare
+            Host : Rose.Interfaces.Network.Host.Host_Object'Class :=
+              Resolver.Resolve (Name);
+         begin
+            return Host.Address;
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            return "";
+      end Address_Of;
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+   begin
+      Ada.Text_IO.Put ("Network resolver test");
+
+      if not Network_Ready then
+         return True;
+      elsif Tests.Registry.Resolver = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no resolver)");
+         return True;
+      end if;
+
+      declare
+         Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client :=
+           Rose.Interfaces.Network.Resolver.Client.From_Cap
+             (Tests.Registry.Resolver);
+         Gate     : constant String := Address_Of (Resolver, Gateway);
+         First    : constant String := Address_Of (Resolver, "example.org");
+         Again    : constant String :=
+           Address_Of (Resolver, "Example.ORG.");
+         Invalid  : constant String :=
+           Address_Of (Resolver, "nothing.invalid");
+         Empty    : constant String :=
+           Address_Of (Resolver, "example..org");
+      begin
+         Check ("an address resolves to '" & Gate & "'", Gate = Gateway);
+         Check ("example.org has no address", First /= "");
+         Check ("example.org is '" & Again & "' the second time",
+                Again = First);
+         Check ("nothing.invalid has an address", Invalid = "");
+         Check ("a name with an empty label", Empty = "");
+      end;
+
+      return Passed;
+   end Resolver_Test;
 
 end Tests.Network;
