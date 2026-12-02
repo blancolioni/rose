@@ -29,7 +29,7 @@ end Rose.Core.Pipe;
 
 - **It holds a bounded buffer.** A `Read` from an empty pipe waits until something is written, and a `Write` to a full one waits until there is room. The waiting call is deferred (#1072), so the pipe goes on serving the other side.
 - **Releasing `Input` ends the stream** (ADR 0010). Once the reader has had everything, each `Read` returns nothing, which is end of file (ADR 0011). Unlike the console's end of file, it stays: every later `Read` returns nothing too.
-- **Releasing `Output` closes the pipe.** A waiting `Write`, and every later one, fails with `Closed`, so a producer whose consumer has stopped reading stops too, and doesn't wait for ever.
+- **Releasing `Output` closes the pipe.** A waiting `Write` fails with `Closed`, and every later one fails, since the writer is gone, so a producer whose consumer has stopped reading stops too, and doesn't wait for ever.
 - **Petal launches each pipe in a sub-bank of its own,** as it does `render`, and destroys the bank when the pipeline ends. Anything left in it goes with the bank.
 
 ### 2. A runner holds each call that petal can't
