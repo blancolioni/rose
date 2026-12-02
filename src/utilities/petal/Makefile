@@ -14,11 +14,13 @@ petal:
 	mkdir -p build/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-petal.idl
-	$(USER_IDLE) --command-client ../render/rose-core-render.idl
+	$(USER_IDLE) --command-client ../render/rose-core-render.idl \
+	    ../pipe/rose-core-pipe.idl
 	gprbuild petal.gpr $(GPRBUILD_CARGS)
 
-# The decisions of sudo, and of how a stream reaches its consumer (#1216),
-# are plain Ada, so they are tested on the host.  CI runs them.
+# The decisions of sudo, of how a stream reaches its consumer (#1216),
+# and of the stages of a pipeline (#341), are plain Ada, so they are
+# tested on the host.  CI runs them.
 
 .PHONY: test
 
@@ -27,3 +29,7 @@ test:
 	cd build/test && gnatmake -gnata -I../../src -I../../src/launch \
 	    ../../test/privileges_test.adb && ./privileges_test
 	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 	    -I../../src -I../../src/launch -I../../../../library 	    -I../../../../library/rose 	    ../../test/stream_types_test.adb && ./stream_types_test
+	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
+	    -I../../src -I../../src/launch -I../../../../library \
+	    -I../../../../library/rose \
+	    ../../test/command_lines_test.adb && ./command_lines_test

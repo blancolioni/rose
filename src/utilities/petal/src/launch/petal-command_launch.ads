@@ -48,6 +48,10 @@ package Petal.Command_Launch is
    --  current directory (#342, #343). "> name" sends the command's
    --  standard output to the file name in the current directory,
    --  replacing it, and ">> name" adds to it; the file changes only if
-   --  the command completes (#338).
+   --  the command completes (#338). "first | second" runs a pipeline
+   --  (ADR 0055): the commands run at once, each one's standard output
+   --  the next one's standard input, through a pipe. Only the last can
+   --  redirect its output, and then the file changes only if every
+   --  command completes.
 
 end Petal.Command_Launch;

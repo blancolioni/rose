@@ -1,0 +1,16 @@
+command Rose.Core.Stage
+  with Summary     => "Run a command in a pipeline, for petal.",
+       Description => """
+          Stage runs one command of a pipeline (ADR 0055), so that petal
+          can wait for the others one at a time. Petal gives it the
+          command's endpoint, and up to three caps to release when the
+          command ends, and then the command's launch call, as it would
+          make it itself. Stage replies at once, makes the call, and
+          waits for it in petal's place. When the command ends, stage
+          releases those caps, which ends the next stage's input. Petal's
+          third call waits for that, and gets the command's reply.
+          Stage is started by petal, not from the prompt: run there, it
+          fails.
+          """
+is
+end Rose.Core.Stage;

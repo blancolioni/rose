@@ -20,7 +20,8 @@ import time
 
 NAMES = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot", ",": "comma",
          "_": "shift-minus", ":": "shift-semicolon", "/": "slash",
-         ">": "shift-dot", "<": "shift-comma"}
+         ">": "shift-dot", "<": "shift-comma",
+         "|": "shift-backslash"}
 
 
 def key(character):
