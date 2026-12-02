@@ -1,6 +1,5 @@
 with Rose.Console_IO;
 with Rose.Limits;
-with Rose.Words;
 
 with Rose.Invocation;
 with Rose.System_Calls.Client;
@@ -56,17 +55,25 @@ package body Mem.Calls is
    ---------------------
 
    procedure Copy_Saved_Page
-     (Physical : Rose.Addresses.Physical_Page_Address;
-      Buffer   : System.Address)
+     (Physical      : Rose.Addresses.Physical_Page_Address;
+      Buffer        : System.Address;
+      Fault_Waiting : out Boolean)
    is
+      use type Rose.Words.Word;
+      use type Rose.Invocation.Parameter_Word_Index;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
       Rose.System_Calls.Initialize_Send (Params, Copy_Saved_Page_Cap);
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Physical));
       Rose.System_Calls.Send_Buffer
         (Params, Rose.Limits.Page_Size, Buffer, Writable => True);
-      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Words (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
+
+      Fault_Waiting :=
+        not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Last_Sent_Word >= 1
+        and then Params.Data (1) /= 0;
    end Copy_Saved_Page;
 
    ---------------------
@@ -355,6 +362,50 @@ package body Mem.Calls is
 
       end if;
    end Map;
+
+   ------------------------
+   -- Next_Pending_Fault --
+   ------------------------
+
+   procedure Next_Pending_Fault
+     (Found    : out Boolean;
+      Object   : out Rose.Objects.Object_Id;
+      Virtual  : out Rose.Words.Word;
+      Physical : out Rose.Words.Word;
+      Action   : out Rose.Words.Word)
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word;
+      use Rose.Invocation;
+      Params : aliased Rose.Invocation.Invocation_Record;
+      First  : constant Parameter_Word_Index :=
+                 Parameter_Word_Index (1 + Object_Id_Words);
+      --  The page's word, after the flag and the object id.
+   begin
+      Found := False;
+      Object := 0;
+      Virtual := 0;
+      Physical := 0;
+      Action := 0;
+
+      if Next_Pending_Fault_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Next_Pending_Fault_Cap);
+      Rose.System_Calls.Receive_Words (Params, 1 + Object_Id_Words + 3);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Error) or else Params.Data (0) = 0 then
+         return;
+      end if;
+
+      Found := True;
+      Object := Rose.System_Calls.Get_Object_Id (Params, 1);
+      Virtual := Params.Data (First);
+      Physical := Params.Data (First + 1);
+      Action := Params.Data (First + 2);
+   end Next_Pending_Fault;
 
    -----------------
    -- Unload_Page --

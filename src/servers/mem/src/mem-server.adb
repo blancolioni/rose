@@ -67,17 +67,21 @@ package body Mem.Server is
 
    type Held_Fault is
       record
-         Object  : Rose.Objects.Object_Id;
-         Virtual : Rose.Words.Word;
-         Action  : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+         Object   : Rose.Objects.Object_Id;
+         Virtual  : Rose.Words.Word;
+         Physical : Rose.Words.Word;
+         Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
       end record;
 
    Held_Faults : array (1 .. Rose.Limits.Max_Processes) of Held_Fault;
    Held_Count  : Natural := 0;
    --  Faults that found no page, with a checkpoint on the way that will
-   --  let mem free pages again. A process has one fault at a time. They
-   --  are handled again when mem's part of the checkpoint is done (ADR
-   --  0028, section 6; #974).
+   --  let mem free pages again, and faults that came while mem wrote a
+   --  checkpoint and that it doesn't serve then (#1336). A process has
+   --  one fault at a time. They are handled again when mem's part of the
+   --  checkpoint is done (ADR 0028, section 6; #974), with the frame that
+   --  the kernel reported, so that a mapped page is not taken for one
+   --  that is absent.
 
    procedure Ask_For_Checkpoint;
    --  If mem needs a checkpoint, to empty its table of changes or to
@@ -87,14 +91,22 @@ package body Mem.Server is
    --  next message (#950).
 
    procedure Handle_Fault
-     (Object   : Rose.Objects.Object_Id;
-      Virtual  : Rose.Words.Word;
-      Physical : Rose.Words.Word;
-      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
-      May_Wait : Boolean);
+     (Object        : Rose.Objects.Object_Id;
+      Virtual       : Rose.Words.Word;
+      Physical      : Rose.Words.Word;
+      Action        : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait      : Boolean;
+      In_Checkpoint : Boolean := False);
    --  Page_Fault, or a held fault handled again. A fault that finds no
    --  page is held if May_Wait and a checkpoint will free pages, and
-   --  otherwise fails its process.
+   --  otherwise fails its process. In_Checkpoint says that mem is
+   --  writing a checkpoint: then only a fault on an absent page that is
+   --  not shared is served, and any other is held until mem's part is
+   --  done (ADR 0030, section 7, as amended by #1336).
+
+   procedure Serve_Pending_Faults;
+   --  While mem writes a checkpoint, take the page faults that wait for
+   --  it, and serve or hold each one (#1336).
 
    procedure Replay_Held_Faults;
    --  Handle the held faults again, after mem's part of a checkpoint.
@@ -535,7 +547,8 @@ package body Mem.Server is
       --  saved.
 
       Mem.Cleaning.Prepare_Checkpoint;
-      Mem.Checkpoints.Checkpoint;
+      Mem.Virtual_Map.Start_Checkpoint;
+      Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
       Drain_Ended;
 
       --  Whether it asked for this one or not, mem can page out again,
@@ -662,6 +675,7 @@ package body Mem.Server is
       Add_Copy_Frames_Cap := Get_Cap (12);
       Copy_Saved_Page_Cap := Get_Cap (13);
       End_Page_Copies_Cap := Get_Cap (14);
+      Next_Pending_Fault_Cap := Get_Cap (15);
 
       --  Nothing reads the cap set again (#826).
 
@@ -895,11 +909,12 @@ package body Mem.Server is
    ------------------
 
    procedure Handle_Fault
-     (Object   : Rose.Objects.Object_Id;
-      Virtual  : Rose.Words.Word;
-      Physical : Rose.Words.Word;
-      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
-      May_Wait : Boolean)
+     (Object        : Rose.Objects.Object_Id;
+      Virtual       : Rose.Words.Word;
+      Physical      : Rose.Words.Word;
+      Action        : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait      : Boolean;
+      In_Checkpoint : Boolean := False)
    is
       use type Rose.Capabilities.Capability;
       use Rose.Addresses;
@@ -968,6 +983,22 @@ package body Mem.Server is
         or else not Mem.Page_Table.Has_Element
           (Mem.Page_Table.Find (Pid, Virtual_Page));
 
+      --  While mem writes a checkpoint, a page that it maps is clean, so
+      --  the checkpoint, which goes through the dirty pages, doesn't
+      --  see it. A page of a shared segment, or a first write, which
+      --  makes a page dirty, waits until mem's part is done (ADR 0030,
+      --  section 7, as amended by #1336). Serve_Pending_Faults keeps room
+      --  for it.
+
+      if In_Checkpoint
+        and then (not Absent
+                  or else Mem.Processes.Shared_Page (Pid, Virtual_Page) /= 0)
+      then
+         Held_Count := Held_Count + 1;
+         Held_Faults (Held_Count) := (Object, Virtual, Physical, Action);
+         return;
+      end if;
+
       if Absent
         and then Mem.Processes.Shared_Page (Pid, Virtual_Page) /= 0
       then
@@ -1030,7 +1061,8 @@ package body Mem.Server is
                --  process waits for it (ADR 0028, section 6).
 
                Held_Count := Held_Count + 1;
-               Held_Faults (Held_Count) := (Object, Virtual, Action);
+               Held_Faults (Held_Count) :=
+                 (Object, Virtual, Physical, Action);
 
             elsif not Have_Page then
                Mem.Processes.Fault_Process (Pid, "out of memory");
@@ -1143,7 +1175,7 @@ package body Mem.Server is
                            then
                               Held_Count := Held_Count + 1;
                               Held_Faults (Held_Count) :=
-                                (Object, Virtual, Action);
+                                (Object, Virtual, Physical, Action);
                            else
                               --  page should be made writable, and
                               --  dirty flag should be set (since this
@@ -1654,7 +1686,7 @@ package body Mem.Server is
 
       for Fault of Held_Faults (1 .. Held_Count) loop
          Handle_Fault
-           (Fault.Object, Fault.Virtual, 0, Fault.Action,
+           (Fault.Object, Fault.Virtual, Fault.Physical, Fault.Action,
             May_Wait => False);
       end loop;
       Held_Count := 0;
@@ -1680,9 +1712,47 @@ package body Mem.Server is
            Rose.Addresses.Virtual_Page_Address (New_Bound));
    end Request_New_Bound;
 
-   ------------------
+   --------------------------
+   -- Serve_Pending_Faults --
+   --------------------------
+
+   procedure Serve_Pending_Faults is
+      use Rose.Interfaces.Processes.Memory;
+      use type Rose.Words.Word;
+   begin
+
+      --  One held fault for each process at most, and a fault that isn't
+      --  served now is held, so one is taken only while there is room to
+      --  hold it. The rest wait, as before, until mem next receives.
+
+      while Held_Count < Held_Faults'Last loop
+         declare
+            Found    : Boolean;
+            Object   : Rose.Objects.Object_Id;
+            Virtual  : Rose.Words.Word;
+            Physical : Rose.Words.Word;
+            Action   : Rose.Words.Word;
+         begin
+            Mem.Calls.Next_Pending_Fault
+              (Found, Object, Virtual, Physical, Action);
+            exit when not Found;
+            Handle_Fault
+              (Object        => Object,
+               Virtual       => Virtual,
+               Physical      => Physical,
+               Action        =>
+                 (if Action = 1 then Write
+                  elsif Action = 2 then Execute
+                  else Read),
+               May_Wait      => True,
+               In_Checkpoint => True);
+         end;
+      end loop;
+   end Serve_Pending_Faults;
+
+   -------------------
    -- Set_Page_Log --
-   ------------------
+   -------------------
 
    procedure Set_Page_Log
      (Id  : Rose.Objects.Capability_Identifier;

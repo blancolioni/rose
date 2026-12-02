@@ -2,6 +2,7 @@ with System;
 
 with Rose.Addresses;
 with Rose.Objects;
+with Rose.Words;
 
 private package Mem.Calls is
 
@@ -75,10 +76,24 @@ private package Mem.Calls is
    --  nor saved since the checkpoint started.
 
    procedure Copy_Saved_Page
-     (Physical : Rose.Addresses.Physical_Page_Address;
-      Buffer   : System.Address);
+     (Physical      : Rose.Addresses.Physical_Page_Address;
+      Buffer        : System.Address;
+      Fault_Waiting : out Boolean);
    --  Copy Physical's contents when the checkpoint started into the page
-   --  at Buffer, and tell the kernel it is saved.
+   --  at Buffer, and tell the kernel it is saved. Fault_Waiting says that
+   --  a process has a page fault that waits for mem (#1336).
+
+   procedure Next_Pending_Fault
+     (Found    : out Boolean;
+      Object   : out Rose.Objects.Object_Id;
+      Virtual  : out Rose.Words.Word;
+      Physical : out Rose.Words.Word;
+      Action   : out Rose.Words.Word);
+   --  Take the next page fault that waits for mem, as the kernel would
+   --  send it in a Page_Fault message: the process, the page, the frame if
+   --  it is mapped or else 0, and the access, 0 to read, 1 to write and 2
+   --  to execute. Found is False if none waits, or mem has no cap for it
+   --  (ADR 0030, section 7, as amended by #1336).
 
    type Written_Page is
       record
