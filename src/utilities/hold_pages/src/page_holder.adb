@@ -13,8 +13,8 @@ package body Page_Holder is
    Page_Size  : constant := 4096;
    Page_Words : constant := Page_Size / 4;
 
-   Held_Pages : constant := 12_288;
-   --  48 MiB, more than the 32 MiB machine of the boot tests has
+   Held_Pages : constant := 24_576;
+   --  96 MiB, more than the 64 MiB machine of the boot tests has
    --  (scripts/qemu-test-lib.sh), so that mem has to page them out.
 
    Rewrite_Share : constant := 4;

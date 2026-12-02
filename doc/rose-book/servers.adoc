@@ -266,7 +266,7 @@ The network stack (ADR 0007, #296): Ethernet, ARP, IPv4, ICMP, UDP and a DHCP cl
 
 Provides:: `Network.Stack` (#297), published, which is `Network.Full_Access` and `Network.Configuration` together; `Remote_Hosts` restricted to a network; a `Host` for each address; a `Service` for each port on one; a `Datagram` for each endpoint opened on a service (#298); and `Restorable`.
 Requests:: `create-endpoint`, `rescind-endpoint`, `create-signal`, `timer`, `get-ticks` and `boot-tag 1` (the kernel's command line). The installer gives it the card's `Network_Device` and then the console (`requires_network_device`): it is the only program given two capabilities.
-Used by:: `init`, which the installer gives the stack's `Remote_Hosts` and `Status` (`provides_network`), and which gives them to `run_self_tests` for its `Remote_Hosts_Service` and `Status_Service` roles, and to `supervisor`, which passes them on to petal (#1188). Petal gives them to the commands that have those roles, and `ping` takes a `Host`.
+Used by:: `init`, which the installer gives the stack's `Remote_Hosts` and `Status` (`provides_network`), and which gives them to `run_self_tests` for its `Remote_Hosts_Service` and `Status_Service` roles, and to `supervisor`, which passes them on to petal (#1188). Petal gives them to the commands that have those roles, and `ping` takes a `Host`. The installer gives them to `dns` as well (`requires_network`, #300).
 
 Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make test-net` tests it on the host.
 `Net.Links` is one link and its address: it is given each frame and the time, and sends through its device, so it needs no clock of its own.
@@ -288,7 +288,7 @@ Its protocol code, in `src/drivers/net/src`, needs nothing from Rose, and `make 
 * **The ICMP identifier** comes from `Rose.Random`, so that someone off the path can't forge replies (#1260).
 * **It isn't replaceable yet** (#1262): an update replaces a command, and `net` is launched as a driver.
 
-On a test install, with `self-tests` on the kernel's command line, `net` waits for DHCP to give it QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer. The `Network echo test` of `run_self_tests` then asks the gateway for an echo, through the `Remote_Hosts_Service` role, and the `Network datagram test` asks QEMU's DNS forwarder, `10.0.2.3`, for the root's name servers, over UDP.
+On a test install, with `self-tests` on the kernel's command line, `net` waits for DHCP to give it QEMU's address, `10.0.2.15/24` through `10.0.2.2`, and asks for the gateway's Ethernet address. The boot tests require its answer. The `Network echo test` of `run_self_tests` then asks the gateway for an echo, through the `Remote_Hosts_Service` role, the `Network datagram test` asks QEMU's DNS forwarder, `10.0.2.3`, for the root's name servers, over UDP, and the `Network resolver test` asks `dns` for `example.org` (#300).
 
 `ping HOST [-c COUNT] [-W TIMEOUT]` asks a `Network.Host` for echoes, a second apart, and writes each round trip. It waits with the timer that petal gives its `Timer_Service` role (#1280).
 
@@ -296,8 +296,28 @@ Petal binds a network argument from its word, by the argument's type (ADR 0007, 
 
 * *An `in Network.Host` word is an address,* such as `10.0.2.2`, which petal gives to its `Remote_Hosts`'s `Get_Host`. `net` parses it, and refuses what isn't an address in the set: petal then says `no host 'WORD'`.
 * *An `in Network.Service` word is `HOST:PORT`,* split at the last colon. Petal gets the host as above, and then its `Get_Service`, which refuses port 0 and ports over 65535.
-* *Names wait for a resolver* (#300). Until then a name is refused like any word that isn't an address.
+* *A host that isn't an address is a name,* which petal gives to the `Resolve` of `dns`'s `Resolver` (#300): `ping example.org` works. A name with no address, or one outside the resolver's set, is refused as `no host 'WORD'` too.
 * *The command receives only the capability that results,* and petal deletes its own copy when the command ends.
+
+=== `dns`
+
+The resolver (ADR 0007, section 4, #300): it turns a name into a `Network.Host`.
+
+Provides:: `Network.Resolver`, published, and `Restorable`.
+Requests:: `create-endpoint`, `create-signal`, `timer` and `get-ticks`. The installer gives it `net`'s `Remote_Hosts` and `Status` after them (`requires_network`). With the two streams, that is the four caps a launch message holds, so it has no console, and writes nothing.
+Used by:: `init`, which the installer gives the `Resolver` (`provides_resolver`), and which gives it to `run_self_tests` for its `Resolver_Service` role, and to `supervisor`, which passes it on to petal. Petal looks up the names in network words with it, and gives it to the commands that have the role.
+
+Its protocol code, in `src/drivers/dns/src`, needs nothing from Rose but `net`'s `Net` package, and `make test-dns` tests it on the host.
+
+* **`Resolve`** gives an address, such as `10.0.2.2`, to `Get_Host` as it is. Anything else must be a name: letters, digits, hyphens and underscores, in labels of 1 to 63 characters, 253 at most, with or without a final dot. Case doesn't matter.
+* **The Host comes from `dns`'s own `Remote_Hosts`,** so it can only return a host in its set (ADR 0007, section 4). It keeps the `Host` capability for each address it has given, up to 64, so that a `Resolve` doesn't use up a capability of its own each time.
+* **Queries** (`DNS.Messages`) ask for a name's A record, with recursion desired. An answer must have the query's identifier and ask its question. `dns` follows up to 8 CNAME records within the answer to the address. A name that doesn't exist, or that has no address, fails. A truncated answer counts as a failed server, since there is no TCP yet (#301). The parser checks every length and compression pointer before it follows them, and follows at most 16 pointers in a name.
+* **The name servers** are those that `net`'s `Status` gives, the lease's first (#299). `dns` reads them each time a query starts or is due, and opens a datagram endpoint for each, on port 53, which it `Notify`s with a signal of its own. A server outside its set can't be asked.
+* **A query** (`DNS.Resolvers`) is sent to the first name server, and then to the next every 2 seconds without an answer, three times round, before it fails. A server that answers with an error passes the query on at once. With no name servers, as just after boot, before DHCP has given any, it waits up to 10 seconds for some. The identifier comes from `Rose.Random` (ADR 0007, section 9). Up to 8 names are looked up at once, and callers asking for the same name share its query.
+* **The `Resolve` call is held** while the query is out (#1072), so `dns` goes on answering others.
+* **The cache** keeps 32 answers, each for its time to live, a day at most. An answer whose time to live is 0 isn't kept.
+* **After a restore,** `dns` empties its cache, since it can't tell how long the system was down without the clock, and sends the queries in flight again. ADR 0007 (section 6) wants the answers that are still valid kept; that needs the clock (#1337).
+* **It isn't replaceable yet,** as `net` isn't (#1262).
 
 === `clock`
 
@@ -464,12 +484,12 @@ Used by:: `supervisor`, which launches it whenever nobody is logged in at the co
 Runs `login` and the users' sessions at the console (#512, #526).
 
 Provides:: `Supervisor`, whose `Start` makes it start, which only `init` holds; and `Restorable`.
-Requests:: `Console`, `Create_Endpoint`, `Rescind_Cap`, `Create_Signal`, `Find_Command`, `Timer_Service`, `Clock_Service`, `Rights_Service`, `System_Directory`, `Remote_Hosts_Service` and `Status_Service`, as roles of its command declaration, and `Auth`, as its argument.
+Requests:: `Console`, `Create_Endpoint`, `Rescind_Cap`, `Create_Signal`, `Find_Command`, `Timer_Service`, `Clock_Service`, `Rights_Service`, `System_Directory`, `Remote_Hosts_Service`, `Status_Service` and `Resolver_Service`, as roles of its command declaration, and `Auth`, as its argument.
 Used by:: `init`, which launches it at the end of an install.
 
 * *It launches nothing until it is restored,* or until `init` calls `Start` on an install that doesn't restart, so that nothing reads the console before the restart (#512).
 * *It launches `login`, and waits for the user it gives.* If the call fails, as it does when a restore has ended the transient `login`, it launches `login` again.
-* *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. Among them are its `Create_Signal` cap and the timer, which petal gives to the commands that have those roles, so that they can wait (#1280), and the network's `Remote_Hosts` and `Status`, which petal binds network words and roles with (#1188). A terminal window's petal gets the same caps, through the console's `Session_Console`. It also asks the console for the session's `Window_Opener`, which petal gives to the `terminal` command, or a null cap when there is no display server (#1270). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
+* *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. Among them are its `Create_Signal` cap and the timer, which petal gives to the commands that have those roles, so that they can wait (#1280), and the network's `Remote_Hosts` and `Status`, which petal binds network words and roles with (#1188), and `dns`'s `Resolver`, which it looks names up with (#300). A terminal window's petal gets the same caps, through the console's `Session_Console`. It also asks the console for the session's `Window_Opener`, which petal gives to the `terminal` command, or a null cap when there is no display server (#1270). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
 * *A user with no first program is refused.*
 * *It is always in one of its two calls,* and never receives again once it has started. A restore during a session finds it waiting for `petal` (#519).
 

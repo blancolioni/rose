@@ -1,0 +1,28 @@
+project DNS_Tests is
+
+   --  The tests of the resolver's protocol code (#300), built and run on
+   --  the host with its own GNAT and run-time system:
+   --
+   --     gprbuild -P dns_tests.gpr && ./build/test_dns
+   --
+   --  or "make test-dns" at the top. The DNS packages need only net's
+   --  Net package, Ada.Streams and Interfaces.
+
+   for Source_Dirs use (".", "../src", "../../net/src");
+   for Source_Files use
+     ("test_dns.adb",
+      "dns.ads", "dns.adb",
+      "dns-messages.ads", "dns-messages.adb",
+      "dns-resolvers.ads", "dns-resolvers.adb",
+      "net.ads", "net.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_dns.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end DNS_Tests;

@@ -3,6 +3,7 @@
 == Overview
 
 Rose boots in one of two ways: from the install media, or from the boot disk, hd0.
+It needs a machine with at least 64 MB of memory, which is what the boot tests give QEMU and Bochs (#1345).
 In both, GRUB loads the kernel and the boot modules, and the kernel starts the first boot module, `init`, which starts the others in a fixed order.
 The `restore` server then restores the system from its last checkpoint, if there is one.
 `init` starts the checkpoint server.

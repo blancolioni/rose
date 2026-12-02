@@ -14,7 +14,8 @@ package Init.Self_Tests is
       Replace_Process : Rose.Capabilities.Capability;
       Timer           : Rose.Capabilities.Capability;
       Remote_Hosts    : Rose.Capabilities.Capability;
-      Network_Status  : Rose.Capabilities.Capability)
+      Network_Status  : Rose.Capabilities.Capability;
+      Resolver        : Rose.Capabilities.Capability)
       return Boolean;
    --  Run the run_self_tests command, found through the command
    --  registry's Find_Cap, and wait for it to finish (#460). It is called
@@ -31,7 +32,9 @@ package Init.Self_Tests is
    --  for its Replace_Process role (#866), Timer, the timer's Timer
    --  interface, for its Timer_Service role (#1014), and Remote_Hosts and
    --  Network_Status, net's Remote_Hosts and Status, or null caps, for
-   --  its Remote_Hosts_Service and Status_Service roles (#297).
+   --  its Remote_Hosts_Service and Status_Service roles (#297), and
+   --  Resolver, dns's Resolver or the null cap, for its
+   --  Resolver_Service role (#300).
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
 
@@ -209,7 +212,7 @@ package Init.Self_Tests is
       return Boolean;
    --  Launch the hold_pages command, found through Find_Cap, in a bank
    --  of its own, with Create_Endpoint and Standard_Output for its roles
-   --  (#975). It fills 48 MiB, more than the machine has, and checks it;
+   --  (#975). It fills 96 MiB, more than the machine has, and checks it;
    --  it is persistent, and checks every page again each time it is
    --  restored. True if it was launched and its pages were filled.
 

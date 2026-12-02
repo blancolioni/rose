@@ -28,7 +28,9 @@ package Restore.Installer is
       Provides_Display_Server,
       Provides_Network_Device,
       Requires_Network_Device,
-      Provides_Network);
+      Provides_Network,
+      Requires_Network,
+      Provides_Resolver);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -80,7 +82,10 @@ package Restore.Installer is
    --  which is given that Network_Device and then the console's Writer
    --  after its own caps: the only program given two. Provides_Network:
    --  the program is net, which publishes Network.Stack, and whose
-   --  Remote_Hosts and Status init gets (#297).
+   --  Remote_Hosts and Status init gets (#297). Requires_Network: the
+   --  program is given net's Remote_Hosts and Status after its own caps,
+   --  as dns is. Provides_Resolver: the program is dns, which publishes
+   --  Network.Resolver, which init gets (#300).
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

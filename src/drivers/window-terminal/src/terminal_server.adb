@@ -181,6 +181,7 @@ package body Terminal_Server is
       System   : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
+      Resolver : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability)
    is
    begin
@@ -227,6 +228,7 @@ package body Terminal_Server is
             System_Directory => System,
             Remote_Hosts_Service => Hosts,
             Status_Service   => Status,
+            Resolver_Service => Resolver,
             Window_Service   => Windows,
             User             => User,
             Window           => The_Window.Resource_Cap);

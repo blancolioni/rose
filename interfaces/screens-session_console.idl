@@ -34,6 +34,10 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  network words and roles with (#1188). Either may be null, when
    --  there is no network.
 
+   procedure Set_Resolver (Resolver : interface Network.Resolver);
+   --  dns's Resolver, which a window's petal looks names up with (#300).
+   --  It may be null, when there is no network.
+
    procedure End_Session;
    --  The session has ended. No more windows open, and those that are
    --  open are released: their sessions end with the session's bank, and

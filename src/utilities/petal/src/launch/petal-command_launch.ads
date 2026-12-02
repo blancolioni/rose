@@ -15,6 +15,7 @@ package Petal.Command_Launch is
       Timer    : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
+      Resolver : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability);
    --  Use Commands, the command registry's Commands interface, to find
@@ -25,13 +26,15 @@ package Petal.Command_Launch is
    --  (#1280), give Hosts and Status, the network's Remote_Hosts and
    --  Status, to one with the Remote_Hosts_Service and Status_Service
    --  roles, and bind in Network.Host and in Network.Service words with
-   --  Hosts (#1188), give Windows, the console's Window_Opener for the
-   --  session, to one with the Window_Service role (#1270), and ask
-   --  Rights, the rights broker's Rights interface, for the authority of
-   --  a command's categorised roles (ADR 0021). Petal's command
-   --  declaration gives all eight (rose-core-petal.idl). Hosts and Status
-   --  are null if there is no network, and Windows if the console has no
-   --  display server: the command is given the null cap, and says so.
+   --  Hosts (#1188), give Resolver, dns's Resolver, to one with the
+   --  Resolver_Service role, and look up the names in those words with it
+   --  (#300), give Windows, the console's Window_Opener for the session,
+   --  to one with the Window_Service role (#1270), and ask Rights, the
+   --  rights broker's Rights interface, for the authority of a command's
+   --  categorised roles (ADR 0021). Petal's command declaration gives all
+   --  nine (rose-core-petal.idl). Hosts, Status and Resolver are null if
+   --  there is no network, and Windows if the console has no display
+   --  server: the command is given the null cap, and says so.
 
    procedure Run (Line : String);
    --  Run the command line Line: a command name and its arguments, as

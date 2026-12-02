@@ -7,12 +7,12 @@
 #
 #   1. installs Rose on a new disk, waits for the install to finish, and
 #      checks that init's derive test (#116) and swap test (#862) passed,
-#      and that hold_pages filled its 48 MiB (#975);
+#      and that hold_pages filled its 96 MiB (#975);
 #   2. boots from the disk, which restores the checkpoint, checks that the
 #      kernel restored the derivation records that init gave hold_derived,
 #      and that a restored process names them, and that hold_derived
 #      found its derived capability working and revoked by rescinding its
-#      parent (#691), that hold_pages found its 48 MiB intact (#975),
+#      parent (#691), that hold_pages found its 96 MiB intact (#975),
 #      and that hold_cap_set found its cap set intact (#825, #1310);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
@@ -57,10 +57,10 @@ if sed -n '/The system is installed/,$p' "$CONSOLE" | grep -q "login:"; then
     fail "login asked for a user before the restart"
 fi
 
-# Hold_pages fills 48 MiB, more than the machine has, during the install
+# Hold_pages fills 96 MiB, more than the machine has, during the install
 # (#975).
 grep "hold_pages:" "$CONSOLE" | tail -1
-grep -q "hold_pages: filled 12288 pages: ok" "$CONSOLE" \
+grep -q "hold_pages: filled 24576 pages: ok" "$CONSOLE" \
     || fail "hold_pages did not fill its pages at the install"
 
 # Hold_transient is transient (#524): it holds a marker in pages that no
@@ -150,7 +150,7 @@ grep -q "hold_home: restored: the replaced user has its name" "$CONSOLE" \
 wait_for_console "hold_pages: restore 1:" 300 \
     || fail "hold_pages did not report the restore"
 grep "hold_pages: restore 1:" "$CONSOLE" | tail -1
-grep -q "hold_pages: restore 1: 12288 pages intact" "$CONSOLE" \
+grep -q "hold_pages: restore 1: 24576 pages intact" "$CONSOLE" \
     || fail "hold_pages found its pages wrong after the restore"
 
 # Keys typed during a checkpoint reach petal while it runs (#1336).
@@ -204,7 +204,10 @@ echo "Running the self tests"
 mark=$(console_mark)
 type_text "run_self_tests
 "
-wait_for_console "Test result:" 120 "$mark" \
+# The self tests take minutes on a machine without KVM, such as the
+# development server, or under load (#1345); the wait ends as soon as
+# they do.
+wait_for_console "Test result:" 600 "$mark" \
     || fail "the self tests did not finish"
 result=$(console_since "$mark" | grep "Test result:" | tail -1)
 echo "$result"
@@ -219,11 +222,13 @@ console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
     || fail "the Timer test didn't run from petal"
 
 # Petal gives run_self_tests the network's Remote_Hosts and Status
-# (#1188), so the Network echo and datagram tests run from the prompt as
-# well, when the machine has a card. The datagram test asks QEMU's DNS
-# forwarder (#298).
+# (#1188), and dns's Resolver (#300), so the Network echo, datagram and
+# resolver tests run from the prompt as well, when the machine has a
+# card. The datagram test asks QEMU's DNS forwarder (#298), and the
+# resolver test asks dns, which asks the forwarder.
 if [ "$NETWORK_CARD" = virtio ]; then
-    for test in "Network echo test" "Network datagram test"; do
+    for test in "Network echo test" "Network datagram test" \
+                "Network resolver test"; do
         console_since "$mark" | grep -a "$test" \
             | grep -q -v "skipped" \
             || fail "the $test didn't run from petal"
@@ -451,6 +456,21 @@ if [ "$NETWORK_CARD" = virtio ]; then
 "
     wait_for_console "^2 sent, 2 received" 30 "$mark" \
         || { console_since "$mark"; fail "ping from the prompt had no replies"; }
+
+    # A name is looked up with dns's Resolver (#300). Whether
+    # example.org answers echoes through QEMU depends on the machine
+    # that runs it, so only the lookup is required: ping runs, and
+    # counts what it sent. A name in .invalid has no address.
+    mark=$(console_mark)
+    type_text "ping -c 1 example.org
+"
+    wait_for_console "^1 sent, " 30 "$mark" \
+        || { console_since "$mark"; fail "petal didn't resolve example.org"; }
+    mark=$(console_mark)
+    type_text "ping nothing.invalid
+"
+    wait_for_console "no host 'nothing.invalid'" 30 "$mark" \
+        || { console_since "$mark"; fail "petal found a host for nothing.invalid"; }
 fi
 
 # 127.0.0.1 is the host itself, with or without a card or an address

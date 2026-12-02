@@ -11,7 +11,7 @@
 # first user's name and password.  The tests need qemu-system-i386,
 # qemu-img and python3.
 #
-# The machine has QEMU_MEMORY megabytes, 32 unless the test sets it
+# The machine has QEMU_MEMORY megabytes, 64 unless the test sets it
 # before sourcing this.
 #
 # The tests choose the menu's last entry, which is the serial-console one,
@@ -29,7 +29,7 @@ WORK=$(mktemp -d "$ROSE_TEST_DIR/rose-test.XXXXXX") || exit 2
 DISK=$WORK/disk.img
 MONITOR=$WORK/monitor
 CONSOLE=$WORK/console
-QEMU_MEMORY=${QEMU_MEMORY:-32}
+QEMU_MEMORY=${QEMU_MEMORY:-64}
 NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio, which start_qemu gives the guest
 # (#293), or none, as under Bochs. check_install requires the virtio-net

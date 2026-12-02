@@ -105,6 +105,11 @@ package body Restore.Installer is
    Network_Device_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  The card's Network_Device, for Requires_Network_Device (#296).
+   Network_Hosts_Cap      : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   Network_Status_Cap     : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  net's Remote_Hosts and Status, for Requires_Network (#300).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -257,7 +262,10 @@ package body Restore.Installer is
 
    procedure Send_Network (Stack_Cap : Rose.Capabilities.Capability);
    --  Give init the Remote_Hosts and Status ancestors of net's
-   --  Network.Stack (#297).
+   --  Network.Stack (#297), and keep them for Requires_Network (#300).
+
+   procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability);
+   --  Give init dns's Network.Resolver (#300).
    --  Give init the clock's Clock_Admin interface, and its Clock
    --  ancestor. Nothing is sent if there is no Clock_Admin, because a
    --  message with no caps is the restore server's last.
@@ -486,6 +494,10 @@ package body Restore.Installer is
                Matches := Word = "requires_network_device";
             when Provides_Network =>
                Matches := Word = "provides_network";
+            when Requires_Network =>
+               Matches := Word = "requires_network";
+            when Provides_Resolver =>
+               Matches := Word = "provides_resolver";
          end case;
 
          if Matches then
@@ -1114,6 +1126,13 @@ package body Restore.Installer is
 
             Rose.System_Calls.Send_Cap (Params, Network_Device_Cap);
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
+         elsif Flags (Requires_Network) then
+
+            --  dns: net's Remote_Hosts, the hosts it may return, and its
+            --  Status, which gives the name servers (#300).
+
+            Rose.System_Calls.Send_Cap (Params, Network_Hosts_Cap);
+            Rose.System_Calls.Send_Cap (Params, Network_Status_Cap);
          elsif Flags (Requires_Console) then
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
          end if;
@@ -1175,6 +1194,12 @@ package body Restore.Installer is
 
                         if Flags (Provides_Network) then
                            Send_Network
+                             (Get_Public_Interface_From_Process
+                                (Rose.Invocation.Sent_Cap (Reply, 0)));
+                        end if;
+
+                        if Flags (Provides_Resolver) then
+                           Send_Resolver
                              (Get_Public_Interface_From_Process
                                 (Rose.Invocation.Sent_Cap (Reply, 0)));
                         end if;
@@ -1620,6 +1645,9 @@ package body Restore.Installer is
          return;
       end if;
 
+      Network_Hosts_Cap := Hosts_Cap;
+      Network_Status_Cap := Status_Cap;
+
       Rose.System_Calls.Initialize_Send (Params, Init_Cap);
       Rose.System_Calls.Send_Cap (Params, Hosts_Cap);
       Rose.System_Calls.Send_Cap (Params, Status_Cap);
@@ -1627,6 +1655,26 @@ package body Restore.Installer is
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(92));
       Rose.System_Calls.Invoke_Capability (Params);
    end Send_Network;
+
+   -------------------
+   -- Send_Resolver --
+   -------------------
+
+   procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability) is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Resolver_Cap = Rose.Capabilities.Null_Capability then
+         Rose.Console_IO.Put_Line ("restore: no resolver interface");
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap (Params, Resolver_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(91));
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Send_Resolver;
 
    -----------------
    -- Send_Screen --

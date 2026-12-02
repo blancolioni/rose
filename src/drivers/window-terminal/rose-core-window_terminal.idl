@@ -3,7 +3,7 @@ command Rose.Core.Window_Terminal
     Commands.Find_Command, Time.Clock_Service, Time.Timer_Service,
     Users.Rights_Service, Files.System_Directory,
     Network.Remote_Hosts_Service, Network.Status_Service,
-    Screens.Window_Service
+    Network.Resolver_Service, Screens.Window_Service
   with Summary     => "Run a user's session in a window.",
        Description => """
           Window-terminal is a text terminal in a window of the display
