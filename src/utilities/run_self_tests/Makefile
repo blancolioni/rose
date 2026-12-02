@@ -26,5 +26,6 @@ run_self_tests:
 	$(USER_IDLE) --command-client \
 	    ../user/rose-core-user.idl \
 	    ../auth/rose-core-auth.idl \
-	    ../render/rose-core-render.idl
+	    ../render/rose-core-render.idl \
+	    ../pipe/rose-core-pipe.idl
 	gprbuild $(GPRBUILD_CARGS)
