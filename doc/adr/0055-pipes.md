@@ -1,0 +1,86 @@
+# 55. Pipes: running a pipeline from a shell that waits for one call
+
+- **Status:** Proposed
+- **Date:** 2026-12-02
+- **Related:** #341 (this decision), #1343 (views in a pipeline), #1066 (several processes in one kernel process), #1216 (typed roles), #1217 (the text adapter), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands), [ADR 0006](0006-signals.md) (signals), [ADR 0010](0010-resources.md) (resources), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file), [ADR 0013](0013-typed-streams.md) (typed streams), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0049](0049-text-renderings.md) (text renderings)
+
+## Context
+
+`first | second` runs both commands at once, with `first`'s standard output as `second`'s standard input. ADR 0013 (section 5) says what the shell puts between two commands' streams, and petal already decides it, in `Petal.Stream_Types`. What's missing is a way to run the commands.
+
+Petal runs a command by calling its command endpoint and waiting for the reply, which comes when the command ends (ADR 0002). The reply is the command's result, and petal needs nothing else to know it's done. But a process can wait for only one reply at a time: a call blocks the caller until it's answered, and ADR 0006 allows a process one paused call, with signals handled while it waits. So petal can't call two commands and then wait for both.
+
+`render`, the text adapter (#1217), already runs beside a command. It can, because it's a server: its call returns at once with a writer, and it carries on serving until the writer is released. Ordinary commands don't work that way. Their call is their whole run.
+
+Rose has no pipe either. A stream between two processes needs something to hold what one has written until the other reads it, and to make each wait for the other.
+
+## Decision
+
+### 1. A pipe is a process
+
+`pipe` is a server command, like `render`:
+
+```
+command Rose.Core.Pipe : Caps.Create_Endpoint is
+   Input  : out Streams.Releasable_Writer;
+   Output : out Streams.Releasable_Reader;
+end Rose.Core.Pipe;
+```
+
+- **It holds a bounded buffer.** A `Read` from an empty pipe waits until something is written, and a `Write` to a full one waits until there is room. The waiting call is deferred (#1072), so the pipe goes on serving the other side.
+- **Releasing `Input` ends the stream** (ADR 0010). Once the reader has had everything, each `Read` returns nothing, which is end of file (ADR 0011). Unlike the console's end of file, it stays: every later `Read` returns nothing too.
+- **Releasing `Output` closes the pipe.** A waiting `Write`, and every later one, fails with `Closed`, so a producer whose consumer has stopped reading stops too, and doesn't wait for ever.
+- **Petal launches each pipe in a sub-bank of its own,** as it does `render`, and destroys the bank when the pipeline ends. Anything left in it goes with the bank.
+
+### 2. A runner holds each call that petal can't
+
+`stage` is a small server command. Petal gives it the command's endpoint, and the launch call exactly as petal would make it (words, caps and argument buffer). Petal also gives it the caps to release when the command ends: its pipe's `Input`, and a `render`'s if there is one.
+
+- **Its call returns at once.** Then the runner makes the command's call, and waits for it in petal's place.
+- **When the command ends,** the runner releases the caps it was given, in order, which ends the next stage's input, and keeps the command's result.
+- **`Wait` returns the result,** once there is one. Petal calls it after the stages to its right have ended.
+- **Petal calls the last stage itself,** as it calls any command, so a pipeline of n commands has n − 1 runners. A command with no pipe has none, and runs as it does now.
+- **Commands don't change.** A command in a pipeline is launched and called exactly as at the prompt. Only its stream caps differ.
+
+If processes can later wait for several replies (#1066), petal can make the calls itself and the runner goes, with no change to any command.
+
+### 3. How petal runs a pipeline
+
+1. **Parse.** An unquoted `|` separates the stages, with or without spaces around it. Each stage is a command line as now, with `sudo` if it needs it. `cd` and `pwd` can't be stages. `>` and `>>` belong to the last stage only.
+2. **Bind every stage** before anything starts: its arguments, its roles and its streams. For each pair, `Petal.Stream_Types.Connect` decides (ADR 0013, section 5):
+   - `Direct`: a pipe between them.
+   - `Text_Adapter`: a pipe, with `render --canonical` writing into it, so the consumer reads one JSON object to a line (ADR 0049).
+   - `Refused`, or a view that can't be found: an error at the prompt. Nothing has started.
+   - A generic command's `T` is the record of the stage before it (idle#142). A bounded one's view is #1343.
+3. **Start the pipes, the adapters and the runners,** from left to right. A failure here destroys what was started, and reports the stage.
+4. **Call the last stage.** Its output is the console, `render`, or the redirected file, as for any command.
+5. **When it ends, release its input pipe's `Output`,** and `Wait` on the runner to its left. Repeat, right to left, until every stage has ended.
+
+### 4. Results
+
+- **Each stage's failure is reported** with its command's name, in the order the stages are, as for a single command.
+- **A failure caused by a closed pipe isn't reported.** A producer whose consumer ended first fails a `Write` with `Closed`, and that means only that the rest of its output wasn't wanted. Petal knows the pipe was closed, because it closed it.
+- **A redirection is committed only if every stage completed** (ADR 0026). `a | b > f` leaves `f` as it was if `a` failed, even if `b` didn't.
+
+## Consequences
+
+- **Pipelines work with every command,** text and typed, with no change to commands or to idle.
+- **A pipeline costs processes:** each stage, plus a pipe and a runner for each `|`, plus a `render` for each records-to-text join. A pipeline of n commands uses up to 3n − 2. The process limit is 80, so pipelines are a few stages long until #1066.
+- **Each write through a pipe is copied twice,** into the pipe and out of it.
+- **The first stage reads the console,** so `cat | sort` works interactively, and Ctrl-D ends `cat`'s input as usual (ADR 0011).
+- **A stage that never ends,** whose consumer never stops reading, holds the prompt, as a single command does. Ending a job from the console is separate work.
+
+## Alternatives considered
+
+- **One stage after another,** each writing all of its output into an unbounded buffer before the next starts, as MS-DOS did. It needs no runner and no waiting, but a producer that never ends, or one that reads the console, would never let the next stage start.
+- **Commands that reply at once** and report their end through a separate cap. Every command's generated main would change (ADR 0002), and the call would no longer be the command's run.
+- **Several waiting calls in petal,** with call numbers in the reply caps. This is the kernel change that #1066 plans for user-mode processes. It's the right end state, and the runner is built to be removed when it comes.
+- **The pipe makes the producer's call.** The pipe would be waiting for the call while the producer waits for the pipe to take its writes.
+- **Unbounded pipes.** A fast producer and a slow consumer would fill the heap. A bounded pipe makes the producer wait, which is what the consumer needs.
+
+## Implementation
+
+1. `pipe`: the server, its install-list entry, and a self test of a full pipe, an empty one, end of stream and a closed reader.
+2. `stage`, and petal's parsing, binding and running of a pipeline, with `Direct` joins. `test-boot` checks `cat //system/version | cat` and `list | sort Name`.
+3. `Text_Adapter` joins with `render --canonical`, and the refusal of text into records. `test-boot` checks `list | cat`.
+4. The Rose Book: pipelines, in the chapter on petal.
