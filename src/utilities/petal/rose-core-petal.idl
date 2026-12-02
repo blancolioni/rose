@@ -1,5 +1,3 @@
---  The supervisor sends petal its caps by position, in this order
---  (supervisor_loop.adb, Run_Session), so the two change together.
 command Rose.Core.Petal
   : Streams.Standard_IO, Caps.Create_Endpoint, Caps.Rescind_Cap, Caps.Create_Signal,
     Commands.Find_Command, Screens.Console, Time.Clock_Service, Time.Timer_Service,

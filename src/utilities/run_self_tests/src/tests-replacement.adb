@@ -5,11 +5,10 @@ with System.Storage_Elements;
 with Rose.Capabilities;
 with Rose.Core.Auth_Client;
 with Rose.Core.Kinds_Client;
-with Rose.Invocation;
+with Rose.Core.Replaceable_Test_Client;
 with Rose.Objects;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
-with Rose.Words;
 
 with Rose.Interfaces.Users.Auth.Client;
 with Rose.Interfaces.Users.Auth_Admin.Client;
@@ -47,12 +46,6 @@ package body Tests.Replacement is
    use type Ada.Streams.Stream_Element_Array;
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Endpoint_Id;
-
-   Name_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
-     with Alignment => 4096;
-   --  The buffer of the launch call, which holds the name. The kernel
-   --  shares a buffer by its pages, and the receiver sees it at the start
-   --  of the first, so it starts a page.
 
    type Started is
       record
@@ -2203,17 +2196,13 @@ package body Tests.Replacement is
       Replacement : Rose.Capabilities.Capability := Null_Cap)
       return Started
    is
-      use System.Storage_Elements;
-      use type Rose.Words.Word_32;
       Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
         Tests.Registry.Launcher ("replaceable_test");
       Endpoint : constant Rose.Capabilities.Capability :=
         Launcher.Launch_Command
           ((if Bank /= Null_Cap then Bank
             else Rose.System_Calls.Own_Bank.Cap));
-      Padded   : constant Storage_Offset :=
-        Storage_Offset ((Name'Length + 3) / 4 * 4);
-      Params   : aliased Rose.Invocation.Invocation_Record;
+      Result   : Started;
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return (others => <>);
@@ -2230,51 +2219,29 @@ package body Tests.Replacement is
          end;
       end if;
 
-      --  The launch call: the create endpoint cap, the cap set server's
-      --  Constructor, the target, which is null unless it is a helper,
-      --  the version to take over from and the saved state, each if there
-      --  is one, and the name as one buffer item, its length
-      --  little-endian and then its text, padded to four bytes. A saved
-      --  state without a version sends a null cap in the version's place,
-      --  as petal does.
+      --  The launch call, which names what it sends (ADR 0052): the
+      --  create endpoint cap, the cap set server's Constructor, the
+      --  target, which is null unless it is a helper, the version to take
+      --  over from and the saved state, each if there is one, and the
+      --  name.
 
-      Name_Buffer (1 .. 4 + Padded) := (others => 0);
-      Name_Buffer (1) := Storage_Element (Name'Length);
-      for I in Name'Range loop
-         Name_Buffer (Storage_Offset (5 + I - Name'First)) :=
-           Character'Pos (Name (I));
-      end loop;
+      Rose.Core.Replaceable_Test_Client.Call
+        (Endpoint        => Endpoint,
+         Create_Endpoint => Tests.Registry.Create_Endpoint,
+         Cap_Set_Service => Tests.Registry.Cap_Sets,
+         Name            => Name,
+         Target          => Target,
+         Served          => Result.Served,
+         Control         => Result.Control,
+         Saver           => Result.Saver,
+         Held            => Result.Held,
+         Previous        => Previous,
+         Saved           => Saved);
+      return Result;
 
-      Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      declare
-         Caps  : constant Rose.Capabilities.Capability_Array (1 .. 5) :=
-           (Tests.Registry.Create_Endpoint, Tests.Registry.Cap_Sets,
-            Target, Previous, Saved);
-         Count : constant Positive :=
-           (if Saved /= Null_Cap then 5
-            elsif Previous /= Null_Cap then 4
-            else 3);
-      begin
-         Rose.System_Calls.Send_Caps (Params, Caps (1 .. Count));
-      end;
-      Rose.System_Calls.Send_Buffer
-        (Params, 4 + Padded, Name_Buffer'Address, False);
-      Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 4);
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      if Params.Control.Flags (Rose.Invocation.Error)
-        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
-        or else Params.Data (0) /= 0
-        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
          return (others => <>);
-      end if;
-
-      return (Served  => Params.Caps (0),
-              Control => Params.Caps (1),
-              Saver   => Params.Caps (2),
-              Held    => Params.Caps (3));
    end Start;
 
    --------------

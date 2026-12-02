@@ -77,7 +77,7 @@ A call to another server that fails raises `Rose.Interfaces.Objects.Invocation_E
 The Makefile runs idle with `--target user` through `USER_IDLE`, which writes into `build/generated`:
 
 * `rose-core-touch.ads`, the procedure's spec;
-* `rose-core-touch_main.adb`, the program's main: it receives the launch call, gives the run-time system the standard streams, opens a client for each interface argument, calls the procedure, and completes the call;
+* `rose-core-touch_main.adb`, the program's main: it declares the names of its roles and arguments, receives the launch call and binds it by those names (ADR 0052), gives the run-time system the standard streams, opens a client for each interface argument, calls the procedure, and completes the call;
 * `rose-core-touch_metadata.ads`, the declaration as text in the `.rose_command` section, which is where petal and `--help` find it;
 * `rose-core-touch_client.ads`, for a program that launches `touch`.
 
