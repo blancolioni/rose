@@ -19,6 +19,7 @@ with Tests.Memory;
 with Tests.Numerics;
 with Tests.Processes;
 with Tests.Records;
+with Tests.Pipe;
 with Tests.Render;
 with Tests.Regions;
 with Tests.Network;
@@ -71,6 +72,7 @@ package Tests.Suite is
                    Tests.Kinds.Kind_Test'Access,
                    Tests.Records.Records_Test'Access,
                    Tests.Render.Render_Test'Access,
+                   Tests.Pipe.Pipe_Test'Access,
                    Tests.Direct.Direct_Test'Access,
                    Tests.Users.User_Test'Access,
                    Tests.Users.Session_Test'Access,
