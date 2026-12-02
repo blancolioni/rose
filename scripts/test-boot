@@ -153,6 +153,44 @@ grep "hold_pages: restore 1:" "$CONSOLE" | tail -1
 grep -q "hold_pages: restore 1: 12288 pages intact" "$CONSOLE" \
     || fail "hold_pages found its pages wrong after the restore"
 
+# Keys typed during a checkpoint reach petal while it runs (#1336).
+# Hold_pages has just written 3072 of its pages again, so the next
+# checkpoint is long, and the processes that handle a key fault on pages
+# that nothing has touched since the restore. Mem serves those faults
+# between the pages it saves (ADR 0030, section 7, as amended by #1336).
+# Before, the keyboard driver waited until the checkpoint ended, and the
+# keys typed meanwhile were lost.
+#
+# The driver can still wait a moment for its pages. QEMU keeps 16 bytes
+# of keyboard input, two for each key, so eight keys are typed, which it
+# keeps whatever the wait. The console must echo them before the
+# checkpoint ends: a checkpoint that ends within 5 seconds of the typing
+# is too short to tell.
+echo "Typing during a checkpoint"
+wait_for_checkpoint_start 120 || fail "no checkpoint after the restore"
+grep -a "Entering checkpoint" "$WORK/serial" | tail -1
+left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
+mark=$(console_mark)
+type_text "echo kq
+"
+typed=$(date +%s)
+ended=
+while ! console_since "$mark" | grep -q "echo kq"; do
+    if [ -z "$ended" ] \
+        && [ "$(grep -a -c "Leaving checkpoint" "$WORK/serial")" -gt "$left" ]
+    then
+        ended=$(date +%s)
+    fi
+    [ "$(date +%s)" -lt $((typed + 120)) ] \
+        || fail "keys typed during a checkpoint did not reach the console"
+    sleep 0.5
+done
+if [ -n "$ended" ] && [ $((ended - typed)) -ge 5 ]; then
+    fail "keys typed during a checkpoint waited until it ended"
+fi
+wait_for_console "^kq" 60 "$mark" \
+    || fail "the command typed during a checkpoint did not run"
+
 # Hold_cap_set holds a set of two capabilities in the cap set server,
 # and checks it each time it is restored (#825, #1310).
 wait_for_console "hold_cap_set: restored" 120 \

@@ -68,6 +68,15 @@ package Mem.Virtual_Map is
    --  mem's part of a checkpoint is done, or the log has committed it,
    --  so changed pages can be paged out again.
 
+   procedure Start_Checkpoint;
+   --  mem is about to write its part of a checkpoint: no batch of changed
+   --  pages is written until End_Checkpoint. A fault that mem serves
+   --  during the checkpoint can only take a free page, a cached one or a
+   --  clean one, since paging out appends to the log in the middle of the
+   --  checkpoint's batch, and changes the list of dirty pages that the
+   --  checkpoint is going through (ADR 0030, section 7, as amended by
+   --  #1336).
+
    procedure Map (Process       : Rose.Objects.Object_Id;
                   Physical_Page : Rose.Addresses.Physical_Page_Address;
                   Virtual_Page  : Rose.Addresses.Virtual_Page_Address;

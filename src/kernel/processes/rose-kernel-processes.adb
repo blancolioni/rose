@@ -158,6 +158,13 @@ package body Rose.Kernel.Processes is
    procedure Send_Page_Fault (Pid : Process_Id);
    --  Tell mem about the page fault recorded for Pid.
 
+   procedure Put_Fault
+     (Params : in out Rose.Invocation.Invocation_Record;
+      Pid    : Process_Id);
+   --  Add the words that describe Pid's pending fault to Params, and clear
+   --  its Fault_Pending: the process's object id, the page, the frame if
+   --  it is mapped or else 0, and the access.
+
    procedure Send_Exit (Pid : Process_Id);
    --  Tell mem that Pid has exited, as if Pid had called Exit_Process on
    --  its Process interface.
@@ -1421,6 +1428,20 @@ package body Rose.Kernel.Processes is
         and then Checked.Changes = Rose.Kernel.Page_Table.Changes;
    end Has_Checked_Record;
 
+   -----------------------
+   -- Has_Pending_Fault --
+   -----------------------
+
+   function Has_Pending_Fault return Boolean is
+   begin
+      for P of Process_Table.all loop
+         if P.Flags (Fault_Pending) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Pending_Fault;
+
    --------------------------------
    -- Has_Pending_Memory_Request --
    --------------------------------
@@ -2196,6 +2217,40 @@ package body Rose.Kernel.Processes is
       return Current_Page_Fault_Count;
    end Page_Fault_Count;
 
+   ---------------
+   -- Put_Fault --
+   ---------------
+
+   procedure Put_Fault
+     (Params : in out Rose.Invocation.Invocation_Record;
+      Pid    : Process_Id)
+   is
+      use Rose.Invocation;
+      Proc : Kernel_Process_Entry renames Process_Table (Pid);
+   begin
+      Proc.Flags (Fault_Pending) := False;
+
+      Send_Object_Id (Params, To_Object_Id (Pid));
+      Send_Word (Params, Rose.Words.Word (Proc.Pending_Fault_Page));
+
+      if Proc.Pending_Fault_Mapped then
+         Send_Word (Params,
+                    Rose.Words.Word
+                      (Mapped_Physical_Page
+                         (Pid, Proc.Pending_Fault_Page)));
+      else
+         Send_Word (Params, 0);
+      end if;
+
+      if Proc.Pending_Fault_Write then
+         Send_Word (Params, 1);
+      elsif Proc.Pending_Fault_Execute then
+         Send_Word (Params, 2);
+      else
+         Send_Word (Params, 0);
+      end if;
+   end Put_Fault;
+
    ----------------------
    -- Put_Lost_Message --
    ----------------------
@@ -2937,11 +2992,8 @@ package body Rose.Kernel.Processes is
 
    procedure Send_Page_Fault (Pid : Process_Id) is
       use Rose.Invocation;
-      Proc   : Kernel_Process_Entry renames Process_Table (Pid);
       Params : Invocation_Record renames Page_Fault_Params;
    begin
-      Proc.Flags (Fault_Pending) := False;
-
       Params.Control.Flags := (Send => True,
                                others => False);
 
@@ -2949,25 +3001,7 @@ package body Rose.Kernel.Processes is
       Params.Endpoint := Rose.Interfaces.Processes.Memory.Page_Fault_Endpoint;
       Params.Identifier := 0;
 
-      Send_Object_Id (Params, To_Object_Id (Pid));
-      Send_Word (Params, Rose.Words.Word (Proc.Pending_Fault_Page));
-
-      if Proc.Pending_Fault_Mapped then
-         Send_Word (Params,
-                    Rose.Words.Word
-                      (Mapped_Physical_Page
-                         (Pid, Proc.Pending_Fault_Page)));
-      else
-         Send_Word (Params, 0);
-      end if;
-
-      if Proc.Pending_Fault_Write then
-         Send_Word (Params, 1);
-      elsif Proc.Pending_Fault_Execute then
-         Send_Word (Params, 2);
-      else
-         Send_Word (Params, 0);
-      end if;
+      Put_Fault (Params, Pid);
 
       Send_Cap
         (From_Process_Id => Pid,
@@ -4133,6 +4167,34 @@ package body Rose.Kernel.Processes is
 
       FPU_Owner := Current_Process;
    end Switch_FPU_State;
+
+   ------------------------
+   -- Take_Pending_Fault --
+   ------------------------
+
+   procedure Take_Pending_Fault
+     (Params : in out Rose.Invocation.Invocation_Record)
+   is
+      Pid : Process_Id := Last_Fault_Pid;
+   begin
+
+      --  In turn, from the process after the one served last, as
+      --  Send_Pending_Memory_Request does, so that none waits for ever.
+
+      for Count in Process_Table'Range loop
+         Pid := (if Pid >= Process_Table'Last
+                 then Process_Table'First
+                 else Pid + 1);
+         if Process_Table (Pid).Flags (Fault_Pending) then
+            Last_Fault_Pid := Pid;
+            Rose.Invocation.Send_Word (Params, 1);
+            Put_Fault (Params, Pid);
+            return;
+         end if;
+      end loop;
+
+      Rose.Invocation.Send_Word (Params, 0);
+   end Take_Pending_Fault;
 
    -------------------
    -- To_Process_Id --

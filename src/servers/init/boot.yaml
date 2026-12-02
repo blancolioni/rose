@@ -140,7 +140,7 @@ stages:
       caps: [console_interface, region_count, get_region, page_on, trace,
              hold_calls, release_calls, swap_processes, process_state,
              kernel_log, free_caps, add_copy_frames, copy_saved_page,
-             end_page_copies]
+             end_page_copies, next_pending_fault]
       exports:
         mem: Processes.Memory.Memory_Interface
         memory_checkpoint: Processes.Memory.Checkpoint_Endpoint

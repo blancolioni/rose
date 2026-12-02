@@ -186,6 +186,22 @@ wait_for_checkpoint () {
     done
 }
 
+wait_for_checkpoint_start () {
+    # wait_for_checkpoint_start SECONDS: return at once if a checkpoint
+    # is running, or else wait until the next one starts, so that a test
+    # can act while it runs
+    entered=$(grep -a -c "Entering checkpoint" "$WORK/serial")
+    left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
+    [ "$entered" -gt "$left" ] && return 0
+    deadline=$(( $(date +%s) + $1 ))
+    while :; do
+        now=$(grep -a -c "Entering checkpoint" "$WORK/serial")
+        [ "$now" -gt "$entered" ] && return 0
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 0.2
+    done
+}
+
 console_mark () {
     # console_mark: the number of lines in CONSOLE so far, for
     # console_since and wait_for_console

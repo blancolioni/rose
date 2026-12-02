@@ -129,7 +129,9 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  saved since the checkpoint started. If a writable buffer of a page
    --  is sent, the frame's contents when the checkpoint started, from its
    --  copy if it has one, are copied into it, and the frame is saved: a
-   --  later write needs no copy. With no buffer, nothing changes.
+   --  later write needs no copy. With no buffer, nothing changes. Data
+   --  word 1 of the reply is 1 if a process has a page fault that waits
+   --  for mem, which it can take with Next_Pending_Fault (#1336).
 
    End_Page_Copies_Endpoint   : constant Rose.Objects.Endpoint_Index := 29;
    --  Mem has saved its pages, or failed if data word 0 is 0. Stop
@@ -138,6 +140,15 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  the writable buffer sent, of a page, as four words each: the
    --  process's object id, low word first, the virtual page, and 0. Reply
    --  with their number in data word 0.
+
+   Next_Pending_Fault_Endpoint : constant Rose.Objects.Endpoint_Index := 30;
+   --  Reply with the next page fault that waits for mem to receive, and
+   --  clear its pending flag: data word 0 is 1, then the faulting
+   --  process's object id, the page, the frame if it is mapped or else 0,
+   --  and the access, 0 to read, 1 to write and 2 to execute, as in the
+   --  Page_Fault message. Data word 0 is 0 if none waits. Mem serves them
+   --  between the pages it saves in a checkpoint (ADR 0030, section 7,
+   --  as amended by #1336).
 
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;

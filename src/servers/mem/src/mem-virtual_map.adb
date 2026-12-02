@@ -475,6 +475,15 @@ package body Mem.Virtual_Map is
      (Process : Rose.Objects.Capability_Identifier)
    is null;
 
+   ----------------------
+   -- Start_Checkpoint --
+   ----------------------
+
+   procedure Start_Checkpoint is
+   begin
+      Stopped := True;
+   end Start_Checkpoint;
+
    ---------------
    -- With_Page --
    ---------------

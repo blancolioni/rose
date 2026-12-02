@@ -160,6 +160,11 @@ Persistent processes go on running while it is written, and the kernel copies a 
 * *Waiting.*
   A writer waits until `mem` ends the copying only if the reserve or the list of written pages is full, or if the page is read-only for another reason, such as a write fault that needs `mem`, which is busy.
   The kernel says so in its log, once for each checkpoint.
+* *Faults.*
+  A process that touches a page that isn't mapped, such as one that nothing has touched since a restore, needs `mem` to map it.
+  `mem` serves such a fault between the pages it saves (ADR 0030, section 7, as amended by #1336): `Copy_Saved_Page` says that a fault waits, and `mem` takes it with `Next_Pending_Fault`.
+  It maps the page clean, so the checkpoint that is running doesn't save it.
+  A fault on a page that is mapped, or of a shared segment, or that finds no free frame, waits until `mem` has saved its pages, since making a page dirty or paging one out would change the pages that the checkpoint is going through.
 * *New pages.*
   A page that `mem` maps during the checkpoint is not in it: `mem` tells the kernel when it fills a frame (`Load_Page`), and leaves such a page dirty for the next checkpoint.
 

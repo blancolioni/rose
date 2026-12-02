@@ -154,7 +154,9 @@ package body Rose.Kernel.Processes.Init is
            Init_Caps.Copy_Saved_Page_Cap   =>
              Kernel (Kernel_Caps.Copy_Saved_Page_Endpoint),
            Init_Caps.End_Page_Copies_Cap   =>
-             Kernel (Kernel_Caps.End_Page_Copies_Endpoint));
+             Kernel (Kernel_Caps.End_Page_Copies_Endpoint),
+           Init_Caps.Next_Pending_Fault_Cap =>
+             Kernel (Kernel_Caps.Next_Pending_Fault_Endpoint));
 
    begin
       for Index in Layouts'Range loop
