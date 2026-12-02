@@ -16,6 +16,7 @@ with Rose.Interfaces.Users.Rights.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
 with Rose.Invocation;
+with Rose.Launch_Manifests;
 with Rose.System_Calls;
 with Rose.Standard_Streams;
 with Rose.Trace;
@@ -98,6 +99,10 @@ package body Petal.Command_Launch is
 
    Argument_Buffer : Storage_Array (1 .. 4096)
      with Alignment => 4096;
+
+   Manifest : Rose.Launch_Manifests.Writer;
+   --  The names of what a launch call sends (ADR 0052), which is the first
+   --  item of Argument_Buffer.
    --  The buffer of the launch invocation, which the kernel shares with
    --  the command page by page.
 
@@ -1502,7 +1507,8 @@ package body Petal.Command_Launch is
            (0 .. Rose.Invocation.Max_Parameter_Words - 1) of Rose.Words.Word :=
              (others => 0);
          Word_Count  : Natural := 0;
-         Caps        : Rose.Capabilities.Capability_Array (1 .. 16) :=
+         Caps        : Rose.Capabilities.Capability_Array
+           (1 .. Rose.Launch_Manifests.Max_Caps) :=
            (others => Rose.Capabilities.Null_Capability);
          Cap_Count   : Natural := 0;
          Buffer_Last : Storage_Count := 0;
@@ -1576,28 +1582,6 @@ package body Petal.Command_Launch is
                      end if;
                end case;
             end;
-         end loop;
-
-         --  String arguments are items 1 onwards, in order of their item
-         --  numbers; then the strings of the list.
-
-         for Item_Number in 1 .. Item.Argument_Count loop
-            for Index in 1 .. Item.Argument_Count loop
-               if Item.Arguments (Index).Place = Item_Place
-                 and then Item.Arguments (Index).Index = Item_Number
-               then
-                  if Values (Index).From_Line then
-                     Add_Item (Line (Values (Index).Text.First
-                                     .. Values (Index).Text.Last));
-                  else
-                     Add_Item (Value (Item, Values (Index).Text));
-                  end if;
-               end if;
-            end loop;
-         end loop;
-
-         for I in 1 .. List_Count loop
-            Add_Item (Line (List_Words (I).First .. List_Words (I).Last));
          end loop;
 
          for Stream of Item.Streams (1 .. Item.Stream_Count) loop
@@ -1693,6 +1677,39 @@ package body Petal.Command_Launch is
                   end if;
             end case;
             Cap_Count := Natural'Max (Cap_Count, Role.Cap_Index + 1);
+         end loop;
+
+         --  The manifest, which names everything by the command's
+         --  signature (ADR 0052), then the string arguments, in order of
+         --  their item numbers, then the strings of the list.
+
+         Rose.Launch_Manifests.Clear (Manifest);
+         Write_Manifest (Item, Cap_Count, Word_Count, Manifest);
+         Rose.Launch_Manifests.Put_Item
+           (Manifest, Argument_Buffer, Buffer_Last);
+         if Rose.Launch_Manifests.Overflowed (Manifest)
+           or else Buffer_Last = 0
+         then
+            Fail ("the arguments are too long");
+         end if;
+
+         for Item_Number in 1 .. Item.Argument_Count loop
+            for Index in 1 .. Item.Argument_Count loop
+               if Item.Arguments (Index).Place = Item_Place
+                 and then Item.Arguments (Index).Index = Item_Number
+               then
+                  if Values (Index).From_Line then
+                     Add_Item (Line (Values (Index).Text.First
+                                     .. Values (Index).Text.Last));
+                  else
+                     Add_Item (Value (Item, Values (Index).Text));
+                  end if;
+               end if;
+            end loop;
+         end loop;
+
+         for I in 1 .. List_Count loop
+            Add_Item (Line (List_Words (I).First .. List_Words (I).Last));
          end loop;
 
          if Failed then

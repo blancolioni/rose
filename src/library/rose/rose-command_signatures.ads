@@ -1,3 +1,5 @@
+with Rose.Launch_Manifests;
+
 package Rose.Command_Signatures is
 
    --  The signature of a command, from the metadata that the IDL compiler
@@ -10,10 +12,10 @@ package Rose.Command_Signatures is
    Max_Text      : constant := 4096;
    Max_Arguments : constant := 16;
    Max_Streams   : constant := 3;
-   Max_Role_Caps : constant := 16;
-   --  As many as a command's launch call can carry (Petal.Command_Launch
-   --  has 16 cap slots). It was 4, which dropped run_self_tests' fifth
-   --  role and the ones after it, its bank among them (#517).
+   Max_Role_Caps : constant := Rose.Launch_Manifests.Max_Caps;
+   --  As many as a command's launch call can carry (ADR 0052). It was 4,
+   --  which dropped run_self_tests' fifth role and the ones after it, its
+   --  bank among them (#517), and then 16.
 
    type Slice is
       record
@@ -146,6 +148,18 @@ package Rose.Command_Signatures is
 
    type Role_Cap_Array is array (1 .. Max_Role_Caps) of Role_Cap_Record;
 
+   type Member_Record is
+      record
+         Name      : Slice;
+         Cap_Index : Natural := 0;
+      end record;
+   --  The name of a role member's cap in the manifest of a launch call,
+   --  which is its role's full name, such as Streams.Standard_Output, and
+   --  its place (ADR 0052). The metadata gives it, as "member <name>
+   --  <index>", after the stream, system or cap line of the member.
+
+   type Member_Array is array (1 .. Max_Role_Caps) of Member_Record;
+
    type Signature is
       record
          Valid          : Boolean := False;
@@ -167,6 +181,8 @@ package Rose.Command_Signatures is
          Streams        : Stream_Array;
          Role_Cap_Count : Natural := 0;
          Role_Caps      : Role_Cap_Array;
+         Member_Count   : Natural := 0;
+         Members        : Member_Array;
          Type_Parameter : Slice;
          Bound          : Slice;
          --  A command generic over its records: its type parameter, and
@@ -178,6 +194,25 @@ package Rose.Command_Signatures is
       Result : out Signature);
    --  The signature in the metadata Text. Result.Valid is False if Text is
    --  not command metadata.
+
+   function Cap_Name
+     (Item      : Signature;
+      Cap_Index : Natural)
+      return String;
+   --  The name of cap Cap_Index of the command's launch call: its role
+   --  member's, or its cap argument's, or "" if it has neither.
+
+   procedure Write_Manifest
+     (Item       : Signature;
+      Cap_Count  : Natural;
+      Word_Count : Natural;
+      Manifest   : in out Rose.Launch_Manifests.Writer);
+   --  Add to Manifest the names (ADR 0052) of a launch call of the
+   --  command that sends caps 0 .. Cap_Count - 1 and data words 0 ..
+   --  Word_Count - 1 at their places in Item, and its strings as buffer
+   --  items in the order of their places, the strings of its list last. A
+   --  cap or word with no name in Item is named so that the command
+   --  ignores it.
 
    function Is_Typed (Stream : Stream_Record) return Boolean
    is (Stream.Record_Name.Last >= Stream.Record_Name.First);

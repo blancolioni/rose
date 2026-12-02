@@ -18,53 +18,103 @@ package body Rose.Command_Line.Launch_Client is
    --  command page by page. It is lent writable, so that the command can
    --  write its string results, or its failure message, into it (#431).
 
-   Buffer_Last : Storage_Count := 0;
-   --  The end of the items added since the last Start.
+   Items      : Storage_Array (1 .. Max_Buffer_Length);
+   Items_Last : Storage_Count := 0;
+   --  The string items added since the last Start, which Invoke puts in
+   --  the buffer after the manifest.
+
+   Manifest : Rose.Launch_Manifests.Writer;
+   --  The names of what has been added since the last Start.
 
    Max_Result_Caps : constant := 4;
    --  As Rose.Command_Line.Launch.Max_Result_Caps.
 
-   procedure Add_Item (Value : String);
-   --  Add Value to the buffer as the next item. Raises Constraint_Error if
-   --  it doesn't fit.
+   procedure Add_Item
+     (Target : in out Storage_Array;
+      Last   : in out Storage_Count;
+      Value  : String);
+   --  Add Value to the items in Target (1 .. Last). Raises
+   --  Constraint_Error if it doesn't fit.
 
-   procedure Set_Cap
-     (Call  : in out Launch_Call;
-      Index : Natural;
-      Cap   : Rose.Capabilities.Capability);
+   procedure Add_Cap
+     (Call : in out Launch_Call;
+      Name : String;
+      Cap  : Rose.Capabilities.Capability);
 
-   procedure Set_Word
+   procedure Add_Word
      (Call  : in out Launch_Call;
-      Word  : Natural;
+      Kind  : Rose.Launch_Manifests.Entry_Kind;
+      Name  : String;
       Value : Rose.Words.Word);
+
+   -------------
+   -- Add_Cap --
+   -------------
+
+   procedure Add_Cap
+     (Call : in out Launch_Call;
+      Name : String;
+      Cap  : Rose.Capabilities.Capability)
+   is
+   begin
+      if Call.Cap_Count = Max_Caps then
+         raise Constraint_Error with "too many caps in a launch call";
+      end if;
+      Rose.Launch_Manifests.Add
+        (Manifest, Rose.Launch_Manifests.Cap_Entry, Name);
+      Call.Caps (Call.Cap_Count) := Cap;
+      Call.Cap_Count := Call.Cap_Count + 1;
+   end Add_Cap;
 
    --------------
    -- Add_Item --
    --------------
 
-   procedure Add_Item (Value : String) is
+   procedure Add_Item
+     (Target : in out Storage_Array;
+      Last   : in out Storage_Count;
+      Value  : String)
+   is
       Length : constant Storage_Count := Value'Length;
       Size   : constant Storage_Count := 4 + (Length + 3) / 4 * 4;
       Rest   : Storage_Count := Length;
    begin
-      if Buffer_Last + Size > Buffer'Last then
+      if Last + Size > Target'Last then
          raise Constraint_Error with "launch arguments too long";
       end if;
 
       --  The length, little-endian, then the text, then padding.
 
       for I in Storage_Offset range 1 .. 4 loop
-         Buffer (Buffer_Last + I) := Storage_Element (Rest mod 256);
+         Target (Last + I) := Storage_Element (Rest mod 256);
          Rest := Rest / 256;
       end loop;
       for I in Value'Range loop
-         Buffer (Buffer_Last + 5 + Storage_Offset (I - Value'First)) :=
+         Target (Last + 5 + Storage_Offset (I - Value'First)) :=
            Character'Pos (Value (I));
       end loop;
-      Buffer (Buffer_Last + 5 + Length .. Buffer_Last + Size) :=
-        (others => 0);
-      Buffer_Last := Buffer_Last + Size;
+      Target (Last + 5 + Length .. Last + Size) := (others => 0);
+      Last := Last + Size;
    end Add_Item;
+
+   --------------
+   -- Add_Word --
+   --------------
+
+   procedure Add_Word
+     (Call  : in out Launch_Call;
+      Kind  : Rose.Launch_Manifests.Entry_Kind;
+      Name  : String;
+      Value : Rose.Words.Word)
+   is
+   begin
+      if Call.Word_Count > Call.Words'Last then
+         raise Constraint_Error with "too many words in a launch call";
+      end if;
+      Rose.Launch_Manifests.Add (Manifest, Kind, Name);
+      Call.Words (Call.Word_Count) := Value;
+      Call.Word_Count := Call.Word_Count + 1;
+   end Add_Word;
 
    ----------------------
    -- Boolean_Argument --
@@ -72,11 +122,13 @@ package body Rose.Command_Line.Launch_Client is
 
    procedure Boolean_Argument
      (Call  : in out Launch_Call;
-      Word  : Natural;
+      Name  : String;
       Value : Boolean)
    is
    begin
-      Set_Word (Call, Word, (if Value then 1 else 0));
+      Add_Word
+        (Call, Rose.Launch_Manifests.Word_Entry, Name,
+         (if Value then 1 else 0));
    end Boolean_Argument;
 
    --------------------
@@ -94,12 +146,12 @@ package body Rose.Command_Line.Launch_Client is
    ------------------
 
    procedure Cap_Argument
-     (Call  : in out Launch_Call;
-      Index : Natural;
-      Cap   : Rose.Capabilities.Capability)
+     (Call : in out Launch_Call;
+      Name : String;
+      Cap  : Rose.Capabilities.Capability)
    is
    begin
-      Set_Cap (Call, Index, Cap);
+      Add_Cap (Call, Name, Cap);
    end Cap_Argument;
 
    ----------------
@@ -124,7 +176,17 @@ package body Rose.Command_Line.Launch_Client is
 
    procedure Invoke (Call : in out Launch_Call) is
       Completed : constant Rose.Words.Word := 0;
+      Last      : Storage_Count := 0;
    begin
+      Rose.Launch_Manifests.Put_Item (Manifest, Buffer, Last);
+      if Rose.Launch_Manifests.Overflowed (Manifest)
+        or else Last = 0
+        or else Last + Items_Last > Buffer'Last
+      then
+         raise Constraint_Error with "launch arguments too long";
+      end if;
+      Buffer (Last + 1 .. Last + Items_Last) := Items (1 .. Items_Last);
+
       Rose.System_Calls.Initialize_Send (Call.Params, Call.Endpoint);
       for Value of Call.Words (0 .. Call.Word_Count - 1) loop
          Rose.System_Calls.Send_Word (Call.Params, Value);
@@ -180,11 +242,13 @@ package body Rose.Command_Line.Launch_Client is
 
    procedure Natural_Argument
      (Call  : in out Launch_Call;
-      Word  : Natural;
+      Name  : String;
       Value : Natural)
    is
    begin
-      Set_Word (Call, Word, Rose.Words.Word (Value));
+      Add_Word
+        (Call, Rose.Launch_Manifests.Word_Entry, Name,
+         Rose.Words.Word (Value));
    end Natural_Argument;
 
    --------------------
@@ -209,44 +273,16 @@ package body Rose.Command_Line.Launch_Client is
    ---------------------------
 
    procedure Optional_Cap_Argument
-     (Call  : in out Launch_Call;
-      Index : Natural;
-      Cap   : Rose.Capabilities.Capability)
+     (Call : in out Launch_Call;
+      Name : String;
+      Cap  : Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
    begin
       if Cap /= Rose.Capabilities.Null_Capability then
-         Set_Cap (Call, Index, Cap);
+         Add_Cap (Call, Name, Cap);
       end if;
    end Optional_Cap_Argument;
-
-   -------------
-   -- Set_Cap --
-   -------------
-
-   procedure Set_Cap
-     (Call  : in out Launch_Call;
-      Index : Natural;
-      Cap   : Rose.Capabilities.Capability)
-   is
-   begin
-      Call.Caps (Index) := Cap;
-      Call.Cap_Count := Natural'Max (Call.Cap_Count, Index + 1);
-   end Set_Cap;
-
-   --------------
-   -- Set_Word --
-   --------------
-
-   procedure Set_Word
-     (Call  : in out Launch_Call;
-      Word  : Natural;
-      Value : Rose.Words.Word)
-   is
-   begin
-      Call.Words (Word) := Value;
-      Call.Word_Count := Natural'Max (Call.Word_Count, Word + 1);
-   end Set_Word;
 
    -----------
    -- Start --
@@ -262,7 +298,8 @@ package body Rose.Command_Line.Launch_Client is
       Call.Cap_Count := 0;
       Call.Words := (others => 0);
       Call.Word_Count := 0;
-      Buffer_Last := 0;
+      Items_Last := 0;
+      Rose.Launch_Manifests.Clear (Manifest);
    end Start;
 
    ---------------------
@@ -271,11 +308,14 @@ package body Rose.Command_Line.Launch_Client is
 
    procedure String_Argument
      (Call  : in out Launch_Call;
+      Name  : String;
       Value : String)
    is
       pragma Unreferenced (Call);
    begin
-      Add_Item (Value);
+      Rose.Launch_Manifests.Add
+        (Manifest, Rose.Launch_Manifests.String_Entry, Name);
+      Add_Item (Items, Items_Last, Value);
    end String_Argument;
 
    --------------------------
@@ -283,14 +323,16 @@ package body Rose.Command_Line.Launch_Client is
    --------------------------
 
    procedure String_List_Argument
-     (Call       : in out Launch_Call;
-      Count_Word : Natural;
-      Value      : String_List)
+     (Call  : in out Launch_Call;
+      Name  : String;
+      Value : String_List)
    is
    begin
-      Set_Word (Call, Count_Word, Rose.Words.Word (Length (Value)));
+      Add_Word
+        (Call, Rose.Launch_Manifests.List_Entry, Name,
+         Rose.Words.Word (Length (Value)));
       for Index in 1 .. Length (Value) loop
-         Add_Item (Element (Value, Index));
+         Add_Item (Items, Items_Last, Element (Value, Index));
       end loop;
    end String_List_Argument;
 

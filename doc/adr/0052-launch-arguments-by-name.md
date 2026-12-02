@@ -34,17 +34,19 @@ Petal now has exactly 16 caps: the three standard streams, twelve more roles, an
   - strings go as buffer items, after the manifest.
 
   Only the meaning of each position changes. It comes from the manifest, not from the receiver's own declaration order.
+- **The manifest is text, a line for each value** (`Rose.Launch_Manifests`): a letter for its kind, a space and its name. `c` is a cap, `w` a data word, `s` a buffer item, and `l` a list, which is a data word holding the number of its strings, and that many buffer items. Caps, words and items are each counted in the order of the lines that name them, so the lines of one kind are in the order sent, and the order between kinds means nothing.
 
 ### 2. Names
 
-- **A role's cap is named by the role and the member,** such as `Screens.Window_Service.Window_Opener` or `Streams.Standard_IO.Standard_Output`.
-- **An argument is named by its own name,** such as `User` or `Standard_Library`.
+- **A role's cap is named by the full name of its role,** such as `Screens.Window_Service`, or `Streams.Standard_Output` for a member of `Streams.Standard_IO`. A role that isn't made of other roles has one cap, named after the role, so its name is enough: no role has a cap of another name. (The draft of this ADR named the role and the member, such as `Screens.Window_Service.Window_Opener`; that form is kept for a role member named otherwise, if there is ever one.)
+- **An argument is named by its own name,** such as `User` or `Standard_Library`, and its selector word, which says which interface of a list its cap is (ADR 0012, section 6), by the name and `'Selector`, such as `Input'Selector`, which no Ada name can be.
 - **Names are compared as Ada compares identifiers,** without regard to case.
 
 ### 3. Missing, unknown and repeated names
 
 - **A cap that isn't sent is the null cap.** Petal already sends the null cap for a role it can't bind, and the command copes.
 - **An argument that isn't sent takes its default.** If it has none, the launch fails with a message naming the argument, such as "missing argument User", and the command doesn't start.
+- **Every argument of a replaceable server has a default.** An updater launches a new version with `Previous` alone, and the new version takes what it isn't sent from the old one (#901, ADR 0032). So an argument with none takes the null cap, `""`, zero or `False`, and `Rose.Replacement.Arguments` replaces a null cap with the old version's.
 - **An unknown name is ignored.** If it is a cap, the receiver deletes it. This is how a newer launcher can launch an older command.
 - **A repeated name fails the launch.**
 
@@ -67,8 +69,9 @@ With launches by name, a command's names are its interface. Any launcher, from a
 ### 6. Every launcher builds the manifest
 
 - **The clients that the IDL compiler generates build it,** as the console's `Trellis_Client.Call` and `session`'s `Petal_Client.Call` already use them.
-- **Petal builds it from the command's signature,** as it already binds roles from the metadata (`Rose.Command_Signatures`). The metadata gains each role member's name.
+- **Petal builds it from the command's signature,** as it already binds roles from the metadata (`Rose.Command_Signatures`). The metadata gains each role member's name, in a line `member <name> <cap index>` after the member's `stream`, `system` or `cap` line.
 - **The supervisor stops sending caps by hand.** `Run_Session` calls the generated `Petal_Client.Call`, and the comment in petal's IDL about the order goes.
+- **A program with no generated client names what it sends with `Rose.Launch_Calls`:** a boot server such as `init` or `restore`, which builds its calls by hand, or a test.
 
 ## Implementation
 

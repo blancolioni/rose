@@ -1,6 +1,7 @@
 with Rose.Capabilities;
 
 with Rose.Invocation;
+with Rose.Launch_Manifests;
 private with Rose.Words;
 
 package Rose.Command_Line.Launch is
@@ -13,19 +14,34 @@ package Rose.Command_Line.Launch is
    --  main that the IDL compiler generates for the command receives the
    --  call, decodes the arguments, calls the command, and replies.
    --
-   --  The IDL compiler gives each argument its place in the call
-   --  (blancolioni/idle#2). An invocation carries at most four caps, so
-   --  a call with more comes in parts: the parts before the last have
-   --  the Continued flag and only caps, and Receive keeps their caps, in
-   --  order, before those of the last part (#234).
+   --  The call names what it sends (ADR 0052): its first buffer item is
+   --  a manifest (Rose.Launch_Manifests) that names each cap, data word
+   --  and string, in the order sent. A cap is named by its role, such as
+   --  Streams.Standard_Output, and an argument by its own name. An
+   --  invocation carries at most four caps, so a call with more comes in
+   --  parts: the parts before the last have the Continued flag and only
+   --  caps, and Receive keeps their caps, in order, before those of the
+   --  last part (#234).
    --
-   --    caps        the members of the roles the command inherits, in
-   --                role order
+   --    caps        the members of the command's roles, and its cap
+   --                arguments
    --    data words  Boolean (zero is False), Natural and Positive
    --                arguments, and the number of strings in a
-   --                String_List argument, in declaration order
-   --    buffer      String arguments, in declaration order, then the
-   --                strings of a String_List argument
+   --                String_List argument
+   --    buffer      the manifest, then String arguments, and the strings
+   --                of a String_List argument
+   --
+   --  The main that the IDL compiler generates declares each name, with
+   --  the place where the command reads it: a cap index, a data word, or
+   --  a buffer item, numbered as if the call sent its declarations in
+   --  declaration order, with no manifest (blancolioni/idle#2). Receive
+   --  binds the call's names to those places:
+   --
+   --    * a cap that isn't sent is the null cap;
+   --    * an argument that isn't sent takes its default, and if it has
+   --      none, the launch fails with "missing argument NAME";
+   --    * a name that isn't declared is ignored, and its cap deleted;
+   --    * a name that is sent twice fails the launch.
    --
    --  The buffer is a sequence of items, numbered from 1. Each is a
    --  32-bit length, then that many characters, then padding to a
@@ -58,15 +74,75 @@ package Rose.Command_Line.Launch is
    Max_Result_Caps : constant := 4;
    --  The most cap results.
 
-   Max_Argument_Caps : constant := 16;
-   --  The most caps a launch call can bring, in all its parts.
+   Max_Argument_Caps : constant := Rose.Launch_Manifests.Max_Caps;
+   --  The most caps a launch call can bring, in all its parts. A call
+   --  with more fails.
 
    type Launch_Call is limited private;
 
+   procedure Declare_Cap
+     (Call     : in out Launch_Call;
+      Name     : String;
+      Index    : Natural;
+      Required : Boolean := False);
+   --  Declare a role's cap, or a cap argument, which the command reads as
+   --  cap Index. A role's cap that isn't sent is the null cap. A Required
+   --  cap argument has no default, and a launch that doesn't send it
+   --  fails.
+
+   procedure Declare_Boolean
+     (Call : in out Launch_Call;
+      Name : String;
+      Word : Natural);
+
+   procedure Declare_Boolean
+     (Call    : in out Launch_Call;
+      Name    : String;
+      Word    : Natural;
+      Default : Boolean);
+
+   procedure Declare_Natural
+     (Call : in out Launch_Call;
+      Name : String;
+      Word : Natural);
+
+   procedure Declare_Natural
+     (Call    : in out Launch_Call;
+      Name    : String;
+      Word    : Natural;
+      Default : Natural);
+   --  Declare a scalar argument, or a selector word, which the command
+   --  reads as data word Word: with no Default, it is required.
+
+   procedure Declare_String
+     (Call : in out Launch_Call;
+      Name : String;
+      Item : Positive);
+
+   procedure Declare_String
+     (Call    : in out Launch_Call;
+      Name    : String;
+      Item    : Positive;
+      Default : String);
+   --  Declare a String argument, which the command reads as item Item:
+   --  with no Default, it is required.
+
+   procedure Declare_List
+     (Call       : in out Launch_Call;
+      Name       : String;
+      First_Item : Positive;
+      Count_Word : Natural);
+   --  Declare a String_List argument, which the command reads as items
+   --  First_Item onwards, whose number is in data word Count_Word. It
+   --  is empty if it isn't sent. The command's lists come after its
+   --  strings.
+
    procedure Receive (Call : in out Launch_Call);
-   --  Wait for the launch invocation. From now on, the program has no
-   --  standard streams but those given to it by the Use_ procedures, and
-   --  an unhandled exception fails the call.
+   --  Wait for the launch invocation, and bind its names to those
+   --  declared. From now on, the program has no standard streams but
+   --  those given to it by the Use_ procedures, and an unhandled
+   --  exception fails the call. If the call is wrong, as when it has no
+   --  required argument, Receive raises Command_Failed with why.
 
    function Boolean_Argument
      (Call : Launch_Call;
@@ -163,15 +239,22 @@ private
    type Argument_Cap_Array is
      array (0 .. Max_Argument_Caps - 1) of Rose.Capabilities.Capability;
 
+   type Argument_Word_Array is
+     array (0 .. Rose.Invocation.Max_Parameter_Words - 1) of
+       Rose.Words.Word;
+
    type Launch_Call is limited
       record
          Params        : aliased Rose.Invocation.Invocation_Record;
          Argument_Caps : Argument_Cap_Array :=
            (others => Rose.Capabilities.Null_Capability);
          Argument_Count : Natural := 0;
-         --  The caps of every part of the call, in order.
+         --  The caps, at their declared places.
+         Words         : Argument_Word_Array := (others => 0);
+         --  The data words, at their declared places.
          Buffer        : Launch_Buffer;
          Buffer_Length : System.Storage_Elements.Storage_Count := 0;
+         --  The strings, as the items of their declared places.
          Result_Words  : Result_Word_Array := (others => 0);
          Word_Count    : Natural := 0;
          Result_Caps   : Result_Cap_Array :=
@@ -182,6 +265,7 @@ private
       end record;
    --  The buffer is copied out of the invocation, because the kernel maps
    --  the buffer of each message the process receives, replies included,
-   --  at the same place.
+   --  at the same place. The declarations are the package's own, since a
+   --  process receives one launch call.
 
 end Rose.Command_Line.Launch;

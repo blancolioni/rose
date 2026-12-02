@@ -2,6 +2,8 @@ with System.Storage_Elements;
 
 with Rose.Init_Capabilities;
 with Rose.Invocation;
+with Rose.Launch_Calls;
+with Rose.Launch_Manifests;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Users.Auth.Client;
@@ -27,6 +29,8 @@ with Init.Calls;
 with Init.Library;
 
 package body Init.Users is
+
+   use all type Rose.Launch_Manifests.Entry_Kind;
 
    use System.Storage_Elements;
    use type Rose.Capabilities.Capability;
@@ -431,7 +435,10 @@ package body Init.Users is
       end if;
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -591,15 +598,17 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/utilities/auth/rose-core-auth.idl
-      --  declares them: Create_Endpoint, Find_Command, then
-      --  Cap_Set_Service; its argument Kinds; and its results Auth, Admin
-      --  and Control.
+      --  declares them, each named (ADR 0052); its argument Kinds; and
+      --  its results Auth, Admin and Control.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Commands);
-      Rose.System_Calls.Send_Cap (Params, Cap_Sets);
-      Rose.System_Calls.Send_Cap (Params, Kinds);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap (Params, "Commands.Find_Command", Commands);
+      Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
+      Rose.Launch_Calls.Send_Cap (Params, "Kinds", Kinds);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -673,14 +682,17 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/drivers/kinds/rose-core-kinds.idl
-      --  declares them: Create_Endpoint, then Cap_Set_Service; and its
-      --  results Registry and Control. Nothing keeps Control: an update
+      --  declares them, each named (ADR 0052); and its results Registry
+      --  and Control. Nothing keeps Control: an update
       --  replaces kinds as it does every restored server that answers
       --  Replaceable (ADR 0031, section 4).
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Cap_Sets);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -759,13 +771,17 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/utilities/rights/rose-core-rights.idl
-      --  declares them: Create_Endpoint, Standard_Output, and
-      --  Clock_Admin_Service.
+      --  declares them, each named (ADR 0052).
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Console);
-      Rose.System_Calls.Send_Cap (Params, Clock_Admin);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output", Console);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Time.Clock_Admin_Service", Clock_Admin);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -824,10 +840,25 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps and its Auth and Sessions arguments, as
-      --  src/utilities/supervisor/rose-core-supervisor.idl declares them;
-      --  and its result, Control.
+      --  src/utilities/supervisor/rose-core-supervisor.idl declares them,
+      --  each named (ADR 0052); and its result, Control.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Screens.Console");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Rescind_Cap");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Users.Rights_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Files.System_Directory");
+      Rose.Launch_Calls.Add_Name
+        (Cap_Entry, "Network.Remote_Hosts_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Status_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.System_Calls.Send_Caps
         (Params,
          (Console,
@@ -843,6 +874,7 @@ package body Init.Users is
           Status,
           Auth,
           Sessions));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);

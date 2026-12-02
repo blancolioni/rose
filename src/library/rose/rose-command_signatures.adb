@@ -14,6 +14,30 @@ package body Rose.Command_Signatures is
       return Slice;
    --  The first word of Field, a slice of Text.
 
+   --------------
+   -- Cap_Name --
+   --------------
+
+   function Cap_Name
+     (Item      : Signature;
+      Cap_Index : Natural)
+      return String
+   is
+   begin
+      for Member of Item.Members (1 .. Item.Member_Count) loop
+         if Member.Cap_Index = Cap_Index then
+            return Value (Item, Member.Name);
+         end if;
+      end loop;
+      for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
+         if Argument.Place = Cap_Place and then Argument.Index = Cap_Index
+         then
+            return Value (Item, Argument.Name);
+         end if;
+      end loop;
+      return "";
+   end Cap_Name;
+
    -------------
    -- Carried --
    -------------
@@ -159,6 +183,23 @@ package body Rose.Command_Signatures is
                            Start := I + 1;
                         end if;
                      end loop;
+                  end;
+               end if;
+            elsif Key = "member" then
+               --  "member <name> <index>" (ADR 0052).
+
+               if Result.Member_Count < Max_Role_Caps then
+                  Result.Member_Count := Result.Member_Count + 1;
+                  declare
+                     Name : constant Slice := First_Word (Result.Text, Field);
+                  begin
+                     Result.Members (Result.Member_Count) :=
+                       (Name      => Name,
+                        Cap_Index =>
+                          (if Name.Last + 2 <= Field.Last
+                           then To_Natural
+                                  (Result.Text (Name.Last + 2 .. Field.Last))
+                           else 0));
                   end;
                end if;
             elsif Key = "system" or else Key = "cap" then
@@ -387,6 +428,7 @@ package body Rose.Command_Signatures is
       Result.Argument_Count := 0;
       Result.Stream_Count := 0;
       Result.Role_Cap_Count := 0;
+      Result.Member_Count := 0;
 
       Line_First := 1;
       for I in 1 .. Result.Length loop
@@ -472,5 +514,102 @@ package body Rose.Command_Signatures is
       end loop;
       return Result (1 .. Last);
    end Value;
+
+   --------------------
+   -- Write_Manifest --
+   --------------------
+
+   procedure Write_Manifest
+     (Item       : Signature;
+      Cap_Count  : Natural;
+      Word_Count : Natural;
+      Manifest   : in out Rose.Launch_Manifests.Writer)
+   is
+      use Rose.Launch_Manifests;
+      Strings_Written : Boolean := False;
+
+      function Image (Index : Natural) return String;
+
+      procedure Write_Strings;
+      --  Name the string arguments, in the order of their items, once.
+
+      -----------
+      -- Image --
+      -----------
+
+      function Image (Index : Natural) return String is
+         Text : constant String := Natural'Image (Index);
+      begin
+         return Text (Text'First + 1 .. Text'Last);
+      end Image;
+
+      -------------------
+      -- Write_Strings --
+      -------------------
+
+      procedure Write_Strings is
+      begin
+         if Strings_Written then
+            return;
+         end if;
+         Strings_Written := True;
+         for Item_Number in 1 .. Item.Argument_Count loop
+            for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
+               if Argument.Place = Item_Place
+                 and then Argument.Index = Item_Number
+               then
+                  Add (Manifest, String_Entry, Value (Item, Argument.Name));
+               end if;
+            end loop;
+         end loop;
+      end Write_Strings;
+
+   begin
+      for Index in 0 .. Cap_Count - 1 loop
+         declare
+            Name : constant String := Cap_Name (Item, Index);
+         begin
+            Add (Manifest, Cap_Entry,
+                 (if Name = "" then "Unnamed'Cap_" & Image (Index)
+                  else Name));
+         end;
+      end loop;
+
+      --  The words in order. A list's strings come after the others, so
+      --  the others are named before the list is.
+
+      for Word in 0 .. Word_Count - 1 loop
+         declare
+            Found : Boolean := False;
+         begin
+            for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
+               if Argument.Place = Word_Place and then Argument.Index = Word
+               then
+                  Add (Manifest, Word_Entry, Value (Item, Argument.Name));
+                  Found := True;
+               elsif Argument.Place = List_Place
+                 and then Argument.Count_Word = Word
+               then
+                  Write_Strings;
+                  Add (Manifest, List_Entry, Value (Item, Argument.Name));
+                  Found := True;
+               elsif Argument.Has_Selector
+                 and then Argument.Selector_Word = Word
+               then
+                  Add (Manifest, Word_Entry,
+                       Value (Item, Argument.Name) & "'Selector");
+                  Found := True;
+               end if;
+               exit when Found;
+            end loop;
+
+            if not Found then
+               Add (Manifest, Word_Entry, "Unnamed'Word_" & Image (Word));
+            end if;
+         end;
+      end loop;
+
+      Write_Strings;
+   end Write_Manifest;
 
 end Rose.Command_Signatures;

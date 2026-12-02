@@ -13,6 +13,7 @@ with Tests.Finalization;
 with Tests.Float_Text;
 with Tests.Heap;
 with Tests.Kinds;
+with Tests.Launch_Names;
 with Tests.Invalid_Caps;
 with Tests.Memory;
 with Tests.Numerics;
@@ -85,6 +86,7 @@ package Tests.Suite is
                    Tests.Ada_Calendar.Ada_Calendar_Test'Access,
                    Tests.Numerics.Random_Seed_Test'Access,
                    Tests.Rights.Rights_Test'Access,
+                   Tests.Launch_Names.Launch_Names_Test'Access,
                    Tests.Invalid_Caps.Invalid_Cap_Test'Access,
                    Tests.Invalid_Caps.No_Buffer_Test'Access,
                    Tests.Reply_Caps.Reply_Caps_Test'Access,
