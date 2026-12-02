@@ -149,6 +149,7 @@ aragain            bin      save
 sort               bin      save
 render             bin      save
 pipe               bin      save
+stage              bin      save
 head               bin      save
 delve_map          bin      save
 delve              bin      save

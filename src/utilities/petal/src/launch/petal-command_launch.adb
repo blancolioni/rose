@@ -3,6 +3,7 @@ with System.Storage_Elements;
 
 with Ada_Text_IO;
 
+with Rose.Core.Pipe_Client;
 with Rose.Core.Render_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Network.Host.Client;
@@ -10,6 +11,7 @@ with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Users.Rights.Client;
@@ -22,6 +24,7 @@ with Rose.Standard_Streams;
 with Rose.Trace;
 with Rose.Words;
 
+with Petal.Command_Lines;
 with Petal.Privileges;
 with Petal.Session;
 with Rose.Command_Signatures.Help;
@@ -93,18 +96,83 @@ package body Petal.Command_Launch is
    --  the Storage_Service role, and kept open, since its cap is the
    --  process's.
 
-   Max_Words : constant := 64;
-   type Word_Array is array (1 .. Max_Words) of Slice;
+   Max_Words : constant := Petal.Command_Lines.Max_Words;
+   subtype Word_Array is Petal.Command_Lines.Word_Array;
    --  The words of a command line.
 
-   Argument_Buffer : Storage_Array (1 .. 4096)
+   Max_Stages : constant := Petal.Command_Lines.Max_Stages;
+
+   type Page_Buffer is
+      record
+         Bytes : Storage_Array (1 .. 4096);
+      end record
      with Alignment => 4096;
+
+   Argument_Buffers : array (0 .. Max_Stages) of Page_Buffer;
+   --  The buffers of launch invocations, which the kernel shares with the
+   --  command page by page: 0 for a command on its own, and one for each
+   --  command of a pipeline, since they are all bound before any of them
+   --  starts (ADR 0055, section 3).
 
    Manifest : Rose.Launch_Manifests.Writer;
    --  The names of what a launch call sends (ADR 0052), which is the first
-   --  item of Argument_Buffer.
-   --  The buffer of the launch invocation, which the kernel shares with
-   --  the command page by page.
+   --  item of its buffer.
+
+   --  A pipeline (ADR 0055): its stages, the pipes between them, and the
+   --  bank that holds the pipes and the runners. Pipe K joins stage K to
+   --  stage K + 1. Petal runs one pipeline at a time.
+
+   Stage_Count : Natural := 0;
+   --  The number of stages of the pipeline being run, or 0.
+
+   Stage_Words : Word_Array;
+   Stages      : Petal.Command_Lines.Stage_Array;
+   --  The pipeline's words, and each stage's.
+
+   type Pipe_Ends is
+      record
+         Writer : Rose.Interfaces.Streams.Releasable_Writer.Client
+           .Releasable_Writer_Client;
+         Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+           .Releasable_Reader_Client;
+         Open   : Boolean := False;
+         --  Petal has both ends.
+         Closed : Boolean := False;
+         --  Petal has released the reader.
+      end record;
+
+   Pipes : array (1 .. Max_Stages) of Pipe_Ends;
+
+   type Stream_Kind is (No_Stream, Text_Stream, Record_Stream, Any_Record);
+   --  What a stage reads from its pipe, or writes to it: nothing, text,
+   --  the records of one record type, or those of the type parameter of
+   --  a generic command, which are those of the stage before it.
+
+   Max_Record_Name : constant := 80;
+
+   type Stage_Stream is
+      record
+         Kind   : Stream_Kind := No_Stream;
+         Name   : String (1 .. Max_Record_Name);
+         Length : Natural := 0;
+      end record;
+   --  A stage's stream, with its record type's name for Record_Stream.
+
+   Stage_Outputs : array (1 .. Max_Stages) of Stage_Stream;
+   --  What each stage writes to its pipe, once it is bound.
+
+   Pipeline_Bank      : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+   Have_Pipeline_Bank : Boolean := False;
+   --  The bank of the pipes and the runners, a sub-bank of petal's own.
+   --  The commands before the last are launched in it too, so that
+   --  destroying it ends the pipeline.
+
+   Pipeline_Started   : Boolean := False;
+   --  The last stage has started, and so have the others.
+   Pipeline_Aborted   : Boolean := False;
+   --  A stage couldn't be started, and the bank was destroyed.
+   Pipeline_Completed : Boolean := True;
+   --  Every stage that has ended completed.
 
    type Bound_Value is
       record
@@ -257,11 +325,48 @@ package body Petal.Command_Launch is
       Words        : Word_Array;
       Count        : Natural;
       Sudo         : String;
-      Output       : Redirection);
+      Output       : Redirection;
+      Stage        : Natural;
+      Start_Before : access procedure (Started : out Boolean));
    --  Bind words 2 .. Count of Line to the arguments of Item, launch the
    --  command through Client, and call it. Sudo is the categories that
    --  the user named with sudo, separated by commas, or "" for no sudo.
    --  Output is where the command's standard output goes.
+   --
+   --  Stage is 0 for a command on its own, and its number for a stage of
+   --  a pipeline (ADR 0055, section 3). Its input is then the pipe from
+   --  the stage before it, if there is one, and its output the pipe to
+   --  the stage after it, if there is one. A stage that isn't the last
+   --  is bound, and then binds the rest of the pipeline (Run_Stage), the
+   --  last of which starts every stage before it with Start_Before, in
+   --  order, and then calls its own command. A stage before the last is
+   --  called through a runner (stage), and once the stage after it has
+   --  ended, it closes the pipe between them and waits for its runner:
+   --  so the stages end from right to left, each as its own call to
+   --  Launch returns.
+
+   procedure Run_Stage
+     (Line         : String;
+      Stage        : Positive;
+      Start_Before : access procedure (Started : out Boolean));
+   --  Run stage Stage of the pipeline whose words are Stage_Words, with
+   --  Start_Before to start the stages before it (see Launch).
+
+   procedure Run_Pipeline
+     (Line  : String;
+      Words : Word_Array;
+      Count : Natural);
+   --  Run the pipeline whose words are Words (1 .. Count) (ADR 0055,
+   --  section 3).
+
+   procedure Close_Reader (Pipe : Positive);
+   --  The stage after pipe Pipe has ended: release the pipe's reader, so
+   --  that a write to it fails, and the stage before it stops if it is
+   --  still writing (ADR 0055, section 1).
+
+   procedure Abort_Pipeline;
+   --  A stage couldn't be started: destroy the pipeline's bank, which
+   --  ends the stages that were started, their runners and the pipes.
 
    function Lower (Text : String) return String;
 
@@ -280,19 +385,56 @@ package body Petal.Command_Launch is
    --  (#1101).
 
    procedure Run_Command
-     (Line      : String;
-      All_Words : Word_Array;
-      All_Count : Natural;
-      Sudo      : String);
+     (Line         : String;
+      All_Words    : Word_Array;
+      All_Count    : Natural;
+      Sudo         : String;
+      Stage        : Natural := 0;
+      Start_Before : access procedure (Started : out Boolean) := null);
    --  Run the command that is word 1 of Line, with the arguments that are
    --  words 2 .. All_Count, less a redirection of its standard output:
    --  "> name" or ">> name", with or without the space, in words that
-   --  are not quoted (#338). Sudo is as for Launch.
+   --  are not quoted (#338). Sudo, Stage and Start_Before are as for
+   --  Launch. Only the last stage of a pipeline can redirect its output.
 
    procedure Split
      (Line  : String;
       Words : out Word_Array;
-      Count : out Natural);
+      Count : out Natural)
+      renames Petal.Command_Lines.Split;
+
+   --------------------
+   -- Abort_Pipeline --
+   --------------------
+
+   procedure Abort_Pipeline is
+   begin
+      Pipeline_Aborted := True;
+      Pipeline_Completed := False;
+      if Have_Pipeline_Bank then
+         begin
+            Pipeline_Bank.Destroy;
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+      end if;
+   end Abort_Pipeline;
+
+   ------------------
+   -- Close_Reader --
+   ------------------
+
+   procedure Close_Reader (Pipe : Positive) is
+   begin
+      if Pipes (Pipe).Open and then not Pipes (Pipe).Closed then
+         Pipes (Pipe).Closed := True;
+         Pipes (Pipe).Reader.Close;
+      end if;
+   exception
+      when Invocation_Error =>
+         null;
+   end Close_Reader;
 
    -----------
    -- Error --
@@ -316,10 +458,46 @@ package body Petal.Command_Launch is
       Words        : Word_Array;
       Count        : Natural;
       Sudo         : String;
-      Output       : Redirection)
+      Output       : Redirection;
+      Stage        : Natural;
+      Start_Before : access procedure (Started : out Boolean))
    is
       --  Slices of the command line keep its indices, so a slice of a
       --  word is also a slice of Line.
+
+      Argument_Buffer : Storage_Array renames Argument_Buffers (Stage).Bytes;
+      --  The buffer of this command's launch invocation.
+
+      Is_Last   : constant Boolean := Stage = 0 or else Stage = Stage_Count;
+      From_Pipe : constant Boolean := Stage > 1;
+      To_Pipe   : constant Boolean := not Is_Last;
+      --  Where the command is in a pipeline: its standard input is a pipe
+      --  if a stage comes before it, and its standard output is a pipe if
+      --  one comes after it.
+
+      Input_Cap : Rose.Capabilities.Capability :=
+        Rose.Standard_Streams.Standard_Input;
+      --  The command's standard input: petal's own, which is not released
+      --  (ADR 0011, section 3), or the reader of the pipe from the stage
+      --  before it.
+
+      Pipe_Input  : Stage_Stream;
+      Pipe_Output : Stage_Stream;
+      --  What the command reads from its input pipe, and writes to its
+      --  output pipe.
+
+      procedure Note
+        (Stream : in out Stage_Stream;
+         Kind   : Stream_Kind;
+         Name   : String := "");
+      --  The command reads or writes Kind, of the records Name.
+
+      procedure Open_Pipe;
+      --  Start the pipe to the next stage, and make Output_Cap its writer.
+
+      procedure Join;
+      --  Check that what the stage before writes can reach this command,
+      --  and note what this one writes to the next (ADR 0013, section 5).
 
       Values       : Bound_Value_Array;
       List_Words   : Word_Array;
@@ -775,6 +953,67 @@ package body Petal.Command_Launch is
          return 0;
       end Find_Short;
 
+      ----------
+      -- Join --
+      ----------
+
+      procedure Join is
+         Before : Stage_Stream renames Stage_Outputs (Stage - 1);
+         Written : constant String :=
+           (if Before.Kind = Record_Stream
+            then Before.Name (1 .. Before.Length) else "");
+         Read    : constant String :=
+           (if Pipe_Input.Kind = Record_Stream
+            then Pipe_Input.Name (1 .. Pipe_Input.Length) else "");
+      begin
+         if Before.Kind = No_Stream or else Pipe_Input.Kind = No_Stream then
+
+            --  One side doesn't use the pipe: nothing goes through it.
+
+            null;
+
+         elsif Pipe_Input.Kind = Any_Record then
+
+            --  A generic command reads the records of the stage before it,
+            --  and writes them too (idle#142).
+
+            if Before.Kind = Text_Stream then
+               Fail ("reads records, and the command before it writes"
+                     & " text");
+            elsif Pipe_Output.Kind = Any_Record then
+               Pipe_Output := Before;
+            end if;
+
+         elsif Before.Kind = Any_Record then
+            if Pipe_Input.Kind = Text_Stream then
+               Fail ("reads text, and the command before it writes"
+                     & " records, which petal can't turn into text in a"
+                     & " pipeline yet");
+            end if;
+
+         else
+            declare
+               use all type Petal.Stream_Types.Connection;
+            begin
+               case Petal.Stream_Types.Connect (Written, Read) is
+                  when Direct =>
+                     null;
+                  when Text_Adapter =>
+                     Fail ("reads text, and the command before it writes "
+                           & Written & " records, which petal can't turn"
+                           & " into text in a pipeline yet");
+                  when Refused =>
+                     Fail ("reads " & Read & " records, and the command"
+                           & " before it writes text");
+                  when View_Mapping =>
+                     Fail ("reads " & Read & " records, and the command"
+                           & " before it writes " & Written & " records,"
+                           & " which petal can't map yet");
+               end case;
+            end;
+         end if;
+      end Join;
+
       ----------------------
       -- New_Command_Bank --
       ----------------------
@@ -825,6 +1064,58 @@ package body Petal.Command_Launch is
          end loop;
          return 0;
       end Next_Positional;
+
+      ----------
+      -- Note --
+      ----------
+
+      procedure Note
+        (Stream : in out Stage_Stream;
+         Kind   : Stream_Kind;
+         Name   : String := "")
+      is
+      begin
+         Stream.Kind := Kind;
+         Stream.Length := Natural'Min (Name'Length, Max_Record_Name);
+         Stream.Name (1 .. Stream.Length) :=
+           Name (Name'First .. Name'First + Stream.Length - 1);
+      end Note;
+
+      ---------------
+      -- Open_Pipe --
+      ---------------
+
+      procedure Open_Pipe is
+         Writer_Cap : Rose.Capabilities.Capability;
+         Reader_Cap : Rose.Capabilities.Capability;
+      begin
+         declare
+            Found    : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+              Registry.Find ("pipe");
+            Endpoint : constant Rose.Capabilities.Capability :=
+              Found.Launch_Command (Pipeline_Bank.Bank_Cap);
+         begin
+            if Endpoint = Rose.Capabilities.Null_Capability then
+               Fail ("petal can't start a pipe");
+               return;
+            end if;
+            Rose.Core.Pipe_Client.Call
+              (Endpoint        => Endpoint,
+               Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
+               Input           => Writer_Cap,
+               Output          => Reader_Cap);
+            Rose.System_Calls.Delete_Cap (Endpoint);
+         end;
+
+         Pipes (Stage).Writer.Open (Writer_Cap);
+         Pipes (Stage).Reader.Open (Reader_Cap);
+         Pipes (Stage).Open := True;
+         Pipes (Stage).Closed := False;
+         Output_Cap := Pipes (Stage).Writer.Get_Write_Cap;
+      exception
+         when Invocation_Error =>
+            Fail ("petal can't start a pipe");
+      end Open_Pipe;
 
       --------------------------
       -- Release_Command_Bank --
@@ -1167,6 +1458,17 @@ package body Petal.Command_Launch is
       end Warn_Unneeded;
 
    begin
+      --  In a pipeline, the pipe from the stage before is already there,
+      --  and this stage starts the one to the stage after.
+
+      if From_Pipe then
+         Input_Cap := Pipes (Stage - 1).Reader.Get_Read_Cap;
+      end if;
+
+      if To_Pipe then
+         Open_Pipe;
+      end if;
+
       --  Bind the words: options by name, then the positional arguments
       --  in declaration order, with a String_List taking the rest.
 
@@ -1323,12 +1625,11 @@ package body Petal.Command_Launch is
                  (Is_Set => True, From_Line => False, others => <>);
             elsif Is_Input_Stream (Item, Argument) then
 
-               --  Petal's own standard input, which is not released
-               --  (ADR 0011, section 3).
+               --  The command's standard input: petal's own, or a pipe.
 
                Values (Index) :=
                  (Is_Set => True,
-                  Cap    => Rose.Standard_Streams.Standard_Input,
+                  Cap    => Input_Cap,
                   others => <>);
             elsif Argument.Has_Default then
                Set_Value (Index, Value (Item, Argument.Default),
@@ -1381,6 +1682,14 @@ package body Petal.Command_Launch is
          end if;
       end loop;
 
+      --  A stage's output goes to the next stage, and only the last
+      --  stage's can go to a file.
+
+      if not Failed and then To_Pipe and then Target.Kind /= Console_Output
+      then
+         Fail ("writes to a file, and so can't come before |");
+      end if;
+
       if not Failed and then Target.Kind /= Console_Output then
          if not (for some Stream of Item.Streams (1 .. Item.Stream_Count)
                    => Stream.Kind = Output_Stream)
@@ -1416,11 +1725,27 @@ package body Petal.Command_Launch is
       --  shows text, unless standard output is redirected, when the file
       --  holds the list. Records to text go through render, the text
       --  adapter (#1217), and text to records is refused (ADR 0013,
-      --  section 5), as an error here, before the command starts.
+      --  section 5), as an error here, before the command starts. In a
+      --  pipeline, a stream to or from another stage is noted, and Join
+      --  checks it.
 
       if not Failed then
          for Stream of Item.Streams (1 .. Item.Stream_Count) loop
-            if Is_Typed (Stream)
+            if Stream.Kind = Input_Stream and then From_Pipe then
+               if Is_Typed (Stream) then
+                  Note (Pipe_Input, Record_Stream,
+                        Value (Item, Stream.Record_Name));
+               else
+                  Note (Pipe_Input, Text_Stream);
+               end if;
+            elsif Stream.Kind = Output_Stream and then To_Pipe then
+               if Is_Typed (Stream) then
+                  Note (Pipe_Output, Record_Stream,
+                        Value (Item, Stream.Record_Name));
+               else
+                  Note (Pipe_Output, Text_Stream);
+               end if;
+            elsif Is_Typed (Stream)
               and then not (Stream.Kind = Output_Stream
                             and then Target.Kind /= Console_Output)
             then
@@ -1449,21 +1774,49 @@ package body Petal.Command_Launch is
 
       --  The same for stream arguments that carry records (idle#142): an
       --  input that isn't given is the console, and so is an output if
-      --  standard output isn't redirected.
+      --  standard output isn't redirected. In a pipeline, they are the
+      --  pipes, and are noted as the streams above are.
 
       for Index in 1 .. Item.Argument_Count loop
          exit when Failed;
          declare
             Argument : Argument_Record renames Item.Arguments (Index);
+            Of_T     : constant Boolean :=
+              Carries_Records (Argument)
+              and then Is_Generic (Item)
+              and then Carried (Item, Argument)
+                         = Value (Item, Item.Type_Parameter);
             What     : constant String :=
-              (if not Carries_Records (Argument) then ""
-               elsif Is_Generic (Item)
-                 and then Carried (Item, Argument)
-                            = Value (Item, Item.Type_Parameter)
-               then ""
+              (if not Carries_Records (Argument) or else Of_T then ""
                else " " & Carried (Item, Argument));
+
+            procedure Note_Pipe (Stream : in out Stage_Stream);
+            --  Note what the argument carries through its pipe.
+
+            ---------------
+            -- Note_Pipe --
+            ---------------
+
+            procedure Note_Pipe (Stream : in out Stage_Stream) is
+            begin
+               if not Carries_Records (Argument) then
+                  Note (Stream, Text_Stream);
+               elsif Of_T then
+                  Note (Stream, Any_Record);
+               else
+                  Note (Stream, Record_Stream, Carried (Item, Argument));
+               end if;
+            end Note_Pipe;
+
          begin
-            if not Carries_Records (Argument) then
+            if From_Pipe
+              and then Is_Input_Stream (Item, Argument)
+              and then Values (Index).Cap = Input_Cap
+            then
+               Note_Pipe (Pipe_Input);
+            elsif To_Pipe and then Is_Output_Stream (Item, Argument) then
+               Note_Pipe (Pipe_Output);
+            elsif not Carries_Records (Argument) then
                null;
             elsif Is_Input_Stream (Item, Argument)
               and then Values (Index).Cap
@@ -1479,9 +1832,20 @@ package body Petal.Command_Launch is
          end;
       end loop;
 
+      --  The join with the stage before, and what goes to the stage
+      --  after.
+
+      if not Failed and then From_Pipe then
+         Join;
+      end if;
+
+      if not Failed and then To_Pipe then
+         Stage_Outputs (Stage) := Pipe_Output;
+      end if;
+
       --  A command with a bound reads its records through a view, which
       --  the shell finds from its producer's record. That comes with
-      --  pipes (#341).
+      --  #1343.
 
       if not Failed and then Is_Bounded (Item) then
          Fail ("reads its records through a view of "
@@ -1512,10 +1876,30 @@ package body Petal.Command_Launch is
            (others => Rose.Capabilities.Null_Capability);
          Cap_Count   : Natural := 0;
          Buffer_Last : Storage_Count := 0;
-         Endpoint    : Rose.Capabilities.Capability;
+         Endpoint    : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+
+         Runner      : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         Started     : Boolean := False;
+         --  A stage before the last is called through Runner, a stage
+         --  command, which Start launches (ADR 0055, section 2).
 
          procedure Add_Item (Text : String);
          --  Add Text to the buffer, as the next item.
+
+         procedure Send_Call
+           (Call : aliased in out Rose.Invocation.Invocation_Record;
+            To   : Rose.Capabilities.Capability);
+         --  Make the launch call to To: the command's endpoint, or its
+         --  runner.
+
+         procedure Finish (Reply : Rose.Invocation.Invocation_Record);
+         --  The command has ended with Reply: report it.
+
+         procedure Start (Ok : out Boolean);
+         --  Start the stages before this one, and then this one, through
+         --  its runner. Ok is False if one of them couldn't be started.
 
          --------------
          -- Add_Item --
@@ -1547,6 +1931,150 @@ package body Petal.Command_Launch is
               := (others => 0);
             Buffer_Last := Buffer_Last + Size;
          end Add_Item;
+
+         ------------
+         -- Finish --
+         ------------
+
+         procedure Finish (Reply : Rose.Invocation.Invocation_Record) is
+            Completed : constant Boolean :=
+              not Reply.Control.Flags (Rose.Invocation.Error)
+              and then not (Reply.Control.Flags (Rose.Invocation.Send_Words)
+                            and then Reply.Data (0) /= 0);
+         begin
+            if Gave_Console then
+               Reset_Console;
+            end if;
+
+            --  A pipeline's redirection ends when every stage has (ADR
+            --  0055, section 4).
+
+            if Stage = 0 then
+               Petal.Session.End_Redirection (Completed => Completed);
+            elsif not Completed then
+               Pipeline_Completed := False;
+            end if;
+
+            if Reply.Control.Flags (Rose.Invocation.Error) then
+               Fail ("the launch call failed");
+            elsif Reply.Control.Flags (Rose.Invocation.Send_Words)
+              and then Reply.Data (0) /= 0
+            then
+               if Natural (Reply.Control.Last_Sent_Word) >= 1 then
+                  declare
+                     Length  : constant Natural :=
+                       Natural'Min
+                         (Natural (Reply.Data (1)), Argument_Buffer'Length);
+                     Message : String (1 .. Length)
+                       with Import, Address => Argument_Buffer'Address;
+                  begin
+                     Fail (Message);
+                  end;
+               else
+                  Fail ("failed");
+               end if;
+            end if;
+         end Finish;
+
+         ---------------
+         -- Send_Call --
+         ---------------
+
+         procedure Send_Call
+           (Call : aliased in out Rose.Invocation.Invocation_Record;
+            To   : Rose.Capabilities.Capability)
+         is
+         begin
+            Rose.System_Calls.Initialize_Send (Call, To);
+            for I in 0 .. Word_Count - 1 loop
+               Rose.System_Calls.Send_Word (Call, Data (I));
+            end loop;
+            Rose.System_Calls.Send_Caps (Call, Caps (1 .. Cap_Count));
+
+            --  The whole buffer is lent writable, so that the command can
+            --  write its failure message into it (#431).
+
+            Rose.System_Calls.Send_Buffer
+              (Call, Argument_Buffer'Length, Argument_Buffer'Address, True);
+            Rose.System_Calls.Receive_Words (Call, 2);
+            Rose.System_Calls.Invoke_Capability (Call);
+         end Send_Call;
+
+         -----------
+         -- Start --
+         -----------
+
+         procedure Start (Ok : out Boolean) is
+            Call : aliased Rose.Invocation.Invocation_Record;
+
+            function Refused return Boolean
+            is (Call.Control.Flags (Rose.Invocation.Error)
+                or else (Call.Control.Flags (Rose.Invocation.Send_Words)
+                         and then Call.Data (0) /= 0));
+
+         begin
+            Ok := False;
+            if Start_Before /= null then
+               Start_Before (Ok);
+               if not Ok then
+                  return;
+               end if;
+               Ok := False;
+            end if;
+
+            --  The command and its runner are in the pipeline's bank.
+
+            begin
+               Endpoint := Client.Launch_Command (Pipeline_Bank.Bank_Cap);
+               declare
+                  Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                    := Registry.Find ("stage");
+               begin
+                  Runner := Found.Launch_Command (Pipeline_Bank.Bank_Cap);
+               end;
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+
+            if Endpoint = Rose.Capabilities.Null_Capability
+              or else Runner = Rose.Capabilities.Null_Capability
+            then
+               Fail ("cannot launch");
+               return;
+            end if;
+
+            --  The command, and the pipe's writer, which the runner
+            --  releases when the command ends, so that the next stage
+            --  reads the end of the stream.
+
+            declare
+               Given : constant Rose.Capabilities.Capability_Array :=
+                 (Endpoint, Pipes (Stage).Writer.Get_Interface_Cap);
+            begin
+               Rose.System_Calls.Initialize_Send (Call, Runner);
+               Rose.System_Calls.Send_Caps (Call, Given);
+               Rose.System_Calls.Receive_Words (Call, 2);
+               Rose.System_Calls.Invoke_Capability (Call);
+            end;
+
+            if Refused then
+               Fail ("cannot start its runner");
+               return;
+            end if;
+
+            Rose.System_Calls.Delete_Cap (Endpoint);
+            Endpoint := Rose.Capabilities.Null_Capability;
+
+            Send_Call (Call, Runner);
+            if Refused then
+               Fail ("cannot start");
+               return;
+            end if;
+
+            Started := True;
+            Ok := True;
+         end Start;
 
       begin
          for Index in 1 .. Item.Argument_Count loop
@@ -1587,7 +2115,7 @@ package body Petal.Command_Launch is
          for Stream of Item.Streams (1 .. Item.Stream_Count) loop
             Caps (Stream.Cap_Index + 1) :=
               (case Stream.Kind is
-                  when Input_Stream  => Rose.Standard_Streams.Standard_Input,
+                  when Input_Stream  => Input_Cap,
                   when Output_Stream => Output_Cap,
                   when Error_Stream  => Rose.Standard_Streams.Standard_Error);
             Cap_Count := Natural'Max (Cap_Count, Stream.Cap_Index + 1);
@@ -1721,6 +2249,59 @@ package body Petal.Command_Launch is
          end if;
 
          Rose.Trace.Event ("arguments bound");
+
+         --  A stage before the last binds the rest of the pipeline, whose
+         --  last stage starts this one. Once the stage after this one has
+         --  ended, this one has nobody to write to: its pipe is closed,
+         --  and petal waits for it (ADR 0055, section 3).
+
+         if To_Pipe then
+            Run_Stage (Line, Stage + 1, Start'Access);
+
+            if Started and then not Pipeline_Aborted then
+               Close_Reader (Stage);
+               Rose.System_Calls.Initialize_Send (Params, Runner);
+               Rose.System_Calls.Send_Buffer
+                 (Params, Argument_Buffer'Length, Argument_Buffer'Address,
+                  True);
+               Rose.System_Calls.Receive_Words (Params, 2);
+               Rose.System_Calls.Invoke_Capability (Params);
+               Rose.Trace.Event ("stage ended");
+               Finish (Params);
+            end if;
+
+            if Runner /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Runner);
+            end if;
+            if Endpoint /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Endpoint);
+            end if;
+            Release_Grants;
+            Release_Command_Bank;
+            Release_Network;
+            return;
+         end if;
+
+         --  The last stage of a pipeline starts the stages before it, in
+         --  order, and then runs as a command on its own does.
+
+         if Start_Before /= null then
+            declare
+               Ok : Boolean;
+            begin
+               Start_Before (Ok);
+               if not Ok then
+                  Abort_Pipeline;
+                  End_Render;
+                  Release_Grants;
+                  Release_Command_Bank;
+                  Release_Network;
+                  return;
+               end if;
+            end;
+            Pipeline_Started := True;
+         end if;
+
          begin
             Endpoint := Client.Launch_Command
               (Rose.System_Calls.Own_Bank.Cap);
@@ -1731,6 +2312,9 @@ package body Petal.Command_Launch is
          Rose.Trace.Event ("launched");
          if Endpoint = Rose.Capabilities.Null_Capability then
             Fail ("cannot launch");
+            if Stage > 0 then
+               Pipeline_Completed := False;
+            end if;
             End_Render;
             Release_Grants;
             Release_Command_Bank;
@@ -1738,50 +2322,10 @@ package body Petal.Command_Launch is
             return;
          end if;
 
-         Rose.System_Calls.Initialize_Send (Params, Endpoint);
-         for I in 0 .. Word_Count - 1 loop
-            Rose.System_Calls.Send_Word (Params, Data (I));
-         end loop;
-         Rose.System_Calls.Send_Caps (Params, Caps (1 .. Cap_Count));
-         --  The whole buffer is lent writable, so that the command can
-         --  write its failure message into it (#431).
-
-         Rose.System_Calls.Send_Buffer
-           (Params, Argument_Buffer'Length, Argument_Buffer'Address, True);
-         Rose.System_Calls.Receive_Words (Params, 2);
-         Rose.System_Calls.Invoke_Capability (Params);
+         Send_Call (Params, Endpoint);
          Rose.Trace.Event ("reply received");
          End_Render;
-
-         if Gave_Console then
-            Reset_Console;
-         end if;
-
-         Petal.Session.End_Redirection
-           (Completed =>
-              not Params.Control.Flags (Rose.Invocation.Error)
-              and then not (Params.Control.Flags (Rose.Invocation.Send_Words)
-                            and then Params.Data (0) /= 0));
-
-         if Params.Control.Flags (Rose.Invocation.Error) then
-            Fail ("the launch call failed");
-         elsif Params.Control.Flags (Rose.Invocation.Send_Words)
-           and then Params.Data (0) /= 0
-         then
-            if Natural (Params.Control.Last_Sent_Word) >= 1 then
-               declare
-                  Length  : constant Natural :=
-                    Natural'Min
-                      (Natural (Params.Data (1)), Argument_Buffer'Length);
-                  Message : String (1 .. Length)
-                    with Import, Address => Argument_Buffer'Address;
-               begin
-                  Fail (Message);
-               end;
-            else
-               Fail ("failed");
-            end if;
-         end if;
+         Finish (Params);
 
          Rose.System_Calls.Delete_Cap (Endpoint);
          Release_Grants;
@@ -1830,6 +2374,15 @@ package body Petal.Command_Launch is
    begin
       Split (Line, Words, Count);
       if Count = 0 then
+         return;
+      end if;
+
+      --  An unquoted | makes a pipeline (ADR 0055).
+
+      if (for some I in 1 .. Count =>
+            Petal.Command_Lines.Is_Pipe (Line, Words (I)))
+      then
+         Run_Pipeline (Line, Words, Count);
          return;
       end if;
 
@@ -1892,10 +2445,12 @@ package body Petal.Command_Launch is
    -----------------
 
    procedure Run_Command
-     (Line      : String;
-      All_Words : Word_Array;
-      All_Count : Natural;
-      Sudo      : String)
+     (Line         : String;
+      All_Words    : Word_Array;
+      All_Count    : Natural;
+      Sudo         : String;
+      Stage        : Natural := 0;
+      Start_Before : access procedure (Started : out Boolean) := null)
    is
       Words  : Word_Array;
       Count  : Natural := 0;
@@ -1976,6 +2531,14 @@ package body Petal.Command_Launch is
          return;
       end if;
 
+      if Stage in 1 .. Stage_Count - 1
+        and then Output.Kind /= Console_Output
+      then
+         Error ("only the last command of a pipeline can redirect its"
+                & " output");
+         return;
+      end if;
+
       declare
          Name       : constant String := Lower (Word_Text (1));
          Params     : aliased Rose.Invocation.Invocation_Record;
@@ -2041,17 +2604,22 @@ package body Petal.Command_Launch is
             Put_Version (Current);
          else
             Launch
-              (Name, Current, Client, Line, Words, Count, Sudo, Output);
+              (Name, Current, Client, Line, Words, Count, Sudo, Output,
+               Stage, Start_Before);
 
             --  The command commits its versions itself (ADR 0026), so
             --  they are released whether it completed, failed, or wasn't
             --  run, which drops what it didn't commit. Launch ends a
             --  redirection when the command ends; if it wasn't run, the
-            --  redirection is ended here, and the file is as it was.
+            --  redirection is ended here, and the file is as it was. A
+            --  pipeline does all this when its last stage has ended
+            --  (Run_Pipeline).
 
-            Petal.Session.End_Redirection (Completed => False);
-            Petal.Session.Release_Versions;
-            Petal.Session.Release_Files;
+            if Stage = 0 then
+               Petal.Session.End_Redirection (Completed => False);
+               Petal.Session.Release_Versions;
+               Petal.Session.Release_Files;
+            end if;
          end if;
 
          Rose.Interfaces.Processes.Launch.Client.Close (Client);
@@ -2061,6 +2629,171 @@ package body Petal.Command_Launch is
             Rose.Interfaces.Processes.Launch.Client.Close (Client);
       end;
    end Run_Command;
+
+   ------------------
+   -- Run_Pipeline --
+   ------------------
+
+   procedure Run_Pipeline
+     (Line  : String;
+      Words : Word_Array;
+      Count : Natural)
+   is
+      use all type Petal.Command_Lines.Stages_Result;
+      Result : Petal.Command_Lines.Stages_Result;
+   begin
+      Petal.Command_Lines.Find_Stages
+        (Line, Words, Count, Stages, Stage_Count, Result);
+
+      case Result is
+         when Pipeline =>
+            null;
+         when No_Pipe =>
+            Stage_Count := 0;
+            return;
+         when Missing_Command =>
+            Error ("missing command next to |");
+            Stage_Count := 0;
+            return;
+         when Too_Many_Stages =>
+            Error ("a pipeline can have at most" & Max_Stages'Image
+                   & " commands");
+            Stage_Count := 0;
+            return;
+      end case;
+
+      --  cd and pwd are petal's own, and change or write its current
+      --  directory, not a stream.
+
+      for Index in 1 .. Stage_Count loop
+         declare
+            First : constant String :=
+              Lower (Line (Words (Stages (Index).First).First
+                           .. Words (Stages (Index).First).Last));
+         begin
+            if First = "cd" or else First = "pwd" then
+               Error (First & " can't be part of a pipeline");
+               Stage_Count := 0;
+               return;
+            end if;
+         end;
+      end loop;
+
+      --  The pipes and the runners go in a bank of their own.
+
+      if Rose.System_Calls.Own_Bank.Cap = Rose.Capabilities.Null_Capability
+      then
+         Error ("petal has no bank for a pipeline");
+         Stage_Count := 0;
+         return;
+      end if;
+
+      if not Own_Bank_Open then
+         Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
+         Own_Bank_Open := True;
+      end if;
+
+      declare
+         Sub : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                 Own_Bank.Create_Sub_Bank (0, 0);
+      begin
+         if Sub.Bank_Cap = Rose.Capabilities.Null_Capability then
+            Error ("petal has no bank for a pipeline");
+            Stage_Count := 0;
+            return;
+         end if;
+         Pipeline_Bank.Open (Sub.Bank_Cap);
+         Have_Pipeline_Bank := True;
+      end;
+
+      Stage_Words := Words;
+      Pipeline_Started := False;
+      Pipeline_Aborted := False;
+      Pipeline_Completed := True;
+
+      Run_Stage (Line, 1, null);
+
+      --  Every stage has ended. A redirection is committed only if they
+      --  all completed (ADR 0055, section 4), and the versions and files
+      --  that the stages were given are released, as for a command on its
+      --  own.
+
+      Petal.Session.End_Redirection
+        (Completed =>
+           Pipeline_Started
+           and then Pipeline_Completed
+           and then not Pipeline_Aborted);
+      Petal.Session.Release_Versions;
+      Petal.Session.Release_Files;
+
+      --  Petal's own caps of the pipes; the pipes, the runners, and
+      --  anything else in the bank, go with it.
+
+      for Index in 1 .. Stage_Count loop
+         if Pipes (Index).Open then
+            Pipes (Index).Writer.Forget;
+            if not Pipes (Index).Closed then
+               Pipes (Index).Reader.Forget;
+            end if;
+            Pipes (Index).Open := False;
+         end if;
+      end loop;
+
+      if Have_Pipeline_Bank then
+         begin
+            Pipeline_Bank.Destroy;
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+         Pipeline_Bank.Close;
+         Have_Pipeline_Bank := False;
+      end if;
+
+      Stage_Count := 0;
+   end Run_Pipeline;
+
+   ---------------
+   -- Run_Stage --
+   ---------------
+
+   procedure Run_Stage
+     (Line         : String;
+      Stage        : Positive;
+      Start_Before : access procedure (Started : out Boolean))
+   is
+      First : constant Positive := Stages (Stage).First;
+      Last  : constant Natural := Stages (Stage).Last;
+      Words : Word_Array;
+
+      function Word_Text (Index : Positive) return String
+      is (Line (Stage_Words (Index).First .. Stage_Words (Index).Last));
+
+   begin
+      --  sudo CATEGORIES COMMAND [ARGUMENT]..., as for a command on its
+      --  own (Run).
+
+      if Lower (Word_Text (First)) = "sudo" then
+         if Last - First + 1 < 3 then
+            Error ("sudo needs categories and a command");
+            Pipeline_Completed := False;
+            return;
+         end if;
+
+         for I in First + 2 .. Last loop
+            Words (I - First - 1) := Stage_Words (I);
+         end loop;
+         Run_Command
+           (Line, Words, Last - First - 1, Word_Text (First + 1),
+            Stage, Start_Before);
+      else
+         for I in First .. Last loop
+            Words (I - First + 1) := Stage_Words (I);
+         end loop;
+         Run_Command
+           (Line, Words, Last - First + 1, "", Stage, Start_Before);
+      end if;
+   end Run_Stage;
 
    ------------------
    -- Set_Registry --
@@ -2098,47 +2831,6 @@ package body Petal.Command_Launch is
            (Command_Launch.Rights, Rights_Cap);
       end if;
    end Set_Registry;
-
-   -----------
-   -- Split --
-   -----------
-
-   procedure Split
-     (Line  : String;
-      Words : out Word_Array;
-      Count : out Natural)
-   is
-      Index : Positive := Line'First;
-   begin
-      Count := 0;
-      while Index <= Line'Last and then Count < Max_Words loop
-         if Line (Index) = ' ' then
-            Index := Index + 1;
-         elsif Line (Index) = '"' then
-            declare
-               First : constant Positive := Index + 1;
-            begin
-               Index := First;
-               while Index <= Line'Last and then Line (Index) /= '"' loop
-                  Index := Index + 1;
-               end loop;
-               Count := Count + 1;
-               Words (Count) := (First, Index - 1);
-               Index := Index + 1;
-            end;
-         else
-            declare
-               First : constant Positive := Index;
-            begin
-               while Index <= Line'Last and then Line (Index) /= ' ' loop
-                  Index := Index + 1;
-               end loop;
-               Count := Count + 1;
-               Words (Count) := (First, Index - 1);
-            end;
-         end if;
-      end loop;
-   end Split;
 
    ----------
    -- Warn --

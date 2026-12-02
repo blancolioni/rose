@@ -281,6 +281,41 @@ set -- $rows
 echo "$table" | grep -q "longer-than-forty-characters" \
     && fail "a long name in the table was not cut"
 
+# Pipelines (ADR 0055; #341): each command's standard output is the next
+# one's standard input, through a pipe, and petal waits for all of them.
+# cat reads the text that the first cat writes; sort reads the records
+# that list writes, and they reach the console through render, as a
+# table. Descending, stories comes before samples, which list doesn't
+# do by itself.
+echo "Running pipelines"
+mark=$(console_mark)
+type_text "cat //system/version | cat
+"
+wait_for_console "^Rose Version " 30 "$mark" \
+    || fail "cat //system/version | cat did not show the version"
+type_text "echo pipeline done
+"
+wait_for_console "^pipeline done" 30 "$mark" \
+    || fail "petal did not come back from cat //system/version | cat"
+mark=$(console_mark)
+type_text "list //library | sort -r name
+"
+wait_for_console "^samples  *directory " 60 "$mark" \
+    || fail "list //library | sort -r name did not show a table"
+table=$(console_since "$mark")
+echo "$table" | grep -v "^petal" | head -4
+rows=$(echo "$table" | grep -n \
+    -e '^name  *kind  *size$' \
+    -e '^stories  *directory ' \
+    -e '^samples  *directory ' \
+    | cut -d: -f1 | tr '\n' ' ')
+set -- $rows
+[ $# -eq 3 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
+    || fail "list //library | sort -r name is wrong (rows at lines: $rows)"
+if echo "$table" | grep -q "^petal: "; then
+    fail "petal reported an error running list //library | sort -r name"
+fi
+
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 
