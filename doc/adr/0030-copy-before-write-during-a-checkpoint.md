@@ -2,6 +2,7 @@
 
 - **Status:** Accepted. Implemented in #1160; see [Implementation](#implementation) for where it differs from the text below.
 - **Date:** 2026-11-09
+- **Amended by:** #1336, where `mem` serves faults while it writes a checkpoint (sections 7 and 9)
 - **Related:** #795 (this decision), #807 (its duplicate), #543 and #714 (replies held during a checkpoint), #314 (buffers of calls in progress), [ADR 0005](0005-persistent-console.md) (device pages), [ADR 0007](0007-networking.md) (networking), [ADR 0008](0008-install-boot-and-pager-path.md) (the pager path), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0028](0028-paging-to-the-log.md) (paging to the log, which this amends)
 
 ## Context
@@ -108,6 +109,21 @@ So a checkpoint under heavy writing is no worse than today, and the usual case d
   - Under ADR 0028, `mem` must not page out the pages of such a driver. How a driver asks for that is left to the network work (#291 to #301).
 - **A call to a persistent process that is itself waiting** waits with it. The rules of ADR 0007, section 2, already keep drivers from calling up the stack.
 
+Amended by #1336. **`mem` serves a fault between the pages it saves,** so a page that isn't mapped no longer waits for the whole checkpoint. The first bullet above assumed that a driver's working set stays mapped, but nothing is mapped after a restore until it is touched. A long checkpoint soon after a restore then stops a driver on the first new page it touches. On 2026-12-02 the nightly build lost a command's keys this way: ps2 waited about 9 s on a page of its own code, while `mem` wrote the checkpoint that follows `hold_pages` rewriting its pages.
+
+- **The kernel says that a fault is waiting.** `Copy_Saved_Page`, which `mem` calls for each page it saves (section 4), returns a flag that is set while some process has a fault that couldn't be sent to `mem` (`Fault_Pending`).
+- **`mem` takes the waiting faults** with a new call on its kernel cap, `Next_Pending_Fault`. It gives the process, the page and the access, as a fault's message does, or nothing when none is left. `mem` serves each one before it saves its next page.
+- **`mem` serves them as it serves any fault,** from its page cache, the store, the log or a zeroed frame. The log server reads a page of the open entry from its buffer, and a read appends nothing, so the batch's pages stay consecutive.
+- **A write needs nothing more.** `mem` maps every page of a persistent writable segment read-only and write-tracked, whatever the access (Implementation). So a write that follows takes section 3's path: the kernel makes the page writable, and records it among the written pages, which `End_Page_Copies` gives back to `mem` to mark dirty.
+- **The page isn't in this checkpoint** (section 1). `mem` fills its frame with the fill flag, so the frame is marked, and a page that `mem` maps is clean, so it isn't in the list of dirty pages that the checkpoint is going through.
+- **Some faults still wait until `mem`'s part ends:**
+  - **A fault that finds no free frame.** Freeing one can mean paging out (ADR 0028), which appends to the log in the middle of the checkpoint's batch, and changes the list of dirty pages that the checkpoint is going through.
+  - **A fault on a page of a shared segment** (ADR 0025). The checkpoint writes the shared pages after the private ones, from the shared segments' own tables.
+  - **A fault that comes while `mem` writes its index, its tables or the shared pages.** Those parts are short, and `Copy_Saved_Page` isn't called during them.
+- **`mem` doesn't ask for a checkpoint** while it serves a fault during one.
+
+Under ADR 0028, the pages of a driver that must keep up must still not be paged out. How a driver asks for that is still left to the network work.
+
 ### 8. What doesn't change
 
 - **Device pages** aren't managed by `mem`, and aren't protected or copied (ADR 0005).
@@ -125,6 +141,7 @@ So a checkpoint under heavy writing is no worse than today, and the usual case d
 - **Page table entries:** `Write_Tracked`, in bit 11 on i686. An architecture with no spare bit keeps the bit in a table of its own.
 - **Removed:** `Checkpoint_Reply_Held`, and the waiting at `Leave_Checkpoint` of processes that are only waiting for a reply.
 - **`Checkpoint_Page_Fault` stays,** for a writer that finds the reserve or the table of written pages full.
+- Amended by #1336: **`Copy_Saved_Page` also returns whether a fault is waiting,** and **`Next_Pending_Fault`** is a new call on `mem`'s kernel cap, which gives a waiting fault (section 7).
 - **ADR 0028, section 10, is amended.** Persistent processes can change pages during a checkpoint. Their changes go to their own frames, and the copies come from the kernel's reserve, not from `mem`'s free pages. The pages they write go into `mem`'s table of changes at `End_Page_Copies`.
 
 ## Consequences
