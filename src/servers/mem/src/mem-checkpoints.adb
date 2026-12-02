@@ -50,9 +50,12 @@ package body Mem.Checkpoints is
    --  kernel. Neither is on the stack, which is small.
 
    procedure Save_Page_Contents
-     (Physical : Rose.Addresses.Physical_Page_Address;
-      Append   : not null access procedure (Buffer : System.Address));
+     (Physical      : Rose.Addresses.Physical_Page_Address;
+      Append        : not null access procedure (Buffer : System.Address);
+      Fault_Waiting : out Boolean);
    --  Append Physical's contents when the checkpoint started.
+   --  Fault_Waiting says that a process has a page fault that waits for
+   --  mem (#1336).
 
    procedure End_Copies (Saved : Boolean);
    --  End the kernel's copies, and mark the pages written during the
@@ -74,7 +77,9 @@ package body Mem.Checkpoints is
    -- Checkpoint --
    ----------------
 
-   procedure Checkpoint is
+   procedure Checkpoint
+     (Serve_Faults : not null access procedure)
+   is
 
       use type Rose.Words.Word_32;
 
@@ -208,12 +213,23 @@ package body Mem.Checkpoints is
       procedure Write_Page (Position : Mem.Page_Table.Cursor) is
          Physical : constant Rose.Addresses.Physical_Page_Address :=
                       Mem.Page_Table.Physical_Address (Position);
+         Fault_Waiting : Boolean;
       begin
          if Mem.Shared_Pages.Is_Shared (Physical) then
             Mem.Page_Table.Set_Read_Only (Position);
          elsif not Mem.Page_Table.Is_Next_Checkpoint (Position) then
             Mem.Page_Table.Set_Read_Only (Position);
-            Save_Page_Contents (Physical, Append_Batch_Page'Access);
+            Save_Page_Contents
+              (Physical, Append_Batch_Page'Access, Fault_Waiting);
+
+            --  A process that faults now would wait until mem's part is
+            --  done, seconds when there are many pages, so its fault is
+            --  served before the next page (ADR 0030, section 7, as
+            --  amended by #1336).
+
+            if Fault_Waiting then
+               Serve_Faults.all;
+            end if;
          end if;
       end Write_Page;
 
@@ -326,14 +342,17 @@ package body Mem.Checkpoints is
    ------------------------
 
    procedure Save_Page_Contents
-     (Physical : Rose.Addresses.Physical_Page_Address;
-      Append   : not null access procedure (Buffer : System.Address))
+     (Physical      : Rose.Addresses.Physical_Page_Address;
+      Append        : not null access procedure (Buffer : System.Address);
+      Fault_Waiting : out Boolean)
    is
    begin
       if Mem.Calls.Has_Page_Copies then
-         Mem.Calls.Copy_Saved_Page (Physical, Save_Buffer'Address);
+         Mem.Calls.Copy_Saved_Page
+           (Physical, Save_Buffer'Address, Fault_Waiting);
          Append (Save_Buffer'Address);
       else
+         Fault_Waiting := False;
          Mem.Virtual_Map.With_Page (Physical, Append);
       end if;
    end Save_Page_Contents;
@@ -423,8 +442,13 @@ package body Mem.Checkpoints is
          Physical : Rose.Addresses.Physical_Page_Address)
       is
          pragma Unreferenced (Page);
+         Fault_Waiting : Boolean;
+         pragma Warnings (Off, Fault_Waiting);
+         --  A fault that comes while the shared pages are written waits
+         --  until mem's part is done (ADR 0030, section 7, as amended by
+         --  #1336).
       begin
-         Save_Page_Contents (Physical, Append);
+         Save_Page_Contents (Physical, Append, Fault_Waiting);
       end Write_Page;
 
    begin

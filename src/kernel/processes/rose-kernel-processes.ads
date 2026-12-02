@@ -285,6 +285,20 @@ package Rose.Kernel.Processes is
    --  Give mem the request for heap memory if there is one, or else the
    --  next pending page fault or exit.
 
+   function Has_Pending_Fault return Boolean;
+   --  True if a process has a page fault that waits for mem to receive
+   --  (Fault_Pending). While mem writes a checkpoint, it takes them with
+   --  Take_Pending_Fault (ADR 0030, section 7, as amended by #1336).
+
+   procedure Take_Pending_Fault
+     (Params : in out Rose.Invocation.Invocation_Record);
+   --  Add to Params, which is a reply, the next pending page fault, after
+   --  the one taken or sent last, and clear its Fault_Pending: a word that
+   --  is 1, then the words that Send_Page_Fault sends, the process's
+   --  object id, the page, the frame if it is mapped or else 0, and the
+   --  access, 0 to read, 1 to write and 2 to execute. Add a word that is
+   --  0 if no fault is pending.
+
    procedure Exit_Process (Pid : Process_Id);
    --  Pid has called the kernel's exit cap. A process that mem knows is
    --  ended by mem, through its Process interface's Exit_Process, as a

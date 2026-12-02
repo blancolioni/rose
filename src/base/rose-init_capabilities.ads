@@ -114,7 +114,12 @@ package Rose.Init_Capabilities is
    --  owns a device, which tells the device their physical addresses
    --  (#291).
 
-   Last_Cap               : constant := 41;
+   Next_Pending_Fault_Cap : constant := 42;
+   --  Takes the next page fault that waits for mem. Mem has it, and serves
+   --  faults between the pages it saves in a checkpoint (ADR 0030, section
+   --  7, as amended by #1336).
+
+   Last_Cap               : constant := 42;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;
