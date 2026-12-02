@@ -47,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-store test-ps2 test-net test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-store test-ps2 test-net test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -135,6 +135,11 @@ test-screen:
 test-drawing:
 	cd src/library/drawing/tests && gprbuild -q -P drawing_tests.gpr \
 	    && ./build/test_drawing
+
+# The tests of the names of a launch call (ADR 0052, #1324), built and
+# run on the host, in a few seconds.  CI runs them.
+test-launch-manifests:
+	cd src/library/rose/tests 	    && gprbuild -q -P launch_manifests_tests.gpr 	    && ./build/test_launch_manifests
 
 # The tests of the store's block map and free map (ADR 0038, #504), built
 # and run on the host, in a few seconds.  CI runs them.
@@ -381,7 +386,7 @@ user-library:
 	mkdir -p $(USER_LIBRARY)
 	{ ls build/$(ARCH)/user/interfaces/generated; ls src/library/rose; } \
 	    | grep -vxF -f $(USER_RTS_UNITS) | grep -v '^rose-directories\.' \
-	    > $(USER_LIBRARY)/units.lst
+	    | grep '\.ad[sb]$$' > $(USER_LIBRARY)/units.lst
 	gprbuild -p -j0 -P projects/user_library.gpr \
 	    -XROSE_USER_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 

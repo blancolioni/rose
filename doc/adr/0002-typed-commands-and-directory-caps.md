@@ -109,7 +109,7 @@ A command is declared once, in IDL, together with its help text: a `command ... 
   end Echo_Main;
   ```
 
-  - **`Receive`** waits for the shell's single invocation. Arguments are encoded as for any IDL method call: scalars in words, strings and lists in the shared buffer, and files, directories and streams as caps. Launching a command is calling a method, so decoding uses the same generated server-side code. `Receive` gives the run-time system the standard streams the command requires (section 1).
+  - **`Receive`** waits for the shell's single invocation. Arguments are encoded as for any IDL method call: scalars in words, strings and lists in the shared buffer, and files, directories and streams as caps. (Since ADR 0052, the call also names each of them, and `Receive` binds them by name, not by position.) Launching a command is calling a method, so decoding uses the same generated server-side code. `Receive` gives the run-time system the standard streams the command requires (section 1).
   - **The `*_Argument` functions** turn each argument into an Ada value. A cap becomes a client object of the argument's interface type, so an `in File` argument is an object implementing the Ada `File` interface (user-mode target, section 10).
   - **The shell applies defaults**, since it has the signature, so the main always receives every argument. The defaults in the generated spec only matter for Ada code that calls the procedure directly.
   - **`out` parameters** are locals in the main. Their values are returned in `Complete`.

@@ -2,7 +2,9 @@ with Ada.Text_IO;
 
 with Rose.Capabilities.Standard;
 with Rose.Command_Arguments;
+with Rose.Command_Line.Items;
 with Rose.Last_Chance;
+with Rose.Launch_Manifests.Bindings;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
 
@@ -19,6 +21,56 @@ package body Rose.Command_Line.Launch is
    --  The buffer that the caller lent writable with the launch
    --  invocation, for the reply's text. The kernel keeps it mapped until
    --  the command replies to the caller.
+
+   --  The command's declared names (the Declare_ procedures), and for
+   --  each, where the command reads it, and its default. A process
+   --  receives one launch call, so these are the package's own, which
+   --  also keeps them off the main's stack.
+
+   Declared : Rose.Launch_Manifests.Bindings.Declarations;
+
+   type Declared_Place is
+      record
+         Place         : Natural := 0;
+         --  The cap index, the data word, or the (first) item.
+         Count_Word    : Natural := 0;
+         --  For a list, the data word of its number of strings.
+         Default_Word  : Rose.Words.Word := 0;
+         Default_First : Positive := 1;
+         Default_Last  : Natural := 0;
+         --  For a string, its default, in Defaults.
+      end record;
+
+   Places : array (1 .. Rose.Launch_Manifests.Max_Entries)
+     of Declared_Place;
+
+   Defaults        : String (1 .. 1024);
+   Defaults_Length : Natural := 0;
+
+   Received        : Launch_Buffer;
+   Received_Length : Storage_Count := 0;
+   --  The buffer of the call, as it was sent.
+
+   procedure Add_Declaration
+     (Kind     : Rose.Launch_Manifests.Entry_Kind;
+      Name     : String;
+      Place    : Declared_Place;
+      Required : Boolean);
+
+   procedure Add_Item
+     (Buffer : in out Launch_Buffer;
+      Last   : in out Storage_Count;
+      Value  : String);
+   --  Add Value to the items in Buffer (1 .. Last), if it fits.
+
+   function Item_Count
+     (Buffer : Storage_Array)
+      return Natural;
+   --  The number of whole items in Buffer.
+
+   procedure Bind (Call : in out Launch_Call);
+   --  Bind the names of the call that Receive has received to their
+   --  declared places, or raise Command_Failed.
 
    procedure Write_Lent (Text : Storage_Array);
    --  Write Text at the start of the lent buffer.
@@ -48,6 +100,181 @@ package body Rose.Command_Line.Launch is
    --  Fail the launch invocation with Message: the handler of unhandled
    --  exceptions.
 
+   ---------------------
+   -- Add_Declaration --
+   ---------------------
+
+   procedure Add_Declaration
+     (Kind     : Rose.Launch_Manifests.Entry_Kind;
+      Name     : String;
+      Place    : Declared_Place;
+      Required : Boolean)
+   is
+   begin
+      Rose.Launch_Manifests.Bindings.Add (Declared, Kind, Name, Required);
+      Places (Rose.Launch_Manifests.Bindings.Count (Declared)) := Place;
+   end Add_Declaration;
+
+   --------------
+   -- Add_Item --
+   --------------
+
+   procedure Add_Item
+     (Buffer : in out Launch_Buffer;
+      Last   : in out Storage_Count;
+      Value  : String)
+   is
+      Length : constant Storage_Count := Value'Length;
+      Size   : constant Storage_Count := 4 + (Length + 3) / 4 * 4;
+      Rest   : Storage_Count := Length;
+   begin
+      if Last + Size > Max_Buffer_Length then
+         return;
+      end if;
+
+      --  The length, little-endian, then the text, then padding.
+
+      for I in Storage_Offset range 1 .. 4 loop
+         Buffer (Last + I) := Storage_Element (Rest mod 256);
+         Rest := Rest / 256;
+      end loop;
+      for I in Value'Range loop
+         Buffer (Last + 5 + Storage_Offset (I - Value'First)) :=
+           Character'Pos (Value (I));
+      end loop;
+      Buffer (Last + 5 + Length .. Last + Size) := (others => 0);
+      Last := Last + Size;
+   end Add_Item;
+
+   ----------
+   -- Bind --
+   ----------
+
+   procedure Bind (Call : in out Launch_Call) is
+      use Rose.Launch_Manifests;
+      use Rose.Launch_Manifests.Bindings;
+      use type Rose.Words.Word;
+
+      Items_Sent : constant Natural :=
+        Item_Count (Received (1 .. Received_Length));
+
+      function Received_Item (Index : Positive) return String
+      is (Rose.Command_Line.Items.Element
+            (Received (1 .. Received_Length), 1, Items_Sent, Index));
+
+      Manifest   : constant String :=
+        (if Items_Sent = 0 then "" else Received_Item (1));
+      Words_Sent : constant Natural :=
+        Rose.Invocation.Sent_Word_Count (Call.Params);
+      Words      : Word_Values := (others => 0);
+      Result     : Binding;
+      Last_Item  : Natural := 0;
+      Sent_Caps  : constant Argument_Cap_Array := Call.Argument_Caps;
+   begin
+      for I in 0 .. Natural'Min (Words_Sent, Max_Words) - 1 loop
+         declare
+            Value : constant Rose.Words.Word :=
+              Call.Params.Data (Rose.Invocation.Parameter_Word_Index (I));
+         begin
+            Words (I) :=
+              (if Value > Rose.Words.Word (Natural'Last)
+               then Natural'Last
+               else Natural (Value));
+         end;
+      end loop;
+
+      Rose.Launch_Manifests.Bindings.Bind
+        (Declared   => Declared,
+         Manifest   => Manifest,
+         Cap_Count  => Call.Argument_Count,
+         Words      => Words,
+         Word_Count => Words_Sent,
+         Item_Count => Items_Sent,
+         Result     => Result);
+
+      if Result.Status /= Bound then
+         raise Command_Failed with Message (Declared, Manifest, Result);
+      end if;
+
+      for Index in 0 .. Call.Argument_Count - 1 loop
+         if Result.Unknown_Caps (Index) then
+            Rose.System_Calls.Delete_Cap (Sent_Caps (Index));
+         end if;
+      end loop;
+
+      Call.Argument_Caps := (others => Rose.Capabilities.Null_Capability);
+      Call.Argument_Count := 0;
+      Call.Words := (others => 0);
+
+      for Index in 1 .. Count (Declared) loop
+         declare
+            Sent_At : Sent_Place renames Result.Places (Index);
+            Place   : Declared_Place renames Places (Index);
+         begin
+            case Kind (Declared, Index) is
+               when Cap_Entry =>
+                  if Sent_At.Sent then
+                     Call.Argument_Caps (Place.Place) :=
+                       Sent_Caps (Sent_At.Index);
+                  end if;
+                  Call.Argument_Count :=
+                    Natural'Max (Call.Argument_Count, Place.Place + 1);
+
+               when Word_Entry =>
+                  Call.Words (Place.Place) :=
+                    (if Sent_At.Sent
+                     then Call.Params.Data
+                       (Rose.Invocation.Parameter_Word_Index
+                          (Sent_At.Index))
+                     else Place.Default_Word);
+
+               when List_Entry =>
+                  Call.Words (Place.Count_Word) :=
+                    Rose.Words.Word (Sent_At.Count);
+                  Last_Item := Natural'Max (Last_Item, Place.Place);
+
+               when String_Entry =>
+                  Last_Item := Natural'Max (Last_Item, Place.Place);
+            end case;
+         end;
+      end loop;
+
+      --  The strings in the order of their declared items, then the
+      --  strings of a list, from its first item.
+
+      Call.Buffer_Length := 0;
+      for Item in 1 .. Last_Item loop
+         for Index in 1 .. Count (Declared) loop
+            declare
+               Sent_At : Sent_Place renames Result.Places (Index);
+               Place   : Declared_Place renames Places (Index);
+            begin
+               if Place.Place = Item then
+                  case Kind (Declared, Index) is
+                     when String_Entry =>
+                        Add_Item
+                          (Call.Buffer, Call.Buffer_Length,
+                           (if Sent_At.Sent
+                            then Received_Item (Sent_At.Index)
+                            else Defaults (Place.Default_First
+                                           .. Place.Default_Last)));
+
+                     when List_Entry =>
+                        for List_Item in 1 .. Sent_At.Count loop
+                           Add_Item
+                             (Call.Buffer, Call.Buffer_Length,
+                              Received_Item (Sent_At.Index + List_Item - 1));
+                        end loop;
+
+                     when Cap_Entry | Word_Entry =>
+                        null;
+                  end case;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Bind;
+
    ----------------------
    -- Boolean_Argument --
    ----------------------
@@ -59,8 +286,7 @@ package body Rose.Command_Line.Launch is
    is
       use type Rose.Words.Word;
    begin
-      return Call.Params.Data (Rose.Invocation.Parameter_Word_Index (Word))
-        /= 0;
+      return Call.Words (Word) /= 0;
    end Boolean_Argument;
 
    --------------------
@@ -150,6 +376,163 @@ package body Rose.Command_Line.Launch is
       Rose.System_Calls.Invoke_Capability (Params);
    end Complete;
 
+   ---------------------
+   -- Declare_Boolean --
+   ---------------------
+
+   procedure Declare_Boolean
+     (Call : in out Launch_Call;
+      Name : String;
+      Word : Natural)
+   is
+      pragma Unreferenced (Call);
+   begin
+      Add_Declaration
+        (Rose.Launch_Manifests.Word_Entry, Name,
+         (Place => Word, others => <>),
+         Required => True);
+   end Declare_Boolean;
+
+   ---------------------
+   -- Declare_Boolean --
+   ---------------------
+
+   procedure Declare_Boolean
+     (Call    : in out Launch_Call;
+      Name    : String;
+      Word    : Natural;
+      Default : Boolean)
+   is
+      pragma Unreferenced (Call);
+   begin
+      Add_Declaration
+        (Rose.Launch_Manifests.Word_Entry, Name,
+         (Place        => Word,
+          Default_Word => (if Default then 1 else 0),
+          others       => <>),
+         Required => False);
+   end Declare_Boolean;
+
+   -----------------
+   -- Declare_Cap --
+   -----------------
+
+   procedure Declare_Cap
+     (Call     : in out Launch_Call;
+      Name     : String;
+      Index    : Natural;
+      Required : Boolean := False)
+   is
+      pragma Unreferenced (Call);
+   begin
+      if Index >= Max_Argument_Caps then
+         raise Constraint_Error with "too many caps declared";
+      end if;
+      Add_Declaration
+        (Rose.Launch_Manifests.Cap_Entry, Name,
+         (Place => Index, others => <>),
+         Required);
+   end Declare_Cap;
+
+   ------------------
+   -- Declare_List --
+   ------------------
+
+   procedure Declare_List
+     (Call       : in out Launch_Call;
+      Name       : String;
+      First_Item : Positive;
+      Count_Word : Natural)
+   is
+      pragma Unreferenced (Call);
+   begin
+      Add_Declaration
+        (Rose.Launch_Manifests.List_Entry, Name,
+         (Place => First_Item, Count_Word => Count_Word, others => <>),
+         Required => False);
+   end Declare_List;
+
+   ---------------------
+   -- Declare_Natural --
+   ---------------------
+
+   procedure Declare_Natural
+     (Call : in out Launch_Call;
+      Name : String;
+      Word : Natural)
+   is
+      pragma Unreferenced (Call);
+   begin
+      Add_Declaration
+        (Rose.Launch_Manifests.Word_Entry, Name,
+         (Place => Word, others => <>),
+         Required => True);
+   end Declare_Natural;
+
+   ---------------------
+   -- Declare_Natural --
+   ---------------------
+
+   procedure Declare_Natural
+     (Call    : in out Launch_Call;
+      Name    : String;
+      Word    : Natural;
+      Default : Natural)
+   is
+      pragma Unreferenced (Call);
+   begin
+      Add_Declaration
+        (Rose.Launch_Manifests.Word_Entry, Name,
+         (Place        => Word,
+          Default_Word => Rose.Words.Word (Default),
+          others       => <>),
+         Required => False);
+   end Declare_Natural;
+
+   --------------------
+   -- Declare_String --
+   --------------------
+
+   procedure Declare_String
+     (Call : in out Launch_Call;
+      Name : String;
+      Item : Positive)
+   is
+      pragma Unreferenced (Call);
+   begin
+      Add_Declaration
+        (Rose.Launch_Manifests.String_Entry, Name,
+         (Place => Item, others => <>),
+         Required => True);
+   end Declare_String;
+
+   --------------------
+   -- Declare_String --
+   --------------------
+
+   procedure Declare_String
+     (Call    : in out Launch_Call;
+      Name    : String;
+      Item    : Positive;
+      Default : String)
+   is
+      pragma Unreferenced (Call);
+      Last : constant Natural := Defaults_Length + Default'Length;
+   begin
+      if Last > Defaults'Last then
+         raise Constraint_Error with "string defaults too long";
+      end if;
+      Defaults (Defaults_Length + 1 .. Last) := Default;
+      Add_Declaration
+        (Rose.Launch_Manifests.String_Entry, Name,
+         (Place         => Item,
+          Default_First => Defaults_Length + 1,
+          Default_Last  => Last,
+          others        => <>),
+         Required => False);
+      Defaults_Length := Last;
+   end Declare_String;
+
    ----------
    -- Fail --
    ----------
@@ -196,6 +579,30 @@ package body Rose.Command_Line.Launch is
       Finish (Ada.Text_IO.Standard_Error);
    end Finish_Output;
 
+   ----------------
+   -- Item_Count --
+   ----------------
+
+   function Item_Count
+     (Buffer : Storage_Array)
+      return Natural
+   is
+      Offset : Storage_Offset := Buffer'First;
+      Count  : Natural := 0;
+      Length : Storage_Count;
+   begin
+      while Buffer'Last - Offset + 1 >= 4 loop
+         Length := Storage_Count (Buffer (Offset))
+           + Storage_Count (Buffer (Offset + 1)) * 2 ** 8
+           + Storage_Count (Buffer (Offset + 2)) * 2 ** 16
+           + Storage_Count (Buffer (Offset + 3)) * 2 ** 24;
+         exit when Length > Buffer'Last - Offset + 1 - 4;
+         Count := Count + 1;
+         Offset := Offset + 4 + (Length + 3) / 4 * 4;
+      end loop;
+      return Count;
+   end Item_Count;
+
    ----------------------
    -- Natural_Argument --
    ----------------------
@@ -206,8 +613,7 @@ package body Rose.Command_Line.Launch is
       return Natural
    is
    begin
-      return Natural
-        (Call.Params.Data (Rose.Invocation.Parameter_Word_Index (Word)));
+      return Natural (Call.Words (Word));
    end Natural_Argument;
 
    --------------------
@@ -229,6 +635,7 @@ package body Rose.Command_Line.Launch is
 
    procedure Receive (Call : in out Launch_Call) is
       use type Rose.Capabilities.Capability;
+      Too_Many : Boolean := False;
    begin
       Rose.Standard_Streams.Set;
       Call.Argument_Count := 0;
@@ -245,11 +652,18 @@ package body Rose.Command_Line.Launch is
          Rose.System_Calls.Invoke_Capability (Call.Params);
 
          for I in 0 .. Rose.Invocation.Sent_Cap_Count (Call.Params) - 1 loop
-            if Call.Argument_Count < Max_Argument_Caps then
-               Call.Argument_Caps (Call.Argument_Count) :=
+            declare
+               Cap : constant Rose.Capabilities.Capability :=
                  Call.Params.Caps (Rose.Invocation.Capability_Index (I));
-               Call.Argument_Count := Call.Argument_Count + 1;
-            end if;
+            begin
+               if Call.Argument_Count < Max_Argument_Caps then
+                  Call.Argument_Caps (Call.Argument_Count) := Cap;
+                  Call.Argument_Count := Call.Argument_Count + 1;
+               else
+                  Too_Many := True;
+                  Rose.System_Calls.Delete_Cap (Cap);
+               end if;
+            end;
          end loop;
 
          exit when not Call.Params.Control.Flags
@@ -266,15 +680,15 @@ package body Rose.Command_Line.Launch is
          end;
       end loop;
 
-      Call.Buffer_Length := 0;
+      Received_Length := 0;
       if Call.Params.Control.Flags (Rose.Invocation.Send_Buffer) then
-         Call.Buffer_Length :=
+         Received_Length :=
            Storage_Count'Min (Call.Params.Buffer_Length, Max_Buffer_Length);
          declare
-            Received : constant Storage_Array (1 .. Call.Buffer_Length)
+            Buffer : constant Storage_Array (1 .. Received_Length)
               with Import, Address => Call.Params.Buffer_Address;
          begin
-            Call.Buffer (1 .. Call.Buffer_Length) := Received;
+            Received (1 .. Received_Length) := Buffer;
          end;
 
          if Call.Params.Control.Flags (Rose.Invocation.Writable_Buffer) then
@@ -287,6 +701,14 @@ package body Rose.Command_Line.Launch is
       if Reply_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Last_Chance.Set_Handler (Report_Failure'Access);
       end if;
+
+      if Too_Many then
+         raise Command_Failed with
+           "the launch call has more than"
+           & Integer'Image (Max_Argument_Caps) & " caps";
+      end if;
+
+      Bind (Call);
    end Receive;
 
    -----------

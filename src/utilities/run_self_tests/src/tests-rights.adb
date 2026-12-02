@@ -3,6 +3,7 @@ with Ada.Text_IO;
 
 with Rose.Capabilities;
 with Rose.Invocation;
+with Rose.Launch_Calls;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
 with Rose.Words;
@@ -92,8 +93,8 @@ package body Tests.Rights is
          return Fail ("no clock");
       end if;
 
-      --  The broker's roles' caps, in the order of its command
-      --  declaration (src/utilities/rights/rose-core-rights.idl). The
+      --  The broker's roles' caps, each named (ADR 0052), as its command
+      --  declares them (src/utilities/rights/rose-core-rights.idl). The
       --  clock's Clock interface stands for the admin one: it reads, and
       --  can't set the time.
 
@@ -104,10 +105,15 @@ package body Tests.Rights is
       end if;
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Tests.Registry.Create_Endpoint);
-      Rose.System_Calls.Send_Cap
-        (Params, Rose.Standard_Streams.Standard_Output);
-      Rose.System_Calls.Send_Cap (Params, Tests.Registry.Clock);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Tests.Registry.Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output",
+         Rose.Standard_Streams.Standard_Output);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Time.Clock_Admin_Service", Tests.Registry.Clock);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);

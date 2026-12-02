@@ -1,0 +1,33 @@
+project Launch_Manifests_Tests is
+
+   --  The tests of Rose.Launch_Manifests, the names of a launch call
+   --  (ADR 0052, #1324), built and run on the host with its own GNAT and
+   --  run-time system:
+   --
+   --     gprbuild -P launch_manifests_tests.gpr \
+   --        && ./build/test_launch_manifests
+   --
+   --  or "make test-launch-manifests" at the top. The packages need only
+   --  the root package Rose.
+
+   for Source_Dirs use (".", "..", "../..");
+   for Source_Files use
+     ("test_launch_manifests.adb",
+      "rose.ads",
+      "rose-command_signatures.ads",
+      "rose-command_signatures.adb",
+      "rose-launch_manifests.ads",
+      "rose-launch_manifests.adb",
+      "rose-launch_manifests-bindings.ads",
+      "rose-launch_manifests-bindings.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_launch_manifests.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Launch_Manifests_Tests;

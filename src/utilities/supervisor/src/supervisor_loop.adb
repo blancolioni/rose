@@ -1,11 +1,12 @@
 with Ada.Streams;
 
-with Rose.Invocation;
 with Rose.Server;
 with Rose.System_Calls.Own_Bank;
 with Rose.Timer_Waits;
 with Rose.Words;
 
+with Rose.Core.Login_Client;
+with Rose.Core.Petal_Client;
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
@@ -27,12 +28,8 @@ with Rose.Interfaces.Users.User.Client;
 package body Supervisor_Loop is
 
    use type Rose.Capabilities.Capability;
-   use type Rose.Words.Word;
 
    LF : constant Character := Character'Val (10);
-
-   Completed : constant Rose.Words.Word := 0;
-   --  The first word of a command's reply when it has completed.
 
    Retry_Delay : constant Rose.Words.Word := 1_000;
    --  Milliseconds to wait before launching login again, after a launch
@@ -256,44 +253,31 @@ package body Supervisor_Loop is
                    Commands.Find ("login");
       Endpoint : constant Rose.Capabilities.Capability :=
                    Launcher.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
-      Params   : aliased Rose.Invocation.Invocation_Record;
+      User     : Rose.Capabilities.Capability;
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
       end if;
 
-      --  Login's roles' caps and its Auth argument, as
-      --  src/utilities/login/rose-core-login.idl declares them. It is
-      --  launched against this process's own bank, so it ends with the
-      --  supervisor. The call completes with the User interface of the
-      --  user who logged in.
+      --  Login is launched against this process's own bank, so it ends
+      --  with the supervisor. The call completes with the User interface
+      --  of the user who logged in, and fails at a restore, when the
+      --  supervisor launches login again.
 
-      Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Caps
-        (Params,
-         (Console.Terminal_Cap,
-          Rose.System_Calls.Create_Endpoint_Capability,
-          Rose.System_Calls.Create_Signal_Capability,
-          Timer_Interface_Cap,
-          Auth_Interface_Cap));
-      Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-
+      Rose.Core.Login_Client.Call
+        (Endpoint        => Endpoint,
+         Console         => Console.Terminal_Cap,
+         Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
+         Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
+         Timer_Service   => Timer_Interface_Cap,
+         Auth            => Auth_Interface_Cap,
+         User            => User);
       Rose.System_Calls.Delete_Cap (Endpoint);
-
-      if Params.Control.Flags (Rose.Invocation.Error)
-        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
-        or else Params.Data (0) /= Completed
-        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         return Rose.Capabilities.Null_Capability;
-      end if;
-
-      return Params.Caps (0);
+      return User;
 
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
+         Rose.System_Calls.Delete_Cap (Endpoint);
          return Rose.Capabilities.Null_Capability;
    end Run_Login;
 
@@ -323,7 +307,6 @@ package body Supervisor_Loop is
                       User.New_Session;
          Endpoint : constant Rose.Capabilities.Capability :=
                       First.Launch_Command (Session.Bank_Cap);
-         Params   : aliased Rose.Invocation.Invocation_Record;
       begin
          if Endpoint = Rose.Capabilities.Null_Capability then
             Session.Destroy;
@@ -333,43 +316,49 @@ package body Supervisor_Loop is
             return;
          end if;
 
-         --  Petal's roles' caps and its User argument, in the order of
-         --  its command declaration (src/utilities/petal/
-         --  rose-core-petal.idl): petal is every user's first program for
-         --  now, and another will need its own. A standard stream is the
-         --  cap of its Read or Write, which the run-time system invokes
-         --  directly (Rose.Standard_Streams). Petal passes its
-         --  Create_Signal cap and the timer on to its commands (#1280),
-         --  and binds network words and roles with the network's
-         --  Remote_Hosts and Status (#1188), and gives the console's
-         --  Window_Opener, which is null without a display server, to the
-         --  terminal command (#1270).
+         --  Petal's roles' caps and its User argument: petal is every
+         --  user's first program for now, and another will need its own.
+         --  A standard stream is the cap of its Read or Write, which the
+         --  run-time system invokes directly (Rose.Standard_Streams).
+         --  Petal passes its Create_Signal cap and the timer on to its
+         --  commands (#1280), and binds network words and roles with the
+         --  network's Remote_Hosts and Status (#1188), and gives the
+         --  console's Window_Opener, which is null without a display
+         --  server, to the terminal command (#1270). The client names
+         --  each cap, so petal can gain a role or an argument with a
+         --  default without the supervisor changing (ADR 0052).
          --  The call returns when petal logs out (#458), and waits
-         --  through a restore (#519).
+         --  through a restore (#519). The session ends however the call
+         --  ends.
 
          Give_Session (Session, User_Cap);
 
-         Rose.System_Calls.Initialize_Send (Params, Endpoint);
-         Rose.System_Calls.Send_Caps
-           (Params,
-            (Console.Get_Read_Cap,
-             Console.Get_Write_Cap,
-             Console.Get_Write_Cap,
-             Rose.System_Calls.Create_Endpoint_Capability,
-             Rose.System_Calls.Rescind_Cap_Capability,
-             Rose.System_Calls.Create_Signal_Capability,
-             Commands.Lookup_Cap,
-             Console.Terminal_Cap,
-             Clock_Interface_Cap,
-             Timer_Interface_Cap,
-             Rights_Interface_Cap,
-             System_Interface_Cap,
-             Hosts_Interface_Cap,
-             Status_Interface_Cap,
-             Opener_Cap,
-             User_Cap));
-         Rose.System_Calls.Receive_Words (Params, 1);
-         Rose.System_Calls.Invoke_Capability (Params);
+         begin
+            Rose.Core.Petal_Client.Call
+              (Endpoint             => Endpoint,
+               Standard_Input       => Console.Get_Read_Cap,
+               Standard_Output      => Console.Get_Write_Cap,
+               Standard_Error       => Console.Get_Write_Cap,
+               Create_Endpoint      =>
+                 Rose.System_Calls.Create_Endpoint_Capability,
+               Rescind_Cap          =>
+                 Rose.System_Calls.Rescind_Cap_Capability,
+               Create_Signal        =>
+                 Rose.System_Calls.Create_Signal_Capability,
+               Find_Command         => Commands.Lookup_Cap,
+               Console              => Console.Terminal_Cap,
+               Clock_Service        => Clock_Interface_Cap,
+               Timer_Service        => Timer_Interface_Cap,
+               Rights_Service       => Rights_Interface_Cap,
+               System_Directory     => System_Interface_Cap,
+               Remote_Hosts_Service => Hosts_Interface_Cap,
+               Status_Service       => Status_Interface_Cap,
+               Window_Service       => Opener_Cap,
+               User                 => User_Cap);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
 
          Rose.System_Calls.Delete_Cap (Endpoint);
 
