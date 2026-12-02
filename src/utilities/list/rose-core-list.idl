@@ -1,8 +1,9 @@
-command Rose.Core.List : Streams.Standard_Output
-  with Summary     => "Write the name of each entry in a directory.",
+command Rose.Core.List : Streams.Standard_Output (Core.Files.File_Info)
+  with Summary     => "Write a record for each entry in a directory.",
        Description => """
-          List writes the name of each entry in the directory to
-          standard output, one to a line, in the directory's order.
+          List writes a Core.Files.File_Info record for each entry in the
+          directory, in the directory's order: its name, its kind and its
+          size. At the console, the records are shown as a table.
           """
 is
    Directory : in Files.Directory

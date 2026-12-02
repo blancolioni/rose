@@ -1,25 +1,25 @@
-with Ada.Text_IO;
+with Ada.Strings.Unbounded;
+
+with Rose.Interfaces.Core.Files;
+with Rose.Interfaces.Core.Units;
 
 procedure Rose.Core.List
-  (Directory : in out Rose.Interfaces.Files.Directory.Directory_Object'Class)
+  (Standard_Output : in out Rose.Core.List_Streams.Standard_Output.Writer;
+   Directory       : in out
+     Rose.Interfaces.Files.Directory.Directory_Object'Class)
 is
 begin
+
+   --  One record for each entry, which says what the entry is (ADR 0035,
+   --  section 5) and how big it is (#1218).
+
    for Index in 1 .. Directory.Entry_Count loop
-      declare
-         Name : constant String := Directory.Entry_Name (Index);
-      begin
-
-         --  A directory and a special file say what they are (ADR 0035,
-         --  section 5); an ordinary file is just its name.
-
-         case Directory.Entry_File_Kind (Index) is
-            when Rose.Interfaces.Files.Directory.Ordinary_File =>
-               Ada.Text_IO.Put_Line (Name);
-            when Rose.Interfaces.Files.Directory.Directory =>
-               Ada.Text_IO.Put_Line (Name & "  (directory)");
-            when Rose.Interfaces.Files.Directory.Special_File =>
-               Ada.Text_IO.Put_Line (Name & "  (special file)");
-         end case;
-      end;
+      Standard_Output.Put
+        (Rose.Interfaces.Core.Files.File_Info'
+           (Name => Ada.Strings.Unbounded.To_Unbounded_String
+                      (Directory.Entry_Name (Index)),
+            Kind => Directory.Entry_File_Kind (Index),
+            Size => Rose.Interfaces.Core.Units.Bytes
+                      (Directory.Entry_Size (Index))));
    end loop;
 end Rose.Core.List;

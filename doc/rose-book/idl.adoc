@@ -664,6 +664,7 @@ Its cursor's `Element` decodes the current record. It refuses a list of another 
   It is petal's text adapter (ADR 0013, section 5): petal launches it when a command's records reach the console, gives the command its writer, and releases the writer when the command ends.
 
 The core records and quantities that typed streams carry are in `Core.Files` and `Core.Units`.
+`list` writes a `Core.Files.File_Info` for each entry in a directory, its name, kind and size, so `list` at the prompt shows a table (#1218).
 
 ==== Later phases
 

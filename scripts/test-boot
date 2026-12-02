@@ -250,15 +250,16 @@ echo "Editing a file with kilo"
 check_kilo
 
 # The system directory and its null (ADR 0035), which petal names
-# //system (ADR 0044): list shows null as a special file, writing to it
-# succeeds and keeps nothing, and reading it gives nothing.
+# //system (ADR 0044): list shows null as a special file, in the table
+# that render makes of its records (#1218); writing to it succeeds and
+# keeps nothing, and reading it gives nothing.
 echo "Using //system/null"
 mark=$(console_mark)
 type_text "list //system
 "
-wait_for_console "null  (special file)" 20 "$mark" \
+wait_for_console "^null  *special_file " 20 "$mark" \
     || fail "list //system does not show null as a special file"
-wait_for_console "null-directory  (directory)" 20 "$mark" \
+wait_for_console "^null-directory  *directory " 20 "$mark" \
     || fail "list //system does not show the null directory"
 type_text "echo discarded > //system/null
 "
@@ -333,15 +334,15 @@ echo "Using //library"
 mark=$(console_mark)
 type_text "list //system
 "
-wait_for_console "^library  (directory)" 20 "$mark" \
+wait_for_console "^library  *directory " 20 "$mark" \
     || fail "list //system does not show the library"
 type_text "list //library
 "
-wait_for_console "^stories  (directory)" 20 "$mark" \
+wait_for_console "^stories  *directory " 20 "$mark" \
     || fail "list //library does not show stories"
 type_text "list //library/stories
 "
-wait_for_console "^zork1.z3$" 20 "$mark" \
+wait_for_console "^zork1.z3  *ordinary_file " 20 "$mark" \
     || fail "list //library/stories does not show zork1.z3"
 type_text "echo changed > //library/stories/zork1.z3
 "
