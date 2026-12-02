@@ -17,6 +17,7 @@ package Session_Run is
       System   : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
+      Resolver : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability);
    --  Keep the caps that Run needs. The launch completes after this, and
    --  before anything calls the terminal, which is waiting for it.

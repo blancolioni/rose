@@ -13,6 +13,7 @@ with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Commands.Lookup;
 with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Network.Remote_Hosts;
+with Rose.Interfaces.Network.Resolver;
 with Rose.Interfaces.Network.Status;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
@@ -104,6 +105,11 @@ package body Surface_Console.Server is
       Hosts  : in out
         Rose.Interfaces.Network.Remote_Hosts.Remote_Hosts_Object'Class;
       Status : in out Rose.Interfaces.Network.Status.Status_Object'Class);
+
+   overriding procedure Set_Resolver
+     (Item     : in out Console;
+      Resolver : in out
+        Rose.Interfaces.Network.Resolver.Resolver_Object'Class);
 
    overriding procedure End_Session (Item : in out Console);
 
@@ -634,6 +640,20 @@ package body Surface_Console.Server is
       Surface_Console.Windows.Set_Network
         (Hosts.Remote_Hosts_Cap, Status.Status_Cap);
    end Set_Network;
+
+   ------------------
+   -- Set_Resolver --
+   ------------------
+
+   overriding procedure Set_Resolver
+     (Item     : in out Console;
+      Resolver : in out
+        Rose.Interfaces.Network.Resolver.Resolver_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Resolver (Resolver.Resolver_Cap);
+   end Set_Resolver;
 
    ------------------
    -- Set_Services --

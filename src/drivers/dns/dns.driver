@@ -1,0 +1,4 @@
+create-endpoint
+create-signal
+timer                          # Set_Timer, for a query's retries
+get-ticks                      # the kernel's 64-bit tick count

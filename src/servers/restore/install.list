@@ -69,6 +69,11 @@ virtio_net         drivers  launch  requires_console provides_network_device
 
 net                drivers  launch  requires_network_device provides_network
 
+# The resolver (ADR 0007, section 4, #300), on net's Remote_Hosts and
+# Status. It writes nothing.
+
+dns                drivers  launch  requires_network provides_resolver
+
 # Saved, not launched: each file and directory is its own process,
 # launched when it is created (ADR 0003).
 

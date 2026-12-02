@@ -31,6 +31,9 @@ package Surface_Console.Windows is
    --  The network's Remote_Hosts and Status, or null caps if there is no
    --  network (#1188).
 
+   procedure Set_Resolver (Resolver : Rose.Capabilities.Capability);
+   --  dns's Resolver, or the null cap if there is no network (#300).
+
    procedure Set_Opener (Opener : Rose.Capabilities.Capability);
    --  The session's Window_Opener, which the console serves, for the
    --  windows' sessions (#1270). End_Session forgets it.

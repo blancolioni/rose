@@ -270,6 +270,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Status_Service"
                            then Status_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "Resolver_Service"
+                           then Resolver_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Window_Service"
                            then Window_Service_Cap
                            elsif Key = "cap"

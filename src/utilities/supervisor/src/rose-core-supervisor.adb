@@ -18,6 +18,8 @@ procedure Rose.Core.Supervisor
      .Remote_Hosts_Object'Class;
    Status_Service   : in out Rose.Interfaces.Network.Status
      .Status_Object'Class;
+   Resolver_Service : in out Rose.Interfaces.Network.Resolver
+     .Resolver_Object'Class;
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
    Sessions         : in out Rose.Interfaces.Screens.Session_Console
      .Session_Console_Object'Class;
@@ -40,6 +42,7 @@ begin
       System   => System_Directory.Fixed_Directory_Cap,
       Hosts    => Remote_Hosts_Service.Remote_Hosts_Cap,
       Status   => Status_Service.Status_Cap,
+      Resolver => Resolver_Service.Resolver_Cap,
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
       Control  => Control);

@@ -106,6 +106,7 @@ package Init.Users is
       System          : Rose.Capabilities.Capability;
       Hosts           : Rose.Capabilities.Capability;
       Status          : Rose.Capabilities.Capability;
+      Resolver        : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
@@ -116,7 +117,8 @@ package Init.Users is
    --  Sessions is the console's Session_Console, which opens windows for
    --  a session (#586), or null. Hosts and Status are net's Remote_Hosts
    --  and Status, which petal binds network words and roles with
-   --  (#1188), or null if there is no network.
+   --  (#1188), and Resolver is dns's, which it looks names up with
+   --  (#300): each is null if there is no network.
    --  False if it can't be launched.
 
    procedure Start_Console (Control : Rose.Capabilities.Capability);

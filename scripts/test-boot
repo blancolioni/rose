@@ -184,11 +184,13 @@ console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
     || fail "the Timer test didn't run from petal"
 
 # Petal gives run_self_tests the network's Remote_Hosts and Status
-# (#1188), so the Network echo and datagram tests run from the prompt as
-# well, when the machine has a card. The datagram test asks QEMU's DNS
-# forwarder (#298).
+# (#1188), and dns's Resolver (#300), so the Network echo, datagram and
+# resolver tests run from the prompt as well, when the machine has a
+# card. The datagram test asks QEMU's DNS forwarder (#298), and the
+# resolver test asks dns, which asks the forwarder.
 if [ "$NETWORK_CARD" = virtio ]; then
-    for test in "Network echo test" "Network datagram test"; do
+    for test in "Network echo test" "Network datagram test" \
+                "Network resolver test"; do
         console_since "$mark" | grep -a "$test" \
             | grep -q -v "skipped" \
             || fail "the $test didn't run from petal"
@@ -416,6 +418,21 @@ if [ "$NETWORK_CARD" = virtio ]; then
 "
     wait_for_console "^2 sent, 2 received" 30 "$mark" \
         || { console_since "$mark"; fail "ping from the prompt had no replies"; }
+
+    # A name is looked up with dns's Resolver (#300). Whether
+    # example.org answers echoes through QEMU depends on the machine
+    # that runs it, so only the lookup is required: ping runs, and
+    # counts what it sent. A name in .invalid has no address.
+    mark=$(console_mark)
+    type_text "ping -c 1 example.org
+"
+    wait_for_console "^1 sent, " 30 "$mark" \
+        || { console_since "$mark"; fail "petal didn't resolve example.org"; }
+    mark=$(console_mark)
+    type_text "ping nothing.invalid
+"
+    wait_for_console "no host 'nothing.invalid'" 30 "$mark" \
+        || { console_since "$mark"; fail "petal found a host for nothing.invalid"; }
 fi
 
 # 127.0.0.1 is the host itself, with or without a card or an address

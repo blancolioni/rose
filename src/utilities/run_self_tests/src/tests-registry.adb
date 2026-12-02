@@ -40,6 +40,8 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Network_Status_Cap  : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
+   Resolver_Cap        : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
 
    ----------
    -- Bank --
@@ -296,6 +298,15 @@ package body Tests.Registry is
       return Replacer_Cap;
    end Replacer;
 
+   --------------
+   -- Resolver --
+   --------------
+
+   function Resolver return Rose.Capabilities.Capability is
+   begin
+      return Resolver_Cap;
+   end Resolver;
+
    ------------
    -- Screen --
    ------------
@@ -379,6 +390,15 @@ package body Tests.Registry is
    begin
       Replacer_Cap := Replacer;
    end Set_Replacer;
+
+   ------------------
+   -- Set_Resolver --
+   ------------------
+
+   procedure Set_Resolver (Resolver : Rose.Capabilities.Capability) is
+   begin
+      Resolver_Cap := Resolver;
+   end Set_Resolver;
 
    ----------------
    -- Set_Screen --
