@@ -6,7 +6,7 @@
 #
 # ISO is the install image, images/rose.iso by default. The test installs
 # Rose on a new disk, and then boots from it three times. On boot N,
-# hold_pages, which holds 48 MiB on the 32 MiB machine, has to report
+# hold_pages, which holds 96 MiB on the 64 MiB machine, has to report
 # restore N with every page intact. It writes a quarter of its pages
 # again, so the boot waits for a checkpoint that begins after the report,
 # and then stops the machine; the next boot finds those pages in a later

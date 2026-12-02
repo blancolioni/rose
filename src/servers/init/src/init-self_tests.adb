@@ -78,12 +78,12 @@ package body Init.Self_Tests is
    Probe_Region_Limit : constant := 128;
    --  The swap test's bank, which holds three probes.
 
-   Page_Probe_Page_Limit : constant := 24_576;
-   --  The page test's bank: each of its two probes has 40 MiB of bss,
+   Page_Probe_Page_Limit : constant := 45_056;
+   --  The page test's bank: each of its two probes has 80 MiB of bss,
    --  whose storage the store reserves when it is launched (#973).
 
-   Hold_Pages_Page_Limit : constant := 13_312;
-   --  Hold_pages' bank: its 48 MiB of bss, and its code and data.
+   Hold_Pages_Page_Limit : constant := 25_600;
+   --  Hold_pages' bank: its 96 MiB of bss, and its code and data.
 
    Test_Page_Limit   : constant := 16;
    Test_Region_Limit : constant := 8;
@@ -818,8 +818,9 @@ package body Init.Self_Tests is
       use type Rose.Words.Word;
       package Named renames Rose.Interfaces.Common.Named.Client;
 
-      Fill_Pages : constant := 10_240;
-      --  40 MiB: more than a 32 MiB machine has (scripts/qemu-test-lib.sh).
+      Fill_Pages : constant := 20_480;
+      --  80 MiB: more than a 64 MiB machine has (scripts/qemu-test-lib.sh).
+      --  Page_probe fills at most this many.
 
       Launch_Cap : constant Rose.Capabilities.Capability :=
                      Init.Calls.Find_In_Map (Find_Cap, "page_probe");
@@ -972,8 +973,8 @@ package body Init.Self_Tests is
          Named.Open (Client, Caller);
          Named.Name (Client, Text, Last);
          Check ((if With_Checkpoints
-                 then "fill 40 MiB, checkpointing as it goes"
-                 else "fill 40 MiB with no checkpoints")
+                 then "fill 80 MiB, checkpointing as it goes"
+                 else "fill 80 MiB with no checkpoints")
                 & ", and read it and the pinned buffer back",
                 not Named.Has_Error
                 and then Last in Text'Range

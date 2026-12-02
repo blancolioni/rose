@@ -104,7 +104,7 @@ test-restore:
 	sh ./scripts/test-restore-fixture
 
 # Three boots from one install, each restoring the checkpoint of the boot
-# before, with hold_pages' 48 MiB checked each time (#975).  It needs
+# before, with hold_pages' 96 MiB checked each time (#975).  It needs
 # images/rose.iso, so run "make" first.  It takes about fifteen minutes,
 # and isn't part of CI.
 test-restores:

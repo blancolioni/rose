@@ -21,9 +21,9 @@ package body Page_Probe_Server is
    Chunk_Pages : constant := 1024;
    --  The filler takes a checkpoint after each chunk.
 
-   Max_Chunks  : constant := 10;
-   --  40 MiB, which is more than the 32 MiB machine of the boot tests
-   --  has (scripts/qemu-test-lib.sh).
+   Max_Chunks  : constant := 20;
+   --  80 MiB, which is more than the 64 MiB machine of the boot tests
+   --  has (scripts/qemu-test-lib.sh, #1345).
 
    Page_Words  : constant := Page_Size / 4;
 

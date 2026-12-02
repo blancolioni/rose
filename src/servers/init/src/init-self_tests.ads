@@ -209,7 +209,7 @@ package Init.Self_Tests is
       return Boolean;
    --  Launch the hold_pages command, found through Find_Cap, in a bank
    --  of its own, with Create_Endpoint and Standard_Output for its roles
-   --  (#975). It fills 48 MiB, more than the machine has, and checks it;
+   --  (#975). It fills 96 MiB, more than the machine has, and checks it;
    --  it is persistent, and checks every page again each time it is
    --  restored. True if it was launched and its pages were filled.
 

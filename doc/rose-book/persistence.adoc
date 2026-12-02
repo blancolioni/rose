@@ -110,7 +110,7 @@ A fault that finds no free page, while a checkpoint could still free one, is hel
 Otherwise the process fails, out of memory.
 
 So a process can hold more memory than the machine has.
-`hold_pages`, which init launches with its self tests, keeps 48 MiB on the 32 MiB machine of the boot tests, and checks every page each time it is restored (#975).
+`hold_pages`, which init launches with its self tests, keeps 96 MiB on the 64 MiB machine of the boot tests, and checks every page each time it is restored (#975).
 
 == Taking a Checkpoint
 
