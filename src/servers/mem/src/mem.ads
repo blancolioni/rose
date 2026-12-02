@@ -22,6 +22,10 @@ package Mem is
    --  0030): mem gives it frames, saves pages through it, and ends the
    --  copying when it has saved them.
 
+   Next_Pending_Fault_Cap : Rose.Capabilities.Capability := 0;
+   --  Takes a page fault that waits for mem while it writes a checkpoint
+   --  (ADR 0030, section 7, as amended by #1336).
+
    type Process_Id is mod 2 ** 16;
    Null_Process_Id : constant Process_Id := 0;
 

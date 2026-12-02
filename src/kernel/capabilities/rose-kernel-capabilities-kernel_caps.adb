@@ -510,7 +510,27 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
 
                Reply_With_Word
                  (Params, Rose.Words.Word (Boolean'Pos (Saved)));
+
+               --  Whether a fault waits for mem, which it serves between
+               --  the pages it saves (#1336).
+
+               Rose.Invocation.Send_Word
+                 (Params.all,
+                  Rose.Words.Word
+                    (Boolean'Pos
+                       (Rose.Kernel.Processes.Has_Pending_Fault)));
             end;
+
+         when Next_Pending_Fault_Endpoint =>
+            Params.all :=
+              (Control =>
+                 (Flags  => (Rose.Invocation.Reply => True, others => False),
+                  others => <>),
+               others  => <>);
+            Rose.Kernel.Processes.Take_Pending_Fault (Params.all);
+            Rose.Kernel.Processes.Set_Current_State
+              (Rose.Kernel.Processes.Current_Process_Id,
+               Rose.Kernel.Processes.Ready);
 
          when End_Page_Copies_Endpoint =>
             if not Params.Control.Flags (Rose.Invocation.Send_Buffer)
