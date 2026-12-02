@@ -84,7 +84,7 @@ package Rose.Command_Line.Host is
 private
 
    Max_Words : constant := 32;
-   Max_Caps  : constant := 16;
+   Max_Caps  : constant := Rose.Command_Signatures.Max_Role_Caps;
    Max_Items : constant := 64;
 
    type Word_Array is array (0 .. Max_Words - 1) of Natural;

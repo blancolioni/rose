@@ -94,8 +94,13 @@ A command receives its arguments by invocation, not when its process is created.
 . *The shell calls the command endpoint* with a reply cap.
   The invocation carries the arguments, encoded as for any IDL method call: scalars in words, strings and lists in the shared buffer, and files, directories and streams as caps (see <<encoding>>).
   It also carries the caps of the command's roles.
+  Its first buffer item is a manifest, which names each cap, data word and string that the call sends, in the order they are sent (ADR 0052): a role's cap by its role's full name, such as `Streams.Standard_Output`, and an argument by its own name, such as `User`.
   An invocation carries at most four caps, so a call with more is sent in parts: each part but the last carries four of them, with the `Continued` flag, and `Receive` keeps them, in order, and replies to it with nothing (#234, see <<continued-calls>>).
+  A launch call can carry 64 caps, and one with more fails.
   The send blocks until the process is ready, so there is no race.
+. *The main binds the call by name.*
+  Before `Receive`, the generated main declares each of the command's names, with the place where it reads it, and its default.
+  `Receive` finds each name in the manifest, wherever it is in the call, and puts its value in its place.
 . *The main runs the command.*
   It decodes each argument into an Ada value, so a cap becomes a client object of the argument's interface type, then calls the command's procedure.
 . *The main replies* with `Complete` or `Fail` (see <<completion>>).
@@ -119,7 +124,20 @@ exception
 end Echo_Main;
 ----
 
-The shell applies defaults, so the main always receives every argument.
+Petal applies defaults, so it sends every argument, but another launcher need not.
+`Receive` binds names as `Rose.Launch_Manifests` describes:
+
+* *A cap that isn't sent* is the null cap.
+* *An argument that isn't sent* takes its default.
+  If it has none, the launch fails with a message such as `missing argument User`, and the command doesn't run.
+  Every argument of a replaceable server has a default (the null cap, `""`, zero or `False`), because an updater launches a new version with `Previous` alone (see <<replaceable-servers>>).
+* *A name the command doesn't declare* is ignored, and its cap is deleted.
+  This is how a newer launcher launches an older command.
+* *A name sent twice* fails the launch.
+
+So a command can gain a role, or an argument with a default, anywhere in its declaration, and every launcher that doesn't know about it still works, including a persistent one, such as the supervisor, that an update doesn't replace.
+Renaming or retyping an argument breaks its launchers, and so does adding one without a default (ADR 0052, section 5).
+
 `out` parameters are locals in the main, and their values are returned by `Complete`.
 
 Arguments arrive by invocation so that there is one encoding for them, shared with every other IDL method call and decoded by the same generated server code.

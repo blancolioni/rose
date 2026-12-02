@@ -577,6 +577,8 @@ For a command (see <<commands>>), the user-mode target generates the same three 
   An `out` or `in out` string is a `Rose.Command_Line.Text`, a subtype of `Rose.Texts.Text`, not a `String` and its `Last`.
 * *The main.*
   It makes the same `Rose.Command_Line.Launch` calls, with the same argument indices, as the kernel target.
+  Before `Receive`, it declares the name of each role member and argument with its index, and its default if it has one, with `Declare_Cap`, `Declare_Boolean`, `Declare_Natural`, `Declare_String` and `Declare_List` (ADR 0052, see <<launch-sequence>>).
+  A role member is named by its role's full name, such as `Streams.Standard_Output`, a selector word by its argument and `'Selector`, and anything else by its own name.
   Each capability argument becomes an `X_Client` local, opened from `Cap_Argument`.
   Once exceptions propagate (#170), the main also gets the handler from ADR 0002, `when E : others => Fail (Call, E)`, and until then an unhandled exception goes to the last-chance handler, which should reply `Fail` to the shell (#171).
   An argument with an interface list also has a selector word, which names the interface its cap is for: 0 for the first, N for the Nth after it.
@@ -587,6 +589,7 @@ For a command (see <<commands>>), the user-mode target generates the same three 
 * *The metadata* is the same for both targets.
 * *The client*, `<Command>_Client`, is for a program that launches the command (idle#103).
   Its procedure `Call` makes the launch call on a command endpoint, which `Launch.Launch_Command` returns: the endpoint, then the role members and arguments in the order of the main's signature, and, for a replaceable server, `Previous` and `Saved`, which default to the null cap.
+  It sends each under its name, and the launch call's manifest names them all, so the order means nothing to the command (ADR 0052).
   Role members and interface arguments are caps, and an `out` interface is an `out` cap.
   It is made of the calls of `Rose.Command_Line.Launch_Client`, the caller's half of `Rose.Command_Line.Launch`, and raises `Invocation_Error`, with the command's message, if the call or the command fails.
   `idle --command-client` generates only the clients of the commands it is given, for a program that has the command's IDL but not its server: the `directory` server launches `file` this way (#867).
@@ -798,7 +801,7 @@ No aspect is required: anything a declaration must have is part of its syntax, a
 | `Authors` | Who wrote the command, printed by `--version` as "Written by ...". Without it, the package's `Authors` is used.
 | `Version`, `Copyright` | Override the package's version or copyright for this command. Without them, the package's values are used.
 | `Server` | A procedure that the generated main calls after it replies to the launch call, to serve. It never returns. For example, `+Server => User_Server.Start_Server+`.
-| `Replaceable` | A package of a server command whose new versions can take over from it (ADR 0032, #865). The command also needs `Server` and the `Cap_Set_Service` role. It is given the version that it replaces as an argument, `Previous`, the cap after its other caps, or no cap for a fresh start. A cap argument left null in a handover is the old version's. The generated main reads that version's state with the package's `Read_State` before it calls the command (see <<replaceable-servers>>).
+| `Replaceable` | A package of a server command whose new versions can take over from it (ADR 0032, #865). The command also needs `Server` and the `Cap_Set_Service` role. It is given the version that it replaces as an argument, `Previous`, or no cap for a fresh start. Every argument of a replaceable command has a default (the null cap, `""`, zero or `False`), so that an updater can launch a new version with `Previous` alone, and a cap argument left null in a handover is the old version's. The generated main reads that version's state with the package's `Read_State` before it calls the command (see <<replaceable-servers>>).
 |===
 
 ==== Arguments

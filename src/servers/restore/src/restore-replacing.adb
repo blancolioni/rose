@@ -1,5 +1,6 @@
 with Rose.Console_IO;
 with Rose.Invocation;
+with Rose.Launch_Calls;
 with Rose.System_Calls;
 with Rose.Words;
 
@@ -46,12 +47,9 @@ package body Restore.Replacing is
    --  The position of the invocation error at which the last replacement
    --  stopped, if a call failed
 
-   procedure Find_Previous
-     (Text  : String;
-      Index : out Natural;
-      Found : out Boolean);
-   --  The index of the Previous argument among a command's caps, from
-   --  the "previous cap N" line of its metadata, Text
+   function Has_Previous (Text : String) return Boolean;
+   --  True if the command whose metadata is Text has a Previous argument:
+   --  a "previous cap N" line
 
    function Launch_Of (Name : String) return Rose.Capabilities.Capability;
    --  The new Launch interface of the program Name, or null if it wasn't
@@ -85,41 +83,23 @@ package body Restore.Replacing is
       end if;
    end Add_Program;
 
-   -------------------
-   -- Find_Previous --
-   -------------------
+   ------------------
+   -- Has_Previous --
+   ------------------
 
-   procedure Find_Previous
-     (Text  : String;
-      Index : out Natural;
-      Found : out Boolean)
-   is
+   function Has_Previous (Text : String) return Boolean is
       Key : constant String := "previous cap ";
    begin
-      Index := 0;
-      Found := False;
       for Start in Text'First .. Text'Last - Key'Length + 1 loop
          if Text (Start .. Start + Key'Length - 1) = Key
            and then (Start = Text'First
                      or else Text (Start - 1) = Character'Val (10))
          then
-            declare
-               Position : Positive := Start + Key'Length;
-            begin
-               while Position <= Text'Last
-                 and then Text (Position) in '0' .. '9'
-               loop
-                  Index :=
-                    Index * 10
-                    + Character'Pos (Text (Position)) - Character'Pos ('0');
-                  Found := True;
-                  Position := Position + 1;
-               end loop;
-            end;
-            return;
+            return True;
          end if;
       end loop;
-   end Find_Previous;
+      return False;
+   end Has_Previous;
 
    ---------------
    -- Launch_Of --
@@ -149,8 +129,6 @@ package body Restore.Replacing is
       Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Replacer : Rose.Interfaces.Processes.Replacer.Client.Replacer_Client;
       Last     : Natural;
-      Index    : Natural;
-      Found    : Boolean;
       Endpoint : Rose.Capabilities.Capability;
       Params   : aliased Rose.Invocation.Invocation_Record;
 
@@ -187,8 +165,7 @@ package body Restore.Replacing is
       Rose.Interfaces.Processes.Launch.Client.Open (Launcher, New_Launch);
       Rose.Interfaces.Processes.Launch.Client
         .Metadata (Launcher, Metadata_Text, Last);
-      Find_Previous (Metadata_Text (1 .. Last), Index, Found);
-      if not Found then
+      if not Has_Previous (Metadata_Text (1 .. Last)) then
          return No_Metadata;
       end if;
 
@@ -246,25 +223,14 @@ package body Restore.Replacing is
 
          Replacements.Allow (Replacement, Endpoint);
 
-         --  The launch call: a null cap for each cap argument before
-         --  Previous, which the new version takes from the old one (#901),
-         --  and Previous, the old version's Replaceable.
+         --  The launch call: Previous alone, the old version's
+         --  Replaceable, by name (ADR 0052). The new version takes every
+         --  cap it isn't sent from the old one (#901).
 
          Rose.System_Calls.Initialize_Send (Params, Endpoint);
-         declare
-            Caps : Rose.Capabilities.Capability_Array (1 .. 16) :=
-              (others => Rose.Capabilities.Null_Capability);
-            --  Bounded, so that the frame has a known size (#1004).
-            --  Send_Caps sends more than an invocation holds as
-            --  continued messages, which Send_Cap can't.
-         begin
-            if Index + 1 > Caps'Length then
-               Replacements.Release (Replacement);
-               return Launch_Failed;
-            end if;
-            Caps (Index + 1) := Control;
-            Rose.System_Calls.Send_Caps (Params, Caps (1 .. Index + 1));
-         end;
+         Rose.Launch_Calls.Start;
+         Rose.Launch_Calls.Send_Cap (Params, "Previous", Control);
+         Rose.Launch_Calls.Send_Names (Params);
          Rose.System_Calls.Receive_Words (Params, 1);
          Rose.System_Calls.Receive_Caps (Params, 4);
          Rose.System_Calls.Invoke_Capability (Params);

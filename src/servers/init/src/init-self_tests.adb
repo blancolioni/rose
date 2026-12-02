@@ -1,6 +1,8 @@
 with System;
 
 with Rose.Invocation;
+with Rose.Launch_Calls;
+with Rose.Launch_Manifests;
 with Rose.System_Calls;
 with Rose.Words;
 
@@ -24,6 +26,7 @@ with Init.Installer;
 
 package body Init.Self_Tests is
 
+   use all type Rose.Launch_Manifests.Entry_Kind;
    use type Rose.Capabilities.Capability;
 
    Completed : constant Rose.Words.Word := 0;
@@ -92,17 +95,15 @@ package body Init.Self_Tests is
      (Replace_Process : Rose.Capabilities.Capability;
       Control         : Rose.Capabilities.Capability;
       Program         : Rose.Capabilities.Capability;
-      Null_Caps       : Natural;
-      Empty_Strings   : Natural;
       Results         : Natural)
       return Boolean;
    --  Replace the process whose Replaceable interface is Control, as an
    --  updater does (ADR 0032, section 1), through Replace_Process, mem's
    --  Replacer. The new version is the command whose Launch interface is
    --  Program, launched against the replacement's bank. Its launch call
-   --  sends Null_Caps null caps, which it takes from the old version
-   --  (#901), then Control as its Previous, and Empty_Strings empty
-   --  strings, and expects Results caps back. True if it committed.
+   --  sends Control as its Previous, by name, and nothing else, which it
+   --  takes from the old version (#901, ADR 0052), and expects Results
+   --  caps back. True if it committed.
 
    function Test_Bank return Rose.Capabilities.Capability;
    --  A new sub-bank of the system bank, or the null cap if there is no
@@ -781,9 +782,13 @@ package body Init.Self_Tests is
       --  Named interface, before it asks Target.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Target);
-      Rose.System_Calls.Send_Word (Params, Number);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap (Params, "Target", Target);
+      Rose.Launch_Calls.Send_Word
+        (Params, "Number", Rose.Words.Word (Number));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -892,11 +897,16 @@ package body Init.Self_Tests is
          --  Writer and Named interfaces.
 
          Rose.System_Calls.Initialize_Send (Params, Endpoint);
-         Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
-         Rose.System_Calls.Send_Cap (Params, Standard_Output);
-         Rose.System_Calls.Send_Cap (Params, Checkpoint);
-         Rose.System_Calls.Send_Cap (Params, Target);
-         Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Pages));
+         Rose.Launch_Calls.Start;
+         Rose.Launch_Calls.Send_Cap
+           (Params, "Caps.Create_Endpoint", Create_Endpoint);
+         Rose.Launch_Calls.Send_Cap
+           (Params, "Streams.Standard_Output", Standard_Output);
+         Rose.Launch_Calls.Send_Cap (Params, "Checkpoint", Checkpoint);
+         Rose.Launch_Calls.Send_Cap (Params, "Target", Target);
+         Rose.Launch_Calls.Send_Word
+           (Params, "Pages", Rose.Words.Word (Pages));
+         Rose.Launch_Calls.Send_Names (Params);
          Rose.System_Calls.Receive_Words (Params, 1);
          Rose.System_Calls.Receive_Caps (Params, 2);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -1128,8 +1138,6 @@ package body Init.Self_Tests is
      (Replace_Process : Rose.Capabilities.Capability;
       Control         : Rose.Capabilities.Capability;
       Program         : Rose.Capabilities.Capability;
-      Null_Caps       : Natural;
-      Empty_Strings   : Natural;
       Results         : Natural)
       return Boolean
    is
@@ -1204,25 +1212,12 @@ package body Init.Self_Tests is
       if Endpoint /= Rose.Capabilities.Null_Capability then
          Replacements.Allow (Replacement, Endpoint);
 
-         --  The null caps are sent as the updater sends them (#830).
+         --  Previous alone, as the updater sends it (#830).
 
          Rose.System_Calls.Initialize_Send (Params, Endpoint);
-         declare
-            Caps : Rose.Capabilities.Capability_Array (1 .. 16) :=
-              (others => Rose.Capabilities.Null_Capability);
-            --  Bounded, so that the frame has a known size (#1004).
-            --  Send_Caps sends more than an invocation holds as
-            --  continued messages, which Send_Cap can't.
-         begin
-            Caps (Null_Caps + 1) := Control;
-            Rose.System_Calls.Send_Caps (Params, Caps (1 .. Null_Caps + 1));
-         end;
-         if Empty_Strings > 0 then
-            Rose.System_Calls.Start_Items (Params);
-            for I in 1 .. Empty_Strings loop
-               Rose.System_Calls.Send_Text_Item (Params, "");
-            end loop;
-         end if;
+         Rose.Launch_Calls.Start;
+         Rose.Launch_Calls.Send_Cap (Params, "Previous", Control);
+         Rose.Launch_Calls.Send_Names (Params);
          Rose.System_Calls.Receive_Words (Params, 1);
          Rose.System_Calls.Receive_Caps (Params, Results);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -1260,8 +1255,6 @@ package body Init.Self_Tests is
          (Replace_Process => Replace_Process,
           Control         => Control,
           Program         => Init.Calls.Find_In_Map (Find_Cap, "auth"),
-          Null_Caps       => 4,
-          Empty_Strings   => 0,
           Results         => 3));
 
    -----------------------
@@ -1317,12 +1310,18 @@ package body Init.Self_Tests is
       --  with the file's Replaceable, once it holds the file.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint,
           Standard_Output,
           Commands,
           Cap_Sets));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -1341,8 +1340,6 @@ package body Init.Self_Tests is
         (Replace_Process => Replace_Process,
          Control         => Control,
          Program         => File_Cap,
-         Null_Caps       => 2,
-         Empty_Strings   => 0,
          Results         => 2);
    end Replace_Held_File;
 
@@ -1395,10 +1392,14 @@ package body Init.Self_Tests is
       --  directory, once it holds the user.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Create_Endpoint);
-      Rose.System_Calls.Send_Cap (Params, Standard_Output);
-      Rose.System_Calls.Send_Cap (Params, Commands);
-      Rose.System_Calls.Send_Cap (Params, Cap_Sets);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output", Standard_Output);
+      Rose.Launch_Calls.Send_Cap (Params, "Commands.Find_Command", Commands);
+      Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
@@ -1428,15 +1429,11 @@ package body Init.Self_Tests is
           (Replace_Process => Replace_Process,
            Control         => User_Ctl,
            Program         => User_Cap,
-           Null_Caps       => 5,
-           Empty_Strings   => 1,
            Results         => 2)
         and then Replace
           (Replace_Process => Replace_Process,
            Control         => Home_Ctl,
            Program         => Home_Cap,
-           Null_Caps       => 5,
-           Empty_Strings   => 0,
            Results         => 2);
    end Replace_Held_User;
 
@@ -1481,6 +1478,19 @@ package body Init.Self_Tests is
       --  The command replies when the tests have finished.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Storage.Storage_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Screens.Screen_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Replace_Process");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Remote_Hosts_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Status_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Standard_Output,
@@ -1495,6 +1505,7 @@ package body Init.Self_Tests is
           Timer,
           Remote_Hosts,
           Network_Status));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
@@ -1542,12 +1553,18 @@ package body Init.Self_Tests is
       --  replies once it has made its set.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint,
           Standard_Output,
           Commands,
           Cap_Sets));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
@@ -1612,6 +1629,12 @@ package body Init.Self_Tests is
       --  Child.  The command replies once it holds them.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Rescind_Cap");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Parent");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Child");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint,
@@ -1619,6 +1642,7 @@ package body Init.Self_Tests is
           Rescind_Cap,
           Parent,
           Child));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
@@ -1677,8 +1701,12 @@ package body Init.Self_Tests is
       --  and checked, and has said how that went on Standard_Output.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Caps
-        (Params, (Create_Endpoint, Standard_Output));
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output", Standard_Output);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
@@ -1732,8 +1760,12 @@ package body Init.Self_Tests is
       --  written.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
-      Rose.System_Calls.Send_Caps
-        (Params, (Create_Endpoint, Standard_Output));
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output", Standard_Output);
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 

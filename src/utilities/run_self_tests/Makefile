@@ -27,4 +27,6 @@ run_self_tests:
 	    ../user/rose-core-user.idl \
 	    ../auth/rose-core-auth.idl \
 	    ../render/rose-core-render.idl
+	$(USER_IDLE) --command-client -I ../replaceable_test \
+	    ../replaceable_test/rose-core-replaceable_test.idl
 	gprbuild $(GPRBUILD_CARGS)

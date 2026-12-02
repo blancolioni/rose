@@ -90,6 +90,8 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-streams-seekable_reader.o \
 	$(BUILDDIR)/rose-interfaces-streams-seekable_reader-client.o \
 	$(BUILDDIR)/rose-invocation.o \
+	$(BUILDDIR)/rose-launch_calls.o \
+	$(BUILDDIR)/rose-launch_manifests.o \
 	$(BUILDDIR)/rose-system_calls.o \
 	$(BUILDDIR)/rose-objects.o \
 	$(BUILDDIR)/rose-words.o

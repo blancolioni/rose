@@ -43,6 +43,8 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-dependent.o \
 	$(BUILDDIR)/rose-interfaces-storage-dependent-client.o \
 	$(BUILDDIR)/restore-replacing.o \
+	$(BUILDDIR)/rose-launch_calls.o \
+	$(BUILDDIR)/rose-launch_manifests.o \
 	$(BUILDDIR)/rose-interfaces-processes-replaceable.o \
 	$(BUILDDIR)/rose-interfaces-processes-replacer.o \
 	$(BUILDDIR)/rose-interfaces-processes-replacer-client.o \

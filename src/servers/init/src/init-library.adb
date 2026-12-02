@@ -1,5 +1,7 @@
 with System.Storage_Elements;
 
+with Rose.Launch_Calls;
+with Rose.Launch_Manifests;
 with Rose.Limits;
 with Rose.System_Calls;
 with Rose.Words;
@@ -16,6 +18,7 @@ with Init.Calls;
 
 package body Init.Library is
 
+   use all type Rose.Launch_Manifests.Entry_Kind;
    use System.Storage_Elements;
    use type Rose.Capabilities.Capability;
    use type Rose.Words.Word;
@@ -441,21 +444,27 @@ package body Init.Library is
       end if;
 
       --  The directory command's roles' caps, as src/drivers/directory/
-      --  rose-core-directory.idl declares them: Create_Endpoint,
-      --  Cap_Set_Service, File_Launch, Directory_Launch and Kinds, which
-      --  is null for a directory that creates no files of a kind (ADR
-      --  0047, section 1), then Previous, which is null for a new
+      --  rose-core-directory.idl declares them, each named (ADR 0052):
+      --  Create_Endpoint, Cap_Set_Service, File_Launch, Directory_Launch
+      --  and Kinds, which is null for a directory that creates no files of
+      --  a kind (ADR 0047, section 1), and no Previous, for a new
       --  directory; and its results Served, Control and Linking.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "File_Launch");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Directory_Launch");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Kinds");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint,
           Cap_Sets,
           File_Launch,
           Directory_Launch,
-          Kinds,
-          Rose.Capabilities.Null_Capability));
+          Kinds));
+      Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);
       Rose.System_Calls.Invoke_Capability (Params);
