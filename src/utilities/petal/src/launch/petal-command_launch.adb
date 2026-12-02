@@ -8,6 +8,7 @@ with Rose.Core.Render_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Network.Host.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
+with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -76,6 +77,14 @@ package body Petal.Command_Launch is
    Status_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The network's Status, for the Status_Service role (#1188).
+
+   Resolver_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  dns's Resolver, for the Resolver_Service role, and to look up the
+   --  names in Network.Host and Network.Service words with (#300).
+
+   Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client;
+   --  The same Resolver, if there is one.
 
    Windows_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -587,8 +596,8 @@ package body Petal.Command_Launch is
          Service : Boolean);
       --  Bind Text to argument Index, an in Network.Host, or if Service
       --  is True an in Network.Service, whose word is HOST:PORT. HOST is
-      --  an address, which the network's Remote_Hosts gives a Host for.
-      --  Names wait for a resolver (#300).
+      --  an address, which the network's Remote_Hosts gives a Host for,
+      --  or else a name, which dns's Resolver gives one for (#300).
 
       procedure Release_Network;
       --  Delete the caps that Bind_Network got for the command.
@@ -842,11 +851,28 @@ package body Petal.Command_Launch is
             Host_Cap : Rose.Capabilities.Capability :=
               Rose.Capabilities.Null_Capability;
          begin
-            declare
-               Found : Rose.Interfaces.Network.Host.Host_Object'Class :=
-                 Hosts.Get_Host (Address);
             begin
-               Host_Cap := Found.Host_Cap;
+               declare
+                  Found : Rose.Interfaces.Network.Host.Host_Object'Class :=
+                    Hosts.Get_Host (Address);
+               begin
+                  Host_Cap := Found.Host_Cap;
+               end;
+            exception
+               when Invocation_Error =>
+
+                  --  Not an address in the set: a name, perhaps.
+
+                  if Resolver_Cap = Rose.Capabilities.Null_Capability then
+                     raise;
+                  end if;
+
+                  declare
+                     Found : Rose.Interfaces.Network.Host.Host_Object'Class
+                       := Resolver.Resolve (Address);
+                  begin
+                     Host_Cap := Found.Host_Cap;
+                  end;
             end;
 
             if not Service then
@@ -2185,6 +2211,11 @@ package body Petal.Command_Launch is
                      Fail ("petal has no network to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Status_Cap;
+               when Resolver_Service_Cap =>
+                  if Resolver_Cap = Rose.Capabilities.Null_Capability then
+                     Fail ("petal has no resolver to give the command");
+                  end if;
+                  Caps (Role.Cap_Index + 1) := Resolver_Cap;
                when Window_Service_Cap =>
 
                   --  Null when the console has no display server, which
@@ -2806,6 +2837,7 @@ package body Petal.Command_Launch is
       Timer    : Rose.Capabilities.Capability;
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
+      Resolver : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
@@ -2824,6 +2856,11 @@ package body Petal.Command_Launch is
            (Command_Launch.Hosts, Hosts_Cap);
       end if;
       Status_Cap := Status;
+      Resolver_Cap := Resolver;
+      if Resolver_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Network.Resolver.Client.Open
+           (Command_Launch.Resolver, Resolver_Cap);
+      end if;
       Windows_Cap := Windows;
       Rights_Cap := Rights;
       if Rights_Cap /= Rose.Capabilities.Null_Capability then

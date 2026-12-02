@@ -3,7 +3,7 @@ command Rose.Core.Petal
     Commands.Find_Command, Screens.Console, Time.Clock_Service, Time.Timer_Service,
     Users.Rights_Service, Files.System_Directory,
     Network.Remote_Hosts_Service, Network.Status_Service,
-    Screens.Window_Service
+    Network.Resolver_Service, Screens.Window_Service
   with Summary     => "Run the shell for a user.",
        Description => """
           Petal is the shell. It runs the user's .petalrc, then reads

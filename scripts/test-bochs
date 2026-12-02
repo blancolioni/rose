@@ -53,7 +53,7 @@ start_bochs () {
     # start_bochs BOOT: start Bochs, booting from BOOT, cdrom or disk,
     # with ISO in the CD drive
     cat > "$WORK/bochsrc" << EOF
-memory: guest=32, host=32
+memory: guest=64, host=64
 romimage: file=\$BXSHARE/BIOS-bochs-latest
 vgaromimage: file=\$BXSHARE/VGABIOS-lgpl-latest.bin
 vga: extension=none

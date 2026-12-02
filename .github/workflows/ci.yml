@@ -119,6 +119,9 @@ jobs:
       - name: Test the network server's protocol code
         run: make test-net
 
+      - name: Test the resolver's protocol code
+        run: make test-dns
+
       - name: Test aragain's Z-machine
         run: make test-aragain
 

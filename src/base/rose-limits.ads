@@ -11,7 +11,8 @@ package Rose.Limits is
    --  (#1131), and a process that calls it then faults, so the kernel's
    --  limit is kept below that, where a launch is refused cleanly. The
    --  kernel's and mem's process tables are also reserved at boot: 256
-   --  took about 2.4 MB more than 64, too much for a 32 MB system.
+   --  took about 2.4 MB more than 64, too much when Rose ran in 32 MB
+   --  (its minimum is 64 MB since #1345).
 
    Mem_Boot_Entries : constant := 24;
    --  The memory server's table keeps entries 1 to Mem_Boot_Entries for
@@ -30,10 +31,10 @@ package Rose.Limits is
    Max_Physical_Pages : constant := 2 ** 20 - 1;
    Max_Virtual_Pages : constant := 2 ** 20 - 1;
 
-   Min_Mapped_Pages : constant := 8192;
+   Min_Mapped_Pages : constant := 16384;
    --  The fewest pages the memory server's table of mapped pages
-   --  (Mem.Page_Table) has room for: as many as a 32 MB machine has, which
-   --  the system needs as a minimum. The memory server sizes the table
+   --  (Mem.Page_Table) has room for: as many as a 64 MB machine has, which
+   --  the system needs as a minimum (#1345). The memory server sizes the table
    --  when it starts, at twice its physical pages, since processes can
    --  map a shared or cached page more than once, and at least this many
    --  (#998). It takes the table's pages from its own memory, not from

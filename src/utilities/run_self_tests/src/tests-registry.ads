@@ -77,6 +77,12 @@ package Tests.Registry is
 
    function Network_Status return Rose.Capabilities.Capability;
 
+   procedure Set_Resolver (Resolver : Rose.Capabilities.Capability);
+   --  dns's Resolver, for the Resolver_Service role (#300), or the null
+   --  cap.
+
+   function Resolver return Rose.Capabilities.Capability;
+
    function Commands return Rose.Capabilities.Capability;
    --  The command registry's Commands interface, which Run_Self_Tests is
    --  given for its Find_Command role.

@@ -21,6 +21,8 @@ procedure Rose.Core.Petal
      .Remote_Hosts_Object'Class;
    Status_Service : in out Rose.Interfaces.Network.Status
      .Status_Object'Class;
+   Resolver_Service : in out Rose.Interfaces.Network.Resolver
+     .Resolver_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class)
@@ -29,7 +31,8 @@ begin
    --  Petal gives its Create_Signal cap and the timer to the commands
    --  that have the Create_Signal and Timer_Service roles, so that they
    --  can wait (#1280). It binds network words and roles with the
-   --  network's Remote_Hosts and Status (#1188). It gives the console's
+   --  network's Remote_Hosts and Status (#1188), and looks names up with
+   --  dns's Resolver (#300). It gives the console's
    --  Window_Opener to the commands with the Window_Service role, such as
    --  terminal (#1270); it is null if the console has no display server.
 
@@ -42,6 +45,7 @@ begin
       Timer    => Timer_Service.Timer_Cap,
       Hosts    => Remote_Hosts_Service.Remote_Hosts_Cap,
       Status   => Status_Service.Status_Cap,
+      Resolver => Resolver_Service.Resolver_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Rights   => Rights_Service.Rights_Cap);
 

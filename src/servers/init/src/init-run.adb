@@ -121,6 +121,9 @@ package body Init.Run is
                                    Null_Capability;
       --  net's Remote_Hosts and Status interfaces, from the installer
       --  (#297).
+      Network_Resolver_Cap     : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  dns's Network.Resolver, from the installer (#300).
       Clock_Admin_Cap          : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock_Admin interface, which init gives to the rights
@@ -327,7 +330,7 @@ package body Init.Run is
               (Console_Stream_Cap, "init: page test failed" & NL);
          end if;
 
-         --  A persistent holder of 48 MiB, which checks every page after
+         --  A persistent holder of 96 MiB, which checks every page after
          --  each restore (#975).
 
          if not Init.Self_Tests.Start_Page_Holder
@@ -396,7 +399,8 @@ package body Init.Run is
             Replace_Process => Init.Boot.Mem_Replace_Process_Cap,
             Timer           => Init.Boot.Timer_Interface_Cap,
             Remote_Hosts    => Network_Hosts_Cap,
-            Network_Status  => Network_Status_Cap)
+            Network_Status  => Network_Status_Cap,
+            Resolver        => Network_Resolver_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);
@@ -788,6 +792,11 @@ package body Init.Run is
 
                Network_Hosts_Cap := Params.Caps (0);
                Network_Status_Cap := Params.Caps (1);
+            elsif Params.Data (1) = 91 then
+
+               --  dns is running. Cap 0 is its Resolver (#300).
+
+               Network_Resolver_Cap := Params.Caps (0);
             elsif Params.Data (1) = 97 then
 
                --  The clock is running. Its Clock_Admin interface is cap
@@ -1254,6 +1263,7 @@ package body Init.Run is
          System          => System_Directory_Cap,
          Hosts           => Network_Hosts_Cap,
          Status          => Network_Status_Cap,
+         Resolver        => Network_Resolver_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Control         => Supervisor_Control)

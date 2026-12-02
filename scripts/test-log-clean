@@ -14,7 +14,7 @@
 #      cleaning (Rose.Limits.Clean_Start_Percent), with room for cleaning
 #      to copy into.  The room is in proportion to the install, since what
 #      a boot writes grows with it: hold_pages (#975) writes a quarter of
-#      its 48 MiB again after each restore;
+#      its 96 MiB again after each restore;
 #   3. boots from the disk, at most ROUNDS times, each of which has to
 #      restore the checkpoint that check-log.py says, with the shared pages
 #      it says, and show the login prompt, leaves the system idle for

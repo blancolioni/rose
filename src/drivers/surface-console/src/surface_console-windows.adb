@@ -32,6 +32,7 @@ package body Surface_Console.Windows is
    System_Cap   : Rose.Capabilities.Capability := Null_Cap;
    Hosts_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
+   Resolver_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
    Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
@@ -95,6 +96,7 @@ package body Surface_Console.Windows is
       Drop (System_Cap);
       Drop (Hosts_Cap);
       Drop (Status_Cap);
+      Drop (Resolver_Cap);
 
       --  The server rescinds the Window_Opener; this is a copy of its
       --  cap, which it keeps.
@@ -210,6 +212,7 @@ package body Surface_Console.Windows is
             System_Directory => System_Cap,
             Remote_Hosts_Service => Hosts_Cap,
             Status_Service   => Status_Cap,
+            Resolver_Service => Resolver_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
             User             => User_Cap);
@@ -270,6 +273,15 @@ package body Surface_Console.Windows is
    begin
       Opener_Cap := Opener;
    end Set_Opener;
+
+   ------------------
+   -- Set_Resolver --
+   ------------------
+
+   procedure Set_Resolver (Resolver : Rose.Capabilities.Capability) is
+   begin
+      Resolver_Cap := Resolver;
+   end Set_Resolver;
 
    ------------------
    -- Set_Services --

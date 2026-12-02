@@ -1,6 +1,6 @@
 package Page_Holder is
 
-   --  Hold 48 MiB of pages across restores, and check them each time the
+   --  Hold 96 MiB of pages across restores, and check them each time the
    --  process is restored (#975, ADR 0028).
 
    procedure Create_Server;
