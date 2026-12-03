@@ -522,6 +522,69 @@ type_text "ping 10.0.2
 wait_for_console "no host '10.0.2'" 20 "$mark" \
     || { console_since "$mark"; fail "petal found a host for '10.0.2'"; }
 
+# Background jobs (ADR 0002, section 8, as amended by #142). A last word
+# that starts with & runs the command under stage, in a bank of its own,
+# and petal goes on at once. jobs lists it; wait reports it when it ends,
+# and so does the next line; cancel ends one at once. ping keeps the Host
+# that petal bound for its word until petal collects the job.
+echo "Running background jobs"
+mark=$(console_mark)
+type_text "ping -c 5 127.0.0.1 &echoes
+"
+wait_for_console "^echoes: started" 20 "$mark" \
+    || { console_since "$mark"; fail "ping & didn't start a job"; }
+type_text "jobs
+"
+wait_for_console "^echoes  ping -c 5 127.0.0.1" 20 "$mark" \
+    || { console_since "$mark"; fail "jobs didn't list the job"; }
+type_text "wait echoes
+"
+wait_for_console "^echoes: completed" 30 "$mark" \
+    || { console_since "$mark"; fail "wait didn't report the job"; }
+console_since "$mark" | grep -q "^5 sent, 5 received" \
+    || { console_since "$mark"; fail "the background ping had no replies"; }
+
+mark=$(console_mark)
+type_text "echo from-a-job &quick
+"
+wait_for_console "^quick: started" 20 "$mark" \
+    || { console_since "$mark"; fail "echo & didn't start a job"; }
+type_text "echo next-li""ne
+"
+wait_for_console "^next-line" 20 "$mark" \
+    || { console_since "$mark"; fail "petal didn't run the line after a job"; }
+console_since "$mark" | grep -q "^quick: completed" \
+    || { console_since "$mark"; fail "the job that ended wasn't reported"; }
+
+mark=$(console_mark)
+type_text "ping -c 60 127.0.0.1 &
+"
+wait_for_console "^ping: started" 20 "$mark" \
+    || { console_since "$mark"; fail "ping & didn't start a job named ping"; }
+type_text "cancel ping
+"
+wait_for_console "^ping: cancelled" 20 "$mark" \
+    || { console_since "$mark"; fail "cancel didn't end the job"; }
+type_text "echo after-can""cel
+"
+wait_for_console "^after-cancel" 20 "$mark" \
+    || { console_since "$mark"; fail "petal didn't come back after cancel"; }
+if console_since "$mark" | grep -q "^ping: completed"; then
+    fail "a cancelled job was reported as completed"
+fi
+
+# What a background job can't have yet is refused before anything is
+# launched.
+mark=$(console_mark)
+type_text "cat &
+"
+wait_for_console "cat: reads standard input, which a background job" 20 \
+    "$mark" || { console_since "$mark"; fail "cat & wasn't refused"; }
+type_text "echo a | cat &
+"
+wait_for_console "a pipeline can't run in the background yet" 20 "$mark" \
+    || { console_since "$mark"; fail "a background pipeline wasn't refused"; }
+
 # The terminal command opens a window on the display server (#1270). In
 # text mode the console has none, and petal gives the command no opener.
 echo "Asking for a window in text mode"

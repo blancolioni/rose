@@ -313,6 +313,54 @@ type_text "echo after-di""al
 "
 wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
 
+# dial in the background (#142). Petal goes back to the prompt with the
+# face on the screen. Ctrl+Alt+W, in dial's window, which has the focus,
+# ends dial, and petal reports the job at the next line. A second dial is
+# cancelled from the console, after the focus moves back to it, and petal
+# releases its surface, so its window goes.
+echo "Running dial in the background"
+mark=$(console_mark)
+type_text "dial &clock
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "dial & didn't get a surface"
+sleep 5
+face=$(face_pixels)
+[ "${face:-0}" -ge 1000 ] \
+    || fail "the background dial's face isn't on the screen (${face:-no} pixels)"
+monitor "sendkey ctrl-alt-w"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the background dial's face is still on the screen (${face:-no} pixels)"
+type_text "echo after-background-di""al
+"
+wait_for "^after-background-dial" 20 \
+    || fail "petal didn't come back after the background dial"
+wait_for "^clock: completed" 20 \
+    || fail "petal didn't report the background dial"
+
+echo "Cancelling dial in the background"
+mark=$(console_mark)
+type_text "dial &
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "the second dial & didn't get a surface"
+sleep 5
+face=$(face_pixels)
+[ "${face:-0}" -ge 1000 ] \
+    || fail "the second dial's face isn't on the screen (${face:-no} pixels)"
+monitor "sendkey ctrl-alt-left"
+monitor "sendkey ctrl-alt-up"
+sleep 1
+type_text "cancel dial
+"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the cancelled dial's face is still on the screen (${face:-no} pixels)"
+wait_for "^dial: cancelled" 20 || fail "petal didn't cancel dial"
+
 echo "Moving the console back onto the screen"
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
