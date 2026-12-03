@@ -136,6 +136,11 @@ package Rose.Init_Capabilities is
    Port_Size_16 : constant := 1;
    Port_Size_32 : constant := 2;
 
+   Port_Block_Bytes : constant := 4096;
+   --  The most bytes that a 16-bit port-in or port-out cap moves for one
+   --  invocation with a buffer, with rep insw or rep outsw. Interrupts
+   --  are off while it does (#205).
+
    First_Device_Vector : constant := 32;
    Last_Device_Vector  : constant := 47;
 

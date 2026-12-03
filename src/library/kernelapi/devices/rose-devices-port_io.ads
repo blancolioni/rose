@@ -1,4 +1,7 @@
+with System.Storage_Elements;
+
 with Rose.Capabilities;
+with Rose.Init_Capabilities;
 with Rose.Words;
 
 package Rose.Devices.Port_IO is
@@ -80,5 +83,20 @@ package Rose.Devices.Port_IO is
      (Port : Rose.Capabilities.Capability;
       Data : out Word_16_Array);
    --  Fill Data from Port, sixteen per invocation.
+
+   Max_Block_Bytes : constant := Rose.Init_Capabilities.Port_Block_Bytes;
+
+   procedure Port_In_16_Block
+     (Port   : Rose.Capabilities.Capability;
+      Buffer : System.Address;
+      Bytes  : System.Storage_Elements.Storage_Count);
+   --  Fill Bytes at Buffer from the 16-bit Port, which the kernel does
+   --  with rep insw, in invocations of up to Max_Block_Bytes (#205).
+
+   procedure Port_Out_16_Block
+     (Port   : Rose.Capabilities.Capability;
+      Buffer : System.Address;
+      Bytes  : System.Storage_Elements.Storage_Count);
+   --  Write Bytes from Buffer to the 16-bit Port, with rep outsw.
 
 end Rose.Devices.Port_IO;

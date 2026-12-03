@@ -17,6 +17,7 @@ package body Rose.Kernel.Capabilities.Arch is
    is
       use Rose.Invocation;
       use type Rose.Objects.Object_Id;
+      use type Rose.Objects.Endpoint_Id;
       use Rose.Words;
       First_Port : constant Word_16 :=
                      Word_16 (Cap.Payload mod 65536);
@@ -30,6 +31,12 @@ package body Rose.Kernel.Capabilities.Arch is
       procedure Send_To_Encoded_Port (Value : Word);
       procedure Send_To_First_Port (Value : Word);
 
+      procedure Block_Transfer (Port_In : Boolean);
+      --  A port-in or port-out cap invoked with a buffer moves the whole
+      --  buffer from or to its first port, with rep insw or rep outsw:
+      --  16-bit ports only, up to Port_Block_Bytes, and a writable buffer
+      --  to read into (#205).
+
       procedure Derive_Port_Cap;
 
       procedure Log
@@ -41,6 +48,38 @@ package body Rose.Kernel.Capabilities.Arch is
         (Port    : Word_16;
          Value   : Word_32;
          Message : String);
+
+      --------------------
+      -- Block_Transfer --
+      --------------------
+
+      procedure Block_Transfer (Port_In : Boolean) is
+         Length : constant Natural := Natural (Params.Buffer_Length);
+      begin
+         if Size /= Data_16
+           or else Length = 0
+           or else Length mod 2 /= 0
+           or else Length > Rose.Init_Capabilities.Port_Block_Bytes
+           or else (Port_In
+                    and then not Params.Control.Flags (Writable_Buffer))
+         then
+            Log_Error (First_Port, Word_32 (Length), "bad block transfer");
+            Rose.Kernel.Processes.Return_Error (Params, Request_Error);
+            return;
+         end if;
+
+         if Port_In then
+            Rose.Arch.Port_In_16_Block
+              (First_Port, Params.Buffer_Address, Length / 2);
+         else
+            Rose.Arch.Port_Out_16_Block
+              (First_Port, Params.Buffer_Address, Length / 2);
+         end if;
+
+         Params.Control.Flags (Send_Buffer) := False;
+         Params.Control.Flags (Writable_Buffer) := False;
+         Params.Control.Flags (Send_Words) := False;
+      end Block_Transfer;
 
       ---------------------
       -- Derive_Port_Cap --
@@ -201,6 +240,20 @@ package body Rose.Kernel.Capabilities.Arch is
       end Send_To_First_Port;
 
    begin
+      if Params.Control.Flags (Send_Buffer)
+        and then Rose.Objects.Endpoint_Id (Cap.Header.Endpoint)
+                   in Port_In_Endpoint | Port_Out_Endpoint
+      then
+         Block_Transfer
+           (Port_In =>
+              Rose.Objects.Endpoint_Id (Cap.Header.Endpoint)
+            = Port_In_Endpoint);
+         Rose.Kernel.Processes.Set_Current_State
+           (Rose.Kernel.Processes.Current_Process_Id,
+            Rose.Kernel.Processes.Ready);
+         return;
+      end if;
+
       case Rose.Objects.Endpoint_Id (Cap.Header.Endpoint) is
          when Port_Out_Range_Endpoint =>
             if Size in Data_8 | Data_16 then

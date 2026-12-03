@@ -33,6 +33,14 @@ package body Surface_Console.Display is
    Display_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  Trellis's Display, while the console is on it.
 
+   The_Display : Rose.Interfaces.Screens.Display.Client.Display_Client;
+   --  A client of Display_Cap, while the console is on trellis, so that
+   --  its operations' caps are loaded once, not with each window.
+
+   procedure Drop_Display;
+   --  Trellis has ended, or didn't start: delete the caps of its Display,
+   --  and forget it.
+
    Request_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The console's signal cap for Ctrl+Alt+Return (#586).
 
@@ -48,11 +56,47 @@ package body Surface_Console.Display is
    --  Write Text on the console, on a line of its own.
 
    --------------------
+   -- Create_Surface --
+   --------------------
+
+   procedure Create_Surface
+     (Surface_Cap : out Rose.Capabilities.Capability)
+   is
+   begin
+      if Display_Cap = Null_Cap then
+         raise Program_Error with "the console isn't on the display server";
+      end if;
+
+      declare
+         Window : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
+                    The_Display.Create_Surface
+                      (Surface_Console.Screen.Width,
+                       Surface_Console.Screen.Height);
+      begin
+         Surface_Cap := Window.Surface_Cap;
+      end;
+   end Create_Surface;
+
+   --------------------
    -- Display_Server --
    --------------------
 
    function Display_Server return Rose.Capabilities.Capability
    is (Display_Cap);
+
+   ------------------
+   -- Drop_Display --
+   ------------------
+
+   procedure Drop_Display is
+   begin
+      if Display_Cap /= Null_Cap then
+         Rose.Interfaces.Screens.Display.Client.Close (The_Display);
+         Rose.Interfaces.Screens.Display.Client.Open
+           (The_Display, Null_Cap);
+         Display_Cap := Null_Cap;
+      end if;
+   end Drop_Display;
 
    -----------
    -- Enter --
@@ -104,23 +148,20 @@ package body Surface_Console.Display is
             raise Program_Error with "trellis didn't start";
          end if;
          Display_Cap := Served;
+         Rose.Interfaces.Screens.Display.Client.Open
+           (The_Display, Display_Cap);
       end;
 
       declare
-         Display : Rose.Interfaces.Screens.Display.Client.Display_Client :=
-                     Rose.Interfaces.Screens.Display.Client.From_Cap
-                       (Display_Cap);
-         Window  : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
-                     Display.Create_Surface
-                       (Surface_Console.Screen.Width,
-                        Surface_Console.Screen.Height);
+         Window : Rose.Capabilities.Capability;
       begin
-         Surface_Console.Screen.Move_To (Window.Surface_Cap);
+         Create_Surface (Window);
+         Surface_Console.Screen.Move_To (Window);
 
          --  Trellis tells the console when a new window is asked for.
 
          if Request_Cap /= Null_Cap then
-            Display.Notify_Requests (Request_Cap);
+            The_Display.Notify_Requests (Request_Cap);
          end if;
       end;
 
@@ -144,7 +185,7 @@ package body Surface_Console.Display is
             end;
          end if;
          Bank_Cap := Null_Cap;
-         Display_Cap := Null_Cap;
+         Drop_Display;
          if Surface_Console.Screen.Current_Surface /= Surface_Cap then
             Surface_Console.Screen.Move_To (Surface_Cap);
          end if;
@@ -156,19 +197,16 @@ package body Surface_Console.Display is
    -----------
 
    procedure Leave is
-      Display : Rose.Interfaces.Screens.Display.Client.Display_Client :=
-                  Rose.Interfaces.Screens.Display.Client.From_Cap
-                    (Display_Cap);
-      Bank    : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                  Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
-      Count   : Rose.Words.Word := 1;
+      Bank  : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
+      Count : Rose.Words.Word := 1;
    begin
 
       --  If trellis can't say, it has failed, and the console goes back
       --  to the screen anyway.
 
       begin
-         Count := Display.Surface_Count;
+         Count := The_Display.Surface_Count;
       exception
          when others =>
             null;
@@ -186,7 +224,7 @@ package body Surface_Console.Display is
       Surface_Console.Screen.Unmap;
       Bank.Destroy;
       Bank_Cap := Null_Cap;
-      Display_Cap := Null_Cap;
+      Drop_Display;
       Surface_Console.Screen.Move_To (Surface_Cap);
       Text_Console.Serial.Trace ("display: off");
    end Leave;

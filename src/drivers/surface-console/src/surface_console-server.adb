@@ -19,10 +19,13 @@ with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Session_Console;
 with Rose.Interfaces.Screens.Session_Console.Server;
+with Rose.Interfaces.Screens.Surface;
+with Rose.Interfaces.Screens.Surface.Client;
+with Rose.Interfaces.Screens.Surface_Opener;
+with Rose.Interfaces.Screens.Surface_Opener.Server;
 with Rose.Interfaces.Screens.Terminal;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Screens.Window_Opener.Client;
-with Rose.Interfaces.Screens.Window_Opener.Server;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock;
 with Rose.Interfaces.Time.Timer;
@@ -123,19 +126,29 @@ package body Surface_Console.Server is
    --  The session's Window_Opener (#1270), or raise if no session is set.
 
    package Opener_Server renames
-     Rose.Interfaces.Screens.Window_Opener.Server;
+     Rose.Interfaces.Screens.Surface_Opener.Server;
 
-   --  The session's way to open windows (#1270). It is attached once.
-   --  When a session ends, the console rescinds its cap: every copy that
-   --  the session was given fails, wherever it went, and the copies that
-   --  the next session is given work.
+   --  The session's way to open windows (#1270), and surfaces for its
+   --  commands (#1330). It is attached once, as a Surface_Opener, and the
+   --  cap that a session is given is the Surface_Opener's, which serves a
+   --  Window_Opener client too. When a session ends, the console rescinds
+   --  that cap: every copy that the session was given fails, wherever it
+   --  went, and the copies that the next session is given work.
 
-   type Opener is limited new Opener_Server.Window_Opener_Interface
+   type Opener is limited new Opener_Server.Surface_Opener_Interface
      with null record;
 
    overriding procedure Open_Window (Item : in out Opener);
 
+   overriding function Open_Surface
+     (Item : in out Opener)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+
    overriding function Window_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability;
+
+   overriding function Surface_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability;
 
@@ -487,6 +500,21 @@ package body Surface_Console.Server is
 
       Unblock_Readers;
    end On_Events;
+
+   ------------------
+   -- Open_Surface --
+   ------------------
+
+   overriding function Open_Surface
+     (Item : in out Opener)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item);
+      Surface_Cap : Rose.Capabilities.Capability;
+   begin
+      Surface_Console.Windows.Open_Surface (Surface_Cap);
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
+   end Open_Surface;
 
    -----------------
    -- Open_Window --
@@ -845,6 +873,17 @@ package body Surface_Console.Server is
    -----------------------
 
    overriding function Window_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability
+   is (Opener_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Surface_Opener.Window_Opener_Interface));
+
+   ------------------------
+   -- Surface_Opener_Cap --
+   ------------------------
+
+   overriding function Surface_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability
    is (Opener_Server.Cap_Of (Server_Context, Item));

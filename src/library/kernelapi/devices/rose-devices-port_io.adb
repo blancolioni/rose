@@ -115,6 +115,38 @@ package body Rose.Devices.Port_IO is
       end loop;
    end Port_In_16;
 
+   ----------------------
+   -- Port_In_16_Block --
+   ----------------------
+
+   procedure Port_In_16_Block
+     (Port   : Rose.Capabilities.Capability;
+      Buffer : System.Address;
+      Bytes  : System.Storage_Elements.Storage_Count)
+   is
+      use System.Storage_Elements;
+      use Rose.Invocation;
+      Params : aliased Invocation_Record;
+      Done   : Storage_Count := 0;
+   begin
+      while Done < Bytes loop
+         declare
+            Length : constant Storage_Count :=
+                       Storage_Count'Min (Bytes - Done, Max_Block_Bytes);
+         begin
+            Params.Cap := Port;
+            Params.Control.Flags := (Send     => True,
+                                     Block    => True,
+                                     No_Trace => True,
+                                     others   => False);
+            Rose.System_Calls.Send_Buffer
+              (Params, Length, Buffer + Done, Writable => True);
+            Rose.System_Calls.Invoke_Capability (Params);
+            Done := Done + Length;
+         end;
+      end loop;
+   end Port_In_16_Block;
+
    ----------------
    -- Port_In_32 --
    ----------------
@@ -328,6 +360,38 @@ package body Rose.Devices.Port_IO is
         Rose.Words.Word (Offset) + 256 * Rose.Words.Word (Value);
       Rose.System_Calls.Invoke_Capability (Params);
    end Port_Out_16;
+
+   -----------------------
+   -- Port_Out_16_Block --
+   -----------------------
+
+   procedure Port_Out_16_Block
+     (Port   : Rose.Capabilities.Capability;
+      Buffer : System.Address;
+      Bytes  : System.Storage_Elements.Storage_Count)
+   is
+      use System.Storage_Elements;
+      use Rose.Invocation;
+      Params : aliased Invocation_Record;
+      Done   : Storage_Count := 0;
+   begin
+      while Done < Bytes loop
+         declare
+            Length : constant Storage_Count :=
+                       Storage_Count'Min (Bytes - Done, Max_Block_Bytes);
+         begin
+            Params.Cap := Port;
+            Params.Control.Flags := (Send     => True,
+                                     Block    => True,
+                                     No_Trace => True,
+                                     others   => False);
+            Rose.System_Calls.Send_Buffer
+              (Params, Length, Buffer + Done, Writable => False);
+            Rose.System_Calls.Invoke_Capability (Params);
+            Done := Done + Length;
+         end;
+      end loop;
+   end Port_Out_16_Block;
 
    -----------------
    -- Port_Out_32 --

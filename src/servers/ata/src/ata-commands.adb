@@ -4,10 +4,6 @@ with Rose.Console_IO;
 
 package body ATA.Commands is
 
-   ATAPI_Data : Rose.Devices.Port_IO.Word_16_Array (1 .. 2048);
-   --  An ATAPI sector, read here rather than on the stack, which is a
-   --  page in the boot servers (#1004). ATAPI sectors are 2048 bytes.
-
    Max_Multiple_Sectors : constant := 16;
    --  The most sectors for each interrupt, with READ and WRITE MULTIPLE
    --  where the drive has them.  1 turns multiple mode off: a sector
@@ -300,6 +296,11 @@ package body ATA.Commands is
          return;
       end if;
 
+      if Sectors'Length < Storage_Count (Count) * 512 then
+         ATA.Drives.Log (Drive, "read: buffer too short");
+         return;
+      end if;
+
       Set_Multiple_Mode (Drive);
 
       --  A command for up to Max_Command_Sectors, and an interrupt for
@@ -349,21 +350,14 @@ package body ATA.Commands is
                         return;
                      end if;
 
-                     for S in 1 .. Block loop
-                        declare
-                           use Rose.Words;
-                           Data : Rose.Devices.Port_IO.Word_16_Array
-                             (1 .. 256);
-                        begin
-                           Rose.Devices.Port_IO.Port_In_16 (Data_Port, Data);
-                           for D of Data loop
-                              Index := Index + 1;
-                              Sectors (Index) := Storage_Element (D mod 256);
-                              Index := Index + 1;
-                              Sectors (Index) := Storage_Element (D / 256);
-                           end loop;
-                        end;
-                     end loop;
+                     --  A word from the port is its low byte first,
+                     --  which is the order of the bytes in memory.
+
+                     Rose.Devices.Port_IO.Port_In_16_Block
+                       (Port   => Data_Port,
+                        Buffer => Sectors (Index + 1)'Address,
+                        Bytes  => Storage_Count (Block) * 512);
+                     Index := Index + Storage_Offset (Block) * 512;
 
                      Left := Left - Block;
                   end;
@@ -399,7 +393,6 @@ package body ATA.Commands is
       use Rose.Words;
       use ATA.Drives;
       use System.Storage_Elements;
-      Index         : Storage_Offset := Sector'First - 1;
       Atapi_Command : array (1 .. 6) of Word_16 :=
                         (1 => Word_16 (ATAPI_Read), others => 0);
       Data          : Rose.Devices.Port_IO.Word_8_Data_Array (1 .. 6);
@@ -478,23 +471,15 @@ package body ATA.Commands is
          end if;
       end;
 
-      if Natural (Block_Size / 2) > ATAPI_Data'Length then
-         ATA.Drives.Log (Drive, "ATAPI block is too big");
+      if Storage_Count (Block_Size) > Sector'Length then
+         ATA.Drives.Log (Drive, "ATAPI block is too big for the buffer");
          return;
       end if;
 
-      declare
-         Data : Rose.Devices.Port_IO.Word_16_Array renames
-                  ATAPI_Data (1 .. Natural (Block_Size / 2));
-      begin
-         Rose.Devices.Port_IO.Port_In_16 (Data_In, Data);
-         for D of Data loop
-            Index := Index + 1;
-            Sector (Index) := Storage_Element (D mod 256);
-            Index := Index + 1;
-            Sector (Index) := Storage_Element (D / 256);
-         end loop;
-      end;
+      Rose.Devices.Port_IO.Port_In_16_Block
+        (Port   => Data_In,
+         Buffer => Sector (Sector'First)'Address,
+         Bytes  => Storage_Count (Block_Size));
 
       if not Wait_For_Interrupt (Drive) then
          ATA.Drives.Log (Drive, "no IRQ after reading ATAPI data");
@@ -865,6 +850,11 @@ package body ATA.Commands is
          return;
       end if;
 
+      if Sectors'Length < Storage_Count (Count) * 512 then
+         ATA.Drives.Log (Drive, "write: buffer too short");
+         return;
+      end if;
+
       Set_Multiple_Mode (Drive);
 
       declare
@@ -903,20 +893,11 @@ package body ATA.Commands is
                         return;
                      end if;
 
-                     for S in 1 .. Block loop
-                        declare
-                           use Rose.Words;
-                           Data : Rose.Devices.Port_IO.Word_16_Array
-                             (1 .. 256);
-                        begin
-                           for D of Data loop
-                              D := Word_16 (Sectors (Index)) +
-                                256 * Word_16 (Sectors (Index + 1));
-                              Index := Index + 2;
-                           end loop;
-                           Rose.Devices.Port_IO.Port_Out_16 (Data_Port, Data);
-                        end;
-                     end loop;
+                     Rose.Devices.Port_IO.Port_Out_16_Block
+                       (Port   => Data_Port,
+                        Buffer => Sectors (Index)'Address,
+                        Bytes  => Storage_Count (Block) * 512);
+                     Index := Index + Storage_Offset (Block) * 512;
 
                      if not ATA.Drives.Wait_For_Interrupt (Drive) then
                         ATA.Drives.Log
