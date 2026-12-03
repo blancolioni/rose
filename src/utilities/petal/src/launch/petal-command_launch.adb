@@ -23,7 +23,9 @@ with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
 with Rose.Invocation;
 with Rose.Launch_Manifests;
+with Rose.Objects;
 with Rose.System_Calls;
+with Rose.System_Calls.Server;
 with Rose.Standard_Streams;
 with Rose.Trace;
 with Rose.Words;
@@ -39,6 +41,7 @@ package body Petal.Command_Launch is
    use Rose.Command_Signatures;
    use System.Storage_Elements;
    use type Rose.Capabilities.Capability;
+   use type Rose.Objects.Capability_Identifier;
    use type Rose.Words.Word;
 
    Invocation_Error : exception
@@ -191,6 +194,85 @@ package body Petal.Command_Launch is
    --  A stage couldn't be started, and the bank was destroyed.
    Pipeline_Completed : Boolean := True;
    --  Every stage that has ended completed.
+
+   --  Background jobs (ADR 0002, section 8, as amended by #142). A job
+   --  runs under stage, in a bank of its own below petal's, and stage
+   --  calls Job_End_Endpoint when the command ends, through a cap whose
+   --  identifier is the job's. Petal collects the jobs that have ended
+   --  before each line, and in wait.
+
+   Max_Jobs     : constant := 16;
+   Max_Job_Name : constant := 32;
+   Max_Job_Line : constant := 80;
+
+   Job_End_Endpoint : constant Rose.Objects.Endpoint_Id :=
+     16#88CB_D420_7BA5_AC55#;
+   --  Petal's own endpoint, which only the stages of its jobs call.
+
+   Job_End_Receive : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The receive cap for Job_End_Endpoint, made with the first job.
+
+   Last_Identifier : Rose.Objects.Capability_Identifier := 0;
+   --  The identifier of the cap of the last job that was started. They
+   --  are not reused until they wrap, so that the stage of a cancelled
+   --  job that called before it was cancelled isn't taken for a new one.
+
+   type Job_Record is limited
+      record
+         Used          : Boolean := False;
+         Identifier    : Rose.Objects.Capability_Identifier := 0;
+         Name          : String (1 .. Max_Job_Name);
+         Name_Length   : Natural := 0;
+         Line          : String (1 .. Max_Job_Line);
+         Line_Length   : Natural := 0;
+         Bank          : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+         --  The job's bank, below petal's: destroying it ends the job.
+         Runner        : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         --  The job's stage, which petal deletes when it collects it.
+         Network       : Rose.Capabilities.Capability_Array
+           (1 .. Max_Arguments) :=
+           (others => Rose.Capabilities.Null_Capability);
+         Network_Count : Natural := 0;
+         --  The Hosts and Services that petal got for the job's words.
+      end record;
+
+   Jobs : array (1 .. Max_Jobs) of Job_Record;
+
+   type Grant_Word_Array is array (1 .. Max_Role_Caps) of Rose.Words.Word;
+   type Grant_Cap_Array is
+     array (1 .. Max_Role_Caps) of Rose.Capabilities.Capability;
+
+   type Held_Resources is limited
+      record
+         Grants       : Grant_Word_Array := (others => 0);
+         Granted_Caps : Grant_Cap_Array :=
+           (others => Rose.Capabilities.Null_Capability);
+         Grant_Count  : Natural := 0;
+         --  The grants that the rights broker made for the command's
+         --  categorised roles, and their caps.
+         Surface      : Rose.Interfaces.Screens.Surface.Client
+           .Surface_Client;
+         Have_Surface : Boolean := False;
+         --  The surface for the command's Surface_Service role, which
+         --  petal asks the console for, and releases when the command
+         --  ends, even if the command didn't, so that a command that
+         --  fails leaves no window behind (ADR 0022, as amended by
+         --  #1330).
+         Bank         : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+         Have_Bank    : Boolean := False;
+         --  The bank for the command's Storage_Service role: a sub-bank
+         --  of petal's own, with no limits of its own, so that the
+         --  session's limits apply. Petal destroys it when the command
+         --  ends, which releases what the command reserved from it
+         --  (#517).
+      end record;
+
+   Held : array (0 .. Max_Stages + Max_Jobs) of Held_Resources;
+   --  What petal got for a command, and releases when it ends: slot 0 for
+   --  a command on its own, slot K for stage K of a pipeline, and slot
+   --  Max_Stages + J for job J, whose outlast the call that started it.
 
    type Bound_Value is
       record
@@ -345,7 +427,8 @@ package body Petal.Command_Launch is
       Sudo         : String;
       Output       : Redirection;
       Stage        : Natural;
-      Start_Before : access procedure (Started : out Boolean));
+      Start_Before : access procedure (Started : out Boolean);
+      Job          : Natural);
    --  Bind words 2 .. Count of Line to the arguments of Item, launch the
    --  command through Client, and call it. Sudo is the categories that
    --  the user named with sudo, separated by commas, or "" for no sudo.
@@ -362,6 +445,11 @@ package body Petal.Command_Launch is
    --  ended, it closes the pipe between them and waits for its runner:
    --  so the stages end from right to left, each as its own call to
    --  Launch returns.
+   --
+   --  Job is 0 for a command that petal waits for, and otherwise the
+   --  number of the background job, whose entry in Jobs petal has named:
+   --  the command runs under stage in the job's bank, and Launch returns
+   --  once it has started (ADR 0002, section 8, as amended by #142).
 
    procedure Run_Stage
      (Line         : String;
@@ -394,6 +482,47 @@ package body Petal.Command_Launch is
    --  A command that had the console has ended: turn line editing and
    --  echo back on, and the attributes off, whatever it left (#734).
 
+   procedure Cancel_Job (Name : String);
+   --  Destroy the bank of the job Name, which ends it at once, and report
+   --  it as cancelled.
+
+   procedure End_Job (Index : Positive; Report : String);
+   --  Job Index has ended, or is to end: report it with Report, destroy
+   --  its bank, and release what petal kept for it.
+
+   function Find_Job (Name : String) return Natural;
+   --  The job named Name, or 0.
+
+   procedure List_Jobs;
+   --  Write each job's name and command line.
+
+   procedure Receive_Job_End
+     (Block    : Boolean;
+      Received : out Boolean;
+      Ended    : out Natural);
+   --  Receive one call on Job_End_Endpoint, waiting for it if Block, and
+   --  collect the job that made it, which Ended is then the number of.
+   --  Received is False if there was no call to receive. A call from a
+   --  stage that is no longer a job's is answered, and Ended is 0.
+
+   procedure Release_Bank_Of (Slot : Natural);
+   --  Destroy the bank in Held (Slot), if the command was given one, and
+   --  delete petal's caps to it.
+
+   procedure Release_Grants_Of (Slot : Natural);
+   --  Tell the broker that the command whose grants are in Held (Slot)
+   --  has finished, so that it revokes them, and delete petal's copies of
+   --  their caps.
+
+   procedure Release_Surface_Of (Slot : Natural);
+   --  Release the surface in Held (Slot), if the command was given one,
+   --  and delete petal's caps to it. The command may have released it
+   --  already, which makes the release fail.
+
+   procedure Wait_For_Jobs (Name : String);
+   --  Collect jobs until the job Name has ended, or until every job has,
+   --  if Name is "".
+
    package Help is
      new Rose.Command_Signatures.Help
        (Put      => Ada_Text_IO.Put,
@@ -408,12 +537,14 @@ package body Petal.Command_Launch is
       All_Count    : Natural;
       Sudo         : String;
       Stage        : Natural := 0;
-      Start_Before : access procedure (Started : out Boolean) := null);
+      Start_Before : access procedure (Started : out Boolean) := null;
+      Job          : Natural := 0);
    --  Run the command that is word 1 of Line, with the arguments that are
    --  words 2 .. All_Count, less a redirection of its standard output:
    --  "> name" or ">> name", with or without the space, in words that
-   --  are not quoted (#338). Sudo, Stage and Start_Before are as for
-   --  Launch. Only the last stage of a pipeline can redirect its output.
+   --  are not quoted (#338). Sudo, Stage, Start_Before and Job are as
+   --  for Launch. Only the last stage of a pipeline can redirect its
+   --  output.
 
    procedure Split
      (Line  : String;
@@ -439,6 +570,20 @@ package body Petal.Command_Launch is
       end if;
    end Abort_Pipeline;
 
+   ----------------
+   -- Cancel_Job --
+   ----------------
+
+   procedure Cancel_Job (Name : String) is
+      Index : constant Natural := Find_Job (Name);
+   begin
+      if Index = 0 then
+         Error ("cancel: there is no job " & Name);
+      else
+         End_Job (Index, "cancelled");
+      end if;
+   end Cancel_Job;
+
    ------------------
    -- Close_Reader --
    ------------------
@@ -454,6 +599,57 @@ package body Petal.Command_Launch is
          null;
    end Close_Reader;
 
+   ------------------
+   -- Collect_Jobs --
+   ------------------
+
+   procedure Collect_Jobs is
+      Received : Boolean;
+      Ended    : Natural;
+   begin
+      loop
+         Receive_Job_End
+           (Block => False, Received => Received, Ended => Ended);
+         exit when not Received;
+      end loop;
+   end Collect_Jobs;
+
+   -------------
+   -- End_Job --
+   -------------
+
+   procedure End_Job (Index : Positive; Report : String) is
+      J    : Job_Record renames Jobs (Index);
+      Slot : constant Natural := Max_Stages + Index;
+   begin
+      Ada_Text_IO.Put_Line (J.Name (1 .. J.Name_Length) & ": " & Report);
+
+      --  Destroying the bank ends the job and its stage, if they are
+      --  still running, and frees what they had.
+
+      begin
+         J.Bank.Destroy;
+      exception
+         when Invocation_Error =>
+            null;
+      end;
+      J.Bank.Close;
+
+      if J.Runner /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (J.Runner);
+         J.Runner := Rose.Capabilities.Null_Capability;
+      end if;
+      for Cap of J.Network (1 .. J.Network_Count) loop
+         Rose.System_Calls.Delete_Cap (Cap);
+      end loop;
+      J.Network_Count := 0;
+
+      Release_Grants_Of (Slot);
+      Release_Bank_Of (Slot);
+      Release_Surface_Of (Slot);
+      J.Used := False;
+   end End_Job;
+
    -----------
    -- Error --
    -----------
@@ -462,6 +658,22 @@ package body Petal.Command_Launch is
    begin
       Ada_Text_IO.Put_Line ("petal: " & Message);
    end Error;
+
+   --------------
+   -- Find_Job --
+   --------------
+
+   function Find_Job (Name : String) return Natural is
+   begin
+      for Index in Jobs'Range loop
+         if Jobs (Index).Used
+           and then Jobs (Index).Name (1 .. Jobs (Index).Name_Length) = Name
+         then
+            return Index;
+         end if;
+      end loop;
+      return 0;
+   end Find_Job;
 
    ------------
    -- Launch --
@@ -478,7 +690,8 @@ package body Petal.Command_Launch is
       Sudo         : String;
       Output       : Redirection;
       Stage        : Natural;
-      Start_Before : access procedure (Started : out Boolean))
+      Start_Before : access procedure (Started : out Boolean);
+      Job          : Natural)
    is
       --  Slices of the command line keep its indices, so a slice of a
       --  word is also a slice of Line.
@@ -524,29 +737,21 @@ package body Petal.Command_Launch is
       Options_Done : Boolean := False;
       Failed       : Boolean := False;
 
-      Grants       : array (1 .. Max_Role_Caps) of Rose.Words.Word :=
-        (others => 0);
-      Granted_Caps : array (1 .. Max_Role_Caps) of
-        Rose.Capabilities.Capability :=
-        (others => Rose.Capabilities.Null_Capability);
-      Grant_Count  : Natural := 0;
-      --  The grants that the rights broker made for the command's
-      --  categorised roles, and their caps.
+      Slot : constant Natural :=
+        (if Job = 0 then Stage else Max_Stages + Job);
+      H    : Held_Resources renames Held (Slot);
+      --  What petal gets for the command, and releases when it ends. It
+      --  is in Held, so that a background job's outlast this call (#142).
 
+      Grants          : Grant_Word_Array renames H.Grants;
+      Granted_Caps    : Grant_Cap_Array renames H.Granted_Caps;
+      Grant_Count     : Natural renames H.Grant_Count;
       Command_Surface : Rose.Interfaces.Screens.Surface.Client
-        .Surface_Client;
-      Have_Surface    : Boolean := False;
-      --  The surface for the command's Surface_Service role, which petal
-      --  asks the console for, and releases when the command ends, even
-      --  if the command didn't, so that a command that fails leaves no
-      --  window behind (ADR 0022, as amended by #1330).
-
-      Command_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
-      Have_Bank    : Boolean := False;
-      --  The bank for the command's Storage_Service role: a sub-bank of
-      --  petal's own, with no limits of its own, so that the session's
-      --  limits apply. Petal destroys it when the command ends, which
-      --  releases what the command reserved from it (#517).
+        .Surface_Client renames H.Surface;
+      Have_Surface    : Boolean renames H.Have_Surface;
+      Command_Bank    : Rose.Interfaces.Storage.Bank.Client.Bank_Client
+        renames H.Bank;
+      Have_Bank       : Boolean renames H.Have_Bank;
 
       Gave_Console : Boolean := False;
       --  The command has the Console role.
@@ -1203,20 +1408,7 @@ package body Petal.Command_Launch is
 
       procedure Release_Command_Bank is
       begin
-         if not Have_Bank then
-            return;
-         end if;
-
-         --  The bank is gone already if the session's bank was destroyed.
-
-         begin
-            Command_Bank.Destroy;
-         exception
-            when Invocation_Error =>
-               null;
-         end;
-         Command_Bank.Close;
-         Have_Bank := False;
+         Release_Bank_Of (Slot);
       end Release_Command_Bank;
 
       -----------------------------
@@ -1225,18 +1417,7 @@ package body Petal.Command_Launch is
 
       procedure Release_Command_Surface is
       begin
-         if not Have_Surface then
-            return;
-         end if;
-
-         begin
-            Command_Surface.Release;
-         exception
-            when Invocation_Error =>
-               null;
-         end;
-         Command_Surface.Close;
-         Have_Surface := False;
+         Release_Surface_Of (Slot);
       end Release_Command_Surface;
 
       --------------------
@@ -1244,27 +1425,8 @@ package body Petal.Command_Launch is
       --------------------
 
       procedure Release_Grants is
-         User : Rose.Interfaces.Users.User.Client.User_Client;
-         --  A client of the session's User cap, which is not closed: the
-         --  cap is the session's.
       begin
-         if Grant_Count = 0 then
-            return;
-         end if;
-         Rose.Interfaces.Users.User.Client.Open (User, Petal.Session.User_Cap);
-         for I in 1 .. Grant_Count loop
-            if Petal.Session.User_Cap /= Rose.Capabilities.Null_Capability
-            then
-               begin
-                  Rights.Finish (User, Grants (I));
-               exception
-                  when Invocation_Error =>
-                     null;
-               end;
-            end if;
-            Rose.System_Calls.Delete_Cap (Granted_Caps (I));
-         end loop;
-         Grant_Count := 0;
+         Release_Grants_Of (Slot);
       end Release_Grants;
 
       ---------------------
@@ -1758,6 +1920,27 @@ package body Petal.Command_Launch is
          end;
       end loop;
 
+      --  A background job can't read the console, which would take the
+      --  user's keys, and the readers and versions that petal opens for
+      --  it are released when Launch returns (#142).
+
+      if not Failed and then Job > 0
+        and then ((for some Stream of Item.Streams (1 .. Item.Stream_Count)
+                     => Stream.Kind = Input_Stream)
+                  or else (for some Index in 1 .. Item.Argument_Count =>
+                             Is_Input_Stream (Item, Item.Arguments (Index))
+                             and then Values (Index).Cap
+                               = Rose.Standard_Streams.Standard_Input))
+      then
+         Fail ("reads standard input, which a background job can't have");
+      end if;
+
+      if not Failed and then Job > 0 and then Petal.Session.Holds_Files
+      then
+         Fail ("reads or writes a file through petal, which a background"
+               & " job can't do yet");
+      end if;
+
       --  The redirection is petal's: the command sees only a writer, and
       --  petal commits the file's version when the command completes
       --  (ADR 0026; #338). It comes after the arguments, so that a file
@@ -1781,6 +1964,14 @@ package body Petal.Command_Launch is
             end if;
          end if;
       end loop;
+
+      --  A background job's output can't go to a file yet: the version
+      --  is committed when the command completes (#142).
+
+      if not Failed and then Job > 0 and then Target.Kind /= Console_Output
+      then
+         Fail ("writes to a file, which a background job can't do yet");
+      end if;
 
       --  A stage's output goes to the next stage, and only the last
       --  stage's can go to a file.
@@ -1953,6 +2144,11 @@ package body Petal.Command_Launch is
                & ", which petal can't give it yet");
       end if;
 
+      if not Failed and then Wants_Render and then Job > 0 then
+         Fail ("writes records to the console, which a background job"
+               & " can't do yet");
+      end if;
+
       if not Failed and then Wants_Render then
          Start_Render;
       end if;
@@ -2001,6 +2197,12 @@ package body Petal.Command_Launch is
          procedure Start (Ok : out Boolean);
          --  Start the stages before this one, and then this one, through
          --  its runner. Ok is False if one of them couldn't be started.
+
+         procedure Start_Job;
+         --  Start the command as job Job: launch it and its stage in a
+         --  bank of the job's own, give the stage a cap for
+         --  Job_End_Endpoint, make the launch call to the stage, and keep
+         --  what petal got for the command with the job (#142).
 
          --------------
          -- Add_Item --
@@ -2177,6 +2379,178 @@ package body Petal.Command_Launch is
             Ok := True;
          end Start;
 
+         ---------------
+         -- Start_Job --
+         ---------------
+
+         procedure Start_Job is
+            J         : Job_Record renames Jobs (Job);
+            Call      : aliased Rose.Invocation.Invocation_Record;
+            Report    : Rose.Capabilities.Capability :=
+              Rose.Capabilities.Null_Capability;
+            Have_Bank : Boolean := False;
+
+            function Refused return Boolean
+            is (Call.Control.Flags (Rose.Invocation.Error)
+                or else (Call.Control.Flags (Rose.Invocation.Send_Words)
+                         and then Call.Data (0) /= 0));
+
+            procedure Undo;
+            --  The job couldn't be started: end what was started, and
+            --  release what petal got for it.
+
+            ----------
+            -- Undo --
+            ----------
+
+            procedure Undo is
+            begin
+               if Have_Bank then
+                  begin
+                     J.Bank.Destroy;
+                  exception
+                     when Invocation_Error =>
+                        null;
+                  end;
+                  J.Bank.Close;
+               end if;
+               for Cap of Rose.Capabilities.Capability_Array'
+                 (Runner, Endpoint, Report)
+               loop
+                  if Cap /= Rose.Capabilities.Null_Capability then
+                     Rose.System_Calls.Delete_Cap (Cap);
+                  end if;
+               end loop;
+               Runner := Rose.Capabilities.Null_Capability;
+               Endpoint := Rose.Capabilities.Null_Capability;
+               Release_Grants;
+               Release_Command_Bank;
+               Release_Network;
+               Release_Command_Surface;
+            end Undo;
+
+         begin
+            if Rose.System_Calls.Own_Bank.Cap
+              = Rose.Capabilities.Null_Capability
+            then
+               Fail ("cannot start a job: petal has no bank");
+               Undo;
+               return;
+            end if;
+
+            if not Own_Bank_Open then
+               Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
+               Own_Bank_Open := True;
+            end if;
+
+            --  The command and its stage are in the job's bank.
+
+            begin
+               declare
+                  Sub : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                          Own_Bank.Create_Sub_Bank (0, 0);
+               begin
+                  if Sub.Bank_Cap /= Rose.Capabilities.Null_Capability then
+                     J.Bank.Open (Sub.Bank_Cap);
+                     Have_Bank := True;
+                  end if;
+               end;
+               if Have_Bank then
+                  Endpoint := Client.Launch_Command (J.Bank.Bank_Cap);
+                  declare
+                     Found : Rose.Interfaces.Processes.Launch
+                       .Launch_Object'Class := Registry.Find ("stage");
+                  begin
+                     Runner := Found.Launch_Command (J.Bank.Bank_Cap);
+                  end;
+               end if;
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+
+            if not Have_Bank
+              or else Endpoint = Rose.Capabilities.Null_Capability
+              or else Runner = Rose.Capabilities.Null_Capability
+            then
+               Fail ("cannot launch");
+               Undo;
+               return;
+            end if;
+
+            --  The cap that the stage reports the end with, whose
+            --  identifier is the job's.
+
+            if Job_End_Receive = Rose.Capabilities.Null_Capability then
+               Job_End_Receive :=
+                 Rose.System_Calls.Server.Create_Receive_Cap
+                   (Rose.System_Calls.Create_Endpoint_Capability,
+                    Job_End_Endpoint);
+            end if;
+            if Job_End_Receive /= Rose.Capabilities.Null_Capability then
+               Report :=
+                 Rose.System_Calls.Server.Create_Endpoint
+                   (Rose.System_Calls.Create_Endpoint_Capability,
+                    Job_End_Endpoint, J.Identifier);
+            end if;
+            if Report = Rose.Capabilities.Null_Capability then
+               Fail ("cannot start a job: petal has no endpoint for its"
+                     & " end");
+               Undo;
+               return;
+            end if;
+
+            --  1. The command, and the cap to report its end to.
+
+            declare
+               Given : constant Rose.Capabilities.Capability_Array :=
+                 (Endpoint, Report);
+            begin
+               Rose.System_Calls.Initialize_Send (Call, Runner);
+               Rose.System_Calls.Send_Word (Call, Rose.Words.Word'(1));
+               Rose.System_Calls.Send_Caps (Call, Given);
+               Rose.System_Calls.Receive_Words (Call, 2);
+               Rose.System_Calls.Invoke_Capability (Call);
+            end;
+
+            if Refused then
+               Fail ("cannot start its runner");
+               Undo;
+               return;
+            end if;
+
+            Rose.System_Calls.Delete_Cap (Endpoint);
+            Endpoint := Rose.Capabilities.Null_Capability;
+            Rose.System_Calls.Delete_Cap (Report);
+            Report := Rose.Capabilities.Null_Capability;
+
+            --  2. The launch call, which the stage makes in petal's place.
+
+            Send_Call (Call, Runner);
+            if Refused then
+               Fail ("cannot start");
+               Undo;
+               return;
+            end if;
+
+            --  The Hosts and Services for the command's words go with the
+            --  job, and so do the grants, the bank and the surface in
+            --  Held (Slot).
+
+            J.Network_Count := 0;
+            for Value of Values loop
+               if Value.Network then
+                  J.Network_Count := J.Network_Count + 1;
+                  J.Network (J.Network_Count) := Value.Cap;
+                  Value.Network := False;
+               end if;
+            end loop;
+
+            J.Runner := Runner;
+            Runner := Rose.Capabilities.Null_Capability;
+            J.Used := True;
+         end Start_Job;
+
       begin
          for Index in 1 .. Item.Argument_Count loop
             declare
@@ -2247,6 +2621,10 @@ package body Petal.Command_Launch is
                when Find_Command_Cap =>
                   Caps (Role.Cap_Index + 1) := Commands_Cap;
                when Console_Cap =>
+                  if Job > 0 then
+                     Fail ("has the console, which a background job can't"
+                           & " have");
+                  end if;
                   if Terminal_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no console to give the command");
                   end if;
@@ -2417,6 +2795,13 @@ package body Petal.Command_Launch is
             Pipeline_Started := True;
          end if;
 
+         --  A background job starts, and petal goes on (#142).
+
+         if Job > 0 then
+            Start_Job;
+            return;
+         end if;
+
          begin
             Endpoint := Client.Launch_Command
               (Rose.System_Calls.Own_Bank.Cap);
@@ -2451,6 +2836,21 @@ package body Petal.Command_Launch is
       end;
    end Launch;
 
+   ---------------
+   -- List_Jobs --
+   ---------------
+
+   procedure List_Jobs is
+   begin
+      for J of Jobs loop
+         if J.Used then
+            Ada_Text_IO.Put_Line
+              (J.Name (1 .. J.Name_Length) & "  "
+               & J.Line (1 .. J.Line_Length));
+         end if;
+      end loop;
+   end List_Jobs;
+
    -----------
    -- Lower --
    -----------
@@ -2466,6 +2866,164 @@ package body Petal.Command_Launch is
       return Result;
    end Lower;
 
+
+   ---------------------
+   -- Receive_Job_End --
+   ---------------------
+
+   procedure Receive_Job_End
+     (Block    : Boolean;
+      Received : out Boolean;
+      Ended    : out Natural)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+      Answer : aliased Rose.Invocation.Invocation_Record;
+
+      function Word (Index : Natural) return Rose.Words.Word
+      is (if Rose.Invocation.Sent_Word_Count (Params) > Index
+          then Params.Data (Rose.Invocation.Parameter_Word_Index (Index))
+          else 0);
+
+      Max_Message : constant := 200;
+      Message     : String (1 .. Max_Message);
+      Length      : Natural := 0;
+   begin
+      Received := False;
+      Ended := 0;
+
+      if Job_End_Receive = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Receive (Params, Job_End_Receive);
+      Rose.System_Calls.Expect_Buffer (Params);
+      Rose.System_Calls.Receive_Words (Params, 3);
+      Params.Control.Flags (Rose.Invocation.Block) := Block;
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      --  Without Block, Request_Would_Block says that no stage has
+      --  called.
+
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         return;
+      end if;
+      Received := True;
+
+      --  The message is copied before the stage is answered, which takes
+      --  the buffer away.
+
+      if Word (0) /= 0
+        and then Params.Control.Flags (Rose.Invocation.Send_Buffer)
+      then
+         Length :=
+           Natural'Min
+             (Natural'Min (Natural (Word (1)), Max_Message),
+              Natural (Params.Buffer_Length));
+         declare
+            Lent : String (1 .. Length)
+              with Import, Address => Params.Buffer_Address;
+         begin
+            Message (1 .. Length) := Lent;
+         end;
+      end if;
+
+      for Index in Jobs'Range loop
+         if Jobs (Index).Used
+           and then Jobs (Index).Identifier = Params.Identifier
+         then
+            Ended := Index;
+         end if;
+      end loop;
+
+      Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
+      Rose.System_Calls.Invoke_Capability (Answer);
+
+      if Ended = 0 then
+         return;
+      end if;
+
+      if Word (2) /= 0 then
+         End_Job (Ended, "failed: the launch call failed");
+      elsif Word (0) = 0 then
+         End_Job (Ended, "completed");
+      elsif Length > 0 then
+         End_Job (Ended, "failed: " & Message (1 .. Length));
+      else
+         End_Job (Ended, "failed");
+      end if;
+   end Receive_Job_End;
+
+   ---------------------
+   -- Release_Bank_Of --
+   ---------------------
+
+   procedure Release_Bank_Of (Slot : Natural) is
+      H : Held_Resources renames Held (Slot);
+   begin
+      if not H.Have_Bank then
+         return;
+      end if;
+
+      --  The bank is gone already if the session's bank was destroyed.
+
+      begin
+         H.Bank.Destroy;
+      exception
+         when Invocation_Error =>
+            null;
+      end;
+      H.Bank.Close;
+      H.Have_Bank := False;
+   end Release_Bank_Of;
+
+   -----------------------
+   -- Release_Grants_Of --
+   -----------------------
+
+   procedure Release_Grants_Of (Slot : Natural) is
+      H    : Held_Resources renames Held (Slot);
+      User : Rose.Interfaces.Users.User.Client.User_Client;
+      --  A client of the session's User cap, which is not closed: the
+      --  cap is the session's.
+   begin
+      if H.Grant_Count = 0 then
+         return;
+      end if;
+      Rose.Interfaces.Users.User.Client.Open (User, Petal.Session.User_Cap);
+      for I in 1 .. H.Grant_Count loop
+         if Petal.Session.User_Cap /= Rose.Capabilities.Null_Capability then
+            begin
+               Rights.Finish (User, H.Grants (I));
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+         end if;
+         Rose.System_Calls.Delete_Cap (H.Granted_Caps (I));
+      end loop;
+      H.Grant_Count := 0;
+   end Release_Grants_Of;
+
+   ------------------------
+   -- Release_Surface_Of --
+   ------------------------
+
+   procedure Release_Surface_Of (Slot : Natural) is
+      H : Held_Resources renames Held (Slot);
+   begin
+      if not H.Have_Surface then
+         return;
+      end if;
+
+      begin
+         H.Surface.Release;
+      exception
+         when Invocation_Error =>
+            null;
+      end;
+      H.Surface.Close;
+      H.Have_Surface := False;
+   end Release_Surface_Of;
 
    -------------------
    -- Reset_Console --
@@ -2486,11 +3044,169 @@ package body Petal.Command_Launch is
    ---------
 
    procedure Run (Line : String) is
-      Words : Word_Array;
-      Count : Natural;
+      Words      : Word_Array;
+      Count      : Natural;
+      Background : Boolean := False;
+      Given_Name : Slice := (1, 0);
+      --  A last word that starts with & runs the command in the
+      --  background, as the job that the rest of the word names (ADR
+      --  0002, section 8, as amended by #142).
+
+      function Word_Text (Index : Positive) return String
+      is (Line (Words (Index).First .. Words (Index).Last));
+
+      function First_Word return String is (Lower (Word_Text (1)));
+
+      function Is_Built_In (Name : String) return Boolean
+      is (Name = "cd" or else Name = "pwd" or else Name = "jobs"
+          or else Name = "wait" or else Name = "cancel");
+
+      procedure Start
+        (Command : Word_Array;
+         Length  : Natural;
+         Sudo    : String);
+      --  Run the command that is Command (1 .. Length), in the
+      --  background if Background.
+
+      -----------
+      -- Start --
+      -----------
+
+      procedure Start
+        (Command : Word_Array;
+         Length  : Natural;
+         Sudo    : String)
+      is
+         Index : Natural := 0;
+
+         function Image (N : Positive) return String;
+
+         function Job_Name return String;
+         --  The name given after &, or else the command's name, with a
+         --  number after it if a job has that name already.
+
+         function Valid_Name (Name : String) return Boolean
+         is (Name'Length in 1 .. Max_Job_Name
+             and then (for all Ch of Name =>
+                         Ch in 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9'
+                           | '-' | '_' | '.'));
+
+         -----------
+         -- Image --
+         -----------
+
+         function Image (N : Positive) return String is
+            Text : constant String := N'Image;
+         begin
+            return Text (Text'First + 1 .. Text'Last);
+         end Image;
+
+         --------------
+         -- Job_Name --
+         --------------
+
+         function Job_Name return String is
+            Base : constant String :=
+              Lower (Line (Command (1).First
+                           .. Natural'Min
+                             (Command (1).Last,
+                              Command (1).First + Max_Job_Name - 5)));
+         begin
+            if Given_Name.Last >= Given_Name.First then
+               return Line (Given_Name.First .. Given_Name.Last);
+            elsif Find_Job (Base) = 0 then
+               return Base;
+            end if;
+            for N in 2 .. Max_Jobs + 1 loop
+               if Find_Job (Base & "-" & Image (N)) = 0 then
+                  return Base & "-" & Image (N);
+               end if;
+            end loop;
+            return Base;
+         end Job_Name;
+
+      begin
+         if not Background then
+            Run_Command (Line, Command, Length, Sudo);
+            return;
+         end if;
+
+         for I in Jobs'Range loop
+            if not Jobs (I).Used then
+               Index := I;
+               exit;
+            end if;
+         end loop;
+
+         if Index = 0 then
+            Error ("petal has" & Max_Jobs'Image
+                   & " jobs already: wait for one, or cancel one");
+            return;
+         end if;
+
+         declare
+            Name  : constant String := Job_Name;
+            Text  : constant String :=
+              Line (Words (1).First .. Words (Count).Last);
+            J     : Job_Record renames Jobs (Index);
+            Shown : constant Natural :=
+              Natural'Min (Text'Length, Max_Job_Line);
+         begin
+            if not Valid_Name (Name) then
+               Error ("'" & Name & "' can't name a job: use up to"
+                      & Max_Job_Name'Image
+                      & " letters, digits, '-', '_' and '.'");
+               return;
+            elsif Find_Job (Name) /= 0 then
+               Error ("there is a job " & Name & " already");
+               return;
+            end if;
+
+            J.Name (1 .. Name'Length) := Name;
+            J.Name_Length := Name'Length;
+            J.Line (1 .. Shown) := Text (Text'First .. Text'First + Shown - 1);
+            J.Line_Length := Shown;
+            Last_Identifier :=
+              (if Last_Identifier = Rose.Objects.Capability_Identifier'Last
+               then 1 else Last_Identifier + 1);
+            J.Identifier := Last_Identifier;
+
+            Run_Command (Line, Command, Length, Sudo, Job => Index);
+
+            if J.Used then
+               Ada_Text_IO.Put_Line (Name & ": started");
+            end if;
+         end;
+      end Start;
+
    begin
+      --  The jobs that have ended are reported before the line runs,
+      --  whether it was typed or is from a script (#142).
+
+      Collect_Jobs;
+
       Split (Line, Words, Count);
       if Count = 0 then
+         return;
+      end if;
+
+      declare
+         Last   : constant Slice := Words (Count);
+         Quoted : constant Boolean :=
+           Last.First > Line'First and then Line (Last.First - 1) = '"';
+      begin
+         if not Quoted
+           and then Last.Last >= Last.First
+           and then Line (Last.First) = '&'
+         then
+            Background := True;
+            Given_Name := (Last.First + 1, Last.Last);
+            Count := Count - 1;
+         end if;
+      end;
+
+      if Background and then Count = 0 then
+         Error ("missing command before &");
          return;
       end if;
 
@@ -2499,7 +3215,17 @@ package body Petal.Command_Launch is
       if (for some I in 1 .. Count =>
             Petal.Command_Lines.Is_Pipe (Line, Words (I)))
       then
-         Run_Pipeline (Line, Words, Count);
+         if Background then
+            Error ("a pipeline can't run in the background yet");
+         else
+            Run_Pipeline (Line, Words, Count);
+         end if;
+         return;
+      end if;
+
+      if Background and then Is_Built_In (First_Word) then
+         Error (First_Word & " is built in, and can't run in the"
+                & " background");
          return;
       end if;
 
@@ -2507,10 +3233,8 @@ package body Petal.Command_Launch is
       --  authority of the categories, which are separated by commas
       --  (ADR 0021, section 2).
 
-      if Lower (Line (Words (1).First .. Words (1).Last)) = "sudo" then
-         if Count < 3
-           or else Line (Words (2).First .. Words (2).Last) = "--help"
-         then
+      if First_Word = "sudo" then
+         if Count < 3 or else Word_Text (2) = "--help" then
             Ada_Text_IO.Put_Line
               ("Usage: sudo CATEGORIES COMMAND [ARGUMENT]...");
             Ada_Text_IO.Put_Line
@@ -2523,27 +3247,24 @@ package body Petal.Command_Launch is
                for I in 3 .. Count loop
                   Shifted (I - 2) := Words (I);
                end loop;
-               Run_Command
-                 (Line, Shifted, Count - 2,
-                  Line (Words (2).First .. Words (2).Last));
+               Start (Shifted, Count - 2, Word_Text (2));
             end;
          end if;
 
       --  cd and pwd are built in: the current directory is petal's own
       --  (#342, #343).
 
-      elsif Lower (Line (Words (1).First .. Words (1).Last)) = "cd" then
+      elsif First_Word = "cd" then
          if Count > 2 then
             Error ("cd: too many arguments");
          elsif Count = 2 then
-            Petal.Session.Change_Directory
-              (Line (Words (2).First .. Words (2).Last));
+            Petal.Session.Change_Directory (Word_Text (2));
          else
             Petal.Session.Change_Directory
               ("//" & Petal.Session.Home_Name);
          end if;
 
-      elsif Lower (Line (Words (1).First .. Words (1).Last)) = "pwd" then
+      elsif First_Word = "pwd" then
          if Count > 1 then
             Error ("pwd: too many arguments");
          elsif Petal.Session.Current_Directory_Name = "" then
@@ -2552,8 +3273,34 @@ package body Petal.Command_Launch is
             Ada_Text_IO.Put_Line (Petal.Session.Current_Directory_Name);
          end if;
 
+      --  jobs, wait and cancel are built in: the jobs are petal's own
+      --  (#142).
+
+      elsif First_Word = "jobs" then
+         if Count > 1 then
+            Error ("jobs: too many arguments");
+         else
+            List_Jobs;
+         end if;
+
+      elsif First_Word = "wait" then
+         if Count > 2 then
+            Error ("wait: too many arguments");
+         elsif Count = 2 then
+            Wait_For_Jobs (Word_Text (2));
+         else
+            Wait_For_Jobs ("");
+         end if;
+
+      elsif First_Word = "cancel" then
+         if Count /= 2 then
+            Error ("Usage: cancel NAME");
+         else
+            Cancel_Job (Word_Text (2));
+         end if;
+
       else
-         Run_Command (Line, Words, Count, "");
+         Start (Words, Count, "");
       end if;
    end Run;
 
@@ -2567,7 +3314,8 @@ package body Petal.Command_Launch is
       All_Count    : Natural;
       Sudo         : String;
       Stage        : Natural := 0;
-      Start_Before : access procedure (Started : out Boolean) := null)
+      Start_Before : access procedure (Started : out Boolean) := null;
+      Job          : Natural := 0)
    is
       Words  : Word_Array;
       Count  : Natural := 0;
@@ -2722,7 +3470,7 @@ package body Petal.Command_Launch is
          else
             Launch
               (Name, Current, Client, Line, Words, Count, Sudo, Output,
-               Stage, Start_Before);
+               Stage, Start_Before, Job);
 
             --  The command commits its versions itself (ADR 0026), so
             --  they are released whether it completed, failed, or wasn't
@@ -2958,6 +3706,33 @@ package body Petal.Command_Launch is
            (Command_Launch.Rights, Rights_Cap);
       end if;
    end Set_Registry;
+
+   -------------------
+   -- Wait_For_Jobs --
+   -------------------
+
+   procedure Wait_For_Jobs (Name : String) is
+      Received : Boolean;
+      Ended    : Natural;
+
+      function Done return Boolean
+      is (if Name = "" then (for all J of Jobs => not J.Used)
+          else Find_Job (Name) = 0);
+
+   begin
+      if Name /= "" and then Find_Job (Name) = 0 then
+         Error ("wait: there is no job " & Name);
+         return;
+      end if;
+
+      while not Done loop
+         Receive_Job_End (Block => True, Received => Received, Ended => Ended);
+         if not Received then
+            Error ("wait: cannot hear from the jobs");
+            return;
+         end if;
+      end loop;
+   end Wait_For_Jobs;
 
    ----------
    -- Warn --

@@ -193,9 +193,11 @@ Amended by #142. A background job is a single command, named, run by `stage`, wh
   - a pipeline, or `>` and `>>` (their commit waits for the command, ADR 0055, section 4);
   - standard input, which would take the user's keys;
   - the `Console` role;
-  - records written to the console, which need the text adapter (#1217).
+  - records written to the console, which need the text adapter (#1217);
+  - files that petal opens for it: a reader for an `in Reader` argument, such as `cat FILE`, or a version for an `in Transactional_Writable_File` argument, since petal releases them when the launch returns.
 
   Text written to standard output goes to the console, mixed with whatever runs in the foreground.
+- **Petal holds at most 16 jobs.** Another `&` is refused until one has been collected.
 - **Jobs end with the session.** When petal ends, its bank is destroyed, and the jobs' banks with it.
 - **Follow-ups:** a job that outlives the session; piping from a job after it has started; asking a job to stop before it is cancelled (ADR 0006's `Terminate`); and hearing of a job's end while petal is blocked reading a line, which needs pausable calls (ADR 0006, section 5) and a signal to wake petal. The endpoint would still say which job ended.
 - **Restore.** Petal's jobs, their stages, and stages waiting in the endpoint's queue are all in the checkpoint, so after a restore the same petal still has its jobs. This answers the open question for the session's jobs. Jobs that outlive the session are still open.
