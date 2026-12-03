@@ -43,7 +43,12 @@ package body Stage_Runner is
    Word_Count : Natural := 0;
 
    Not_From_Petal : constant String :=
-     "stage runs a command in a pipeline; petal starts it";
+     "stage runs a command in a pipeline or in the background;"
+     & " petal starts it";
+
+   No_Report_Cap : constant String :=
+     "stage was asked to report a background job, but given no cap"
+     & " to report to";
 
    procedure Receive_Call
      (Params : aliased in out Rose.Invocation.Invocation_Record);
@@ -61,6 +66,15 @@ package body Stage_Runner is
 
    procedure Release (Cap : Rose.Capabilities.Capability);
    --  Release the stream end Cap, if it isn't null.
+
+   procedure Report_End
+     (Report : Rose.Capabilities.Capability;
+      Status : Rose.Words.Word;
+      Length : Storage_Count;
+      Failed : Boolean);
+   --  Tell petal, through Report, that the command of a background job
+   --  has ended with Status, and the message in Buffer (1 .. Length), or
+   --  that the call to it failed (#142).
 
    ------------------
    -- Receive_Call --
@@ -150,6 +164,35 @@ package body Stage_Runner is
       Rose.System_Calls.Invoke_Capability (Answer);
    end Reply;
 
+   ----------------
+   -- Report_End --
+   ----------------
+
+   procedure Report_End
+     (Report : Rose.Capabilities.Capability;
+      Status : Rose.Words.Word;
+      Length : Storage_Count;
+      Failed : Boolean)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Report);
+      Rose.System_Calls.Send_Word (Params, Status);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Length));
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word'(if Failed then 1 else 0));
+      if Length > 0 then
+         Rose.System_Calls.Send_Buffer
+           (Params, Length, Buffer'Address, False);
+      end if;
+
+      --  Stage waits in petal's queue until petal collects the job, and
+      --  then ends. If petal has gone, so has the job: there is no one to
+      --  tell.
+
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Report_End;
+
    ---------
    -- Run --
    ---------
@@ -160,6 +203,11 @@ package body Stage_Runner is
       Call     : aliased Rose.Invocation.Invocation_Record;
       Wait     : aliased Rose.Invocation.Invocation_Record;
       Endpoint : Rose.Capabilities.Capability;
+      Report   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      --  For a background job, the cap to report the end to (#142).
+      First    : Positive := 2;
+      --  The first of the caps to release, in Caps.
       Releases : Rose.Capabilities.Capability_Array (1 .. Max_Releases) :=
         (others => Rose.Capabilities.Null_Capability);
       Status   : Rose.Words.Word := 0;
@@ -181,8 +229,27 @@ package body Stage_Runner is
       end if;
 
       Endpoint := Caps (1);
-      for I in 1 .. Natural'Min (Cap_Count - 1, Max_Releases) loop
-         Releases (I) := Caps (I + 1);
+
+      if Rose.Invocation.Sent_Word_Count (Prepare) >= 1
+        and then Prepare.Data (Rose.Invocation.Parameter_Word_Index (0)) /= 0
+      then
+         if Cap_Count < 2
+           or else Caps (2) = Rose.Capabilities.Null_Capability
+         then
+            declare
+               Text : constant Storage_Array (1 .. No_Report_Cap'Length)
+                 with Import, Address => No_Report_Cap'Address;
+            begin
+               Reply (Prepare, 1, Text);
+            end;
+            return;
+         end if;
+         Report := Caps (2);
+         First := 3;
+      end if;
+
+      for I in 1 .. Natural'Min (Cap_Count - First + 1, Max_Releases) loop
+         Releases (I) := Caps (First + I - 1);
       end loop;
       Reply (Prepare, 0, Buffer (1 .. 0));
 
@@ -239,6 +306,17 @@ package body Stage_Runner is
       for Cap of Releases loop
          Release (Cap);
       end loop;
+
+      --  A background job: stage tells petal (#142).
+
+      if Report /= Rose.Capabilities.Null_Capability then
+         Report_End
+           (Report => Report,
+            Status => Status,
+            Length => Length,
+            Failed => Call.Control.Flags (Rose.Invocation.Error));
+         return;
+      end if;
 
       --  3. Petal waits for the command.
 

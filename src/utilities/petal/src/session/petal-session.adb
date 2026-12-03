@@ -849,6 +849,15 @@ package body Petal.Session is
       end if;
    end Grant_Of;
 
+   -----------------
+   -- Holds_Files --
+   -----------------
+
+   function Holds_Files return Boolean is
+   begin
+      return Reader_Count > 0 or else Version_Count > 0;
+   end Holds_Files;
+
    ------------------
    -- In_Directory --
    ------------------

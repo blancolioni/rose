@@ -1,11 +1,14 @@
 package Stage_Runner is
 
-   --  The runner of one command in a pipeline (ADR 0055, section 2).
-   --  Petal calls stage's command endpoint three times:
+   --  The runner of one command in a pipeline (ADR 0055, section 2), or
+   --  of a background job (ADR 0002, section 8, as amended by #142).
+   --  Petal calls stage's command endpoint two or three times:
    --
    --    1. With the command's endpoint, as cap 0, and up to three caps to
    --       release when the command ends, such as the writer of the pipe
-   --       that the command writes to. Stage replies at once.
+   --       that the command writes to. For a background job, its first
+   --       word is 1, and cap 1 is the cap to report the end to, before
+   --       the caps to release. Stage replies at once.
    --
    --    2. With the command's launch call, exactly as petal would make it
    --       (ADR 0002, ADR 0052; Rose.Command_Line.Launch). Stage keeps its
@@ -19,6 +22,13 @@ package Stage_Runner is
    --       the length of its message, which goes into the buffer that the
    --       call lends writable. If the call to the command itself failed,
    --       this call fails with the same error. Then stage ends.
+   --
+   --  For a background job, petal makes no third call. Stage reports the
+   --  end instead, by calling the cap it was given with three words: the
+   --  command's first word, the length of its message, and 1 if the call
+   --  to the command itself failed, or 0. A message is lent read-only, as
+   --  the call's buffer. Stage ends when petal replies, or if the call
+   --  fails.
    --
    --  A first call without a command endpoint is not from petal: it fails,
    --  with a message.

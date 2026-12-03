@@ -1,6 +1,39 @@
 [#petal]
 = Petal
 
+== Background Jobs
+
+Petal waits for each command it runs.
+A last word that starts with `&` runs the command in the background instead, as a job, and petal goes back to the prompt at once (ADR 0002, section 8, as amended by #142):
+
+----
+petal> dial &clock
+clock: started
+petal> ping -c 60 127.0.0.1 &
+ping: started
+----
+
+The rest of the word names the job.
+A bare `&` names it after its command: `ping`, then `ping-2` while the first is still running.
+The name is the job's handle:
+
+* `jobs` lists the jobs, with their command lines.
+* `wait NAME` waits for the job, and `wait` alone for every job.
+* `cancel NAME` ends the job at once.
+
+Petal reports a job when it ends: `clock: completed`, or `failed:` and the command's message.
+It looks before each line it runs, typed or from a script, so a job that ends while petal waits for a line is reported at the next one.
+
+A job runs under `stage`, as a pipeline's early commands do, in a bank of its own below petal's.
+When the command ends, `stage` calls an endpoint of petal's, through a cap whose identifier is the job's, and waits there until petal collects it, so the kernel's queue of waiting callers is the list of jobs that have ended.
+Cancelling destroys the job's bank, which ends the job and everything it started.
+Jobs belong to the session, and end with it.
+
+What petal got for the command stays with the job until petal collects it: its window (a command with the `Surface_Service` role, such as `dial`), its grants, its bank and its network hosts.
+Some things a job can't have yet, and petal refuses them before it launches anything: a pipeline, a redirection, standard input (it would take the user's keys), the `Console` role, records written to the console, and files that petal opens for it, such as `cat FILE`.
+Text that a job writes goes to the console, mixed with whatever runs in the foreground.
+Petal has no limit of its own on jobs: each is two processes, and the kernel's limit on processes comes first.
+
 == Generating init Scripts
 
 [NOTE]
