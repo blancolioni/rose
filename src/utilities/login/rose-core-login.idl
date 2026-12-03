@@ -9,16 +9,23 @@ command Rose.Core.Login
           supervisor runs the session (#526). For a wrong one, it waits
           a few seconds, says that the login failed, and asks again.
 
+          Given USER_NAME, it is the lock prompt (ADR 0018, #507): it
+          says that the console is locked, asks only for that user's
+          password, and completes when it is right. The lock process
+          launches it so, on the lock's terminal, at a restore.
+
           It is transient (#524): no checkpoint saves it, so the password
           it reads never reaches the disk from its memory, and a restore
           never brings back a login that was half done. Its launcher's
-          call to it fails at a restore, and the supervisor launches it
-          again.
+          call to it fails at a restore, and the supervisor, or the lock,
+          launches it again.
           """,
        Transient
 is
    Auth : in Users.Auth
      with Help => "the Auth interface, which checks a user's password";
+   User_Name : in String := ""
+     with Help => "the only user who can log in: the lock prompt's";
    User : out Users.User
      with Help => "the user who logged in";
 end Rose.Core.Login;

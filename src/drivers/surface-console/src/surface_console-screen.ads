@@ -12,6 +12,10 @@ package Surface_Console.Screen is
    --  0025). Each Put reports the rows that it changed with Damage.
    --  After a restore the screen driver redraws the screen from the
    --  buffer, so the console has nothing to do.
+   --
+   --  There are two screens, the session's and the lock's (ADR 0018,
+   --  section 5, #507), and only the one shown is drawn
+   --  (Text_Console.Screens).
 
    procedure Open;
    --  Open the screen's surface, map its buffer, size the cells to it,
@@ -47,13 +51,33 @@ package Surface_Console.Screen is
    --  The size of that surface, in pixels.
 
    procedure Put (Text : String);
-   --  Write Text, as Text_Console.Cells.Put does.
+   --  Write Text to the screen that is shown, as Text_Console.Cells.Put
+   --  does: the echo of what is typed.
+
+   procedure Put
+     (Screen : Text_Console.Screen_Kind;
+      Text   : String);
+   --  Write Text to Screen.
+
+   procedure Operate
+     (Screen    : Text_Console.Screen_Kind;
+      Operation : Text_Console.Screen_Operation);
+   --  One of Terminal's screen operations (#734), on Screen.
 
    procedure Operate (Operation : Text_Console.Screen_Operation);
-   --  One of Terminal's screen operations (#734).
+   --  Operate on the screen that is shown: for window-terminal, which
+   --  shares this package and has only the session's.
 
    function Columns return Positive;
    function Rows return Positive;
+   --  The size of the session's screen, in cells.
+
+   function Rows (Screen : Text_Console.Screen_Kind) return Positive;
+
+   function Shown return Text_Console.Screen_Kind;
+
+   procedure Show (Screen : Text_Console.Screen_Kind);
+   --  Show Screen, and draw it: a blank one for the lock's.
 
    procedure Notify (Signal : Rose.Capabilities.Capability);
    --  Give the surface Signal, to invoke when it has events, and keep it

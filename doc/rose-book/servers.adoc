@@ -174,7 +174,7 @@ The persistent console, and the terminal: it writes text to the screen, reads wh
 It is on the VGA text page, and is installed only when there is no framebuffer: `surface-console` is the console on a framebuffer (#653).
 Its cells and line discipline are shared with `surface-console` (`src/drivers/text-console`).
 
-Provides:: `Terminal`, which is a `Reader` and a `Writer` with the screen's operations, key input, and switches for line editing and echo (#734); `Event_Listener`, which it registers with the keyboard; and `Restorable`.
+Provides:: `Terminal`, which is a `Reader` and a `Writer` with the screen's operations, key input, and switches for line editing and echo (#734), as a `Lockable_Terminal`, whose `Take_Lock` gives out its `Console_Lock` once (#507); `Event_Listener`, which it registers with the keyboard; and `Restorable`.
 Requests:: `create-endpoint`, `device-page 184` (the VGA text page at `B8000`), `port-out-8 980 981` (the CRT controller's index and data ports, `3D4` and `3D5`), and `port-in-8 981`; and, from `restore`, the keyboard's `Event_Source`.
 Used by:: Everything installed after it, as its standard output, through `exec`; the boot console, which sends its output on to it; and the shell, as its standard input and output, and for commands with the console role.
 
@@ -187,6 +187,13 @@ Used by:: Everything installed after it, as its standard output, through `exec`;
 * *It redraws the screen after a restore.*
   When it is told that it has been restored (see <<restore-notification>>), it maps the VGA page again, copies its saved screen to rows 1 to 24, and puts the cursor back, so the screen is as it was at the checkpoint.
   Output written after the last checkpoint is lost from the screen, like everything else written since then.
+  Once its lock is given out, it locks instead, and draws the saved screen at the unlock.
+* *It locks at every restore, once its lock is given out* (ADR 0018, section 5; #507).
+  It has two screens, the session's and the lock's, and two terminals: the one it publishes, and the lock's, which its `Console_Lock` gives to `lock`.
+  While it is locked, it shows the lock's screen, and gives the keys to the lock's terminal, with line editing and echo on.
+  What the session writes goes to the session's screen without being drawn, and the session's reads wait.
+  `Console_Lock.Unlock` drops what was typed, puts back the session's line editing and echo, and draws the session's screen.
+  The lock's terminal can't read while the console isn't locked.
 * *It acts on some control characters in what it writes.*
   Backspace moves the cursor back, tab moves it to the next multiple of 8, and carriage return to the start of the line.
   It draws nothing for other control characters, escape among them: it doesn't interpret escape sequences.
@@ -205,6 +212,7 @@ Used by:: Everything installed after it, as its standard output, through `exec`;
 
 `restore` installs `vga-console` straight after `keyboard`.
 It sends `init` the console's `Writer`, which hands the screen over to it (see <<Boot Sequence>>), its `Reader`, which `init` gives the shell as standard input, and its `Terminal`, which `init` gives the shell for the console role.
+It takes the console's `Console_Lock`, with `Take_Lock`, and sends it to `init`, which gives it to `lock` (#507).
 
 === `command`
 
@@ -403,7 +411,7 @@ The default entries of the install media's GRUB menu and the disk's keep the fra
 
 The persistent console, and the terminal, on the screen's surface (ADR 0005, ADR 0022, #653): `vga-console`'s successor when the boot loader gives a framebuffer.
 
-Provides:: `Terminal`, as `vga-console` does.
+Provides:: `Terminal` and `Lockable_Terminal`, as `vga-console` does.
 Requests:: `create-endpoint`, `create-signal` and `rescind-endpoint`; and, from `restore`, the `screen` driver's surface.
 Used by:: Everything installed after it, as its standard output, and the shell, as `vga-console` is; and `supervisor`, through `Session_Console`, for the terminal windows (see <<The Display>>).
 
@@ -416,6 +424,9 @@ Used by:: Everything installed after it, as its standard output, and the shell, 
   It has no use for the pointer's events; with `pointer-trace` on the kernel's command line, it writes each one to COM2, as `pointer: X Y BUTTONS` or `wheel: STEPS`, for `scripts/test-screen` (#588).
 * *Its cells and the surface's buffer come back with the checkpoint,* and the `screen` driver redraws the screen.
   When it is restored, it discards what was typed before the checkpoint (#523), and reads the new boot's command line again.
+* *It locks at every restore, once its lock is given out,* as `vga-console` does (#507).
+  While it is locked, Ctrl+Alt+D does nothing.
+  On the display, its window is trellis's lock surface, and it unlocks trellis when it is unlocked, so the whole display locks with it (see <<Locked after a Restore>>).
 
 `restore` installs it straight after `screen`, with the screen's surface, only if there is a framebuffer.
 
@@ -470,27 +481,47 @@ Its state is the user's name; the caps it holds are its arguments, which the han
 
 Logs a user in at the console (#457).
 
-Requests:: `Console`, `Create_Endpoint`, `Create_Signal` and `Timer_Service`, as roles of its command declaration, and `Auth`, as its argument.
+Requests:: `Console`, `Create_Endpoint`, `Create_Signal` and `Timer_Service`, as roles of its command declaration, and `Auth` and `User_Name`, as its arguments.
 Provides:: `User`, the user who logged in, as its result.
-Used by:: `supervisor`, which launches it whenever nobody is logged in at the console.
+Used by:: `supervisor`, which launches it whenever nobody is logged in at the console; and `lock`, which launches it as the lock prompt.
 
 * *It is transient* (#524): no checkpoint saves it, so the password it reads never reaches the disk from its memory, and a restore never brings back a login that was half done.
 * *It asks for a user name, and then a password with echo off* (#454).
 * *For the right password, it completes,* with the user's `User` interface, and exits. `supervisor` runs the session.
 * *For a wrong one, it waits three seconds,* through the timer, says `Login failed`, and asks again.
   An exception is reported on the console, and `login` asks again.
+* *Given `User_Name`, it is the lock prompt* (ADR 0018, #507).
+  It says that the console is locked and who can unlock it, and asks only for that user's password.
+  For a wrong one, it waits three seconds, and says `Wrong password`.
+
+=== `lock`
+
+Asks for the session's user's password after a restore, before the console shows the session again (ADR 0018, sections 2 and 5; #507).
+
+Provides:: `Session_Lock`, whose `Set_User` names the user of the session at the console and `Clear_User` says that it has ended, which only `supervisor` holds; and `Restorable`.
+Requests:: `Create_Endpoint`, `Create_Signal`, `Find_Command` and `Timer_Service`, as roles of its command declaration, and the console's `Console_Lock` and `Auth`, as its arguments.
+Used by:: `init`, which launches it at the end of an install, before `supervisor`, if the installer took the console's lock.
+
+* *It is persistent,* and holds the console's lock, which nothing else holds. Once the lock is given out, the console locks at every restore.
+* *When it is restored, it launches `login` as the lock prompt,* for the session's user, on the lock's terminal, and waits.
+  When `login` completes, it unlocks the console.
+  If the call fails, as it does when a restore has ended the transient `login`, it launches `login` again.
+* *With no session, it unlocks the console at once,* and the login prompt that `supervisor` launches again shows.
+* *A restore that came while it was in its call reaches it afterwards.*
+  If the console isn't locked by then, the notice is for a restore that the prompt has dealt with, and it does nothing.
 
 === `supervisor`
 
 Runs `login` and the users' sessions at the console (#512, #526).
 
 Provides:: `Supervisor`, whose `Start` makes it start, which only `init` holds; and `Restorable`.
-Requests:: `Console`, `Create_Endpoint`, `Rescind_Cap`, `Create_Signal`, `Find_Command`, `Timer_Service`, `Clock_Service`, `Rights_Service`, `System_Directory`, `Remote_Hosts_Service`, `Status_Service` and `Resolver_Service`, as roles of its command declaration, and `Auth`, as its argument.
+Requests:: `Console`, `Create_Endpoint`, `Rescind_Cap`, `Create_Signal`, `Find_Command`, `Timer_Service`, `Clock_Service`, `Rights_Service`, `System_Directory`, `Remote_Hosts_Service`, `Status_Service` and `Resolver_Service`, as roles of its command declaration, and `Auth`, `Sessions` and `Lock`, as its arguments.
 Used by:: `init`, which launches it at the end of an install.
 
 * *It launches nothing until it is restored,* or until `init` calls `Start` on an install that doesn't restart, so that nothing reads the console before the restart (#512).
 * *It launches `login`, and waits for the user it gives.* If the call fails, as it does when a restore has ended the transient `login`, it launches `login` again.
 * *It launches the user's first program* (`User.First_Process`, #525), against a new sub-bank of the user's bank, with `petal`'s caps, and waits for it to log out. Among them are its `Create_Signal` cap and the timer, which petal gives to the commands that have those roles, so that they can wait (#1280), and the network's `Remote_Hosts` and `Status`, which petal binds network words and roles with (#1188), and `dns`'s `Resolver`, which it looks names up with (#300). A terminal window's petal gets the same caps, through the console's `Session_Console`. It also asks the console for the session's `Window_Opener`, which petal gives to the `terminal` command, or a null cap when there is no display server (#1270). The same cap is the console's `Surface_Opener`, which petal opens a surface with for each command that has the `Surface_Service` role (#1330). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches `login` again.
+* *It names each session's user to `lock`,* with `Set_User` when the session starts, and says that it has ended with `Clear_User` (#507).
 * *A user with no first program is refused.*
 * *It is always in one of its two calls,* and never receives again once it has started. A restore during a session finds it waiting for `petal` (#519).
 

@@ -15,7 +15,8 @@ command Rose.Core.Supervisor
           then launches login again. A restore while login is asking
           makes its call to login fail, and it launches login again; a
           restore during a session finds it still waiting for the
-          session.
+          session. It names each session's user to the lock process,
+          which asks for their password at a restore (ADR 0018, #507).
           """,
        Server      => Supervisor_Loop.Start_Server
 is
@@ -23,6 +24,8 @@ is
      with Help => "the Auth interface, which login checks passwords with";
    Sessions : in Screens.Session_Console
      with Help => "the console that opens windows for a session, or none";
+   Lock : in Screens.Session_Lock
+     with Help => "the lock process, told each session's user, or none";
    Control : out Screens.Supervisor
      with Help => "its Supervisor interface, whose Start init calls";
 end Rose.Core.Supervisor;

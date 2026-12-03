@@ -1,0 +1,25 @@
+--  The lock of a display server (ADR 0018, section 5, #507). A display
+--  with a lock surface locks itself at every restore, until it is
+--  unlocked: it shows only the lock surface, and gives it every key and
+--  the pointer, whatever has the focus, so that none of the session's
+--  windows can be seen or reached before the session's user has given
+--  their password. Only the program that started the display holds this
+--  interface: the console, whose own surface is the lock surface, and
+--  which unlocks the display when it is unlocked itself.
+
+interface Screens.Display_Lock is
+
+   function Create_Lock_Surface
+     (Width  : Word;
+      Height : Word)
+      return interface Screens.Surface;
+   --  A new surface, as Display.Create_Surface gives, which is the lock
+   --  surface from then on. Fails if the display has a lock surface
+   --  already, or no room for another surface. When the lock surface is
+   --  released, the display has none, and no longer locks.
+
+   procedure Unlock;
+   --  Show every window again, and give the keys to the focused one.
+   --  Nothing happens if the display isn't locked.
+
+end Screens.Display_Lock;

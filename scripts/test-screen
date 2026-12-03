@@ -26,7 +26,14 @@
 #      after a restore, which sets it up again (#588); then types
 #      Ctrl+Alt+D, which moves the console onto the display server, and
 #      a command there, and Ctrl+Alt+D again, which moves it back (#655);
-#   3. waits for a checkpoint, stops the machine, and runs check-log.py on
+#   3. in the middle of 2, once the console is on the display server and
+#      dial's window has the focus, waits for a checkpoint, stops the
+#      machine, and boots again, which restores the session: the whole
+#      display has to be locked (ADR 0018, #507), with the console's lock
+#      prompt and without dial's face, and the password typed has to reach
+#      the prompt, not dial; the unlock has to show dial again, and give
+#      the keys back to it; then 2 goes on;
+#   4. waits for a checkpoint, stops the machine, and runs check-log.py on
 #      the disk.
 #
 # The screen's text is read from QEMU's screen dumps by fb-text.py. It
@@ -245,6 +252,79 @@ pointer "pointer: 30 20 0" "the button up, through trellis" \
 pointer "wheel: -1" "the wheel, through trellis" \
     monitor "mouse_move 0 0 1"
 
+# The lock on the whole display (ADR 0018, section 5, #507), as soon as
+# the console is on it, before any window has been closed: restore can't
+# yet restore an entry that lists more than 4096 shared pages, released
+# ones among them, as one does after a few windows close (#1368). Dial's
+# window has the focus at the checkpoint. After the restore, trellis
+# shows only the console's surface, with the lock prompt, and gives it
+# every key: the password reaches the prompt, and dial's face isn't drawn
+# until the unlock.
+echo "Running dial, for a restore on the display server"
+mark=$(console_mark)
+type_text "dial
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "dial didn't get a surface"
+sleep 5
+face=$(face_pixels)
+[ "${face:-0}" -ge 1000 ] \
+    || fail "dial's face isn't on the screen (${face:-no} pixels)"
+
+echo "Restoring the session on the display server"
+wait_for_checkpoint 180 || fail "no checkpoint with dial open"
+# The log's last writes come after the kernel leaves the checkpoint.
+sleep 15
+stop_qemu
+mv "$WORK/serial" "$WORK/boot2-serial"
+start_qemu
+boot_with pointer-trace
+
+# Trellis draws the pointer, which the moves through trellis left at the
+# top left, over the lock prompt's first words: the prompt is matched
+# without them, and the pointer is moved off the text once it is there.
+wait_for "console is locked" 200 \
+    || fail "the console did not lock at the restore, on the display server"
+wait_for "password:" 20 || fail "the lock did not ask for a password"
+move_far 100 100
+sleep 2
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the locked display shows dial's face (${face:-no} pixels)"
+monitor "sendkey ctrl-alt-w"
+sleep 2
+
+# Trellis passed the chord to the prompt as a key, so the line is ended,
+# and the prompt asks again before the password.
+type_text "
+"
+sleep 6
+type_text "$first_password
+"
+waited=0
+face=0
+while [ $waited -lt 30 ]; do
+    face=$(face_pixels)
+    [ "${face:-0}" -ge 1000 ] && break
+    sleep 2
+    waited=$((waited + 2))
+done
+[ "${face:-0}" -ge 1000 ] \
+    || fail "the unlock did not show dial's face (${face:-no} pixels)"
+if screen | grep -q "console is locked"; then
+    fail "the console is still locked: the password went elsewhere"
+fi
+
+echo "Closing dial after the unlock"
+monitor "sendkey ctrl-alt-w"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "dial's face is still on the screen (${face:-no} pixels)"
+type_text "clear
+"
+sleep 2
+
 # A terminal in a window (#586). Ctrl+Alt+Return on the display server
 # opens a window beside the console, with a session of the user signed in,
 # and the window has the keys. Its text isn't on the screen's grid of
@@ -312,6 +392,54 @@ face=$(face_pixels)
 type_text "echo after-di""al
 "
 wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
+
+# dial in the background (#142). Petal goes back to the prompt with the
+# face on the screen. Ctrl+Alt+W, in dial's window, which has the focus,
+# ends dial, and petal reports the job at the next line. A second dial is
+# cancelled from the console, after the focus moves back to it, and petal
+# releases its surface, so its window goes.
+echo "Running dial in the background"
+mark=$(console_mark)
+type_text "dial &clock
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "dial & didn't get a surface"
+sleep 5
+face=$(face_pixels)
+[ "${face:-0}" -ge 1000 ] \
+    || fail "the background dial's face isn't on the screen (${face:-no} pixels)"
+monitor "sendkey ctrl-alt-w"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the background dial's face is still on the screen (${face:-no} pixels)"
+type_text "echo after-background-di""al
+"
+wait_for "^after-background-dial" 20 \
+    || fail "petal didn't come back after the background dial"
+wait_for "^clock: completed" 20 \
+    || fail "petal didn't report the background dial"
+
+echo "Cancelling dial in the background"
+mark=$(console_mark)
+type_text "dial &
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "the second dial & didn't get a surface"
+sleep 5
+face=$(face_pixels)
+[ "${face:-0}" -ge 1000 ] \
+    || fail "the second dial's face isn't on the screen (${face:-no} pixels)"
+monitor "sendkey ctrl-alt-left"
+monitor "sendkey ctrl-alt-up"
+sleep 1
+type_text "cancel dial
+"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the cancelled dial's face is still on the screen (${face:-no} pixels)"
+wait_for "^dial: cancelled" 20 || fail "petal didn't cancel dial"
 
 echo "Moving the console back onto the screen"
 mark=$(console_mark)

@@ -7,7 +7,7 @@ with Rose.Interfaces.Storage.Region_Access;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Screens.Surface.Client;
 
-with Text_Console.Cells;
+with Text_Console.Screens;
 with Text_Console.Serial;
 
 package body Surface_Console.Screen is
@@ -96,9 +96,10 @@ package body Surface_Console.Screen is
    procedure Flush;
 
    package Cells is
-     new Text_Console.Cells
-       (Max_Columns => 256,
-        Max_Rows    => Max_Rows,
+     new Text_Console.Screens
+       (Max_Columns   => 256,
+        Max_Rows      => Max_Rows,
+        Max_Lock_Rows => 16,
         Draw        => Draw,
         Scroll      => Scroll,
         Clear       => Clear,
@@ -342,9 +343,17 @@ package body Surface_Console.Screen is
    -- Operate --
    -------------
 
+   procedure Operate
+     (Screen    : Text_Console.Screen_Kind;
+      Operation : Text_Console.Screen_Operation)
+   is
+   begin
+      Cells.Operate (Screen, Operation);
+   end Operate;
+
    procedure Operate (Operation : Text_Console.Screen_Operation) is
    begin
-      Cells.Operate (Operation);
+      Operate (Cells.Shown, Operation);
    end Operate;
 
    ---------
@@ -353,7 +362,15 @@ package body Surface_Console.Screen is
 
    procedure Put (Text : String) is
    begin
-      Cells.Put (Text);
+      Put (Cells.Shown, Text);
+   end Put;
+
+   procedure Put
+     (Screen : Text_Console.Screen_Kind;
+      Text   : String)
+   is
+   begin
+      Cells.Put (Screen, Text);
       Text_Console.Serial.Put (Text);
    end Put;
 
@@ -396,6 +413,9 @@ package body Surface_Console.Screen is
 
    function Rows return Positive is (Cells.Rows);
 
+   function Rows (Screen : Text_Console.Screen_Kind) return Positive
+   is (Cells.Rows (Screen));
+
    ------------
    -- Scroll --
    ------------
@@ -407,6 +427,15 @@ package body Surface_Console.Screen is
         (Target, 0, 0, Cells.Columns, Cells.Rows, Lines, Background);
       Damaged_All;
    end Scroll;
+
+   ----------
+   -- Show --
+   ----------
+
+   procedure Show (Screen : Text_Console.Screen_Kind) is
+   begin
+      Cells.Show (Screen);
+   end Show;
 
    -----------------
    -- Show_Cursor --
@@ -421,6 +450,12 @@ package body Surface_Console.Screen is
       Cursor_Row := Row;
       Damaged (Column, Row);
    end Show_Cursor;
+
+   -----------
+   -- Shown --
+   -----------
+
+   function Shown return Text_Console.Screen_Kind is (Cells.Shown);
 
    -----------
    -- Unmap --

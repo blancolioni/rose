@@ -11,9 +11,11 @@ package Login_Loop is
    --  The interfaces of the console (Terminal), the timer (Timer) and
    --  auth (Auth).
 
-   function Run return Rose.Capabilities.Capability;
+   function Run (User_Name : String) return Rose.Capabilities.Capability;
    --  Ask for a user name and password until they are right, and return
    --  the user's User interface. For a wrong one, wait and say so, and
-   --  ask again.
+   --  ask again. If User_Name isn't empty, it is the lock prompt (ADR
+   --  0018, #507): say that the console is locked, and ask only for
+   --  User_Name's password.
 
 end Login_Loop;

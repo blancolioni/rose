@@ -259,10 +259,19 @@
 16#81A4_F2CC_ADB0_AE97#  rose.interfaces.records.sequence_version.set_row(in positive; in stream_element_array)
 16#4EB4_88E4_028F_9807#  rose.interfaces.records.sequence_version.delete_row(in positive)
 16#FB2A_AF56_59E3_2F54#  interface rose.interfaces.records.writable_sequence
+16#2FE2_1021_C618_C97E#  interface rose.interfaces.screens.console_lock
+16#8D76_4D47_90CA_0771#  rose.interfaces.screens.console_lock.lock_terminal return interface rose.interfaces.screens.terminal
+16#2267_6C1E_B8F8_AB54#  rose.interfaces.screens.console_lock.is_locked return boolean
+16#70E1_40B5_5C1D_273B#  rose.interfaces.screens.console_lock.unlock
 16#FC2A_E690_EF9A_715A#  interface rose.interfaces.screens.display
 16#B7E0_2BA3_9AA4_2465#  rose.interfaces.screens.display.create_surface(in word; in word) return interface rose.interfaces.screens.surface
 16#2889_E0B8_DCF3_9A09#  rose.interfaces.screens.display.surface_count return word
 16#F53A_B1E6_3E68_07AA#  rose.interfaces.screens.display.notify_requests(in capability)
+16#DD75_6321_F99F_EE46#  interface rose.interfaces.screens.display_lock
+16#90A7_C998_947D_5C87#  rose.interfaces.screens.display_lock.create_lock_surface(in word; in word) return interface rose.interfaces.screens.surface
+16#AF76_53CB_20EA_9694#  rose.interfaces.screens.display_lock.unlock
+16#4397_C923_3147_2F94#  interface rose.interfaces.screens.lockable_terminal
+16#4495_A855_9CDE_F9D9#  rose.interfaces.screens.lockable_terminal.take_lock return interface rose.interfaces.screens.console_lock
 16#8791_4232_E35C_8D8B#  interface rose.interfaces.screens.screen
 16#7EC4_0737_ABC1_69F9#  interface rose.interfaces.screens.session_console
 16#472E_183A_9337_BCDD#  rose.interfaces.screens.session_console.set_session(in interface rose.interfaces.users.user; in interface rose.interfaces.commands.lookup; in interface rose.interfaces.storage.bank; in interface rose.interfaces.caps.cap)
@@ -271,6 +280,9 @@
 16#4761_030D_0A43_D47E#  rose.interfaces.screens.session_console.set_resolver(in interface rose.interfaces.network.resolver)
 16#D529_56C7_CED0_F9BD#  rose.interfaces.screens.session_console.end_session
 16#0B03_739B_B543_2CB2#  rose.interfaces.screens.session_console.window_opener return interface rose.interfaces.screens.window_opener
+16#1C31_9C1C_75BE_5C66#  interface rose.interfaces.screens.session_lock
+16#DC75_F535_8F7E_2080#  rose.interfaces.screens.session_lock.set_user(in string)
+16#BCF1_11BF_8384_C7C4#  rose.interfaces.screens.session_lock.clear_user
 16#8FFE_549A_483A_1162#  interface rose.interfaces.screens.supervisor
 16#19A7_9A5D_A31E_4B5D#  rose.interfaces.screens.supervisor.start
 16#39A2_5FBE_F70E_01A5#  interface rose.interfaces.screens.surface

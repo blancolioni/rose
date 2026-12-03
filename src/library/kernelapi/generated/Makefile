@@ -27,7 +27,8 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     processes-restorable processes-signalled streams-output_redirect \
     users-auth users-auth_admin checkpoints-checkpointer time-clock \
     time-clock_admin users-rights users-rights_admin screens-surface \
-    screens-supervisor screens-surface_console \
+    screens-supervisor screens-lockable_terminal screens-console_lock \
+    screens-session_lock screens-surface_console \
     processes-replacer processes-replacement processes-saveable \
     processes-replaceable files-kind_table files-kind_registry \
     records-sequence

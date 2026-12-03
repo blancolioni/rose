@@ -53,6 +53,9 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-screens.o \
 	$(BUILDDIR)/rose-interfaces-screens-terminal.o \
 	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o \
+	$(BUILDDIR)/rose-interfaces-screens-lockable_terminal.o \
+	$(BUILDDIR)/rose-interfaces-screens-console_lock.o \
+	$(BUILDDIR)/rose-interfaces-screens-console_lock-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-surface_console.o \
 	$(BUILDDIR)/rose-interfaces-screens-surface_console-client.o \
 	$(BUILDDIR)/rose-interfaces-caps-bank_constructor.o \

@@ -373,6 +373,10 @@ After that, it runs `login` and the users' sessions, one after the other, for as
 A restore while it is asking makes `supervisor`'s call to it fail, since it is gone, and `supervisor` launches it again.
 A restore during a session finds `supervisor` still waiting in its call to `petal` (#519).
 
+Before `supervisor`, `init` launches `lock`, with the console's lock, which the installer took (ADR 0018, #507).
+From then on the console locks at every restore, and `lock` unlocks it: at once if there is no session, and otherwise when the session's user gives their password to the lock prompt, a `login` that `lock` launches for that user.
+`supervisor` tells `lock` the user of each session.
+
 The new system is then complete, and `init` restarts the machine so that it boots from hd0 (#413):
 
 * it says "install complete; restarting from hd0";
