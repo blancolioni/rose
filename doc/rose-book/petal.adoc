@@ -32,7 +32,7 @@ Jobs belong to the session, and end with it.
 What petal got for the command stays with the job until petal collects it: its window (a command with the `Surface_Service` role, such as `dial`), its grants, its bank and its network hosts.
 Some things a job can't have yet, and petal refuses them before it launches anything: a pipeline, a redirection, standard input (it would take the user's keys), the `Console` role, records written to the console, and files that petal opens for it, such as `cat FILE`.
 Text that a job writes goes to the console, mixed with whatever runs in the foreground.
-Petal holds at most 16 jobs.
+Petal has no limit of its own on jobs: each is two processes, and the kernel's limit on processes comes first.
 
 == Generating init Scripts
 

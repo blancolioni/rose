@@ -1,6 +1,9 @@
 with Rose.System_Calls.Own_Bank;
 with System.Storage_Elements;
 
+with Ada.Containers.Ordered_Maps;
+with Ada.Unchecked_Deallocation;
+
 with Ada_Text_IO;
 
 with Rose.Core.Pipe_Client;
@@ -201,7 +204,6 @@ package body Petal.Command_Launch is
    --  identifier is the job's. Petal collects the jobs that have ended
    --  before each line, and in wait.
 
-   Max_Jobs     : constant := 16;
    Max_Job_Name : constant := 32;
    Max_Job_Line : constant := 80;
 
@@ -215,30 +217,9 @@ package body Petal.Command_Launch is
 
    Last_Identifier : Rose.Objects.Capability_Identifier := 0;
    --  The identifier of the cap of the last job that was started. They
-   --  are not reused until they wrap, so that the stage of a cancelled
-   --  job that called before it was cancelled isn't taken for a new one.
-
-   type Job_Record is limited
-      record
-         Used          : Boolean := False;
-         Identifier    : Rose.Objects.Capability_Identifier := 0;
-         Name          : String (1 .. Max_Job_Name);
-         Name_Length   : Natural := 0;
-         Line          : String (1 .. Max_Job_Line);
-         Line_Length   : Natural := 0;
-         Bank          : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
-         --  The job's bank, below petal's: destroying it ends the job.
-         Runner        : Rose.Capabilities.Capability :=
-           Rose.Capabilities.Null_Capability;
-         --  The job's stage, which petal deletes when it collects it.
-         Network       : Rose.Capabilities.Capability_Array
-           (1 .. Max_Arguments) :=
-           (others => Rose.Capabilities.Null_Capability);
-         Network_Count : Natural := 0;
-         --  The Hosts and Services that petal got for the job's words.
-      end record;
-
-   Jobs : array (1 .. Max_Jobs) of Job_Record;
+   --  are given in order, and not reused until they wrap, and then not
+   --  while a job has one, so that the stage of a cancelled job that
+   --  called before it was cancelled isn't taken for a new one.
 
    type Grant_Word_Array is array (1 .. Max_Role_Caps) of Rose.Words.Word;
    type Grant_Cap_Array is
@@ -269,10 +250,50 @@ package body Petal.Command_Launch is
          --  (#517).
       end record;
 
-   Held : array (0 .. Max_Stages + Max_Jobs) of Held_Resources;
-   --  What petal got for a command, and releases when it ends: slot 0 for
-   --  a command on its own, slot K for stage K of a pipeline, and slot
-   --  Max_Stages + J for job J, whose outlast the call that started it.
+   Held : array (0 .. Max_Stages) of aliased Held_Resources;
+   --  What petal got for a command that it waits for, and releases when
+   --  the command ends: slot 0 for a command on its own, and slot K for
+   --  stage K of a pipeline. A job's are in its Job_Record.
+
+   type Job_Record is limited
+      record
+         Started       : Boolean := False;
+         --  The job's stage has made the launch call.
+         Identifier    : Rose.Objects.Capability_Identifier := 0;
+         Name          : String (1 .. Max_Job_Name);
+         Name_Length   : Natural := 0;
+         Line          : String (1 .. Max_Job_Line);
+         Line_Length   : Natural := 0;
+         Bank          : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+         --  The job's bank, below petal's: destroying it ends the job.
+         Runner        : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         --  The job's stage, which petal deletes when it collects it.
+         Network       : Rose.Capabilities.Capability_Array
+           (1 .. Max_Arguments) :=
+           (others => Rose.Capabilities.Null_Capability);
+         Network_Count : Natural := 0;
+         --  The Hosts and Services that petal got for the job's words.
+         Held          : aliased Held_Resources;
+         --  What petal got for the job's command, which outlasts the call
+         --  that started it.
+      end record;
+
+   type Job_Access is access Job_Record;
+
+   procedure Free is
+     new Ada.Unchecked_Deallocation (Job_Record, Job_Access);
+
+   package Job_Maps is
+     new Ada.Containers.Ordered_Maps
+       (Key_Type     => Rose.Objects.Capability_Identifier,
+        Element_Type => Job_Access);
+
+   Jobs : Job_Maps.Map;
+   --  The jobs, by the identifier of the cap that their stage reports the
+   --  end with, and so in the order they started, until the identifiers
+   --  wrap. There is no limit of petal's own: each job is two processes,
+   --  and the kernel's limit on processes comes first.
 
    type Bound_Value is
       record
@@ -428,7 +449,7 @@ package body Petal.Command_Launch is
       Output       : Redirection;
       Stage        : Natural;
       Start_Before : access procedure (Started : out Boolean);
-      Job          : Natural);
+      Job          : Job_Access);
    --  Bind words 2 .. Count of Line to the arguments of Item, launch the
    --  command through Client, and call it. Sudo is the categories that
    --  the user named with sudo, separated by commas, or "" for no sudo.
@@ -446,10 +467,10 @@ package body Petal.Command_Launch is
    --  so the stages end from right to left, each as its own call to
    --  Launch returns.
    --
-   --  Job is 0 for a command that petal waits for, and otherwise the
-   --  number of the background job, whose entry in Jobs petal has named:
-   --  the command runs under stage in the job's bank, and Launch returns
-   --  once it has started (ADR 0002, section 8, as amended by #142).
+   --  Job is null for a command that petal waits for, and otherwise the
+   --  background job, which petal has named: the command runs under stage
+   --  in the job's bank, Launch returns once it has started, and sets
+   --  Job.Started (ADR 0002, section 8, as amended by #142).
 
    procedure Run_Stage
      (Line         : String;
@@ -486,38 +507,38 @@ package body Petal.Command_Launch is
    --  Destroy the bank of the job Name, which ends it at once, and report
    --  it as cancelled.
 
-   procedure End_Job (Index : Positive; Report : String);
-   --  Job Index has ended, or is to end: report it with Report, destroy
-   --  its bank, and release what petal kept for it.
+   procedure End_Job (Job : in out Job_Access; Report : String);
+   --  Job has ended, or is to end: report it with Report, destroy its
+   --  bank, release what petal kept for it, take it out of Jobs, and free
+   --  it.
 
-   function Find_Job (Name : String) return Natural;
-   --  The job named Name, or 0.
+   function Find_Job (Name : String) return Job_Access;
+   --  The job named Name, or null.
 
    procedure List_Jobs;
    --  Write each job's name and command line.
 
    procedure Receive_Job_End
      (Block    : Boolean;
-      Received : out Boolean;
-      Ended    : out Natural);
+      Received : out Boolean);
    --  Receive one call on Job_End_Endpoint, waiting for it if Block, and
-   --  collect the job that made it, which Ended is then the number of.
-   --  Received is False if there was no call to receive. A call from a
-   --  stage that is no longer a job's is answered, and Ended is 0.
+   --  collect the job that made it. Received is False if there was no
+   --  call to receive. A call from a stage that is no longer a job's is
+   --  answered, and nothing else.
 
-   procedure Release_Bank_Of (Slot : Natural);
-   --  Destroy the bank in Held (Slot), if the command was given one, and
-   --  delete petal's caps to it.
+   procedure Release_Bank_Of (H : in out Held_Resources);
+   --  Destroy the bank in H, if the command was given one, and delete
+   --  petal's caps to it.
 
-   procedure Release_Grants_Of (Slot : Natural);
-   --  Tell the broker that the command whose grants are in Held (Slot)
-   --  has finished, so that it revokes them, and delete petal's copies of
+   procedure Release_Grants_Of (H : in out Held_Resources);
+   --  Tell the broker that the command whose grants are in H has
+   --  finished, so that it revokes them, and delete petal's copies of
    --  their caps.
 
-   procedure Release_Surface_Of (Slot : Natural);
-   --  Release the surface in Held (Slot), if the command was given one,
-   --  and delete petal's caps to it. The command may have released it
-   --  already, which makes the release fail.
+   procedure Release_Surface_Of (H : in out Held_Resources);
+   --  Release the surface in H, if the command was given one, and delete
+   --  petal's caps to it. The command may have released it already,
+   --  which makes the release fail.
 
    procedure Wait_For_Jobs (Name : String);
    --  Collect jobs until the job Name has ended, or until every job has,
@@ -538,7 +559,7 @@ package body Petal.Command_Launch is
       Sudo         : String;
       Stage        : Natural := 0;
       Start_Before : access procedure (Started : out Boolean) := null;
-      Job          : Natural := 0);
+      Job          : Job_Access := null);
    --  Run the command that is word 1 of Line, with the arguments that are
    --  words 2 .. All_Count, less a redirection of its standard output:
    --  "> name" or ">> name", with or without the space, in words that
@@ -575,12 +596,12 @@ package body Petal.Command_Launch is
    ----------------
 
    procedure Cancel_Job (Name : String) is
-      Index : constant Natural := Find_Job (Name);
+      Job : Job_Access := Find_Job (Name);
    begin
-      if Index = 0 then
+      if Job = null then
          Error ("cancel: there is no job " & Name);
       else
-         End_Job (Index, "cancelled");
+         End_Job (Job, "cancelled");
       end if;
    end Cancel_Job;
 
@@ -605,11 +626,9 @@ package body Petal.Command_Launch is
 
    procedure Collect_Jobs is
       Received : Boolean;
-      Ended    : Natural;
    begin
       loop
-         Receive_Job_End
-           (Block => False, Received => Received, Ended => Ended);
+         Receive_Job_End (Block => False, Received => Received);
          exit when not Received;
       end loop;
    end Collect_Jobs;
@@ -618,36 +637,36 @@ package body Petal.Command_Launch is
    -- End_Job --
    -------------
 
-   procedure End_Job (Index : Positive; Report : String) is
-      J    : Job_Record renames Jobs (Index);
-      Slot : constant Natural := Max_Stages + Index;
+   procedure End_Job (Job : in out Job_Access; Report : String) is
    begin
-      Ada_Text_IO.Put_Line (J.Name (1 .. J.Name_Length) & ": " & Report);
+      Ada_Text_IO.Put_Line (Job.Name (1 .. Job.Name_Length) & ": " & Report);
 
       --  Destroying the bank ends the job and its stage, if they are
       --  still running, and frees what they had.
 
       begin
-         J.Bank.Destroy;
+         Job.Bank.Destroy;
       exception
          when Invocation_Error =>
             null;
       end;
-      J.Bank.Close;
+      Job.Bank.Close;
 
-      if J.Runner /= Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Delete_Cap (J.Runner);
-         J.Runner := Rose.Capabilities.Null_Capability;
+      if Job.Runner /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Job.Runner);
+         Job.Runner := Rose.Capabilities.Null_Capability;
       end if;
-      for Cap of J.Network (1 .. J.Network_Count) loop
+      for Cap of Job.Network (1 .. Job.Network_Count) loop
          Rose.System_Calls.Delete_Cap (Cap);
       end loop;
-      J.Network_Count := 0;
+      Job.Network_Count := 0;
 
-      Release_Grants_Of (Slot);
-      Release_Bank_Of (Slot);
-      Release_Surface_Of (Slot);
-      J.Used := False;
+      Release_Grants_Of (Job.Held);
+      Release_Bank_Of (Job.Held);
+      Release_Surface_Of (Job.Held);
+
+      Jobs.Delete (Job.Identifier);
+      Free (Job);
    end End_Job;
 
    -----------
@@ -663,16 +682,14 @@ package body Petal.Command_Launch is
    -- Find_Job --
    --------------
 
-   function Find_Job (Name : String) return Natural is
+   function Find_Job (Name : String) return Job_Access is
    begin
-      for Index in Jobs'Range loop
-         if Jobs (Index).Used
-           and then Jobs (Index).Name (1 .. Jobs (Index).Name_Length) = Name
-         then
-            return Index;
+      for Job of Jobs loop
+         if Job.Name (1 .. Job.Name_Length) = Name then
+            return Job;
          end if;
       end loop;
-      return 0;
+      return null;
    end Find_Job;
 
    ------------
@@ -691,7 +708,7 @@ package body Petal.Command_Launch is
       Output       : Redirection;
       Stage        : Natural;
       Start_Before : access procedure (Started : out Boolean);
-      Job          : Natural)
+      Job          : Job_Access)
    is
       --  Slices of the command line keep its indices, so a slice of a
       --  word is also a slice of Line.
@@ -737,11 +754,12 @@ package body Petal.Command_Launch is
       Options_Done : Boolean := False;
       Failed       : Boolean := False;
 
-      Slot : constant Natural :=
-        (if Job = 0 then Stage else Max_Stages + Job);
-      H    : Held_Resources renames Held (Slot);
-      --  What petal gets for the command, and releases when it ends. It
-      --  is in Held, so that a background job's outlast this call (#142).
+      Held_Here : constant access Held_Resources :=
+        (if Job = null then Held (Stage)'Access else Job.Held'Access);
+      H         : Held_Resources renames Held_Here.all;
+      --  What petal gets for the command, and releases when it ends: in
+      --  Held for a command that petal waits for, and in the job's record
+      --  for a background job, whose outlast this call (#142).
 
       Grants          : Grant_Word_Array renames H.Grants;
       Granted_Caps    : Grant_Cap_Array renames H.Granted_Caps;
@@ -1408,7 +1426,7 @@ package body Petal.Command_Launch is
 
       procedure Release_Command_Bank is
       begin
-         Release_Bank_Of (Slot);
+         Release_Bank_Of (H);
       end Release_Command_Bank;
 
       -----------------------------
@@ -1417,7 +1435,7 @@ package body Petal.Command_Launch is
 
       procedure Release_Command_Surface is
       begin
-         Release_Surface_Of (Slot);
+         Release_Surface_Of (H);
       end Release_Command_Surface;
 
       --------------------
@@ -1426,7 +1444,7 @@ package body Petal.Command_Launch is
 
       procedure Release_Grants is
       begin
-         Release_Grants_Of (Slot);
+         Release_Grants_Of (H);
       end Release_Grants;
 
       ---------------------
@@ -1924,7 +1942,7 @@ package body Petal.Command_Launch is
       --  user's keys, and the readers and versions that petal opens for
       --  it are released when Launch returns (#142).
 
-      if not Failed and then Job > 0
+      if not Failed and then Job /= null
         and then ((for some Stream of Item.Streams (1 .. Item.Stream_Count)
                      => Stream.Kind = Input_Stream)
                   or else (for some Index in 1 .. Item.Argument_Count =>
@@ -1935,7 +1953,7 @@ package body Petal.Command_Launch is
          Fail ("reads standard input, which a background job can't have");
       end if;
 
-      if not Failed and then Job > 0 and then Petal.Session.Holds_Files
+      if not Failed and then Job /= null and then Petal.Session.Holds_Files
       then
          Fail ("reads or writes a file through petal, which a background"
                & " job can't do yet");
@@ -1968,7 +1986,7 @@ package body Petal.Command_Launch is
       --  A background job's output can't go to a file yet: the version
       --  is committed when the command completes (#142).
 
-      if not Failed and then Job > 0 and then Target.Kind /= Console_Output
+      if not Failed and then Job /= null and then Target.Kind /= Console_Output
       then
          Fail ("writes to a file, which a background job can't do yet");
       end if;
@@ -2144,7 +2162,7 @@ package body Petal.Command_Launch is
                & ", which petal can't give it yet");
       end if;
 
-      if not Failed and then Wants_Render and then Job > 0 then
+      if not Failed and then Wants_Render and then Job /= null then
          Fail ("writes records to the console, which a background job"
                & " can't do yet");
       end if;
@@ -2384,7 +2402,7 @@ package body Petal.Command_Launch is
          ---------------
 
          procedure Start_Job is
-            J         : Job_Record renames Jobs (Job);
+            J         : Job_Record renames Job.all;
             Call      : aliased Rose.Invocation.Invocation_Record;
             Report    : Rose.Capabilities.Capability :=
               Rose.Capabilities.Null_Capability;
@@ -2535,7 +2553,7 @@ package body Petal.Command_Launch is
 
             --  The Hosts and Services for the command's words go with the
             --  job, and so do the grants, the bank and the surface in
-            --  Held (Slot).
+            --  Job.Held.
 
             J.Network_Count := 0;
             for Value of Values loop
@@ -2548,7 +2566,7 @@ package body Petal.Command_Launch is
 
             J.Runner := Runner;
             Runner := Rose.Capabilities.Null_Capability;
-            J.Used := True;
+            J.Started := True;
          end Start_Job;
 
       begin
@@ -2621,7 +2639,7 @@ package body Petal.Command_Launch is
                when Find_Command_Cap =>
                   Caps (Role.Cap_Index + 1) := Commands_Cap;
                when Console_Cap =>
-                  if Job > 0 then
+                  if Job /= null then
                      Fail ("has the console, which a background job can't"
                            & " have");
                   end if;
@@ -2797,7 +2815,7 @@ package body Petal.Command_Launch is
 
          --  A background job starts, and petal goes on (#142).
 
-         if Job > 0 then
+         if Job /= null then
             Start_Job;
             return;
          end if;
@@ -2842,12 +2860,10 @@ package body Petal.Command_Launch is
 
    procedure List_Jobs is
    begin
-      for J of Jobs loop
-         if J.Used then
-            Ada_Text_IO.Put_Line
-              (J.Name (1 .. J.Name_Length) & "  "
-               & J.Line (1 .. J.Line_Length));
-         end if;
+      for Job of Jobs loop
+         Ada_Text_IO.Put_Line
+           (Job.Name (1 .. Job.Name_Length) & "  "
+            & Job.Line (1 .. Job.Line_Length));
       end loop;
    end List_Jobs;
 
@@ -2873,11 +2889,12 @@ package body Petal.Command_Launch is
 
    procedure Receive_Job_End
      (Block    : Boolean;
-      Received : out Boolean;
-      Ended    : out Natural)
+      Received : out Boolean)
    is
-      Params : aliased Rose.Invocation.Invocation_Record;
-      Answer : aliased Rose.Invocation.Invocation_Record;
+      Params   : aliased Rose.Invocation.Invocation_Record;
+      Answer   : aliased Rose.Invocation.Invocation_Record;
+      Position : Job_Maps.Cursor;
+      Job      : Job_Access := null;
 
       function Word (Index : Natural) return Rose.Words.Word
       is (if Rose.Invocation.Sent_Word_Count (Params) > Index
@@ -2889,7 +2906,6 @@ package body Petal.Command_Launch is
       Length      : Natural := 0;
    begin
       Received := False;
-      Ended := 0;
 
       if Job_End_Receive = Rose.Capabilities.Null_Capability then
          return;
@@ -2927,29 +2943,26 @@ package body Petal.Command_Launch is
          end;
       end if;
 
-      for Index in Jobs'Range loop
-         if Jobs (Index).Used
-           and then Jobs (Index).Identifier = Params.Identifier
-         then
-            Ended := Index;
-         end if;
-      end loop;
+      Position := Jobs.Find (Params.Identifier);
+      if Job_Maps.Has_Element (Position) then
+         Job := Job_Maps.Element (Position);
+      end if;
 
       Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
       Rose.System_Calls.Invoke_Capability (Answer);
 
-      if Ended = 0 then
+      if Job = null then
          return;
       end if;
 
       if Word (2) /= 0 then
-         End_Job (Ended, "failed: the launch call failed");
+         End_Job (Job, "failed: the launch call failed");
       elsif Word (0) = 0 then
-         End_Job (Ended, "completed");
+         End_Job (Job, "completed");
       elsif Length > 0 then
-         End_Job (Ended, "failed: " & Message (1 .. Length));
+         End_Job (Job, "failed: " & Message (1 .. Length));
       else
-         End_Job (Ended, "failed");
+         End_Job (Job, "failed");
       end if;
    end Receive_Job_End;
 
@@ -2957,8 +2970,7 @@ package body Petal.Command_Launch is
    -- Release_Bank_Of --
    ---------------------
 
-   procedure Release_Bank_Of (Slot : Natural) is
-      H : Held_Resources renames Held (Slot);
+   procedure Release_Bank_Of (H : in out Held_Resources) is
    begin
       if not H.Have_Bank then
          return;
@@ -2980,8 +2992,7 @@ package body Petal.Command_Launch is
    -- Release_Grants_Of --
    -----------------------
 
-   procedure Release_Grants_Of (Slot : Natural) is
-      H    : Held_Resources renames Held (Slot);
+   procedure Release_Grants_Of (H : in out Held_Resources) is
       User : Rose.Interfaces.Users.User.Client.User_Client;
       --  A client of the session's User cap, which is not closed: the
       --  cap is the session's.
@@ -3008,8 +3019,7 @@ package body Petal.Command_Launch is
    -- Release_Surface_Of --
    ------------------------
 
-   procedure Release_Surface_Of (Slot : Natural) is
-      H : Held_Resources renames Held (Slot);
+   procedure Release_Surface_Of (H : in out Held_Resources) is
    begin
       if not H.Have_Surface then
          return;
@@ -3077,8 +3087,6 @@ package body Petal.Command_Launch is
          Length  : Natural;
          Sudo    : String)
       is
-         Index : Natural := 0;
-
          function Image (N : Positive) return String;
 
          function Job_Name return String;
@@ -3114,11 +3122,11 @@ package body Petal.Command_Launch is
          begin
             if Given_Name.Last >= Given_Name.First then
                return Line (Given_Name.First .. Given_Name.Last);
-            elsif Find_Job (Base) = 0 then
+            elsif Find_Job (Base) = null then
                return Base;
             end if;
-            for N in 2 .. Max_Jobs + 1 loop
-               if Find_Job (Base & "-" & Image (N)) = 0 then
+            for N in 2 .. Positive'Last loop
+               if Find_Job (Base & "-" & Image (N)) = null then
                   return Base & "-" & Image (N);
                end if;
             end loop;
@@ -3131,50 +3139,45 @@ package body Petal.Command_Launch is
             return;
          end if;
 
-         for I in Jobs'Range loop
-            if not Jobs (I).Used then
-               Index := I;
-               exit;
-            end if;
-         end loop;
-
-         if Index = 0 then
-            Error ("petal has" & Max_Jobs'Image
-                   & " jobs already: wait for one, or cancel one");
-            return;
-         end if;
-
          declare
             Name  : constant String := Job_Name;
             Text  : constant String :=
               Line (Words (1).First .. Words (Count).Last);
-            J     : Job_Record renames Jobs (Index);
             Shown : constant Natural :=
               Natural'Min (Text'Length, Max_Job_Line);
+            Job   : Job_Access;
          begin
             if not Valid_Name (Name) then
                Error ("'" & Name & "' can't name a job: use up to"
                       & Max_Job_Name'Image
                       & " letters, digits, '-', '_' and '.'");
                return;
-            elsif Find_Job (Name) /= 0 then
+            elsif Find_Job (Name) /= null then
                Error ("there is a job " & Name & " already");
                return;
             end if;
 
-            J.Name (1 .. Name'Length) := Name;
-            J.Name_Length := Name'Length;
-            J.Line (1 .. Shown) := Text (Text'First .. Text'First + Shown - 1);
-            J.Line_Length := Shown;
-            Last_Identifier :=
-              (if Last_Identifier = Rose.Objects.Capability_Identifier'Last
-               then 1 else Last_Identifier + 1);
-            J.Identifier := Last_Identifier;
+            Job := new Job_Record;
+            Job.Name (1 .. Name'Length) := Name;
+            Job.Name_Length := Name'Length;
+            Job.Line (1 .. Shown) :=
+              Text (Text'First .. Text'First + Shown - 1);
+            Job.Line_Length := Shown;
+            loop
+               Last_Identifier :=
+                 (if Last_Identifier = Rose.Objects.Capability_Identifier'Last
+                  then 1 else Last_Identifier + 1);
+               exit when not Jobs.Contains (Last_Identifier);
+            end loop;
+            Job.Identifier := Last_Identifier;
 
-            Run_Command (Line, Command, Length, Sudo, Job => Index);
+            Run_Command (Line, Command, Length, Sudo, Job => Job);
 
-            if J.Used then
+            if Job.Started then
+               Jobs.Insert (Job.Identifier, Job);
                Ada_Text_IO.Put_Line (Name & ": started");
+            else
+               Free (Job);
             end if;
          end;
       end Start;
@@ -3315,7 +3318,7 @@ package body Petal.Command_Launch is
       Sudo         : String;
       Stage        : Natural := 0;
       Start_Before : access procedure (Started : out Boolean) := null;
-      Job          : Natural := 0)
+      Job          : Job_Access := null)
    is
       Words  : Word_Array;
       Count  : Natural := 0;
@@ -3713,20 +3716,18 @@ package body Petal.Command_Launch is
 
    procedure Wait_For_Jobs (Name : String) is
       Received : Boolean;
-      Ended    : Natural;
 
       function Done return Boolean
-      is (if Name = "" then (for all J of Jobs => not J.Used)
-          else Find_Job (Name) = 0);
+      is (if Name = "" then Jobs.Is_Empty else Find_Job (Name) = null);
 
    begin
-      if Name /= "" and then Find_Job (Name) = 0 then
+      if Name /= "" and then Find_Job (Name) = null then
          Error ("wait: there is no job " & Name);
          return;
       end if;
 
       while not Done loop
-         Receive_Job_End (Block => True, Received => Received, Ended => Ended);
+         Receive_Job_End (Block => True, Received => Received);
          if not Received then
             Error ("wait: cannot hear from the jobs");
             return;
