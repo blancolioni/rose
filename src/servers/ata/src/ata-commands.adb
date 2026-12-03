@@ -8,6 +8,20 @@ package body ATA.Commands is
    --  An ATAPI sector, read here rather than on the stack, which is a
    --  page in the boot servers (#1004). ATAPI sectors are 2048 bytes.
 
+   Max_Multiple_Sectors : constant := 16;
+   --  The most sectors for each interrupt, with READ and WRITE MULTIPLE
+   --  where the drive has them.  1 turns multiple mode off: a sector
+   --  for each interrupt, as without them.
+
+   Max_Command_Sectors : constant := 128;
+   --  The most sectors in one command: LBA28's sector count register
+   --  takes up to 255, and 128 is a whole number of blocks.
+
+   procedure Set_Multiple_Mode (Drive : ATA.Drives.ATA_Drive);
+   --  Once for each drive, on its first read or write, since the
+   --  drive's interrupts reach the server only once it is serving:
+   --  set the drive's block size for READ and WRITE MULTIPLE.
+
    Max_Status_Wait  : constant := 400;
    Warn_Status_Wait : constant := 100;
 
@@ -32,6 +46,7 @@ package body ATA.Commands is
      (Drive   : ATA.Drives.ATA_Drive;
       Write   : Boolean;
       LBA     : Rose.Devices.Block.Block_Address_Type;
+      Count   : Positive;
       Command : out ATA_Command);
 
    procedure Read_Sectors_ATAPI
@@ -285,55 +300,84 @@ package body ATA.Commands is
          return;
       end if;
 
-      for I in 1 .. Count loop
-         declare
-            use Rose.Interfaces.Storage.Block_Array;
-            Next : constant Block_Address_Type :=
-                     Address + Block_Address_Type (I - 1);
-         begin
-            Sector_Command (Drive, False, Next, Command);
+      Set_Multiple_Mode (Drive);
 
-            if not Send_Command (Drive, Command) then
-               ATA.Drives.Log (Drive, "sending read command failed");
-               return;
-            end if;
+      --  A command for up to Max_Command_Sectors, and an interrupt for
+      --  each block of Multiple sectors in it.
 
-            if not ATA.Drives.Wait_For_Interrupt (Drive) then
-               ATA.Drives.Log
-                 (Drive, "read: ready interrupt failed to arrive");
-               ATA.Drives.Set_Dead (Drive);
-               return;
-            end if;
-
-            if not Poll_Status_Bits
-              (Drive,
-               Busy => False,
-               DRQ  => True)
-            then
-               ATA.Drives.Log (Drive, "read: waiting for DRQ failed");
-               ATA.Drives.Set_Dead (Drive);
-               return;
-            end if;
-
+      declare
+         use Rose.Interfaces.Storage.Block_Array;
+         Done : Natural := 0;
+      begin
+         while Done < Count loop
             declare
-               use Rose.Words;
-               Data : Rose.Devices.Port_IO.Word_16_Array (1 .. 256);
+               N     : constant Positive :=
+                         Positive'Min (Count - Done, Max_Command_Sectors);
+               Next  : constant Block_Address_Type :=
+                         Address + Block_Address_Type (Done);
+               Left  : Natural := N;
             begin
-               Rose.Devices.Port_IO.Port_In_16 (Data_Port, Data);
-               for D of Data loop
-                  Index := Index + 1;
-                  Sectors (Index) := Storage_Element (D mod 256);
-                  Index := Index + 1;
-                  Sectors (Index) := Storage_Element (D / 256);
-               end loop;
-            end;
+               Sector_Command (Drive, False, Next, N, Command);
 
-            if not Check_Drive_OK (Drive) then
-               ATA.Drives.Log (Drive, "error detected after read");
-               return;
-            end if;
-         end;
-      end loop;
+               if not Send_Command (Drive, Command) then
+                  ATA.Drives.Log (Drive, "sending read command failed");
+                  return;
+               end if;
+
+               while Left > 0 loop
+                  declare
+                     Block : constant Positive :=
+                               Positive'Min
+                                 (Left,
+                                  Natural'Max
+                                    (1, ATA.Drives.Multiple (Drive)));
+                  begin
+                     if not ATA.Drives.Wait_For_Interrupt (Drive) then
+                        ATA.Drives.Log
+                          (Drive, "read: ready interrupt failed to arrive");
+                        ATA.Drives.Set_Dead (Drive);
+                        return;
+                     end if;
+
+                     if not Poll_Status_Bits
+                       (Drive,
+                        Busy => False,
+                        DRQ  => True)
+                     then
+                        ATA.Drives.Log (Drive, "read: waiting for DRQ failed");
+                        ATA.Drives.Set_Dead (Drive);
+                        return;
+                     end if;
+
+                     for S in 1 .. Block loop
+                        declare
+                           use Rose.Words;
+                           Data : Rose.Devices.Port_IO.Word_16_Array
+                             (1 .. 256);
+                        begin
+                           Rose.Devices.Port_IO.Port_In_16 (Data_Port, Data);
+                           for D of Data loop
+                              Index := Index + 1;
+                              Sectors (Index) := Storage_Element (D mod 256);
+                              Index := Index + 1;
+                              Sectors (Index) := Storage_Element (D / 256);
+                           end loop;
+                        end;
+                     end loop;
+
+                     Left := Left - Block;
+                  end;
+               end loop;
+
+               if not Check_Drive_OK (Drive) then
+                  ATA.Drives.Log (Drive, "error detected after read");
+                  return;
+               end if;
+
+               Done := Done + N;
+            end;
+         end loop;
+      end;
 
       Success := True;
 
@@ -474,6 +518,7 @@ package body ATA.Commands is
      (Drive   : ATA.Drives.ATA_Drive;
       Write   : Boolean;
       LBA     : Rose.Devices.Block.Block_Address_Type;
+      Count   : Positive;
       Command : out ATA_Command)
    is
       use type Rose.Devices.Block.Block_Address_Type;
@@ -481,8 +526,11 @@ package body ATA.Commands is
       --  LBA28 addresses the first 2 ** 28 blocks.  A drive with LBA48
       --  is given the rest with the commands' EXT forms (#325).
 
-      Ext : constant Boolean :=
-              ATA.Drives.Is_LBA48 (Drive) and then LBA >= 2 ** 28;
+      Ext   : constant Boolean :=
+                ATA.Drives.Is_LBA48 (Drive)
+                and then LBA + Rose.Devices.Block.Block_Address_Type (Count)
+                  - 1 >= 2 ** 28;
+      Multi : constant Boolean := ATA.Drives.Multiple (Drive) > 1;
    begin
       if ATA.Drives.Is_Atapi (Drive) then
          Command := (Command        => ATAPI_Packet,
@@ -494,17 +542,25 @@ package body ATA.Commands is
                      others         => <>);
       else
          Command := (Command      =>
-                       (if Ext
-                        then (if Write
-                              then ATA_Write_Sectors_Ext
-                              else ATA_Read_Sectors_Ext)
-                        elsif Write
-                        then ATA_Write_Sectors
-                        else ATA_Read_Sectors),
+                       (if Write
+                        then (if Ext
+                              then (if Multi
+                                    then ATA_Write_Multiple_Ext
+                                    else ATA_Write_Sectors_Ext)
+                              elsif Multi
+                              then ATA_Write_Multiple
+                              else ATA_Write_Sectors)
+                        else (if Ext
+                              then (if Multi
+                                    then ATA_Read_Multiple_Ext
+                                    else ATA_Read_Sectors_Ext)
+                              elsif Multi
+                              then ATA_Read_Multiple
+                              else ATA_Read_Sectors)),
                      Master       => ATA.Drives.Is_Master (Drive),
                      Use_LBA      => True,
                      LBA48        => Ext,
-                     Sector_Count => 1,
+                     Sector_Count => Rose.Words.Word_8 (Count),
                      LBA          => LBA,
                      others       => <>);
       end if;
@@ -680,6 +736,52 @@ package body ATA.Commands is
         (Command_Port, R_Control, Value);
    end Send_Control;
 
+   -----------------------
+   -- Set_Multiple_Mode --
+   -----------------------
+
+   procedure Set_Multiple_Mode (Drive : ATA.Drives.ATA_Drive) is
+      Count   : Natural := 1;
+      Command : ATA_Command;
+   begin
+      if ATA.Drives.Multiple (Drive) > 0 then
+         return;
+      end if;
+
+      ATA.Drives.Set_Multiple (Drive, 1);
+
+      --  The block size must be a power of two.
+
+      while Count * 2 <= ATA.Drives.Max_Multiple (Drive)
+        and then Count * 2 <= Max_Multiple_Sectors
+      loop
+         Count := Count * 2;
+      end loop;
+
+      if Count < 2 then
+         return;
+      end if;
+
+      Initialize_Command
+        (Command, ATA_Set_Multiple_Mode, ATA.Drives.Is_Master (Drive));
+      Command.Sector_Count := Rose.Words.Word_8 (Count);
+
+      if not Send_Command (Drive, Command) then
+         ATA.Drives.Log (Drive, "set multiple mode: sending failed");
+         return;
+      end if;
+
+      if not ATA.Drives.Wait_For_Interrupt (Drive)
+        or else not Poll_Status_Bits (Drive, Busy => False)
+        or else not Check_Drive_OK (Drive)
+      then
+         ATA.Drives.Log (Drive, "set multiple mode: refused");
+         return;
+      end if;
+
+      ATA.Drives.Set_Multiple (Drive, Count);
+   end Set_Multiple_Mode;
+
    ---------------------
    -- To_Select_Drive --
    ---------------------
@@ -763,49 +865,78 @@ package body ATA.Commands is
          return;
       end if;
 
-      for I in 1 .. Count loop
-         declare
-            use Rose.Interfaces.Storage.Block_Array;
-            Next : constant Block_Address_Type :=
-                     Address + Block_Address_Type (I - 1);
-         begin
-            Sector_Command (Drive, True, Next, Command);
+      Set_Multiple_Mode (Drive);
 
-            if not Send_Command (Drive, Command) then
-               ATA.Drives.Log (Drive, "sending write command failed");
-               return;
-            end if;
-
-            if not Poll_Status_Bits (Drive, DRQ => True) then
-               ATA.Drives.Log (Drive, "unresponsive after write");
-               ATA.Drives.Set_Dead (Drive);
-               return;
-            end if;
-
+      declare
+         use Rose.Interfaces.Storage.Block_Array;
+         Done : Natural := 0;
+      begin
+         while Done < Count loop
             declare
-               use Rose.Words;
-               Data : Rose.Devices.Port_IO.Word_16_Array (1 .. 256);
+               N     : constant Positive :=
+                         Positive'Min (Count - Done, Max_Command_Sectors);
+               Next  : constant Block_Address_Type :=
+                         Address + Block_Address_Type (Done);
+               Left  : Natural := N;
             begin
-               for D of Data loop
-                  D := Word_16 (Sectors (Index)) +
-                    256 * Word_16 (Sectors (Index + 1));
-                  Index := Index + 2;
+               Sector_Command (Drive, True, Next, N, Command);
+
+               if not Send_Command (Drive, Command) then
+                  ATA.Drives.Log (Drive, "sending write command failed");
+                  return;
+               end if;
+
+               --  The drive asks for each block with DRQ, and interrupts
+               --  when it has taken it.
+
+               while Left > 0 loop
+                  declare
+                     Block : constant Positive :=
+                               Positive'Min
+                                 (Left,
+                                  Natural'Max
+                                    (1, ATA.Drives.Multiple (Drive)));
+                  begin
+                     if not Poll_Status_Bits (Drive, DRQ => True) then
+                        ATA.Drives.Log (Drive, "unresponsive after write");
+                        ATA.Drives.Set_Dead (Drive);
+                        return;
+                     end if;
+
+                     for S in 1 .. Block loop
+                        declare
+                           use Rose.Words;
+                           Data : Rose.Devices.Port_IO.Word_16_Array
+                             (1 .. 256);
+                        begin
+                           for D of Data loop
+                              D := Word_16 (Sectors (Index)) +
+                                256 * Word_16 (Sectors (Index + 1));
+                              Index := Index + 2;
+                           end loop;
+                           Rose.Devices.Port_IO.Port_Out_16 (Data_Port, Data);
+                        end;
+                     end loop;
+
+                     if not ATA.Drives.Wait_For_Interrupt (Drive) then
+                        ATA.Drives.Log
+                          (Drive, "did not get interupt after write");
+                        return;
+                     end if;
+
+                     Left := Left - Block;
+                  end;
                end loop;
-               Rose.Devices.Port_IO.Port_Out_16 (Data_Port, Data);
+
+               if not Check_Drive_OK (Drive) then
+                  ATA.Drives.Log (Drive, "error detected after write");
+                  return;
+               end if;
+
+               Done := Done + N;
             end;
-
-            if not ATA.Drives.Wait_For_Interrupt (Drive) then
-               ATA.Drives.Log (Drive, "did not get interupt after write");
-               return;
-            end if;
-
-            if not Check_Drive_OK (Drive) then
-               ATA.Drives.Log (Drive, "error detected after write");
-               return;
-            end if;
-
-         end;
-      end loop;
+         end loop;
+      end;
       Success := True;
 
    end Write_Sectors;
