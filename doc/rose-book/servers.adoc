@@ -425,6 +425,7 @@ Used by:: Everything installed after it, as its standard output, and the shell, 
   When it is restored, it discards what was typed before the checkpoint (#523), and reads the new boot's command line again.
 * *It locks at every restore, once its lock is given out,* as `vga-console` does (#507).
   While it is locked, Ctrl+Alt+D does nothing.
+  On the display, its window is trellis's lock surface, and it unlocks trellis when it is unlocked, so the whole display locks with it (see <<Locked after a Restore>>).
 
 `restore` installs it straight after `screen`, with the screen's surface, only if there is a framebuffer.
 

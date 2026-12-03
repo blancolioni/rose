@@ -25,6 +25,7 @@ package Trellis_Server is
       Is_Screen       : Boolean;
       Cap_Set_Service : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
+      Lock            : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Take Root, a Surface or a Screen, as the surface to draw on: map
    --  its buffer, and, unless this version took over from another, draw
@@ -32,7 +33,8 @@ package Trellis_Server is
    --  Is_Screen is True if Root
    --  is the screen itself, and trellis is to draw the pointer's cursor
    --  on it (#589); a version that takes over has that from the state.
-   --  Served is the Display, and Control its Replaceable interface.
+   --  Served is the Display, Lock its Display_Lock (#507), and Control
+   --  its Replaceable interface.
    --  Cap_Set_Service is the cap set server's Constructor, for
    --  Rose.Replacement.
 
