@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-31
 - **Related:** #578 (this decision), project 54 (the implementation), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (the persistent console), [ADR 0006](0006-signals.md) (signals), [ADR 0013](0013-typed-streams.md) (typed streams), [ADR 0014](0014-banks.md) (banks)
-- **Amended by:** #653, where a holder that is a server is told of its surface's events by a signal, and reads them without waiting (section 2); #654, where the early messages are replayed on the screen when the console starts (section 1); #588, where the wheel is an event of its own (sections 4 and 7)
+- **Amended by:** #653, where a holder that is a server is told of its surface's events by a signal, and reads them without waiting (section 2); #654, where the early messages are replayed on the screen when the console starts (section 1); #588, where the wheel is an event of its own (sections 4 and 7); #586, where a terminal in a new window is the same user's session; #1270, where a session asks for a window with the console's Window_Opener; #1330, where a command draws on a surface of its own, which petal opens for it (after #1270's amendment)
 
 ## Context
 
@@ -166,6 +166,15 @@ Amended by #1270. A session can ask for a window too:
 - **The console rescinds it when the session ends.** The opener is attached once, and every copy that a session was given fails after the rescind, wherever it went; the copies for the next session work.
 - **The `terminal` command** asks for a window with it. The window program was `terminal`, and is now `window-terminal`, so that the command can have the name. In text mode petal gives the command a null cap, and it says that the console has no display server.
 - **No right is needed.** The opener is the authority, and only sessions at the console have it, as only they can type the chord.
+
+Amended by #1330. A command can draw on a surface of its own:
+
+- **The opener opens surfaces too.** `Screens.Surface_Opener` is a `Window_Opener` with one more operation, `Open_Surface`, which returns a new surface of the display server with nothing running on it. The console serves it on the session's opener object, so one cap does both and the rescind ends both. It fails as `Open_Window` does: with nobody signed in, off the display server, or when the session has eight windows. A surface counts as a window.
+- **Petal opens the surface for the command.** A command that draws has the `Screens.Surface_Service` role, whose cap is a `Screens.Surface`. Petal asks the opener for one before it calls the command, and releases it when the call returns or fails. If the command released it already, the release fails, and petal ignores that. So a command that crashes leaves no tile behind, which it would if it held an opener of its own, since the console can't see a client end. In text mode petal gives the null cap, and the command says that the console has no display server. A command gets one surface; a command that needs more is future work.
+- **No size is asked for.** The tiled layout decides it. The command reads it with `Get_Size`, and on a Size event it asks for the buffer again and redraws.
+- **The console counts the windows that are still there.** A closed window's surface is released by its program, and the console isn't told. When the session's eight slots are full, it asks each surface for its size and forgets those that fail, before it refuses.
+- **Close asks the command to end.** It returns, and petal releases the surface. A command that ignores Close keeps its tile until it ends or the session does.
+- **The shell waits** while a graphical command runs, as it does for any command. A script that opens one and goes on, such as the display's start script (#1327), runs it in the background (#142).
 
 ## Open questions
 

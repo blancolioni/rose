@@ -118,7 +118,7 @@ package Rose.Command_Signatures is
       Package_State_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
       Status_Service_Cap, Resolver_Service_Cap, Window_Service_Cap,
-      Other_Role_Cap);
+      Surface_Service_Cap, Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
    --  makes below its own for each command (ADR 0025, #517), the screen
@@ -134,8 +134,10 @@ package Rose.Command_Signatures is
    --  Status for the Remote_Hosts_Service and Status_Service roles
    --  (#297, #1188), dns's Resolver for the Resolver_Service role (#300),
    --  the console's Window_Opener for the session for the
-   --  Window_Service role, or the null cap when there is none (#1270), or
-   --  a role the shell does not supply.
+   --  Window_Service role, or the null cap when there is none (#1270), a
+   --  surface of the display server that petal opens for the command for
+   --  the Surface_Service role, or the null cap when there is no display
+   --  server (#1330), or a role the shell does not supply.
 
    type Role_Cap_Record is
       record

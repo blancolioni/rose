@@ -1,0 +1,13 @@
+command Rose.Core.Dial
+  : Caps.Create_Endpoint, Caps.Create_Signal, Time.Clock_Service,
+    Time.Timer_Service, Screens.Surface_Service
+  with Summary     => "Show a clock face in a window.",
+       Description => """
+          Dial draws a clock face in a window of the display server, and
+          moves its hands once a second, in UTC (#1330). It ends when the
+          window is closed, with Ctrl+Alt+W. Petal opens the window for
+          it, and releases it when dial ends. It fails if the console
+          isn't on the display server.
+          """
+is
+end Rose.Core.Dial;

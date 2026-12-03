@@ -28,6 +28,11 @@ package Surface_Console.Display is
    function Display_Server return Rose.Capabilities.Capability;
    --  The display server's Display, while the console is on it, or null.
 
+   procedure Create_Surface (Surface_Cap : out Rose.Capabilities.Capability);
+   --  A new surface of the display server, asked for as big as the screen,
+   --  which the layout cuts down (#586, #1330). It raises if the console
+   --  isn't on the display server, or if the server has no room.
+
    procedure Set_Requests (Signal : Rose.Capabilities.Capability);
    --  Signal is the console's signal cap for Ctrl+Alt+Return (#586),
    --  which the display server is given each time it is launched.

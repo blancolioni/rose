@@ -49,6 +49,12 @@ screen () {
     python3 "$HERE/fb-text.py" "$MONITOR"
 }
 
+face_pixels () {
+    # The number of pixels on the screen in the colour of dial's face
+    # (#1330), which nothing else draws.
+    python3 "$HERE/fb-count.py" "$MONITOR" 232 228 216
+}
+
 boot_with () {
     # boot_with ARGUMENT: boot the first entry of the disk's GRUB menu with
     # ARGUMENT added to the kernel's command line. Home is pressed for
@@ -200,6 +206,16 @@ type_text "terminal
 wait_for "no window opened" 20 \
     || fail "the terminal command didn't fail off the display server"
 
+# Dial asks petal for a surface of its own (#1330), which the console
+# refuses off the display server too.
+type_text "clear
+"
+sleep 2
+type_text "dial
+"
+wait_for "no window opened" 20 \
+    || fail "dial didn't fail off the display server"
+
 # The console on the display server (#655). Ctrl+Alt+D launches trellis on
 # the screen's surface and moves the console onto a surface of its, so the
 # keys come through trellis and the text is drawn through it; the console
@@ -271,6 +287,31 @@ echo "Closing the second window with Ctrl+Alt+W"
 sleep 5
 monitor "sendkey ctrl-alt-w"
 sleep 5
+
+# A command's own surface (#1330). Petal opens a surface for dial through
+# the console, and dial draws a clock face on it, in a colour that nothing
+# else uses. Ctrl+Alt+W closes the window, which ends dial: petal releases
+# the surface, and the console's petal is back.
+echo "Running dial in a window of its own"
+mark=$(console_mark)
+type_text "dial
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "dial didn't get a surface"
+sleep 5
+face=$(face_pixels)
+[ "${face:-0}" -ge 1000 ] \
+    || fail "dial's face isn't on the screen (${face:-no} pixels)"
+
+echo "Closing dial with Ctrl+Alt+W"
+monitor "sendkey ctrl-alt-w"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "dial's face is still on the screen (${face:-no} pixels)"
+type_text "echo after-di""al
+"
+wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
 
 echo "Moving the console back onto the screen"
 mark=$(console_mark)
