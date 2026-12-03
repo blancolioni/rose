@@ -1,4 +1,10 @@
+with System.Storage_Elements;
+
 with Rose.Console_IO;
+with Rose.Limits;
+
+with Mem.Calls;
+with Mem.Physical_Map;
 
 package body Mem.Shared_Pages is
 
@@ -23,16 +29,48 @@ package body Mem.Shared_Pages is
    --  from its region, and Unsaved if it has been written since the last
    --  checkpoint.
 
-   Table      : array (1 .. Max_Shared_Pages) of Shared_Page;
+   type Shared_Page_Array is array (1 .. Max_Shared_Pages) of Shared_Page;
+
+   type Index_Array is array (1 .. Max_Shared_Pages) of Positive;
+
+   type Released_Array is
+     array (1 .. Max_Shared_Pages) of Rose.Objects.Object_Id;
+
+   --  The tables are mapped into mem at these addresses when it starts,
+   --  from mem's own pages, as the page table is (#998), and not kept in
+   --  its image: 32 KB more in mem's image broke every install (#1364).
+   --  They come after the page table's, which end at 16#1240_0000#.
+
+   Table_Base       : constant := 16#1300_0000#;
+   By_Physical_Base : constant := 16#1310_0000#;
+   Released_Base    : constant := 16#1320_0000#;
+
+   --  Each table has 1 MB, and the largest, Table, needs 8192 entries of
+   --  under 32 bytes each.
+
+   Table : Shared_Page_Array
+     with Import, Address => System'To_Address (Table_Base);
    Used_Count : Natural := 0;
    --  The pages are Table (1 .. Used_Count), with no gaps: Release moves
-   --  the last into the place of the one it removes. So a search costs
-   --  the pages that are shared, not the size of the table, and a
-   --  checkpoint asks about every dirty page.
+   --  the last into the place of the one it removes.
 
-   Released       : array (1 .. Max_Shared_Pages) of Rose.Objects.Object_Id;
+   By_Physical : Index_Array
+     with Import, Address => System'To_Address (By_Physical_Base);
+   --  By_Physical (1 .. Used_Count) has the indices of Table
+   --  (1 .. Used_Count), in order of their physical pages, so that
+   --  Index_Of is a binary search. A checkpoint asks Is_Shared about
+   --  every dirty page, and its log index asks again for every leaf. A
+   --  framebuffer has 768 shared pages or more, and a linear search of
+   --  them kept mem in the index for seconds, while a fault waited
+   --  (#745).
+
+   Released : Released_Array
+     with Import, Address => System'To_Address (Released_Base);
    Released_Count : Natural := 0;
    --  The pages released since the last checkpoint.
+
+   --  Only the first Used_Count and Released_Count entries are read, so
+   --  the mapped pages need no clearing.
 
    procedure Add_Released (Page : Rose.Objects.Object_Id);
 
@@ -41,10 +79,19 @@ package body Mem.Shared_Pages is
       Success : out Boolean);
    --  Add Item at the end of the table, unless it is full.
 
+   function First_Position
+     (Physical : Rose.Addresses.Physical_Page_Address)
+      return Positive;
+   --  The first position in By_Physical (1 .. Used_Count) whose page isn't
+   --  below Physical, or Used_Count + 1 if there is none.
+
    function Index_Of
      (Physical : Rose.Addresses.Physical_Page_Address)
       return Natural;
    --  The entry for Physical, or zero.
+
+   function Position_Of (Index : Positive) return Positive;
+   --  The position of Table (Index) in By_Physical (1 .. Used_Count).
 
    -------------
    -- Acquire --
@@ -110,8 +157,15 @@ package body Mem.Shared_Pages is
       if Used_Count = Max_Shared_Pages then
          Success := False;
       else
-         Used_Count := Used_Count + 1;
-         Table (Used_Count) := Item;
+         declare
+            Position : constant Positive := First_Position (Item.Physical);
+         begin
+            By_Physical (Position + 1 .. Used_Count + 1) :=
+              By_Physical (Position .. Used_Count);
+            Used_Count := Used_Count + 1;
+            Table (Used_Count) := Item;
+            By_Physical (Position) := Used_Count;
+         end;
          Success := True;
       end if;
    end Append;
@@ -145,6 +199,31 @@ package body Mem.Shared_Pages is
       return 0;
    end Find;
 
+   --------------------
+   -- First_Position --
+   --------------------
+
+   function First_Position
+     (Physical : Rose.Addresses.Physical_Page_Address)
+      return Positive
+   is
+      Low  : Positive := 1;
+      High : Positive := Used_Count + 1;
+   begin
+      while Low < High loop
+         declare
+            Middle : constant Positive := Low + (High - Low) / 2;
+         begin
+            if Table (By_Physical (Middle)).Physical < Physical then
+               Low := Middle + 1;
+            else
+               High := Middle;
+            end if;
+         end;
+      end loop;
+      return Low;
+   end First_Position;
+
    --------------------------
    -- Has_Checkpoint_Pages --
    --------------------------
@@ -163,14 +242,66 @@ package body Mem.Shared_Pages is
      (Physical : Rose.Addresses.Physical_Page_Address)
       return Natural
    is
+      Position : constant Positive := First_Position (Physical);
    begin
-      for Index in 1 .. Used_Count loop
-         if Table (Index).Physical = Physical then
-            return Index;
-         end if;
-      end loop;
+      if Position <= Used_Count
+        and then Table (By_Physical (Position)).Physical = Physical
+      then
+         return By_Physical (Position);
+      end if;
       return 0;
    end Index_Of;
+
+   ----------------
+   -- Initialize --
+   ----------------
+
+   procedure Initialize is
+
+      Success : Boolean := True;
+
+      procedure Map_Pages
+        (Base  : System.Address;
+         Bytes : Natural);
+      --  Map pages of mem's own from Base, enough for Bytes.
+
+      ---------------
+      -- Map_Pages --
+      ---------------
+
+      procedure Map_Pages
+        (Base  : System.Address;
+         Bytes : Natural)
+      is
+         use System.Storage_Elements;
+         Page  : Rose.Addresses.Physical_Page_Address;
+      begin
+         for I in 0 .. (Bytes + Rose.Limits.Page_Size - 1)
+           / Rose.Limits.Page_Size - 1
+         loop
+            exit when not Success;
+            Mem.Physical_Map.Allocate_Page (Page, Success);
+            if Success then
+               Mem.Calls.Load_Page
+                 (Page,
+                  Base + Storage_Offset (I * Rose.Limits.Page_Size));
+            end if;
+         end loop;
+      end Map_Pages;
+
+   begin
+      Map_Pages (Table'Address,
+                 Shared_Page_Array'Size / System.Storage_Unit);
+      Map_Pages (By_Physical'Address,
+                 Index_Array'Size / System.Storage_Unit);
+      Map_Pages (Released'Address,
+                 Released_Array'Size / System.Storage_Unit);
+
+      if not Success then
+         Rose.Console_IO.Put_Line
+           ("mem: no memory for the shared page table");
+      end if;
+   end Initialize;
 
    ---------------
    -- Is_Shared --
@@ -215,6 +346,23 @@ package body Mem.Shared_Pages is
       end loop;
    end Iterate_Unsaved;
 
+   -----------------
+   -- Position_Of --
+   -----------------
+
+   function Position_Of (Index : Positive) return Positive is
+      Position : Positive := First_Position (Table (Index).Physical);
+   begin
+
+      --  Two entries never have the same physical page, so this is the
+      --  first position, but stepping on keeps it right if they did.
+
+      while Position < Used_Count and then By_Physical (Position) /= Index loop
+         Position := Position + 1;
+      end loop;
+      return Position;
+   end Position_Of;
+
    -------------
    -- Release --
    -------------
@@ -239,6 +387,20 @@ package body Mem.Shared_Pages is
          Last := True;
          Modified := Table (Index).Modified;
          Add_Released (Table (Index).Page);
+
+         --  Both positions are found before By_Physical changes. The last
+         --  entry moves to Index, so its position names Index from now on.
+
+         declare
+            Removed : constant Positive := Position_Of (Index);
+         begin
+            if Index /= Used_Count then
+               By_Physical (Position_Of (Used_Count)) := Index;
+            end if;
+            By_Physical (Removed .. Used_Count - 1) :=
+              By_Physical (Removed + 1 .. Used_Count);
+         end;
+
          Table (Index) := Table (Used_Count);
          Table (Used_Count) := (others => <>);
          Used_Count := Used_Count - 1;

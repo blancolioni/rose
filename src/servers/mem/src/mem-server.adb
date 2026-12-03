@@ -685,6 +685,7 @@ package body Mem.Server is
 
       Mem.Calls.Load_Memory_Map;
       Mem.Page_Table.Initialize;
+      Mem.Shared_Pages.Initialize;
 
       --  Before any checkpoint, which can start as soon as processes run
       --  (ADR 0030, section 6).
