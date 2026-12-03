@@ -1,0 +1,24 @@
+--  The lock of a persistent console (ADR 0018, section 5, #507). A console
+--  that has given out its lock locks itself at every restore: it shows
+--  the lock's screen, and holds the session's reads. The lock process,
+--  which holds this interface, gives the lock's terminal to login, and
+--  unlocks the console when the session's user has given their password.
+--  The console gives it out once (Screens.Lockable_Terminal).
+
+interface Screens.Console_Lock is
+
+   function Lock_Terminal return interface Screens.Terminal;
+   --  The lock's terminal, for the lock prompt. It writes to the lock's
+   --  screen, and its reads are served only while the console is locked.
+
+   function Is_Locked return Boolean;
+   --  True if the console is locked. The lock process may hear of a
+   --  restore after it has unlocked the console: a restore while it was
+   --  in a call reaches it when it next receives.
+
+   procedure Unlock;
+   --  Show the session's screen, with what the session wrote while the
+   --  console was locked, and let the session's reads go ahead. Nothing
+   --  happens if the console isn't locked.
+
+end Screens.Console_Lock;

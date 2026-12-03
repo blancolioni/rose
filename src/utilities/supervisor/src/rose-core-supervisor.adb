@@ -23,6 +23,8 @@ procedure Rose.Core.Supervisor
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
    Sessions         : in out Rose.Interfaces.Screens.Session_Console
      .Session_Console_Object'Class;
+   Lock             : in out Rose.Interfaces.Screens.Session_Lock
+     .Session_Lock_Object'Class;
    Control          : out Rose.Capabilities.Capability)
 is
 begin
@@ -45,5 +47,6 @@ begin
       Resolver => Resolver_Service.Resolver_Cap,
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
+      Lock     => Lock.Session_Lock_Cap,
       Control  => Control);
 end Rose.Core.Supervisor;

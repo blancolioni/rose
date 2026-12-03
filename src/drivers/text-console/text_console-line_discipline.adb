@@ -143,6 +143,12 @@ package body Text_Console.Line_Discipline is
    end Echo;
 
    -------------
+   -- Echoing --
+   -------------
+
+   function Echoing return Boolean is (Echo_Input);
+
+   -------------
    -- Editing --
    -------------
 

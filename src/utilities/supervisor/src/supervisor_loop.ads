@@ -17,6 +17,7 @@ package Supervisor_Loop is
       Resolver : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
+      Lock     : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
    --  Keep the caps that login and the sessions are given: the console's
    --  Terminal, the command registry, the timer, the clock, the rights
@@ -25,8 +26,10 @@ package Supervisor_Loop is
    --  is no network, and auth.
    --  Sessions is the console's
    --  Session_Console, which is given each session's caps so that it can
-   --  open windows for it (#586), or null. Serve Restorable and
-   --  Supervisor, whose interface cap is Control.
+   --  open windows for it (#586), or null. Lock is the lock process's
+   --  Session_Lock, which is told the user of each session (#507), or
+   --  null. Serve Restorable and Supervisor, whose interface cap is
+   --  Control.
 
    procedure Start_Server
      with No_Return;

@@ -1,10 +1,11 @@
 --  The persistent console on a surface (#653), which can move onto a
 --  surface of the display server and back (#655). The console publishes
---  this interface in place of Terminal, its ancestor, so that the
+--  this interface in place of Terminal, an ancestor, so that the
 --  installer can reach both: it takes Terminal as the ancestor, as it
---  takes the keyboard from the ps2 driver's Input_Controller.
+--  takes the keyboard from the ps2 driver's Input_Controller. Its
+--  parent is Lockable_Terminal, whose lock the installer takes (#507).
 
-interface Screens.Surface_Console : Screens.Terminal is
+interface Screens.Surface_Console : Screens.Lockable_Terminal is
 
    procedure Set_Display_Server
      (Server          : interface Processes.Launch;
