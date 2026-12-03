@@ -80,6 +80,11 @@ package body ATA.Drives is
 
          Drive.LBA48 := (Id_Buffer (84) and 2 ** 10) /= 0;
 
+         --  Word 47's low byte is the most sectors for each interrupt
+         --  in READ and WRITE MULTIPLE.
+
+         Drive.Max_Multiple := Natural (Id_Buffer (48) mod 256);
+
          declare
             Sector_Count : Word_64 :=
                              Word_64 (Id_Buffer (61))
@@ -316,6 +321,18 @@ package body ATA.Drives is
    begin
       Drive.Dead := True;
    end Set_Dead;
+
+   ------------------
+   -- Set_Multiple --
+   ------------------
+
+   procedure Set_Multiple
+     (Drive : ATA_Drive;
+      Count : Natural)
+   is
+   begin
+      Drive.Multiple := Count;
+   end Set_Multiple;
 
    ----------------
    -- Set_Status --
