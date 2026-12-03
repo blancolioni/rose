@@ -104,26 +104,10 @@ you would call ready for production.
 
 ## Screenshots
 
-<img src="doc/images/install-scan.png" alt="the installer scanning the disk">
+<img width="818" height="614" alt="image" src="https://github.com/user-attachments/assets/9cdcca70-609e-4fb4-b43a-e2af45c31542" />
 
-The first boot from the iso.  The bar at the top contains the name of the system, the amount of allocated kernel memory, the total available memory, the currently running process, the number of page faults, and the up time.  The PCI and ATA servers find the disk, and `scan` partitions it.
+On the left, demonstration of typed streams - the `list` command produces a stream of `File_Info` records, which can be rendered as text, or piped to another command, like `sort`.  Then we check the network, looks like google is up.
 
-<img src="doc/images/install-restore.png" alt="restore installing the system image">
+On the right, playing Zork I.  Have not gotten very far yet.
 
-`restore` creates the system image on the new store, installing each driver and utility.
-
-<img src="doc/images/install-bootloader.png" alt="restore writing the boot loader">
-
-When it has finished, it writes the boot loader to the disk.
-
-<img src="doc/images/restore-checkpoint.png" alt="booting from the checkpoint">
-
-On the next boot, from the disk, the log is consistent and the system is restored from its checkpoint.
-
-<img src="doc/images/petal.png" alt="logging in and running petal">
-
-After login, a petal shell starts.  I typed a few commands, and received results.  `ls` isn't a command; `list` is.
-
-<img src="doc/images/petal-power-cycle.png" alt="the same screen after a power cycle">
-
-The same screen after a power cycle.  Look at the up time: the machine has just started again, but the session, including the screen, is exactly as it was, because Rose is persistent.
+The pretty rose is the default mouse pointer.
