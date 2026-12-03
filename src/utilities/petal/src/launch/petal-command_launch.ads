@@ -53,5 +53,19 @@ package Petal.Command_Launch is
    --  the next one's standard input, through a pipe. Only the last can
    --  redirect its output, and then the file changes only if every
    --  command completes.
+   --
+   --  A last word that starts with & runs the command in the background,
+   --  as a job named by the rest of the word, or by the command's name if
+   --  there is none, and petal goes on at once. jobs lists the jobs, wait
+   --  NAME waits for one, wait for all of them, and cancel NAME ends one
+   --  (ADR 0002, section 8, as amended by #142). A pipeline, a
+   --  redirection, standard input, the Console role, records written to
+   --  the console, and files that petal opens for the command are refused
+   --  in the background.
+
+   procedure Collect_Jobs;
+   --  Report each job that has ended since the last call, and release
+   --  what petal kept for it. Run does this before each line; the reader
+   --  does it before each prompt.
 
 end Petal.Command_Launch;
