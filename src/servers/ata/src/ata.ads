@@ -31,6 +31,14 @@ package ATA is
 
    Set_Timeout_Cap     : Rose.Capabilities.Capability;
 
+   --  Bus-master DMA (#1233): BAR 4's ports, and the DMA pages.  Null if
+   --  init has no IDE controller to give them for.
+
+   BM_In_8_Cap         : Rose.Capabilities.Capability;
+   BM_Out_8_Cap        : Rose.Capabilities.Capability;
+   BM_Out_32_Cap       : Rose.Capabilities.Capability;
+   DMA_Pages_Cap       : Rose.Capabilities.Capability;
+
    Primary_Endpoint   : constant := 16#A3AD_150D#;
    Secondary_Endpoint : constant := 16#5C52_EAF3#;
 
