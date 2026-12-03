@@ -321,6 +321,43 @@ if echo "$table" | grep -q "^petal: "; then
     fail "petal reported an error running list //library | sort -r name"
 fi
 
+# Records to a command that reads text go through render, in canonical
+# form: one JSON object to a line (ADR 0055, section 3). Text to a
+# command that reads records is refused at the prompt, before anything
+# starts. A stage whose output is closed under it, because the stage
+# after it ended first, fails quietly (ADR 0055, section 4): echo
+# doesn't read its input, and zork1.z3 is bigger than a pipe holds.
+mark=$(console_mark)
+type_text "list //library | cat
+"
+wait_for_console '"name": *"stories"' 60 "$mark" \
+    || fail "list //library | cat did not show canonical lines"
+type_text "echo adapter done
+"
+wait_for_console "^adapter done" 30 "$mark" \
+    || fail "petal did not come back from list //library | cat"
+if console_since "$mark" | grep -q "^petal: "; then
+    fail "petal reported an error running list //library | cat"
+fi
+mark=$(console_mark)
+type_text "cat //system/version | sort name
+"
+wait_for_console "reads records, and the command before it writes text" \
+    30 "$mark" \
+    || fail "cat //system/version | sort name was not refused"
+mark=$(console_mark)
+type_text "cat //library/stories/zork1.z3 | echo closed done
+"
+wait_for_console "^closed done" 60 "$mark" \
+    || fail "cat //library/stories/zork1.z3 | echo did not finish"
+type_text "echo after closed
+"
+wait_for_console "^after closed" 30 "$mark" \
+    || fail "petal did not come back from a closed pipe"
+if console_since "$mark" | grep -q "^petal: "; then
+    fail "petal reported the failure of a stage whose pipe was closed"
+fi
+
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 

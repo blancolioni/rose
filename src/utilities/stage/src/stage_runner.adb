@@ -59,8 +59,20 @@ package body Stage_Runner is
    --  write as much of it as fits into the buffer that the call lent
    --  writable, and send its length.
 
-   procedure Release (Cap : Rose.Capabilities.Capability);
-   --  Release the stream end Cap, if it isn't null.
+   procedure Reply_Result
+     (Params  : Rose.Invocation.Invocation_Record;
+      Status  : Rose.Words.Word;
+      Message : Storage_Array;
+      Closed  : Boolean);
+   --  Answer petal's Wait in Params with three words: the command's
+   --  Status, the length of Message, written as Reply writes it, or 0,
+   --  and 1 if the command's output was Closed, else 0.
+
+   procedure Release
+     (Cap      : Rose.Capabilities.Capability;
+      Released : out Boolean);
+   --  Release the stream end Cap, if it isn't null. Released is False if
+   --  Cap was a stream end that was already gone.
 
    ------------------
    -- Receive_Call --
@@ -104,20 +116,25 @@ package body Stage_Runner is
    -- Release --
    -------------
 
-   procedure Release (Cap : Rose.Capabilities.Capability) is
+   procedure Release
+     (Cap      : Rose.Capabilities.Capability;
+      Released : out Boolean)
+   is
       Writer : Rose.Interfaces.Streams.Releasable_Writer.Client
         .Releasable_Writer_Client;
    begin
+      Released := True;
       if Cap /= Rose.Capabilities.Null_Capability then
          Writer.Open (Cap);
          Writer.Close;
       end if;
    exception
 
-      --  A writer that is already gone has nothing to end.
+      --  A writer that is already gone has nothing to end: a pipe's
+      --  writer goes when its reader is released (ADR 0055, section 1).
 
       when others =>
-         null;
+         Released := False;
    end Release;
 
    -----------
@@ -150,6 +167,39 @@ package body Stage_Runner is
       Rose.System_Calls.Invoke_Capability (Answer);
    end Reply;
 
+   ------------------
+   -- Reply_Result --
+   ------------------
+
+   procedure Reply_Result
+     (Params  : Rose.Invocation.Invocation_Record;
+      Status  : Rose.Words.Word;
+      Message : Storage_Array;
+      Closed  : Boolean)
+   is
+      Answer : aliased Rose.Invocation.Invocation_Record;
+      Length : Storage_Count := 0;
+   begin
+      Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
+      Rose.System_Calls.Send_Word (Answer, Status);
+      if Message'Length > 0
+        and then Params.Control.Flags (Rose.Invocation.Send_Buffer)
+        and then Params.Control.Flags (Rose.Invocation.Writable_Buffer)
+      then
+         Length := Storage_Count'Min (Message'Length, Params.Buffer_Length);
+         declare
+            Lent : Storage_Array (1 .. Length)
+              with Import, Address => Params.Buffer_Address;
+         begin
+            Lent := Message (Message'First .. Message'First + Length - 1);
+         end;
+      end if;
+      Rose.System_Calls.Send_Word (Answer, Rose.Words.Word (Length));
+      Rose.System_Calls.Send_Word
+        (Answer, Rose.Words.Word'(if Closed then 1 else 0));
+      Rose.System_Calls.Invoke_Capability (Answer);
+   end Reply_Result;
+
    ---------
    -- Run --
    ---------
@@ -164,6 +214,9 @@ package body Stage_Runner is
         (others => Rose.Capabilities.Null_Capability);
       Status   : Rose.Words.Word := 0;
       Length   : Storage_Count := 0;
+      Closed   : Boolean := False;
+      --  The last cap to release, the pipe's writer, was already gone:
+      --  the stage after this one ended first.
    begin
       --  1. The command, and what to release when it ends.
 
@@ -237,7 +290,14 @@ package body Stage_Runner is
       --  The command has ended, and so has its output.
 
       for Cap of Releases loop
-         Release (Cap);
+         if Cap /= Rose.Capabilities.Null_Capability then
+            declare
+               Released : Boolean;
+            begin
+               Release (Cap, Released);
+               Closed := not Released;
+            end;
+         end if;
       end loop;
 
       --  3. Petal waits for the command.
@@ -253,7 +313,7 @@ package body Stage_Runner is
             Rose.System_Calls.Invoke_Capability (Answer);
          end;
       else
-         Reply (Wait, Status, Buffer (1 .. Length));
+         Reply_Result (Wait, Status, Buffer (1 .. Length), Closed);
       end if;
    end Run;
 

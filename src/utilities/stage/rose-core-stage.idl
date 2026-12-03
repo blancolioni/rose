@@ -8,7 +8,9 @@ command Rose.Core.Stage
           make it itself. Stage replies at once, makes the call, and
           waits for it in petal's place. When the command ends, stage
           releases those caps, which ends the next stage's input. Petal's
-          third call waits for that, and gets the command's reply.
+          third call waits for that, and gets the command's reply, and
+          whether the last of those caps was already gone: the pipe was
+          closed while the command was still writing to it.
           Stage is started by petal, not from the prompt: run there, it
           fails.
           """
