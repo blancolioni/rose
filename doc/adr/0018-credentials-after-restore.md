@@ -1,8 +1,9 @@
 # 18. Credentials after a restore
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-30
-- **Related:** [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0003](0003-directories-files-and-users.md) (users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (persistent console), [ADR 0015](0015-process-ownership.md) (sessions), #453 (login), #455 (auth), #457 (login command), #507 (console lock), #508 (suspending a login's caps)
+- **Amended by:** #1355, at its acceptance: the supervisor (#512, #526) runs the lock prompt from an open call (#1068), and with a display server the whole display locks (section 2)
+- **Related:** [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0003](0003-directories-files-and-users.md) (users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (persistent console), [ADR 0015](0015-process-ownership.md) (sessions), [ADR 0022](0022-display-server.md) (the display server), [ADR 0043](0043-ada-tasks-as-user-level-threads.md) (open calls, section 3), #453 (login), #455 (auth), #457 (login command), #507 (console lock), #508 (suspending a login's caps), #512 and #526 (the supervisor), #1068 (open calls)
 
 ## Context
 
@@ -23,17 +24,21 @@ This is a case of something more general. A restore stretches time and can chang
 
 After a restore, nobody is authenticated until they authenticate again. The session itself is kept: its processes, their memory and their caps are as the checkpoint left them. A user who unlocks the session finds their jobs still running.
 
-### 2. The console locks, before it handles any input
+### 2. The screen locks, and the supervisor asks for the password again
 
-vga-console is `Restorable`, and the kernel delivers `Restored` before anything else it receives (ADR 0004). On `Restored` it locks:
+**The console and the display lock themselves.** Both consoles (vga-console and surface-console) are `Restorable`, and the display server, trellis, becomes `Restorable` too. The kernel delivers `Restored` before anything else they receive (ADR 0004). On `Restored` each one locks, before it handles any input:
 
-- **It shows a lock screen.** It doesn't redraw the screen it saved.
-- **It doesn't deliver input to the session.** The console is the line discipline (ADR 0005, #454), so keystrokes reach the lock prompt and not petal.
-- **The unlock check is `Auth.Login` for the session's user,** so only their password unlocks it.
-- **On success it unlocks:** it redraws its saved screen and delivers input again.
-- **The lock is part of the console's saved state.** A checkpoint taken while locked restores locked, and a restore always locks, whatever the checkpoint held.
+- **The console shows a lock screen.** It doesn't redraw the screen it saved, and it doesn't deliver input to the session's reads. It already empties its input at a restore (#523).
+- **trellis locks the whole display.** It hides every surface, the session's windows among them, shows only the console's surface, and sends keys only to it. A system without a display server has only the console to lock.
+- **The lock is part of their saved state.** A checkpoint taken while locked restores locked, and a restore always locks, whatever the checkpoint held.
+- **Only the supervisor unlocks them,** with a cap that nothing else holds.
 
-The console doesn't check passwords itself. It is a driver, and `auth` is where credentials are. The lock prompt belongs to something that holds an `Auth` client for the session's user. It can't be `login`, which is blocked in its call to petal, so `login` registers a prompt with the console when it starts a session (#507).
+**The supervisor runs the prompt.** The supervisor (#512, #526) waits for the session in its call to petal. It makes that call an open call (#1068, ADR 0043, section 3) and then receives, so a restore notice reaches it during a session, before the call's reply. On `Restored`:
+
+- **During a session,** it launches `login` in lock mode for the session's user. `login` asks only for the password and checks it with `Auth.Login` for that user, so only their password unlocks. On success the supervisor unlocks the console and trellis. The console redraws its saved screen, trellis shows the surfaces again, and input goes to the session. The supervisor then receives again, and the session's reply comes as it would have.
+- **At the login prompt,** there is no session to lock. The transient login's call fails, as it does now (#526), and the supervisor unlocks the console and launches `login` again.
+
+`login` stays transient in lock mode, so the password it reads never reaches a checkpoint. A restore while the lock prompt is asking ends that `login` too, and the supervisor launches it again, still locked. Neither the console nor trellis checks passwords: `auth` is where credentials are, and the supervisor holds the `Auth` that `login` is given.
 
 ### 3. A login's caps are held so that `auth` can suspend them
 
@@ -53,7 +58,9 @@ The lock stops input and hides the screen. Suspension stops the authority that p
 
 - **The session survives a restore.** A user who unlocks it finds their jobs, as a screen lock does. A restore stays an ordinary event and doesn't cost anyone their work.
 - **Jobs keep running while the console is locked,** until they use a suspended cap. A job that holds only caps that aren't from the login, such as a computation, is not stopped.
-- **`login` gets more complicated.** It has to give the console a way to prompt, because it is blocked in a call.
+- **`login` gains a lock mode,** which asks for one user's password and nothing else.
+- **The supervisor needs open calls (#1068).** Until then it is blocked in the call for the whole session and hears of a restore only when the session ends, so the lock prompt waits for the kernel work.
+- **trellis and the consoles gain a lock,** which only the supervisor can open, and trellis becomes `Restorable`.
 - **The kernel gains suspension.** A flag on derivation records, checked on every invocation of a derived cap and saved in the checkpoint. It depends on the derive operation (#115).
 - **Caps outside the chain are not suspended.** The console, `Find_Command` and similar caps don't come from the login, which is right. Caps that a process obtains by calling a suspended cap are in the chain only if they are derived from it.
 - **Memory and hardware caps can't be suspended this way** (ADR 0001, layers 2 and 3). A process with a mapped page keeps it.
@@ -65,6 +72,9 @@ The lock stops input and hides the screen. Suspension stops the authority that p
 - **Each process drops its credentials on `Restored`.** It would need every process to cooperate. A process that doesn't is the one the user needs protection from.
 - **Rescind the login's caps, and issue new ones after authentication.** It works with what ADR 0001 has, but the holders have to be given the new caps, and petal holds the old `User` as an argument it can't replace. Suspension keeps the caps.
 - **Lock only petal, not the console.** Petal is the user's own process and can't be relied on to hide what the console redraws or to refuse input.
+- **`login` registers a prompt with the console when it starts a session.** This was the decision as first proposed, when `login` launched petal and waited for it. Since #526 `login` is transient and hands the user to the supervisor, so nothing of it is left to register.
+- **A separate lock process,** persistent and `Restorable`, that keeps receiving and is told the session's user at the start of each session. It needs no kernel work, but it is one more process holding an `Auth`, and it duplicates what the supervisor already knows about the session.
+- **Lock only the console under a display server.** The session's windows would stay on the screen and take keys.
 - **Decide by how long the machine was down.** A restore doesn't know how much time has passed, or whether the person at the keyboard changed.
 
 ## Open questions
@@ -75,8 +85,12 @@ The lock stops input and hides the screen. Suspension stops the authority that p
 - **Suspension in the kernel.** Whether it is a new kernel operation, or can be done with rescind and reissue at the cost of replacing caps, as in the alternatives.
 - **Caps already passed on.** A server that was sent a cap before it was suspended keeps what it did with it. A suspension doesn't reach into a server's own state.
 - **More than one console.** Each would lock for its own session.
+- **How the unlock reaches trellis.** The supervisor holds the console, and the console launches trellis (#655), so the console may pass the unlock on, or the supervisor may be given a cap of trellis's own.
+- **Drawing while locked.** Windows that draw to a hidden surface: trellis keeps the drawing, or the surface's owner draws again after the unlock.
 
 ## Follow-up work
 
+- Kernel: several open calls per process (#1068), so that the supervisor hears of a restore during a session.
 - Console: lock on restore, and unlock by authenticating again (#507).
 - Credentials after a restore: suspend a login's caps until the user authenticates again (#508).
+- Tracker: 0.5.0, login after a restore (#1355).
