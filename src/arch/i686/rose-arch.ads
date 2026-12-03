@@ -22,6 +22,12 @@ package Rose.Arch is
      (Port  : Word_16)
       return Word_16;
 
+   procedure Port_In_16_Block
+     (Port    : Word_16;
+      Address : System.Address;
+      Count   : Natural);
+   --  Read Count words from Port into memory at Address (rep insw)
+
    function Port_In_32
      (Port  : Word_16)
       return Word_32;
@@ -33,6 +39,12 @@ package Rose.Arch is
    procedure Port_Out_16
      (Port  : Word_16;
       Value : Word_16);
+
+   procedure Port_Out_16_Block
+     (Port    : Word_16;
+      Address : System.Address;
+      Count   : Natural);
+   --  Write Count words from memory at Address to Port (rep outsw)
 
    procedure Port_Out_32
      (Port  : Word_16;

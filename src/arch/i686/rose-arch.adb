@@ -172,6 +172,30 @@ package body Rose.Arch is
       return Result;
    end Port_In_16;
 
+   ----------------------
+   -- Port_In_16_Block --
+   ----------------------
+
+   procedure Port_In_16_Block
+     (Port    : Word_16;
+      Address : System.Address;
+      Count   : Natural)
+   is
+      Last_Address : System.Address;
+      Left         : Word_32;
+      pragma Warnings (Off, Last_Address);
+      pragma Warnings (Off, Left);
+   begin
+      Asm ("cld" & ASCII.LF & ASCII.HT & "rep insw",
+           Outputs  => (System.Address'Asm_Output ("=D", Last_Address),
+                        Word_32'Asm_Output ("=c", Left)),
+           Inputs   => (System.Address'Asm_Input ("0", Address),
+                        Word_32'Asm_Input ("1", Word_32 (Count)),
+                        Word_16'Asm_Input ("d", Port)),
+           Clobber  => "memory",
+           Volatile => True);
+   end Port_In_16_Block;
+
    ----------------
    -- Port_In_32 --
    ----------------
@@ -221,6 +245,30 @@ package body Rose.Arch is
                         Word_16'Asm_Input ("d", Port)),
            Volatile => True);
    end Port_Out_16;
+
+   -----------------------
+   -- Port_Out_16_Block --
+   -----------------------
+
+   procedure Port_Out_16_Block
+     (Port    : Word_16;
+      Address : System.Address;
+      Count   : Natural)
+   is
+      Last_Address : System.Address;
+      Left         : Word_32;
+      pragma Warnings (Off, Last_Address);
+      pragma Warnings (Off, Left);
+   begin
+      Asm ("cld" & ASCII.LF & ASCII.HT & "rep outsw",
+           Outputs  => (System.Address'Asm_Output ("=S", Last_Address),
+                        Word_32'Asm_Output ("=c", Left)),
+           Inputs   => (System.Address'Asm_Input ("0", Address),
+                        Word_32'Asm_Input ("1", Word_32 (Count)),
+                        Word_16'Asm_Input ("d", Port)),
+           Clobber  => "memory",
+           Volatile => True);
+   end Port_Out_16_Block;
 
    -----------------
    -- Port_Out_32 --
