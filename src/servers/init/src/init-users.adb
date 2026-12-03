@@ -734,6 +734,77 @@ package body Init.Users is
       Rose.Interfaces.Files.Kind_Registry.Client.Close (Registry);
    end Start_Kinds;
 
+   ----------------
+   -- Start_Lock --
+   ----------------
+
+   function Start_Lock
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Timer           : Rose.Capabilities.Capability;
+      Console_Lock    : Rose.Capabilities.Capability;
+      Auth            : Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "lock");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Control := Rose.Capabilities.Null_Capability;
+      if Launch_Cap = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its roles' caps and its Console_Lock and Auth arguments, as
+      --  src/utilities/lock/rose-core-lock.idl declares them, each named
+      --  (ADR 0052); and its result, Control.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Console_Lock");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Rose.Init_Capabilities.Create_Signal_Cap,
+          Commands,
+          Timer,
+          Console_Lock,
+          Auth));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return False;
+      end if;
+
+      Control := Params.Caps (0);
+      return True;
+   end Start_Lock;
+
    ------------------
    -- Start_Rights --
    ------------------
@@ -817,6 +888,7 @@ package body Init.Users is
       Resolver        : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
+      Lock            : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
       return Boolean
    is
@@ -861,6 +933,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Resolver_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
       Rose.System_Calls.Send_Caps
         (Params,
          (Console,
@@ -876,7 +949,8 @@ package body Init.Users is
           Status,
           Resolver,
           Auth,
-          Sessions));
+          Sessions,
+          Lock));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 1);

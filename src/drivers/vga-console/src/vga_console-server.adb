@@ -5,6 +5,7 @@ with Interfaces;
 
 with Rose.Capabilities;
 with Rose.Keys;
+with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
@@ -12,6 +13,10 @@ with Rose.Words;
 with Rose.Interfaces.Devices.Event_Listener.Server;
 with Rose.Interfaces.Devices.Event_Source.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Screens.Console_Lock.Client;
+with Rose.Interfaces.Screens.Console_Lock.Server;
+with Rose.Interfaces.Screens.Lockable_Terminal.Server;
+with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Screens.Terminal.Server;
 
 with Text_Console;
@@ -22,16 +27,35 @@ with VGA_Console.Screen;
 
 package body VGA_Console.Server is
 
-   --  The console is one object, the terminal (#454): it draws what it is
-   --  written, it listens to the keyboard's events, and its line
-   --  discipline gives what is typed to whoever reads it. It also gets the
-   --  restore notification (ADR 0004).
+   use type Text_Console.Screen_Kind;
+
+   package Terminal_Server renames
+     Rose.Interfaces.Screens.Lockable_Terminal.Server;
+   package Lock_Terminal_Server renames
+     Rose.Interfaces.Screens.Terminal.Server;
+   package Lock_Server renames
+     Rose.Interfaces.Screens.Console_Lock.Server;
+
+   --  The console is the terminal (#454): it draws what it is written, it
+   --  listens to the keyboard's events, and its line discipline gives what
+   --  is typed to whoever reads it. It also gets the restore notification
+   --  (ADR 0004).
+   --
+   --  It has two terminals (ADR 0018, section 5, #507). The session's is
+   --  published, as a Lockable_Terminal. The lock's is another object of
+   --  the same type, attached as a Terminal, which the lock process gets
+   --  from the console's Console_Lock. Each terminal writes to its own
+   --  screen. While the console is locked, the lock's screen is shown, and
+   --  the session's reads are held; while it isn't, the lock's reads fail.
 
    type Console is limited new
-     Rose.Interfaces.Screens.Terminal.Server.Terminal_Interface
+     Terminal_Server.Lockable_Terminal_Interface
+     and Lock_Terminal_Server.Terminal_Interface
      and Rose.Interfaces.Devices.Event_Listener.Server.Event_Listener_Interface
      and Rose.Interfaces.Processes.Restorable.Server.Restorable_Interface
-     with null record;
+     with record
+        Screen : Text_Console.Screen_Kind := Text_Console.Session_Screen;
+     end record;
 
    overriding procedure Read
      (Item   : in out Console;
@@ -78,6 +102,10 @@ package body VGA_Console.Server is
 
    overriding procedure Disable_Echo (Item : in out Console);
 
+   overriding function Take_Lock
+     (Item : in out Console)
+      return Rose.Interfaces.Screens.Console_Lock.Console_Lock_Object'Class;
+
    overriding procedure On_Event
      (Item : in out Console;
       Code : Rose.Words.Word);
@@ -86,6 +114,10 @@ package body VGA_Console.Server is
 
    --  The console's caps for its interfaces, from the server packages it
    --  is attached to.
+
+   overriding function Lockable_Terminal_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability;
 
    overriding function Terminal_Cap
      (Item : in out Console)
@@ -111,12 +143,69 @@ package body VGA_Console.Server is
      (Item : in out Console)
       return Rose.Capabilities.Capability;
 
+   --  The console's lock, which the lock process holds.
+
+   type Lock_Object is limited new Lock_Server.Console_Lock_Interface
+     with null record;
+
+   overriding function Lock_Terminal
+     (Item : in out Lock_Object)
+      return Rose.Interfaces.Screens.Terminal.Terminal_Object'Class;
+
+   overriding function Is_Locked
+     (Item : in out Lock_Object)
+      return Boolean;
+
+   overriding procedure Unlock (Item : in out Lock_Object);
+
+   overriding function Console_Lock_Cap
+     (Item : in out Lock_Object)
+      return Rose.Capabilities.Capability;
+
    procedure Unblock_Readers;
    --  A key has been typed: let a Read or a Read_Key that is held go
-   --  ahead, if it can now.
+   --  ahead, if it can now: the lock's while the console is locked, and
+   --  the session's while it isn't.
 
-   Server_Context : Rose.Server.Server_Context;
-   The_Console    : aliased Console;
+   procedure Lock_Console;
+   --  Show the lock's screen, keep the session's echo and line editing,
+   --  and turn both on for the lock prompt.
+
+   function Held (Screen : Text_Console.Screen_Kind) return Boolean;
+   --  True if Screen is the session's, and the console is locked: the
+   --  reads of the session's terminal wait for the unlock.
+
+   function Refused (Screen : Text_Console.Screen_Kind) return Boolean;
+   --  True if Screen is the lock's, and the console isn't locked: the
+   --  reads of the lock's terminal fail, and it can't change echo or line
+   --  editing.
+
+   procedure Set_Echo
+     (Screen  : Text_Console.Screen_Kind;
+      Enabled : Boolean);
+
+   procedure Set_Editing
+     (Screen  : Text_Console.Screen_Kind;
+      Enabled : Boolean);
+   --  Turn echo or line editing on or off for the terminal of Screen: in
+   --  the line discipline if Screen is shown, or for the unlock if it is
+   --  the session's and the console is locked.
+
+   Server_Context    : Rose.Server.Server_Context;
+   The_Console       : aliased Console;
+   The_Lock_Terminal : aliased Console;
+   The_Lock          : aliased Lock_Object;
+
+   Lock_Taken : Boolean := False;
+   --  The lock process has the console's lock: the console locks at every
+   --  restore.
+
+   Locked : Boolean := False;
+   --  The lock's screen is shown.
+
+   Session_Editing : Boolean := True;
+   Session_Echo    : Boolean := True;
+   --  The session's line editing and echo, while the console is locked.
 
    Console_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
@@ -126,9 +215,8 @@ package body VGA_Console.Server is
    -----------
 
    overriding procedure Clear (Item : in out Console) is
-      pragma Unreferenced (Item);
    begin
-      VGA_Console.Screen.Operate ((Kind => Text_Console.Clear));
+      VGA_Console.Screen.Operate (Item.Screen, (Kind => Text_Console.Clear));
    end Clear;
 
    --------------------------
@@ -136,20 +224,27 @@ package body VGA_Console.Server is
    --------------------------
 
    overriding procedure Clear_To_End_Of_Line (Item : in out Console) is
-      pragma Unreferenced (Item);
    begin
       VGA_Console.Screen.Operate
-        ((Kind => Text_Console.Clear_To_End_Of_Line));
+        (Item.Screen, (Kind => Text_Console.Clear_To_End_Of_Line));
    end Clear_To_End_Of_Line;
+
+   ----------------------
+   -- Console_Lock_Cap --
+   ----------------------
+
+   overriding function Console_Lock_Cap
+     (Item : in out Lock_Object)
+      return Rose.Capabilities.Capability
+   is (Lock_Server.Cap_Of (Server_Context, Item));
 
    ------------------
    -- Disable_Echo --
    ------------------
 
    overriding procedure Disable_Echo (Item : in out Console) is
-      pragma Unreferenced (Item);
    begin
-      VGA_Console.Line_Discipline.Set_Echo (False);
+      Set_Echo (Item.Screen, False);
    end Disable_Echo;
 
    --------------------------
@@ -157,9 +252,8 @@ package body VGA_Console.Server is
    --------------------------
 
    overriding procedure Disable_Line_Editing (Item : in out Console) is
-      pragma Unreferenced (Item);
    begin
-      VGA_Console.Line_Discipline.Set_Editing (False);
+      Set_Editing (Item.Screen, False);
    end Disable_Line_Editing;
 
    -----------------
@@ -167,9 +261,8 @@ package body VGA_Console.Server is
    -----------------
 
    overriding procedure Enable_Echo (Item : in out Console) is
-      pragma Unreferenced (Item);
    begin
-      VGA_Console.Line_Discipline.Set_Echo (True);
+      Set_Echo (Item.Screen, True);
    end Enable_Echo;
 
    -------------------------
@@ -177,10 +270,19 @@ package body VGA_Console.Server is
    -------------------------
 
    overriding procedure Enable_Line_Editing (Item : in out Console) is
-      pragma Unreferenced (Item);
    begin
-      VGA_Console.Line_Discipline.Set_Editing (True);
+      Set_Editing (Item.Screen, True);
    end Enable_Line_Editing;
+
+   ------------------------
+   -- Event_Listener_Cap --
+   ------------------------
+
+   overriding function Event_Listener_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability
+   is (Rose.Interfaces.Devices.Event_Listener.Server.Cap_Of
+         (Server_Context, Item));
 
    --------------
    -- Get_Size --
@@ -197,6 +299,62 @@ package body VGA_Console.Server is
       Rows := Rose.Words.Word (VGA_Console.Screen.Rows);
    end Get_Size;
 
+   ----------
+   -- Held --
+   ----------
+
+   function Held (Screen : Text_Console.Screen_Kind) return Boolean
+   is (Locked and then Screen = Text_Console.Session_Screen);
+
+   ---------------
+   -- Is_Locked --
+   ---------------
+
+   overriding function Is_Locked
+     (Item : in out Lock_Object)
+      return Boolean
+   is (Locked);
+
+   ------------------
+   -- Lock_Console --
+   ------------------
+
+   procedure Lock_Console is
+   begin
+      if not Locked then
+         Session_Editing := VGA_Console.Line_Discipline.Editing;
+         Session_Echo := VGA_Console.Line_Discipline.Echoing;
+         Locked := True;
+      end if;
+
+      VGA_Console.Line_Discipline.Set_Editing (True);
+      VGA_Console.Line_Discipline.Set_Echo (True);
+      VGA_Console.Screen.Show (Text_Console.Lock_Screen);
+   end Lock_Console;
+
+   -------------------
+   -- Lock_Terminal --
+   -------------------
+
+   overriding function Lock_Terminal
+     (Item : in out Lock_Object)
+      return Rose.Interfaces.Screens.Terminal.Terminal_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      return Rose.Interfaces.Screens.Terminal.Client.From_Cap
+        (Lock_Terminal_Server.Cap_Of (Server_Context, The_Lock_Terminal));
+   end Lock_Terminal;
+
+   ---------------------------
+   -- Lockable_Terminal_Cap --
+   ---------------------------
+
+   overriding function Lockable_Terminal_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability
+   is (Terminal_Server.Cap_Of (Server_Context, Item));
+
    -----------------
    -- Move_Cursor --
    -----------------
@@ -206,23 +364,13 @@ package body VGA_Console.Server is
       Column : Rose.Words.Word;
       Row    : Rose.Words.Word)
    is
-      pragma Unreferenced (Item);
    begin
       VGA_Console.Screen.Operate
-        ((Text_Console.Move_Cursor,
+        (Item.Screen,
+         (Text_Console.Move_Cursor,
           Natural (Rose.Words.Word'Min (Column, 65_535)),
           Natural (Rose.Words.Word'Min (Row, 65_535))));
    end Move_Cursor;
-
-   ------------------------
-   -- Event_Listener_Cap --
-   ------------------------
-
-   overriding function Event_Listener_Cap
-     (Item : in out Console)
-      return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Devices.Event_Listener.Server.Cap_Of
-         (Server_Context, Item));
 
    --------------
    -- On_Event --
@@ -248,17 +396,21 @@ package body VGA_Console.Server is
       Buffer : out Ada.Streams.Stream_Element_Array;
       Last   : out Ada.Streams.Stream_Element_Offset)
    is
-      pragma Unreferenced (Item);
    begin
-      if VGA_Console.Line_Discipline.Ready then
+      Buffer := (others => 0);
+      Last := 0;
+
+      if Refused (Item.Screen) then
+         raise Program_Error with "the console is not locked";
+      elsif not Held (Item.Screen)
+        and then VGA_Console.Line_Discipline.Ready
+      then
          VGA_Console.Line_Discipline.Take (Buffer, Last);
       else
 
-         --  Hold the request until a line is complete: Unblock_Readers
-         --  unblocks it, and this is called again.
+         --  Hold the request until a line is complete, or until the
+         --  unlock: Unblock_Readers unblocks it, and this is called again.
 
-         Buffer := (others => 0);
-         Last := 0;
          Rose.Server.Block_Current_Request (Server_Context);
       end if;
    end Read;
@@ -272,12 +424,23 @@ package body VGA_Console.Server is
       Key       : out Rose.Words.Word;
       Modifiers : out Rose.Words.Word)
    is
-      pragma Unreferenced (Item);
    begin
       Key := 0;
       Modifiers := 0;
 
-      if VGA_Console.Line_Discipline.Editing then
+      if Refused (Item.Screen) then
+         raise Program_Error with "the console is not locked";
+      elsif Held (Item.Screen) then
+
+         --  The session's line editing is kept for the unlock, and the
+         --  call waits for it.
+
+         if Session_Editing then
+            raise Program_Error with "line editing is on";
+         end if;
+
+         Rose.Server.Block_Current_Request (Server_Context);
+      elsif VGA_Console.Line_Discipline.Editing then
          raise Program_Error with "line editing is on";
       elsif VGA_Console.Line_Discipline.Key_Ready then
          VGA_Console.Line_Discipline.Take_Key (Key, Modifiers);
@@ -289,6 +452,28 @@ package body VGA_Console.Server is
          Rose.Server.Block_Current_Request (Server_Context);
       end if;
    end Read_Key;
+
+   ----------------
+   -- Reader_Cap --
+   ----------------
+
+   overriding function Reader_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability
+   is (if Item.Screen = Text_Console.Lock_Screen
+       then Lock_Terminal_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Terminal.Reader_Interface)
+       else Terminal_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Lockable_Terminal.Reader_Interface));
+
+   -------------
+   -- Refused --
+   -------------
+
+   function Refused (Screen : Text_Console.Screen_Kind) return Boolean
+   is (not Locked and then Screen = Text_Console.Lock_Screen);
 
    --------------------
    -- Restorable_Cap --
@@ -307,12 +492,21 @@ package body VGA_Console.Server is
    overriding procedure Restored (Item : in out Console) is
       pragma Unreferenced (Item);
    begin
-      VGA_Console.Screen.Redraw;
-
       --  What was typed before the checkpoint isn't for the program that
       --  reads next (#523).
 
       VGA_Console.Line_Discipline.Discard_Input;
+
+      --  Once the lock is given out, a restore always locks the console
+      --  (ADR 0018), and the session's screen isn't drawn until the
+      --  unlock. Without a lock, the screen is put back as it was.
+
+      if Lock_Taken then
+         VGA_Console.Screen.Map;
+         Lock_Console;
+      else
+         VGA_Console.Screen.Redraw;
+      end if;
 
       --  This boot's command line says whether to copy to COM2.
 
@@ -328,11 +522,11 @@ package body VGA_Console.Server is
      (Item  : in out Console;
       Lines : Interfaces.Integer_32)
    is
-      pragma Unreferenced (Item);
       use type Interfaces.Integer_32;
    begin
       VGA_Console.Screen.Operate
-        ((Text_Console.Scroll,
+        (Item.Screen,
+         (Text_Console.Scroll,
           Integer (Interfaces.Integer_32'Max
                      (-65_536, Interfaces.Integer_32'Min (Lines, 65_536)))));
    end Scroll;
@@ -346,11 +540,42 @@ package body VGA_Console.Server is
       Bold          : Boolean;
       Reverse_Video : Boolean)
    is
-      pragma Unreferenced (Item);
    begin
       VGA_Console.Screen.Operate
-        ((Text_Console.Set_Attributes, (Bold, Reverse_Video)));
+        (Item.Screen, (Text_Console.Set_Attributes, (Bold, Reverse_Video)));
    end Set_Attributes;
+
+   --------------
+   -- Set_Echo --
+   --------------
+
+   procedure Set_Echo
+     (Screen  : Text_Console.Screen_Kind;
+      Enabled : Boolean)
+   is
+   begin
+      if Held (Screen) then
+         Session_Echo := Enabled;
+      elsif not Refused (Screen) then
+         VGA_Console.Line_Discipline.Set_Echo (Enabled);
+      end if;
+   end Set_Echo;
+
+   -----------------
+   -- Set_Editing --
+   -----------------
+
+   procedure Set_Editing
+     (Screen  : Text_Console.Screen_Kind;
+      Enabled : Boolean)
+   is
+   begin
+      if Held (Screen) then
+         Session_Editing := Enabled;
+      elsif not Refused (Screen) then
+         VGA_Console.Line_Discipline.Set_Editing (Enabled);
+      end if;
+   end Set_Editing;
 
    ------------------
    -- Start_Server --
@@ -365,8 +590,11 @@ package body VGA_Console.Server is
 
       VGA_Console.Screen.Map;
 
-      Rose.Interfaces.Screens.Terminal.Server.Publish
-        (Server_Context, The_Console'Access);
+      The_Lock_Terminal.Screen := Text_Console.Lock_Screen;
+
+      Terminal_Server.Publish (Server_Context, The_Console'Access);
+      Lock_Terminal_Server.Attach (Server_Context, The_Lock_Terminal'Access);
+      Lock_Server.Attach (Server_Context, The_Lock'Access);
       Rose.Interfaces.Devices.Event_Listener.Server.Attach
         (Server_Context, The_Console'Access);
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -389,31 +617,32 @@ package body VGA_Console.Server is
    overriding function Stream_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of
+   is (if Item.Screen = Text_Console.Lock_Screen
+       then Lock_Terminal_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Terminal.Stream_Interface));
+          Rose.Interfaces.Screens.Terminal.Stream_Interface)
+       else Terminal_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Lockable_Terminal.Stream_Interface));
 
-   -----------------------
-   -- Reader_Cap --
-   -----------------------
+   ---------------
+   -- Take_Lock --
+   ---------------
 
-   overriding function Reader_Cap
+   overriding function Take_Lock
      (Item : in out Console)
-      return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of
-         (Server_Context, Item,
-          Rose.Interfaces.Screens.Terminal.Reader_Interface));
+      return Rose.Interfaces.Screens.Console_Lock.Console_Lock_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Lock_Taken then
+         raise Program_Error with "the lock has been taken";
+      end if;
 
-   -----------------------
-   -- Writer_Cap --
-   -----------------------
-
-   overriding function Writer_Cap
-     (Item : in out Console)
-      return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of
-         (Server_Context, Item,
-          Rose.Interfaces.Screens.Terminal.Writer_Interface));
+      Lock_Taken := True;
+      return Rose.Interfaces.Screens.Console_Lock.Client.From_Cap
+        (Lock_Server.Cap_Of (Server_Context, The_Lock));
+   end Take_Lock;
 
    ------------------
    -- Terminal_Cap --
@@ -422,29 +651,63 @@ package body VGA_Console.Server is
    overriding function Terminal_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Terminal.Server.Cap_Of (Server_Context, Item));
+   is (if Item.Screen = Text_Console.Lock_Screen
+       then Lock_Terminal_Server.Cap_Of (Server_Context, Item)
+       else Terminal_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Lockable_Terminal.Terminal_Interface));
 
    ---------------------
    -- Unblock_Readers --
    ---------------------
 
    procedure Unblock_Readers is
+      Identifier : constant Rose.Objects.Capability_Identifier :=
+        (if Locked
+         then Lock_Terminal_Server.Identifier_Of
+           (Server_Context, The_Lock_Terminal'Access)
+         else Terminal_Server.Identifier_Of
+           (Server_Context, The_Console'Access));
    begin
       --  Each is unblocked only if it can go ahead now, since a request
       --  that blocks again would hold back the reply to the call that
-      --  brought the key.
+      --  brought the key. The terminal whose screen isn't shown has no
+      --  keys: the session's waits for the unlock, and the lock's fails.
 
       if VGA_Console.Line_Discipline.Ready then
-         Rose.Server.Unblock_Endpoint
-           (Server_Context, Rose.Interfaces.Screens.Terminal.Read_Endpoint);
+         Rose.Server.Unblock
+           (Server_Context, Rose.Interfaces.Screens.Terminal.Read_Endpoint,
+            Identifier);
       end if;
 
       if VGA_Console.Line_Discipline.Key_Ready then
-         Rose.Server.Unblock_Endpoint
-           (Server_Context, Rose.Interfaces.Screens.Terminal
-             .Read_Key_Endpoint);
+         Rose.Server.Unblock
+           (Server_Context,
+            Rose.Interfaces.Screens.Terminal.Read_Key_Endpoint,
+            Identifier);
       end if;
    end Unblock_Readers;
+
+   ------------
+   -- Unlock --
+   ------------
+
+   overriding procedure Unlock (Item : in out Lock_Object) is
+      pragma Unreferenced (Item);
+   begin
+      if not Locked then
+         return;
+      end if;
+
+      --  The password is read already; drop anything typed after it, so
+      --  the session doesn't read it.
+
+      Locked := False;
+      VGA_Console.Line_Discipline.Discard_Input;
+      VGA_Console.Line_Discipline.Set_Editing (Session_Editing);
+      VGA_Console.Line_Discipline.Set_Echo (Session_Echo);
+      VGA_Console.Screen.Show (Text_Console.Session_Screen);
+   end Unlock;
 
    -----------
    -- Write --
@@ -454,12 +717,26 @@ package body VGA_Console.Server is
      (Item   : in out Console;
       Buffer : Ada.Streams.Stream_Element_Array)
    is
-      pragma Unreferenced (Item);
       S : String (1 .. Natural (Buffer'Length));
       for S'Address use Buffer'Address;
       pragma Import (Ada, S);
    begin
-      VGA_Console.Screen.Put (S);
+      VGA_Console.Screen.Put (Item.Screen, S);
    end Write;
+
+   ----------------
+   -- Writer_Cap --
+   ----------------
+
+   overriding function Writer_Cap
+     (Item : in out Console)
+      return Rose.Capabilities.Capability
+   is (if Item.Screen = Text_Console.Lock_Screen
+       then Lock_Terminal_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Terminal.Writer_Interface)
+       else Terminal_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Lockable_Terminal.Writer_Interface));
 
 end VGA_Console.Server;

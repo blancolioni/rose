@@ -8,6 +8,7 @@ procedure Rose.Core.Login
    Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    Timer_Service : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
    Auth          : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
+   User_Name     : String := "";
    User          : out Rose.Capabilities.Capability)
 is
 begin
@@ -21,5 +22,5 @@ begin
      (Console => Console.Terminal_Cap,
       Timer   => Timer_Service.Timer_Cap,
       Auth    => Auth.Auth_Cap);
-   User := Login_Loop.Run;
+   User := Login_Loop.Run (User_Name);
 end Rose.Core.Login;

@@ -40,7 +40,7 @@ first_password=rose
 fail () {
     echo "FAIL: $1"
     echo "The screen:"
-    python3 "$HERE/qemu-screen.py" "$MONITOR" 2> /dev/null | tail -12
+    screen 2> /dev/null | tail -12
     stop_qemu
     exit 1
 }

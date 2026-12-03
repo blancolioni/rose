@@ -9,6 +9,10 @@ package Mem.Shared_Pages is
    --  mappings, and records whether it has been written since it was read
    --  from its region. A shared page is never evicted.
 
+   procedure Initialize;
+   --  Map the tables, from mem's own pages. Called once, when mem starts,
+   --  before any other subprogram here.
+
    function Find
      (Page : Rose.Objects.Page_Object_Id)
       return Rose.Addresses.Physical_Page_Address;

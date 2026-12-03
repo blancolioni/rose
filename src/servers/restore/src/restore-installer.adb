@@ -17,6 +17,7 @@ with Rose.Interfaces.Commands.Map.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client.Conversions;
 with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Streams.Reader.Client;
+with Rose.Interfaces.Screens.Lockable_Terminal;
 with Rose.Interfaces.Screens.Surface_Console.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 
@@ -64,8 +65,19 @@ package body Restore.Installer is
    --  The ancestors of Terminal (interfaces/terminal.idl).
 
    Terminal_Ancestor      : constant := 4;
-   --  Terminal, the ancestor of Surface_Console after Reader, Writer and
-   --  Stream (interfaces/screens-surface_console.idl, #655).
+   --  Terminal, the ancestor of Lockable_Terminal and Surface_Console
+   --  after Reader, Writer and Stream (interfaces/screens-surface_console
+   --  .idl, #655).
+
+   Lockable_Terminal_Ancestor : constant := 5;
+   --  Lockable_Terminal, the ancestor of Surface_Console after Terminal
+   --  (#507).
+
+   function Take_Console_Lock
+     (Lockable_Cap : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  The console's Console_Lock, from Take_Lock on its Lockable_Terminal,
+   --  for the lock process that init launches (ADR 0018, #507), or null.
 
    Clock_Ancestor         : constant := 1;
    --  The ancestor of Clock_Admin (interfaces/clock_admin.idl).
@@ -102,6 +114,9 @@ package body Restore.Installer is
    Console_Writer_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  The Terminal's Writer, for init and for Requires_Console.
+   Console_Lock_Cap       : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  The console's Console_Lock, for init (#507).
    Network_Device_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  The card's Network_Device, for Requires_Network_Device (#296).
@@ -942,8 +957,12 @@ package body Restore.Installer is
       declare
          Params : aliased Rose.Invocation.Invocation_Record;
       begin
+         --  The console's lock, which init gives the lock process (#507),
+         --  or null, comes first. Init has no use for the keyboard, whose
+         --  place it took: a message has room for four caps.
+
          Rose.System_Calls.Initialize_Send (Params, Init_Cap);
-         Rose.System_Calls.Send_Cap (Params, Keyboard_Interface_Cap);
+         Rose.System_Calls.Send_Cap (Params, Console_Lock_Cap);
          Rose.System_Calls.Send_Cap (Params, Input_Stream_Cap);
          Rose.System_Calls.Send_Cap (Params, Terminal_Cap);
 
@@ -1235,16 +1254,30 @@ package body Restore.Installer is
                              Get_Public_Interface_From_Process
                                (Rose.Invocation.Sent_Cap (Reply, 0));
 
-                           --  The console on a surface publishes
-                           --  Surface_Console, and its Terminal is an
-                           --  ancestor (#655).
+                           --  The console publishes Lockable_Terminal, or
+                           --  on a surface Session_Console, and its
+                           --  Terminal is an ancestor (#655). Its lock is
+                           --  taken for init, which gives it to the lock
+                           --  process (#507).
 
-                           if Flags (Provides_Surface_Console) then
-                              Surface_Console_Cap := Terminal_Cap;
+                           declare
+                              Lockable_Cap : Rose.Capabilities.Capability
+                                := Terminal_Cap;
+                           begin
+                              if Flags (Provides_Surface_Console) then
+                                 Surface_Console_Cap := Terminal_Cap;
+                                 Lockable_Cap :=
+                                   Get_Ancestor_Interface
+                                     (Surface_Console_Cap,
+                                      Lockable_Terminal_Ancestor);
+                              end if;
+
                               Terminal_Cap :=
                                 Get_Ancestor_Interface
-                                  (Surface_Console_Cap, Terminal_Ancestor);
-                           end if;
+                                  (Lockable_Cap, Terminal_Ancestor);
+                              Console_Lock_Cap :=
+                                Take_Console_Lock (Lockable_Cap);
+                           end;
                            Console_Writer_Cap :=
                              Get_Ancestor_Interface
                                (Terminal_Cap, Writer_Ancestor);
@@ -1728,6 +1761,49 @@ package body Restore.Installer is
       Rose.Console_IO.Put_Line (": skipped: not a test install");
       return True;
    end Skip_Test_Program;
+
+   -----------------------
+   -- Take_Console_Lock --
+   -----------------------
+
+   function Take_Console_Lock
+     (Lockable_Cap : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      use Rose.Capabilities;
+      package Lockable renames Rose.Interfaces.Screens.Lockable_Terminal;
+      Caps     : Array_Of_Capabilities (1 .. Lockable.Subprogram_Count);
+      Params   : aliased Rose.Invocation.Invocation_Record;
+      Lock     : Capability := Null_Capability;
+   begin
+      if Lockable_Cap = Null_Capability then
+         return Null_Capability;
+      end if;
+
+      Open_Interface (Lockable_Cap, Caps);
+
+      if Caps (Lockable.Take_Lock_Index + 1) /= Null_Capability then
+         Rose.System_Calls.Initialize_Send
+           (Params, Caps (Lockable.Take_Lock_Index + 1));
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         if not Params.Control.Flags (Rose.Invocation.Error)
+           and then Params.Control.Flags (Rose.Invocation.Send_Caps)
+         then
+            Lock := Params.Caps (0);
+         end if;
+      end if;
+
+      --  The installer is close to its limit of caps (#667).
+
+      for Cap of Caps loop
+         if Cap /= Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end loop;
+
+      return Lock;
+   end Take_Console_Lock;
 
    ------------
    -- Update --

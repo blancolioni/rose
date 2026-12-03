@@ -133,6 +133,12 @@ user               bin      save
 auth               bin      save
 rights             bin      save
 login              bin      save
+
+# Saved, not launched: init launches lock, and then the supervisor, at the
+# end of an install. Lock holds the console's lock, and asks for the
+# session's user's password at each restore (ADR 0018, #507).
+
+lock               bin      save
 supervisor         bin      save
 run_self_tests     bin      save    test_only
 hold_derived       bin      save    test_only

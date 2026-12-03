@@ -1,0 +1,15 @@
+--  The lock process's interface for the console supervisor (ADR 0018,
+--  sections 2 and 5, #507). The supervisor names the user of each session
+--  when it starts, and says when it ends. At a restore, the lock asks for
+--  that user's password before it unlocks the console, and unlocks it at
+--  once if there is no session.
+
+interface Screens.Session_Lock is
+
+   procedure Set_User (Name : String);
+   --  A session of the user called Name has started at the console.
+
+   procedure Clear_User;
+   --  The session has ended.
+
+end Screens.Session_Lock;

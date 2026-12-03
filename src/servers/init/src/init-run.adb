@@ -55,6 +55,26 @@ package body Init.Run is
    --  page before mem runs (#1004). Init isn't persistent, so the password
    --  never reaches the disk from here.
 
+   Console_Lock_Cap : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The console's Console_Lock, which the installer took for the lock
+   --  process (#507), or null.
+
+   Lock_Control     : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The lock process's Session_Lock interface (#507), or null.
+   --  Both are here, with Start_Console_Lock, rather than in Run_Init,
+   --  whose stack is at init's limit (-Wstack-usage).
+
+   procedure Start_Console_Lock
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Auth            : Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Launch the lock process with Console_Lock_Cap, if the installer
+   --  took the console's lock, and set Lock_Control (ADR 0018, #507).
+
    procedure Run_Init (Install : Boolean) is
       use Rose.Capabilities, Rose.Words;
       package Init_Caps renames Rose.Init_Capabilities;
@@ -98,9 +118,6 @@ package body Init.Run is
       Install_Receiver       : Capability
                                  renames Init.Boot.Install_Receiver_Cap;
 
-      Keyboard_Interface_Cap : Rose.Capabilities.Capability :=
-                                 Null_Capability
-                                   with Unreferenced;
       Console_Input_Stream_Cap : Rose.Capabilities.Capability :=
                                    Null_Capability;
       Console_Terminal_Cap     : Rose.Capabilities.Capability :=
@@ -668,7 +685,7 @@ package body Init.Run is
                   end if;
                end;
             elsif Params.Data (1) = 99 then
-               Keyboard_Interface_Cap := Params.Caps (0);
+               Console_Lock_Cap := Params.Caps (0);
                Console_Input_Stream_Cap := Params.Caps (1);
                Console_Terminal_Cap := Params.Caps (2);
                Session_Console_Cap := Params.Caps (3);
@@ -1249,6 +1266,15 @@ package body Init.Run is
       --  launches nothing until it is restored, so nothing reads the
       --  console before the restart (#512).
 
+      --  The lock process holds the console's lock, and asks for the
+      --  session's user's password at each restore (ADR 0018, #507). Once
+      --  it has the lock, the console locks itself at every restore, so it
+      --  is launched before the supervisor, which tells it about each
+      --  session.
+
+      Start_Console_Lock
+        (Find_Cap, Create_Endpoint_Cap, Commands_Cap, Auth_Cap);
+
       Init.Calls.Send_String
         (Console_Stream_Cap, "launching the console supervisor" & NL);
       if not Init.Users.Start_Supervisor
@@ -1266,6 +1292,7 @@ package body Init.Run is
          Resolver        => Network_Resolver_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
+         Lock            => Lock_Control,
          Control         => Supervisor_Control)
       then
          Init.Calls.Send_String
@@ -1303,5 +1330,38 @@ package body Init.Run is
       Init.Calls.Send (Exit_Cap);
 
    end Run_Init;
+
+   ------------------------
+   -- Start_Console_Lock --
+   ------------------------
+
+   procedure Start_Console_Lock
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Auth            : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Console_Lock_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Init.Calls.Send_String
+        (Init.Boot.Console_Stream_Cap, "launching the console lock" & NL);
+      if not Init.Users.Start_Lock
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint,
+         Commands        => Commands,
+         Timer           => Init.Boot.Timer_Interface_Cap,
+         Console_Lock    => Console_Lock_Cap,
+         Auth            => Auth,
+         Control         => Lock_Control)
+      then
+         Init.Calls.Send_String
+           (Init.Boot.Console_Stream_Cap,
+            "init: unable to launch the console lock" & NL);
+      end if;
+   end Start_Console_Lock;
 
 end Init.Run;

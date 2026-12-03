@@ -1,0 +1,14 @@
+--  A persistent console's terminal, with its lock (ADR 0018, section 5,
+--  #507). The console publishes this interface, or one that descends
+--  from it, so that the installer can take the lock and give it to init,
+--  which launches the lock process with it. Everyone else is given the
+--  Terminal, an ancestor, which can't reach the lock.
+
+interface Screens.Lockable_Terminal : Screens.Terminal is
+
+   function Take_Lock return interface Screens.Console_Lock;
+   --  The console's lock, the first time this is called, and from then
+   --  on the console locks itself at every restore. It raises after the
+   --  first call: the lock is given out once.
+
+end Screens.Lockable_Terminal;

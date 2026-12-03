@@ -1,0 +1,29 @@
+with Rose.System_Calls;
+
+with Lock_Loop;
+
+procedure Rose.Core.Lock
+  (Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Find_Command  : in out
+     Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
+   Timer_Service : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
+   Console_Lock  : in out
+     Rose.Interfaces.Screens.Console_Lock.Console_Lock_Object'Class;
+   Auth          : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
+   Control       : out Rose.Capabilities.Capability)
+is
+begin
+   --  The launch call completes, and then the generated main runs
+   --  Lock_Loop.Start_Server, which never returns. The timer that it
+   --  waits on signals it, and it passes the Create_Signal cap on to
+   --  login (#1073).
+
+   Rose.System_Calls.Use_Capabilities
+     (Create_Signal => Create_Signal.Cap_Cap);
+   Lock_Loop.Create_Server
+     (Lock     => Console_Lock.Console_Lock_Cap,
+      Commands => Find_Command.Lookup_Cap,
+      Timer    => Timer_Service.Timer_Cap,
+      Auth     => Auth.Auth_Cap,
+      Control  => Control);
+end Rose.Core.Lock;

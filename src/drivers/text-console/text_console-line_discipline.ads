@@ -55,6 +55,9 @@ package Text_Console.Line_Discipline is
    procedure Set_Echo (Enabled : Boolean);
    --  Echo what is typed, with line editing on, or not.
 
+   function Echoing return Boolean;
+   --  True if what is typed is echoed, with line editing on.
+
    procedure Discard_Input;
    --  Drop everything typed that hasn't been read: the lines, the line
    --  being typed, an end of file, and the keys typed with line editing

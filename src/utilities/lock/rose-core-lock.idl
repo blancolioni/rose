@@ -1,0 +1,27 @@
+command Rose.Core.Lock
+  : Caps.Create_Endpoint, Caps.Create_Signal, Commands.Find_Command,
+    Time.Timer_Service
+  with Summary     => "Lock the console at a restore.",
+       Description => """
+          Lock holds the console's lock (ADR 0018, #507). At a restore the
+          console locks itself, and lock asks for the password of the
+          user whose session is at the console: it launches login for
+          that user on the lock's terminal, and unlocks the console when
+          login completes. With no session, it unlocks the console at
+          once. The supervisor names the user when each session starts,
+          and says when it ends.
+
+          It is persistent, and init launches it at install, before the
+          supervisor. Login is transient, so the password never reaches a
+          checkpoint, and a restore while login is asking ends that login:
+          lock launches it again.
+          """,
+       Server      => Lock_Loop.Start_Server
+is
+   Console_Lock : in Screens.Console_Lock
+     with Help => "the console's lock";
+   Auth : in Users.Auth
+     with Help => "the Auth interface, which login checks the password with";
+   Control : out Screens.Session_Lock
+     with Help => "its Session_Lock interface, for the supervisor";
+end Rose.Core.Lock;
