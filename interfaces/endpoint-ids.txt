@@ -267,6 +267,9 @@
 16#B7E0_2BA3_9AA4_2465#  rose.interfaces.screens.display.create_surface(in word; in word) return interface rose.interfaces.screens.surface
 16#2889_E0B8_DCF3_9A09#  rose.interfaces.screens.display.surface_count return word
 16#F53A_B1E6_3E68_07AA#  rose.interfaces.screens.display.notify_requests(in capability)
+16#DD75_6321_F99F_EE46#  interface rose.interfaces.screens.display_lock
+16#90A7_C998_947D_5C87#  rose.interfaces.screens.display_lock.create_lock_surface(in word; in word) return interface rose.interfaces.screens.surface
+16#AF76_53CB_20EA_9694#  rose.interfaces.screens.display_lock.unlock
 16#4397_C923_3147_2F94#  interface rose.interfaces.screens.lockable_terminal
 16#4495_A855_9CDE_F9D9#  rose.interfaces.screens.lockable_terminal.take_lock return interface rose.interfaces.screens.console_lock
 16#8791_4232_E35C_8D8B#  interface rose.interfaces.screens.screen
