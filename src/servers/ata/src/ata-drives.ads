@@ -26,6 +26,18 @@ package ATA.Drives is
    function Is_LBA48 (Drive : ATA_Drive) return Boolean;
    --  True if the drive takes 48-bit addresses (#325)
 
+   function Max_Multiple (Drive : ATA_Drive) return Natural;
+   --  The most sectors the drive moves for one interrupt with READ and
+   --  WRITE MULTIPLE (identify word 47), or 0 if it has neither.
+
+   function Multiple (Drive : ATA_Drive) return Natural;
+   --  The sectors for each interrupt that the drive was set to: 0 until
+   --  SET MULTIPLE MODE has been tried, and 1 without multiple mode.
+
+   procedure Set_Multiple
+     (Drive : ATA_Drive;
+      Count : Natural);
+
    function Drive_Index (Drive : ATA_Drive) return ATA_Drive_Index;
 
    function Command_Port
@@ -119,6 +131,8 @@ private
          Native             : Boolean := False;
          Atapi              : Boolean := False;
          LBA48              : Boolean := False;
+         Max_Multiple       : Natural := 0;
+         Multiple           : Natural := 0;
          Index              : ATA_Drive_Index;
          Status             : ATA_Status := 0;
          Command_Cap        : Rose.Capabilities.Capability := 0;
@@ -149,6 +163,12 @@ private
 
    function Is_LBA48 (Drive : ATA_Drive) return Boolean
    is (Drive.LBA48);
+
+   function Max_Multiple (Drive : ATA_Drive) return Natural
+   is (Drive.Max_Multiple);
+
+   function Multiple (Drive : ATA_Drive) return Natural
+   is (Drive.Multiple);
 
    function Drive_Index (Drive : ATA_Drive) return ATA_Drive_Index
    is (Drive.Index);
