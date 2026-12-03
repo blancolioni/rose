@@ -461,9 +461,35 @@ wait_for_install () {
     return 1
 }
 
+unlock () {
+    # unlock: at the lock prompt that a restored session shows (ADR 0018,
+    # #507), give the first user's password, and wait until the prompt has
+    # gone and the session's screen is back. The console drops whatever was
+    # typed before the unlock (#523), so a test types nothing more until
+    # then. The prompt is matched without its first word, which trellis's
+    # pointer can cover.
+    wait_for "console is locked" 200 || fail "no lock prompt"
+    wait_for "password:" 20 || fail "no password prompt at the lock"
+    type_text "$first_password
+"
+    deadline=$(( $(date +%s) + 60 ))
+    while screen | grep -q "console is locked"; do
+        [ "$(date +%s)" -lt "$deadline" ] \
+            || fail "the password did not unlock the console"
+        sleep 1
+    done
+}
+
 log_in () {
-    # Log in as the first user, at the login prompt of a boot from the disk
-    wait_for "login:" 200 || fail "no login prompt"
+    # Log in as the first user, at the login prompt of a boot from the
+    # disk. A boot that restores a session shows the lock prompt instead
+    # (#507), and the user is still logged in: unlock it.
+    wait_for "login:\|console is locked" 200 || fail "no login prompt"
+    if screen | grep -q "console is locked"; then
+        unlock
+        wait_for "petal>" 60 || fail "the unlocked session has no prompt"
+        return
+    fi
     type_text "$first_user
 "
     wait_for "password:" 20 || fail "no password prompt"
