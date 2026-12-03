@@ -10,8 +10,10 @@ command Rose.Core.Stage
           waits for it in petal's place. When the command ends, stage
           releases those caps, which ends the next stage's input. In a
           pipeline, petal's third call waits for that, and gets the
-          command's reply. For a background job, petal gives stage a cap
-          for an endpoint of its own as well, and stage calls it with the
+          command's reply, and whether the last of those caps was already
+          gone: the pipe was closed while the command was still writing to
+          it. For a background job, petal gives stage a cap for an
+          endpoint of its own as well, and stage calls it with the
           command's reply instead.
           Stage is started by petal, not from the prompt: run there, it
           fails.

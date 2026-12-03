@@ -163,6 +163,14 @@ package body Petal.Command_Launch is
          --  Petal has both ends.
          Closed : Boolean := False;
          --  Petal has released the reader.
+         Adapted : Boolean := False;
+         --  The stage before the pipe writes records and the stage after
+         --  it reads text: render writes the records into the pipe as
+         --  text, in canonical form (ADR 0055, section 3).
+         Adapter : Rose.Interfaces.Streams.Releasable_Writer.Client
+           .Releasable_Writer_Client;
+         Adapter_Open : Boolean := False;
+         --  Render has started, and Adapter is its writer.
       end record;
 
    Pipes : array (1 .. Max_Stages) of Pipe_Ends;
@@ -746,6 +754,8 @@ package body Petal.Command_Launch is
       procedure Join;
       --  Check that what the stage before writes can reach this command,
       --  and note what this one writes to the next (ADR 0013, section 5).
+      --  Records to a command that reads text mark the pipe as adapted:
+      --  the stage before starts render when it starts.
 
       Values       : Bound_Value_Array;
       List_Words   : Word_Array;
@@ -1261,10 +1271,11 @@ package body Petal.Command_Launch is
             end if;
 
          elsif Before.Kind = Any_Record then
+
+            --  Render reads the record type from the list itself.
+
             if Pipe_Input.Kind = Text_Stream then
-               Fail ("reads text, and the command before it writes"
-                     & " records, which petal can't turn into text in a"
-                     & " pipeline yet");
+               Pipes (Stage - 1).Adapted := True;
             end if;
 
          else
@@ -1275,9 +1286,7 @@ package body Petal.Command_Launch is
                   when Direct =>
                      null;
                   when Text_Adapter =>
-                     Fail ("reads text, and the command before it writes "
-                           & Written & " records, which petal can't turn"
-                           & " into text in a pipeline yet");
+                     Pipes (Stage - 1).Adapted := True;
                   when Refused =>
                      Fail ("reads " & Read & " records, and the command"
                            & " before it writes text");
@@ -1414,6 +1423,8 @@ package body Petal.Command_Launch is
          Pipes (Stage).Reader.Open (Reader_Cap);
          Pipes (Stage).Open := True;
          Pipes (Stage).Closed := False;
+         Pipes (Stage).Adapted := False;
+         Pipes (Stage).Adapter_Open := False;
          Output_Cap := Pipes (Stage).Writer.Get_Write_Cap;
       exception
          when Invocation_Error =>
@@ -2209,12 +2220,22 @@ package body Petal.Command_Launch is
          --  Make the launch call to To: the command's endpoint, or its
          --  runner.
 
-         procedure Finish (Reply : Rose.Invocation.Invocation_Record);
-         --  The command has ended with Reply: report it.
+         procedure Finish
+           (Reply         : Rose.Invocation.Invocation_Record;
+            Output_Closed : Boolean := False);
+         --  The command has ended with Reply: report it. Output_Closed is
+         --  True if the stage after it ended first, and closed the pipe
+         --  while the command was still writing to it: a failure is then
+         --  only that the rest of its output wasn't wanted, and isn't
+         --  reported (ADR 0055, section 4).
 
          procedure Start (Ok : out Boolean);
          --  Start the stages before this one, and then this one, through
          --  its runner. Ok is False if one of them couldn't be started.
+
+         procedure Start_Adapter (Ok : out Boolean);
+         --  Start render, writing to this stage's pipe, and give the
+         --  command render's writer in place of the pipe's.
 
          procedure Start_Job;
          --  Start the command as job Job: launch it and its stage in a
@@ -2257,7 +2278,10 @@ package body Petal.Command_Launch is
          -- Finish --
          ------------
 
-         procedure Finish (Reply : Rose.Invocation.Invocation_Record) is
+         procedure Finish
+           (Reply         : Rose.Invocation.Invocation_Record;
+            Output_Closed : Boolean := False)
+         is
             Completed : constant Boolean :=
               not Reply.Control.Flags (Rose.Invocation.Error)
               and then not (Reply.Control.Flags (Rose.Invocation.Send_Words)
@@ -2265,6 +2289,10 @@ package body Petal.Command_Launch is
          begin
             if Gave_Console then
                Reset_Console;
+            end if;
+
+            if Output_Closed and then not Completed then
+               return;
             end if;
 
             --  A pipeline's redirection ends when every stage has (ADR
@@ -2281,7 +2309,9 @@ package body Petal.Command_Launch is
             elsif Reply.Control.Flags (Rose.Invocation.Send_Words)
               and then Reply.Data (0) /= 0
             then
-               if Natural (Reply.Control.Last_Sent_Word) >= 1 then
+               if Natural (Reply.Control.Last_Sent_Word) >= 1
+                 and then Reply.Data (1) /= 0
+               then
                   declare
                      Length  : constant Natural :=
                        Natural'Min
@@ -2343,6 +2373,14 @@ package body Petal.Command_Launch is
                Ok := False;
             end if;
 
+            if Pipes (Stage).Adapted then
+               Start_Adapter (Ok);
+               if not Ok then
+                  return;
+               end if;
+               Ok := False;
+            end if;
+
             --  The command and its runner are in the pipeline's bank.
 
             begin
@@ -2367,17 +2405,26 @@ package body Petal.Command_Launch is
 
             --  The command, and the pipe's writer, which the runner
             --  releases when the command ends, so that the next stage
-            --  reads the end of the stream.
+            --  reads the end of the stream. Render's writer comes first,
+            --  so that render has written everything into the pipe
+            --  before the pipe's writer is released. The pipe's writer
+            --  is last: if it is already gone when the command ends, the
+            --  runner says the output was closed.
 
-            declare
-               Given : constant Rose.Capabilities.Capability_Array :=
-                 (Endpoint, Pipes (Stage).Writer.Get_Interface_Cap);
-            begin
-               Rose.System_Calls.Initialize_Send (Call, Runner);
-               Rose.System_Calls.Send_Caps (Call, Given);
-               Rose.System_Calls.Receive_Words (Call, 2);
-               Rose.System_Calls.Invoke_Capability (Call);
-            end;
+            Rose.System_Calls.Initialize_Send (Call, Runner);
+            if Pipes (Stage).Adapter_Open then
+               Rose.System_Calls.Send_Caps
+                 (Call,
+                  (Endpoint,
+                   Pipes (Stage).Adapter.Get_Interface_Cap,
+                   Pipes (Stage).Writer.Get_Interface_Cap));
+            else
+               Rose.System_Calls.Send_Caps
+                 (Call,
+                  (Endpoint, Pipes (Stage).Writer.Get_Interface_Cap));
+            end if;
+            Rose.System_Calls.Receive_Words (Call, 2);
+            Rose.System_Calls.Invoke_Capability (Call);
 
             if Refused then
                Fail ("cannot start its runner");
@@ -2396,6 +2443,60 @@ package body Petal.Command_Launch is
             Started := True;
             Ok := True;
          end Start;
+
+         -------------------
+         -- Start_Adapter --
+         -------------------
+
+         procedure Start_Adapter (Ok : out Boolean) is
+            Taker : Rose.Capabilities.Capability :=
+              Rose.Capabilities.Null_Capability;
+            Write : Rose.Capabilities.Capability;
+         begin
+            Ok := False;
+
+            --  Render is in the pipeline's bank, which ends it with the
+            --  pipeline, and writes canonical lines to the pipe.
+
+            declare
+               Found   : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                 := Registry.Find ("render");
+               Adapter : constant Rose.Capabilities.Capability :=
+                 Found.Launch_Command (Pipeline_Bank.Bank_Cap);
+            begin
+               if Adapter = Rose.Capabilities.Null_Capability then
+                  Fail ("cannot start its text adapter");
+                  return;
+               end if;
+               Rose.Core.Render_Client.Call
+                 (Endpoint        => Adapter,
+                  Create_Endpoint =>
+                    Rose.System_Calls.Create_Endpoint_Capability,
+                  Standard_Output => Output_Cap,
+                  Canonical       => True,
+                  Input           => Taker);
+               Rose.System_Calls.Delete_Cap (Adapter);
+            end;
+
+            Pipes (Stage).Adapter.Open (Taker);
+            Pipes (Stage).Adapter_Open := True;
+            Write := Pipes (Stage).Adapter.Get_Write_Cap;
+
+            --  Output_Cap is the pipe's writer, which the command was
+            --  bound to: its standard output, and any output stream
+            --  argument that defaulted to it.
+
+            for Cap of Caps (1 .. Cap_Count) loop
+               if Cap = Output_Cap then
+                  Cap := Write;
+               end if;
+            end loop;
+            Output_Cap := Write;
+            Ok := True;
+         exception
+            when Invocation_Error =>
+               Fail ("cannot start its text adapter");
+         end Start_Adapter;
 
          ---------------
          -- Start_Job --
@@ -2773,10 +2874,15 @@ package body Petal.Command_Launch is
                Rose.System_Calls.Send_Buffer
                  (Params, Argument_Buffer'Length, Argument_Buffer'Address,
                   True);
-               Rose.System_Calls.Receive_Words (Params, 2);
+               Rose.System_Calls.Receive_Words (Params, 3);
                Rose.System_Calls.Invoke_Capability (Params);
                Rose.Trace.Event ("stage ended");
-               Finish (Params);
+               Finish
+                 (Params,
+                  Output_Closed =>
+                    not Params.Control.Flags (Rose.Invocation.Error)
+                    and then Natural (Params.Control.Last_Sent_Word) >= 2
+                    and then Params.Data (2) /= 0);
             end if;
 
             if Runner /= Rose.Capabilities.Null_Capability then
@@ -3609,6 +3715,11 @@ package body Petal.Command_Launch is
             if not Pipes (Index).Closed then
                Pipes (Index).Reader.Forget;
             end if;
+            if Pipes (Index).Adapter_Open then
+               Pipes (Index).Adapter.Forget;
+               Pipes (Index).Adapter_Open := False;
+            end if;
+            Pipes (Index).Adapted := False;
             Pipes (Index).Open := False;
          end if;
       end loop;

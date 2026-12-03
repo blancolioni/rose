@@ -23,6 +23,12 @@ package ATA.Commands is
    ATA_Write_Multiple_Ext : constant ATA_Command_Type := 16#39#;
    --  A block of sectors for each interrupt, not one sector
 
+   ATA_Read_DMA      : constant ATA_Command_Type := 16#C8#;
+   ATA_Write_DMA     : constant ATA_Command_Type := 16#CA#;
+   ATA_Read_DMA_Ext  : constant ATA_Command_Type := 16#25#;
+   ATA_Write_DMA_Ext : constant ATA_Command_Type := 16#35#;
+   --  Bus-master DMA, one interrupt for the command (#1233)
+
    ATA_Flush_Cache    : constant ATA_Command_Type := 16#E7#;
 
    ATA_Identify       : constant ATA_Command_Type := 16#EC#;

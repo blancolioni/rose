@@ -7,6 +7,7 @@ OBJECTS= \
 	$(BUILDDIR)/ada_rts.o \
 	$(BUILDDIR)/b__ata-driver.o \
 	$(BUILDDIR)/ata-commands.o \
+	$(BUILDDIR)/ata-dma.o \
 	$(BUILDDIR)/ata-driver.o \
 	$(BUILDDIR)/ata-drives.o \
 	$(BUILDDIR)/ata.o \

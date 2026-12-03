@@ -2,6 +2,8 @@ with Rose.Devices.Port_IO;
 with Rose.Interfaces.Storage.Block_Array;
 with Rose.Console_IO;
 
+with ATA.DMA;
+
 package body ATA.Commands is
 
    Max_Multiple_Sectors : constant := 16;
@@ -52,6 +54,16 @@ package body ATA.Commands is
       Sector  : out System.Storage_Elements.Storage_Array;
       Success : out Boolean);
 
+   procedure DMA_Transfer
+     (Drive   : ATA.Drives.ATA_Drive;
+      Write   : Boolean;
+      Address : Rose.Devices.Block.Block_Address_Type;
+      Count   : Positive;
+      Buffer  : System.Address;
+      Success : out Boolean);
+   --  Read or write Count sectors at Buffer with bus-master DMA, in
+   --  commands of up to ATA.DMA.Max_Bytes (#1233).
+
    --------------------
    -- Check_Drive_OK --
    --------------------
@@ -81,6 +93,79 @@ package body ATA.Commands is
    begin
       return Selected_Drive;
    end Current_Selected_Drive;
+
+   ------------------
+   -- DMA_Transfer --
+   ------------------
+
+   procedure DMA_Transfer
+     (Drive   : ATA.Drives.ATA_Drive;
+      Write   : Boolean;
+      Address : Rose.Devices.Block.Block_Address_Type;
+      Count   : Positive;
+      Buffer  : System.Address;
+      Success : out Boolean)
+   is
+      use System.Storage_Elements;
+      use Rose.Interfaces.Storage.Block_Array;
+      Max_Sectors : constant := ATA.DMA.Max_Bytes / 512;
+      Done        : Natural := 0;
+      Command     : ATA_Command;
+   begin
+      Success := False;
+
+      while Done < Count loop
+         declare
+            N     : constant Positive :=
+                      Positive'Min (Count - Done, Max_Sectors);
+            Bytes : constant Storage_Count := Storage_Count (N) * 512;
+            Here  : constant System.Address :=
+                      Buffer + Storage_Offset (Done) * 512;
+         begin
+            if Write then
+               ATA.DMA.Copy_To_Buffer (Here, Bytes);
+            end if;
+
+            Sector_Command
+              (Drive, Write, Address + Block_Address_Type (Done), N,
+               Command);
+            Command.Command :=
+              (if Write
+               then (if Command.LBA48
+                     then ATA_Write_DMA_Ext else ATA_Write_DMA)
+               else (if Command.LBA48
+                     then ATA_Read_DMA_Ext else ATA_Read_DMA));
+
+            ATA.DMA.Prepare (Write, Bytes);
+
+            if not Send_Command (Drive, Command) then
+               ATA.Drives.Log (Drive, "dma: sending command failed");
+               return;
+            end if;
+
+            ATA.DMA.Start;
+
+            if not ATA.Drives.Wait_For_Interrupt (Drive) then
+               ATA.DMA.Stop;
+               ATA.Drives.Log (Drive, "dma: drive reported an error");
+               return;
+            end if;
+
+            if not ATA.DMA.Finish then
+               ATA.Drives.Log (Drive, "dma: controller reported an error");
+               return;
+            end if;
+
+            if not Write then
+               ATA.DMA.Copy_From_Buffer (Here, Bytes);
+            end if;
+
+            Done := Done + N;
+         end;
+      end loop;
+
+      Success := True;
+   end DMA_Transfer;
 
    -----------
    -- Flush --
@@ -298,6 +383,12 @@ package body ATA.Commands is
 
       if Sectors'Length < Storage_Count (Count) * 512 then
          ATA.Drives.Log (Drive, "read: buffer too short");
+         return;
+      end if;
+
+      if ATA.DMA.Available and then ATA.Drives.Has_DMA (Drive) then
+         DMA_Transfer
+           (Drive, False, Address, Count, Sectors'Address, Success);
          return;
       end if;
 
@@ -852,6 +943,12 @@ package body ATA.Commands is
 
       if Sectors'Length < Storage_Count (Count) * 512 then
          ATA.Drives.Log (Drive, "write: buffer too short");
+         return;
+      end if;
+
+      if ATA.DMA.Available and then ATA.Drives.Has_DMA (Drive) then
+         DMA_Transfer
+           (Drive, True, Address, Count, Sectors'Address, Success);
          return;
       end if;
 
