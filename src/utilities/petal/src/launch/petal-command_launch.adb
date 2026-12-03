@@ -3031,7 +3031,13 @@ package body Petal.Command_Launch is
          when Invocation_Error =>
             null;
       end;
-      H.Surface.Close;
+
+      --  Forget, not Close: Close releases the surface again, which
+      --  raises if the command released it first, as dial does when its
+      --  window closes. In the foreground, Run_Command caught that, and
+      --  said that the launcher failed; collecting a job, it ended petal.
+
+      Rose.Interfaces.Screens.Surface.Client.Forget (H.Surface);
       H.Have_Surface := False;
    end Release_Surface_Of;
 
