@@ -245,8 +245,11 @@ answer_install () {
     # text: the first user's name and password, the password again, and
     # the enter that reboots the machine.
     # A line of only "?" is the cursor, which fb-text.py can't read, on
-    # the line after the question.
-    last=$(grep -v -e '^ *$' -e '^ *? *$' "$1" | tail -1)
+    # the line after the question. The kernel's "checkpoint: kernel
+    # tables now have N pages" can come after the last question, and is
+    # skipped too: on the last line, it hid "Press enter to reboot.", and
+    # the install waited until the test gave up.
+    last=$(grep -v -e '^ *$' -e '^ *? *$' -e '^checkpoint: ' "$1" | tail -1)
     case "$answered:$last" in
         :*"User name:"*)
             type_text "$first_user
