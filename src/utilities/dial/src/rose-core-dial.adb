@@ -25,6 +25,7 @@ procedure Rose.Core.Dial
 is
    use type Ada.Streams.Stream_Element_Offset;
    use type Rose.Capabilities.Capability;
+   use type System.Address;
    use type Rose.Words.Word;
    use Rose.Drawing;
 
