@@ -50,6 +50,12 @@ package Surface_Console.Windows is
    --  many windows as it may, or the terminal doesn't start, trace why,
    --  and raise Program_Error.
 
+   procedure Open_Surface (Surface_Cap : out Rose.Capabilities.Capability);
+   --  Open a surface for a command, with nothing running on it (#1330).
+   --  It counts as one of the session's windows. The console keeps a copy
+   --  of Surface_Cap, and releases the surface when the session ends, if
+   --  the command's launcher hasn't. It fails as Open does.
+
    procedure Open_Window;
    --  Ctrl+Alt+Return, from the display server: Open, and ignore a
    --  failure, which Open has traced.

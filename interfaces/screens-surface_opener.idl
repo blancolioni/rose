@@ -1,0 +1,16 @@
+--  The console's window opening for a session, with surfaces for
+--  commands that draw (#1330, ADR 0022 as amended by #1330). The console
+--  serves it on the session's opener object, so the supervisor's
+--  Window_Opener cap is this one too, and it is rescinded with it.
+
+interface Screens.Surface_Opener : Screens.Window_Opener is
+
+   function Open_Surface return interface Screens.Surface;
+   --  A new surface of the display server, with nothing running on it,
+   --  sized by the layout: read it with Get_Size. It counts towards the
+   --  session's windows, and the caller releases it. It fails as
+   --  Open_Window does: if nobody is signed in, if the console isn't on
+   --  the display server, or if the session has as many windows as it
+   --  may have.
+
+end Screens.Surface_Opener;

@@ -1,4 +1,5 @@
 with Rose.System_Calls;
+with Rose.Words;
 
 with Rose.Core.Window_Terminal_Client;
 
@@ -41,18 +42,42 @@ package body Surface_Console.Windows is
 
    Max_Windows : constant := 8;
 
-   Opened : array (1 .. Max_Windows) of Rose.Capabilities.Capability :=
-              (others => Null_Cap);
-   --  The surfaces of the windows opened for the session. End_Session
-   --  releases them: their terminals end with the session's bank, and the
-   --  display server can't see them go. A window whose terminal released
-   --  it already makes the release fail, which is ignored.
+   subtype Window_Slot is Positive range 1 .. Max_Windows;
+
+   Opened : array (Window_Slot) of
+     Rose.Interfaces.Screens.Surface.Client.Surface_Client;
+   --  The surfaces of the windows opened for the session, and of those
+   --  opened for its commands (#1330), as clients, so that each loads its
+   --  operations' caps once. A slot is free when its client has no cap.
+   --  End_Session releases them: their programs end with the session's
+   --  bank, and the display server can't see them go. A surface that was
+   --  released already makes the release fail, which is ignored.
 
    procedure Drop (Cap : in out Rose.Capabilities.Capability);
    --  Delete Cap, if it is a cap, and make it null.
 
+   procedure Forget (Slot : Window_Slot);
+   --  Delete the caps of the surface in Slot, and free the slot.
+
+   procedure Forget_Released;
+   --  Free the slots of surfaces that have been released. A program
+   --  releases its surface when it ends, and the console isn't told (ADR
+   --  0022, as amended by #1330). A released surface's caps fail, so ask
+   --  each surface for its size.
+
+   function Is_Free (Slot : Window_Slot) return Boolean;
+   --  No surface is in Slot.
+
    procedure Release (Surface : Rose.Capabilities.Capability);
    --  Release Surface, if it is still a surface.
+
+   procedure Take_Slot
+     (Display_Cap : out Rose.Capabilities.Capability;
+      Slot        : out Window_Slot);
+   --  The display server, and a free slot for a new surface. If nobody is
+   --  signed in, the console isn't on the display server, or every slot
+   --  holds a surface that is still there, trace why, and raise
+   --  Program_Error.
 
    procedure Open_On
      (Display_Cap : Rose.Capabilities.Capability;
@@ -79,10 +104,15 @@ package body Surface_Console.Windows is
 
    procedure End_Session is
    begin
-      for Window of Opened loop
-         if Window /= Null_Cap then
-            Release (Window);
-            Drop (Window);
+      for Slot in Window_Slot loop
+         if not Is_Free (Slot) then
+            begin
+               Opened (Slot).Release;
+            exception
+               when others =>
+                  null;
+            end;
+            Forget (Slot);
          end if;
       end loop;
 
@@ -104,6 +134,40 @@ package body Surface_Console.Windows is
       Opener_Cap := Null_Cap;
    end End_Session;
 
+   ------------
+   -- Forget --
+   ------------
+
+   procedure Forget (Slot : Window_Slot) is
+      Free : Rose.Interfaces.Screens.Surface.Client.Surface_Client;
+   begin
+      Rose.Interfaces.Screens.Surface.Client.Close (Opened (Slot));
+      Opened (Slot) := Free;
+   end Forget;
+
+   ---------------------
+   -- Forget_Released --
+   ---------------------
+
+   procedure Forget_Released is
+      Width  : Rose.Words.Word;
+      Height : Rose.Words.Word;
+      pragma Unreferenced (Width, Height);
+   begin
+      for Slot in Window_Slot loop
+         if not Is_Free (Slot) then
+            begin
+               Opened (Slot).Get_Size (Width, Height);
+            exception
+               when others =>
+                  Text_Console.Serial.Trace
+                    ("window: forgetting a closed window");
+                  Forget (Slot);
+            end;
+         end if;
+      end loop;
+   end Forget_Released;
+
    -----------------
    -- Has_Session --
    -----------------
@@ -113,36 +177,24 @@ package body Surface_Console.Windows is
       return User_Cap /= Null_Cap and then System_Cap /= Null_Cap;
    end Has_Session;
 
+   -------------
+   -- Is_Free --
+   -------------
+
+   function Is_Free (Slot : Window_Slot) return Boolean is
+     (Rose.Interfaces.Screens.Surface.Client.Get_Interface_Cap
+        (Opened (Slot)) = Null_Cap);
+
    ----------
    -- Open --
    ----------
 
    procedure Open is
-      Display_Cap : constant Rose.Capabilities.Capability :=
-                      Surface_Console.Display.Display_Server;
-      Slot        : Natural := 0;
+      Display_Cap : Rose.Capabilities.Capability;
+      Slot        : Window_Slot;
       Surface_Cap : Rose.Capabilities.Capability := Null_Cap;
    begin
-      if not Has_Session then
-         Text_Console.Serial.Trace ("window: nobody is signed in");
-         raise Program_Error with "nobody is signed in";
-      elsif Display_Cap = Null_Cap then
-         Text_Console.Serial.Trace
-           ("window: the console isn't on the display server");
-         raise Program_Error with "the console isn't on the display server";
-      end if;
-
-      for Index in Opened'Range loop
-         if Opened (Index) = Null_Cap then
-            Slot := Index;
-            exit;
-         end if;
-      end loop;
-
-      if Slot = 0 then
-         Text_Console.Serial.Trace ("window: too many windows");
-         raise Program_Error with "too many windows";
-      end if;
+      Take_Slot (Display_Cap, Slot);
 
       begin
          Open_On (Display_Cap, Surface_Cap);
@@ -152,7 +204,8 @@ package body Surface_Console.Windows is
             raise Program_Error with "the terminal didn't start";
       end;
 
-      Opened (Slot) := Surface_Cap;
+      Opened (Slot) :=
+        Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
 
       --  For scripts/test-screen, with pointer-trace on the kernel's
       --  command line.
@@ -225,6 +278,45 @@ package body Surface_Console.Windows is
          end if;
          raise;
    end Open_On;
+
+   ------------------
+   -- Open_Surface --
+   ------------------
+
+   procedure Open_Surface (Surface_Cap : out Rose.Capabilities.Capability) is
+      Display_Cap : Rose.Capabilities.Capability;
+      Slot        : Window_Slot;
+   begin
+      Surface_Cap := Null_Cap;
+      Take_Slot (Display_Cap, Slot);
+
+      declare
+         Display : Rose.Interfaces.Screens.Display.Client.Display_Client :=
+                     Rose.Interfaces.Screens.Display.Client.From_Cap
+                       (Display_Cap);
+         Window  : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
+                     Display.Create_Surface
+                       (Surface_Console.Screen.Width,
+                        Surface_Console.Screen.Height);
+      begin
+         Surface_Cap := Window.Surface_Cap;
+      end;
+
+      Opened (Slot) :=
+        Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
+
+      --  For scripts/test-screen, with pointer-trace on the kernel's
+      --  command line.
+
+      Text_Console.Serial.Trace ("window: surface open");
+
+   exception
+      when Program_Error =>
+         raise;
+      when others =>
+         Text_Console.Serial.Trace ("window: the display made no surface");
+         raise Program_Error with "the display server made no surface";
+   end Open_Surface;
 
    -----------------
    -- Open_Window --
@@ -317,5 +409,46 @@ package body Surface_Console.Windows is
       Windows_Cap := Windows;
       Rescind_Cap := Rescind;
    end Set_Session;
+
+   ---------------
+   -- Take_Slot --
+   ---------------
+
+   procedure Take_Slot
+     (Display_Cap : out Rose.Capabilities.Capability;
+      Slot        : out Window_Slot)
+   is
+   begin
+      Display_Cap := Surface_Console.Display.Display_Server;
+      Slot := Window_Slot'First;
+
+      if not Has_Session then
+         Text_Console.Serial.Trace ("window: nobody is signed in");
+         raise Program_Error with "nobody is signed in";
+      elsif Display_Cap = Null_Cap then
+         Text_Console.Serial.Trace
+           ("window: the console isn't on the display server");
+         raise Program_Error with "the console isn't on the display server";
+      end if;
+
+      for Pass in 1 .. 2 loop
+         for Index in Window_Slot loop
+            if Is_Free (Index) then
+               Slot := Index;
+               return;
+            end if;
+         end loop;
+
+         --  Every slot holds a surface: free those that have been
+         --  released, and look again.
+
+         if Pass = 1 then
+            Forget_Released;
+         end if;
+      end loop;
+
+      Text_Console.Serial.Trace ("window: too many windows");
+      raise Program_Error with "too many windows";
+   end Take_Slot;
 
 end Surface_Console.Windows;
