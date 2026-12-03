@@ -130,7 +130,9 @@ echo "Booting from the disk again"
 start_qemu -rtc base="$(date -u -d "@$(($(date -u +%s) + offset))" \
     +%Y-%m-%dT%H:%M:%S)"
 choose_last_entry
-wait_for "petal>" 200 || fail "petal was not restored"
+# The restored session is locked until its user's password (#507).
+unlock
+wait_for "petal>" 60 || fail "petal was not restored"
 sleep 45
 check_date "$last"
 screen | grep -q "the clock has not been set" \
