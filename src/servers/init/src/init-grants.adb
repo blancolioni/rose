@@ -8,8 +8,6 @@ with Rose.Interfaces.Devices.Pci_Bus.Client;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Storage.Store.Client;
 
-with Init.Calls;
-
 package body Init.Grants is
 
    use Rose.Words;
@@ -289,6 +287,55 @@ package body Init.Grants is
       Last_Owner := Last_Owner + 1;
       return Last_Owner;
    end Next_Owner;
+
+   -------------------
+   -- PCI_Bus_Ports --
+   -------------------
+
+   function PCI_Bus_Ports
+     (Owner    : Owner_Id;
+      Bus      : Rose.Capabilities.Capability;
+      Devices  : Init.Calls.Array_Of_Words;
+      BAR      : Rose.Words.Word;
+      Endpoint : Rose.Words.Word;
+      Size     : Rose.Words.Word)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      package Bus_Client renames Rose.Interfaces.Devices.Pci_Bus.Client;
+      package Device_Client renames
+        Rose.Interfaces.Devices.Pci_Device.Client;
+      Bus_Item : Bus_Client.Pci_Bus_Client;
+      Device   : Device_Client.Pci_Device_Client;
+      Index    : Positive := Devices'First;
+      Result   : Rose.Capabilities.Capability :=
+                   Rose.Capabilities.Null_Capability;
+   begin
+      if Bus = Rose.Capabilities.Null_Capability then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Bus_Client.Open (Bus_Item, Bus);
+
+      while Index < Devices'Last loop
+         Device :=
+           Bus_Client.Find_Device
+             (Bus_Item, Devices (Index), Devices (Index + 1), 0);
+         if not Bus_Client.Has_Error then
+            Result := PCI_Ports (Owner, Device, BAR, Endpoint, Size);
+            Device_Client.Close (Device);
+            exit;
+         end if;
+         Index := Index + 2;
+      end loop;
+
+      --  Opening the bus client fetched its Find_Device cap.  Bus itself
+      --  is init's, and stays.
+
+      Rose.System_Calls.Delete_Cap
+        (Bus_Client.Get_Find_Device_Cap (Bus_Item));
+      return Result;
+   end PCI_Bus_Ports;
 
    ----------------
    -- PCI_Device --

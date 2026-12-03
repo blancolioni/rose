@@ -1115,13 +1115,13 @@ package body Init.Self_Tests is
                       (Owner, Bus, 16#8086#, IDE_Id, 0, Client);
       begin
          Check ("device granted", Cap /= Rose.Capabilities.Null_Capability);
-         Check ("BAR 4 ports granted",
+         Check ("BAR 4 ports refused, since ata has them (#1233)",
                 Cap /= Rose.Capabilities.Null_Capability
                 and then Init.Grants.PCI_Ports
                   (Owner, Client, 4,
                    Rose.Init_Capabilities.Port_In_Range_Endpoint,
                    Rose.Init_Capabilities.Port_Size_8)
-                /= Rose.Capabilities.Null_Capability);
+                = Rose.Capabilities.Null_Capability);
          Check ("device refused to another owner",
                 Init.Grants.PCI_Device
                   (Other, Bus, 16#8086#, IDE_Id, 0, Client)

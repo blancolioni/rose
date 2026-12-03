@@ -8,6 +8,8 @@ with Rose.Words;
 
 with Rose.Interfaces.Devices.Pci_Device.Client;
 
+with Init.Calls;
+
 package Init.Grants is
 
    type Owner_Id is new Natural;
@@ -73,6 +75,19 @@ package Init.Grants is
    --  it has none.
    --  A cap that installs a handler for Vector, or the null cap if
    --  another owner has it, or the kernel refuses.
+
+   function PCI_Bus_Ports
+     (Owner    : Owner_Id;
+      Bus      : Rose.Capabilities.Capability;
+      Devices  : Init.Calls.Array_Of_Words;
+      BAR      : Rose.Words.Word;
+      Endpoint : Rose.Words.Word;
+      Size     : Rose.Words.Word)
+      return Rose.Capabilities.Capability;
+   --  As PCI_Ports, for the first device on Bus, the pci server's
+   --  PCI_Bus, whose vendor and device ids are a pair in Devices
+   --  (vendor, device, vendor, device ...): for a boot server that finds
+   --  its device itself (#1233).  The null cap if there is none.
 
    function Device_Page
      (Owner : Owner_Id;
