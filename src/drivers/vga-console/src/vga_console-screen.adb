@@ -6,7 +6,7 @@ with Rose.Words;                        use Rose.Words;
 
 with Rose.Devices.Port_IO;
 
-with Text_Console.Cells;
+with Text_Console.Screens;
 with Text_Console.Serial;
 
 package body VGA_Console.Screen is
@@ -49,9 +49,10 @@ package body VGA_Console.Screen is
    --  The VGA page shows each cell as it is written.
 
    package Cells is
-     new Text_Console.Cells
-       (Max_Columns => Num_Columns,
-        Max_Rows    => Num_Lines,
+     new Text_Console.Screens
+       (Max_Columns   => Num_Columns,
+        Max_Rows      => Num_Lines,
+        Max_Lock_Rows => Num_Lines,
         Draw        => Draw,
         Scroll      => Scroll,
         Clear       => Clear,
@@ -106,13 +107,16 @@ package body VGA_Console.Screen is
    -- Operate --
    -------------
 
-   procedure Operate (Operation : Text_Console.Screen_Operation) is
+   procedure Operate
+     (Screen    : Text_Console.Screen_Kind;
+      Operation : Text_Console.Screen_Operation)
+   is
    begin
       if not Taken_Over then
          Take_Over;
       end if;
 
-      Cells.Operate (Operation);
+      Cells.Operate (Screen, Operation);
    end Operate;
 
    ---------
@@ -121,14 +125,21 @@ package body VGA_Console.Screen is
 
    procedure Put (Text : String) is
    begin
+      Put (Cells.Shown, Text);
+   end Put;
+
+   procedure Put
+     (Screen : Text_Console.Screen_Kind;
+      Text   : String)
+   is
+   begin
       if not Taken_Over then
          Take_Over;
       end if;
 
-      Cells.Put (Text);
+      Cells.Put (Screen, Text);
       Text_Console.Serial.Put (Text);
    end Put;
-
 
    ------------
    -- Redraw --
@@ -161,6 +172,19 @@ package body VGA_Console.Screen is
         (others => Blank);
    end Scroll;
 
+   ----------
+   -- Show --
+   ----------
+
+   procedure Show (Screen : Text_Console.Screen_Kind) is
+   begin
+      if not Taken_Over then
+         Take_Over;
+      end if;
+
+      Cells.Show (Screen);
+   end Show;
+
    -----------------
    -- Show_Cursor --
    -----------------
@@ -176,6 +200,12 @@ package body VGA_Console.Screen is
          ((0, 16#0E#), (1, Word_8 (Position / 256)),
           (0, 16#0F#), (1, Word_8 (Position mod 256))));
    end Show_Cursor;
+
+   -----------
+   -- Shown --
+   -----------
+
+   function Shown return Text_Console.Screen_Kind is (Cells.Shown);
 
    ---------------
    -- Take_Over --

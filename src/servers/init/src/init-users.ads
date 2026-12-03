@@ -109,17 +109,35 @@ package Init.Users is
       Resolver        : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
+      Lock            : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
       return Boolean;
    --  Launch the console supervisor as a command (#526). It completes its
    --  launch call with its Supervisor interface, Control, and launches
    --  login once it is restored, or once Control's Start is called.
    --  Sessions is the console's Session_Console, which opens windows for
-   --  a session (#586), or null. Hosts and Status are net's Remote_Hosts
+   --  a session (#586), or null. Lock is the lock process's
+   --  Session_Lock, which the supervisor tells each session's user
+   --  (#507), or null. Hosts and Status are net's Remote_Hosts
    --  and Status, which petal binds network words and roles with
    --  (#1188), and Resolver is dns's, which it looks names up with
    --  (#300): each is null if there is no network.
    --  False if it can't be launched.
+
+   function Start_Lock
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Timer           : Rose.Capabilities.Capability;
+      Console_Lock    : Rose.Capabilities.Capability;
+      Auth            : Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the lock process as a command (ADR 0018, #507), with the
+   --  console's Console_Lock. It completes its launch call with its
+   --  Session_Lock interface, Control, for the supervisor. From then on
+   --  the console locks at every restore, and the lock unlocks it. False
+   --  if it can't be launched.
 
    procedure Start_Console (Control : Rose.Capabilities.Capability);
    --  Call Start on the supervisor whose Supervisor interface is

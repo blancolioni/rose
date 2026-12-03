@@ -105,11 +105,12 @@ package body Login_Loop is
    -- Run --
    ---------
 
-   function Run return Rose.Capabilities.Capability is
+   function Run (User_Name : String) return Rose.Capabilities.Capability is
       Banner   : constant String :=
                    "Rose " & Rose.Version.Version_String
                    & " (" & Rose.Version.Version_Name & ")"
                    & Rose.Build.Build_Suffix;
+      Locked   : constant Boolean := User_Name'Length > 0;
       Name     : String (1 .. 64);
       Password : String (1 .. 256);
       Name_Last, Password_Last : Natural;
@@ -121,10 +122,22 @@ package body Login_Loop is
       Console.Clear;
       Put (Banner & LF);
 
+      if Locked then
+         Put (LF & "The console is locked. Only " & User_Name
+              & " can unlock it." & LF & LF);
+      end if;
+
       loop
          begin
-            Put ("login: ");
-            Get_Line (Name, Name_Last);
+            if Locked then
+               Name_Last := Natural'Min (User_Name'Length, Name'Length);
+               Name (1 .. Name_Last) :=
+                 User_Name (User_Name'First
+                            .. User_Name'First + Name_Last - 1);
+            else
+               Put ("login: ");
+               Get_Line (Name, Name_Last);
+            end if;
 
             if Name_Last >= Name'First then
                Put ("password: ");
@@ -146,7 +159,8 @@ package body Login_Loop is
                   end if;
 
                   Wait (Failure_Delay);
-                  Put ("Login failed" & LF);
+                  Put ((if Locked then "Wrong password" else "Login failed")
+                       & LF);
                end;
             end if;
 

@@ -6,20 +6,36 @@ package VGA_Console.Screen is
    --  line.  Everything written is kept in this process's memory as well
    --  as on the screen, so a checkpoint holds the screen and a restore
    --  can put it back.
+   --
+   --  There are two screens, the session's and the lock's (ADR 0018,
+   --  section 5, #507), and only the one shown is drawn
+   --  (Text_Console.Screens).
 
    procedure Map;
    --  Map the VGA text page.  The mapping is not part of a checkpoint,
    --  so this is done again after a restore.
 
    procedure Put (Text : String);
-   --  The first Put or Operate takes over the screen as the boot console
-   --  left it.
+   --  Write Text to the screen that is shown: the echo of what is typed.
 
-   procedure Operate (Operation : Text_Console.Screen_Operation);
-   --  One of Terminal's screen operations (#734).
+   procedure Put
+     (Screen : Text_Console.Screen_Kind;
+      Text   : String);
+   --  Write Text to Screen. The first Put or Operate takes over the
+   --  screen as the boot console left it.
+
+   procedure Operate
+     (Screen    : Text_Console.Screen_Kind;
+      Operation : Text_Console.Screen_Operation);
+   --  One of Terminal's screen operations (#734), on Screen.
 
    function Columns return Positive;
    function Rows return Positive;
+
+   function Shown return Text_Console.Screen_Kind;
+
+   procedure Show (Screen : Text_Console.Screen_Kind);
+   --  Show Screen, and draw it: a blank one for the lock's.
 
    procedure Redraw;
    --  After a restore: map the VGA text page again, and put back the

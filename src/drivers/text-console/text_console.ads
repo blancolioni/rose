@@ -33,4 +33,9 @@ package Text_Console with Pure is
       end record;
    --  One of Terminal's screen operations (#734).
 
+   type Screen_Kind is (Session_Screen, Lock_Screen);
+   --  The console's two screens (ADR 0018, section 5, #507): the
+   --  session's, and the lock's, which is shown while the console is
+   --  locked (Text_Console.Screens).
+
 end Text_Console;

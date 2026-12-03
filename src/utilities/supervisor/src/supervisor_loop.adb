@@ -17,6 +17,7 @@ with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Session_Console.Client;
+with Rose.Interfaces.Screens.Session_Lock.Client;
 with Rose.Interfaces.Screens.Supervisor.Server;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Screens.Window_Opener;
@@ -61,6 +62,9 @@ package body Supervisor_Loop is
 
    Sessions_Cap         : Rose.Capabilities.Capability := 0;
    --  The console's Session_Console, or null (#586).
+
+   Lock_Cap             : Rose.Capabilities.Capability := 0;
+   --  The lock process's Session_Lock (#507), or null.
 
    Opener_Cap           : Rose.Capabilities.Capability := 0;
    --  The console's Window_Opener for the session, which petal is given
@@ -117,6 +121,12 @@ package body Supervisor_Loop is
    procedure Take_Session;
    --  Tell the console that the session has ended, if it was given it.
 
+   procedure Tell_Lock (Name : String);
+   --  Tell the lock process the user of the session at the console, or
+   --  that there is none, if Name is empty (#507). A lock that can't be
+   --  told is left alone: the console then stays locked after a restore
+   --  during the session, or unlocks at once.
+
    -------------------
    -- Create_Server --
    -------------------
@@ -133,10 +143,12 @@ package body Supervisor_Loop is
       Resolver : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
+      Lock     : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
    is
    begin
       Sessions_Cap := Sessions;
+      Lock_Cap := Lock;
       Rose.Interfaces.Screens.Terminal.Client.Open
         (Supervisor_Loop.Console, Console);
       Rose.Interfaces.Commands.Lookup.Client.Open
@@ -341,6 +353,7 @@ package body Supervisor_Loop is
          --  ends.
 
          Give_Session (Session, User_Cap);
+         Tell_Lock (User.Name);
 
          begin
             Rose.Core.Petal_Client.Call
@@ -371,6 +384,7 @@ package body Supervisor_Loop is
          end;
 
          Rose.System_Calls.Delete_Cap (Endpoint);
+         Tell_Lock ("");
 
          --  Ending the session destroys its bank: whatever the session
          --  left running ends, its windows among them (#586), and what
@@ -466,6 +480,32 @@ package body Supervisor_Loop is
       when others =>
          null;
    end Take_Session;
+
+   ---------------
+   -- Tell_Lock --
+   ---------------
+
+   procedure Tell_Lock (Name : String) is
+   begin
+      if Lock_Cap /= Rose.Capabilities.Null_Capability then
+         declare
+            Lock : Rose.Interfaces.Screens.Session_Lock.Client
+              .Session_Lock_Client :=
+                Rose.Interfaces.Screens.Session_Lock.Client.From_Cap
+                  (Lock_Cap);
+         begin
+            if Name = "" then
+               Lock.Clear_User;
+            else
+               Lock.Set_User (Name);
+            end if;
+         end;
+      end if;
+
+   exception
+      when others =>
+         null;
+   end Tell_Lock;
 
    ----------
    -- Wait --
