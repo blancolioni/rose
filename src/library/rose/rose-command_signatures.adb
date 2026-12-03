@@ -276,6 +276,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Window_Service"
                            then Window_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "Surface_Service"
+                           then Surface_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Package_State"
                            then Package_State_Cap
                            else Other_Role_Cap);

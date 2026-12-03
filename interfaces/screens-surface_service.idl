@@ -1,0 +1,6 @@
+role Screens.Surface_Service : Screens.Surface;
+--  A surface of the display server for a command that draws (#1330).
+--  Petal opens it with the session's Surface_Opener before it calls the
+--  command, and releases it when the call returns or fails. Petal gives
+--  a null cap when the console has no display server, and the command
+--  must say so.

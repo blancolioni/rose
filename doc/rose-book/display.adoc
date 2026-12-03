@@ -42,6 +42,11 @@ Ending the session closes its terminal windows.
 The `terminal` command opens one too (#1270), from the console's petal or from a window's, so a script can open several.
 It fails if the console isn't on the display, or if the session already has eight windows, and in text mode it says that the console has no display server.
 
+A command can have a window of its own to draw in (#1330).
+For a command with the `Screens.Surface_Service` role, petal asks the console for a surface before it runs the command, and releases it when the command ends, even if the command failed, so no tile is left behind.
+The window counts towards the session's eight, and the shell waits while the command runs, as it does for any command.
+`dial`, a clock face, is the first such command.
+
 == Key Chords
 
 Control and Alt together are the display's modifier.
@@ -102,6 +107,7 @@ Ctrl+Alt+W sends the focused window's client a Close event, and the tile stays u
 Trellis never releases a client's surface itself.
 
 * A terminal window ends its session and releases its surface.
+* A command's window, such as `dial`'s, ends the command, and petal releases the surface.
 * The console ignores the request.
   It leaves the display with Ctrl+Alt+D instead.
 
