@@ -1077,6 +1077,7 @@ package body Surface_Console.Server is
       end if;
 
       Lock_Taken := True;
+      Surface_Console.Display.Set_Lockable;
       return Rose.Interfaces.Screens.Console_Lock.Client.From_Cap
         (Lock_Server.Cap_Of (Server_Context, The_Lock));
    end Take_Lock;
@@ -1131,6 +1132,11 @@ package body Surface_Console.Server is
       Surface_Console.Line_Discipline.Set_Editing (Session_Editing);
       Surface_Console.Line_Discipline.Set_Echo (Session_Echo);
       Surface_Console.Screen.Show (Text_Console.Session_Screen);
+
+      --  Trellis locked the whole display when it was restored, and shows
+      --  only the console's surface until it is unlocked too.
+
+      Surface_Console.Display.Unlock;
    end Unlock;
 
    -------------------

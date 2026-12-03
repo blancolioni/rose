@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-10-23
 - **Related:** [ADR 0001](0001-capability-revocation.md) (capability revocation), #118 (membrane library), #119 (petal runs commands inside a membrane), Petal Shell project
-- **Amended by:** [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md), where the mode is the direction, the interface type is the right, and the command is the transaction (sections 1, 4 and 5); [ADR 0044](0044-petal-paths-as-uri-references.md), where a path names a directory in the table as `//name/path`, and a relative path starts from the current directory (section 5)
+- **Amended by:** [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md), where the mode is the direction, the interface type is the right, and the command is the transaction (sections 1, 4 and 5); [ADR 0044](0044-petal-paths-as-uri-references.md), where a path names a directory in the table as `//name/path`, and a relative path starts from the current directory (section 5); #142, background jobs (section 8)
 
 ## Context
 
@@ -175,6 +175,31 @@ A command has three output paths: `out` parameters for its result, a typed strea
 - **Opt-in.** A command runs in the background only when asked, with a trailing `&` or similar.
 - **A handle, not a job number.** Starting a background job returns a value that can be awaited, piped from later, queried or cancelled.
 - **Outliving the session is a capability.** A job that should keep running after the session ends needs an explicit grant, so long-lived processes can't happen by accident. The shell can list each job's caps.
+
+Amended by #142. A background job is a single command, named, run by `stage`, which tells petal when it ends:
+
+- **`&` ends the line, and names the job.** `dial &clock` runs `dial` in the background as the job `clock`. A bare `&` names the job after its command: `dial`, then `dial-2`, `dial-3` while the earlier ones are still listed. A name already in use is refused. Until petal has values, the name is the handle.
+- **The job runs under `stage`,** as a pipeline's early stages do (ADR 0055, section 2). Stage makes the launch call in petal's place, so petal goes back to the prompt at once. The job and its stage are launched in a sub-bank of petal's own, one per job, so the job is still the session's (ADR 0015, section 4), and destroying that bank cancels the job and whatever it launched.
+- **Stage reports the end by calling petal.** Petal makes one endpoint for the ends of its jobs, and gives each job's stage a cap for it with an identifier of its own. When the command ends, stage calls that cap with the command's reply: its status, and its message if it failed. The kernel tells petal the identifier of the cap that was called, so petal knows which job ended, and a job can't speak for another.
+- **An ended job waits in the endpoint's queue until petal collects it.** Stage blocks in its call until petal receives it, so the kernel's queue of waiting callers is the list of ended jobs, and petal needs no signal and no query to find them. Petal replies to each call it receives, and the stage then exits.
+- **Petal collects before each line it runs,** typed or from a script. It receives on the endpoint without blocking until the kernel answers `Request_Would_Block`, and reports each job it receives: `clock: completed`, or `clock: failed: ` and the command's message.
+- **Petal receives on the endpoint only before each line and in `wait`.** While it reads a line, or waits for a command in the foreground, an ended job's stage stays blocked in its call, and petal reports it at the next line. The command itself has ended by then: a command that releases its own surface, as `dial` does when its window closes, takes its tile with it at once.
+- **Built-in commands manage jobs:**
+  - `jobs` lists the jobs, with their names and command lines.
+  - `wait NAME` receives on the endpoint, blocking, until NAME's stage calls. Other jobs that end first are reported as they arrive. `wait` alone waits until every job has ended.
+  - `cancel NAME` destroys the job's bank, which ends the job and its stage at once, and reports it as cancelled.
+- **What the job was given lasts as long as the job.** Petal keeps, with each job, what it would release when a command ends: its surface (#1330), its grants, its network caps, the job's bank, and its stage. It releases them when it collects the job, or cancels it.
+- **What a background job can't have yet.** Each is refused with a message when the line is run, before anything is launched:
+  - a pipeline, or `>` and `>>` (their commit waits for the command, ADR 0055, section 4);
+  - standard input, which would take the user's keys;
+  - the `Console` role;
+  - records written to the console, which need the text adapter (#1217);
+  - files that petal opens for it: a reader for an `in Reader` argument, such as `cat FILE`, or a version for an `in Transactional_Writable_File` argument, since petal releases them when the launch returns.
+
+  Text written to standard output goes to the console, mixed with whatever runs in the foreground.
+- **Jobs end with the session.** When petal ends, its bank is destroyed, and the jobs' banks with it.
+- **Follow-ups:** a job that outlives the session; piping from a job after it has started; asking a job to stop before it is cancelled (ADR 0006's `Terminate`); and hearing of a job's end while petal is blocked reading a line, which needs pausable calls (ADR 0006, section 5) and a signal to wake petal. The endpoint would still say which job ended.
+- **Restore.** Petal's jobs, their stages, and stages waiting in the endpoint's queue are all in the checkpoint, so after a restore the same petal still has its jobs. This answers the open question for the session's jobs. Jobs that outlive the session are still open.
 
 ### 9. One membrane per job
 

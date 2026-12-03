@@ -19,6 +19,17 @@ package Surface_Console.Display is
    --  them once the install has finished. Until then, Toggle says that
    --  there is no display server.
 
+   procedure Set_Lockable;
+   --  The console's lock has been given out (#507). From then on, the
+   --  console's surface on the display server is the display's lock
+   --  surface, so that the whole display locks with the console at every
+   --  restore. A console that is on the display server already is on an
+   --  ordinary surface until it next moves onto it.
+
+   procedure Unlock;
+   --  Unlock the display server, if the console is on it: the console has
+   --  been unlocked.
+
    procedure Toggle;
    --  Ctrl+Alt+D: move onto the display server if the console is on the
    --  screen, and back if it isn't. The console says why if it can't.

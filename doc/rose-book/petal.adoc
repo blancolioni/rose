@@ -6,7 +6,8 @@ It reads command lines, finds each command in the command registry, binds the wo
 A command can reach only what petal gives it, so petal decides what every command it runs can touch.
 
 Petal has no language of its own: no variables, no control flow and no expansion of the words it reads.
-A line is a command and its arguments, a pipeline of them, or one of three built-in commands.
+A line is a command and its arguments, a pipeline of them, or one of petal's built-in commands.
+A line can also run its command in the background, as a job.
 
 This chapter describes petal as it is now, and ends with what it doesn't do yet.
 The command declarations that petal reads are described in <<commands>>, and the way a command is launched in <<launch-sequence>>.
@@ -64,7 +65,8 @@ An unquoted `|` is a word of its own, with or without spaces around it, and make
 Then:
 
 * a line with an unquoted `|` is a pipeline;
-* `sudo`, `cd` and `pwd` are built in;
+* a last word that starts with `&` runs the command in the background (see <<Background Jobs>>);
+* `sudo`, `cd`, `pwd`, `jobs`, `wait` and `cancel` are built in;
 * any other first word is the name of a command.
 
 Command names are not case sensitive, so `LIST` and `list` are the same command.
@@ -74,9 +76,13 @@ Command names are not case sensitive, so `LIST` and `list` are the same command.
 `cd [PATH]`:: Makes the directory at PATH the current directory, or `//home` if no PATH is given (#342). If there is no directory at PATH, petal says why, and the current directory stays as it was.
 `pwd`:: Writes the current directory as a path that petal accepts anywhere, such as `//home/docs` (#343).
 `sudo CATEGORIES COMMAND [ARGUMENT]...`:: Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see <<sudo>>).
+`jobs`:: Lists the background jobs, with their command lines.
+`wait [NAME]`:: Waits for the job NAME to end, or for every job if no NAME is given.
+`cancel NAME`:: Ends the job NAME at once.
 
 `cd` and `pwd` are petal's own because the current directory is petal's: a command can't change it.
-Neither can be part of a pipeline.
+`jobs`, `wait` and `cancel` are petal's own because the jobs are.
+`cd` and `pwd` can't be part of a pipeline, and no built-in command can run in the background.
 
 === Paths
 
@@ -289,8 +295,9 @@ Petal waits in that call until the command ends.
 The reply is the command's result: it completed, or it failed, with a message, which petal writes.
 Petal then releases what it opened for the command: files, directories, versions, grants, the command's bank and its window.
 
-Petal waits for one command at a time.
-There is no way yet to run a command in the background, or to stop one from the console.
+Petal waits for one command at a time in the foreground.
+A command run with `&` runs beside it, as a job (see <<Background Jobs>>).
+There is no way yet to stop a command in the foreground from the console.
 
 == Redirection
 
@@ -407,24 +414,75 @@ Only the last command can redirect its output, and the file changes only if ever
 * Each write goes through the pipe, so it is copied twice.
 * The first command reads the console, so `cat | sort` reads what is typed, until Ctrl+D.
 * A command that never ends holds the prompt, as a single command does.
+* A pipeline can't run in the background yet.
+
+== Background Jobs
+
+A last word that starts with `&` runs the command in the background, as a job, and petal goes back to the prompt at once (ADR 0002, section 8, as amended by #142):
+
+----
+petal> dial &clock
+clock: started
+petal> ping -c 60 127.0.0.1 &
+ping: started
+----
+
+The rest of the word names the job.
+A bare `&` names it after its command: `ping`, then `ping-2` while the first is still listed.
+A name that is already in use is refused.
+The name is the job's handle, for `jobs`, `wait` and `cancel` (see <<Built-in Commands>>).
+
+Petal reports a job when it ends: `clock: completed`, or `clock: failed:` and the command's message, or `clock: cancelled`.
+It looks before each line it runs, typed or from a script, and while it waits in `wait`.
+A job that ends while petal is reading a line, or waiting for a command in the foreground, is reported at the next line.
+
+=== How a Job Runs
+
+A job runs under `stage`, as a pipeline's commands do, and both are in a bank of the job's own, below petal's.
+Stage makes the launch call in petal's place, which is why petal can go back to the prompt.
+
+Petal has one endpoint for the ends of its jobs, and gives each job's stage a cap for it whose identifier is the job's.
+When the command ends, stage calls that cap with the command's reply, and waits in the call until petal receives it.
+The kernel tells petal which cap was called, so petal knows which job ended, and a job can't speak for another.
+The kernel's queue of callers waiting on that endpoint is the list of jobs that have ended: petal needs no signal, and no query, to find them.
+
+What petal got for the command stays with the job until petal collects it or cancels it: its window (for a command with the `Surface_Service` role, such as `dial`), its grants, its network hosts and its bank.
+Cancelling destroys the job's bank, which ends the command, its stage, and everything the command started.
+
+=== What a Job Can't Have Yet
+
+Petal refuses each of these when the line is run, before it launches anything:
+
+* a pipeline, or a redirection, whose commit has to wait for the command (ADR 0055, section 4);
+* standard input, which would take the user's keys;
+* the `Console` role;
+* records written to the console, which need the text adapter;
+* files that petal opens for the command, such as the file `cat FILE` reads, because petal releases them when the launch call returns.
+
+Text that a job writes goes to the console, mixed with whatever runs in the foreground.
+Petal has no limit of its own on jobs.
+Each is two processes, and the kernel's limit on processes comes first.
+Jobs belong to the session, and end with it.
 
 == After a Restore
 
 Petal is in the session's bank, which a checkpoint saves with everything else, so a restore brings the session back as it was: the current directory, the named directories, and the prompt (see <<Persistence>>).
 
 * The console locks at every restore, and stays locked until the user gives their password (ADR 0018).
+  On the display, the whole display locks with it (#507; see <<Locked after a Restore>>).
 * What was typed before the checkpoint, and not yet read, is dropped (#523).
 * Every grant from the rights broker has ended, so a command that was given one has lost it.
 * A command that was running when the checkpoint was taken is restored, still running, and petal is still waiting for it.
+* Jobs are restored with petal: their stages, and the stages of jobs that had ended but weren't yet collected, which petal reports at the next line.
 
 == Not Yet
 
 * *Standard input from a file* (`< PATH`) (#339), and *standard error* (`2>`, `2>&1`) (#340).
-* *Background jobs*, with handles that can be awaited and cancelled (#142).
+* *More for jobs:* a job that outlives the session, a pipeline or a redirection in the background, piping from a job once it has started, and hearing of a job's end while petal is reading a line (ADR 0002, section 8).
 * *Membranes*: each command in a membrane that its end revokes (#119).
 * *Views* between two record types in a pipeline (#1343).
 * *Record files*: `>` writes a list into a file as bytes; it should make a record file (#1317).
 * *Packages and `use`*: command names are flat (#1105).
 * *Tab completion* (#791).
 * *Reasons:* petal can't always say why a file can't be written (#752).
-* *Stopping a command* from the console.
+* *Stopping a command:* a job can be cancelled, but a command in the foreground can't be stopped from the console, and nothing asks a command to stop before it is ended (ADR 0006's `Terminate`).

@@ -28,6 +28,11 @@ package body Petal.Read is
       Last : Natural;
    begin
       loop
+
+         --  The jobs that ended while the last line ran are reported
+         --  before the prompt (#142).
+
+         Petal.Command_Launch.Collect_Jobs;
          Put ("petal> ");
          Flush;
 
