@@ -25,6 +25,21 @@ The chord does nothing until the install has finished, since the installer gives
 Nothing about the display is saved apart from the processes themselves.
 Trellis is in the console's bank tree, so a checkpoint holds it, its windows and their layout, and a restore brings them all back, with the console still on the display (see <<Persistence>>).
 
+== Locked after a Restore
+
+A restore locks the whole display, as it locks the console (ADR 0018, section 5; #507).
+The console's window is the display's lock surface: the console asks trellis for it with `Display_Lock.Create_Lock_Surface`, rather than `Create_Surface`, once its own lock has been given out.
+Only the console holds trellis's `Display_Lock`, which trellis gives whoever launched it.
+
+* *Trellis locks when it is restored,* before it gives out any key.
+  It shows only the console's window, with the lock prompt, and the weave everywhere else, so no other window can be seen.
+* *Every key goes to the console's window,* whatever has the focus, and the chords with Control and Alt go to it as keys.
+  The pointer reaches only the console's window, and no divider can be dragged.
+* *The console unlocks trellis when it is unlocked itself,* with `Display_Lock.Unlock`.
+  Every window is drawn again, and the focused window has the keys again.
+
+A display whose console window was opened before the console's lock was given out has no lock surface, and doesn't lock.
+
 == Windows
 
 A new window splits the focused window's tile in two, and takes the focus.
@@ -50,7 +65,7 @@ The window counts towards the session's eight, and the shell waits while the com
 == Key Chords
 
 Control and Alt together are the display's modifier.
-Trellis acts on the chords in the first table itself, and no window sees them.
+Trellis acts on the chords in the first table itself, and no window sees them, except while the display is locked (see <<Locked after a Restore>>).
 It gives every other key to the focused window, chords with Control and Alt among them.
 
 .Trellis's chords

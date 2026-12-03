@@ -100,6 +100,11 @@ package Petal.Session is
    --  command reads as it reads standard input. Result is as for
    --  Find_File. The reader is petal's until Release_Files releases it.
 
+   function Holds_Files return Boolean;
+   --  Open_Reader or New_Version has given petal a reader or a version
+   --  since Release_Files or Release_Versions. A background job can't
+   --  have them, since they are released when the launch returns (#142).
+
    procedure Release_Files;
    --  Delete the caps that Find_File and Find_Grant have returned since
    --  the last call, and release the readers that Open_Reader has

@@ -38,6 +38,13 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           chosen one. Nested in a surface of another display server, it
           draws none, since the outer one does.
 
+          A display with a lock surface, which Display_Lock's
+          Create_Lock_Surface gives, locks at every restore (ADR 0018,
+          #507), before it gives out any key: it shows only the lock
+          surface, and gives it every key and the pointer, whatever has
+          the focus, until Display_Lock's Unlock. Its chords do nothing
+          while it is locked.
+
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below
           trellis's own, which moves to the new version, so the clients
@@ -53,6 +60,8 @@ is
      with Help => "the surface it draws on: the screen, or a window";
    Served : out Screens.Display
      with Help => "the display, which gives each client a surface";
+   Lock : out Screens.Display_Lock
+     with Help => "the display's lock, for whoever started it";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface";
 end Rose.Core.Trellis;

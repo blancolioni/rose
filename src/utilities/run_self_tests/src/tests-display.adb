@@ -1046,6 +1046,7 @@ package body Tests.Display is
                          Tests.Registry.Launcher ("trellis");
          New_Version : Rose.Capabilities.Capability;
          Served      : Rose.Capabilities.Capability;
+         Lock        : Rose.Capabilities.Capability;
          New_Control : Rose.Capabilities.Capability;
       begin
          for Attempt in 1 .. 100_000 loop
@@ -1064,8 +1065,12 @@ package body Tests.Display is
                   Cap_Set_Service => Null_Cap,
                   Root            => Null_Cap,
                   Served          => Served,
+                  Lock            => Lock,
                   Control         => New_Control,
                   Previous        => Control);
+               if Lock /= Null_Cap then
+                  Rose.System_Calls.Delete_Cap (Lock);
+               end if;
                Committed :=
                  Served /= Null_Cap
                  and then New_Control /= Null_Cap
@@ -1094,6 +1099,7 @@ package body Tests.Display is
    is
       Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
                   Tests.Registry.Launcher ("trellis");
+      Lock    : Rose.Capabilities.Capability;
    begin
       Rose.Core.Trellis_Client.Call
         (Endpoint        => Trellis.Launch_Command (In_Bank),
@@ -1103,7 +1109,15 @@ package body Tests.Display is
          Root            => Root,
          Root_Selector   => Selector,
          Served          => Served,
+         Lock            => Lock,
          Control         => Control);
+
+      --  The display's lock is the console's (#507), and isn't tested
+      --  here: it locks only at a restore.
+
+      if Lock /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Lock);
+      end if;
    end Start_Trellis;
 
    -----------------

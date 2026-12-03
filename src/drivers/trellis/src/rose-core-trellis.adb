@@ -13,6 +13,7 @@ procedure Rose.Core.Trellis
      Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class;
    Root          : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
    Served        : out Rose.Capabilities.Capability;
+   Lock          : out Rose.Capabilities.Capability;
    Control       : out Rose.Capabilities.Capability)
 is
    use type Rose.Capabilities.Capability;
@@ -47,5 +48,6 @@ begin
       Is_Screen       => Is_Screen,
       Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
       Served          => Served,
+      Lock            => Lock,
       Control         => Control);
 end Rose.Core.Trellis;
