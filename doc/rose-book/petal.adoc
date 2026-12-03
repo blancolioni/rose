@@ -1,50 +1,430 @@
 [#petal]
 = Petal
 
-== Generating init Scripts
+Petal is Rose's shell.
+It reads command lines, finds each command in the command registry, binds the words of the line to the command's declared arguments, and calls the command with exactly the capabilities those arguments and its roles call for (ADR 0002).
+A command can reach only what petal gives it, so petal decides what every command it runs can touch.
 
-[NOTE]
-====
-This section is out of date (#147).
-`init` no longer uses a script.
-Its boot sequence is described in `src/servers/init/boot.yaml`, from which the build generates Ada, and what it does after the boot servers is written in Ada, in `init-run.adb` (see <<Boot Sequence>>).
-The Aquarius rule that generated the script is commented out of `src/servers/init/Makefile`, and nothing uses the generated `init-script.ads` that is still checked in.
-====
+Petal has no language of its own: no variables, no control flow and no expansion of the words it reads.
+A line is a command and its arguments, a pipeline of them, or one of three built-in commands.
 
-A subset of Petal can be used to generate an Ada package suitable for use as an init script.
-The Petal source is processed by an Aquarius plugin.
+This chapter describes petal as it is now, and ends with what it doesn't do yet.
+The command declarations that petal reads are described in <<commands>>, and the way a command is launched in <<launch-sequence>>.
 
-.Command for generating init script package
+== A Session
+
+`supervisor` runs one petal for each user who logs in at the console, as the user's first program (see <<Starting the Shell>>).
+Each terminal window runs one too, for the user signed in at the console (see <<display>>).
+Petal is a command like any other, `Rose.Core.Petal`, and its one argument is the user's `User` interface.
+
+Its roles give it what it passes on to the commands it runs:
+
+* the console's standard streams, and its `Terminal`;
+* the command registry (`Find_Command`);
+* the clock, the timer and the create-signal capability, for commands that tell the time or wait;
+* the rights broker, for commands with privileged roles (see <<sudo>>);
+* the system directory (ADR 0035);
+* the network's `Remote_Hosts` and `Status`, and `dns`'s `Resolver`, which are null when there is no network;
+* the console's `Window_Opener`, which is null when the console has no display server.
+
+When it starts, petal says
+
 ----
-$ aquarius -f -i init.petal -a init
+Rose petal, version 1.0.0
 ----
 
-.Sample init Petal source
-[source,ada]
+runs each line of `.petalrc` in the user's home directory, if there is one, as if it had been typed but without echoing it, and then shows its prompt:
+
 ----
-procedure Init
-  (Meta_Cap    : Capability;
-   Launch_Cap  : Capability;
-   Copy_Cap    : Capability;
-   Create_Cap  : Capability)
-is
-   Console_Ready       : constant String := "init: console ready" & NL;
-   Memory_Buffer       : Page;
-   Page_Object_Cap     : Capability;
-   Console_Process_Cap : Capability;
-   Console_Memory_Cap  : Capability;
-   Console_Write_Cap   : Capability;
-begin
-   Page_Object_Cap :=
-     Meta_Cap.Endpoint (3).Invoke
-       (Memory_Buffer'Address, Memory_Buffer'Storage_Size);
-   Console_Memory_Cap :=
-     Create_Cap (Driver_Page_Capability, 16#000B_8000#);
-   Console_Process_Cap :=
-     Launch_Cap (Meta_Cap, Console_Memory_Cap);
-   Console_Write_Cap :=
-     Copy_Cap (Console_Process_Cap, 1);
-   Memory_Buffer.Write (Console_Ready);
-   Console_Write_Cap (Page_Object_Cap, Console_Ready'Length);
-end Init;
+petal>
 ----
+
+The console edits the line, and petal reads it when Return is pressed.
+A line can be up to 2,000 characters long.
+An end of input, Ctrl+D on an empty line, ends the session: petal says `logout`, and its call completes, so `supervisor` asks for the next user (#458).
+
+=== Named Directories
+
+Petal holds a small table of named directories, which are the roots of every path it reads (ADR 0044):
+
+`home`:: The user's home directory (ADR 0003). It is the first current directory.
+`system`:: The system directory (ADR 0035), read-only. Nothing in it can be added, renamed or deleted, and a command is given it, or a directory in it, only as a read-only `Directory`.
+`library`:: The `library` directory of `system`, which holds what comes with Rose, such as `//library/stories/zork1.z3` (ADR 0050). It is read-only in the same way. A system installed before the library has no `//library`.
+
+There is no global namespace: a path names something only through one of these directories, and a command sees none of them unless petal gives it one.
+
+== Command Lines
+
+Petal splits a line into words at spaces.
+A word in double quotes can contain spaces, and the quotes are not part of it.
+There is no other quoting, and no escape character.
+A line can have up to 64 words.
+An unquoted `|` is a word of its own, with or without spaces around it, and makes the line a pipeline (see <<Pipelines>>).
+
+Then:
+
+* a line with an unquoted `|` is a pipeline;
+* `sudo`, `cd` and `pwd` are built in;
+* any other first word is the name of a command.
+
+Command names are not case sensitive, so `LIST` and `list` are the same command.
+
+=== Built-in Commands
+
+`cd [PATH]`:: Makes the directory at PATH the current directory, or `//home` if no PATH is given (#342). If there is no directory at PATH, petal says why, and the current directory stays as it was.
+`pwd`:: Writes the current directory as a path that petal accepts anywhere, such as `//home/docs` (#343).
+`sudo CATEGORIES COMMAND [ARGUMENT]...`:: Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see <<sudo>>).
+
+`cd` and `pwd` are petal's own because the current directory is petal's: a command can't change it.
+Neither can be part of a pipeline.
+
+=== Paths
+
+Every path that petal reads is a URI reference (ADR 0044):
+
+* `//name/path` starts from the named directory `name`, so `//home/docs` is `docs` in the home directory;
+* `/path` starts from the root of the current directory: `/docs` is `//home/docs` while the current directory is anywhere in `home`;
+* any other path starts from the current directory;
+* `.` is the directory itself, and `..` the one before it on the path.
+
+A directory doesn't know its parent, so petal keeps the directories on the path to the current directory, and `..` goes back along that path.
+These are errors, and petal says which:
+
+* `..` above a named directory;
+* an empty name between two `/`;
+* a name that isn't in the table of named directories;
+* a `:` before the first `/`, which would be a URI scheme, and petal knows none.
+
+== Finding a Command
+
+Petal asks the command registry for the command by its name.
+The registry answers a name that it doesn't have with a null capability, and petal says
+
+----
+petal: frob: command not found
+----
+
+The command's metadata is its signature, generated by idle from its IDL declaration (see <<commands>>).
+Petal reads it before anything runs.
+
+`--help` and `--version`, anywhere before a `--` word, are answered from the metadata, and launch nothing:
+
+----
+petal> sort --help
+Usage: sort [OPTION]... KEY [INPUT] [OUTPUT]
+Sort a list of records by one of their fields.
+
+      --key=VALUE
+        the field to sort by
+      --input=VALUE
+        the list to sort, or standard input
+      --output=VALUE
+        the file to write, or standard output
+  -r, --[no-]descending
+        largest first
+      --help     display this help and exit
+      --version  output version information and exit
+...
+----
+
+== Binding Arguments
+
+Petal binds each word of the line to one of the command's arguments, then supplies the defaults, so the command always receives every argument it declares.
+
+Options come first in meaning, though not necessarily in position:
+
+* `--name VALUE` and `--name=VALUE` give the argument `name` a value.
+  An argument's long name is its IDL name in lower case, with `-` for `_`.
+* `--name` alone sets a `Boolean` argument to `True`, and `--no-name` sets it to `False`.
+* `-x` is an argument's short name, if it declares one.
+  Short Boolean options can be run together, as `-rv`, and a short option that takes a value takes the rest of the word, or the next word: `-n5` or `-n 5`.
+* `--` ends the options: every word after it is positional, even one that starts with `-`.
+* A word that starts with `-` and a digit, such as `-5`, is positional, not an option.
+
+Every other word is positional, and binds to the next argument that hasn't been given, in the order they are declared.
+A `String_List` argument takes all the words that are left.
+
+A word that petal can't bind is an error, and nothing runs: `unknown option --frob`, `extra operand 'x'`, `missing argument KEY`.
+Errors name the command:
+
+----
+petal: list: no file named 'notes'
+----
+
+=== Values
+
+What petal does with a word depends on the argument's type:
+
+[cols="2,5",options="header"]
+|===
+| Argument | The word is
+
+| `Boolean`
+| `True` or `False`, in any case.
+
+| `Natural`, `Positive`
+| Decimal digits, up to nine of them. A `Positive` can't be 0.
+
+| `String`
+| Its text, as it is in the line.
+
+| `in Files.Directory`
+| A path to a directory. The command gets a read-only grant of it: the directory's `Directory` interface, which can only look names up (ADR 0003). If it isn't given, it is the current directory.
+
+| `in Files.Writable_Directory`
+| A path to a directory, whose `Writable_Directory` interface the command gets, so its changes take effect as it makes them (ADR 0012). There is none in `system`.
+
+| `in Files.File`, `in Text.Lines`
+| A path to an ordinary file, whose read-only interface the command gets.
+
+| `in Files.Writable_File`, `in Text.Writable_Lines`
+| A path to an existing file, whose writable interface the command gets, and whose changes take effect as it makes them.
+
+| `in Files.Transactional_Writable_File`, `in Text.Transactional_Lines`
+| A path to a file, of which petal makes a new version for the command, which the command commits (ADR 0026). If there is no such file, petal creates it first, so a command that fails leaves it empty (ADR 0027).
+
+| `in Streams.Reader := Standard_Input`
+| A path to a file, which the command reads from the start with a reader of its own (ADR 0009), or a special file's reader (ADR 0035). If it isn't given, it is standard input.
+
+| `in Streams.Writer := Standard_Output`
+| A path to a file, which petal writes as `> PATH` would (see <<Redirection>>). If it isn't given, it is standard output.
+
+| `in Network.Host`
+| An address in the network's set, or a name, which `dns` resolves (#300), as in `ping github.com`.
+
+| `in Network.Service`
+| A host and a port, as `HOST:PORT`.
+|===
+
+A word for a network argument is never a path, and a word for a file argument is never an address.
+
+An argument whose type is a list of interfaces (ADR 0012, section 6) is bound once: petal looks the path up at the most it can get, and passes the last interface of the list that the result can be, with a selector that says which.
+An argument of any other interface type can't be given at the prompt, and petal says which kinds it can bind.
+
+A file or directory that petal opens for an argument is petal's until the command has ended, and petal then deletes its capabilities, so the command keeps nothing it wasn't meant to.
+A version that the command didn't commit is dropped.
+
+[#petal-roles]
+=== Roles
+
+A command's roles (see <<roles>>) are the capabilities it gets without naming them on the line.
+Petal gives each role from what it holds itself:
+
+[cols="2,5",options="header"]
+|===
+| Role | What the command gets
+
+| `Standard_Input`, `Standard_Output`, `Standard_Error`
+| Petal's own streams, a pipe in a pipeline, or the file that standard output is redirected to.
+
+| `Console`
+| The console's `Terminal` (#454). When the command ends, petal turns line editing and echo back on, and the text attributes off, whatever the command left (#734).
+
+| `Clock_Service`, `Timer_Service`, `Create_Signal`
+| The clock, the timer, and petal's create-signal capability, so that the command can tell the time and wait (#1280).
+
+| `Create_Endpoint`, `Rescind_Cap`
+| The capabilities to create endpoints and rescind capabilities, which a server needs.
+
+| `Find_Command`
+| The command registry.
+
+| `Storage_Service`
+| A new bank below petal's, which petal destroys when the command ends, so everything the command reserved is released (#517).
+
+| `Package_State`
+| The directory `//home/package-state/PACKAGE`, made if it isn't there, where the command's package keeps its state (ADR 0040).
+
+| `Remote_Hosts_Service`, `Status_Service`, `Resolver_Service`
+| The network's interfaces, and `dns`'s, or null if there is no network (#1188).
+
+| `Window_Service`
+| The console's `Window_Opener` for the session, or null if the console has no display server (#1270).
+
+| `Surface_Service`
+| A window of the command's own, which petal asks the console for before the command runs, and releases when the command ends, so no tile is left behind (#1330).
+
+| A role with a category
+| A grant from the rights broker, if the user may have it (see <<sudo>>).
+|===
+
+A role that petal doesn't know, and that has no category, can't be given, and the command doesn't run.
+
+[#sudo]
+=== `sudo` and Privileged Roles
+
+A role whose interface has a category, such as `Clock_Admin_Service` in `time`, or `Local_Ports_Service` in `network`, gives authority that not every user has (ADR 0021).
+Petal doesn't hold those capabilities.
+It asks the rights broker, `rights`, for each one, on behalf of the session's user, and the broker's policy for that user and category decides:
+
+* `none`: never;
+* `elevate`: only when the user asks for the category with `sudo`;
+* `granted`: always.
+
+So the clock is set with
+
+----
+petal> sudo time set_date 2026-12-03T12:00:00Z
+----
+
+and without `sudo`, `set_date` doesn't run:
+
+----
+petal: set_date: needs elevation (time)
+----
+
+A category covers the categories below it (`hardware` covers `hardware.ports`), and `*` covers them all.
+`sudo` with a category that the command doesn't need runs the command, with a warning.
+
+A grant is a proxy that the broker serves, not the capability itself.
+When the command ends, petal ends each grant, and the proxy answers nothing from then on, so a command can't keep authority it was lent.
+A restore ends every grant too, since authority comes from an authentication, and a restore ends that (ADR 0018).
+
+== Running a Command
+
+Once every argument and role is bound, petal launches the command through the registry, in petal's own bank, and calls the command's endpoint with them (see <<launch-sequence>>).
+The call names what it sends, so a command finds its arguments by name, not by position (ADR 0052).
+
+Petal waits in that call until the command ends.
+The reply is the command's result: it completed, or it failed, with a message, which petal writes.
+Petal then releases what it opened for the command: files, directories, versions, grants, the command's bank and its window.
+
+Petal waits for one command at a time.
+There is no way yet to run a command in the background, or to stop one from the console.
+
+== Redirection
+
+`> PATH` sends the command's standard output to the file at PATH, replacing what it held, and `>> PATH` adds to it (#338).
+The space after `>` is optional, and the file is created if there is none.
+
+The command doesn't know about the file: it writes to standard output as usual.
+Petal writes into a new version of the file, and commits it only if the command completes (ADR 0026), so a command that fails leaves the file as it was.
+
+`//system/null` is a special file (ADR 0035): what is written to it is dropped, and there is no version to commit.
+
+An output argument that defaults to standard output, given a file, is the same redirection.
+Standard output can only be redirected once, and a command with no standard output can't be redirected at all.
+
+== Typed Streams
+
+A command's standard streams can carry records, as well as text (ADR 0013, #1216).
+`list` writes a `Core.Files.File_Info` record for each entry in a directory, and `sort` reads a list of any record and writes it in order.
+
+The console shows text, so a list of records sent to the console goes through `render`, the text adapter (#1217).
+Render writes the list as a table, in its display form (ADR 0049):
+
+----
+petal> list //library
+name     kind       size
+stories  directory   0 B
+samples  directory   0 B
+----
+
+Units are scaled to three significant figures, times are written in UTC, and a string longer than 40 characters is cut, with `…` at the end.
+Render needs every row before it knows the widths of the columns, so the table appears when the command ends.
+
+Text can't become records, so a command that reads records from the console is refused before it starts:
+
+----
+petal: sort: reads records, and the console gives text
+----
+
+A list redirected to a file is written to the file as it is, in its list encoding.
+
+== Pipelines
+
+`first | second` runs both commands at once, with the standard output of `first` as the standard input of `second` (#341, ADR 0055).
+A pipeline can have up to eight commands:
+
+----
+petal> list //library | sort -r name
+name     kind       size
+stories  directory   0 B
+samples  directory   0 B
+----
+
+Petal binds every command of the pipeline before any of them starts, so a mistake anywhere in the line is reported, and nothing runs.
+It checks each `|` too, from what the commands' metadata says they write and read:
+
+[cols="2,5",options="header"]
+|===
+| Before the `\|` → after it | Petal
+
+| Text → text, or the same record → the same record
+| Puts a pipe between them.
+
+| Records → text
+| Puts a pipe between them, with `render --canonical` writing into it, so the command after reads one JSON object to a line (ADR 0049).
+
+| Text → records
+| Refuses the line.
+
+| One record → another
+| Refuses the line, for now (#1343).
+|===
+
+A generic command such as `sort` reads the records of the command before it, and writes the same records to the command after it (idle#142).
+
+`list //library | cat` shows the canonical form:
+
+----
+petal> list //library | cat
+{"name":"stories","kind":"directory","size":0}
+{"name":"samples","kind":"directory","size":0}
+----
+
+=== How a Pipeline Runs
+
+A pipe is a process, `pipe`, with a bounded buffer: a write to a full pipe waits until there is room, and a read from an empty one waits until something is written.
+
+Petal calls a command and waits for its reply, and a process can wait in only one call at a time (ADR 0006), so petal can't call every command of a pipeline itself.
+For each command but the last, petal starts a `stage`, a small process that makes the command's call, and waits in it, in petal's place.
+Petal calls the last command itself, as it calls any command.
+
+* *Starting:* petal starts the pipes, the adapters and the stages, from left to right, in a bank of the pipeline's own, and then calls the last command.
+* *Ending:* when the last command ends, petal closes the pipe before it, and waits for that stage, then the one before, from right to left.
+  When a command ends, its stage releases its end of the pipe, and the command after it reads the end of the stream.
+* *Cleaning up:* when the pipeline has ended, petal destroys its bank, which ends the pipes, the adapters and the stages, and anything else that was left in it.
+
+=== Results
+
+Petal reports the failure of each command that failed, in the order of the commands.
+
+A command whose output was closed under it, because the command after it ended first, fails its next write.
+That only means that the rest of its output wasn't wanted, so petal doesn't report it:
+
+----
+petal> cat //library/stories/zork1.z3 | echo done
+done
+----
+
+Only the last command can redirect its output, and the file changes only if every command completed.
+
+=== Limits
+
+* A pipeline costs processes: each command, a pipe and a stage for each `|`, and a `render` for each `|` from records to text.
+  Without adapters, a pipeline of _n_ commands uses 3__n__ − 2 processes, and every process counts towards the system's limit.
+* Each write goes through the pipe, so it is copied twice.
+* The first command reads the console, so `cat | sort` reads what is typed, until Ctrl+D.
+* A command that never ends holds the prompt, as a single command does.
+
+== After a Restore
+
+Petal is in the session's bank, which a checkpoint saves with everything else, so a restore brings the session back as it was: the current directory, the named directories, and the prompt (see <<Persistence>>).
+
+* The console locks at every restore, and stays locked until the user gives their password (ADR 0018).
+* What was typed before the checkpoint, and not yet read, is dropped (#523).
+* Every grant from the rights broker has ended, so a command that was given one has lost it.
+* A command that was running when the checkpoint was taken is restored, still running, and petal is still waiting for it.
+
+== Not Yet
+
+* *Standard input from a file* (`< PATH`) (#339), and *standard error* (`2>`, `2>&1`) (#340).
+* *Background jobs*, with handles that can be awaited and cancelled (#142).
+* *Membranes*: each command in a membrane that its end revokes (#119).
+* *Views* between two record types in a pipeline (#1343).
+* *Record files*: `>` writes a list into a file as bytes; it should make a record file (#1317).
+* *Packages and `use`*: command names are flat (#1105).
+* *Tab completion* (#791).
+* *Reasons:* petal can't always say why a file can't be written (#752).
+* *Stopping a command* from the console.
