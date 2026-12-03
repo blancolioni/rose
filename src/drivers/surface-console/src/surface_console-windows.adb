@@ -139,10 +139,9 @@ package body Surface_Console.Windows is
    ------------
 
    procedure Forget (Slot : Window_Slot) is
-      Free : Rose.Interfaces.Screens.Surface.Client.Surface_Client;
    begin
       Rose.Interfaces.Screens.Surface.Client.Close (Opened (Slot));
-      Opened (Slot) := Free;
+      Rose.Interfaces.Screens.Surface.Client.Open (Opened (Slot), Null_Cap);
    end Forget;
 
    ---------------------
@@ -152,7 +151,6 @@ package body Surface_Console.Windows is
    procedure Forget_Released is
       Width  : Rose.Words.Word;
       Height : Rose.Words.Word;
-      pragma Unreferenced (Width, Height);
    begin
       for Slot in Window_Slot loop
          if not Is_Free (Slot) then
@@ -204,8 +202,8 @@ package body Surface_Console.Windows is
             raise Program_Error with "the terminal didn't start";
       end;
 
-      Opened (Slot) :=
-        Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
+      Rose.Interfaces.Screens.Surface.Client.Open
+        (Opened (Slot), Surface_Cap);
 
       --  For scripts/test-screen, with pointer-trace on the kernel's
       --  command line.
@@ -302,8 +300,8 @@ package body Surface_Console.Windows is
          Surface_Cap := Window.Surface_Cap;
       end;
 
-      Opened (Slot) :=
-        Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
+      Rose.Interfaces.Screens.Surface.Client.Open
+        (Opened (Slot), Surface_Cap);
 
       --  For scripts/test-screen, with pointer-trace on the kernel's
       --  command line.
