@@ -132,22 +132,19 @@ package body Restore.Checkpoints is
          Index    : Natural;
       end record;
    --  The newest saved contents of the shared store page Page are page
-   --  Index of the entry at Location, or, if Index is zero, are in the
-   --  page's region, which the memory server wrote it back to (ADR 0025).
+   --  Index of the entry at Location. A page whose newest record is
+   --  released has no source: the memory server wrote it back to its
+   --  region, which has its contents (ADR 0025). Released pages are never
+   --  kept, so the table holds only the pages that the restore loads, and
+   --  not every page that windows' buffers have had since the log was
+   --  cleaned (#1368).
 
    Shared_Sources      : array (1 .. Max_Sources) of Shared_Source;
    Shared_Source_Count : Natural := 0;
 
-   type Shared_Reference is
-      record
-         Page  : Rose.Words.Word_64;
-         Saved : Boolean;
-      end record;
-
-   Shared_References      : array (1 .. Max_References) of Shared_Reference;
-   Shared_Reference_Count : Natural := 0;
-   --  The pages listed in the shared header pages of the entry being
-   --  read.
+   Too_Many_Shared : Boolean := False;
+   --  True if the entries save more shared pages than Shared_Sources
+   --  holds.
 
    function Read
      (Reader   : Log_Reader_Client;
@@ -339,62 +336,79 @@ package body Restore.Checkpoints is
       end if;
 
       --  The pages of shared segments, after the memory server's tables:
-      --  their header pages, then the pages they list as saved.
+      --  their header pages, then the pages they list as saved. The header
+      --  pages are read twice: first to find where the saved pages start,
+      --  then to record each page in the order they list them, so that the
+      --  last record of a page wins. Nothing is kept per reference, so an
+      --  entry can list any number of them (#1368).
 
       if Layout.Has_Shared then
-         Shared_Reference_Count := 0;
-         Index := Layout.Shared_First;
-         loop
-            if not Read (Reader, Location, Index)
-              or else Shared_Header.Magic
-                /= Rose.Checkpoints.Shared_Header_Magic
-            then
-               return;
-            end if;
-            for I in 1 .. Shared_Header.Count loop
-               if Shared_Reference_Count = Max_References then
+         declare
+            Header_Count : Natural := 0;
+         begin
+            loop
+               if not Read
+                 (Reader, Location, Layout.Shared_First + Header_Count)
+                 or else Shared_Header.Magic
+                   /= Rose.Checkpoints.Shared_Header_Magic
+               then
                   return;
                end if;
-               Shared_Reference_Count := Shared_Reference_Count + 1;
-               Shared_References (Shared_Reference_Count) :=
-                 (Shared_Header.Pages (I).Page,
-                  Shared_Header.Pages (I).Flags
-                  = Rose.Checkpoints.Shared_Page_Saved);
+               Header_Count := Header_Count + 1;
+               exit when (Shared_Header.Flags
+                          and Rose.Checkpoints.Is_Last_Header_Page) /= 0;
             end loop;
-            Index := Index + 1;
-            exit when (Shared_Header.Flags
-                       and Rose.Checkpoints.Is_Last_Header_Page) /= 0;
-         end loop;
 
-         --  In the order they are listed, so that the last wins.
+            Index := Layout.Shared_First + Header_Count;
 
-         for Ref of Shared_References (1 .. Shared_Reference_Count) loop
-            declare
-               Data  : constant Natural := (if Ref.Saved then Index else 0);
-               Found : Boolean := False;
-            begin
-               for Source of Shared_Sources (1 .. Shared_Source_Count) loop
-                  if Source.Page = Ref.Page then
-                     Source.Location := Location;
-                     Source.Index := Data;
-                     Found := True;
-                  end if;
+            for Header_Index in 0 .. Header_Count - 1 loop
+               if not Read
+                 (Reader, Location, Layout.Shared_First + Header_Index)
+               then
+                  return;
+               end if;
+
+               for I in 1 .. Shared_Header.Count loop
+                  declare
+                     Page  : constant Rose.Words.Word_64 :=
+                               Shared_Header.Pages (I).Page;
+                     Saved : constant Boolean :=
+                               Shared_Header.Pages (I).Flags
+                                 = Rose.Checkpoints.Shared_Page_Saved;
+                     Found : Natural := 0;
+                  begin
+                     for Source in 1 .. Shared_Source_Count loop
+                        if Shared_Sources (Source).Page = Page then
+                           Found := Source;
+                           exit;
+                        end if;
+                     end loop;
+
+                     if Saved then
+                        if Found = 0 then
+                           if Shared_Source_Count = Max_Sources then
+                              Too_Many_Shared := True;
+                              return;
+                           end if;
+                           Shared_Source_Count := Shared_Source_Count + 1;
+                           Found := Shared_Source_Count;
+                        end if;
+                        Shared_Sources (Found) := (Page, Location, Index);
+                        Index := Index + 1;
+
+                     --  A released page's region has its contents: an
+                     --  older entry's copy is dropped, by moving the last
+                     --  source into its place.
+
+                     elsif Found /= 0 then
+                        Shared_Sources (Found) :=
+                          Shared_Sources (Shared_Source_Count);
+                        Shared_Source_Count := Shared_Source_Count - 1;
+                     end if;
+                  end;
                end loop;
-
-               if not Found then
-                  if Shared_Source_Count = Max_Sources then
-                     return;
-                  end if;
-                  Shared_Source_Count := Shared_Source_Count + 1;
-                  Shared_Sources (Shared_Source_Count) :=
-                    (Ref.Page, Location, Data);
-               end if;
-
-               if Ref.Saved then
-                  Index := Index + 1;
-               end if;
-            end;
-         end loop;
+            end loop;
+         end;
       end if;
 
       Success := True;
@@ -884,7 +898,14 @@ package body Restore.Checkpoints is
          while Location /= 0 loop
             Add_Entry_Pages
               (Reader, Location, not Layout.Has_Index, Added);
-            if not Added then
+            if Too_Many_Shared then
+
+               --  Max_Sources: more of the windows' buffers than the
+               --  restore can load (#1368).
+
+               Fail ("more than 4096 saved shared pages to restore");
+               return;
+            elsif not Added then
                Fail ("cannot read the pages of an entry");
                return;
             end if;
