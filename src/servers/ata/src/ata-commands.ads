@@ -15,6 +15,14 @@ package ATA.Commands is
    ATA_Read_Sectors_Ext  : constant ATA_Command_Type := 16#24#;
    ATA_Write_Sectors_Ext : constant ATA_Command_Type := 16#34#;
    --  The LBA48 forms, for an address of 2 ** 28 or more (#325)
+
+   ATA_Read_Multiple      : constant ATA_Command_Type := 16#C4#;
+   ATA_Write_Multiple     : constant ATA_Command_Type := 16#C5#;
+   ATA_Set_Multiple_Mode  : constant ATA_Command_Type := 16#C6#;
+   ATA_Read_Multiple_Ext  : constant ATA_Command_Type := 16#29#;
+   ATA_Write_Multiple_Ext : constant ATA_Command_Type := 16#39#;
+   --  A block of sectors for each interrupt, not one sector
+
    ATA_Flush_Cache    : constant ATA_Command_Type := 16#E7#;
 
    ATA_Identify       : constant ATA_Command_Type := 16#EC#;
