@@ -16,6 +16,9 @@ with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Users.Rights.Client;
+with Rose.Interfaces.Screens.Surface;
+with Rose.Interfaces.Screens.Surface.Client;
+with Rose.Interfaces.Screens.Surface_Opener.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
 with Rose.Invocation;
@@ -90,6 +93,12 @@ package body Petal.Command_Launch is
      Rose.Capabilities.Null_Capability;
    --  The console's Window_Opener for the session, for the Window_Service
    --  role (#1270), or null.
+
+   Opener : Rose.Interfaces.Screens.Surface_Opener.Client
+     .Surface_Opener_Client;
+   --  A client of Windows_Cap, which is the console's Surface_Opener too,
+   --  for the surfaces of commands with the Surface_Service role (#1330).
+   --  It is never closed: the cap is the session's.
 
    Rights_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -524,6 +533,14 @@ package body Petal.Command_Launch is
       --  The grants that the rights broker made for the command's
       --  categorised roles, and their caps.
 
+      Command_Surface : Rose.Interfaces.Screens.Surface.Client
+        .Surface_Client;
+      Have_Surface    : Boolean := False;
+      --  The surface for the command's Surface_Service role, which petal
+      --  asks the console for, and releases when the command ends, even
+      --  if the command didn't, so that a command that fails leaves no
+      --  window behind (ADR 0022, as amended by #1330).
+
       Command_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
       Have_Bank    : Boolean := False;
       --  The bank for the command's Storage_Service role: a sub-bank of
@@ -582,9 +599,19 @@ package body Petal.Command_Launch is
       --  Make Command_Bank, and return its cap, or the null cap if petal
       --  has no bank, or can't make one below it.
 
+      function New_Command_Surface return Rose.Capabilities.Capability;
+      --  Ask the console for Command_Surface, and return its cap, or the
+      --  null cap if the console has no display server. Fail if the
+      --  console opens none.
+
       procedure Release_Command_Bank;
       --  Destroy Command_Bank, if the command was given one, and delete
       --  petal's caps to it.
+
+      procedure Release_Command_Surface;
+      --  Release Command_Surface, if the command was given one, and
+      --  delete petal's caps to it. The command may have released it
+      --  already, which makes the release fail.
 
       procedure Release_Grants;
       --  Tell the broker that the command has finished, so that it revokes
@@ -1072,6 +1099,33 @@ package body Petal.Command_Launch is
             return Rose.Capabilities.Null_Capability;
       end New_Command_Bank;
 
+      -------------------------
+      -- New_Command_Surface --
+      -------------------------
+
+      function New_Command_Surface return Rose.Capabilities.Capability is
+      begin
+         if Windows_Cap = Rose.Capabilities.Null_Capability then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         declare
+            Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
+                        Opener.Open_Surface;
+         begin
+            Rose.Interfaces.Screens.Surface.Client.Open
+              (Command_Surface, Surface.Surface_Cap);
+         end;
+         Have_Surface := True;
+         return Rose.Interfaces.Screens.Surface.Client.Get_Interface_Cap
+           (Command_Surface);
+      exception
+         when Invocation_Error =>
+            Fail ("no window opened: the console isn't on the display "
+                  & "server, or the session has too many windows");
+            return Rose.Capabilities.Null_Capability;
+      end New_Command_Surface;
+
       ---------------------
       -- Next_Positional --
       ---------------------
@@ -1164,6 +1218,26 @@ package body Petal.Command_Launch is
          Command_Bank.Close;
          Have_Bank := False;
       end Release_Command_Bank;
+
+      -----------------------------
+      -- Release_Command_Surface --
+      -----------------------------
+
+      procedure Release_Command_Surface is
+      begin
+         if not Have_Surface then
+            return;
+         end if;
+
+         begin
+            Command_Surface.Release;
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+         Command_Surface.Close;
+         Have_Surface := False;
+      end Release_Command_Surface;
 
       --------------------
       -- Release_Grants --
@@ -1886,6 +1960,7 @@ package body Petal.Command_Launch is
       if Failed then
          End_Render;
          Release_Network;
+         Release_Command_Surface;
          return;
       end if;
 
@@ -2222,6 +2297,12 @@ package body Petal.Command_Launch is
                   --  the command says (#1270).
 
                   Caps (Role.Cap_Index + 1) := Windows_Cap;
+               when Surface_Service_Cap =>
+
+                  --  Null when the console has no display server, which
+                  --  the command says (#1330).
+
+                  Caps (Role.Cap_Index + 1) := New_Command_Surface;
                when Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap
                =>
@@ -2276,6 +2357,7 @@ package body Petal.Command_Launch is
             Release_Grants;
             Release_Command_Bank;
             Release_Network;
+            Release_Command_Surface;
             return;
          end if;
 
@@ -2310,6 +2392,7 @@ package body Petal.Command_Launch is
             Release_Grants;
             Release_Command_Bank;
             Release_Network;
+            Release_Command_Surface;
             return;
          end if;
 
@@ -2327,6 +2410,7 @@ package body Petal.Command_Launch is
                   Release_Grants;
                   Release_Command_Bank;
                   Release_Network;
+                  Release_Command_Surface;
                   return;
                end if;
             end;
@@ -2350,6 +2434,7 @@ package body Petal.Command_Launch is
             Release_Grants;
             Release_Command_Bank;
             Release_Network;
+            Release_Command_Surface;
             return;
          end if;
 
@@ -2362,6 +2447,7 @@ package body Petal.Command_Launch is
          Release_Grants;
          Release_Command_Bank;
          Release_Network;
+         Release_Command_Surface;
       end;
    end Launch;
 
@@ -2862,6 +2948,10 @@ package body Petal.Command_Launch is
            (Command_Launch.Resolver, Resolver_Cap);
       end if;
       Windows_Cap := Windows;
+      if Windows_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Screens.Surface_Opener.Client.Open
+           (Opener, Windows_Cap);
+      end if;
       Rights_Cap := Rights;
       if Rights_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Users.Rights.Client.Open
