@@ -79,6 +79,7 @@ package body ATA.Drives is
          --  no more than 2 ** 28 - 1 sectors in words 60 and 61 (#325).
 
          Drive.LBA48 := (Id_Buffer (84) and 2 ** 10) /= 0;
+         Drive.DMA := (Id_Buffer (50) and 2 ** 8) /= 0;
 
          --  Word 47's low byte is the most sectors for each interrupt
          --  in READ and WRITE MULTIPLE.

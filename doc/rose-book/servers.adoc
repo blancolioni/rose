@@ -85,7 +85,8 @@ Used by:: `ata`, to find its controller, and `init`, which gives drivers their d
 The driver for ATA disks.
 
 Provides:: `ATA`, and a `Block_Device` for each drive, chosen by the identifier of the interface capability: hd0 is the system disk, and hd1 is the install media.
-Launched with:: The PCI lookup, IRQs 46 and 47, the ports `1F0`–`1F7` and `3F6`, and the timer.
+Launched with:: The PCI lookup, IRQs 46 and 47, the ports `1F0`–`1F7` and `3F6`, the timer, and for bus-master DMA (#1233), the IDE controller's BAR 4 as 8-bit input and 8- and 32-bit output ports, and DMA pages `20` to `30` (see <<dma-pages>>).
+It moves sectors by DMA through a 64 KiB buffer at `20000`, described by a PRD table at `30000`, and keeps to programmed I/O if any of those caps is missing or the drive has no DMA.
 Used by:: `scan` and `partition`, for hd0, and `isofs`, for hd1.
 
 === `store`

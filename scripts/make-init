@@ -216,6 +216,19 @@ class Generator:
                 elif "device_page" in item:
                     call = ("Init.Grants.Device_Page",
                             [owner, hex_literal(item["device_page"])])
+                elif "device_pages" in item:
+                    first, count = item["device_pages"]
+                    call = ("Init.Grants.Device_Pages",
+                            [owner, hex_literal(first), str(count)])
+                elif "pci_ports" in item:
+                    endpoint, size, bar = item["pci_ports"]
+                    ids = ", ".join(hex_literal(x) for pair in
+                                    item["devices"] for x in pair)
+                    call = ("Init.Grants.PCI_Bus_Ports",
+                            [owner, self.use(item["bus"], variants, where),
+                             "(" + ids + ")", str(bar),
+                             INIT_CAPS + "." + PORT_ENDPOINTS[endpoint],
+                             INIT_CAPS + "." + PORT_SIZES[size]])
                 elif "boot_tag" in item:
                     call = ("Init.Grants.Boot_Tag",
                             [str(item["boot_tag"])])

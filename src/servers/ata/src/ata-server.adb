@@ -19,6 +19,7 @@ with Rose.Interfaces.Storage.Block_Array;
 with Rose.Interfaces.Devices.Ata;
 
 with ATA.Commands;
+with ATA.DMA;
 with ATA.Drives;
 
 package body ATA.Server is
@@ -97,6 +98,10 @@ package body ATA.Server is
       --  timer comes next (boot.yaml).
 
       Next (Set_Timeout_Cap);
+      Next (BM_In_8_Cap);
+      Next (BM_Out_8_Cap);
+      Next (BM_Out_32_Cap);
+      Next (DMA_Pages_Cap);
 
       --  Nothing reads the cap set again (#826).
 
@@ -161,6 +166,7 @@ package body ATA.Server is
                   Data_Write_Cap_16 => Data_0_Cap_Write_16,
                   Base_DMA          => Base_DMA,
                   Is_Native         => False);
+               ATA.DMA.Initialize (Device);
             end if;
 
             if False then
