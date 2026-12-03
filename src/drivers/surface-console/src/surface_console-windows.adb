@@ -5,7 +5,6 @@ with Rose.Core.Window_Terminal_Client;
 
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Processes.Launch;
-with Rose.Interfaces.Screens.Display.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Storage.Bank;
@@ -14,7 +13,6 @@ with Rose.Interfaces.Storage.Bank.Client;
 with Text_Console.Serial;
 
 with Surface_Console.Display;
-with Surface_Console.Screen;
 
 package body Surface_Console.Windows is
 
@@ -71,17 +69,13 @@ package body Surface_Console.Windows is
    procedure Release (Surface : Rose.Capabilities.Capability);
    --  Release Surface, if it is still a surface.
 
-   procedure Take_Slot
-     (Display_Cap : out Rose.Capabilities.Capability;
-      Slot        : out Window_Slot);
-   --  The display server, and a free slot for a new surface. If nobody is
+   procedure Take_Slot (Slot : out Window_Slot);
+   --  A free slot for a new surface of the display server. If nobody is
    --  signed in, the console isn't on the display server, or every slot
    --  holds a surface that is still there, trace why, and raise
    --  Program_Error.
 
-   procedure Open_On
-     (Display_Cap : Rose.Capabilities.Capability;
-      Surface_Cap : out Rose.Capabilities.Capability);
+   procedure Open_On (Surface_Cap : out Rose.Capabilities.Capability);
    --  Make a surface of the display server, and launch window-terminal on
    --  it. Surface_Cap is the surface. If either fails, release the
    --  surface, if there is one, and raise.
@@ -188,14 +182,13 @@ package body Surface_Console.Windows is
    ----------
 
    procedure Open is
-      Display_Cap : Rose.Capabilities.Capability;
       Slot        : Window_Slot;
       Surface_Cap : Rose.Capabilities.Capability := Null_Cap;
    begin
-      Take_Slot (Display_Cap, Slot);
+      Take_Slot (Slot);
 
       begin
-         Open_On (Display_Cap, Surface_Cap);
+         Open_On (Surface_Cap);
       exception
          when others =>
             Text_Console.Serial.Trace ("window: the terminal didn't start");
@@ -215,24 +208,10 @@ package body Surface_Console.Windows is
    -- Open_On --
    -------------
 
-   procedure Open_On
-     (Display_Cap : Rose.Capabilities.Capability;
-      Surface_Cap : out Rose.Capabilities.Capability)
-   is
+   procedure Open_On (Surface_Cap : out Rose.Capabilities.Capability) is
    begin
       Surface_Cap := Null_Cap;
-
-      declare
-         Display : Rose.Interfaces.Screens.Display.Client.Display_Client :=
-                     Rose.Interfaces.Screens.Display.Client.From_Cap
-                       (Display_Cap);
-         Window  : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
-                     Display.Create_Surface
-                       (Surface_Console.Screen.Width,
-                        Surface_Console.Screen.Height);
-      begin
-         Surface_Cap := Window.Surface_Cap;
-      end;
+      Surface_Console.Display.Create_Surface (Surface_Cap);
 
       --  The terminal runs in a bank below the one that the supervisor
       --  gave for the session's windows, which is below the session's
@@ -282,23 +261,11 @@ package body Surface_Console.Windows is
    ------------------
 
    procedure Open_Surface (Surface_Cap : out Rose.Capabilities.Capability) is
-      Display_Cap : Rose.Capabilities.Capability;
-      Slot        : Window_Slot;
+      Slot : Window_Slot;
    begin
       Surface_Cap := Null_Cap;
-      Take_Slot (Display_Cap, Slot);
-
-      declare
-         Display : Rose.Interfaces.Screens.Display.Client.Display_Client :=
-                     Rose.Interfaces.Screens.Display.Client.From_Cap
-                       (Display_Cap);
-         Window  : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
-                     Display.Create_Surface
-                       (Surface_Console.Screen.Width,
-                        Surface_Console.Screen.Height);
-      begin
-         Surface_Cap := Window.Surface_Cap;
-      end;
+      Take_Slot (Slot);
+      Surface_Console.Display.Create_Surface (Surface_Cap);
 
       Rose.Interfaces.Screens.Surface.Client.Open
         (Opened (Slot), Surface_Cap);
@@ -412,18 +379,14 @@ package body Surface_Console.Windows is
    -- Take_Slot --
    ---------------
 
-   procedure Take_Slot
-     (Display_Cap : out Rose.Capabilities.Capability;
-      Slot        : out Window_Slot)
-   is
+   procedure Take_Slot (Slot : out Window_Slot) is
    begin
-      Display_Cap := Surface_Console.Display.Display_Server;
       Slot := Window_Slot'First;
 
       if not Has_Session then
          Text_Console.Serial.Trace ("window: nobody is signed in");
          raise Program_Error with "nobody is signed in";
-      elsif Display_Cap = Null_Cap then
+      elsif not Surface_Console.Display.On_Display then
          Text_Console.Serial.Trace
            ("window: the console isn't on the display server");
          raise Program_Error with "the console isn't on the display server";
