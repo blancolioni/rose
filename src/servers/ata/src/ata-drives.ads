@@ -26,6 +26,9 @@ package ATA.Drives is
    function Is_LBA48 (Drive : ATA_Drive) return Boolean;
    --  True if the drive takes 48-bit addresses (#325)
 
+   function Has_DMA (Drive : ATA_Drive) return Boolean;
+   --  True if the drive has DMA (identify word 49, bit 8, #1233)
+
    function Max_Multiple (Drive : ATA_Drive) return Natural;
    --  The most sectors the drive moves for one interrupt with READ and
    --  WRITE MULTIPLE (identify word 47), or 0 if it has neither.
@@ -131,6 +134,7 @@ private
          Native             : Boolean := False;
          Atapi              : Boolean := False;
          LBA48              : Boolean := False;
+         DMA                : Boolean := False;
          Max_Multiple       : Natural := 0;
          Multiple           : Natural := 0;
          Index              : ATA_Drive_Index;
@@ -163,6 +167,9 @@ private
 
    function Is_LBA48 (Drive : ATA_Drive) return Boolean
    is (Drive.LBA48);
+
+   function Has_DMA (Drive : ATA_Drive) return Boolean
+   is (Drive.DMA);
 
    function Max_Multiple (Drive : ATA_Drive) return Natural
    is (Drive.Max_Multiple);

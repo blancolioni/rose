@@ -23,9 +23,13 @@
 #     caps           the caps it is given, in order: a name;
 #                    {cap: name, when: variant}; {ports: [endpoint, size,
 #                    first, last]}; {interrupt: vector}; {device_page:
-#                    page}; or {boot_tag: type}, which reads the boot
-#                    loader's tag of that type.  Ports, interrupts and
-#                    device pages are granted to the module
+#                    page}; {device_pages: [first, count]}; {pci_ports:
+#                    [endpoint, size, bar], bus: name, devices: [[vendor,
+#                    device], ...]}, the ports of a BAR of the first of
+#                    those devices on that PCI bus; or {boot_tag: type},
+#                    which reads the boot loader's tag of that type.
+#                    Ports, interrupts and device pages are granted to
+#                    the module
 #                    (Init.Grants), or to nobody with 'owner: none'.
 #                    Any of these but a name can have 'when: variant',
 #                    and is a null cap in the other variant.  Caps with
@@ -192,6 +196,15 @@ stages:
         - {ports: [in, 16, 0x1F0, 0x1F7]}
         - {ports: [out, 16, 0x1F0, 0x1F7]}
         - timer
+        # Bus-master DMA (#1233): the IDE controller's BAR 4, and pages
+        # 20 to 30 for its buffer and PRD table.
+        - {pci_ports: [in_range, 8, 4], bus: pci,
+           devices: [[0x8086, 0x7111], [0x8086, 0x7010]]}
+        - {pci_ports: [out_range, 8, 4], bus: pci,
+           devices: [[0x8086, 0x7111], [0x8086, 0x7010]]}
+        - {pci_ports: [out_range, 32, 4], bus: pci,
+           devices: [[0x8086, 0x7111], [0x8086, 0x7010]]}
+        - {device_pages: [0x20, 17]}
       exports:
         hd0: {endpoint: Get_Interface_Endpoint, identifier: 0}
         # The install media is hd1, which only the install init uses.
