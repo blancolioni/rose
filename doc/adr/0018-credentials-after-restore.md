@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-30
-- **Amended by:** #1355, at its acceptance: a persistent lock process runs the lock prompt, and with a display server the whole display locks (section 2)
+- **Amended by:** #1355, at its acceptance: a persistent lock process runs the lock prompt, and with a display server the whole display locks (section 2); #507: how the lock is built, which settles six open questions (section 5)
 - **Related:** [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0003](0003-directories-files-and-users.md) (users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (persistent console), [ADR 0015](0015-process-ownership.md) (sessions), [ADR 0022](0022-display-server.md) (the display server), #453 (login), #455 (auth), #457 (login command), #507 (console lock), #508 (suspending a login's caps), #512 and #526 (the supervisor)
 
 ## Context
@@ -38,7 +38,7 @@ After a restore, nobody is authenticated until they authenticate again. The sess
 - **The supervisor tells it about sessions.** At the start of a session the supervisor gives `lock` the session's user, and at the end it tells `lock` that the session is over. These are short calls, and `lock` answers them at once.
 - **On `Restored` during a session,** `lock` launches `login` in lock mode for the session's user. `login` asks only for the password and checks it with `Auth.Login` for that user, so only their password unlocks. On success, `lock` unlocks the console and trellis. The console redraws its saved screen, trellis shows the surfaces again, and input goes to the session. The supervisor never knew: it is still waiting for petal.
 - **On `Restored` with no session,** `lock` unlocks at once. The supervisor's call to the transient `login` fails, as it does now (#526), and it launches `login` again.
-- **The prompt reads through the lock.** The console holds the session's reads while it is locked, and `lock` gives `login` a terminal of the console's that is served only while locked.
+- **The prompt reads through the lock.** The console holds the session's reads while it is locked, and `lock` gives `login` a terminal of the console's that is served only while locked (section 5).
 
 `login` stays transient in lock mode, so the password it reads never reaches a checkpoint. A restore while the lock prompt is asking ends that `login` too, and `lock` launches it again, still locked. Neither the console nor trellis checks passwords. `auth` is where credentials are, and `lock` holds the `Auth` that its `login` is given.
 
@@ -55,6 +55,34 @@ The console lock stops the person at the keyboard. Authority that a login gave t
 ### 4. Console and caps are separate
 
 The lock stops input and hides the screen. Suspension stops the authority that processes hold. Either is useful alone: a console with no suspension still locks out the person at the keyboard, and suspension still stops a background job when the machine isn't at a console. The decision needs both.
+
+### 5. How the lock is built (#507)
+
+**The console keeps two screens.** One is the session's and one is the lock's, each as cells (ADR 0005). While the console is locked it draws only the lock's.
+
+- **The session's output is kept.** What the session writes while the console is locked goes to the session's screen without being drawn. The unlock draws it. Nothing is lost, and nothing is shown.
+- **The session's reads are held.** A read of the session's terminal waits until the unlock, and is then served as usual. The console holds them for that terminal alone (#1072), so reads of the lock's terminal go ahead.
+- **The lock has its own echo and line editing.** The console turns both on when it locks, and puts back the session's modes when it unlocks. What was typed is dropped at both, so the password is never read by the session.
+
+**The lock's terminal is given out once.** Each console publishes `Screens.Lockable_Terminal`, a `Terminal` whose `Lock` returns its `Screens.Console_Lock`, and fails after the first call.
+
+- **The installer calls it, and init launches `lock` with it.** Init gets the console's `Terminal`, and isn't given the published interface, so nothing else can ask for the lock.
+- **`Console_Lock` gives the lock's terminal and unlocks.** Its `Terminal` is the one `lock` gives `login`. Its `Unlock` draws the session's screen and releases the held reads.
+
+**The unlock reaches trellis through the console.** The console launches trellis (#655) and holds its interface, so it passes the unlock on. Nothing else holds a way to unlock the display.
+
+**Init starts `lock`, before the supervisor.** `lock` gets the console's lock, `Auth` and `Find_Command`, and init gives the supervisor its `Screens.Session_Lock`. On that interface the supervisor calls `Set_User` when a session starts and `Clear_User` when it ends.
+
+The open questions this settles:
+
+- **Who may unlock.** Only the session's user. A way for an administrator to unlock is left for later.
+- **Failed attempts.** `login`'s wait after a wrong password, 3 seconds, holds for the lock too. There is no limit.
+- **Output while locked.** It is kept, as above.
+- **How the unlock reaches trellis.** Through the console.
+- **Who starts `lock`.** Init, with the console's lock from the installer.
+- **The login prompt after a restore.** The supervisor's new `login` writes to the session's screen and its reads are held, so nothing it does shows, or reads a key, until `lock` unlocks.
+
+**Drawing while locked.** A window's surface keeps what is drawn on it while trellis hides it, because the surface's buffer is shared with its owner (ADR 0025). The unlock composites it again, and its owner needn't draw it again.
 
 ## Consequences
 
@@ -82,16 +110,11 @@ The lock stops input and hides the screen. Suspension stops the authority that p
 
 ## Open questions
 
-- **Who may unlock.** Only the session's user, or also an administrator, and how an administrator would be known.
-- **Failed attempts.** `login` waits after a wrong password. The lock needs the same, and perhaps a limit.
-- **Output while locked.** What background jobs write to the console while it is locked: hold it in the console's buffer, or drop it.
+- **An administrator's unlock.** Only the session's user can unlock (section 5). An administrator might, and how one would be known is open.
+- **A limit on failed attempts.** Each wrong password costs 3 seconds, and there is no limit (section 5).
 - **Suspension in the kernel.** Whether it is a new kernel operation, or can be done with rescind and reissue at the cost of replacing caps, as in the alternatives.
 - **Caps already passed on.** A server that was sent a cap before it was suspended keeps what it did with it. A suspension doesn't reach into a server's own state.
 - **More than one console.** Each would lock for its own session.
-- **How the unlock reaches trellis.** The console launches trellis (#655), so the console may pass the unlock on, or `lock` may be given a cap of trellis's own.
-- **Who starts `lock`, and how the supervisor gets its cap.** Init wires the supervisor at install; `lock` would be wired alongside it.
-- **The login prompt after a restore.** The console is locked until `lock` sees there is no session, and the supervisor's new `login` may write to it before then.
-- **Drawing while locked.** Windows that draw to a hidden surface: trellis keeps the drawing, or the surface's owner draws again after the unlock.
 
 ## Follow-up work
 
