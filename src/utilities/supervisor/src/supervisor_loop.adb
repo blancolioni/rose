@@ -234,6 +234,11 @@ package body Supervisor_Loop is
          begin
             Opener_Cap := Opener.Window_Opener_Cap;
          end;
+
+         --  The console has the whole session now, and runs the user's
+         --  display start script if it is on the display server (#1327).
+
+         Console.Start_Session;
       end;
 
    exception

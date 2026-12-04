@@ -27,10 +27,12 @@ package Petal.Session is
    --  Start the session of User, with User's home directory as home. A
    --  user with no home directory has no current directory.
 
-   procedure Run_Startup_File;
-   --  Run each line of .petalrc in the home directory as if it had been
-   --  typed, but without echoing it or showing a prompt. Do nothing if
-   --  there is no home directory, or no .petalrc in it.
+   procedure Run_Startup_File (Name : String);
+   --  Run each line of the file at the path Name as if it had been typed,
+   --  but without echoing it or showing a prompt. A relative path is from
+   --  the current directory, which is home when the session starts. Do
+   --  nothing if there is no such file, which is not an error: a user
+   --  need have no .petalrc, and no display start script (#1327).
 
    procedure Set_System (Directory : Rose.Capabilities.Capability);
    --  Name Directory, the cap of a Fixed_Directory interface, system in

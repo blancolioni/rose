@@ -28,6 +28,10 @@ package body Session_Run is
    Resolver_Cap : Rose.Capabilities.Capability := Null_Cap;
    Windows_Cap  : Rose.Capabilities.Capability := Null_Cap;
 
+   type String_Access is access constant String;
+   Startup_Name     : String_Access;
+   Interactive_Flag : Boolean := True;
+
    procedure Release_Window;
    --  Release the terminal's window, which ends the terminal, and the
    --  session with it.
@@ -48,9 +52,13 @@ package body Session_Run is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
-      Windows  : Rose.Capabilities.Capability)
+      Windows  : Rose.Capabilities.Capability;
+      Startup  : String;
+      Interactive : Boolean)
    is
    begin
+      Startup_Name := new String'(Startup);
+      Interactive_Flag := Interactive;
       Console_Cap := Console;
       User_Cap := User;
       Window_Cap := Window;
@@ -70,9 +78,16 @@ package body Session_Run is
    --------------------
 
    procedure Release_Window is
+      use type Rose.Capabilities.Capability;
       Window : Rose.Interfaces.Common.Resource.Client.Resource_Client :=
                  Rose.Interfaces.Common.Resource.Client.From_Cap (Window_Cap);
    begin
+
+      --  The display start script's session has no window (#1327).
+
+      if Window_Cap = Null_Cap then
+         return;
+      end if;
       Window.Release;
    exception
       when others =>
@@ -126,7 +141,9 @@ package body Session_Run is
             Status_Service   => Status_Cap,
             Resolver_Service => Resolver_Cap,
             Window_Service   => Windows_Cap,
-            User             => User_Cap);
+            User             => User_Cap,
+            Startup          => Startup_Name.all,
+            Interactive      => Interactive_Flag);
       end;
       Release_Window;
 

@@ -49,4 +49,13 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  gives to petal. It opens them as Ctrl+Alt+Return does, and works
    --  until the session ends. It fails if no session is set.
 
+   procedure Start_Session;
+   --  The console has every cap of the session: the supervisor calls
+   --  this after Set_Session, Set_Services, Set_Network and Set_Resolver.
+   --  If the console is on the display server, it runs the user's
+   --  display start script, home/package-state/display/start (ADR 0051,
+   --  section 6; #1327). Otherwise the script runs when Ctrl+Alt+D moves
+   --  the console onto the display server. It fails if no session is
+   --  set.
+
 end Screens.Session_Console;

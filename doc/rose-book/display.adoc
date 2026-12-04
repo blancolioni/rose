@@ -62,6 +62,33 @@ For a command with the `Screens.Surface_Service` role, petal asks the console fo
 The window counts towards the session's eight, and the shell waits while the command runs, as it does for any command.
 `dial`, a clock face, is the first such command.
 
+== The Start Script
+
+What starts on the display is the user's, not trellis's (ADR 0051, section 6; #1327).
+It is a petal script in the user's home, `package-state/display/start`, such as:
+
+----
+terminal
+terminal
+dial &clock
+----
+
+The console runs it when the user's session reaches the display:
+
+* when someone signs in while the console is on the display, once the supervisor has given the console the whole session (`Session_Console.Start_Session`); or
+* when Ctrl+Alt+D moves the console onto the display while someone is signed in.
+
+A restore doesn't run it, since the windows come back with the checkpoint.
+
+The console launches `session` for the user, with no window, on the console's own terminal, in a bank below the one for the session's windows.
+`session` replies to its launch at once and runs petal afterwards, so the console goes on serving while the script runs, and opens the windows that its `terminal` lines ask for.
+Petal runs the file with `Interactive => False` (see <<petal>>): it reads nothing from the terminal, waits for the jobs that the script started, and ends.
+So `dial &clock` keeps its window until the clock is closed, and a script needs no `wait` of its own.
+What the script writes goes to the console.
+
+If there is no such file, nothing runs.
+The console destroys the bank of the last run before it runs the script again, and the bank ends with the session's at sign-out, which ends a script still waiting for its jobs.
+
 == Key Chords
 
 Control and Alt together are the display's modifier.
@@ -139,5 +166,5 @@ Every pointer action has a chord as well, so the display works with only a keybo
 
 == Not Yet
 
-* A configuration directory for the display, with its background and the programs to launch on it (#705).
+* A configuration directory for the display, with its background (#705), and a user's own background while they are signed in (#1326).
 * Display tests with host, nested and QEMU screendumps (#587).
