@@ -196,6 +196,20 @@ package Rose.Command_Line.Launch is
    --  Give the stream in cap Cap_Index of Call to Ada.Text_IO. For now, the
    --  shell sends the stream's Read or Write cap, not its interface.
 
+   procedure Use_Role
+     (Call      : Launch_Call;
+      Name      : String;
+      Cap_Index : Natural);
+   --  Give the run-time system the role member Name, as the launch call
+   --  names it (Streams.Standard_Output, Time.Clock_Service), whose cap
+   --  is cap Cap_Index of Call (ADR 0045, section 6). The main that the
+   --  IDL compiler generates calls this for each of the command's role
+   --  members, and the run-time system keeps the ones it knows and
+   --  ignores the rest, so that a new role needs no change to the IDL
+   --  compiler. The standard streams go to Ada.Text_IO, as the Use_
+   --  procedures above give them. The cap stays the command's: the
+   --  command's own client of it is unchanged.
+
    procedure Boolean_Result
      (Call  : in out Launch_Call;
       Word  : Positive;
