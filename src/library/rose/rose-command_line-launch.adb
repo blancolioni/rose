@@ -851,6 +851,52 @@ package body Rose.Command_Line.Launch is
       Call.Results_Length := First + Size;
    end String_Result;
 
+   --------------
+   -- Use_Role --
+   --------------
+
+   procedure Use_Role
+     (Call      : Launch_Call;
+      Name      : String;
+      Cap_Index : Natural)
+   is
+      function Named (Role : String) return Boolean;
+      --  Name is Role, in any case: the IDL's names are not case
+      --  sensitive.
+
+      -----------
+      -- Named --
+      -----------
+
+      function Named (Role : String) return Boolean is
+         function Lower (Ch : Character) return Character
+         is (if Ch in 'A' .. 'Z'
+             then Character'Val (Character'Pos (Ch) + 32)
+             else Ch);
+      begin
+         if Name'Length /= Role'Length then
+            return False;
+         end if;
+         for I in Role'Range loop
+            if Lower (Role (I))
+              /= Lower (Name (Name'First + (I - Role'First)))
+            then
+               return False;
+            end if;
+         end loop;
+         return True;
+      end Named;
+
+   begin
+      if Named ("Streams.Standard_Input") then
+         Use_Standard_Input (Call, Cap_Index);
+      elsif Named ("Streams.Standard_Output") then
+         Use_Standard_Output (Call, Cap_Index);
+      elsif Named ("Streams.Standard_Error") then
+         Use_Standard_Error (Call, Cap_Index);
+      end if;
+   end Use_Role;
+
    ------------------------
    -- Use_Standard_Error --
    ------------------------
