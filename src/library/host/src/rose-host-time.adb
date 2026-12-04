@@ -62,12 +62,25 @@ package body Rose.Host.Time is
    ------------------
 
    function Realtime_Now return Rose.Words.Word_64 is
+   begin
+      return Realtime_Of (Ada.Calendar.Clock);
+   end Realtime_Now;
+
+   -----------------
+   -- Realtime_Of --
+   -----------------
+
+   function Realtime_Of (Moment : Ada.Calendar.Time) return Rose.Words.Word_64
+   is
       Epoch : constant Ada.Calendar.Time :=
         Ada.Calendar.Formatting.Time_Of
           (Year => 1970, Month => 1, Day => 1, Hour => 0, Minute => 0,
            Second => 0, Time_Zone => 0);
    begin
-      return Nanoseconds (Ada.Calendar.Clock - Epoch);
-   end Realtime_Now;
+      if Moment < Epoch then
+         return 0;
+      end if;
+      return Nanoseconds (Moment - Epoch);
+   end Realtime_Of;
 
 end Rose.Host.Time;

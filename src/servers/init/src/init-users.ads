@@ -27,6 +27,7 @@ package Init.Users is
       Create_Endpoint : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Auth            : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability;
@@ -34,19 +35,21 @@ package Init.Users is
    --  Launch auth as a command, and return its Auth, Auth_Admin and
    --  Replaceable interfaces (#831), or null caps if the launch fails.
    --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service,
-   --  and Kinds the table of kinds, which auth gives each home directory,
-   --  or the null cap.
+   --  Clock the clock (ADR 0020), and Kinds the table of kinds, which auth
+   --  gives each home directory (ADR 0053, ADR 0047), or the null cap.
 
    procedure Create_System_Directory
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability);
    --  Launch a directory for the system directory, with the table of
    --  kinds Kinds, or none if it is null, launch the null stream, and add
-   --  it to the directory as null (ADR 0035, sections 1 and 4). Link in
+   --  it to the directory as null (ADR 0035, sections 1 and 4), with
+   --  Clock, for the null directory's times (ADR 0053). Link in
    --  Library, the library's Writable_Directory, as library, unless it is
    --  null (ADR 0050). System is the directory's Fixed_Directory
    --  interface (ADR 0036, section 3), or the null cap if anything fails.

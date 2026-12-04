@@ -164,6 +164,8 @@ package body IsoFS.Directories is
       record
          Start_Address : Rose.Words.Word := 0;
          Length        : Rose.Words.Word := 0;
+         Recorded      : Rose.Words.Word_64 := 0;
+         --  Its recording date, as To_Time gives it.
       end record;
 
    type File_Array is array (1 .. Max_Files) of File_Record;
@@ -195,6 +197,16 @@ package body IsoFS.Directories is
 
    procedure Read_Root_Directory
      (Device : Client.Block_Array_Client);
+
+   function To_Time
+     (Date : Directory_Date_Time)
+      return Rose.Words.Word_64;
+   --  Date, a directory record's recording date and time (ECMA-119,
+   --  9.1.5: years since 1900, month, day, hour, minute, second, and the
+   --  offset from UTC in quarter hours, signed), in nanoseconds since
+   --  1970-01-01 00:00:00 UTC. 0 if Date is out of range, or before
+   --  then. Only 32-bit division is used: the kernel run-time system has
+   --  no 64-bit division.
 
    function New_Cap
      (Directory : Directory_Type;
@@ -357,6 +369,15 @@ package body IsoFS.Directories is
    is (if File > File_Count then 0
        else System.Storage_Elements.Storage_Count (Files (File).Length));
 
+   ---------------
+   -- File_Time --
+   ---------------
+
+   function File_Time
+     (File : Positive)
+      return Rose.Words.Word_64
+   is (if File > File_Count then 0 else Files (File).Recorded);
+
    -----------------
    -- Find_Reader --
    -----------------
@@ -462,6 +483,20 @@ package body IsoFS.Directories is
    begin
       return Caps.Directory_Interface;
    end Get_Directory_Interface;
+
+   ------------------------
+   -- Get_Directory_Time --
+   ------------------------
+
+   function Get_Directory_Time
+     (Directory : Directory_Type)
+      return Rose.Words.Word_64
+   is
+   begin
+      Check_Cap_Record (Directory);
+      return To_Time
+        (Directory_Caps (Directory).Entry_Record.Recording_Date_Time);
+   end Get_Directory_Time;
 
    ---------------------
    -- Get_Entry_Count --
@@ -632,6 +667,43 @@ package body IsoFS.Directories is
       return System.Storage_Elements.Storage_Count (Size);
    end Get_Entry_Size;
 
+   --------------------
+   -- Get_Entry_Time --
+   --------------------
+
+   function Get_Entry_Time
+     (Directory : Directory_Type;
+      Index     : Positive)
+      return Rose.Words.Word_64
+   is
+      Count : Natural := 0;
+      Time  : Rose.Words.Word_64 := 0;
+
+      procedure Process
+        (Rec        : Directory_Entry;
+         Entry_Name : String);
+
+      -------------
+      -- Process --
+      -------------
+
+      procedure Process
+        (Rec        : Directory_Entry;
+         Entry_Name : String)
+      is
+         pragma Unreferenced (Entry_Name);
+      begin
+         Count := Count + 1;
+         if Count = Index then
+            Time := To_Time (Rec.Recording_Date_Time);
+         end if;
+      end Process;
+
+   begin
+      Scan_Directory_Entries (Directory, Process'Access);
+      return Time;
+   end Get_Entry_Time;
+
    --------------
    -- Get_File --
    --------------
@@ -674,7 +746,8 @@ package body IsoFS.Directories is
             File_Count := File_Count + 1;
             Files (File_Count) :=
               (Start_Address => Rec.Extent_Location_LSB,
-               Length        => Rec.Extent_Size_LSB);
+               Length        => Rec.Extent_Size_LSB,
+               Recorded      => To_Time (Rec.Recording_Date_Time));
             Result := File_Count;
          else
             Rose.Console_IO.Put_Line
@@ -1183,5 +1256,62 @@ package body IsoFS.Directories is
          end;
       end if;
    end Seek_Reader;
+
+   -------------
+   -- To_Time --
+   -------------
+
+   --  The days since 1970 are counted from the civil date, with March as
+   --  the first month of the year, so that a leap day comes last.
+
+   function To_Time
+     (Date : Directory_Date_Time)
+      return Rose.Words.Word_64
+   is
+      Year   : constant Integer := 1900 + Integer (Date (1));
+      Month  : constant Integer := Integer (Date (2));
+      Day    : constant Integer := Integer (Date (3));
+      Hour   : constant Integer := Integer (Date (4));
+      Minute : constant Integer := Integer (Date (5));
+      Second : constant Integer := Integer (Date (6));
+      Offset : constant Integer :=
+        (if Date (7) > 127 then Integer (Date (7)) - 256
+         else Integer (Date (7)));
+      --  Quarter hours east of UTC.
+   begin
+      if Month not in 1 .. 12 or else Day not in 1 .. 31
+        or else Hour > 23 or else Minute > 59 or else Second > 59
+      then
+         return 0;
+      end if;
+
+      declare
+         Y      : constant Integer := (if Month <= 2 then Year - 1 else Year);
+         Era    : constant Integer := Y / 400;
+         Of_Era : constant Integer := Y - Era * 400;
+         Shift  : constant Integer := (Month + 9) mod 12;
+         In_Year : constant Integer := (153 * Shift + 2) / 5 + Day - 1;
+         Of_Era_Days : constant Integer :=
+           Of_Era * 365 + Of_Era / 4 - Of_Era / 100 + In_Year;
+         Days   : constant Integer := Era * 146_097 + Of_Era_Days - 719_468;
+         Within : constant Integer :=
+           Hour * 3600 + Minute * 60 + Second - Offset * 900;
+      begin
+         if Days < 0 or else (Days = 0 and then Within < 0) then
+            return 0;
+         end if;
+
+         declare
+            Seconds : Word_64 := Word_64 (Days) * 86_400;
+         begin
+            if Within >= 0 then
+               Seconds := Seconds + Word_64 (Within);
+            else
+               Seconds := Seconds - Word_64 (-Within);
+            end if;
+            return Seconds * 1_000_000_000;
+         end;
+      end;
+   end To_Time;
 
 end IsoFS.Directories;

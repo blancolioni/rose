@@ -40,6 +40,7 @@ with Tests.Strings;
 with Tests.Streams;
 with Tests.Text;
 with Tests.Timers;
+with Tests.Times;
 with Tests.Unsaved_Memory;
 with Tests.Users;
 with Tests.Wide_Wide_Text;
@@ -70,6 +71,7 @@ package Tests.Suite is
                    Tests.Directories.Directory_Test'Access,
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,
+                   Tests.Times.Times_Test'Access,
                    Tests.Kinds.Kind_Test'Access,
                    Tests.Records.Records_Test'Access,
                    Tests.Render.Render_Test'Access,

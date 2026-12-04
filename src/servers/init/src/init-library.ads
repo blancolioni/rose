@@ -10,6 +10,13 @@ package Init.Library is
    --  into the one above it. The library itself is linked into the
    --  system directory, as library, by Init.Users.Create_System_Directory.
 
+   procedure Set_Clock (Clock : Rose.Capabilities.Capability);
+   --  Clock, the clock's Clock interface (ADR 0020), is given to every
+   --  directory launched from now on, for its times and its entries'
+   --  (ADR 0053, section 4). Until it is set, a directory has no clock,
+   --  and its times are 0. The clock is installed before the file and
+   --  directory programs are, so it is set before the first launch.
+
    procedure Launch_Directory
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -18,7 +25,8 @@ package Init.Library is
       Served          : out Rose.Capabilities.Capability;
       Linking         : out Rose.Capabilities.Capability);
    --  Launch a directory as a command, against init's own bank, with the
-   --  table of kinds Kinds, or none if it is null (ADR 0047). Served
+   --  table of kinds Kinds, or none if it is null (ADR 0047), and the
+   --  clock that Set_Clock gave, if it was called. Served
    --  is its Writable_Directory, and Linking its Protecting_Directory,
    --  the directory command's Served and Linking results (ADR 0036,
    --  sections 7 and 8). Its Control is deleted, so the directory isn't

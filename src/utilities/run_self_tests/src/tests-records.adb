@@ -63,7 +63,8 @@ package body Tests.Records is
       return Core_Files.File_Info
    is (Name => To_Unbounded_String (Name),
        Kind => Kind,
-       Size => Rose.Interfaces.Core.Units.Bytes (Size));
+       Size => Rose.Interfaces.Core.Units.Bytes (Size),
+       others => <>);
 
    First  : constant Core_Files.File_Info :=
      Info ("first", Rose.Interfaces.Files.Directory.Directory, 0);
@@ -202,9 +203,11 @@ package body Tests.Records is
          Write_List (File, 2);
          if Rows.Type_Id /= Core_Files.File_Info_Type_Id
            or else Rows.Row_Count /= 2
-           or else Rows.Field_Count /= 3
+           or else Rows.Field_Count /= 5
            or else Rows.Field_Name (1) /= "name"
            or else Rows.Field_Name (3) /= "size"
+           or else Rows.Field_Name (4) /= "created"
+           or else Rows.Field_Name (5) /= "modified"
            or else Rows.Field_Kind (2) /= Enumeration_Value
            or else Rows.Field_Kind (3) /= Unsigned_Value
          then

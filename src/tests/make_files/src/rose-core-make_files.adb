@@ -25,7 +25,8 @@ begin
                          (Text (Text'First .. Colon - 1)),
                Kind => Rose.Interfaces.Files.Directory.Ordinary_File,
                Size => Rose.Interfaces.Core.Units.Bytes'Value
-                         (Text (Colon + 1 .. Text'Last))));
+                         (Text (Colon + 1 .. Text'Last)),
+               others => <>));
       end;
    end loop;
 end Rose.Core.Make_Files;

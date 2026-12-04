@@ -1,3 +1,5 @@
 rose.interfaces.core.files.file_info 1 name string
 rose.interfaces.core.files.file_info 2 kind rose.interfaces.files.directory.file_kind
 rose.interfaces.core.files.file_info 3 size rose.interfaces.core.units.bytes
+rose.interfaces.core.files.file_info 4 created rose.interfaces.core.units.time := 0
+rose.interfaces.core.files.file_info 5 modified rose.interfaces.core.units.time := 0

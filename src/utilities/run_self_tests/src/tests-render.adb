@@ -46,7 +46,8 @@ package body Tests.Render is
       return Core_Files.File_Info
    is (Name => To_Unbounded_String (Name),
        Kind => Kind,
-       Size => Rose.Interfaces.Core.Units.Bytes (Size));
+       Size => Rose.Interfaces.Core.Units.Bytes (Size),
+       others => <>);
 
    First  : constant Core_Files.File_Info :=
      Info ("first", Rose.Interfaces.Files.Directory.Directory, 0);
@@ -183,6 +184,7 @@ package body Tests.Render is
 
    function Run (Bank : Rose.Capabilities.Capability) return Boolean is
       LF        : constant String := (1 => ASCII.LF);
+      Epoch     : constant String := "1970-01-01 00:00:00";
       Passed    : Boolean := True;
       Directory : Rose.Interfaces.Files.Writable_Directory.Client
         .Writable_Directory_Client;
@@ -220,11 +222,17 @@ package body Tests.Render is
              Rendered (Bank, Directory, "lines", True, A_List),
              Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
 
+      --  The records' times are 0, unknown (ADR 0053), shown as the
+      --  epoch.
+
       Check ("the display form",
              Rendered (Bank, Directory, "table", False, A_List),
-             "name  " & "  " & "kind         " & "  " & "   size" & LF
-             & "first " & "  " & "directory    " & "  " & "    0 B" & LF
-             & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB" & LF);
+             "name  " & "  " & "kind         " & "  " & "   size"
+             & "  " & "created            " & "  " & "modified" & LF
+             & "first " & "  " & "directory    " & "  " & "    0 B"
+             & "  " & Epoch & "  " & Epoch & LF
+             & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
+             & "  " & Epoch & "  " & Epoch & LF);
 
       Check ("bytes that aren't a list",
              Rendered (Bank, Directory, "text", False, Not_A_List),

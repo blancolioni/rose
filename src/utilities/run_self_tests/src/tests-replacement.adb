@@ -20,6 +20,7 @@ with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Held_Call.Client;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Common.Named.Client;
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Caps.Releasable_Cap_Set;
 with Rose.Interfaces.Caps.Releasable_Cap_Set.Client;
@@ -423,6 +424,7 @@ package body Tests.Replacement is
             Create_Endpoint => Given (Tests.Registry.Create_Endpoint),
             Find_Command    => Given (Tests.Registry.Commands),
             Cap_Set_Service => Given (Tests.Registry.Cap_Sets),
+            Clock_Service   => Given (Tests.Registry.Clock),
             Kinds           => Given (Kinds),
             Auth            => Auth,
             Admin           => Admin,
@@ -717,6 +719,13 @@ package body Tests.Replacement is
             Read_Sub  : Rose.Interfaces.Files.Directory
               .Directory_Object'Class :=
               Top.Get_Directory (2);
+            Created   : constant Rose.Interfaces.Core.Units.Time :=
+              Top.Created;
+            Modified  : constant Rose.Interfaces.Core.Units.Time :=
+              Top.Modified;
+            --  The directory's times, which are part of its state (ADR
+            --  0053, section 3). They are read before the replacement
+            --  starts, which holds calls to the old version.
             Replacement : Rose.Interfaces.Processes.Replacement
               .Replacement_Object'Class :=
                 Replacer.Replace_Process (Control);
@@ -784,6 +793,13 @@ package body Tests.Replacement is
                       Top.Entry_Size (1) = Hello'Length);
                Check ("the file lost its kind",
                       Kinded.Entry_Kind (1) = Tests.Registry.Test_Kind);
+               declare
+                  use type Rose.Interfaces.Core.Units.Time;
+               begin
+                  Check ("the directory's times changed in the handover",
+                         Top.Created = Created
+                         and then Top.Modified = Modified);
+               end;
 
                --  The new version took the table from the old one.
 
@@ -1021,6 +1037,12 @@ package body Tests.Replacement is
                    File.New_Version;
                Version_Writer : Rose.Interfaces.Streams.Releasable_Writer
                  .Releasable_Writer_Object'Class := Version.Append;
+               Created        : constant Rose.Interfaces.Core.Units.Time :=
+                 File.Created;
+               Modified       : constant Rose.Interfaces.Core.Units.Time :=
+                 File.Modified;
+               --  The file's times, which are part of its state (ADR 0053,
+               --  section 3), so the new version has them.
                Replacement    : Rose.Interfaces.Processes.Replacement
                  .Replacement_Object'Class :=
                    Replacer.Replace_Process (Control);
@@ -1074,6 +1096,14 @@ package body Tests.Replacement is
                --  file unless it committed.
 
                if Committed then
+                  declare
+                     use type Rose.Interfaces.Core.Units.Time;
+                  begin
+                     Check ("the file's times changed in the handover",
+                            File.Created = Created
+                            and then File.Modified = Modified);
+                  end;
+
                   Writer.Write (Bytes (" world"));
                   Check ("the reader did not go on",
                          Read_All (Reader) = "llo world");

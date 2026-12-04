@@ -1,0 +1,19 @@
+--  When a file or directory was created, and when it last changed (ADR
+--  0053). Every file and every directory has both times, so this is an
+--  ancestor of Files.File and Files.Directory. The times are the file's
+--  own record of what happened to it, and nothing sets them. A file or
+--  directory that had no clock when it was made gives 0, the epoch, for
+--  both, which means the time isn't known.
+
+interface Files.Timestamped is
+
+   function Created return Core.Units.Time;
+   --  When it was created.
+
+   function Modified return Core.Units.Time;
+   --  When it last changed (ADR 0053, section 3): a file when what its
+   --  readers see changed, by a write or a version's commit, and a
+   --  directory when an entry was added, removed or renamed. Created, if
+   --  it never has.
+
+end Files.Timestamped;

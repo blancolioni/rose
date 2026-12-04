@@ -39,6 +39,13 @@ package Petal.Command_Lines is
        and then not Is_Quoted (Line, Word));
    --  True if Word is the | that separates the stages of a pipeline.
 
+   function Last_Segment (Word : String) return String;
+   --  The name that a file takes from Word, the path or URI of its source,
+   --  when it is made in a directory (#1384): what comes after the last
+   --  "/". It is "" if there is no name: if Word ends in "/", is "." or
+   --  "..", or names only a table entry or a host, as "//home" and
+   --  "http://example.org" do.
+
    Max_Stages : constant := 8;
    --  The most commands in a pipeline. Each one but the last costs a pipe
    --  and a runner as well (ADR 0055, Consequences), and every process

@@ -272,7 +272,8 @@ done
 # A command whose records reach the console shows them as a table,
 # through render, petal's text adapter (ADR 0049, section 6; #1217). The
 # test install's library has a list of Core.Files.File_Info to sort: the
-# rows come out by size, sizes scaled, and a long name cut.
+# rows come out by size, sizes scaled, and a long name cut. The sample's
+# times are 0, unknown (ADR 0053), shown as the epoch.
 echo "Showing records at the console"
 mark=$(console_mark)
 type_text "sort size //library/samples/files.list
@@ -281,12 +282,13 @@ wait_for_console "4.8 MiB" 60 "$mark" \
     || fail "sort's records were not shown as a table"
 table=$(console_since "$mark")
 echo "$table" | grep -v "^petal" | head -6
+unknown='1970-01-01 00:00:00  *1970-01-01 00:00:00'
 rows=$(echo "$table" | grep -n \
-    -e '^name  *kind  *size$' \
-    -e '^samples  *directory  *0 B$' \
-    -e '^notes.txt  *ordinary_file  *1.2 KiB$' \
-    -e '^zork1.z3  *ordinary_file  *90 KiB$' \
-    -e '^a-file-whose-name-is-longer-than-forty-[^ ]*  *ordinary_file  *4.8 MiB$' \
+    -e '^name  *kind  *size  *created  *modified$' \
+    -e "^samples  *directory  *0 B  *$unknown\$" \
+    -e "^notes.txt  *ordinary_file  *1.2 KiB  *$unknown\$" \
+    -e "^zork1.z3  *ordinary_file  *90 KiB  *$unknown\$" \
+    -e "^a-file-whose-name-is-longer-than-forty-[^ ]*  *ordinary_file  *4.8 MiB  *$unknown\$" \
     | cut -d: -f1 | tr '\n' ' ')
 set -- $rows
 [ $# -eq 5 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
@@ -319,7 +321,7 @@ wait_for_console "^samples  *directory " 60 "$mark" \
 table=$(console_since "$mark")
 echo "$table" | grep -v "^petal" | head -4
 rows=$(echo "$table" | grep -n \
-    -e '^name  *kind  *size$' \
+    -e '^name  *kind  *size  *created  *modified$' \
     -e '^stories  *directory ' \
     -e '^samples  *directory ' \
     | cut -d: -f1 | tr '\n' ' ')
@@ -503,6 +505,20 @@ type_text "copy no-such-file other-copy
 "
 wait_for_console "no file named 'no-such-file'" 20 "$mark" \
     || { console_since "$mark"; fail "copy of a missing file was not refused"; }
+
+# A directory as the target: the file in it is named after the source
+# (#1384), and a directory that can't be written is refused.
+mark=$(console_mark)
+type_text "copy //system/version .
+"
+type_text "cat version
+"
+wait_for_console "^Rose Version " 20 "$mark" \
+    || { console_since "$mark"; fail "copy into . did not make version"; }
+type_text "copy version-copy //system
+"
+wait_for_console "cannot write '//system/version-copy'" 20 "$mark" \
+    || { console_since "$mark"; fail "copy into //system was not refused"; }
 
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.

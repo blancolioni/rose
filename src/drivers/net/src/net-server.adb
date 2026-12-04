@@ -468,6 +468,12 @@ package body Net.Server is
 
    --  The connections that Connect has opened, and whose calls it holds
    --  until they are open or have failed, in the order the calls came in.
+   --  A held call can be lost: its caller goes, or the deferred limit
+   --  fails it. Its connection stays here, and as any of a service's
+   --  connections will do for any of its callers, nothing says which one
+   --  had no call. So each held call takes its service's oldest
+   --  connection that has opened or failed, and once they have all run,
+   --  those left over had no caller: Drop_Unclaimed closes them (#1391).
 
    type Pending_Connect is
       record
@@ -483,8 +489,21 @@ package body Net.Server is
 
    Resuming_Connects : Boolean := False;
    --  Answer_Connections is running Connect's held calls again: each
-   --  takes its service's oldest pending connection, rather than opening
-   --  one.
+   --  takes its service's oldest pending connection that is no longer
+   --  opening, rather than opening one.
+
+   function Is_Opening (Id : Net.Connections.Valid_Connection_Id)
+                        return Boolean
+   is (Net.Connections.State (Connections, Id)
+       in Net.Connections.Syn_Sent | Net.Connections.Syn_Received);
+
+   procedure Drop_Unclaimed (Service : Service_Access);
+   --  Close and forget the pending connections of Service that have
+   --  opened or failed. Called once Service's held Connect calls have
+   --  all run, when no caller is left for them.
+
+   procedure Remove_Pending (Index : Positive);
+   --  Take the entry at Index out of Pending.
 
    Unblocking : Boolean := False;
    --  Answer_Echoes is running Echo's held calls again: each takes its
@@ -503,8 +522,8 @@ package body Net.Server is
 
    procedure Answer_Connections;
    --  Answer the held calls of the connections and listeners that have
-   --  changed, and the held Connect calls of the services whose oldest
-   --  pending connection has.
+   --  changed, and the held Connect calls of the services with a pending
+   --  connection that has; then drop those services' unclaimed ones.
 
    procedure Answer_Echoes;
    --  Answer the held Echo calls of each host whose oldest echo has ended.
@@ -724,6 +743,7 @@ package body Net.Server is
            (Context, Rose.Interfaces.Network.Service.Connect_Endpoint,
             Service_Server.Identifier_Of (Context, Waiting (I)));
          Resuming_Connects := False;
+         Drop_Unclaimed (Waiting (I));
       end loop;
 
       for L in Listener_Objects'Range loop
@@ -857,16 +877,10 @@ package body Net.Server is
          for I in 1 .. Pending_Count loop
             if Pending (I).Target = Item.Target
               and then Pending (I).Port = Item.Port
+              and then not Is_Opening (Pending (I).Id)
             then
                Id := Pending (I).Id;
-               if State (Connections, Id) in Syn_Sent | Syn_Received then
-                  Rose.Server.Block_Current_Request (Context);
-                  return No_Connection_Yet;
-               end if;
-
-               Pending (I .. Pending_Count - 1) :=
-                 Pending (I + 1 .. Pending_Count);
-               Pending_Count := Pending_Count - 1;
+               Remove_Pending (I);
 
                if State (Connections, Id) = Closed then
                   declare
@@ -883,6 +897,17 @@ package body Net.Server is
                return Give_Connection (Id);
             end if;
          end loop;
+
+         --  Every connection of the service is still opening.
+
+         if (for some I in 1 .. Pending_Count =>
+               Pending (I).Target = Item.Target
+             and then Pending (I).Port = Item.Port)
+         then
+            Rose.Server.Block_Current_Request (Context);
+            return No_Connection_Yet;
+         end if;
+
          raise Program_Error with "net: no connection pending";
       end if;
 
@@ -990,6 +1015,32 @@ package body Net.Server is
      (Item : in out Datagram_Object)
       return Rose.Capabilities.Capability
    is (Datagram_Server.Cap_Of (Context, Item));
+
+   --------------------
+   -- Drop_Unclaimed --
+   --------------------
+
+   procedure Drop_Unclaimed (Service : Service_Access) is
+      I       : Positive := 1;
+      Dropped : Boolean := False;
+   begin
+      while I <= Pending_Count loop
+         if Pending (I).Target = Service.Target
+           and then Pending (I).Port = Service.Port
+           and then not Is_Opening (Pending (I).Id)
+         then
+            Net.Connections.Close (Connections, Now, Pending (I).Id);
+            Remove_Pending (I);
+            Dropped := True;
+         else
+            I := I + 1;
+         end if;
+      end loop;
+
+      if Dropped then
+         Reschedule;
+      end if;
+   end Drop_Unclaimed;
 
    ----------
    -- Echo --
@@ -1742,6 +1793,17 @@ package body Net.Server is
       Item.Notified := False;
       Datagram_Server.Detach (Context, Item'Unchecked_Access);
    end Release;
+
+   --------------------
+   -- Remove_Pending --
+   --------------------
+
+   procedure Remove_Pending (Index : Positive) is
+   begin
+      Pending (Index .. Pending_Count - 1) :=
+        Pending (Index + 1 .. Pending_Count);
+      Pending_Count := Pending_Count - 1;
+   end Remove_Pending;
 
    ----------------------
    -- Remote_Hosts_Cap --
