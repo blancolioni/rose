@@ -1,15 +1,15 @@
-command Rose.Core.Copy : Streams.Standard_Error
+Command Rose.Core.Copy : Streams.Standard_Error
   with Summary     => "Copy a file.",
        Description => """
-          Copy writes the contents of SOURCE to TARGET, a file in the
+          Copy writes what it reads from SOURCE to TARGET, a file in the
           current directory, which is replaced if it exists and made if
           it doesn't. Copy commits TARGET only once the copy is complete
           (ADR 0026), so a copy that fails leaves TARGET as it was, or
           empty if it was made.
           """
 is
-   Source : in Files.File
-     with Help => "the file to copy";
+   Source : in Streams.Reader
+     with Help => "what to copy";
    Target : in Files.Transactional_Writable_File
      with Help => "the file to write";
 end Rose.Core.Copy;

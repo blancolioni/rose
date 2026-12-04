@@ -487,6 +487,23 @@ if console_since "$mark" | grep -q "^added"; then
     fail "a file was added to //library"
 fi
 
+# Copy reads its source through a reader that petal opens on the path
+# (#1385), and writes a version of its target in //home: a copy of
+# //system/version shows the version, and a source that doesn't exist is
+# refused before copy runs.
+echo "Copying a file"
+mark=$(console_mark)
+type_text "copy //system/version version-copy
+"
+type_text "cat version-copy
+"
+wait_for_console "^Rose Version " 20 "$mark" \
+    || { console_since "$mark"; fail "copy did not copy //system/version"; }
+type_text "copy no-such-file other-copy
+"
+wait_for_console "no file named 'no-such-file'" 20 "$mark" \
+    || { console_since "$mark"; fail "copy of a missing file was not refused"; }
+
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.
 echo "Using paths"
@@ -526,6 +543,50 @@ type_text "cat x:y
 "
 wait_for_console "knows no scheme" 20 "$mark" \
     || fail "petal did not refuse a scheme"
+
+# Ada.Text_IO opens files by name in the current directory (ADR 0045,
+# #1124). text_file_test creates, writes, adds to and reads back a file,
+# and checks the names and the Delete that must be refused. A command
+# that fails part way, or completes with the file still open, commits
+# nothing: -c checks that the file still holds what the first run left,
+# and that the file created part way is empty. In //system, which is
+# fixed, petal refuses the writable current directory.
+echo "Opening files by name"
+mark=$(console_mark)
+type_text "text_file_test tft
+"
+wait_for_console "^text file test passed" 30 "$mark" \
+    || { console_since "$mark"; fail "text_file_test failed"; }
+mark=$(console_mark)
+type_text "text_file_test -f tft
+"
+wait_for_console "^text file test failing part way" 30 "$mark" \
+    || { console_since "$mark"; fail "text_file_test -f did not run"; }
+mark=$(console_mark)
+type_text "text_file_test -c tft
+"
+wait_for_console "^text file check passed" 30 "$mark" \
+    || { console_since "$mark"; fail "a failed command committed its files"; }
+mark=$(console_mark)
+type_text "text_file_test -l tft
+"
+wait_for_console "^text file test leaving the file open" 30 "$mark" \
+    || { console_since "$mark"; fail "text_file_test -l did not run"; }
+mark=$(console_mark)
+type_text "text_file_test -c tft
+"
+wait_for_console "^text file check passed" 30 "$mark" \
+    || { console_since "$mark"; fail "a file left open was committed"; }
+mark=$(console_mark)
+type_text "cd //system
+"
+type_text "text_file_test tft
+"
+wait_for_console "writes to the current directory, which is fixed" 20 \
+    "$mark" \
+    || { console_since "$mark"; fail "petal gave a writable //system"; }
+type_text "cd
+"
 
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.

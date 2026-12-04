@@ -115,7 +115,8 @@ package Rose.Command_Signatures is
      (Create_Endpoint_Cap, Delete_Cap, Rescind_Cap, Find_Command_Cap,
       Console_Cap, Clock_Service_Cap, Storage_Service_Cap,
       Screen_Service_Cap, Create_Signal_Cap, Cap_Set_Service_Cap,
-      Package_State_Cap,
+      Package_State_Cap, Current_Directory_Cap, Current_Fixed_Directory_Cap,
+      Current_Writable_Directory_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
       Status_Service_Cap, Resolver_Service_Cap, Window_Service_Cap,
       Surface_Service_Cap, Other_Role_Cap);
@@ -137,7 +138,9 @@ package Rose.Command_Signatures is
    --  Window_Service role, or the null cap when there is none (#1270), a
    --  surface of the display server that petal opens for the command for
    --  the Surface_Service role, or the null cap when there is no display
-   --  server (#1330), or a role the shell does not supply.
+   --  server (#1330), the shell's current directory, narrowed to the
+   --  role's view, for the three current-directory roles (ADR 0045,
+   --  section 2), or a role the shell does not supply.
 
    type Role_Cap_Record is
       record
@@ -262,15 +265,23 @@ package Rose.Command_Signatures is
       return Boolean
    is (Argument.Of_Type = Interface_Type
        and then Argument.Mode = In_Mode
+       and then Value (Item, Argument.Interface_Name) = "Streams.Reader");
+   --  True if Argument is an in Reader (#395; idle#52; #1385). It names a
+   --  file, which the shell opens a reader on. The command is given the
+   --  Read cap, as it is for the Standard_Input role, and can't tell a
+   --  file from standard input.
+
+   function Defaults_To_Standard_Input
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Is_Input_Stream (Item, Argument)
        and then Argument.Has_Default
        and then Value (Item, Argument.Default)
                   = "Streams.Standard_Input");
-   --  True if Argument is an in Reader whose default is standard input
-   --  (#395; idle#52). It names a file in the current directory, which
-   --  the shell opens a reader on, or if it is not given, it is the
-   --  shell's own standard input. The command is given the Read cap of
-   --  either, as it is for the Standard_Input role, and can't tell which
-   --  it has.
+   --  True if Argument is an in Reader whose default is standard input.
+   --  If it is not given, it is the shell's own standard input, or a
+   --  pipe. A Reader without a default must be given.
 
    function Is_Output_Stream
      (Item     : Signature;

@@ -2,6 +2,7 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.Random;
 with Rose.Server;
 with Rose.Standard_Streams;
@@ -10,12 +11,16 @@ with Rose.Words;
 
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Devices.Network_Device.Client;
-with Rose.Interfaces.Network.Connection;
+with Rose.Interfaces.Network.Connection.Client;
+with Rose.Interfaces.Network.Connection.Server;
 with Rose.Interfaces.Network.Datagram.Client;
 with Rose.Interfaces.Network.Datagram.Server;
 with Rose.Interfaces.Network.Host.Client;
 with Rose.Interfaces.Network.Host.Server;
-with Rose.Interfaces.Network.Local_Port;
+with Rose.Interfaces.Network.Listener.Client;
+with Rose.Interfaces.Network.Listener.Server;
+with Rose.Interfaces.Network.Local_Port.Client;
+with Rose.Interfaces.Network.Local_Port.Server;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Server;
 with Rose.Interfaces.Network.Service.Client;
@@ -25,6 +30,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Time.Timer.Client;
 
 with Net.Addresses;
+with Net.Connections;
 with Net.Datagrams;
 with Net.DHCP;
 with Net.DHCP_Clients;
@@ -46,6 +52,14 @@ package body Net.Server is
    package Host_Server renames Rose.Interfaces.Network.Host.Server;
    package Service_Server renames Rose.Interfaces.Network.Service.Server;
    package Datagram_Server renames Rose.Interfaces.Network.Datagram.Server;
+   package Connection_Server renames
+     Rose.Interfaces.Network.Connection.Server;
+   package Listener_Server renames Rose.Interfaces.Network.Listener.Server;
+   package Local_Port_Server renames
+     Rose.Interfaces.Network.Local_Port.Server;
+
+   use type Net.Connections.Connection_Id;
+   use type Net.Connections.Listener_Id;
 
    Card_Signal_Bit  : constant := 8;
    Timer_Signal_Bit : constant := 9;
@@ -58,11 +72,13 @@ package body Net.Server is
    Max_Hosts        : constant := 256;
    Max_Sets         : constant := 32;
    Max_Services     : constant := 256;
+   Max_Local_Ports  : constant := 64;
    --  The Host objects, one for each address that Get_Host has been
    --  asked for, the restricted Remote_Hosts objects, one for each
-   --  network, and the Service objects, one for each address and port
-   --  that Get_Service has been asked for. They hold authority, not
-   --  state (ADR 0007, section 3), and are kept for good.
+   --  network, the Service objects, one for each address and port that
+   --  Get_Service has been asked for, and the Local_Port objects, one for
+   --  each port that Get_Local_Port has been asked for. They hold
+   --  authority, not state (ADR 0007, section 3), and are kept for good.
 
    Milliseconds_Per_Tick : constant := 10;
    --  The kernel's tick is 10.000150 ms (the clock driver's
@@ -128,7 +144,7 @@ package body Net.Server is
      (Item : in out Stack_Object;
       Port : Natural)
       return Rose.Interfaces.Network.Local_Port.Local_Port_Object'Class;
-   --  Fails until net has TCP (#301).
+   --  Fails if Port is 0 or more than 65535.
 
    overriding function Local_Address
      (Item : in out Stack_Object)
@@ -167,9 +183,10 @@ package body Net.Server is
 
    overriding procedure Restored (Item : in out Stack_Object);
    --  The hosts on the link may have changed while the system was down,
-   --  so the neighbours are forgotten, and every echo that was waiting
-   --  fails (ADR 0007, section 6). The address is kept; DHCP's
-   --  INIT-REBOOT will confirm it (#299).
+   --  so the neighbours are forgotten, every echo that was waiting fails,
+   --  and every TCP connection is reset, failing its held calls (ADR
+   --  0007, section 6). Listeners are kept, with nothing waiting. The
+   --  address is kept; DHCP's INIT-REBOOT will confirm it (#299).
 
    --  A set of remote addresses, after Restrict: the addresses on the
    --  network Network / Length, or none if Empty.
@@ -243,7 +260,10 @@ package body Net.Server is
    overriding function Connect
      (Item : in out Service_Object)
       return Rose.Interfaces.Network.Connection.Connection_Object'Class;
-   --  Fails until net has TCP (#301).
+   --  Open a TCP connection (#301), and hold the call until it is open,
+   --  or has failed: refused, unreachable, or with no answer to its SYN
+   --  for 15 seconds. Calls on one service are answered in the order
+   --  they came in.
 
    overriding function Open_Datagram
      (Item : in out Service_Object)
@@ -296,6 +316,105 @@ package body Net.Server is
      (Item   : in out Datagram_Object;
       Signal : Rose.Capabilities.Capability);
 
+   --  A TCP connection (#301), one for each of Net.Connections', with
+   --  the same index. It is attached when Connect or Accept_Connection
+   --  gives it out, and detached when it is released, which rescinds its
+   --  caps and fails its held calls, so that none of them reaches the
+   --  next connection with that index.
+
+   type Connection_Object is
+     limited new Connection_Server.Connection_Interface with
+      record
+         Id : Net.Connections.Connection_Id := Net.Connections.No_Connection;
+      end record;
+
+   overriding function Connection_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Stream_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Reader_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Writer_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Resource_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Read
+     (Item   : in out Connection_Object;
+      Buffer : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset);
+   --  Take what has arrived. With nothing, hold the call until something
+   --  does (#1072). Return nothing once the far end has closed its side
+   --  and every byte it sent has been taken (ADR 0011). Fails if the
+   --  connection has failed, or failed while the call was held.
+
+   overriding procedure Write
+     (Item   : in out Connection_Object;
+      Buffer : Ada.Streams.Stream_Element_Array);
+   --  Put all of Buffer in the send buffer, holding the call until it
+   --  fits. Fails if the connection has failed.
+
+   overriding procedure Release (Item : in out Connection_Object);
+   --  Close the connection, and detach it. It sends what is buffered and
+   --  then a FIN, or resets the connection if received data is unread.
+
+   --  The right to listen on one port.
+
+   type Local_Port_Object is
+     limited new Local_Port_Server.Local_Port_Interface with
+      record
+         Port : Net.Connections.Port_Number := 0;
+      end record;
+
+   overriding function Local_Port_Cap
+     (Item : in out Local_Port_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Listen
+     (Item : in out Local_Port_Object)
+      return Rose.Interfaces.Network.Listener.Listener_Object'Class;
+   --  Fails if something is listening on the port, or there are
+   --  Net.Connections.Max_Listeners.
+
+   type Local_Port_Access is access all Local_Port_Object;
+
+   --  A listener, one for each of Net.Connections', with the same index,
+   --  attached and detached as a connection is.
+
+   type Listener_Object is
+     limited new Listener_Server.Listener_Interface with
+      record
+         Id   : Net.Connections.Listener_Id := Net.Connections.No_Listener;
+         Port : Net.Connections.Port_Number := 0;
+      end record;
+
+   overriding function Listener_Cap
+     (Item : in out Listener_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Resource_Cap
+     (Item : in out Listener_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Accept_Connection
+     (Item : in out Listener_Object)
+      return Rose.Interfaces.Network.Connection.Connection_Object'Class;
+   --  The oldest connection that has finished its handshake, holding the
+   --  call until there is one.
+
+   overriding procedure Release (Item : in out Listener_Object);
+   --  Stop listening, reset the connections that haven't been accepted,
+   --  and detach the listener.
+
    Context   : Rose.Server.Server_Context;
    Card      : Rose.Interfaces.Devices.Network_Device.Client
                  .Network_Device_Client;
@@ -303,6 +422,7 @@ package body Net.Server is
    Link      : aliased Net.Links.Link (Device'Access);
    Pinger    : Net.Pings.Pinger (Link'Access);
    Datagrams : Net.Datagrams.Endpoints (Link'Access);
+   Connections : Net.Connections.Connections (Link'Access);
    DHCP      : aliased Net.DHCP_Clients.Client (Link'Access);
    The_Stack : aliased Stack_Object;
    Timer     : Rose.Interfaces.Time.Timer.Client.Timer_Client;
@@ -337,6 +457,35 @@ package body Net.Server is
    Endpoints : array (Net.Datagrams.Valid_Endpoint_Id)
      of aliased Datagram_Object;
 
+   Connection_Objects : array (Net.Connections.Valid_Connection_Id)
+     of aliased Connection_Object;
+   Listener_Objects   : array (Net.Connections.Valid_Listener_Id)
+     of aliased Listener_Object;
+
+   Local_Ports      : array (1 .. Max_Local_Ports) of Local_Port_Access :=
+                        (others => null);
+   Local_Port_Count : Natural := 0;
+
+   --  The connections that Connect has opened, and whose calls it holds
+   --  until they are open or have failed, in the order the calls came in.
+
+   type Pending_Connect is
+      record
+         Target : IPv4_Address := Any_Address;
+         Port   : Net.Connections.Port_Number := 0;
+         Id     : Net.Connections.Connection_Id :=
+                    Net.Connections.No_Connection;
+      end record;
+
+   Pending       : array (1 .. Net.Connections.Max_Connections)
+     of Pending_Connect;
+   Pending_Count : Natural := 0;
+
+   Resuming_Connects : Boolean := False;
+   --  Answer_Connections is running Connect's held calls again: each
+   --  takes its service's oldest pending connection, rather than opening
+   --  one.
+
    Unblocking : Boolean := False;
    --  Answer_Echoes is running Echo's held calls again: each takes its
    --  host's oldest echo if it has ended, rather than starting one.
@@ -351,6 +500,11 @@ package body Net.Server is
    procedure Answer_Datagrams;
    --  Signal the holders of the endpoints that something has arrived for,
    --  and answer their held Receive calls.
+
+   procedure Answer_Connections;
+   --  Answer the held calls of the connections and listeners that have
+   --  changed, and the held Connect calls of the services whose oldest
+   --  pending connection has.
 
    procedure Answer_Echoes;
    --  Answer the held Echo calls of each host whose oldest echo has ended.
@@ -440,6 +594,51 @@ package body Net.Server is
 
    procedure Start_Test;
 
+   function Failure_Text
+     (Id : Net.Connections.Valid_Connection_Id)
+      return String;
+   --  Why the connection failed, for an exception's message.
+
+   function Give_Connection
+     (Id : Net.Connections.Valid_Connection_Id)
+      return Rose.Interfaces.Network.Connection.Connection_Object'Class;
+   --  Attach the object for Id, and return its cap.
+
+   function Local_Port_For
+     (Port : Net.Connections.Port_Number)
+      return Local_Port_Access;
+   --  The Local_Port object for Port, made the first time it is asked
+   --  for. Raises Constraint_Error if there are Max_Local_Ports already.
+
+   function No_Connection_Yet
+     return Rose.Interfaces.Network.Connection.Connection_Object'Class
+   is (Rose.Interfaces.Network.Connection.Client.From_Cap
+         (Rose.Capabilities.Null_Capability));
+   --  What a held Connect or Accept_Connection returns, which is never
+   --  sent.
+
+   -----------------------
+   -- Accept_Connection --
+   -----------------------
+
+   overriding function Accept_Connection
+     (Item : in out Listener_Object)
+      return Rose.Interfaces.Network.Connection.Connection_Object'Class
+   is
+      Id : Net.Connections.Connection_Id;
+   begin
+      if Item.Id = Net.Connections.No_Listener then
+         raise Constraint_Error with "net: the listener is released";
+      end if;
+
+      Connections.Take_Accepted (Item.Id, Id);
+      if Id = Net.Connections.No_Connection then
+         Rose.Server.Block_Current_Request (Context);
+         return No_Connection_Yet;
+      end if;
+
+      return Give_Connection (Id);
+   end Accept_Connection;
    ---------------------
    -- Add_Name_Server --
    ---------------------
@@ -467,6 +666,81 @@ package body Net.Server is
       return Image (Item.Target);
    end Address;
 
+   ------------------------
+   -- Answer_Connections --
+   ------------------------
+
+   procedure Answer_Connections is
+      Changed : array (Net.Connections.Valid_Connection_Id) of Boolean :=
+                  (others => False);
+      Waiting : array (1 .. Net.Connections.Max_Connections)
+        of Service_Access := (others => null);
+      Count   : Natural := 0;
+   begin
+      if not Connections.Has_Changed then
+         return;
+      end if;
+
+      Connections.Clear_Changed;
+
+      for Id in Changed'Range loop
+         Connections.Take_Changed (Id, Changed (Id));
+         if Changed (Id) and then Connection_Objects (Id).Id = Id then
+            declare
+               Identifier : constant Rose.Objects.Capability_Identifier :=
+                 Connection_Server.Identifier_Of
+                   (Context, Connection_Objects (Id)'Access);
+            begin
+               Rose.Server.Unblock
+                 (Context, Rose.Interfaces.Network.Connection.Read_Endpoint,
+                  Identifier);
+               Rose.Server.Unblock
+                 (Context, Rose.Interfaces.Network.Connection.Write_Endpoint,
+                  Identifier);
+            end;
+         end if;
+      end loop;
+
+      --  Connect's held calls change Pending as they are answered, so the
+      --  services are found first.
+
+      for I in 1 .. Pending_Count loop
+         if Changed (Pending (I).Id) then
+            declare
+               Service : constant Service_Access :=
+                 Service_For (Pending (I).Target, Pending (I).Port);
+            begin
+               if (for all J in 1 .. Count => Waiting (J) /= Service) then
+                  Count := Count + 1;
+                  Waiting (Count) := Service;
+               end if;
+            end;
+         end if;
+      end loop;
+
+      for I in 1 .. Count loop
+         Resuming_Connects := True;
+         Rose.Server.Unblock
+           (Context, Rose.Interfaces.Network.Service.Connect_Endpoint,
+            Service_Server.Identifier_Of (Context, Waiting (I)));
+         Resuming_Connects := False;
+      end loop;
+
+      for L in Listener_Objects'Range loop
+         declare
+            Ready : Boolean;
+         begin
+            Connections.Take_Listener_Changed (L, Ready);
+            if Ready and then Listener_Objects (L).Id = L then
+               Rose.Server.Unblock
+                 (Context,
+                  Rose.Interfaces.Network.Listener.Accept_Connection_Endpoint,
+                  Listener_Server.Identifier_Of
+                    (Context, Listener_Objects (L)'Access));
+            end if;
+         end;
+      end loop;
+   end Answer_Connections;
    ----------------------
    -- Answer_Datagrams --
    ----------------------
@@ -575,8 +849,67 @@ package body Net.Server is
    overriding function Connect
      (Item : in out Service_Object)
       return Rose.Interfaces.Network.Connection.Connection_Object'Class
-   is (raise Program_Error with "net: no TCP yet (#301)");
+   is
+      use Net.Connections;
+      Id : Connection_Id;
+   begin
+      if Resuming_Connects then
+         for I in 1 .. Pending_Count loop
+            if Pending (I).Target = Item.Target
+              and then Pending (I).Port = Item.Port
+            then
+               Id := Pending (I).Id;
+               if State (Connections, Id) in Syn_Sent | Syn_Received then
+                  Rose.Server.Block_Current_Request (Context);
+                  return No_Connection_Yet;
+               end if;
 
+               Pending (I .. Pending_Count - 1) :=
+                 Pending (I + 1 .. Pending_Count);
+               Pending_Count := Pending_Count - 1;
+
+               if State (Connections, Id) = Closed then
+                  declare
+                     Reason : constant String := Failure_Text (Id);
+                  begin
+                     Close (Connections, Now, Id);
+                     Reschedule;
+                     raise Constraint_Error
+                       with "net: " & Image (Item.Target) & " port"
+                       & Natural'Image (Natural (Item.Port)) & ": " & Reason;
+                  end;
+               end if;
+
+               return Give_Connection (Id);
+            end if;
+         end loop;
+         raise Program_Error with "net: no connection pending";
+      end if;
+
+      if Pending_Count = Pending'Last then
+         raise Constraint_Error with "net: too many connections opening";
+      end if;
+
+      Open (Connections, Now, Item.Target, Item.Port, Id);
+      if Id = No_Connection then
+         raise Constraint_Error with "net: too many connections";
+      end if;
+
+      Pending_Count := Pending_Count + 1;
+      Pending (Pending_Count) := (Item.Target, Item.Port, Id);
+      Reschedule;
+      Rose.Server.Block_Current_Request (Context);
+      return No_Connection_Yet;
+   end Connect;
+
+   --------------------
+   -- Connection_Cap --
+   --------------------
+
+   overriding function Connection_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability
+   is (Connection_Server.Cap_Of (Context, Item));
    -------------------
    -- Create_Server --
    -------------------
@@ -587,6 +920,12 @@ package body Net.Server is
    begin
       Rose.Interfaces.Processes.Restorable.Server.Attach
         (Context, The_Stack'Access);
+
+      --  Each connection can hold a Read and a Write, each listener an
+      --  Accept_Connection, and each opening connection a Connect, as
+      --  well as the datagram endpoints' Receives and the hosts' Echoes.
+
+      Rose.Server.Set_Deferred_Limit (Context, 128);
 
       Rose.Interfaces.Time.Timer.Client.Open (Timer, Timer_Cap);
       Timer_Signal := Rose.System_Calls.Create_Signal_Cap (Timer_Signal_Bit);
@@ -622,6 +961,7 @@ package body Net.Server is
 
       Pinger.Start (Random_16);
       Datagrams.Start;
+      Connections.Start (Random_32'Access);
       Datagrams.Set_Port_Receiver
         (Net.DHCP.Client_Port, DHCP'Access);
 
@@ -700,6 +1040,28 @@ package body Net.Server is
       return 0;
    end Echo;
 
+   ------------------
+   -- Failure_Text --
+   ------------------
+
+   function Failure_Text
+     (Id : Net.Connections.Valid_Connection_Id)
+      return String
+   is
+   begin
+      case Connections.Failure (Id) is
+         when Net.Connections.None =>
+            return "the connection is closed";
+         when Net.Connections.Refused =>
+            return "the connection was refused";
+         when Net.Connections.Unreachable =>
+            return "the host is unreachable";
+         when Net.Connections.Timed_Out =>
+            return "the connection timed out";
+         when Net.Connections.Reset =>
+            return "the connection was reset";
+      end case;
+   end Failure_Text;
    ---------------------
    -- Full_Access_Cap --
    ---------------------
@@ -762,7 +1124,20 @@ package body Net.Server is
      (Item : in out Stack_Object;
       Port : Natural)
       return Rose.Interfaces.Network.Local_Port.Local_Port_Object'Class
-   is (raise Program_Error with "net: no listening yet (#301)");
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Port = 0
+        or else Port > Natural (Net.Connections.Port_Number'Last)
+      then
+         raise Constraint_Error with "net: no port" & Natural'Image (Port);
+      end if;
+
+      return Rose.Interfaces.Network.Local_Port.Client.From_Cap
+        (Local_Port_Server.Cap_Of
+           (Context,
+            Local_Port_For (Net.Connections.Port_Number (Port)).all));
+   end Get_Local_Port;
 
    -----------------
    -- Get_Service --
@@ -785,6 +1160,21 @@ package body Net.Server is
             Service_For (Item.Target, Net.Datagrams.Port_Number (Port)).all));
    end Get_Service;
 
+   ---------------------
+   -- Give_Connection --
+   ---------------------
+
+   function Give_Connection
+     (Id : Net.Connections.Valid_Connection_Id)
+      return Rose.Interfaces.Network.Connection.Connection_Object'Class
+   is
+      Object : Connection_Object renames Connection_Objects (Id);
+   begin
+      Object.Id := Id;
+      Connection_Server.Attach (Context, Object'Access);
+      return Rose.Interfaces.Network.Connection.Client.From_Cap
+        (Connection_Server.Cap_Of (Context, Object));
+   end Give_Connection;
    ------------------
    -- Has_Argument --
    ------------------
@@ -912,6 +1302,41 @@ package body Net.Server is
         (Host_Server.Cap_Of (Context, Host_For (Target).all));
    end Host_In;
 
+   ------------
+   -- Listen --
+   ------------
+
+   overriding function Listen
+     (Item : in out Local_Port_Object)
+      return Rose.Interfaces.Network.Listener.Listener_Object'Class
+   is
+      Id : Net.Connections.Listener_Id;
+   begin
+      Connections.Listen (Item.Port, Id);
+      if Id = Net.Connections.No_Listener then
+         raise Constraint_Error
+           with "net: cannot listen on port"
+           & Natural'Image (Natural (Item.Port));
+      end if;
+
+      declare
+         Object : Listener_Object renames Listener_Objects (Id);
+      begin
+         Object.Id := Id;
+         Object.Port := Item.Port;
+         Listener_Server.Attach (Context, Object'Access);
+         return Rose.Interfaces.Network.Listener.Client.From_Cap
+           (Listener_Server.Cap_Of (Context, Object));
+      end;
+   end Listen;
+   ------------------
+   -- Listener_Cap --
+   ------------------
+
+   overriding function Listener_Cap
+     (Item : in out Listener_Object)
+      return Rose.Capabilities.Capability
+   is (Listener_Server.Cap_Of (Context, Item));
    -------------------
    -- Local_Address --
    -------------------
@@ -925,6 +1350,38 @@ package body Net.Server is
       return (if Link.Has_Address then Image (Link.Address) else "");
    end Local_Address;
 
+   --------------------
+   -- Local_Port_Cap --
+   --------------------
+
+   overriding function Local_Port_Cap
+     (Item : in out Local_Port_Object)
+      return Rose.Capabilities.Capability
+   is (Local_Port_Server.Cap_Of (Context, Item));
+   --------------------
+   -- Local_Port_For --
+   --------------------
+
+   function Local_Port_For
+     (Port : Net.Connections.Port_Number)
+      return Local_Port_Access
+   is
+   begin
+      for I in 1 .. Local_Port_Count loop
+         if Local_Ports (I).Port = Port then
+            return Local_Ports (I);
+         end if;
+      end loop;
+
+      if Local_Port_Count = Max_Local_Ports then
+         raise Constraint_Error with "net: too many local ports";
+      end if;
+
+      Local_Port_Count := Local_Port_Count + 1;
+      Local_Ports (Local_Port_Count) := new Local_Port_Object'(Port => Port);
+      Local_Port_Server.Attach (Context, Local_Ports (Local_Port_Count));
+      return Local_Ports (Local_Port_Count);
+   end Local_Port_For;
    ---------------------
    -- Local_Ports_Cap --
    ---------------------
@@ -1021,6 +1478,7 @@ package body Net.Server is
       Check_Test;
       Answer_Echoes;
       Answer_Datagrams;
+      Answer_Connections;
       Reschedule;
    end On_Card_Signal;
 
@@ -1033,6 +1491,7 @@ package body Net.Server is
       Link.Deliver_Looped (Now);
       Answer_Echoes;
       Answer_Datagrams;
+      Answer_Connections;
       Reschedule;
    end On_Loop_Signal;
 
@@ -1047,9 +1506,11 @@ package body Net.Server is
       Link.Tick (Current);
       Pinger.Tick (Current);
       DHCP.Tick (Current);
+      Connections.Tick (Current);
       Check_Test;
       Answer_Echoes;
       Answer_Datagrams;
+      Answer_Connections;
       Reschedule;
    end On_Timer_Signal;
 
@@ -1163,6 +1624,43 @@ package body Net.Server is
         + Interfaces.Unsigned_32 (Random_16);
    end Random_32;
 
+   ----------
+   -- Read --
+   ----------
+
+   overriding procedure Read
+     (Item   : in out Connection_Object;
+      Buffer : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset)
+   is
+      Result : Net.Connections.Receive_Result;
+   begin
+      if Item.Id = Net.Connections.No_Connection then
+         raise Constraint_Error with "net: the connection is released";
+      end if;
+
+      Connections.Receive (Now, Item.Id, Buffer, Last, Result);
+      Reschedule;
+
+      case Result is
+         when Net.Connections.Data | Net.Connections.End_Of_Stream =>
+            null;
+         when Net.Connections.Empty =>
+            Rose.Server.Block_Current_Request (Context);
+         when Net.Connections.Failed =>
+            raise Constraint_Error with "net: " & Failure_Text (Item.Id);
+      end case;
+   end Read;
+   ----------------
+   -- Reader_Cap --
+   ----------------
+
+   overriding function Reader_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability
+   is (Connection_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Network.Connection.Reader_Interface));
    -------------
    -- Receive --
    -------------
@@ -1194,6 +1692,36 @@ package body Net.Server is
       end case;
    end Receive;
 
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Connection_Object) is
+   begin
+      if Item.Id = Net.Connections.No_Connection then
+         return;
+      end if;
+
+      Connections.Close (Now, Item.Id);
+      Item.Id := Net.Connections.No_Connection;
+      Connection_Server.Detach (Context, Item'Unchecked_Access);
+      Reschedule;
+   end Release;
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Listener_Object) is
+   begin
+      if Item.Id = Net.Connections.No_Listener then
+         return;
+      end if;
+
+      Connections.Stop_Listening (Now, Item.Id);
+      Item.Id := Net.Connections.No_Listener;
+      Listener_Server.Detach (Context, Item'Unchecked_Access);
+      Reschedule;
+   end Release;
    -------------
    -- Release --
    -------------
@@ -1256,7 +1784,8 @@ package body Net.Server is
    procedure Reschedule is
       Deadline : constant Time :=
         Time'Min (Time'Min (Link.Next_Deadline, Pinger.Next_Deadline),
-                  DHCP.Next_Deadline);
+                  Time'Min (DHCP.Next_Deadline,
+                            Connections.Next_Deadline));
    begin
       if Link.Has_Looped then
          declare
@@ -1295,6 +1824,26 @@ package body Net.Server is
    ------------------
 
    overriding function Resource_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability
+   is (Connection_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Network.Connection.Resource_Interface));
+   ------------------
+   -- Resource_Cap --
+   ------------------
+
+   overriding function Resource_Cap
+     (Item : in out Listener_Object)
+      return Rose.Capabilities.Capability
+   is (Listener_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Network.Listener.Resource_Interface));
+   ------------------
+   -- Resource_Cap --
+   ------------------
+
+   overriding function Resource_Cap
      (Item : in out Datagram_Object)
       return Rose.Capabilities.Capability
    is (Datagram_Server.Cap_Of
@@ -1324,6 +1873,7 @@ package body Net.Server is
       Link.Forget_Neighbours;
       Pinger.Fail_All;
       Datagrams.Empty_Queues;
+      Connections.Abort_All;
       Timer_Due := Time'Last;
       Test := Off;
 
@@ -1340,6 +1890,7 @@ package body Net.Server is
       DHCP.Restored (Now);
 
       Answer_Echoes;
+      Answer_Connections;
       Reschedule;
    end Restored;
 
@@ -1595,6 +2146,16 @@ package body Net.Server is
    is (Stack_Server.Cap_Of
          (Context, Item, Rose.Interfaces.Network.Stack.Status_Interface));
 
+   ----------------
+   -- Stream_Cap --
+   ----------------
+
+   overriding function Stream_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability
+   is (Connection_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Network.Connection.Stream_Interface));
    --------------
    -- Use_Dhcp --
    --------------
@@ -1609,5 +2170,44 @@ package body Net.Server is
       DHCP.Start (Now, Random_32'Access);
       Reschedule;
    end Use_Dhcp;
+
+   -----------
+   -- Write --
+   -----------
+
+   overriding procedure Write
+     (Item   : in out Connection_Object;
+      Buffer : Ada.Streams.Stream_Element_Array)
+   is
+      Result : Net.Connections.Send_Result;
+   begin
+      if Item.Id = Net.Connections.No_Connection then
+         raise Constraint_Error with "net: the connection is released";
+      end if;
+
+      Connections.Send (Now, Item.Id, Buffer, Result);
+      Reschedule;
+
+      case Result is
+         when Net.Connections.Accepted =>
+            null;
+         when Net.Connections.Full =>
+            Rose.Server.Block_Current_Request (Context);
+         when Net.Connections.Too_Long =>
+            raise Constraint_Error with "net: the write is too long";
+         when Net.Connections.Failed =>
+            raise Constraint_Error with "net: " & Failure_Text (Item.Id);
+      end case;
+   end Write;
+   ----------------
+   -- Writer_Cap --
+   ----------------
+
+   overriding function Writer_Cap
+     (Item : in out Connection_Object)
+      return Rose.Capabilities.Capability
+   is (Connection_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Network.Connection.Writer_Interface));
 
 end Net.Server;

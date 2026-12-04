@@ -1,5 +1,18 @@
 package Tests.Network is
 
+   function Connection_Test return Boolean;
+   --  TCP end to end (#301), through the same Remote_Hosts:
+   --
+   --  - a connection to 10.0.2.100, port 7, where QEMU runs cat for each
+   --    connection (guestfwd, in scripts/qemu-test-lib.sh), gives back
+   --    3000 bytes written to it, which take more than one segment;
+   --  - Write fails once the connection is released;
+   --  - a connection to the gateway's port 1 fails: QEMU passes it to
+   --    the machine that runs it, where nothing listens on port 1.
+   --
+   --  Skipped as the echo test is. It needs QEMU's echo server, so it
+   --  fails under a QEMU started without it.
+
    function Datagram_Test return Boolean;
    --  UDP end to end (#298), through the same Remote_Hosts:
    --
@@ -8,7 +21,7 @@ package Tests.Network is
    --    the query's identifier, comes back within five seconds. The
    --    endpoint is Notified, and polled with the timer, so that the
    --    test can't hang;
-   --  - Get_Service refuses port 0, and Connect fails until TCP (#301);
+   --  - Get_Service refuses port 0;
    --  - Send fails once the endpoint is released.
    --
    --  Skipped as the echo test is, and without the timer or the

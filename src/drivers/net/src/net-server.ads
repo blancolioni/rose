@@ -9,7 +9,9 @@ package Net.Server is
    --  Configuration. It serves a Host for each address that it is asked
    --  for, whose Echo it holds until the reply comes, a Service for each
    --  port on a host, a Datagram for each endpoint opened on a Service
-   --  (#298), and Remote_Hosts restricted to a network.
+   --  (#298), a Connection for each TCP connection (#301), opened on a
+   --  Service or accepted by a Listener on a Local_Port, and Remote_Hosts
+   --  restricted to a network.
    --
    --  Frames arrive by a signal from the card's process, and deadlines by
    --  a signal from the timer (ADR 0007, section 2): net calls only the
