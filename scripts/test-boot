@@ -489,6 +489,23 @@ if console_since "$mark" | grep -q "^added"; then
     fail "a file was added to //library"
 fi
 
+# Copy reads its source through a reader that petal opens on the path
+# (#1385), and writes a version of its target in //home: a copy of
+# //system/version shows the version, and a source that doesn't exist is
+# refused before copy runs.
+echo "Copying a file"
+mark=$(console_mark)
+type_text "copy //system/version version-copy
+"
+type_text "cat version-copy
+"
+wait_for_console "^Rose Version " 20 "$mark" \
+    || { console_since "$mark"; fail "copy did not copy //system/version"; }
+type_text "copy no-such-file other-copy
+"
+wait_for_console "no file named 'no-such-file'" 20 "$mark" \
+    || { console_since "$mark"; fail "copy of a missing file was not refused"; }
+
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.
 echo "Using paths"

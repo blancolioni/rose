@@ -305,7 +305,7 @@ What each operation does, with the interfaces of this chapter:
 * *`Form` strings are ignored.*
 * *Only `Ada.Text_IO` opens files by name, and `Ada.Wide_Text_IO` and `Ada.Wide_Wide_Text_IO`, which share its code.*
   `Sequential_IO` and `Stream_IO` can follow on the same code; `Direct_IO` needs writes at a position, which no file interface has; `Ada.Directories` is #1331.
-* *A program has at most 8 files open at once,* besides its standard streams, and its table holds at most 16 names of up to 32 characters.
+* *A program has at most 8 files open at once,* besides its standard streams.
 
 == Limits and Open Questions
 

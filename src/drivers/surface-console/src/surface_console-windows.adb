@@ -55,7 +55,8 @@ package body Surface_Console.Windows is
    --  Delete Cap, if it is a cap, and make it null.
 
    procedure Forget (Slot : Window_Slot);
-   --  Delete the caps of the surface in Slot, and free the slot.
+   --  Delete the caps of the surface in Slot, and free the slot, without
+   --  releasing the surface: it is gone, or the caller has released it.
 
    procedure Forget_Released;
    --  Free the slots of surfaces that have been released. A program
@@ -134,7 +135,15 @@ package body Surface_Console.Windows is
 
    procedure Forget (Slot : Window_Slot) is
    begin
-      Rose.Interfaces.Screens.Surface.Client.Close (Opened (Slot));
+
+      --  Forget, not Close: Close releases the surface first, which
+      --  raises for one that is gone, and the console forgets only
+      --  surfaces that are gone or that it has just released. With
+      --  Close, the first sweep of a session's slots raised, so its
+      --  ninth window never opened, and End_Session stopped at the
+      --  first window it released (#1388).
+
+      Rose.Interfaces.Screens.Surface.Client.Forget (Opened (Slot));
       Rose.Interfaces.Screens.Surface.Client.Open (Opened (Slot), Null_Cap);
    end Forget;
 
