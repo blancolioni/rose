@@ -9,9 +9,16 @@ command Rose.Core.Petal
           Petal is the shell. It runs the user's .petalrc, then reads
           commands from standard input and runs them, until the input
           ends, when it logs out and the command completes (#458).
-          login runs it for each user who logs in (#457).
+          login runs it for each user who logs in (#457). The console
+          runs it with another startup file, and not interactive, for
+          the user's display start script (#1327): it runs the file,
+          waits for the jobs it started, and completes.
           """
 is
    User : in Users.User
      with Help => "the user whose session this is";
+   Startup : in String := ".petalrc"
+     with Help => "the file to run first, as a path from home";
+   Interactive : in Boolean := True
+     with Help => "whether to read commands from standard input after it";
 end Rose.Core.Petal;

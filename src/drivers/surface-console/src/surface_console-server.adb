@@ -167,6 +167,11 @@ package body Surface_Console.Server is
 
    overriding procedure End_Session (Item : in out Console);
 
+   overriding procedure Start_Session (Item : in out Console);
+   --  The session's caps are all set: run the user's display start
+   --  script if the console is on the display server (#1327), or raise
+   --  if no session is set.
+
    overriding function Session_Console_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability;
@@ -646,7 +651,18 @@ package body Surface_Console.Server is
       --  While the console is locked, it stays where it is.
 
       if Toggle and then not Locked then
-         Surface_Console.Display.Toggle;
+         declare
+            Was_On : constant Boolean := Surface_Console.Display.On_Display;
+         begin
+            Surface_Console.Display.Toggle;
+
+            --  Onto the display server, with someone signed in: the
+            --  user's display start script runs (#1327).
+
+            if not Was_On and then Surface_Console.Display.On_Display then
+               Surface_Console.Windows.Run_Start_Script;
+            end if;
+         end;
       elsif Resized then
          Surface_Console.Screen.Resized;
       end if;
@@ -981,6 +997,24 @@ package body Surface_Console.Server is
 
       Rose.Server.Start_Server (Server_Context);
    end Start_Server;
+
+   -------------------
+   -- Start_Session --
+   -------------------
+
+   overriding procedure Start_Session (Item : in out Console) is
+   begin
+      if not Surface_Console.Windows.Has_Session then
+         raise Program_Error with "no session is set";
+      end if;
+
+      --  The console's own Terminal, which the server keeps: the start
+      --  script runs on it, as the session's petal at the console does.
+
+      Surface_Console.Windows.Start_Session
+        (Console_Server.Cap_Of
+           (Server_Context, Item, Console_Interfaces.Terminal_Interface));
+   end Start_Session;
 
    ----------------
    -- Stream_Cap --

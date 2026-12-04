@@ -131,6 +131,9 @@ package body Auth_Server is
    Kinds_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The table of the kinds of file, for the home directories (#1157).
+   Clock_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The clock, for the home directories' times (ADR 0053).
    The_Auth  : aliased Auth_Object;
    The_Admin : aliased Admin_Object;
 
@@ -233,12 +236,14 @@ package body Auth_Server is
    procedure Create_Server
      (Commands        : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
       Rose.Interfaces.Commands.Lookup.Client.Open (Programs, Commands);
       Cap_Sets := Cap_Set_Service;
+      Clock_Cap := Clock;
       Kinds_Cap := Kinds;
       Rose.Interfaces.Users.Auth.Server.Attach
         (Context, The_Auth'Access, Auth_Id);
@@ -477,6 +482,7 @@ package body Auth_Server is
                Create_Endpoint  =>
                  Rose.System_Calls.Create_Endpoint_Capability,
                Cap_Set_Service  => Cap_Sets,
+               Clock_Service    => Clock_Cap,
                File_Launch      => File_Launch.Launch_Cap,
                Directory_Launch => Directory_Launch.Launch_Cap,
                Kinds            => Kinds_Cap,

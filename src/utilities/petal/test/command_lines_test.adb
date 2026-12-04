@@ -141,6 +141,38 @@ begin
    Check_Stages ("a|b|c|d|e|f|g|h", Pipeline, "a,b,c,d,e,f,g,h");
    Check_Stages ("a|b|c|d|e|f|g|h|i", Too_Many_Stages);
 
+   --  The name a file made in a directory takes from its source (#1384).
+
+   Check (Last_Segment ("//system/version") = "version",
+          "the last segment of a named path");
+   Check (Last_Segment ("notes.txt") = "notes.txt",
+          "the last segment of a name");
+   Check (Last_Segment ("docs/notes.txt") = "notes.txt",
+          "the last segment of a relative path");
+   Check (Last_Segment ("http://rose-os.org/nightly/SHA256SUMS")
+            = "SHA256SUMS",
+          "the last segment of a URI");
+   Check (Last_Segment ("//home") = "", "a table entry has no name");
+   Check (Last_Segment ("http://example.org") = "", "a host has no name");
+   Check (Last_Segment ("http://example.org/") = "",
+          "a URI that ends in / has no name");
+   Check (Last_Segment ("docs/") = "", "a path that ends in / has no name");
+   Check (Last_Segment (".") = "", ". has no name");
+   Check (Last_Segment ("docs/..") = "", ".. has no name");
+
+   --  A word is a slice of the command line, which doesn't start at 1.
+
+   declare
+      Line : constant String := "copy version . docs/notes.txt //home";
+   begin
+      Check (Last_Segment (Line (6 .. 12)) = "version",
+             "the last segment of a name in a line");
+      Check (Last_Segment (Line (16 .. 29)) = "notes.txt",
+             "the last segment of a path in a line");
+      Check (Last_Segment (Line (31 .. 36)) = "",
+             "a table entry in a line has no name");
+   end;
+
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("command_lines_test: ok");
    else

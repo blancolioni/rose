@@ -1,6 +1,7 @@
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Core.Session_Client;
 with Rose.Core.Window_Terminal_Client;
 
 with Rose.Interfaces.Commands.Lookup.Client;
@@ -37,6 +38,22 @@ package body Surface_Console.Windows is
    Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
    --  The session's Window_Opener, which the console serves, for the
    --  windows' sessions (#1270). Set_Opener sets it.
+
+   Terminal_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The console's own Terminal, which the display start script runs on,
+   --  from Start_Session, or null before it. The server made it and keeps
+   --  it, so it is never deleted here.
+
+   Script_Bank_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The bank that the start script last ran in, or null (#1327).
+
+   Start_Script_Name : constant String := "package-state/display/start";
+   --  The user's display start script, as a path from home (ADR 0051,
+   --  section 6).
+
+   procedure Destroy_Script_Bank;
+   --  Destroy the bank that the start script last ran in, if there is
+   --  one, which ends whatever it left running.
 
    Max_Windows : constant := 8;
 
@@ -81,6 +98,31 @@ package body Surface_Console.Windows is
    --  it. Surface_Cap is the surface. If either fails, release the
    --  surface, if there is one, and raise.
 
+   -------------------------
+   -- Destroy_Script_Bank --
+   -------------------------
+
+   procedure Destroy_Script_Bank is
+   begin
+      if Script_Bank_Cap /= Null_Cap then
+         declare
+            Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                     Rose.Interfaces.Storage.Bank.Client.From_Cap
+                       (Script_Bank_Cap);
+         begin
+            Bank.Destroy;
+         exception
+            when others =>
+
+               --  The session's bank, and this one with it, has gone
+               --  already.
+
+               null;
+         end;
+         Script_Bank_Cap := Null_Cap;
+      end if;
+   end Destroy_Script_Bank;
+
    ----------
    -- Drop --
    ----------
@@ -110,6 +152,11 @@ package body Surface_Console.Windows is
             Forget (Slot);
          end if;
       end loop;
+
+      --  A start script still waiting for its jobs ends with its bank.
+
+      Destroy_Script_Bank;
+      Terminal_Cap := Null_Cap;
 
       Drop (User_Cap);
       Drop (Commands_Cap);
@@ -318,6 +365,75 @@ package body Surface_Console.Windows is
          null;
    end Release;
 
+   ----------------------
+   -- Run_Start_Script --
+   ----------------------
+
+   procedure Run_Start_Script is
+   begin
+      if Terminal_Cap = Null_Cap
+        or else not Has_Session
+        or else not Surface_Console.Display.On_Display
+      then
+         return;
+      end if;
+
+      --  Ctrl+Alt+D can bring the console back only once every window is
+      --  closed, so the last run has nothing on the display. A job of it
+      --  without a window may still be running, and ends here.
+
+      Destroy_Script_Bank;
+
+      declare
+         Lookup  : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client :=
+                     Rose.Interfaces.Commands.Lookup.Client.From_Cap
+                       (Commands_Cap);
+         Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                     Lookup.Find ("session");
+         Windows : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                     Rose.Interfaces.Storage.Bank.Client.From_Cap
+                       (Windows_Cap);
+         Bank    : constant Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                     Windows.Create_Sub_Bank (0, 0);
+      begin
+         Script_Bank_Cap := Bank.Bank_Cap;
+
+         --  Session's launch completes at once, and it runs petal
+         --  afterwards (#586), so the console isn't held: the script's
+         --  terminal lines call it for their windows.
+
+         Rose.Core.Session_Client.Call
+           (Endpoint         => Program.Launch_Command (Bank.Bank_Cap),
+            Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
+            Rescind_Cap      => Rescind_Cap,
+            Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
+            Find_Command     => Commands_Cap,
+            Console          => Terminal_Cap,
+            Clock_Service    => Clock_Cap,
+            Timer_Service    => Timer_Cap,
+            Rights_Service   => Rights_Cap,
+            System_Directory => System_Cap,
+            Remote_Hosts_Service => Hosts_Cap,
+            Status_Service   => Status_Cap,
+            Resolver_Service => Resolver_Cap,
+            Window_Service   => Opener_Cap,
+            User             => User_Cap,
+            Window           => Null_Cap,
+            Startup          => Start_Script_Name,
+            Interactive      => False);
+      end;
+
+      --  For scripts/test-screen, with pointer-trace on the kernel's
+      --  command line.
+
+      Text_Console.Serial.Trace ("display: start script");
+
+   exception
+      when others =>
+         Text_Console.Serial.Trace
+           ("display: the start script didn't start");
+   end Run_Start_Script;
+
    -----------------
    -- Set_Network --
    -----------------
@@ -383,6 +499,16 @@ package body Surface_Console.Windows is
       Windows_Cap := Windows;
       Rescind_Cap := Rescind;
    end Set_Session;
+
+   -------------------
+   -- Start_Session --
+   -------------------
+
+   procedure Start_Session (Terminal : Rose.Capabilities.Capability) is
+   begin
+      Terminal_Cap := Terminal;
+      Run_Start_Script;
+   end Start_Session;
 
    ---------------
    -- Take_Slot --

@@ -47,12 +47,13 @@ A file or directory comes in two forms, and the type of a cap says which right i
 | Interface | Parent | Adds
 | `Readable` | | `Open_Reader`
 | `Tree` | | Named entries, each a branch or a leaf: `Entry_Count`, `Entry_Name`, `Entry_Kind_Of`, `Find_Entry`, `Get_Branch`, `Get_Leaf`
-| `File` | `Readable` | `Size`, and `Open_Seekable_Reader`
+| `Timestamped` | | When it was created and last changed: `Created`, `Modified`
+| `File` | `Readable`, `Timestamped` | `Size`, and `Open_Seekable_Reader`
 | `Writable_File` | `File` | Writers: `Append`, `Rewrite`; and `New_Version`
 | `Text.Lines` | `File` | The file as lines of text: `Line_Count`, `Get_Line`
 | `Text.Writable_Lines` | `Writable_File`, `Text.Lines` | Nothing: the file command's own form, whose versions are `Text.Transactional_Lines`
 | `Text.Transactional_Lines` | `Transactional_Writable_File`, `Text.Writable_Lines` | `Replace_Line`, `Insert_Line`, `Delete_Line`, on a version
-| `Directory` | `Tree` | Kinds and sizes of entries, `Entry_File_Kind` and `Entry_Size`, and `Get_Ordinary_File`, `Get_Directory`
+| `Directory` | `Tree`, `Timestamped` | Kinds, sizes and times of entries, `Entry_File_Kind`, `Entry_Size`, `Entry_Created` and `Entry_Modified`, and `Get_Ordinary_File`, `Get_Directory`
 | `Fixed_Directory` | `Directory` | Entries at their own rights, but no changes to the directory: `Get_Writable_File`, `Get_Fixed_Directory`, `Get_Special_File`
 | `Writable_Directory` | `Fixed_Directory` | `Get_Writable_Directory`, `Create_File`, `Create_Directory`, `Rename`, `Delete_File`, `Delete_Directory`
 |===
@@ -105,6 +106,37 @@ A file or directory comes in two forms, and the type of a cap says which right i
   It opens readers and writers, each a `Resource` that its client releases when it is done (ADR 0009, ADR 0010).
   A reader has its own position.
   A writer has none: `Append` writes at the end of the file, and `Rewrite` empties the file first and then writes at its end, so any number of writers can be open at once.
+
+== When a File Changed
+
+Every file and every directory knows when it was created and when it last changed (ADR 0053, #1334).
+Both are `Files.Timestamped`, which `File` and `Directory` descend from, so any view can read them: `Created` and `Modified`, each a `Core.Units.Time`, nanoseconds since 1970-01-01 UTC.
+
+* *The process that sees a change keeps its time.*
+  A file's process serves every write and every commit, so it keeps the file's times, and a directory keeps its own.
+  The directory answers `Entry_Created` and `Entry_Modified` by asking the entry, as it answers `Entry_Size`, so there is one record of each time, where the change happens.
+  A special file has no process to ask, so its times are when its entry was added, which the directory keeps.
+* *A file changes when what its readers see changes.*
+  A write through `Append` or `Rewrite` on the file itself changes it.
+  A write into a version doesn't, until the version is committed, and the commit's time is the file's `Modified`.
+  A version answers `Modified` with the time of the last write into it, or the file's time if there has been none, so a command holding a version sees its own edits.
+  A rollback or a release changes nothing.
+* *A directory changes when its entries do:* one added, removed or renamed.
+  A file changing inside it doesn't change the directory, and a renamed file keeps its times.
+  Making a file read-only changes neither.
+* *Nothing sets a time.*
+  The times are the file's own record of what happened to it, so `copy` makes a new file, whose `Created` is when the copy was made.
+* *The times are in the process's memory,* so a checkpoint, a restore and an update keep them, and a handover passes them on in the state (ADR 0032).
+* *Every file and directory has the clock.*
+  The `file`, `directory` and `records` commands, and `null_stream`, have the `Time.Clock_Service` role.
+  A directory gives its clock to each file and directory it launches, and init gives its clock to the directories it launches and to `auth`, which gives it to each home.
+  A file reads the clock once for each change, so a write costs one more call, and two changes within a tick, 10 ms, have the same time.
+  Without a clock, both times are 0, which a listing shows as unknown.
+* *Other servers give what they have.*
+  `isofs` gives each entry's recording date from the disc, the host library (`make test-host`) the host file's modification time, and `null_stream`'s null directory the time it was launched.
+
+`list` writes both times in each entry's `Core.Files.File_Info`.
+There is no time of last access: reading a file through a read-only view would change it, it would tell every holder of a file when someone else read it, and every read would dirty a page for the next checkpoint.
 
 == No Global Namespace
 
@@ -286,6 +318,9 @@ What each operation does, with the interfaces of this chapter:
   It is blocked in the launch call for as long as the command runs, so it can't answer the command's calls; a command that declares the role isn't launched.
 * *Directories have no versions* (#634).
   `Create_File`, `Rename` and the deletes change a directory as they are made.
+* *`Modified` isn't strictly increasing.*
+  Setting the clock back, with `Clock_Admin.Set_Realtime`, can give a later change an earlier time, and a time taken while the clock isn't trusted is recorded as it is.
+* *No operation sets a time,* so an archiver can't restore one yet (ADR 0053, section 3).
 * *There is no commit of several files at once.*
   Each version is committed on its own.
 * *A file is limited by its process's heap,* which is 2 GB (#759).

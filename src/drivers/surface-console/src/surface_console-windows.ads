@@ -44,6 +44,22 @@ package Surface_Console.Windows is
    function Has_Session return Boolean;
    --  A session is set: someone is signed in at the console.
 
+   procedure Start_Session (Terminal : Rose.Capabilities.Capability);
+   --  The supervisor has given every cap of the session. Terminal is the
+   --  console's own Terminal, which the user's display start script runs
+   --  on. If the console is on the display server, run the script.
+
+   procedure Run_Start_Script;
+   --  Run the user's display start script, home/package-state/display/
+   --  start, if a session is started and the console is on the display
+   --  server (ADR 0051, section 6; #1327): launch session for the user,
+   --  with no window, on the console's Terminal, and with the session's
+   --  Window_Opener, in a bank below the one for the session's windows.
+   --  Session's launch completes at once, so the console goes on serving
+   --  while the script runs, and opens the windows it asks for. The bank
+   --  of the last run is destroyed first. A failure is traced, and
+   --  otherwise ignored.
+
    procedure Open;
    --  Open a window, and launch window-terminal on it. If nobody is signed
    --  in, the console isn't on the display server, the session has as
