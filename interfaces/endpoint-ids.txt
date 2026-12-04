@@ -107,6 +107,8 @@
 16#287F_188F_36A1_0F16#  interface rose.interfaces.files.directory
 16#73CC_523C_3838_6440#  rose.interfaces.files.directory.entry_file_kind(in positive) return rose.interfaces.files.directory.file_kind
 16#AC27_39EA_3493_1BEC#  rose.interfaces.files.directory.entry_size(in positive) return storage_count
+16#2BEF_5271_C18B_6937#  rose.interfaces.files.directory.entry_created(in positive) return rose.interfaces.core.units.time
+16#6DEF_A346_F0E0_7C96#  rose.interfaces.files.directory.entry_modified(in positive) return rose.interfaces.core.units.time
 16#68DC_F411_9D2F_9BBA#  rose.interfaces.files.directory.get_ordinary_file(in positive) return interface rose.interfaces.files.file
 16#0626_346A_6D45_9717#  rose.interfaces.files.directory.get_directory(in positive) return interface rose.interfaces.files.directory
 16#FA04_C460_CEC8_6FDF#  rose.interfaces.files.directory.get_special_reader(in positive) return interface rose.interfaces.streams.reader
@@ -134,6 +136,9 @@
 16#E5D4_3E03_A4F5_AA95#  rose.interfaces.files.linking_directory.add_directory(in string; in interface rose.interfaces.files.writable_directory)
 16#687A_8143_394A_2B74#  interface rose.interfaces.files.protecting_directory
 16#BAB0_F89C_016E_E445#  rose.interfaces.files.protecting_directory.make_read_only(in string)
+16#0020_432D_A175_040C#  interface rose.interfaces.files.timestamped
+16#25EB_C4A2_3822_C89E#  rose.interfaces.files.timestamped.created return rose.interfaces.core.units.time
+16#4C64_2357_E40B_5E43#  rose.interfaces.files.timestamped.modified return rose.interfaces.core.units.time
 16#0861_E01B_E970_BC14#  interface rose.interfaces.files.transactional_writable_file
 16#3931_F38F_6323_5EEF#  interface rose.interfaces.files.writable_directory
 16#60A5_01F4_CA1B_CB23#  rose.interfaces.files.writable_directory.get_writable_directory(in positive) return interface rose.interfaces.files.writable_directory

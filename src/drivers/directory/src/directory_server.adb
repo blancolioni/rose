@@ -4,6 +4,7 @@ with Ada.Unchecked_Deallocation;
 with System.Storage_Elements;
 
 with Rose.Core.Directory_Client;
+with Rose.Clock;
 with Rose.Core.File_Client;
 with Rose.Objects;
 with Rose.Server;
@@ -12,6 +13,7 @@ with Rose.System_Calls.Own_Bank;
 with Rose.Words;
 
 with Rose.Interfaces.Common.Tree;
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Common.Tree.Client;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -67,7 +69,7 @@ package body Directory_Server is
    subtype Fixed_Directory_Class is
      Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class;
 
-   Format : constant Rose.Words.Word_32 := 5;
+   Format : constant Rose.Words.Word_32 := 6;
    --  The version of this server's part of the state (#831):
    --
    --    the directory's identifier
@@ -93,8 +95,12 @@ package body Directory_Server is
    --  an endpoint id, which is 0 for an ordinary file, and an entry of an
    --  older format is one.
    --
-   --  The launch caps and Cap_Set_Service are its command's arguments,
-   --  which Rose.Replacement hands over (#901).
+   --  Format 6 has the directory's times (ADR 0053) after its identifier,
+   --  when it was created and when it last changed, and each entry's
+   --  Added time after its kind. An older format's times are 0.
+   --
+   --  The launch caps, Cap_Set_Service and the clock are its command's
+   --  arguments, which Rose.Replacement hands over (#901).
 
    Max_Name_Length : constant := 64;
    --  The longest name, which petal and the commands share.
@@ -148,6 +154,9 @@ package body Directory_Server is
          --  The kind of a file that was created as one, which its own
          --  command serves (ADR 0047, section 1), or 0 for an ordinary
          --  file, which the file command serves.
+         Added     : Rose.Interfaces.Core.Units.Time := 0;
+         --  When the entry was added. It is a special file's times, since
+         --  a special file has no process to ask (ADR 0053, section 2).
       end record;
 
    --  The directory is one object, served with the user-mode IDL target
@@ -187,6 +196,10 @@ package body Directory_Server is
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability;
 
+   overriding function Timestamped_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability;
+
    overriding function Entry_Kind
      (Item  : in out Directory_Object;
       Index : Positive)
@@ -222,6 +235,29 @@ package body Directory_Server is
      (Item  : in out Directory_Object;
       Index : Positive)
       return System.Storage_Elements.Storage_Count;
+
+   overriding function Entry_Created
+     (Item  : in out Directory_Object;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time;
+
+   overriding function Entry_Modified
+     (Item  : in out Directory_Object;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time;
+   --  The entry's times, which its file or directory gives, as it does its
+   --  size, or for a special file when it was added (ADR 0053, section 2).
+   --  Raises if there is no entry Index.
+
+   overriding function Created
+     (Item : in out Directory_Object)
+      return Rose.Interfaces.Core.Units.Time;
+
+   overriding function Modified
+     (Item : in out Directory_Object)
+      return Rose.Interfaces.Core.Units.Time;
+   --  The directory's own times: it changes when an entry is added,
+   --  removed or renamed (ADR 0053, section 3).
 
    overriding function Find_Entry
      (Item : in out Directory_Object;
@@ -377,10 +413,30 @@ package body Directory_Server is
      Rose.Capabilities.Null_Capability;
    Kinds_Table          : Rose.Interfaces.Files.Kind_Table.Client
      .Kind_Table_Client;
+   Clock_Cap            : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
    --  Kinds_Cap's client, open if it isn't null.
    --  The launch interfaces of the file and directory commands, the
    --  cap set server's Constructor, which each entry is given, and the
-   --  table of kinds, which each directory entry is given.
+   --  table of kinds, which each directory entry is given. Clock_Cap is
+   --  the clock of the Clock_Service role, or null, which each entry is
+   --  given too (ADR 0053, section 4).
+
+   Created_Time  : Rose.Interfaces.Core.Units.Time := 0;
+   Modified_Time : Rose.Interfaces.Core.Units.Time := 0;
+   --  When the directory was created, and when an entry was last added,
+   --  removed or renamed.
+
+   Taken_Over : Boolean := False;
+   --  The state was read, from an old version or a saved one, and gave
+   --  the times.
+
+   function Now return Rose.Interfaces.Core.Units.Time;
+   --  The clock's real time, or 0 if there is no clock or it can't be
+   --  read.
+
+   procedure Changed;
+   --  An entry was added, removed or renamed.
 
    function Add_Entry
      (Name    : String;
@@ -471,6 +527,7 @@ package body Directory_Server is
          Added.Child.Open (Cap);
          Entries.Append (Added);
       end;
+      Changed;
    end Add_Directory;
 
    ---------------
@@ -556,7 +613,18 @@ package body Directory_Server is
          Added.Special.Open (Cap);
          Entries.Append (Added);
       end;
+      Changed;
+      Entries.Last_Element.Added := Modified_Time;
    end Add_Special_File;
+
+   -------------
+   -- Changed --
+   -------------
+
+   procedure Changed is
+   begin
+      Modified_Time := Now;
+   end Changed;
 
    --------------
    -- Cap_Name --
@@ -665,6 +733,7 @@ package body Directory_Server is
       Directory_Launch : Rose.Capabilities.Capability;
       Kinds            : Rose.Capabilities.Capability;
       Cap_Set_Service  : Rose.Capabilities.Capability;
+      Clock            : Rose.Capabilities.Capability;
       Served           : out Rose.Capabilities.Capability;
       Control          : out Rose.Capabilities.Capability;
       Linking          : out Rose.Capabilities.Capability)
@@ -672,6 +741,15 @@ package body Directory_Server is
    begin
       Rose.System_Calls.Use_Buffer
         (Invoke_Buffer'Address, Invoke_Buffer'Last);
+
+      Clock_Cap := Clock;
+      if Clock /= Rose.Capabilities.Null_Capability then
+         Rose.Clock.Open (Clock);
+      end if;
+      if not Taken_Over then
+         Created_Time := Now;
+         Modified_Time := Created_Time;
+      end if;
 
       File_Launch_Cap := File_Launch;
       Directory_Launch_Cap := Directory_Launch;
@@ -750,6 +828,15 @@ package body Directory_Server is
       Remove_Entry (Index);
    end Delete_File;
 
+   -------------
+   -- Created --
+   -------------
+
+   overriding function Created
+     (Item : in out Directory_Object)
+      return Rose.Interfaces.Core.Units.Time
+   is (Created_Time);
+
    -------------------
    -- Directory_Cap --
    -------------------
@@ -772,6 +859,35 @@ package body Directory_Server is
    begin
       return Entry_Count;
    end Entry_Count;
+
+   -------------------
+   -- Entry_Created --
+   -------------------
+
+   overriding function Entry_Created
+     (Item  : in out Directory_Object;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Index > Entry_Count then
+         raise Constraint_Error with "entry created: no such entry";
+      end if;
+
+      declare
+         Listed : Entry_Record renames Entries (Index).all;
+      begin
+         case Listed.Kind is
+            when Rose.Interfaces.Files.Directory.Ordinary_File =>
+               return Listed.File.Created;
+            when Rose.Interfaces.Files.Directory.Directory =>
+               return Listed.Child.Created;
+            when Rose.Interfaces.Files.Directory.Special_File =>
+               return Listed.Added;
+         end case;
+      end;
+   end Entry_Created;
 
    ---------------------
    -- Entry_File_Kind --
@@ -836,6 +952,35 @@ package body Directory_Server is
             return Rose.Interfaces.Common.Tree.Other;
       end case;
    end Entry_Kind_Of;
+
+   --------------------
+   -- Entry_Modified --
+   --------------------
+
+   overriding function Entry_Modified
+     (Item  : in out Directory_Object;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Index > Entry_Count then
+         raise Constraint_Error with "entry modified: no such entry";
+      end if;
+
+      declare
+         Listed : Entry_Record renames Entries (Index).all;
+      begin
+         case Listed.Kind is
+            when Rose.Interfaces.Files.Directory.Ordinary_File =>
+               return Listed.File.Modified;
+            when Rose.Interfaces.Files.Directory.Directory =>
+               return Listed.Child.Modified;
+            when Rose.Interfaces.Files.Directory.Special_File =>
+               return Listed.Added;
+         end case;
+      end;
+   end Entry_Modified;
 
    ----------------
    -- Entry_Name --
@@ -1149,6 +1294,8 @@ package body Directory_Server is
       end;
 
       Entries.Append (New_Entry);
+      Changed;
+      New_Entry.Added := Modified_Time;
       return True;
    end Insert_Entry;
 
@@ -1221,6 +1368,7 @@ package body Directory_Server is
                Create_Endpoint =>
                  Rose.System_Calls.Create_Endpoint_Capability,
                Cap_Set_Service => Cap_Set_Service_Cap,
+               Clock_Service   => Clock_Cap,
                Served          => Item.Served,
                Control         => Item.Control);
             Item.File.Open (Item.Served);
@@ -1233,6 +1381,7 @@ package body Directory_Server is
                   Create_Endpoint  =>
                     Rose.System_Calls.Create_Endpoint_Capability,
                   Cap_Set_Service  => Cap_Set_Service_Cap,
+                  Clock_Service    => Clock_Cap,
                   File_Launch      => File_Launch_Cap,
                   Directory_Launch => Directory_Launch_Cap,
                   Kinds            => Kinds_Cap,
@@ -1288,6 +1437,33 @@ package body Directory_Server is
       Entries (Index).Made_Read_Only := True;
    end Make_Read_Only;
 
+   --------------
+   -- Modified --
+   --------------
+
+   overriding function Modified
+     (Item : in out Directory_Object)
+      return Rose.Interfaces.Core.Units.Time
+   is (Modified_Time);
+
+   ---------
+   -- Now --
+   ---------
+
+   --  A clock that can't be read gives 0, as no clock does, rather than
+   --  failing the change that wanted the time.
+
+   function Now return Rose.Interfaces.Core.Units.Time is
+   begin
+      if not Rose.Clock.Is_Open then
+         return 0;
+      end if;
+      return Rose.Interfaces.Core.Units.Time (Rose.Clock.Realtime);
+   exception
+      when Program_Error =>
+         return 0;
+   end Now;
+
    ------------------------------
    -- Protecting_Directory_Cap --
    ------------------------------
@@ -1315,6 +1491,11 @@ package body Directory_Server is
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, Directory_Id);
+      if Version >= 6 then
+         Rose.Interfaces.Core.Units.Time'Read (Stream, Created_Time);
+         Rose.Interfaces.Core.Units.Time'Read (Stream, Modified_Time);
+      end if;
+      Taken_Over := True;
       Natural'Read (Stream, Count);
 
       for Index in 1 .. Count loop
@@ -1339,6 +1520,9 @@ package body Directory_Server is
             end if;
             if Version >= 5 then
                Rose.Objects.Endpoint_Id'Read (Stream, Item.Of_Kind);
+            end if;
+            if Version >= 6 then
+               Rose.Interfaces.Core.Units.Time'Read (Stream, Item.Added);
             end if;
 
             Item.Served := Named.Cap (Cap_Name (Index, "Served"));
@@ -1391,6 +1575,7 @@ package body Directory_Server is
          end if;
          Entries.Delete (Index);
          Free (Removed);
+         Changed;
          return;
       end if;
 
@@ -1416,6 +1601,7 @@ package body Directory_Server is
 
       Entries.Delete (Index);
       Free (Removed);
+      Changed;
    end Remove_Entry;
 
    ------------
@@ -1445,6 +1631,7 @@ package body Directory_Server is
 
       Entries (Index).Name (1 .. To'Length) := To;
       Entries (Index).Name_Last := To'Length;
+      Changed;
    end Rename;
 
    ------------------
@@ -1455,6 +1642,17 @@ package body Directory_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ---------------------
+   -- Timestamped_Cap --
+   ---------------------
+
+   overriding function Timestamped_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability
+   is (Kinded_Server.Cap_Of
+         (Context, Item,
+          Kinded.Timestamped_Interface));
 
    --------------
    -- Tree_Cap --
@@ -1490,6 +1688,8 @@ package body Directory_Server is
       Rose.Objects.Capability_Identifier'Write
         (Stream,
          Kinded_Server.Identifier_Of (Context, The_Directory'Access));
+      Rose.Interfaces.Core.Units.Time'Write (Stream, Created_Time);
+      Rose.Interfaces.Core.Units.Time'Write (Stream, Modified_Time);
       Natural'Write (Stream, Entry_Count);
 
       for Index in 1 .. Entry_Count loop
@@ -1505,6 +1705,7 @@ package body Directory_Server is
             Boolean'Write (Stream, Item.Linked);
             Boolean'Write (Stream, Item.Made_Read_Only);
             Rose.Objects.Endpoint_Id'Write (Stream, Item.Of_Kind);
+            Rose.Interfaces.Core.Units.Time'Write (Stream, Item.Added);
 
             Named.Add (Cap_Name (Index, "Served"), Item.Served);
             if Item.Kind /= Rose.Interfaces.Files.Directory.Special_File

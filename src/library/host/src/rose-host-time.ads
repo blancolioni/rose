@@ -1,3 +1,5 @@
+with Ada.Calendar;
+
 with Rose.Capabilities;
 with Rose.Words;
 
@@ -40,5 +42,9 @@ package Rose.Host.Time is
 
    function Realtime_Now return Rose.Words.Word_64;
    --  Nanoseconds since 1970-01-01 00:00:00 UTC, from Ada.Calendar.
+
+   function Realtime_Of (Moment : Ada.Calendar.Time) return Rose.Words.Word_64;
+   --  Moment, in nanoseconds since 1970-01-01 00:00:00 UTC, or 0 if it is
+   --  before then.
 
 end Rose.Host.Time;

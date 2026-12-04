@@ -8,9 +8,11 @@ package Null_Stream_Server is
    --  change (ADR 0040, section 5).
 
    procedure Create_Server
-     (Served         : out Rose.Capabilities.Capability;
+     (Clock          : Rose.Capabilities.Capability;
+      Served         : out Rose.Capabilities.Capability;
       Null_Directory : out Rose.Capabilities.Capability);
-   --  Attach the stream and the directory, and return their caps.
+   --  Attach the stream and the directory, and return their caps. The
+   --  directory's times are now, by Clock, or 0 if it is null.
 
    procedure Start_Server;
    --  Serve it, for good.

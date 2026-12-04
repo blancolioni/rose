@@ -23,13 +23,15 @@ package File_Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Attach the file, and the version, readers and writers that the
    --  state had, each with its old identifier, and the Replaceable
    --  interface, and return the caps of the file's Writable_File and of
    --  Replaceable. Cap_Set_Service is used only by a server that neither
-   --  took over nor restored.
+   --  took over nor restored. Clock is the clock of the Clock_Service
+   --  role, which the file reads for its times (ADR 0053), or null.
 
    procedure Start_Server;
    --  Serve, and never return.

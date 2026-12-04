@@ -1,4 +1,5 @@
-command Rose.Core.Directory : Caps.Create_Endpoint, Caps.Cap_Set_Service
+command Rose.Core.Directory
+  : Caps.Create_Endpoint, Caps.Cap_Set_Service, Time.Clock_Service
   with Summary     => "Serve a directory.",
        Description => """
           Directory serves one directory (ADR 0003): its entries, each a
@@ -9,18 +10,21 @@ command Rose.Core.Directory : Caps.Create_Endpoint, Caps.Cap_Set_Service
           the cap set server's Constructor, Cap_Set_Service, which it
           gives each entry, and the table of the kinds of file that it can
           create (ADR 0047, section 1), which it gives the directories it
-          creates.
+          creates. It keeps when it was created and when an entry was last
+          added, removed or renamed (ADR 0053), from the clock of its
+          Clock_Service role, which it gives each entry too, and asks each
+          entry for its own times.
 
           A new version of the program can take over from a running one
-          (ADR 0032, #831). Its state is the entries' names and kinds,
-          whether each file is read-only (ADR 0036, section 8), and the
-          caps it holds for each entry: its writable interface,
-          its Replaceable interface, its bank, and its read-only
-          interface if one was given out. The launch caps and
-          Cap_Set_Service are its arguments, which the handover passes on
-          (#901), so a new version is launched with Previous alone. A
-          saved state has no caps, so a directory with entries can't be
-          restored from one.
+          (ADR 0032, #831). Its state is its times, the entries' names
+          and kinds, whether each file is read-only (ADR 0036, section
+          8), when each special file was added, and the caps it holds for
+          each entry: its writable interface, its Replaceable interface,
+          its bank, and its read-only interface if one was given out. The
+          launch caps, Cap_Set_Service and the clock are its arguments,
+          which the handover passes on (#901), so a new version is
+          launched with Previous alone. A saved state has no caps, so a
+          directory with entries can't be restored from one.
           """,
        Server      => Directory_Server.Start_Server,
        Replaceable => Directory_Server

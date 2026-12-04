@@ -83,7 +83,8 @@ procedure Test_Lists is
    function Info (Name : String; Size : Natural) return Files.File_Info
    is ((Name => To_Unbounded_String (Name),
         Kind => Rose.Interfaces.Files.Directory.Ordinary_File,
-        Size => Rose.Interfaces.Core.Units.Bytes (Size)));
+        Size => Rose.Interfaces.Core.Units.Bytes (Size),
+        others => <>));
 
    function Same_Bytes (Left, Right : Pipe) return Boolean
    is (Left.Last = Right.Last
@@ -176,7 +177,8 @@ procedure Test_Lists is
          return Files.File_Info
       is ((Name => To_Unbounded_String (Name),
            Kind => Kind,
-           Size => Rose.Interfaces.Core.Units.Bytes (Size)));
+           Size => Rose.Interfaces.Core.Units.Bytes (Size),
+           others => <>));
 
    begin
       Output.Put (Sample ("zork1.z3", Ordinary_File, 92_160));
@@ -929,20 +931,21 @@ begin
       begin
          Check (Text.Image (Files.File_Info_Fields, File_Bytes (Item))
                   = "{""name"":""main.adb"",""kind"":""ordinary_file"","
-                    & """size"":4096}",
+                    & """size"":4096,""created"":0,""modified"":0}",
                 "text: an enumeration and a unit type");
          Check (To_File
                   (Text.Value
                      (Text.To_Table (Files.File_Info_Fields),
                       "{""name"":""main.adb"",""kind"":""Ordinary_File"","
-                      & """size"":4096}"))
+                      & """size"":4096,""created"":0,""modified"":0}"))
                   = Item,
                 "text: an enumeration literal in any case, no defaults");
          begin
             Check (To_File
                      (Text.Value
                         (Text.To_Table (Files.File_Info_Fields),
-                         "{""name"":""x"",""kind"":""socket"",""size"":0}"))
+                         "{""name"":""x"",""kind"":""socket"",""size"":0,"
+                         & """created"":0,""modified"":0}"))
                      = Item,
                    "text: an unknown literal (expected Format_Error)");
          exception
@@ -1070,7 +1073,7 @@ begin
 
       Check (Files.Image (Info ("main.adb", 4096))
                = "{""name"":""main.adb"",""kind"":""ordinary_file"","
-                 & """size"":4096}",
+                 & """size"":4096,""created"":0,""modified"":0}",
              "generated: File_Info's Image");
 
       Check (Directory.Image (Directory.Ordinary_File) = """ordinary_file""",

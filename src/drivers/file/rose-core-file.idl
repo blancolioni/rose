@@ -1,4 +1,5 @@
-command Rose.Core.File : Caps.Create_Endpoint, Caps.Cap_Set_Service
+command Rose.Core.File
+  : Caps.Create_Endpoint, Caps.Cap_Set_Service, Time.Clock_Service
   with Summary     => "Serve a file.",
        Description => """
           File serves one file (ADR 0003): its contents, the readers and
@@ -6,15 +7,18 @@ command Rose.Core.File : Caps.Create_Endpoint, Caps.Cap_Set_Service
           A directory launches it for each file it creates, against a
           bank of the file's own, and destroys that bank to delete the
           file. Its contents are on its heap, and grow as they are
-          written (#760).
+          written (#760). It keeps when the file was created and when it
+          last changed (ADR 0053), from the clock of its Clock_Service
+          role, or 0 without one.
 
           A new version of the program can take over from a running one
           (ADR 0032, #867). Its state is the contents of the file and of
           its version, and the readers and writers that are open, so
-          that their caps keep working. The contents come across in the
-          state, so a handover costs as much as the file. It holds one
-          cap, the cap set server's Constructor, which it names
-          Cap_Set_Service, as its argument is named.
+          that their caps keep working, and its times. The contents come
+          across in the state, so a handover costs as much as the file.
+          It holds two caps, its arguments: the cap set server's
+          Constructor, which it names Cap_Set_Service, as its argument is
+          named, and the clock.
           """,
        Server      => File_Server.Start_Server,
        Replaceable => File_Server

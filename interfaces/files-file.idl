@@ -1,7 +1,8 @@
 --  A file opens readers, each with its own position (ADR 0009). It is
---  not a stream itself. Open_Reader comes from Readable (ADR 0042).
+--  not a stream itself. Open_Reader comes from Readable (ADR 0042), and
+--  when it was created and last changed from Timestamped (ADR 0053).
 
-interface Files.File : Streams.Readable is
+interface Files.File : Streams.Readable, Files.Timestamped is
 
    function Size return Storage_Count;
 

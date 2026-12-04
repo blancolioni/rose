@@ -4,6 +4,7 @@ with Rose.Capabilities;
 with Rose.Objects;
 
 with Rose.Interfaces.Common.Tree;
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.Fixed_Directory;
@@ -66,6 +67,10 @@ package Rose.Host.Files is
      (Item : in out Directory)
       return Rose.Capabilities.Capability;
 
+   overriding function Timestamped_Cap
+     (Item : in out Directory)
+      return Rose.Capabilities.Capability;
+
    overriding function Entry_Count (Item : in out Directory) return Natural;
 
    overriding function Entry_Name
@@ -106,6 +111,27 @@ package Rose.Host.Files is
      (Item  : in out Directory;
       Index : Positive)
       return System.Storage_Elements.Storage_Count;
+
+   overriding function Entry_Created
+     (Item  : in out Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time;
+
+   overriding function Entry_Modified
+     (Item  : in out Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time;
+   --  Both are the host's modification time of the entry (ADR 0053,
+   --  section 5): the host keeps no time of creation that Ada can read.
+
+   overriding function Created
+     (Item : in out Directory)
+      return Rose.Interfaces.Core.Units.Time;
+
+   overriding function Modified
+     (Item : in out Directory)
+      return Rose.Interfaces.Core.Units.Time;
+   --  Both are the host's modification time of the directory.
 
    overriding function Get_Ordinary_File
      (Item  : in out Directory;
@@ -215,6 +241,10 @@ package Rose.Host.Files is
      (Item : in out File)
       return Rose.Capabilities.Capability;
 
+   overriding function Timestamped_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability;
+
    overriding function Open_Reader
      (Item : in out File)
       return
@@ -228,6 +258,16 @@ package Rose.Host.Files is
    overriding function Size
      (Item : in out File)
       return System.Storage_Elements.Storage_Count;
+
+   overriding function Created
+     (Item : in out File)
+      return Rose.Interfaces.Core.Units.Time;
+
+   overriding function Modified
+     (Item : in out File)
+      return Rose.Interfaces.Core.Units.Time;
+   --  Both are the host's modification time of the file, or of the
+   --  version, for a version.
 
    overriding function Open_Seekable_Reader
      (Item : in out File)

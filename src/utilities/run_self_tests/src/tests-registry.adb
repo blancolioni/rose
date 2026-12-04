@@ -449,6 +449,7 @@ package body Tests.Registry is
         (Endpoint         => Endpoint,
          Create_Endpoint  => Given (Create_Endpoint),
          Cap_Set_Service  => Given (Cap_Sets_Cap),
+         Clock_Service    => Given (Clock),
          File_Launch      =>
            (if Fresh then Launcher_Cap ("file")
             else Rose.Capabilities.Null_Capability),
@@ -490,6 +491,7 @@ package body Tests.Registry is
         (Endpoint        => Endpoint,
          Create_Endpoint => Given (Create_Endpoint),
          Cap_Set_Service => Given (Cap_Sets_Cap),
+         Clock_Service   => Given (Clock),
          Served          => Served,
          Control         => Control,
          Previous        => Previous);
@@ -517,6 +519,7 @@ package body Tests.Registry is
       Rose.Core.Null_Stream_Client.Call
         (Endpoint        => Endpoint,
          Create_Endpoint => Create_Endpoint,
+         Clock_Service   => Clock,
          Served          => Served,
          Null_Directory  => Null_Dir);
    exception

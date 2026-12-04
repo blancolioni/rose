@@ -7,6 +7,7 @@ with Rose.Objects;
 with Rose.Replacement;
 with Rose.Server;
 
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Streams.Seekable_Reader;
@@ -102,6 +103,27 @@ package File_Store is
 
    procedure Set_Service (Cap : Rose.Capabilities.Capability);
    --  Cap is Service_Cap, unless the state was read, which gave it.
+
+   --  Times (ADR 0053). The file keeps when it was created and when it
+   --  last changed, reading the clock that its Clock_Service role gives
+   --  it once for each change (section 4): a write to the file itself, or
+   --  a version's commit, which copies the version into the file. The
+   --  version has the time of the last write into it, which a copy from
+   --  the file (a new version, or a rollback) clears. A server with no
+   --  clock records 0, the epoch, for every time.
+
+   procedure Start_Times (Clock : Rose.Capabilities.Capability);
+   --  Read time from Clock, a Time.Clock cap, if it isn't null. A server
+   --  that neither took over nor restored was created now.
+
+   function Created return Rose.Interfaces.Core.Units.Time;
+
+   function Modified
+     (Buffer : Buffer_Index)
+      return Rose.Interfaces.Core.Units.Time;
+   --  The file's time of its last change, for File_Buffer, and for
+   --  Version_Buffer the time of the last write into the version, or the
+   --  file's if there has been none since it was copied from the file.
 
    procedure Write_State
      (Stream       : not null access Root_Stream_Type'Class;
