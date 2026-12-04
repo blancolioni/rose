@@ -160,6 +160,19 @@ begin
    Check (Last_Segment (".") = "", ". has no name");
    Check (Last_Segment ("docs/..") = "", ".. has no name");
 
+   --  A word is a slice of the command line, which doesn't start at 1.
+
+   declare
+      Line : constant String := "copy version . docs/notes.txt //home";
+   begin
+      Check (Last_Segment (Line (6 .. 12)) = "version",
+             "the last segment of a name in a line");
+      Check (Last_Segment (Line (16 .. 29)) = "notes.txt",
+             "the last segment of a path in a line");
+      Check (Last_Segment (Line (31 .. 36)) = "",
+             "a table entry in a line has no name");
+   end;
+
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("command_lines_test: ok");
    else

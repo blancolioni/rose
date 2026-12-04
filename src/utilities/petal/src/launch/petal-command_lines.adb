@@ -75,7 +75,9 @@ package body Petal.Command_Lines is
       end if;
 
       declare
-         Name : constant String := Word (Slash + 1 .. Word'Last);
+         Name : constant String :=
+           Word ((if Slash = 0 then Word'First else Slash + 1) .. Word'Last);
+         --  Word is a slice of the command line, which needn't start at 1.
       begin
          if Name = "" or else Name = "." or else Name = ".." then
             return "";
