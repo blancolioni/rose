@@ -86,7 +86,7 @@ Preemption between the tasks of a process is the target. A task that computes wi
 
 - **Tasks come back as they were.** A ready task is ready, a task waiting on a protected entry still waits, and a task in a call follows section 3.
 - **The restore notice goes to the scheduler,** which receives it first (ADR 0004, ADR 0006 section 7). It calls the program's `Restored` handler, if it has one, before any task runs again.
-- **Timeouts are set again.** The timer service's pending timeouts are saved with it (ADR 0008), so the scheduler's timeout survives the restore. The scheduler checks its deadlines against `Ada.Real_Time.Clock` after the restore anyway.
+- **Timeouts are set again.** The timer service is a boot module, which loses its timers at every boot (ADR 0008, section 5, as amended by #1378), so the scheduler sets its timeout again when it is restored, from its deadlines checked against `Ada.Real_Time.Clock`. Once the timer is handed over to a persistent process (#1379), the timeout survives the restore, and the scheduler's check is only a safeguard.
 
 ## Consequences
 

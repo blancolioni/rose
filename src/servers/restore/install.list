@@ -145,6 +145,7 @@ hold_derived       bin      save    test_only
 hold_file          bin      save    test_only
 hold_home          bin      save    test_only
 hold_cap_set       bin      save    test_only
+hold_timer         bin      save    test_only
 swap_probe         bin      save    test_only
 page_probe         bin      save    test_only
 hold_pages         bin      save    test_only
