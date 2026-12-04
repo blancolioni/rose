@@ -33,7 +33,11 @@
 #      prompt and without dial's face, and the password typed has to reach
 #      the prompt, not dial; the unlock has to show dial again, and give
 #      the keys back to it; then 2 goes on;
-#   4. waits for a checkpoint, stops the machine, and runs check-log.py on
+#   4. boots from the disk again, which restores that checkpoint: it lists
+#      thousands of the closed windows' buffer pages as released, which
+#      restore once couldn't read (#1368); unlocks the console, which
+#      locks at the restore of a session (#507), and runs a command.
+#   5. waits for a checkpoint, stops the machine, and runs check-log.py on
 #      the disk.
 #
 # The screen's text is read from QEMU's screen dumps by fb-text.py. It
@@ -455,7 +459,9 @@ wait_for "made-in-a-window" 20 \
     || fail "the window's session didn't make its file"
 
 echo "Waiting for a checkpoint, then stopping the machine"
-sleep 45
+wait_for_checkpoint 180 || fail "no checkpoint after the windows closed"
+# The log's last writes come after the kernel leaves the checkpoint.
+sleep 15
 stop_qemu
 
 echo "Checking the log"
@@ -463,6 +469,34 @@ python3 "$HERE/check-log.py" "$DISK" || {
     echo "FAIL: the log is not consistent; the disk image is in $WORK"
     exit 1
 }
+
+echo "Restoring the checkpoint after the windows closed"
+mv "$WORK/serial" "$WORK/boot2-serial"
+start_qemu
+boot_with pointer-trace
+wait_for "console is locked" 200 || {
+    grep -a "restore: " "$WORK/serial" | tail -5
+    fail "the session was not restored, locked"
+}
+grep -a -q "restore: done" "$WORK/serial" \
+    || fail "restore did not finish"
+if grep -a "restore: cannot\|restore: more than\|no system on this disk" \
+    "$WORK/serial"
+then
+    fail "restore failed"
+fi
+wait_for "password:" 20 || fail "the lock did not ask for a password"
+type_text "$first_password
+"
+
+# The unlock drops whatever was typed before it (#523), so the command
+# waits for the session's screen, which the console shows at the unlock.
+wait_for "^on-console" 60 || fail "the password did not unlock the console"
+type_text "echo restored-af""ter-windows
+"
+wait_for "^restored-after-windows" 30 \
+    || fail "the restored session does not run commands"
+stop_qemu
 
 rm -rf "$WORK"
 echo "PASS"
