@@ -55,6 +55,20 @@ procedure Stream_Types_Test is
      & "view T" & LF
      & "place item 2" & LF;
 
+   --  A Reader without a default, as copy's Source (#1385): it names a
+   --  file, and must be given.
+
+   Reader_Metadata : constant String :=
+     "rose-command 1" & LF
+     & "name copy" & LF
+     & "argument Source" & LF
+     & "type interface Streams.Reader" & LF
+     & "place cap 0" & LF
+     & "argument Target" & LF
+     & "type interface Files.Transactional_Writable_File" & LF
+     & "transactional true" & LF
+     & "place cap 1" & LF;
+
    Item : Signature;
 
 begin
@@ -103,6 +117,8 @@ begin
           and then Carries_Records (Item.Arguments (2))
           and then Carried (Item, Item.Arguments (2)) = "T",
           "an input that carries T");
+   Check (Defaults_To_Standard_Input (Item, Item.Arguments (2)),
+          "an input that defaults to standard input");
    Check (Is_Output_Stream (Item, Item.Arguments (3))
           and then not Is_Input_Stream (Item, Item.Arguments (3))
           and then Carried (Item, Item.Arguments (3))
@@ -111,6 +127,16 @@ begin
    Check (Item.Arguments (4).Is_View
           and then not Item.Arguments (1).Is_View,
           "the view argument");
+
+   Parse (Reader_Metadata, Item);
+   Check (Item.Valid and then Item.Argument_Count = 2,
+          "the reader metadata parses");
+   Check (Is_Input_Stream (Item, Item.Arguments (1))
+          and then not Defaults_To_Standard_Input
+                         (Item, Item.Arguments (1)),
+          "a reader without a default");
+   Check (not Is_Input_Stream (Item, Item.Arguments (2)),
+          "a version is not an input");
 
    --  A command that isn't generic, parsed into the same Signature.
 

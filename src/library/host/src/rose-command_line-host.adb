@@ -511,7 +511,7 @@ package body Rose.Command_Line.Host is
               or else Argument.Of_Type = String_List_Type
             then
                null;
-            elsif Is_Input_Stream (Item, Argument)
+            elsif Defaults_To_Standard_Input (Item, Argument)
               or else Is_Output_Stream (Item, Argument)
               or else Is_In_Directory (Item, Argument)
             then

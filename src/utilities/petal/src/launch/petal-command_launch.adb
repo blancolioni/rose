@@ -1914,7 +1914,7 @@ package body Petal.Command_Launch is
 
                Values (Index) :=
                  (Is_Set => True, From_Line => False, others => <>);
-            elsif Is_Input_Stream (Item, Argument) then
+            elsif Defaults_To_Standard_Input (Item, Argument) then
 
                --  The command's standard input: petal's own, or a pipe.
 
