@@ -281,6 +281,15 @@ package body Rose.Command_Signatures is
                            elsif Key = "cap"
                              and then Name = "Package_State"
                            then Package_State_Cap
+                           elsif Key = "cap"
+                             and then Name = "Current_Directory"
+                           then Current_Directory_Cap
+                           elsif Key = "cap"
+                             and then Name = "Current_Fixed_Directory"
+                           then Current_Fixed_Directory_Cap
+                           elsif Key = "cap"
+                             and then Name = "Current_Writable_Directory"
+                           then Current_Writable_Directory_Cap
                            else Other_Role_Cap);
                      end;
                   end;

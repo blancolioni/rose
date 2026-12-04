@@ -1,0 +1,161 @@
+with Ada.IO_Exceptions;
+
+with Rose.Capabilities;
+with Rose.Interfaces.Files.Directory;
+with Rose.Interfaces.Files.Fixed_Directory;
+with Rose.Interfaces.Files.Writable_Directory;
+
+private with Rose.Interfaces.Files.Directory.Client;
+private with Rose.Interfaces.Files.Fixed_Directory.Client;
+private with Rose.Interfaces.Files.Writable_Directory.Client;
+
+package Rose.Paths is
+
+   --  Names of files and directories, as a program reads them (ADR 0045,
+   --  section 1), with the rules that petal follows (ADR 0044):
+   --
+   --    //name/path   starts from the directory called name: the
+   --                  program's own table of names first (Add_Name), and
+   --                  then the Files.Named_Directories role, if the
+   --                  program has it;
+   --    path          starts from the program's current directory, one
+   --                  of the Files.Current_*_Directory roles.
+   --
+   --  Segments are separated by "/". A "." is skipped, and a ".." goes
+   --  back to the directory before it. A "/" at the end is allowed.
+   --  Refused, with Name_Error:
+   --
+   --    * /path: the program has its current directory, not the root it
+   --      is in;
+   --    * a ".." that would leave the directory the path starts from;
+   --    * an empty segment, an empty name after "//", and a ":" before
+   --      the first "/", which would be a scheme;
+   --    * a name that is in neither the table nor the names role, and a
+   --      relative path when there is no current directory.
+   --
+   --  A walk keeps the view of the directory it starts from (ADR 0036): a
+   --  Writable_Directory gives writable directories below it, a
+   --  Fixed_Directory fixed ones, and a Directory read-only ones. The
+   --  view is found from the type of the directory's object, with a
+   --  membership test, and never by asking its server.
+   --
+   --  Ada.Text_IO opens files through this package (Rose.Paths.Text_Files),
+   --  and Ada.Directories can resolve its names the same way.
+
+   Name_Error : exception renames Ada.IO_Exceptions.Name_Error;
+   Use_Error  : exception renames Ada.IO_Exceptions.Use_Error;
+
+   type View is (Read_Only, Fixed, Writable);
+   --  What a directory lets a program do (ADR 0036): look (a Directory),
+   --  also write the files in it (a Fixed_Directory), or also add,
+   --  rename and delete entries (a Writable_Directory).
+
+   procedure Use_Role
+     (Name : String;
+      Cap  : Rose.Capabilities.Capability);
+   --  Keep Cap if Name is a role this package uses:
+   --  Files.Current_Directory, Files.Current_Fixed_Directory or
+   --  Files.Current_Writable_Directory, the current directory, with the
+   --  view the role names (ADR 0045, section 2), or
+   --  Files.Named_Directories (section 3). Other names, and a null Cap,
+   --  are ignored. The cap stays the caller's: it is never deleted here.
+   --  Rose.Command_Line.Launch.Use_Role calls this for each role member
+   --  of a command.
+
+   function Has_Current_Directory return Boolean;
+
+   function Current_View return View
+     with Pre => Has_Current_Directory;
+
+   --  The table of names (ADR 0045, section 4).
+
+   Max_Names       : constant := 16;
+   Max_Name_Length : constant := 32;
+
+   procedure Add_Name
+     (Name      : String;
+      Directory : in out Rose.Interfaces.Files.Directory
+                    .Directory_Object'Class);
+   --  Name Directory in the table, so that //Name starts from it, with
+   --  the view its type has. A name already in the table is given the new
+   --  directory. Directory's caps stay the caller's, who must keep them
+   --  while the name is in the table. Raises Name_Error if Name is empty,
+   --  longer than Max_Name_Length, or has a "/" or a ":", and Use_Error
+   --  if the table is full.
+
+   procedure Remove_Name (Name : String);
+   --  Take Name out of the table, if it is there.
+
+   --  Where a path leads.
+
+   type Location is limited private;
+   --  A directory, with its view, and the last segment of the path, the
+   --  name of an entry in it, unless the path names the directory itself
+   --  (as "//home", "." and "a/.." do). The directories that a walk opens
+   --  are the location's own, and Release closes them.
+
+   procedure Find
+     (Path  : String;
+      Where : in out Location);
+   --  Walk Path to the directory that holds its last segment. Raises
+   --  Name_Error, with a message that says why, if the path is refused,
+   --  or a directory on the way isn't there. Where is released first.
+
+   procedure Release (Where : in out Location);
+   --  Close the directories that Find opened. Where can be used again.
+
+   function Has_Entry_Name (Where : Location) return Boolean;
+   --  The path ended with a name, which may or may not be an entry.
+
+   function Entry_Name (Where : Location) return String
+     with Pre => Has_Entry_Name (Where);
+
+   function Directory_View (Where : Location) return View;
+
+   function Directory
+     (Where : in out Location)
+      return not null access Rose.Interfaces.Files.Directory
+                .Directory_Object'Class;
+   --  The directory that holds the entry, or that the path names.
+
+   function Fixed_Directory
+     (Where : in out Location)
+      return not null access Rose.Interfaces.Files.Fixed_Directory
+                .Fixed_Directory_Object'Class
+     with Pre => Directory_View (Where) in Fixed | Writable;
+
+   function Writable_Directory
+     (Where : in out Location)
+      return not null access Rose.Interfaces.Files.Writable_Directory
+                .Writable_Directory_Object'Class
+     with Pre => Directory_View (Where) = Writable;
+
+private
+
+   type Handle is limited
+      record
+         Kind           : View := Read_Only;
+         Is_Open        : Boolean := False;
+         Read_Client    : aliased Rose.Interfaces.Files.Directory.Client
+           .Directory_Client;
+         Fixed_Client   : aliased Rose.Interfaces.Files.Fixed_Directory
+           .Client.Fixed_Directory_Client;
+         Writable_Client : aliased Rose.Interfaces.Files.Writable_Directory
+           .Client.Writable_Directory_Client;
+      end record;
+   --  A directory, through the client of its view.
+
+   type Handle_Access is access all Handle;
+
+   type Location is limited
+      record
+         Own       : aliased Handle;
+         --  The directory that the walk opened, if Owned.
+         Current   : Handle_Access;
+         --  The directory: Own, the current directory, or a name's.
+         Name      : String (1 .. Max_Name_Length * 4);
+         Name_Last : Natural := 0;
+         Has_Name  : Boolean := False;
+      end record;
+
+end Rose.Paths;

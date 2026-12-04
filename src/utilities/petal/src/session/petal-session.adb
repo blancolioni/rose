@@ -526,6 +526,43 @@ package body Petal.Session is
          Found := False;
    end Current_Grant;
 
+   ------------------------
+   -- Current_View_Grant --
+   ------------------------
+
+   procedure Current_View_Grant
+     (View  : Directory_View;
+      Grant : out Rose.Capabilities.Capability;
+      Found : out Boolean)
+   is
+      Directory : constant Directory_Access := Current_Directory;
+   begin
+      Grant := Rose.Capabilities.Null_Capability;
+
+      --  Narrowing is free: each view is an interface of the directory
+      --  petal holds, whose client asks for its cap the first time and
+      --  keeps it.
+
+      if Directory /= null then
+         case View is
+            when Read_Only_View =>
+               Grant := Grant_Of (Directory, Writable => False);
+            when Fixed_View =>
+               Grant :=
+                 (if Directory.Writable
+                  then Directory.Writable_Client.Fixed_Directory_Cap
+                  else Directory.Fixed_Client.Fixed_Directory_Cap);
+            when Writable_View =>
+               Grant := Grant_Of (Directory, Writable => True);
+         end case;
+      end if;
+      Found := Grant /= Rose.Capabilities.Null_Capability;
+   exception
+      when Invocation_Error =>
+         Grant := Rose.Capabilities.Null_Capability;
+         Found := False;
+   end Current_View_Grant;
+
    ---------------------
    -- End_Redirection --
    ---------------------

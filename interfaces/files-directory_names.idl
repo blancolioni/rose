@@ -1,0 +1,13 @@
+--  The directories that a shell names, such as home and system, as
+--  //home and //system (ADR 0044), for a program that opens files by name
+--  (ADR 0045, section 3). Every directory it gives is read-only all the
+--  way down, whatever right the shell itself holds on it, so this gives
+--  read access to the shell's table of names, and never write access.
+
+interface Files.Directory_Names is
+
+   function Get_Directory (Name : String) return interface Files.Directory;
+   --  The directory called Name, as a read-only view. Fails if there is
+   --  no directory called Name.
+
+end Files.Directory_Names;

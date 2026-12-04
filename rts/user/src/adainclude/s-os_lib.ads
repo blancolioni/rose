@@ -7,11 +7,14 @@
 package System.OS_Lib is
    pragma Preelaborate;
 
-   ENOENT : constant := 2;
-   EIO    : constant := 5;
-   EBADF  : constant := 9;
-   EINVAL : constant := 22;
-   ENOSYS : constant := 38;
+   ENOENT       : constant := 2;
+   EIO          : constant := 5;
+   EBADF        : constant := 9;
+   EACCES       : constant := 13;
+   EINVAL       : constant := 22;
+   EMFILE       : constant := 24;
+   ENAMETOOLONG : constant := 36;
+   ENOSYS       : constant := 38;
 
    type OS_Time is private;
    --  A time in seconds since 1970, as Ada.Calendar passes it to the C
