@@ -1,3 +1,7 @@
+with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Strings.Hash;
+with Ada.Unchecked_Deallocation;
+
 with Rose.Interfaces.Files.Directory_Names.Client;
 with Rose.Interfaces.Objects;
 
@@ -26,15 +30,19 @@ package body Rose.Paths is
    Have_Names : Boolean := False;
    --  The Named_Directories role.
 
-   type Name_Entry is
-      record
-         Name      : String (1 .. Max_Name_Length);
-         Name_Last : Natural := 0;
-         Directory : aliased Handle;
-      end record;
+   package Name_Maps is
+     new Ada.Containers.Indefinite_Hashed_Maps
+       (Key_Type        => String,
+        Element_Type    => Handle_Access,
+        Hash            => Ada.Strings.Hash,
+        Equivalent_Keys => "=");
 
-   Table : array (1 .. Max_Names) of Name_Entry;
-   --  The table of names. An entry is free if its directory isn't open.
+   Table : Name_Maps.Map;
+   --  The table of names. Each directory is on the heap, so that a
+   --  Location can point at it, and is freed when its name is removed.
+
+   procedure Free is
+     new Ada.Unchecked_Deallocation (Handle, Handle_Access);
 
    function Same (Left, Right : String) return Boolean;
    --  Left and Right are the same, in any case: role names are not case
@@ -66,9 +74,6 @@ package body Rose.Paths is
    --  The cap of the directory that is entry Index of Item, with Item's
    --  view, or null.
 
-   function Find_Name (Name : String) return Natural;
-   --  The index of Name in the table, or 0.
-
    procedure Check_Name (Name : String);
    --  Raise Name_Error unless Name can be in the table.
 
@@ -81,9 +86,10 @@ package body Rose.Paths is
       Directory : in out Rose.Interfaces.Files.Directory
                     .Directory_Object'Class)
    is
-      Index : Natural := Find_Name (Name);
-      Kind  : View;
-      Cap   : Rose.Capabilities.Capability;
+      Position : constant Name_Maps.Cursor := Table.Find (Name);
+      Item     : Handle_Access;
+      Kind     : View;
+      Cap      : Rose.Capabilities.Capability;
    begin
       Check_Name (Name);
 
@@ -113,23 +119,15 @@ package body Rose.Paths is
          raise Use_Error with "//" & Name & ": the directory has no cap";
       end if;
 
-      if Index = 0 then
-         for I in Table'Range loop
-            if not Table (I).Directory.Is_Open then
-               Index := I;
-               exit;
-            end if;
-         end loop;
-         if Index = 0 then
-            raise Use_Error with "//" & Name & ": the table of names is full";
-         end if;
+      if Name_Maps.Has_Element (Position) then
+         Item := Name_Maps.Element (Position);
+         Forget (Item.all);
       else
-         Forget (Table (Index).Directory);
+         Item := new Handle;
+         Table.Insert (Name, Item);
       end if;
 
-      Table (Index).Name (1 .. Name'Length) := Name;
-      Table (Index).Name_Last := Name'Length;
-      Open (Table (Index).Directory, Kind, Cap);
+      Open (Item.all, Kind, Cap);
       Rose.Paths.Text_Files.Install;
    end Add_Name;
 
@@ -141,8 +139,6 @@ package body Rose.Paths is
    begin
       if Name = "" then
          raise Name_Error with "a directory's name is empty";
-      elsif Name'Length > Max_Name_Length then
-         raise Name_Error with "'" & Name & "': the name is too long";
       end if;
 
       for Ch of Name loop
@@ -251,7 +247,7 @@ package body Rose.Paths is
 
    function Entry_Name (Where : Location) return String is
    begin
-      return Where.Name (1 .. Where.Name_Last);
+      return Ada.Strings.Unbounded.To_String (Where.Name);
    end Entry_Name;
 
    ----------
@@ -322,13 +318,12 @@ package body Rose.Paths is
 
             declare
                Name  : constant String := Path (Path'First + 2 .. Slash - 1);
-               Index : constant Natural :=
-                 (if Name = "" then 0 else Find_Name (Name));
+               Position : constant Name_Maps.Cursor := Table.Find (Name);
             begin
                if Name = "" then
                   Refuse ("there is no name after //");
-               elsif Index /= 0 then
-                  Start := Table (Index).Directory'Access;
+               elsif Name_Maps.Has_Element (Position) then
+                  Start := Name_Maps.Element (Position);
                elsif Have_Names then
                   declare
                      Cap : Rose.Capabilities.Capability :=
@@ -394,8 +389,6 @@ package body Rose.Paths is
                              & " starts from");
                   end if;
                   Count := Count - 1;
-               elsif Segment'Length > Where.Name'Length then
-                  Refuse ("the name " & Segment & " is too long");
                elsif Count = Max_Depth then
                   Refuse ("too deep");
                else
@@ -451,9 +444,8 @@ package body Rose.Paths is
          declare
             Last : Slice renames Segments (Count);
          begin
-            Where.Name_Last := Last.Last - Last.First + 1;
-            Where.Name (1 .. Where.Name_Last) :=
-              Path (Last.First .. Last.Last);
+            Where.Name := Ada.Strings.Unbounded.To_Unbounded_String
+              (Path (Last.First .. Last.Last));
             Where.Has_Name := True;
          end;
       end if;
@@ -463,22 +455,6 @@ package body Rose.Paths is
          Release (Where);
          raise;
    end Find;
-
-   ---------------
-   -- Find_Name --
-   ---------------
-
-   function Find_Name (Name : String) return Natural is
-   begin
-      for I in Table'Range loop
-         if Table (I).Directory.Is_Open
-           and then Table (I).Name (1 .. Table (I).Name_Last) = Name
-         then
-            return I;
-         end if;
-      end loop;
-      return 0;
-   end Find_Name;
 
    ---------------------
    -- Fixed_Directory --
@@ -577,7 +553,7 @@ package body Rose.Paths is
    begin
       Close (Where.Own);
       Where.Current := null;
-      Where.Name_Last := 0;
+      Where.Name := Ada.Strings.Unbounded.Null_Unbounded_String;
       Where.Has_Name := False;
    end Release;
 
@@ -586,10 +562,14 @@ package body Rose.Paths is
    -----------------
 
    procedure Remove_Name (Name : String) is
-      Index : constant Natural := Find_Name (Name);
+      Position : Name_Maps.Cursor := Table.Find (Name);
+      Item     : Handle_Access;
    begin
-      if Index /= 0 then
-         Forget (Table (Index).Directory);
+      if Name_Maps.Has_Element (Position) then
+         Item := Name_Maps.Element (Position);
+         Forget (Item.all);
+         Free (Item);
+         Table.Delete (Position);
       end if;
    end Remove_Name;
 
