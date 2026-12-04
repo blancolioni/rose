@@ -321,7 +321,7 @@ wait_for_console "^samples  *directory " 60 "$mark" \
 table=$(console_since "$mark")
 echo "$table" | grep -v "^petal" | head -4
 rows=$(echo "$table" | grep -n \
-    -e '^name  *kind  *size$' \
+    -e '^name  *kind  *size  *created  *modified$' \
     -e '^stories  *directory ' \
     -e '^samples  *directory ' \
     | cut -d: -f1 | tr '\n' ' ')
