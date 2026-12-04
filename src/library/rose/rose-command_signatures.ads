@@ -115,7 +115,8 @@ package Rose.Command_Signatures is
      (Create_Endpoint_Cap, Delete_Cap, Rescind_Cap, Find_Command_Cap,
       Console_Cap, Clock_Service_Cap, Storage_Service_Cap,
       Screen_Service_Cap, Create_Signal_Cap, Cap_Set_Service_Cap,
-      Package_State_Cap,
+      Package_State_Cap, Current_Directory_Cap, Current_Fixed_Directory_Cap,
+      Current_Writable_Directory_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
       Status_Service_Cap, Resolver_Service_Cap, Window_Service_Cap,
       Surface_Service_Cap, Other_Role_Cap);
@@ -137,7 +138,9 @@ package Rose.Command_Signatures is
    --  Window_Service role, or the null cap when there is none (#1270), a
    --  surface of the display server that petal opens for the command for
    --  the Surface_Service role, or the null cap when there is no display
-   --  server (#1330), or a role the shell does not supply.
+   --  server (#1330), the shell's current directory, narrowed to the
+   --  role's view, for the three current-directory roles (ADR 0045,
+   --  section 2), or a role the shell does not supply.
 
    type Role_Cap_Record is
       record
