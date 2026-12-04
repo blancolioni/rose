@@ -23,7 +23,9 @@ procedure Rose.Core.Session
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    User             : in out Rose.Interfaces.Users.User.User_Object'Class;
    Window           : in out
-     Rose.Interfaces.Common.Resource.Resource_Object'Class)
+     Rose.Interfaces.Common.Resource.Resource_Object'Class;
+   Startup          : String := ".petalrc";
+   Interactive      : Boolean := True)
 is
 begin
    Rose.System_Calls.Use_Capabilities
@@ -40,5 +42,7 @@ begin
       Hosts    => Remote_Hosts_Service.Remote_Hosts_Cap,
       Status   => Status_Service.Status_Cap,
       Resolver => Resolver_Service.Resolver_Cap,
-      Windows  => Window_Service.Window_Opener_Cap);
+      Windows  => Window_Service.Window_Opener_Cap,
+      Startup  => Startup,
+      Interactive => Interactive);
 end Rose.Core.Session;

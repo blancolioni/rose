@@ -11,7 +11,9 @@ all: surface_console
 # surface's client, and maps its buffer with Rose.Shared_Regions. It
 # launches the display server, trellis, through the command's client,
 # which is generated in build/generated (#655), and opens windows with
-# window-terminal, whose client is generated there too (#586, #1270).
+# window-terminal, whose client is generated there too (#586, #1270). It
+# runs the user's display start script with session, whose client is
+# generated there as well (#1327).
 
 surface_console:
 	mkdir -p build/obj
@@ -19,4 +21,5 @@ surface_console:
 	mkdir -p build/generated
 	$(USER_IDLE) --command-client ../trellis/rose-core-trellis.idl
 	$(USER_IDLE) --command-client ../window-terminal/rose-core-window_terminal.idl
+	$(USER_IDLE) --command-client ../../utilities/session/rose-core-session.idl
 	gprbuild $(GPRBUILD_CARGS)

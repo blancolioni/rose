@@ -25,7 +25,9 @@ procedure Rose.Core.Petal
      .Resolver_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
-   User           : in out Rose.Interfaces.Users.User.User_Object'Class)
+   User           : in out Rose.Interfaces.Users.User.User_Object'Class;
+   Startup        : String := ".petalrc";
+   Interactive    : Boolean := True)
 is
 begin
    --  Petal gives its Create_Signal cap and the timer to the commands
@@ -49,13 +51,26 @@ begin
       Windows  => Window_Service.Window_Opener_Cap,
       Rights   => Rights_Service.Rights_Cap);
 
-   Ada.Text_IO.Put_Line
-     ("Rose petal, version "
-      & Standard.Petal.Version.Version_Name);
+   if Interactive then
+      Ada.Text_IO.Put_Line
+        ("Rose petal, version "
+         & Standard.Petal.Version.Version_Name);
+   end if;
 
    Standard.Petal.Session.Start (User);
    Standard.Petal.Session.Set_System
      (System_Directory.Fixed_Directory_Cap);
-   Standard.Petal.Session.Run_Startup_File;
-   Standard.Petal.Read.Reader_Loop;
+   Standard.Petal.Session.Run_Startup_File (Startup);
+
+   --  Not interactive, petal runs only the startup file, such as the
+   --  display start script (#1327). Its jobs belong to the session and
+   --  end with it, so petal waits for them first: a script's dial &clock
+   --  keeps its window until the clock ends.
+
+   if Interactive then
+      Standard.Petal.Read.Reader_Loop;
+   else
+      Standard.Petal.Command_Launch.Wait_For_Jobs ("");
+      Standard.Petal.Command_Launch.Collect_Jobs;
+   end if;
 end Rose.Core.Petal;

@@ -18,12 +18,17 @@ package Session_Run is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
-      Windows  : Rose.Capabilities.Capability);
-   --  Keep the caps that Run needs. The launch completes after this, and
-   --  before anything calls the terminal, which is waiting for it.
+      Windows  : Rose.Capabilities.Capability;
+      Startup  : String;
+      Interactive : Boolean);
+   --  Keep the caps and arguments that Run needs. The launch completes
+   --  after this, and before anything calls the terminal, which is
+   --  waiting for it.
 
    procedure Run;
-   --  Launch User's first program on Console, wait for it to end, and
-   --  release Window, which ends the terminal, and this with it.
+   --  Launch User's first program on Console, with Startup and
+   --  Interactive, wait for it to end, and release Window, which ends the
+   --  terminal, and this with it. With no window, as for the display
+   --  start script (#1327), there is nothing to release.
 
 end Session_Run;

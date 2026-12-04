@@ -15,8 +15,13 @@ The command declarations that petal reads are described in <<commands>>, and the
 == A Session
 
 `supervisor` runs one petal for each user who logs in at the console, as the user's first program (see <<Starting the Shell>>).
-Each terminal window runs one too, for the user signed in at the console (see <<display>>).
-Petal is a command like any other, `Rose.Core.Petal`, and its one argument is the user's `User` interface.
+Each terminal window runs one too, for the user signed in at the console, and so does the user's display start script (see <<display>>).
+Petal is a command like any other, `Rose.Core.Petal`.
+Its arguments are:
+
+* `User`, the user's `User` interface;
+* `Startup`, the file to run first, as a path from home, `.petalrc` unless it is given;
+* `Interactive`, whether to read commands from the terminal afterwards, `True` unless it is given.
 
 Its roles give it what it passes on to the commands it runs:
 
@@ -43,6 +48,10 @@ petal>
 The console edits the line, and petal reads it when Return is pressed.
 A line can be up to 2,000 characters long.
 An end of input, Ctrl+D on an empty line, ends the session: petal says `logout`, and its call completes, so `supervisor` asks for the next user (#458).
+
+Not interactive, petal says nothing when it starts, runs the `Startup` file, and reads nothing from the terminal.
+Jobs belong to the session and end with it, so it then waits for the jobs that the file started, as `wait` does, and its call completes.
+The console runs the user's display start script this way (#1327).
 
 === Named Directories
 

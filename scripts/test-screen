@@ -37,7 +37,9 @@
 #   4. boots from the disk again, which restores that checkpoint: it lists
 #      thousands of the closed windows' buffer pages as released, which
 #      restore once couldn't read (#1368); unlocks the console, which
-#      locks at the restore of a session (#507), and runs a command.
+#      locks at the restore of a session (#507), and runs a command;
+#      then writes the user's display start script, and checks that
+#      Ctrl+Alt+D runs it, opening the windows it asks for (#1327).
 #   5. waits for a checkpoint, stops the machine, and runs check-log.py on
 #      the disk.
 #
@@ -537,6 +539,105 @@ type_text "echo restored-af""ter-windows
 "
 wait_for "^restored-after-windows" 30 \
     || fail "the restored session does not run commands"
+
+# The user's display start script (ADR 0051, section 6; #1327), in the
+# restored session, after it has left the display server and opened and
+# closed many windows. The console's petal writes
+# home/package-state/display/start, and Ctrl+Alt+D runs it: the console
+# launches a session with no window, whose petal runs the file and isn't
+# interactive. Its two terminal lines open windows through the console,
+# which goes on serving while the script runs, and its dial &clock opens
+# dial in a window of its own. Petal waits for clock, so dial's face
+# stays after the script's last line, and Ctrl+Alt+Return still opens a
+# window. Leaving the display server is refused while the windows are
+# open. Closing them ends clock, so the script's petal reports it and
+# ends, and the console can leave.
+echo "Writing a display start script"
+type_text "mkdir package-state
+"
+sleep 2
+type_text "mkdir display package-state
+"
+sleep 2
+type_text "cat > package-state/display/start
+"
+sleep 2
+type_text "terminal
+terminal
+dial &clock
+"
+sleep 2
+press ctrl-d
+sleep 3
+type_text "echo script-writ""ten
+"
+wait_for "^script-written" 20 || fail "petal didn't write the start script"
+
+echo "Running the start script on the display server"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: start script\$" 30 "$mark" \
+    || fail "Ctrl+Alt+D didn't run the start script"
+waited=0
+while [ $waited -lt 90 ]; do
+    windows=$(console_since "$mark" | tr -d '\r' | grep -c "^window: open\$")
+    surfaces=$(console_since "$mark" | tr -d '\r' \
+        | grep -c "^window: surface open\$")
+    [ "${windows:-0}" -ge 2 ] && [ "${surfaces:-0}" -ge 1 ] && break
+    sleep 2
+    waited=$((waited + 2))
+done
+[ "${windows:-0}" -eq 2 ] \
+    || fail "the start script opened ${windows:-no} terminal windows, not 2"
+[ "${surfaces:-0}" -eq 1 ] \
+    || fail "the start script's dial didn't get a surface"
+sleep 10
+face=$(face_pixels)
+[ "${face:-0}" -ge 200 ] \
+    || fail "the start script's dial isn't on the screen (${face:-no} pixels)"
+
+echo "Opening a window while the start script waits for clock"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-ret"
+wait_for_console "^window: open\$" 30 "$mark" \
+    || fail "Ctrl+Alt+Return didn't open a window while the script ran"
+sleep 5
+
+echo "Leaving the display server with the script's windows open"
+# Each new window split the focused one's tile, so the console is still
+# the leftmost.
+for _ in 1 2 3; do
+    monitor "sendkey ctrl-alt-left"
+done
+sleep 1
+monitor "sendkey ctrl-alt-d"
+wait_for "other windows are open" 20 \
+    || fail "the console left the display server with the script's windows open"
+
+# When the focused window goes, the console, the first window, takes the
+# focus, so each close starts from it and moves right.
+echo "Closing the start script's windows"
+for _ in 1 2 3 4; do
+    monitor "sendkey ctrl-alt-right"
+    sleep 1
+    monitor "sendkey ctrl-alt-w"
+    sleep 5
+done
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the start script's dial is still on the screen (${face:-no} pixels)"
+wait_for "clock: completed" 30 \
+    || fail "the start script's petal didn't report clock"
+
+echo "Leaving the display server after the start script"
+for _ in 1 2 3; do
+    monitor "sendkey ctrl-alt-left"
+done
+sleep 1
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: off\$" 30 "$mark" \
+    || fail "the console didn't leave the display server after the script's windows closed"
 stop_qemu
 
 rm -rf "$WORK"

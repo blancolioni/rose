@@ -112,8 +112,6 @@ package body Petal.Session is
    --  interface if Writable, or else of its Directory interface. The
    --  client keeps it.
 
-   Startup_File_Name : constant String := ".petalrc";
-
    Max_Directories : constant := 16;
    Max_Name_Length : constant := 32;
 
@@ -1586,10 +1584,11 @@ package body Petal.Session is
    -- Run_Startup_File --
    ----------------------
 
-   procedure Run_Startup_File is
+   procedure Run_Startup_File (Name : String) is
       use Ada.Streams;
-      Home   : constant Directory_Access := Find_Directory (Home_Name);
-      Index  : Natural;
+      File_Cap : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Valid  : Boolean;
       Buffer : Stream_Element_Array (1 .. 512);
       Last   : Stream_Element_Offset;
       Line   : String (1 .. 2000);
@@ -1600,6 +1599,10 @@ package body Petal.Session is
       procedure End_Line;
       --  Run the line read so far, and start a new one.
 
+      procedure Look (Directory : Directory_Access; Entry_Name : String);
+      --  Find the ordinary file Entry_Name in Directory, and keep its File
+      --  cap in File_Cap.
+
       --------------
       -- End_Line --
       --------------
@@ -1608,7 +1611,7 @@ package body Petal.Session is
       begin
          if Long then
             Ada_Text_IO.Put_Line
-              ("petal: " & Startup_File_Name & ": line too long");
+              ("petal: " & Name & ": line too long");
          elsif Length > 0 then
             Petal.Read.Execute (Line (1 .. Length));
          end if;
@@ -1616,13 +1619,36 @@ package body Petal.Session is
          Long := False;
       end End_Line;
 
-   begin
-      if Home = null or else not Home.Writable then
-         return;
-      end if;
+      ----------
+      -- Look --
+      ----------
 
-      Index := Home.Writable_Client.Find_Entry (Startup_File_Name);
-      if Index = 0 then
+      procedure Look (Directory : Directory_Access; Entry_Name : String) is
+         Index : constant Natural :=
+           (if Entry_Name = "" then 0
+            else Entry_Index (Directory, Entry_Name));
+      begin
+         if Index /= 0
+           and then Entry_Kind (Directory, Index)
+             = Rose.Interfaces.Files.Directory.Ordinary_File
+         then
+            File_Cap := Entry_File (Directory, Index, Writable => False);
+         end if;
+      exception
+         when Invocation_Error =>
+            File_Cap := Rose.Capabilities.Null_Capability;
+      end Look;
+
+   begin
+
+      --  Name is a path, from the current directory, which is home when
+      --  the session starts (#1327). If it doesn't lead to an ordinary
+      --  file, nothing runs, as when a user has no .petalrc. The lines
+      --  are run once the directories opened to find the file are
+      --  closed.
+
+      In_Directory (Name, Look'Access, Valid);
+      if not Valid or else File_Cap = Rose.Capabilities.Null_Capability then
          return;
       end if;
 
@@ -1631,41 +1657,43 @@ package body Petal.Session is
       --  the reader releases it.
 
       declare
-         File   : Rose.Interfaces.Files.File.File_Object'Class :=
-           Home.Writable_Client.Get_Ordinary_File (Index);
-         Reader : Rose.Interfaces.Streams.Releasable_Reader
-           .Releasable_Reader_Object'Class := File.Open_Reader;
+         File : Rose.Interfaces.Files.File.Client.File_Client;
       begin
-         Rose.Interfaces.Files.File.Client.Close
-           (Rose.Interfaces.Files.File.Client.File_Client (File));
+         Rose.Interfaces.Files.File.Client.Open (File, File_Cap);
+         declare
+            Reader : Rose.Interfaces.Streams.Releasable_Reader
+              .Releasable_Reader_Object'Class := File.Open_Reader;
+         begin
+            Rose.Interfaces.Files.File.Client.Close (File);
 
-         loop
-            Reader.Read (Buffer, Last);
-            exit when Last < Buffer'First;
+            loop
+               Reader.Read (Buffer, Last);
+               exit when Last < Buffer'First;
 
-            for Element of Buffer (Buffer'First .. Last) loop
-               if Element = 10 then
-                  End_Line;
-               elsif Length = Line'Length then
-                  Long := True;
-               else
-                  Length := Length + 1;
-                  Line (Length) := Character'Val (Element);
-               end if;
+               for Element of Buffer (Buffer'First .. Last) loop
+                  if Element = 10 then
+                     End_Line;
+                  elsif Length = Line'Length then
+                     Long := True;
+                  else
+                     Length := Length + 1;
+                     Line (Length) := Character'Val (Element);
+                  end if;
+               end loop;
             end loop;
-         end loop;
 
-         --  A last line need not end with a line feed.
+            --  A last line need not end with a line feed.
 
-         End_Line;
+            End_Line;
 
-         Reader_Clients.Close
-           (Reader_Clients.Releasable_Reader_Client (Reader));
+            Reader_Clients.Close
+              (Reader_Clients.Releasable_Reader_Client (Reader));
+         end;
       end;
    exception
       when Invocation_Error =>
          Ada_Text_IO.Put_Line
-           ("petal: cannot read " & Startup_File_Name);
+           ("petal: cannot read " & Name);
    end Run_Startup_File;
 
    ---------------

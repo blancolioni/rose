@@ -68,4 +68,9 @@ package Petal.Command_Launch is
    --  what petal kept for it. Run does this before each line; the reader
    --  does it before each prompt.
 
+   procedure Wait_For_Jobs (Name : String);
+   --  Collect jobs until the job Name has ended, or until every job has,
+   --  if Name is "". The wait command does this, and so does petal at the
+   --  end of a startup file when it isn't interactive (#1327).
+
 end Petal.Command_Launch;

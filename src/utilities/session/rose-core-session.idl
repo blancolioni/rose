@@ -12,7 +12,9 @@ command Rose.Core.Session
           (#526). When the program ends, it releases Window, and ends.
           A terminal window launches it (#586): the launch completes at
           once, and the session goes on afterwards, so that the terminal
-          can serve the program.
+          can serve the program. The console launches it with no window
+          for the user's display start script (#1327), and passes on
+          Startup and Interactive.
           """,
        Server      => Session_Run.Run
 is
@@ -20,4 +22,8 @@ is
      with Help => "the user whose program it runs";
    Window : in Common.Resource
      with Help => "the terminal's window, which it releases at the end";
+   Startup : in String := ".petalrc"
+     with Help => "the file the program runs first, as a path from home";
+   Interactive : in Boolean := True
+     with Help => "whether the program reads commands after it";
 end Rose.Core.Session;

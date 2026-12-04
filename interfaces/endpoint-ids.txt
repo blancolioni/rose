@@ -282,6 +282,7 @@
 16#4761_030D_0A43_D47E#  rose.interfaces.screens.session_console.set_resolver(in interface rose.interfaces.network.resolver)
 16#D529_56C7_CED0_F9BD#  rose.interfaces.screens.session_console.end_session
 16#0B03_739B_B543_2CB2#  rose.interfaces.screens.session_console.window_opener return interface rose.interfaces.screens.window_opener
+16#F050_F533_7C31_348C#  rose.interfaces.screens.session_console.start_session
 16#1C31_9C1C_75BE_5C66#  interface rose.interfaces.screens.session_lock
 16#DC75_F535_8F7E_2080#  rose.interfaces.screens.session_lock.set_user(in string)
 16#BCF1_11BF_8384_C7C4#  rose.interfaces.screens.session_lock.clear_user

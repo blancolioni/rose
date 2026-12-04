@@ -548,10 +548,6 @@ package body Petal.Command_Launch is
    --  petal's caps to it. The command may have released it already,
    --  which makes the release fail.
 
-   procedure Wait_For_Jobs (Name : String);
-   --  Collect jobs until the job Name has ended, or until every job has,
-   --  if Name is "".
-
    package Help is
      new Rose.Command_Signatures.Help
        (Put      => Ada_Text_IO.Put,
