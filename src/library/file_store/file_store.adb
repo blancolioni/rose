@@ -1,3 +1,4 @@
+with Rose.Clock;
 with Rose.Words;
 
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
@@ -11,6 +12,7 @@ package body File_Store is
    use type Ada.Containers.Count_Type;
    use type Rose.Capabilities.Capability;
    use type Rose.Words.Word_32;
+   use type Rose.Interfaces.Core.Units.Time;
 
    package Reader_Server renames Rose.Interfaces.Streams.Seekable_Reader
      .Server;
@@ -20,7 +22,7 @@ package body File_Store is
    subtype Writer_Class is
      Rose.Interfaces.Streams.Releasable_Writer.Releasable_Writer_Object'Class;
 
-   Format : constant Rose.Words.Word_32 := 1;
+   Format : constant Rose.Words.Word_32 := 2;
    --  The version of the state (#867):
    --
    --    the file's identifier
@@ -34,6 +36,10 @@ package body File_Store is
    --  The version's contents are written only while it is open, since
    --  nothing reads them otherwise: a reader of a released version has
    --  ended.
+   --
+   --  Format 2 follows those with the times (ADR 0053): when the file was
+   --  created, when it last changed, and when the version was last
+   --  written into, or 0. A state of format 1 is read with every time 0.
 
    Service_Name : constant String := "Cap_Set_Service";
    --  The name of its argument, so that a restore finds it.
@@ -48,6 +54,20 @@ package body File_Store is
 
    Taken_Over : Boolean := False;
    --  The state was read, from an old version or a saved one.
+
+   Created_Time  : Rose.Interfaces.Core.Units.Time := 0;
+   Modified_Time : Rose.Interfaces.Core.Units.Time := 0;
+   Written_Time  : Rose.Interfaces.Core.Units.Time := 0;
+   --  When the file was created and last changed, and when its version
+   --  was last written into, or 0 if it hasn't been since it was copied
+   --  from the file.
+
+   function Now return Rose.Interfaces.Core.Units.Time;
+   --  The clock's real time, or 0 if there is no clock or it can't be
+   --  read.
+
+   procedure Touch (Buffer : Buffer_Index);
+   --  Buffer was written: record the time.
 
    procedure Changed (Buffer : Buffer_Index);
    --  Buffer's contents have changed: it has a new generation, and a
@@ -307,12 +327,29 @@ package body File_Store is
    --  The copy is made first, so that To changes only once it has
    --  succeeded, and then moved into To, which frees what To had.
 
+   --  A copy into the file is a commit, which changes the file (ADR 0053,
+   --  section 3). A copy into the version makes it the file's again, so
+   --  it answers with the file's time until it is next written.
+
    procedure Copy (From, To : Buffer_Index) is
       Copied : Byte_Vectors.Vector := Buffers (From);
    begin
       Buffers (To).Move (Copied);
       Changed (To);
+      case To is
+         when File_Buffer =>
+            Touch (File_Buffer);
+         when Version_Buffer =>
+            Written_Time := 0;
+      end case;
    end Copy;
+
+   -------------
+   -- Created --
+   -------------
+
+   function Created return Rose.Interfaces.Core.Units.Time
+   is (Created_Time);
 
    -------------
    -- Element --
@@ -355,6 +392,7 @@ package body File_Store is
          Writer := Writer.Next;
       end loop;
       Empty (Version_Buffer);
+      Written_Time := 0;
    end End_Version;
 
    ----------------
@@ -393,6 +431,36 @@ package body File_Store is
 
    function Length_Of (Buffer : Buffer_Index) return Storage_Count
    is (Storage_Count (Buffers (Buffer).Length));
+
+   --------------
+   -- Modified --
+   --------------
+
+   function Modified
+     (Buffer : Buffer_Index)
+      return Rose.Interfaces.Core.Units.Time
+   is (case Buffer is
+          when File_Buffer    => Modified_Time,
+          when Version_Buffer =>
+            (if Written_Time = 0 then Modified_Time else Written_Time));
+
+   ---------
+   -- Now --
+   ---------
+
+   --  A clock that can't be read gives 0, as no clock does, rather than
+   --  failing the write that wanted the time.
+
+   function Now return Rose.Interfaces.Core.Units.Time is
+   begin
+      if not Rose.Clock.Is_Open then
+         return 0;
+      end if;
+      return Rose.Interfaces.Core.Units.Time (Rose.Clock.Realtime);
+   exception
+      when Program_Error =>
+         return 0;
+   end Now;
 
    ----------
    -- Open --
@@ -465,6 +533,7 @@ package body File_Store is
    begin
       if Empty then
          File_Store.Empty (Buffer);
+         Touch (Buffer);
          declare
             Reader : Reader_Access := Readers;
          begin
@@ -576,7 +645,7 @@ package body File_Store is
       Count   : Natural;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 .. Format then
          raise Rose.Replacement.Bad_State with "file: unknown format";
       end if;
 
@@ -621,6 +690,12 @@ package body File_Store is
             Writers := Writer;
          end;
       end loop;
+
+      if Version >= 2 then
+         Rose.Interfaces.Core.Units.Time'Read (Stream, Created_Time);
+         Rose.Interfaces.Core.Units.Time'Read (Stream, Modified_Time);
+         Rose.Interfaces.Core.Units.Time'Read (Stream, Written_Time);
+      end if;
 
       Service_Cap := Named.Cap (Service_Name);
       if Service_Cap = Rose.Capabilities.Null_Capability then
@@ -737,7 +812,40 @@ package body File_Store is
          Target.Insert (First, Piece);
       end if;
       Changed (Buffer);
+      Touch (Buffer);
    end Splice;
+
+   -----------------
+   -- Start_Times --
+   -----------------
+
+   procedure Start_Times (Clock : Rose.Capabilities.Capability) is
+   begin
+      if Clock /= Rose.Capabilities.Null_Capability
+        and then not Rose.Clock.Is_Open
+      then
+         Rose.Clock.Open (Clock);
+      end if;
+
+      if not Taken_Over then
+         Created_Time := Now;
+         Modified_Time := Created_Time;
+      end if;
+   end Start_Times;
+
+   -----------
+   -- Touch --
+   -----------
+
+   procedure Touch (Buffer : Buffer_Index) is
+   begin
+      case Buffer is
+         when File_Buffer =>
+            Modified_Time := Now;
+         when Version_Buffer =>
+            Written_Time := Now;
+      end case;
+   end Touch;
 
    -----------
    -- Write --
@@ -761,6 +869,7 @@ package body File_Store is
          Target.Append (Element);
       end loop;
       Generations (Buffer) := Generations (Buffer) + 1;
+      Touch (Buffer);
    end Write;
 
    -----------
@@ -867,6 +976,10 @@ package body File_Store is
          end if;
          Writer := Writer.Next;
       end loop;
+
+      Rose.Interfaces.Core.Units.Time'Write (Stream, Created_Time);
+      Rose.Interfaces.Core.Units.Time'Write (Stream, Modified_Time);
+      Rose.Interfaces.Core.Units.Time'Write (Stream, Written_Time);
    end Write_State;
 
 end File_Store;

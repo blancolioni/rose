@@ -538,7 +538,7 @@ package body Restore.Installer is
       Install_Path       : constant String := "/rose/install";
       Install_Directory  : Directory_Client;
       Category_Directory : Directory_Client;
-      Category_Name      : String (1 .. 100);
+      Category_Name      : String (1 .. 32);
       Category_Last      : Natural := 0;
       Have_Category      : Boolean := False;
       List_Last          : System.Storage_Elements.Storage_Count;

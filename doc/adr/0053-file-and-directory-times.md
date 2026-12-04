@@ -1,6 +1,6 @@
 # 53. When files and directories were created and changed
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related:** #1334 (this decision), #1331 (`Ada.Directories`), #1218 (`list` writes records), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0020](0020-clock.md) (the system clock), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0032](0032-replacing-a-running-process.md) (handover), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0047](0047-structured-files.md) (kinds), [ADR 0048](0048-records-and-views.md) (records)
 

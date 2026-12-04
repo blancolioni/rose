@@ -835,6 +835,12 @@ package body Init.Run is
 
                Clock_Admin_Cap := Params.Caps (0);
                Clock_Cap := Params.Caps (1);
+
+               --  Every directory init launches from now on, and auth's
+               --  home directories, have the clock for their times (ADR
+               --  0053, section 4).
+
+               Init.Library.Set_Clock (Clock_Cap);
             elsif Params.Data (1) = 95 then
 
                --  The userland cap set server is running, and cap 0 is
@@ -1113,6 +1119,7 @@ package body Init.Run is
          Create_Endpoint => Create_Endpoint_Cap,
          Commands        => Commands_Cap,
          Cap_Sets        => Cap_Sets_Cap,
+         Clock           => Clock_Cap,
          Kinds           => Kinds_Cap,
          Auth            => Auth_Cap,
          Admin           => Auth_Admin_Cap,
@@ -1153,6 +1160,7 @@ package body Init.Run is
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
+         Clock           => Clock_Cap,
          Kinds           => Kinds_Cap,
          Library         =>
            Init.Library.Library_Directory

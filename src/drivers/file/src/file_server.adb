@@ -4,6 +4,7 @@ with System.Storage_Elements;
 with Rose.Objects;
 with Rose.Server;
 
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Streams.Seekable_Reader;
@@ -122,6 +123,11 @@ package body File_Server is
       return Rose.Capabilities.Capability
    is (File_Interfaces.Cap_Of (Context, Item));
 
+   overriding function Timestamped_Cap
+     (Item : in out File_Object)
+      return Rose.Capabilities.Capability
+   is (File_Interfaces.Cap_Of (Context, Item, Files.Timestamped_Interface));
+
    overriding function Line_Count
      (Item : in out File_Object)
       return Natural
@@ -163,6 +169,16 @@ package body File_Server is
    overriding function New_Version
      (Item : in out File_Object)
       return Version_Class;
+
+   overriding function Created
+     (Item : in out File_Object)
+      return Rose.Interfaces.Core.Units.Time
+   is (File_Store.Created);
+
+   overriding function Modified
+     (Item : in out File_Object)
+      return Rose.Interfaces.Core.Units.Time
+   is (File_Store.Modified (File_Buffer));
 
    --  The version is an object served through Text.Transactional_Lines
    --  (ADR 0026, ADR 0047 section 6). The file has at most one at a time.
@@ -224,6 +240,11 @@ package body File_Server is
       return Rose.Capabilities.Capability
    is (Version_Server.Cap_Of (Context, Item));
 
+   overriding function Timestamped_Cap
+     (Item : in out Version_Object)
+      return Rose.Capabilities.Capability
+   is (Version_Server.Cap_Of (Context, Item, Versions.Timestamped_Interface));
+
    overriding function Line_Count
      (Item : in out Version_Object)
       return Natural
@@ -280,6 +301,19 @@ package body File_Server is
      (Item : in out Version_Object)
       return Version_Class;
 
+   overriding function Created
+     (Item : in out Version_Object)
+      return Rose.Interfaces.Core.Units.Time
+   is (File_Store.Created);
+
+   overriding function Modified
+     (Item : in out Version_Object)
+      return Rose.Interfaces.Core.Units.Time
+   is (File_Store.Modified (Version_Buffer));
+   --  The time of the last write into the version, or the file's (ADR
+   --  0053, section 3), so that a command holding a version sees its own
+   --  edits.
+
    overriding procedure Commit (Item : in out Version_Object);
 
    overriding procedure Rollback (Item : in out Version_Object);
@@ -331,11 +365,13 @@ package body File_Server is
 
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
       Set_Service (Cap_Set_Service);
+      Start_Times (Clock);
 
       File_Interfaces.Attach (Context, The_File'Access, File_Id);
       if The_Version.Open then

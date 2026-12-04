@@ -97,6 +97,7 @@ package body File_Holder is
            (Endpoint        => Endpoint,
             Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
             Cap_Set_Service => Cap_Set_Service,
+            Clock_Service   => Rose.Capabilities.Null_Capability,
             Served          => Served,
             Control         => Control);
          File.Open (Served);

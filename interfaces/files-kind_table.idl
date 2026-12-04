@@ -3,10 +3,12 @@
 --  command that serves it. A directory is given the table as an argument,
 --  and gives it to the directories it creates.
 --
---  A kind's command takes the file command's arguments, in the same order,
---  and gives the same results (src/drivers/file/rose-core-file.idl), since
---  the directory calls it as it calls the file command. Its File_Cap is
---  the kind's read-only interface.
+--  A kind's command takes the file command's roles and arguments, in the
+--  same order, and gives the same results (src/drivers/file/
+--  rose-core-file.idl), since the directory calls it as it calls the file
+--  command. Among them is Time.Clock_Service: the command keeps the file's
+--  times from that clock, as the file command does (ADR 0053). Its
+--  File_Cap is the kind's read-only interface.
 --
 --  Launch_For of a kind that isn't in the table fails.
 
