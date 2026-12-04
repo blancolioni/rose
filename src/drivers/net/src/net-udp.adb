@@ -10,6 +10,8 @@ package body Net.UDP is
       Destination : IPv4_Address;
       Length      : Natural)
       return Checksums.Sum
+   is (Checksums.Pseudo_Header
+         (Source, Destination, IPv4.Protocol_UDP, Length))
      with Pre => Length <= 65_535;
    --  The sum of the pseudo-header: the addresses, the protocol and the
    --  datagram's length.
@@ -70,25 +72,6 @@ package body Net.UDP is
               Destination_Port => Get_16 (Data, Data'First + 2),
               Length           => Header_Size);
    end Ports_Of;
-
-   -------------------
-   -- Pseudo_Header --
-   -------------------
-
-   function Pseudo_Header
-     (Source      : IPv4_Address;
-      Destination : IPv4_Address;
-      Length      : Natural)
-      return Checksums.Sum
-   is
-      Pseudo : Octets (1 .. 12) := (others => 0);
-   begin
-      Put_IPv4 (Pseudo, 1, Source);
-      Put_IPv4 (Pseudo, 5, Destination);
-      Pseudo (10) := IPv4.Protocol_UDP;
-      Put_16 (Pseudo, 11, Interfaces.Unsigned_16 (Length));
-      return Checksums.Add (Checksums.Empty, Pseudo);
-   end Pseudo_Header;
 
    ---------
    -- Put --

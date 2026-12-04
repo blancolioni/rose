@@ -16,6 +16,7 @@ with Net.ICMP;
 with Net.IPv4;
 with Net.Links;
 with Net.Pings;
+with Net.TCP;
 with Net.UDP;
 
 procedure Test_Net is
@@ -32,6 +33,8 @@ procedure Test_Net is
    use type Net.Links.Send_Result;
    use type Net.Echoes.Outcome;
    use type Net.Pings.Counter;
+   use type Net.TCP.Control_Bits;
+   use type Net.TCP.Parse_Result;
    use type Net.UDP.Parse_Result;
    use type Net.Datagrams.Counter;
    use type Net.Datagrams.Endpoint_Id;
@@ -130,6 +133,7 @@ procedure Test_Net is
    procedure Test_Link;
    procedure Test_Loopback;
    procedure Test_Pings;
+   procedure Test_TCP;
    procedure Test_UDP;
 
    ---------------
@@ -1977,6 +1981,228 @@ procedure Test_Net is
    end Test_Pings;
 
    --------------
+   -- Test_TCP --
+   --------------
+
+   procedure Test_TCP is
+      use Net.TCP;
+
+      procedure Seal (Data : in out Octets);
+      --  Write Data's checksum again, after a test has changed it, for a
+      --  segment from Our_IP to Other_IP.
+
+      function Sealed (Data : Octets) return Boolean;
+      --  Whether Data's checksum is the one worked out here, from the
+      --  pseudo-header's bytes, rather than by Net.Checksums.Pseudo_Header.
+
+      ----------
+      -- Seal --
+      ----------
+
+      procedure Seal (Data : in out Octets) is
+      begin
+         Put_16 (Data, Data'First + 16, 0);
+         Put_16 (Data, Data'First + 16,
+                 Net.Checksums.Finish
+                   (Net.Checksums.Add
+                      (Net.Checksums.Pseudo_Header
+                         (Our_IP, Other_IP, Net.IPv4.Protocol_TCP,
+                          Data'Length),
+                       Data)));
+      end Seal;
+
+      ------------
+      -- Sealed --
+      ------------
+
+      function Sealed (Data : Octets) return Boolean is
+         Whole : Octets (1 .. 12 + Data'Length) := (others => 0);
+      begin
+         Put_IPv4 (Whole, 1, Our_IP);
+         Put_IPv4 (Whole, 5, Other_IP);
+         Whole (10) := 6;
+         Put_16 (Whole, 11, Unsigned_16 (Data'Length));
+         Whole (13 .. Whole'Last) := Data;
+         Whole (13 + 16 .. 13 + 17) := (0, 0);
+         return Net.Checksums.Checksum (Whole) = Get_16 (Data, 17);
+      end Sealed;
+
+      Item   : Header;
+      Result : Parse_Result;
+
+   begin
+      declare
+         SYN  : constant Header :=
+           (Source_Port      => 16#C000#,
+            Destination_Port => 80,
+            Sequence         => 16#1234_5678#,
+            Acknowledgement  => 0,
+            Control          => (SYN => True, others => False),
+            Window           => 8192,
+            Urgent           => 0,
+            MSS              => 1460,
+            Header_Length    => 0);
+         Data : Octets (1 .. 24) := (others => 16#EE#);
+      begin
+         Check ("a SYN with a size option has a 24-byte header",
+                Header_Size (SYN) = 24);
+         Put (Data, Our_IP, Other_IP, SYN, (1 .. 0 => 0));
+         Check ("a SYN's header",
+                Get_16 (Data, 1) = 16#C000# and then Get_16 (Data, 3) = 80
+                and then Get_32 (Data, 5) = 16#1234_5678#
+                and then Get_32 (Data, 9) = 0
+                and then Data (13) = 16#60# and then Data (14) = 16#02#
+                and then Get_16 (Data, 15) = 8192
+                and then Get_16 (Data, 19) = 0);
+         Check ("its size option",
+                Data (21 .. 22) = (2, 4) and then Get_16 (Data, 23) = 1460);
+         Check ("its checksum over the pseudo-header", Sealed (Data));
+
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("parse it",
+                Result = Valid and then Item.Source_Port = 16#C000#
+                and then Item.Destination_Port = 80
+                and then Item.Sequence = 16#1234_5678#
+                and then Item.Control = (SYN => True, others => False)
+                and then Item.Window = 8192 and then Item.MSS = 1460
+                and then Item.Header_Length = 24);
+         Check ("a SYN uses one sequence number",
+                Segment_Length (Item, 0) = 1);
+
+         Parse (Data, Our_IP, Gateway_IP, Item, Result);
+         Check ("the pseudo-header's addresses are checked",
+                Result = Bad_Checksum);
+
+         Data (24) := Data (24) + 1;
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("so are the options", Result = Bad_Checksum);
+      end;
+
+      declare
+         Data_Header : constant Header :=
+           (Source_Port      => 80,
+            Destination_Port => 16#C000#,
+            Sequence         => 16#FFFF_FFFE#,
+            Acknowledgement  => 16#1234_5679#,
+            Control          => (ACK | PSH | FIN => True, others => False),
+            Window           => 65_535,
+            Urgent           => 0,
+            MSS              => 0,
+            Header_Length    => 0);
+         Data : Octets (1 .. 23) := (others => 0);
+      begin
+         Put (Data, Our_IP, Other_IP, Data_Header, (16#61#, 16#62#, 16#63#));
+         Check ("a segment with data has a 20-byte header",
+                Data (13) = 16#50# and then Data (14) = 16#19#
+                and then Data (21 .. 23) = (16#61#, 16#62#, 16#63#));
+         Check ("and its checksum", Sealed (Data));
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("parse it",
+                Result = Valid and then Item.Header_Length = 20
+                and then Item.Acknowledgement = 16#1234_5679#
+                and then Item.Control
+                  = (ACK | PSH | FIN => True, others => False)
+                and then Item.MSS = 0);
+         Check ("its data and FIN use four sequence numbers",
+                Segment_Length (Item, 3) = 4);
+
+         Data (16 .. 17) := (0, 0);
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("a checksum of 0 is checked, not none",
+                Result = Bad_Checksum);
+
+         Check ("the ports and sequence number of a quoted segment",
+                Ports_Of (Data (1 .. 8)).Source_Port = 80
+                and then Ports_Of (Data (1 .. 8)).Destination_Port = 16#C000#
+                and then Ports_Of (Data (1 .. 8)).Sequence = 16#FFFF_FFFE#);
+      end;
+
+      declare
+         Data : Octets (1 .. 20) := (others => 0);
+      begin
+         Put (Data, Our_IP, Other_IP,
+              (Control => (RST => True, others => False), others => <>),
+              (1 .. 0 => 0));
+         Check ("a reset", Data (14) = 16#04#);
+         Parse (Data (1 .. 19), Our_IP, Other_IP, Item, Result);
+         Check ("too short", Result = Too_Short);
+         Data (13) := 16#40#;
+         Seal (Data);
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("a data offset under 20 bytes", Result = Bad_Offset);
+         Data (13) := 16#60#;
+         Seal (Data);
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("a data offset past the data", Result = Bad_Offset);
+      end;
+
+      declare
+         --  A header with 12 bytes of options, before a byte of data.
+
+         Data : Octets (1 .. 33) := (others => 0);
+
+         procedure Try
+           (Name    : String;
+            Options : Octets;
+            Ok      : Boolean;
+            MSS     : Natural := 0)
+           with Pre => Options'Length = 12;
+
+         ---------
+         -- Try --
+         ---------
+
+         procedure Try
+           (Name    : String;
+            Options : Octets;
+            Ok      : Boolean;
+            MSS     : Natural := 0)
+         is
+         begin
+            Data (13) := 16#80#;
+            Data (21 .. 32) := Options;
+            Data (33) := 16#7A#;
+            Seal (Data);
+            Parse (Data, Our_IP, Other_IP, Item, Result);
+            Check (Name,
+                   (if Ok
+                    then Result = Valid and then Item.MSS = MSS
+                         and then Item.Header_Length = 32
+                    else Result = Bad_Option));
+         end Try;
+
+      begin
+         Put (Data (1 .. 20), Our_IP, Other_IP, (others => <>),
+              (1 .. 0 => 0));
+         Try ("no-operations before the size option",
+              (1, 1, 2, 4, 16#05#, 16#B4#, 0, 0, 0, 0, 0, 0), True, 1460);
+         Try ("an unknown option is skipped",
+              (8, 10, 1, 2, 3, 4, 5, 6, 7, 8, 2, 2), False);
+         Try ("an option past the header",
+              (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 3), False);
+         Try ("an option with a length under 2",
+              (1, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0), False);
+         Try ("a kind with no room for its length",
+              (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8), False);
+         Try ("a size option of the wrong length",
+              (2, 3, 16#05#, 0, 0, 0, 0, 0, 0, 0, 0, 0), False);
+         Try ("an unknown option, then the size",
+              (8, 6, 1, 2, 3, 4, 2, 4, 16#02#, 16#18#, 0, 0), True, 536);
+         Try ("nothing is read after the end of the options",
+              (0, 8, 1, 2, 3, 4, 2, 3, 0, 0, 0, 0), True, 0);
+      end;
+
+      Check ("1 is before 2", Before (1, 2) and then not Before (2, 1));
+      Check ("nothing is before itself",
+             not Before (7, 7) and then At_Or_Before (7, 7));
+      Check ("numbers wrap around",
+             Before (16#FFFF_FFF0#, 5) and then not Before (5, 16#FFFF_FFF0#)
+             and then At_Or_Before (16#FFFF_FFFF#, 0));
+      Check ("of two numbers half the space apart, neither is first",
+             not Before (0, 2 ** 31) and then not Before (2 ** 31, 0));
+   end Test_TCP;
+
+   --------------
    -- Test_UDP --
    --------------
 
@@ -2060,6 +2286,7 @@ begin
    Test_Pings;
    Test_UDP;
    Test_Datagrams;
+   Test_TCP;
    Test_DHCP;
    Test_DHCP_Client;
 
