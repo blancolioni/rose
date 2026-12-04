@@ -15,6 +15,7 @@ project Net_Tests is
       "net-addresses.ads", "net-addresses.adb",
       "net-arp.ads", "net-arp.adb",
       "net-checksums.ads", "net-checksums.adb",
+      "net-connections.ads", "net-connections.adb",
       "net-datagrams.ads", "net-datagrams.adb",
       "net-dhcp.ads", "net-dhcp.adb",
       "net-dhcp_clients.ads", "net-dhcp_clients.adb",
