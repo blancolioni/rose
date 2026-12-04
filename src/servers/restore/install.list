@@ -150,6 +150,7 @@ swap_probe         bin      save    test_only
 page_probe         bin      save    test_only
 hold_pages         bin      save    test_only
 hold_transient     bin      save    test_only
+text_file_test     bin      save    test_only
 
 # The test server of the Replaceable interface, which run_self_tests
 # launches (#865).

@@ -1,0 +1,6 @@
+--  The command's current directory, as the shell's current directory
+--  narrowed to a read-only view (ADR 0045, section 2). Ada.Text_IO opens
+--  a relative name from it. A command declares at most one of the three
+--  current-directory roles, the one with the right it needs.
+
+role Files.Current_Directory : Files.Directory;

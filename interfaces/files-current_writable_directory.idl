@@ -1,0 +1,6 @@
+--  The command's current directory, as a Writable_Directory (ADR 0045,
+--  section 2): Ada.Text_IO can create files in it, and in the directories
+--  below it. The shell refuses to launch a command with this role when
+--  its current directory is fixed, as under //system.
+
+role Files.Current_Writable_Directory : Files.Writable_Directory;
