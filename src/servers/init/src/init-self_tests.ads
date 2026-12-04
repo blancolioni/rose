@@ -216,6 +216,19 @@ package Init.Self_Tests is
    --  it is persistent, and checks every page again each time it is
    --  restored. True if it was launched and its pages were filled.
 
+   function Start_Timer_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Timer           : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_timer command, found through Find_Cap, with
+   --  Create_Endpoint, Standard_Output, Create_Signal and Timer for its
+   --  roles (#1378). It keeps a timer set, sets it again each time it is
+   --  restored, since the timer loses its timers at every boot, and says
+   --  when it fires. True if it was launched and set its timer.
+
    function Start_Transient_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

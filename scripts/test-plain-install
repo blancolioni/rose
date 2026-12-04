@@ -28,7 +28,8 @@ command -v qemu-system-i386 > /dev/null || {
 . "$HERE/qemu-test-lib.sh"
 
 TEST_PROGRAMS="process_probe run_self_tests hold_derived hold_file hold_home
-hold_cap_set swap_probe page_probe hold_pages hold_transient replaceable_test"
+hold_cap_set hold_timer swap_probe page_probe hold_pages hold_transient
+replaceable_test"
 
 [ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
 qemu-img create -f raw "$DISK" "${ROSE_TEST_DISK_SIZE:-6G}" > /dev/null
