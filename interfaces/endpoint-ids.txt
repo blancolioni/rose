@@ -112,6 +112,8 @@
 16#68DC_F411_9D2F_9BBA#  rose.interfaces.files.directory.get_ordinary_file(in positive) return interface rose.interfaces.files.file
 16#0626_346A_6D45_9717#  rose.interfaces.files.directory.get_directory(in positive) return interface rose.interfaces.files.directory
 16#FA04_C460_CEC8_6FDF#  rose.interfaces.files.directory.get_special_reader(in positive) return interface rose.interfaces.streams.reader
+16#28A0_89C9_4601_D6DB#  interface rose.interfaces.files.directory_names
+16#78A9_3171_8FBB_7CDB#  rose.interfaces.files.directory_names.get_directory(in string) return interface rose.interfaces.files.directory
 16#159C_F386_7342_D811#  interface rose.interfaces.files.file
 16#E83F_FD09_82C9_A171#  rose.interfaces.files.file.size return storage_count
 16#21CF_C43A_5CE7_89F1#  rose.interfaces.files.file.open_seekable_reader return interface rose.interfaces.streams.seekable_reader

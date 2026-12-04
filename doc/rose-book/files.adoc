@@ -244,11 +244,78 @@ Until directories record a file's kind (#1155), petal can't tell a file that isn
 * *Petal commits a redirection,* because the redirection is petal's and not the command's (#338, #340).
   For `>` or `>>`, petal makes a version of the file, gives the command a `Rewrite` or an `Append` writer of it as its output, commits the version if the command completed, and releases it either way.
 
+== Opening Files by Name
+
+A program can open a file by name with `Ada.Text_IO`, as it would elsewhere, but only in directories it was given (ADR 0045).
+The name is a path with petal's rules (see <<No Global Namespace>>), with two differences: the program has no root, and nothing above its current directory.
+
+The current directory is a role, and the command's IDL says which view of it the command asks for:
+
+[source,ada]
+----
+role Files.Current_Directory : Files.Directory;
+role Files.Current_Fixed_Directory : Files.Fixed_Directory;
+role Files.Current_Writable_Directory : Files.Writable_Directory;
+----
+
+Petal grants its own current directory, narrowed to the role's view.
+It refuses to launch a command with `Current_Writable_Directory` in a fixed directory, such as `//system`, as it refuses a `Writable_Directory` argument there.
+
+----
+command Rose.Core.Text_File_Test
+  : Streams.Standard_Output, Files.Current_Writable_Directory
+is
+   Name : String;
+end Rose.Core.Text_File_Test;
+----
+
+The body opens `Name` with `Ada.Text_IO` and nothing else; the run-time system has the role's cap.
+
+* *A relative path starts from the current directory.*
+  `notes` and `src/notes` are files in it or below it, and `.` is skipped.
+* *`//name/path` starts from a directory in the run-time system's table of names.*
+  The table starts empty.
+  A program adds a directory it holds, such as a `Directory` argument, with `Rose.Paths.Add_Name`, under a name of its own choosing.
+  A command with the role `Files.Named_Directories` can also ask for a name that isn't in the table, as a read-only `Directory`.
+* *Some paths raise `Name_Error`:* a path that starts with one `/`, because the program has no root; `..` that would leave the current directory, or the directory a `//name` starts from; an empty name between two `/`; a name that isn't in the table; and a `:` before the first `/`.
+* *A missing right raises `Use_Error`.*
+  The run-time system tells a right by the type of the cap it holds, with a membership test, and doesn't ask the server.
+  Reading needs any view, writing an existing file needs `Fixed_Directory` or wider, and creating a file needs `Writable_Directory`.
+
+What each operation does, with the interfaces of this chapter:
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | Needs | Does
+| `Open`, `In_File` | any view | Walks to the file and opens a reader. A special file gives its reader.
+| `Open`, `Out_File` | `Fixed_Directory` | `Get_Writable_File`, `New_Version`, and a `Rewrite` writer of the version.
+| `Open`, `Append_File` | `Fixed_Directory` | As `Out_File`, with an `Append` writer.
+| `Create`, existing file | `Fixed_Directory` | As `Out_File`.
+| `Create`, new name | `Writable_Directory` | `Create_File`, then as `Out_File`.
+| `Close` | | Commits the version, then releases it.
+| `Delete` | | Raises `Use_Error`.
+|===
+
+* *The program commits on its own `Close`,* as a command commits its own versions (see <<Commands and Versions>>).
+  Each file is its own transaction, and nobody else sees what the program writes until it closes the file.
+* *A file still open when the program ends is released without a commit,* whether it completed or failed.
+  GNAT's finalization closes every open file, so the run-time system tells that close from the program's own, and only the program's own commits.
+  A program that fails part way leaves the files it was writing as they were.
+* *`Create` of a new name makes the entry at once,* so a program that fails leaves it, empty, as petal's redirections do (ADR 0027).
+* *`Form` strings are ignored.*
+* *Only `Ada.Text_IO` opens files by name, and `Ada.Wide_Text_IO` and `Ada.Wide_Wide_Text_IO`, which share its code.*
+  `Sequential_IO` and `Stream_IO` can follow on the same code; `Direct_IO` needs writes at a position, which no file interface has; `Ada.Directories` is #1331.
+* *A program has at most 8 files open at once,* besides its standard streams, and its table holds at most 16 names of up to 32 characters.
+
 == Limits and Open Questions
 
 * *A new file exists before anything is committed to it* (ADR 0027).
   Petal creates it before the command runs, so it is listed, empty, while the command writes its version, and stays, empty, if nothing is committed.
   ADR 0027 leans towards a directory transaction that encloses the file's commit, and adds the name only when it commits.
+* *A program can't commit a file it keeps open,* as a log would want.
+  `Commit` leaves a version open, so it would be a run-time system procedure, not a change to an interface (ADR 0045, section 7).
+* *Petal doesn't serve `Files.Named_Directories` yet.*
+  It is blocked in the launch call for as long as the command runs, so it can't answer the command's calls; a command that declares the role isn't launched.
 * *Directories have no versions* (#634).
   `Create_File`, `Rename` and the deletes change a directory as they are made.
 * *`Modified` isn't strictly increasing.*

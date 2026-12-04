@@ -2773,6 +2773,36 @@ package body Petal.Command_Launch is
                   then
                      Fail ("petal has no package state to give the command");
                   end if;
+               when Current_Directory_Cap | Current_Fixed_Directory_Cap
+                  | Current_Writable_Directory_Cap
+               =>
+
+                  --  The current directory, narrowed to the view the role
+                  --  asks for. A writable one can't be had in a fixed
+                  --  directory, as for a Writable_Directory argument
+                  --  (ADR 0045, section 2).
+
+                  declare
+                     Found : Boolean;
+                  begin
+                     Petal.Session.Current_View_Grant
+                       ((case Role.Kind is
+                           when Current_Directory_Cap =>
+                              Petal.Session.Read_Only_View,
+                           when Current_Fixed_Directory_Cap =>
+                              Petal.Session.Fixed_View,
+                           when others =>
+                              Petal.Session.Writable_View),
+                        Caps (Role.Cap_Index + 1), Found);
+                     if not Found then
+                        Fail
+                          (if Petal.Session.Current_Directory_Name = ""
+                           then "there is no current directory to give"
+                             & " the command"
+                           else "the command writes to the current"
+                             & " directory, which is fixed");
+                     end if;
+                  end;
                when Remote_Hosts_Service_Cap =>
                   if Hosts_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no network to give the command");

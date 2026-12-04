@@ -44,4 +44,24 @@ package body Net.Checksums is
       return (Total and 16#FFFF#) + Total / 2 ** 16;
    end Fold;
 
+   -------------------
+   -- Pseudo_Header --
+   -------------------
+
+   function Pseudo_Header
+     (Source      : IPv4_Address;
+      Destination : IPv4_Address;
+      Protocol    : Octet;
+      Length      : Natural)
+      return Sum
+   is
+      Pseudo : Octets (1 .. 12) := (others => 0);
+   begin
+      Put_IPv4 (Pseudo, 1, Source);
+      Put_IPv4 (Pseudo, 5, Destination);
+      Pseudo (10) := Protocol;
+      Put_16 (Pseudo, 11, Unsigned_16 (Length));
+      return Add (Empty, Pseudo);
+   end Pseudo_Header;
+
 end Net.Checksums;
