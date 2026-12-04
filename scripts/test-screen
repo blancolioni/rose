@@ -62,6 +62,12 @@ face_pixels () {
     python3 "$HERE/fb-count.py" "$MONITOR" 232 228 216
 }
 
+second_hand () {
+    # The number of pixels in the colour of dial's second hand, and their
+    # mean column and row (#1378).
+    python3 "$HERE/fb-count.py" "$MONITOR" 196 32 48 --centre
+}
+
 boot_with () {
     # boot_with ARGUMENT: boot the first entry of the disk's GRUB menu with
     # ARGUMENT added to the kernel's command line. Home is pressed for
@@ -314,6 +320,19 @@ done
 if screen | grep -q "console is locked"; then
     fail "the console is still locked: the password went elsewhere"
 fi
+
+# The timer is a boot module, and lost dial's timer at the reboot: dial
+# sets it again when it is restored (#1378), so its second hand moves.
+# Its colour is only on the hand and the disc at the centre, so the
+# centre of its pixels moves with it.
+before=$(second_hand)
+sleep 3
+after=$(second_hand)
+echo "dial's second hand: $before, then $after"
+[ -n "$before" ] && [ "${before%% *}" -gt 0 ] \
+    || fail "dial's second hand isn't on the screen after the restore"
+[ "$before" != "$after" ] \
+    || fail "dial's hands didn't move after the restore"
 
 echo "Closing dial after the unlock"
 monitor "sendkey ctrl-alt-w"

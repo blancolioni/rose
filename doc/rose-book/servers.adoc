@@ -68,6 +68,13 @@ The capability should be a signal capability for one of the caller's own bits (A
 The timer invokes whatever it is given, and giving the right capability is the caller's business; with any other kind, the expiry is lost if its receiver isn't receiving at that moment.
 `checkpoint`, `login`, `supervisor` and `restore-install` all give signal capabilities. `login` and `supervisor` wait with `Rose.Timer_Waits.Wait`, which makes the signal capability, sets the timer, and receives until its bit arrives.
 
+`timer` is a boot module, with a fixed object id, so the caps that persistent processes hold to it keep working across a restore.
+But it starts again with no timers at every boot, and a timer set before the checkpoint is lost (ADR 0008, section 5, as amended by #1378).
+A persistent client sets its timers again when it is restored, as `net`, `dns` and `dial` do in `Restored`.
+It deletes its old cap for destroying a timer, and doesn't call `Destroy` through it: the cap's identifier may now name another process's timer.
+Handing the timer over to a persistent process, so that its timers survive a restore, is #1379.
+On a test install, `hold_timer` keeps a timer set, sets it again after each restore, and says when it fires, which the boot test looks for.
+
 === `pci`
 
 Scans the PCI bus at every boot: every bus and slot, and every function of a device that has more than one.

@@ -13,7 +13,8 @@
 #      and that a restored process names them, and that hold_derived
 #      found its derived capability working and revoked by rescinding its
 #      parent (#691), that hold_pages found its 96 MiB intact (#975),
-#      and that hold_cap_set found its cap set intact (#825, #1310);
+#      that hold_cap_set found its cap set intact (#825, #1310), and
+#      that hold_timer's timer fired after the restore (#1378);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
 #      pass every test, then keytest, which has to draw in the corners of
@@ -198,6 +199,14 @@ wait_for_console "hold_cap_set: restored" 120 \
 grep "hold_cap_set:" "$CONSOLE" | tail -1
 grep -q "hold_cap_set: restored: the set has its two capabilities" "$CONSOLE" \
     || fail "hold_cap_set did not find its cap set intact after the restore"
+
+# Hold_timer keeps a two-second timer set. The timer is a boot module,
+# and loses its timers at every boot, so hold_timer sets its timer again
+# when it is restored, as every persistent client of the timer has to
+# (#1378, #1379), and says when it fires.
+wait_for_console "hold_timer: restored" 60 \
+    || fail "hold_timer's timer did not fire after the restore"
+grep "hold_timer:" "$CONSOLE" | tail -1
 
 echo "Running the self tests"
 # Only this run's result counts: the install's is in CONSOLE too.
