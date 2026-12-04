@@ -63,7 +63,8 @@ package body Tests.Records is
       return Core_Files.File_Info
    is (Name => To_Unbounded_String (Name),
        Kind => Kind,
-       Size => Rose.Interfaces.Core.Units.Bytes (Size));
+       Size => Rose.Interfaces.Core.Units.Bytes (Size),
+       others => <>);
 
    First  : constant Core_Files.File_Info :=
      Info ("first", Rose.Interfaces.Files.Directory.Directory, 0);

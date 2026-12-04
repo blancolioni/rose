@@ -8,6 +8,7 @@ with Rose.Interfaces.Objects;
 with Rose.Interfaces.Text.Lines;
 
 with Rose.Host.Streams;
+with Rose.Host.Time;
 
 package body Rose.Host.Files is
 
@@ -44,6 +45,10 @@ package body Rose.Host.Files is
 
    function Kind_Of (Path : String) return Ada.Directories.File_Kind
    is (Ada.Directories.Kind (Path));
+
+   function Time_Of (Path : String) return Rose.Interfaces.Core.Units.Time;
+   --  The host's modification time of Path (ADR 0053, section 5). Fails
+   --  if it can't be read.
 
    function Current (Item : File'Class) return String
    is (if Item.Version_Path = Null_Unbounded_String
@@ -491,6 +496,44 @@ package body Rose.Host.Files is
       end if;
       return Ada.Directories.Compose (To_String (Item.Path), Names (Index));
    end Entry_Path;
+
+   -------------
+   -- Created --
+   -------------
+
+   overriding function Created
+     (Item : in out Directory)
+      return Rose.Interfaces.Core.Units.Time
+   is (Time_Of (To_String (Item.Path)));
+
+   -------------
+   -- Created --
+   -------------
+
+   overriding function Created
+     (Item : in out File)
+      return Rose.Interfaces.Core.Units.Time
+   is (Time_Of (Current (Item)));
+
+   -------------------
+   -- Entry_Created --
+   -------------------
+
+   overriding function Entry_Created
+     (Item  : in out Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time
+   is (Time_Of (Entry_Path (Item, Index)));
+
+   --------------------
+   -- Entry_Modified --
+   --------------------
+
+   overriding function Entry_Modified
+     (Item  : in out Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time
+   is (Time_Of (Entry_Path (Item, Index)));
 
    ----------------
    -- Entry_Size --
@@ -1074,6 +1117,24 @@ package body Rose.Host.Files is
          Fail ("cannot write " & Current (Item));
    end Set_Contents;
 
+   --------------
+   -- Modified --
+   --------------
+
+   overriding function Modified
+     (Item : in out Directory)
+      return Rose.Interfaces.Core.Units.Time
+   is (Time_Of (To_String (Item.Path)));
+
+   --------------
+   -- Modified --
+   --------------
+
+   overriding function Modified
+     (Item : in out File)
+      return Rose.Interfaces.Core.Units.Time
+   is (Time_Of (Current (Item)));
+
    ----------
    -- Size --
    ----------
@@ -1110,6 +1171,20 @@ package body Rose.Host.Files is
       when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error =>
          Fail ("cannot make a version of " & Path);
    end Start_Version;
+
+   ---------------------
+   -- Timestamped_Cap --
+   ---------------------
+
+   overriding function Timestamped_Cap
+     (Item : in out Directory)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
+
+   overriding function Timestamped_Cap
+     (Item : in out File)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
 
    --------------
    -- Tree_Cap --
@@ -1173,5 +1248,20 @@ package body Rose.Host.Files is
      (Item : in out File)
       return Rose.Capabilities.Capability
    is (Rose.Capabilities.Null_Capability);
+
+   -------------
+   -- Time_Of --
+   -------------
+
+   function Time_Of (Path : String) return Rose.Interfaces.Core.Units.Time
+   is
+   begin
+      return Rose.Interfaces.Core.Units.Time
+        (Rose.Host.Time.Realtime_Of
+           (Ada.Directories.Modification_Time (Path)));
+   exception
+      when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error =>
+         Fail ("cannot read the time of " & Path);
+   end Time_Of;
 
 end Rose.Host.Files;

@@ -1,8 +1,8 @@
 --  The record a directory listing writes, one for each entry (ADR 0048,
---  #140): what Files.Directory can say about an entry today. Within a
---  series it only gains fields, at its end, each with a default (ADR
---  0048, section 4), such as the time an entry was changed, once
---  directories know it.
+--  #140): what Files.Directory can say about an entry. Within a series it
+--  only gains fields, at its end, each with a default (ADR 0048, section
+--  4). Created and Modified are the entry's times (ADR 0053), 0 when they
+--  aren't known.
 
 interface Core.Files is
 
@@ -10,6 +10,8 @@ interface Core.Files is
       Name : String;
       Kind : Files.Directory.File_Kind;
       Size : Core.Units.Bytes;
+      Created : Core.Units.Time := 0;
+      Modified : Core.Units.Time := 0;
    end record;
 
 end Core.Files;

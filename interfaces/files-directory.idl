@@ -2,14 +2,21 @@
 --  read-only too, the reading side of a special file included (ADR 0003,
 --  section 1; ADR 0036, case 2). Its entries are a Tree (ADR 0042): a
 --  directory is a branch, an ordinary file a leaf, and a special file
---  another kind of entry.
+--  another kind of entry. When it was created and last changed come from
+--  Timestamped (ADR 0053).
 
-interface Files.Directory : Common.Tree is
+interface Files.Directory : Common.Tree, Files.Timestamped is
 
    type File_Kind is (Directory, Ordinary_File, Special_File);
 
    function Entry_File_Kind (Index : Positive) return File_Kind;
    function Entry_Size (Index : Positive) return Storage_Count;
+
+   function Entry_Created (Index : Positive) return Core.Units.Time;
+   function Entry_Modified (Index : Positive) return Core.Units.Time;
+   --  When entry Index was created and last changed, which the directory
+   --  asks the entry for, as it does its size (ADR 0053, section 2). A
+   --  special file's are when its entry was added.
 
    function Get_Ordinary_File (Index : Positive) return interface Files.File;
    function Get_Directory (Index : Positive) return interface Files.Directory;

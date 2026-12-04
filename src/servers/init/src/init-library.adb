@@ -41,6 +41,10 @@ package body Init.Library is
    --  empty for the library itself, its Writable_Directory, and its
    --  Protecting_Directory.
 
+   Clock_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The clock that directories are given, once Set_Clock is called.
+
    Directories     : array (1 .. Max_Directories) of Directory_Entry;
    Directory_Count : Natural := 0;
    --  Directories (1) is the library, once it is launched.
@@ -445,15 +449,17 @@ package body Init.Library is
 
       --  The directory command's roles' caps, as src/drivers/directory/
       --  rose-core-directory.idl declares them, each named (ADR 0052):
-      --  Create_Endpoint, Cap_Set_Service, File_Launch, Directory_Launch
-      --  and Kinds, which is null for a directory that creates no files of
-      --  a kind (ADR 0047, section 1), and no Previous, for a new
-      --  directory; and its results Served, Control and Linking.
+      --  Create_Endpoint, Cap_Set_Service, Clock_Service (ADR 0053),
+      --  File_Launch, Directory_Launch and Kinds, which is null for a
+      --  directory that creates no files of a kind (ADR 0047, section 1),
+      --  and no Previous, for a new directory; and its results Served,
+      --  Control and Linking.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "File_Launch");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Directory_Launch");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Kinds");
@@ -461,6 +467,7 @@ package body Init.Library is
         (Params,
          (Create_Endpoint,
           Cap_Sets,
+          Clock_Cap,
           File_Launch,
           Directory_Launch,
           Kinds));
@@ -505,5 +512,14 @@ package body Init.Library is
       end if;
       return Directories (Index).Served;
    end Library_Directory;
+
+   ---------------
+   -- Set_Clock --
+   ---------------
+
+   procedure Set_Clock (Clock : Rose.Capabilities.Capability) is
+   begin
+      Clock_Cap := Clock;
+   end Set_Clock;
 
 end Init.Library;

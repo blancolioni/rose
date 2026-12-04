@@ -52,6 +52,19 @@ package IsoFS.Directories is
       Index     : Positive)
       return System.Storage_Elements.Storage_Count;
 
+   function Get_Entry_Time
+     (Directory : Directory_Type;
+      Index     : Positive)
+      return Rose.Words.Word_64;
+   --  The recording date of entry Index of Directory, from its directory
+   --  record on the disc, in nanoseconds since 1970-01-01 00:00:00 UTC,
+   --  or 0 if it is missing or before then (ADR 0053, section 5).
+
+   function Get_Directory_Time
+     (Directory : Directory_Type)
+      return Rose.Words.Word_64;
+   --  The recording date of Directory itself, as Get_Entry_Time gives it.
+
    function Get_File
      (Directory : Directory_Type;
       Index     : Positive)
@@ -62,6 +75,11 @@ package IsoFS.Directories is
    function File_Size
      (File : Positive)
       return System.Storage_Elements.Storage_Count;
+
+   function File_Time
+     (File : Positive)
+      return Rose.Words.Word_64;
+   --  The recording date of File, as Get_Entry_Time gives it.
 
    function Open_Reader
      (File : Positive)

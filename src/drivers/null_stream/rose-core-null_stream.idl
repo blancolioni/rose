@@ -1,4 +1,4 @@
-command Rose.Core.Null_Stream : Caps.Create_Endpoint
+command Rose.Core.Null_Stream : Caps.Create_Endpoint, Time.Clock_Service
   with Summary     => "Serve the null stream.",
        Description => """
           Null_Stream serves the Stream that the system directory holds as
@@ -6,8 +6,11 @@ command Rose.Core.Null_Stream : Caps.Create_Endpoint
           a write succeeds and has no other effect. It serves the null
           directory too (ADR 0040, section 5), which the system directory
           holds as null-directory: it has no entries, and refuses every
-          change. It has no state, so restoring it needs nothing, and one
-          process serves every client.
+          change. Its times, Created and Modified, are when it was
+          launched, read from the clock of its Clock_Service role (ADR
+          0053, section 5), or 0 without one. It has no other state, so
+          restoring it needs nothing, and one process serves every
+          client.
           """,
        Server      => Null_Stream_Server.Start_Server
 is

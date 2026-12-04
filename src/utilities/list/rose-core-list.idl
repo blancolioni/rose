@@ -2,8 +2,10 @@ command Rose.Core.List : Streams.Standard_Output (Core.Files.File_Info)
   with Summary     => "Write a record for each entry in a directory.",
        Description => """
           List writes a Core.Files.File_Info record for each entry in the
-          directory, in the directory's order: its name, its kind and its
-          size. At the console, the records are shown as a table.
+          directory, in the directory's order: its name, its kind, its
+          size, and when it was created and last changed (ADR 0053), which
+          are 0 when they aren't known. At the console, the records are
+          shown as a table.
           """
 is
    Directory : in Files.Directory

@@ -1,12 +1,14 @@
 with Ada.Streams;
 with System.Storage_Elements;
 
+with Rose.Clock;
 with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Common.Tree.Client;
+with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.File;
@@ -93,6 +95,30 @@ package body Null_Stream_Server is
       Operation : String);
    --  Raise, naming Operation: the directory is empty, and can't change.
 
+   Launched : Rose.Interfaces.Core.Units.Time := 0;
+   --  When the server was launched, which is both of the directory's
+   --  times, since it never changes (ADR 0053, section 5).
+
+   overriding function Created
+     (Item : in out Null_Directory)
+      return Rose.Interfaces.Core.Units.Time
+   is (Launched);
+
+   overriding function Modified
+     (Item : in out Null_Directory)
+      return Rose.Interfaces.Core.Units.Time
+   is (Launched);
+
+   overriding function Entry_Created
+     (Item  : in out Null_Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time;
+
+   overriding function Entry_Modified
+     (Item  : in out Null_Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time;
+
    overriding function Tree_Cap
      (Item : in out Null_Directory)
       return Rose.Capabilities.Capability
@@ -138,6 +164,12 @@ package body Null_Stream_Server is
      (Item : in out Null_Directory)
       return Rose.Capabilities.Capability
    is (Directory_Server.Cap_Of (Context, Item));
+
+   overriding function Timestamped_Cap
+     (Item : in out Null_Directory)
+      return Rose.Capabilities.Capability
+   is (Directory_Server.Cap_Of
+         (Context, Item, Writable.Timestamped_Interface));
 
    overriding function Entry_Count
      (Item : in out Null_Directory)
@@ -314,12 +346,23 @@ package body Null_Stream_Server is
    -------------------
 
    procedure Create_Server
-     (Served         : out Rose.Capabilities.Capability;
+     (Clock          : Rose.Capabilities.Capability;
+      Served         : out Rose.Capabilities.Capability;
       Null_Directory : out Rose.Capabilities.Capability)
    is
+      use type Rose.Capabilities.Capability;
    begin
       Rose.System_Calls.Use_Buffer
         (Invoke_Buffer'Address, Invoke_Buffer'Last);
+      if Clock /= Rose.Capabilities.Null_Capability then
+         begin
+            Rose.Clock.Open (Clock);
+            Launched := Rose.Interfaces.Core.Units.Time (Rose.Clock.Realtime);
+         exception
+            when Program_Error =>
+               Launched := 0;
+         end;
+      end if;
       Stream_Server.Attach (Context, The_Stream'Access);
       Directory_Server.Attach (Context, The_Directory'Access);
       Served := The_Stream.Stream_Cap;
@@ -351,6 +394,21 @@ package body Null_Stream_Server is
    begin
       Refuse (Item, "delete file");
    end Delete_File;
+
+   -------------------
+   -- Entry_Created --
+   -------------------
+
+   overriding function Entry_Created
+     (Item  : in out Null_Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time
+   is
+      pragma Unreferenced (Index);
+   begin
+      Refuse (Item, "entry created");
+      return 0;
+   end Entry_Created;
 
    ---------------------
    -- Entry_File_Kind --
@@ -396,6 +454,21 @@ package body Null_Stream_Server is
       Refuse (Item, "entry kind");
       return Rose.Interfaces.Common.Tree.Other;
    end Entry_Kind_Of;
+
+   --------------------
+   -- Entry_Modified --
+   --------------------
+
+   overriding function Entry_Modified
+     (Item  : in out Null_Directory;
+      Index : Positive)
+      return Rose.Interfaces.Core.Units.Time
+   is
+      pragma Unreferenced (Index);
+   begin
+      Refuse (Item, "entry modified");
+      return 0;
+   end Entry_Modified;
 
    ----------------
    -- Entry_Name --

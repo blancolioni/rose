@@ -1,4 +1,5 @@
-command Rose.Core.Records : Caps.Create_Endpoint, Caps.Cap_Set_Service
+command Rose.Core.Records
+  : Caps.Create_Endpoint, Caps.Cap_Set_Service, Time.Clock_Service
   with Summary     => "Serve a record file.",
        Description => """
           Records serves one file of the Records.Sequence kind (ADR 0047,
@@ -10,10 +11,14 @@ command Rose.Core.Records : Caps.Create_Endpoint, Caps.Cap_Set_Service
           arguments and gives its results. Its bytes are the list, kept
           as the file command keeps a file's, in the store they share.
 
+          It keeps the file's times as the file command does (ADR 0053),
+          from the clock of its Clock_Service role.
+
           A new version of the program can take over from a running one
           (ADR 0032), as the file command's can: its state is the file
-          command's, and it holds one cap, the cap set server's
-          Constructor, which it names Cap_Set_Service.
+          command's, and it holds two caps, its arguments: the cap set
+          server's Constructor, which it names Cap_Set_Service, and the
+          clock.
           """,
        Server      => Records_Server.Start_Server,
        Replaceable => Records_Server

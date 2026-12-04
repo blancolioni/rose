@@ -31,6 +31,7 @@ package Directory_Server is
       Directory_Launch : Rose.Capabilities.Capability;
       Kinds            : Rose.Capabilities.Capability;
       Cap_Set_Service  : Rose.Capabilities.Capability;
+      Clock            : Rose.Capabilities.Capability;
       Served           : out Rose.Capabilities.Capability;
       Control          : out Rose.Capabilities.Capability;
       Linking          : out Rose.Capabilities.Capability);
@@ -39,7 +40,9 @@ package Directory_Server is
    --  the state had are the directory's. File_Launch and Directory_Launch
    --  launch new entries, and Cap_Set_Service is given to each. Kinds is
    --  the table of the kinds of file it can create, or null for none
-   --  (ADR 0047, section 1).
+   --  (ADR 0047, section 1). Clock, the clock of the Clock_Service role,
+   --  gives the directory its times, and is given to each entry it
+   --  launches (ADR 0053, section 4); without one, every time is 0.
 
 
    procedure Start_Server;

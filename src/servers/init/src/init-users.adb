@@ -304,6 +304,7 @@ package body Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability)
@@ -424,10 +425,11 @@ package body Init.Users is
          return;
       end if;
 
-      --  The null stream command's role, Create_Endpoint, and its results
-      --  Served and Null_Directory (src/drivers/null_stream/
-      --  rose-core-null_stream.idl). It deletes its own caps with the
-      --  Delete flag (#1022), as every program does (#1023).
+      --  The null stream command's roles, Create_Endpoint and
+      --  Clock_Service, and its results Served and Null_Directory
+      --  (src/drivers/null_stream/rose-core-null_stream.idl). It deletes
+      --  its own caps with the Delete flag (#1022), as every program does
+      --  (#1023).
 
       Endpoint := Launch_Command (Null_Launch);
       if Endpoint = Rose.Capabilities.Null_Capability then
@@ -438,6 +440,7 @@ package body Init.Users is
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Send_Cap
         (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap (Params, "Time.Clock_Service", Clock);
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
@@ -569,6 +572,7 @@ package body Init.Users is
       Create_Endpoint : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Auth            : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability;
@@ -607,6 +611,7 @@ package body Init.Users is
         (Params, "Caps.Create_Endpoint", Create_Endpoint);
       Rose.Launch_Calls.Send_Cap (Params, "Commands.Find_Command", Commands);
       Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
+      Rose.Launch_Calls.Send_Cap (Params, "Time.Clock_Service", Clock);
       Rose.Launch_Calls.Send_Cap (Params, "Kinds", Kinds);
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);

@@ -107,6 +107,7 @@ package body Home_Holder is
            (Endpoint         => Endpoint,
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
             Cap_Set_Service  => Cap_Set_Service,
+            Clock_Service    => Rose.Capabilities.Null_Capability,
             File_Launch      => File_Launch.Launch_Cap,
             Directory_Launch => Directory_Launch.Launch_Cap,
             Kinds            => Rose.Capabilities.Null_Capability,
