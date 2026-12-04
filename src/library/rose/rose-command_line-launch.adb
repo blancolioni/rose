@@ -3,8 +3,10 @@ with Ada.Text_IO;
 with Rose.Capabilities.Standard;
 with Rose.Command_Arguments;
 with Rose.Command_Line.Items;
+with Rose.File_Streams;
 with Rose.Last_Chance;
 with Rose.Launch_Manifests.Bindings;
+with Rose.Paths;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
 
@@ -577,6 +579,12 @@ package body Rose.Command_Line.Launch is
    begin
       Finish (Ada.Text_IO.Standard_Output);
       Finish (Ada.Text_IO.Standard_Error);
+
+      --  Files the command opened by name and didn't close are released
+      --  without a commit, before its caller goes on (ADR 0045, section
+      --  5).
+
+      Rose.File_Streams.Release_All;
    end Finish_Output;
 
    ----------------
@@ -749,6 +757,7 @@ package body Rose.Command_Line.Launch is
 
    procedure Report_Failure (Message : String) is
    begin
+      Rose.File_Streams.Release_All;
       Reply (Failed, Message);
    end Report_Failure;
 
@@ -894,6 +903,8 @@ package body Rose.Command_Line.Launch is
          Use_Standard_Output (Call, Cap_Index);
       elsif Named ("Streams.Standard_Error") then
          Use_Standard_Error (Call, Cap_Index);
+      else
+         Rose.Paths.Use_Role (Name, Cap_Argument (Call, Cap_Index));
       end if;
    end Use_Role;
 
