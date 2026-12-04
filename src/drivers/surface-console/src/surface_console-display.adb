@@ -6,6 +6,7 @@ with Rose.Core.Trellis_Client;
 
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Screens.Display.Client;
+with Rose.Interfaces.Screens.Display_Lock.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -37,9 +38,16 @@ package body Surface_Console.Display is
    --  A client of Display_Cap, while the console is on trellis, so that
    --  its operations' caps are loaded once, not with each window.
 
+   Lock_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  Trellis's Display_Lock, while the console is on it (#507).
+
+   Lockable : Boolean := False;
+   --  True once the console's lock has been given out: the console's
+   --  surface is then the display's lock surface.
+
    procedure Drop_Display;
-   --  Trellis has ended, or didn't start: delete the caps of its Display,
-   --  and forget it.
+   --  Trellis has ended, or didn't start: delete the caps of its Display
+   --  and its Display_Lock, and forget them.
 
    Request_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The console's signal cap for Ctrl+Alt+Return (#586).
@@ -96,6 +104,10 @@ package body Surface_Console.Display is
            (The_Display, Null_Cap);
          Display_Cap := Null_Cap;
       end if;
+      if Lock_Cap /= Null_Cap then
+         Rose.System_Calls.Delete_Cap (Lock_Cap);
+         Lock_Cap := Null_Cap;
+      end if;
    end Drop_Display;
 
    -----------
@@ -124,6 +136,7 @@ package body Surface_Console.Display is
                       Rose.Interfaces.Processes.Launch.Client.From_Cap
                         (Server_Cap);
          Served   : Rose.Capabilities.Capability := Null_Cap;
+         Lock     : Rose.Capabilities.Capability := Null_Cap;
          Control  : Rose.Capabilities.Capability := Null_Cap;
       begin
          Rose.Core.Trellis_Client.Call
@@ -134,6 +147,7 @@ package body Surface_Console.Display is
             Root            => Surface_Cap,
             Root_Selector   => 1,
             Served          => Served,
+            Lock            => Lock,
             Control         => Control);
 
          --  Control, trellis's Replaceable interface, is for an update
@@ -148,6 +162,7 @@ package body Surface_Console.Display is
             raise Program_Error with "trellis didn't start";
          end if;
          Display_Cap := Served;
+         Lock_Cap := Lock;
          Rose.Interfaces.Screens.Display.Client.Open
            (The_Display, Display_Cap);
       end;
@@ -155,7 +170,27 @@ package body Surface_Console.Display is
       declare
          Window : Rose.Capabilities.Capability;
       begin
-         Create_Surface (Window);
+
+         --  Once the console's lock has been given out, its surface is the
+         --  lock surface, and the whole display locks with the console at
+         --  every restore (ADR 0018, section 5, #507).
+
+         if Lockable and then Lock_Cap /= Null_Cap then
+            declare
+               Lock    : Rose.Interfaces.Screens.Display_Lock.Client
+                 .Display_Lock_Client :=
+                   Rose.Interfaces.Screens.Display_Lock.Client.From_Cap
+                     (Lock_Cap);
+               Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class
+                 := Lock.Create_Lock_Surface
+                      (Surface_Console.Screen.Width,
+                       Surface_Console.Screen.Height);
+            begin
+               Window := Surface.Surface_Cap;
+            end;
+         else
+            Create_Surface (Window);
+         end if;
          Surface_Console.Screen.Move_To (Window);
 
          --  Trellis tells the console when a new window is asked for.
@@ -247,6 +282,15 @@ package body Surface_Console.Display is
    end Say;
 
    ------------------
+   -- Set_Lockable --
+   ------------------
+
+   procedure Set_Lockable is
+   begin
+      Lockable := True;
+   end Set_Lockable;
+
+   ------------------
    -- Set_Requests --
    ------------------
 
@@ -280,5 +324,30 @@ package body Surface_Console.Display is
          Enter;
       end if;
    end Toggle;
+
+   ------------
+   -- Unlock --
+   ------------
+
+   procedure Unlock is
+   begin
+      if Lock_Cap /= Null_Cap then
+         declare
+            Lock : Rose.Interfaces.Screens.Display_Lock.Client
+              .Display_Lock_Client :=
+                Rose.Interfaces.Screens.Display_Lock.Client.From_Cap
+                  (Lock_Cap);
+         begin
+            Lock.Unlock;
+         exception
+            when others =>
+
+               --  Trellis has failed: the console is unlocked, and is
+               --  moved back to the screen when it leaves the display.
+
+               null;
+         end;
+      end if;
+   end Unlock;
 
 end Surface_Console.Display;

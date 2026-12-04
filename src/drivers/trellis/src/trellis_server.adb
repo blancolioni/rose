@@ -16,7 +16,9 @@ with Rose.System_Calls.Own_Bank;
 with Rose.Words;
 
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Display.Server;
+with Rose.Interfaces.Screens.Display_Lock.Server;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Surface.Server;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -41,6 +43,9 @@ package body Trellis_Server is
    use type Trellis_Layout.Split_Kind;
 
    package Display_Server renames Rose.Interfaces.Screens.Display.Server;
+   package Lock_Server renames Rose.Interfaces.Screens.Display_Lock.Server;
+   package Restorable_Server renames
+     Rose.Interfaces.Processes.Restorable.Server;
    package Surface_Server renames Rose.Interfaces.Screens.Surface.Server;
    package Reader_Server renames
      Rose.Interfaces.Streams.Releasable_Reader.Server;
@@ -163,6 +168,35 @@ package body Trellis_Server is
      (Item   : in out Display_Object;
       Signal : Rose.Capabilities.Capability);
 
+   type Lock_Object is limited new Lock_Server.Display_Lock_Interface
+     with null record;
+   --  The display's lock (ADR 0018, section 5, #507), which only the
+   --  console holds.
+
+   overriding function Create_Lock_Surface
+     (Item   : in out Lock_Object;
+      Width  : Rose.Words.Word;
+      Height : Rose.Words.Word)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+
+   overriding function Display_Lock_Cap
+     (Item : in out Lock_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Unlock (Item : in out Lock_Object);
+
+   type Restore_Listener is limited new
+     Restorable_Server.Restorable_Interface
+     with null record;
+   --  Told by the kernel that trellis has been restored, before any other
+   --  message, so that the display locks before any key is given out.
+
+   overriding function Restorable_Cap
+     (Item : in out Restore_Listener)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Restored (Item : in out Restore_Listener);
+
    type Buffer is
       record
          Region        : Rose.Capabilities.Capability :=
@@ -205,6 +239,8 @@ package body Trellis_Server is
 
    Context     : aliased Rose.Server.Server_Context;
    The_Display : aliased Display_Object;
+   The_Lock    : aliased Lock_Object;
+   Listener    : aliased Restore_Listener;
    Windows     : array (Window_Index) of Window;
    Surfaces    : array (Window_Index) of aliased Window_Surface;
    Readers     : array (Window_Index) of aliased Window_Events;
@@ -232,6 +268,7 @@ package body Trellis_Server is
 
    Taken_Over  : Boolean := False;
    Display_Id  : Rose.Objects.Capability_Identifier := 0;
+   Lock_Id     : Rose.Objects.Capability_Identifier := 0;
    Surface_Ids : array (Window_Index) of Rose.Objects.Capability_Identifier :=
                    (others => 0);
    Reader_Ids  : array (Window_Index) of Rose.Objects.Capability_Identifier :=
@@ -239,7 +276,7 @@ package body Trellis_Server is
    --  The identifiers of the objects in the version that this one took
    --  over from, if it did.
 
-   Format : constant Rose.Words.Word_32 := 4;
+   Format : constant Rose.Words.Word_32 := 5;
    --  The version of trellis's part of the state (ADR 0032):
    --
    --    the Display's identifier
@@ -255,6 +292,8 @@ package body Trellis_Server is
    --    format 3)
    --    the layout's tree, the split that a chord chose for the next
    --    window, and whether one did (from format 4)
+   --    the Display_Lock's identifier, the lock surface's window, and
+   --    whether the display is locked (from format 5)
    --
    --  Before format 4 there were at most two windows, side by side: a
    --  version that takes over from one lays them out so, in a tree.
@@ -320,6 +359,25 @@ package body Trellis_Server is
    --  The window that has the keyboard, or 0 if there is none (#584). A
    --  new window takes the focus, as does one that a button goes down
    --  over. When the focused window goes, the first one left takes it.
+
+   Lock_Window : Object_Index := 0;
+   --  The window of the lock surface, which Create_Lock_Surface gave, or
+   --  0 if there is none (#507).
+
+   Locked : Boolean := False;
+   --  True from a restore, if there is a lock surface, until the console
+   --  unlocks the display. While it is, the lock surface is the only
+   --  window shown, and it has the keys and the pointer, whatever has the
+   --  focus. Trellis's chords do nothing, and no divider can be dragged.
+
+   function Shown (Index : Window_Index) return Boolean
+   is (not Locked or else Index = Lock_Window);
+   --  True if window Index is drawn, and can have the pointer.
+
+   function Key_Window return Object_Index
+   is (if Locked then Lock_Window else Focused);
+   --  The window that has the keys: the lock surface's while the display
+   --  is locked, and otherwise the focused one.
 
    Root_Focused : Boolean := True;
    --  Whether the root has the keyboard, as its last Focus event said.
@@ -419,8 +477,8 @@ package body Trellis_Server is
 
    procedure Update_Focus;
    --  Send a Focus event to each window whose focus has changed since it
-   --  was last told: it has the focus if it is Focused and the root has
-   --  the focus.
+   --  was last told: it has the focus if it is the Key_Window and the root
+   --  has the focus.
 
    procedure Show_Cursor;
    --  If trellis draws the cursor and it isn't shown, keep what the root
@@ -446,6 +504,10 @@ package body Trellis_Server is
    function New_Buffer (Area : Trellis_Layout.Rectangle) return Buffer;
    --  Reserve a buffer the size of Area from trellis's own bank, and map
    --  it.
+
+   function New_Window return Window_Index;
+   --  Lay out a new window, and attach its surface and its events. It
+   --  takes the focus. Raises if there is no room for it.
 
    procedure Lay_Out;
    --  Give each window its tile of the root. A window that moves or
@@ -475,6 +537,30 @@ package body Trellis_Server is
       return "Window." & Image (Image'First + 1 .. Image'Last) & ".";
    end Cap_Prefix;
 
+   -------------------------
+   -- Create_Lock_Surface --
+   -------------------------
+
+   overriding function Create_Lock_Surface
+     (Item   : in out Lock_Object;
+      Width  : Rose.Words.Word;
+      Height : Rose.Words.Word)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item, Width, Height);
+      Index : Window_Index;
+   begin
+      if Lock_Window /= 0 then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "the display has a lock surface";
+      end if;
+
+      Index := New_Window;
+      Lock_Window := Index;
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap
+        (Surfaces (Index).Surface_Cap);
+   end Create_Lock_Surface;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -484,6 +570,7 @@ package body Trellis_Server is
       Is_Screen       : Boolean;
       Cap_Set_Service : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
+      Lock            : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
    begin
@@ -562,10 +649,17 @@ package body Trellis_Server is
 
       Surface_Server.Attach (Context, Spare_Surface'Access);
       Reader_Server.Attach (Context, Spare_Reader'Access);
+
+      --  The lock keeps the identifier that the console's cap names, if
+      --  this version took over (#507).
+
+      Lock_Server.Attach (Context, The_Lock'Access, Lock_Id);
+      Restorable_Server.Attach (Context, Listener'Access);
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Service_Cap);
 
       Served := The_Display.Display_Cap;
+      Lock := The_Lock.Display_Lock_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
 
       Rose.Server.Set_Signal_Handler
@@ -588,65 +682,10 @@ package body Trellis_Server is
    is
       pragma Unreferenced (Item, Width, Height);
       --  The layout decides the size.
+      Index : constant Window_Index := New_Window;
    begin
-      for Index in Window_Index loop
-         if not Windows (Index).Used then
-            declare
-               W        : Window renames Windows (Index);
-               Inserted : Boolean;
-            begin
-
-               --  The new window splits the focused one's tile, the way
-               --  a chord chose, or else along its longer side. A split
-               --  that would leave a tile too small is refused.
-
-               Trellis_Layout.Insert
-                 (Layout     => Layout,
-                  Window     => Index,
-                  Beside     => Focused,
-                  Split      =>
-                    (if Split_Chosen then Next_Split
-                     elsif Focused /= 0
-                     then Trellis_Layout.Longer_Split
-                       (Windows (Focused).Area)
-                     else Trellis_Layout.Side_By_Side),
-                  Width      => Root_Width,
-                  Height     => Root_Height,
-                  Check_Size => True,
-                  Inserted   => Inserted);
-               if not Inserted then
-                  raise Rose.Interfaces.Objects.Invocation_Error
-                    with "no room for another surface";
-               end if;
-               Split_Chosen := False;
-
-               --  The new window has no area yet, so Lay_Out gives it a
-               --  buffer with no Size event, and moves the others.
-
-               W := (Used   => True,
-                     Area   => (others => 0),
-                     Signal => Rose.Capabilities.Null_Capability,
-                     Cursor => Rose.Interfaces.Screens.Surface.Arrow,
-                     others => <>);
-               Lay_Out;
-
-               Surface_Server.Attach (Context, Surfaces (Index)'Access);
-               Reader_Server.Attach (Context, Readers (Index)'Access);
-
-               --  The client asked for the surface to use it, so it
-               --  takes the keyboard.
-
-               Focused := Index;
-               Update_Focus;
-
-               return Rose.Interfaces.Screens.Surface.Client.From_Cap
-                 (Surfaces (Index).Surface_Cap);
-            end;
-         end if;
-      end loop;
-
-      raise Rose.Interfaces.Objects.Invocation_Error
-        with "no room for another surface";
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap
+        (Surfaces (Index).Surface_Cap);
    end Create_Surface;
 
    ------------
@@ -665,7 +704,10 @@ package body Trellis_Server is
                Trellis_Layout.Clip
                  (X, Y, Width, Height, W.Area.Width, W.Area.Height);
    begin
-      if not W.Used or else W.Resized or else Trellis_Layout.Is_Empty (Part)
+      if not W.Used
+        or else W.Resized
+        or else not Shown (Window_Of (Item.Index))
+        or else Trellis_Layout.Is_Empty (Part)
       then
          return;
       end if;
@@ -719,6 +761,15 @@ package body Trellis_Server is
      (Item : in out Display_Object)
       return Rose.Capabilities.Capability
    is (Rose.Interfaces.Screens.Display.Server.Cap_Of (Context, Item));
+
+   ----------------------
+   -- Display_Lock_Cap --
+   ----------------------
+
+   overriding function Display_Lock_Cap
+     (Item : in out Lock_Object)
+      return Rose.Capabilities.Capability
+   is (Lock_Server.Cap_Of (Context, Item));
 
    ---------------------
    -- Draw_Background --
@@ -941,7 +992,9 @@ package body Trellis_Server is
 
       --  The root again: the background, then each window that shows its
       --  buffer, then the cursor. A window that is waiting for its client
-      --  shows the background, as does a new one until its first damage.
+      --  shows the background, as does a new one until its first damage,
+      --  and every window but the lock surface while the display is
+      --  locked.
 
       Cursor_Shown := False;
       Draw_Background ((0, 0, Root_Width, Root_Height));
@@ -949,7 +1002,11 @@ package body Trellis_Server is
          declare
             W : Window renames Windows (Index);
          begin
-            if W.Used and then not W.Resized and then not Fresh (Index) then
+            if W.Used
+              and then Shown (Index)
+              and then not W.Resized
+              and then not Fresh (Index)
+            then
                Rose.Drawing.Copy
                  (Source => Rose.Drawing.To_Bitmap
                               (W.Current.Address,
@@ -1050,6 +1107,71 @@ package body Trellis_Server is
               Address       => Rose.Shared_Regions.Map (Region));
    end New_Buffer;
 
+   ----------------
+   -- New_Window --
+   ----------------
+
+   function New_Window return Window_Index is
+   begin
+      for Index in Window_Index loop
+         if not Windows (Index).Used then
+            declare
+               W        : Window renames Windows (Index);
+               Inserted : Boolean;
+            begin
+
+               --  The new window splits the focused one's tile, the way
+               --  a chord chose, or else along its longer side. A split
+               --  that would leave a tile too small is refused.
+
+               Trellis_Layout.Insert
+                 (Layout     => Layout,
+                  Window     => Index,
+                  Beside     => Focused,
+                  Split      =>
+                    (if Split_Chosen then Next_Split
+                     elsif Focused /= 0
+                     then Trellis_Layout.Longer_Split
+                       (Windows (Focused).Area)
+                     else Trellis_Layout.Side_By_Side),
+                  Width      => Root_Width,
+                  Height     => Root_Height,
+                  Check_Size => True,
+                  Inserted   => Inserted);
+               if not Inserted then
+                  raise Rose.Interfaces.Objects.Invocation_Error
+                    with "no room for another surface";
+               end if;
+               Split_Chosen := False;
+
+               --  The new window has no area yet, so Lay_Out gives it a
+               --  buffer with no Size event, and moves the others.
+
+               W := (Used   => True,
+                     Area   => (others => 0),
+                     Signal => Rose.Capabilities.Null_Capability,
+                     Cursor => Rose.Interfaces.Screens.Surface.Arrow,
+                     others => <>);
+               Lay_Out;
+
+               Surface_Server.Attach (Context, Surfaces (Index)'Access);
+               Reader_Server.Attach (Context, Readers (Index)'Access);
+
+               --  The client asked for the surface to use it, so it
+               --  takes the keyboard.
+
+               Focused := Index;
+               Update_Focus;
+
+               return Index;
+            end;
+         end if;
+      end loop;
+
+      raise Rose.Interfaces.Objects.Invocation_Error
+        with "no room for another surface";
+   end New_Window;
+
    ------------
    -- Notify --
    ------------
@@ -1098,7 +1220,8 @@ package body Trellis_Server is
 
          --  A button going down on a gutter starts a drag of its divider.
 
-         if Grab = 0 and then X >= 0 and then Y >= 0 then
+         if Grab = 0 and then not Locked and then X >= 0 and then Y >= 0
+         then
             Dragging :=
               Trellis_Layout.Divider_At
                 (Layout, Root_Width, Root_Height, Natural (X), Natural (Y));
@@ -1176,19 +1299,25 @@ package body Trellis_Server is
                   --  (#589). Any kind this version doesn't know is
                   --  dropped.
 
+                  --  While the display is locked, every key goes to
+                  --  the lock surface, chords among them (#507).
+
                   if Kind = Key_Event then
                      declare
-                        Taken : Boolean;
+                        Taken  : Boolean := False;
+                        Target : constant Object_Index := Key_Window;
                      begin
-                        Take_Chord
-                          (Word_At (Buffer, Start + 4),
-                           Word_At (Buffer, Start + 8), Taken);
-                        if not Taken and then Focused /= 0 then
-                           Add (Windows (Focused).Queue, Kind,
+                        if not Locked then
+                           Take_Chord
+                             (Word_At (Buffer, Start + 4),
+                              Word_At (Buffer, Start + 8), Taken);
+                        end if;
+                        if not Taken and then Target /= 0 then
+                           Add (Windows (Target).Queue, Kind,
                                 Word_At (Buffer, Start + 4),
                                 Word_At (Buffer, Start + 8),
                                 Word_At (Buffer, Start + 12));
-                           Event_Queued (Focused);
+                           Event_Queued (Target);
                         end if;
                      end;
 
@@ -1430,6 +1559,12 @@ package body Trellis_Server is
          end;
       end if;
 
+      if Version >= 5 then
+         Rose.Objects.Capability_Identifier'Read (Stream, Lock_Id);
+         Object_Index'Read (Stream, Lock_Window);
+         Boolean'Read (Stream, Locked);
+      end if;
+
       Rose.Interfaces.Streams.Reader.Client.Open
         (Root_Events, Root_Events_Cap);
       Taken_Over := True;
@@ -1493,6 +1628,13 @@ package body Trellis_Server is
       Dragging := 0;
       Drag_Pending := False;
 
+      --  Without its lock surface, the display no longer locks.
+
+      if Lock_Window = Window_Of (Item.Index) then
+         Lock_Window := 0;
+         Locked := False;
+      end if;
+
       --  The focus goes to the first window left, if there is one.
 
       if Focused = Window_Of (Item.Index) then
@@ -1530,6 +1672,39 @@ package body Trellis_Server is
    is (Surface_Server.Cap_Of
          (Context, Item,
           Rose.Interfaces.Screens.Surface.Resource_Interface));
+
+   --------------------
+   -- Restorable_Cap --
+   --------------------
+
+   overriding function Restorable_Cap
+     (Item : in out Restore_Listener)
+      return Rose.Capabilities.Capability
+   is (Restorable_Server.Cap_Of (Context, Item));
+
+   --------------
+   -- Restored --
+   --------------
+
+   overriding procedure Restored (Item : in out Restore_Listener) is
+      pragma Unreferenced (Item);
+   begin
+
+      --  With a lock surface, the display locks at every restore, before
+      --  it gives out any key (ADR 0018, section 5, #507). A grab or a
+      --  drag from before the checkpoint ends: its buttons are long up.
+
+      if Lock_Window = 0 then
+         return;
+      end if;
+
+      Locked := True;
+      Grab := 0;
+      Dragging := 0;
+      Drag_Pending := False;
+      Lay_Out;
+      Update_Focus;
+   end Restored;
 
    ----------------
    -- Set_Cursor --
@@ -1797,6 +1972,22 @@ package body Trellis_Server is
       end if;
    end Take_Chord;
 
+   ------------
+   -- Unlock --
+   ------------
+
+   overriding procedure Unlock (Item : in out Lock_Object) is
+      pragma Unreferenced (Item);
+   begin
+      if not Locked then
+         return;
+      end if;
+
+      Locked := False;
+      Lay_Out;
+      Update_Focus;
+   end Unlock;
+
    ------------------
    -- Update_Focus --
    ------------------
@@ -1807,7 +1998,7 @@ package body Trellis_Server is
          declare
             W   : Window renames Windows (Index);
             Has : constant Boolean :=
-                    W.Used and then Root_Focused and then Focused = Index;
+                    W.Used and then Root_Focused and then Key_Window = Index;
          begin
             if W.Used and then Has /= W.Has_Focus then
                W.Has_Focus := Has;
@@ -1841,6 +2032,7 @@ package body Trellis_Server is
             W : Window renames Windows (Index);
          begin
             if W.Used
+              and then Shown (Index)
               and then Within (X, W.Area.X, W.Area.Width)
               and then Within (Y, W.Area.Y, W.Area.Height)
             then
@@ -1966,6 +2158,10 @@ package body Trellis_Server is
       Trellis_Layout.Tree'Write (Stream, Layout);
       Trellis_Layout.Split_Kind'Write (Stream, Next_Split);
       Boolean'Write (Stream, Split_Chosen);
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Lock_Server.Identifier_Of (Context, The_Lock'Access));
+      Object_Index'Write (Stream, Lock_Window);
+      Boolean'Write (Stream, Locked);
 
       Add ("Buffers", Buffers);
       Add ("Root_Events", Root_Events_Cap);

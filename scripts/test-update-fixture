@@ -152,8 +152,14 @@ choose_last_entry
 choose_last_entry
 if [ "$BUILD_LEVEL" -eq "$FIXTURE_LEVEL" ]; then
     # The checkpoint is the new set's, with petal at its prompt after
-    # cat.
-    wait_for "hello from kilo" 200 \
+    # cat. A set with the lock locks the restored session until its
+    # user's password (#507).
+    wait_for "hello from kilo\|console is locked" 200 \
+        || fail "Previous did not restore the checkpoint"
+    if screen | grep -q "console is locked"; then
+        unlock
+    fi
+    wait_for "hello from kilo" 30 \
         || fail "Previous did not restore the checkpoint"
 else
     # This build added interfaces, so the previous set can't read the
