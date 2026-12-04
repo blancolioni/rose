@@ -314,10 +314,10 @@ package body Init.Users is
       Null_Launch      : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "null_stream");
 
-      Fixed_Ancestor : constant := 3;
+      Fixed_Ancestor : constant := 4;
       --  Asked for its Nth ancestor, a Writable_Directory interface cap
-      --  gives Tree for 1, Directory for 2 and Fixed_Directory for 3, as
-      --  the generated clients ask for them.
+      --  gives Tree for 1, Timestamped for 2, Directory for 3 and
+      --  Fixed_Directory for 4, as the generated clients ask for them.
 
       function Launch_Command
         (Program : Rose.Capabilities.Capability)
