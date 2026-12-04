@@ -1,0 +1,5 @@
+--  The command's current directory, as a Fixed_Directory (ADR 0045,
+--  section 2): Ada.Text_IO can write the files in it, and in the
+--  directories below it, but can't add an entry.
+
+role Files.Current_Fixed_Directory : Files.Fixed_Directory;

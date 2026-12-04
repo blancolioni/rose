@@ -1,0 +1,32 @@
+command Rose.Core.Text_File_Test : Streams.Standard_Output, Files.Current_Writable_Directory
+  with Summary     => "Test opening files by name with Ada.Text_IO.",
+       Description => """
+          Text_File_Test opens the file NAME in the current directory by
+          name, with Ada.Text_IO (ADR 0045), for the boot test. With no
+          option, it creates the file, writes it, adds to it, reads it
+          back, checks what it reads, and checks that names that must be
+          refused are, and that Delete is refused. It writes "text file
+          test passed" if every check passed.
+
+          With -f, it rewrites NAME and creates NAME.new, then fails
+          before it closes them, so that neither is committed. With -l,
+          it rewrites NAME and completes without closing it, which
+          doesn't commit it either. With -c, it checks that NAME still
+          has what the plain test left in it, and that NAME.new is empty.
+          """
+is
+   Name : String
+     with Help => "the file to test with, in the current directory";
+   Fail_Part_Way : Boolean := False
+     with Short_Name  => 'f',
+          Short_Value => True,
+          Help        => "write, then fail before closing";
+   Leave_Open : Boolean := False
+     with Short_Name  => 'l',
+          Short_Value => True,
+          Help        => "write, then complete without closing";
+   Check : Boolean := False
+     with Short_Name  => 'c',
+          Short_Value => True,
+          Help        => "check what the file holds";
+end Rose.Core.Text_File_Test;

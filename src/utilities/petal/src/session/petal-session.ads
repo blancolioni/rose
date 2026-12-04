@@ -162,6 +162,18 @@ package Petal.Session is
    --  Directory argument that is not given. Found is False if there is
    --  no current directory, or Writable and it is in system.
 
+   type Directory_View is (Read_Only_View, Fixed_View, Writable_View);
+   --  The view of a directory that a command asks for (ADR 0036).
+
+   procedure Current_View_Grant
+     (View  : Directory_View;
+      Grant : out Rose.Capabilities.Capability;
+      Found : out Boolean);
+   --  A grant of the current directory, narrowed to View, for a command's
+   --  current-directory role (ADR 0045, section 2). Found is False if
+   --  there is no current directory, or View is Writable_View and the
+   --  current directory is fixed, as in system.
+
    procedure Change_Directory (Path : String);
    --  Make the directory at Path the current directory. If there is no
    --  directory at Path, report why, and leave the current directory as

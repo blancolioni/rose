@@ -1,0 +1,5 @@
+--  The shell's named directories, read-only (ADR 0045, section 3), which
+--  the run-time system looks in for a //name that it doesn't have in its
+--  own table (ADR 0045, section 4).
+
+role Files.Named_Directories : Files.Directory_Names;

@@ -26,6 +26,17 @@ package Net.Checksums is
    --  The checksum of Data. Data whose checksum field holds its
    --  checksum gives 0.
 
+   function Pseudo_Header
+     (Source      : IPv4_Address;
+      Destination : IPv4_Address;
+      Protocol    : Octet;
+      Length      : Natural)
+      return Sum
+     with Pre => Length <= 65_535;
+   --  The sum of the IPv4 pseudo-header that UDP and TCP sum before
+   --  their messages: the addresses, the protocol and the message's
+   --  length, with its header.
+
 private
 
    type Sum is new Interfaces.Unsigned_32;

@@ -40,6 +40,10 @@ with System.WCh_Con;          use System.WCh_Con;
 with Ada.Unchecked_Conversion;
 with Ada.Unchecked_Deallocation;
 
+--  Rose: Close tells the run-time system that the program is closing a
+--  file itself (ADR 0045).
+with Rose.File_Streams;
+
 pragma Elaborate_All (System.File_IO);
 --  Needed because of calls to Chain_File in package body elaboration
 
@@ -202,6 +206,12 @@ is
 
    procedure Close (File : in out File_Type) is
    begin
+      --  Rose: the program's own Close commits a file opened by name, and
+      --  a close from GNAT's finalization doesn't (ADR 0045, section 5).
+
+      if File /= null then
+         Rose.File_Streams.Commit_On_Close (File.Stream);
+      end if;
       FIO.Close (AP (File)'Unrestricted_Access);
    end Close;
 

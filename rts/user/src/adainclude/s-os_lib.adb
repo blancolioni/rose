@@ -27,8 +27,14 @@ package body System.OS_Lib is
             return "Input/output error";
          when EBADF =>
             return "Bad file descriptor";
+         when EACCES =>
+            return "Permission denied";
          when EINVAL =>
             return "Invalid argument";
+         when EMFILE =>
+            return "Too many open files";
+         when ENAMETOOLONG =>
+            return "File name too long";
          when ENOSYS =>
             return "Function not implemented";
          when others =>

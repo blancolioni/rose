@@ -7,6 +7,7 @@ with Net;                        use Net;
 with Net.Addresses;
 with Net.ARP;
 with Net.Checksums;
+with Net.Connections;
 with Net.Datagrams;
 with Net.DHCP;
 with Net.DHCP_Clients;
@@ -16,6 +17,7 @@ with Net.ICMP;
 with Net.IPv4;
 with Net.Links;
 with Net.Pings;
+with Net.TCP;
 with Net.UDP;
 
 procedure Test_Net is
@@ -32,6 +34,15 @@ procedure Test_Net is
    use type Net.Links.Send_Result;
    use type Net.Echoes.Outcome;
    use type Net.Pings.Counter;
+   use type Net.Connections.Connection_Id;
+   use type Net.Connections.Counter;
+   use type Net.Connections.Failure_Kind;
+   use type Net.Connections.Listener_Id;
+   use type Net.Connections.Receive_Result;
+   use type Net.Connections.Send_Result;
+   use type Net.Connections.State_Kind;
+   use type Net.TCP.Control_Bits;
+   use type Net.TCP.Parse_Result;
    use type Net.UDP.Parse_Result;
    use type Net.Datagrams.Counter;
    use type Net.Datagrams.Endpoint_Id;
@@ -104,6 +115,45 @@ procedure Test_Net is
       return Octets;
    --  A frame from Sender_MAC to Destination with an ARP packet.
 
+   --  Two links joined by a wire, for the TCP tests. What one end sends
+   --  arrives at the other Wire_Delay later, give or take Wire_Jitter,
+   --  which reorders frames, unless the wire drops it: Wire_Loss and
+   --  Wire_Duplicates are percentages, Wire_Drops lists frames from end
+   --  1 to drop by number, and Wire_Cut drops everything.
+
+   type Wire_End (Side : Positive) is limited new Net.Links.Frame_Device
+     with null record;
+
+   overriding procedure Send_Frame
+     (Device : in out Wire_End;
+      Frame  : Octets);
+
+   type Wire_Frame is
+      record
+         Used  : Boolean := False;
+         To    : Positive := 1;
+         Due   : Time := 0;
+         Order : Natural := 0;
+         Size  : Index := 0;
+         Data  : Octets (1 .. Net.Ethernet.Max_Frame_Size) := (others => 0);
+      end record;
+
+   Wire            : array (1 .. 512) of Wire_Frame;
+   Wire_Now        : Time := 0;
+   Wire_Delay      : constant Time := 10;
+   Wire_Jitter     : Natural := 0;
+   Wire_Loss       : Natural := 0;
+   Wire_Duplicates : Natural := 0;
+   Wire_Drops      : array (1 .. 4) of Natural := (others => 0);
+   Wire_Cut        : Boolean := False;
+   Wire_Sent       : array (1 .. 2) of Natural := (others => 0);
+   Wire_Dropped    : Natural := 0;
+   Wire_Order      : Natural := 0;
+   Wire_Seed       : Unsigned_32 := 12_345;
+
+   function Wire_Random (Bound : Positive) return Natural;
+   --  A number in 0 .. Bound - 1, the same on every run.
+
    procedure Check (Name : String; Ok : Boolean);
 
    function IPv4_Frame
@@ -120,6 +170,7 @@ procedure Test_Net is
    procedure Test_Addresses;
    procedure Test_ARP;
    procedure Test_Checksums;
+   procedure Test_Connections;
    procedure Test_Datagrams;
    procedure Test_DHCP;
    procedure Test_DHCP_Client;
@@ -130,6 +181,7 @@ procedure Test_Net is
    procedure Test_Link;
    procedure Test_Loopback;
    procedure Test_Pings;
+   procedure Test_TCP;
    procedure Test_UDP;
 
    ---------------
@@ -220,6 +272,50 @@ procedure Test_Net is
       Item.Size := Payload'Length;
       Item.Payload (1 .. Payload'Length) := Payload;
    end Receive;
+
+   ----------------
+   -- Send_Frame --
+   ----------------
+
+   overriding procedure Send_Frame
+     (Device : in out Wire_End;
+      Frame  : Octets)
+   is
+      Copies : Natural := 1;
+   begin
+      Wire_Sent (Device.Side) := Wire_Sent (Device.Side) + 1;
+      if Wire_Cut
+        or else (Wire_Loss > 0 and then Wire_Random (100) < Wire_Loss)
+        or else (Device.Side = 1
+                 and then (for some N of Wire_Drops =>
+                             N = Wire_Sent (1)))
+      then
+         Wire_Dropped := Wire_Dropped + 1;
+         return;
+      end if;
+
+      if Wire_Duplicates > 0 and then Wire_Random (100) < Wire_Duplicates
+      then
+         Copies := 2;
+      end if;
+
+      for Copy in 1 .. Copies loop
+         for F of Wire loop
+            if not F.Used then
+               F.Used := True;
+               F.To := 3 - Device.Side;
+               F.Due := Wire_Now + Wire_Delay
+                 + (if Wire_Jitter > 0
+                    then Time (Wire_Random (Wire_Jitter)) else 0);
+               F.Order := Wire_Order;
+               F.Size := Frame'Length;
+               F.Data (1 .. Frame'Length) := Frame;
+               Wire_Order := Wire_Order + 1;
+               exit;
+            end if;
+         end loop;
+      end loop;
+   end Send_Frame;
 
    ----------------
    -- Send_Frame --
@@ -387,6 +483,580 @@ procedure Test_Net is
       Check ("nothing sums to 16#FFFF#",
              Checksum (Header (1 .. 0)) = 16#FFFF#);
    end Test_Checksums;
+
+   ----------------------
+   -- Test_Connections --
+   ----------------------
+
+   procedure Test_Connections is
+      use Net.Connections;
+
+      End_A : aliased Wire_End (1);
+      End_B : aliased Wire_End (2);
+      LA    : aliased Net.Links.Link (End_A'Access);
+      LB    : aliased Net.Links.Link (End_B'Access);
+      A     : Net.Connections.Connections (LA'Access);
+      B     : Net.Connections.Connections (LB'Access);
+
+      Next_Random : Unsigned_32 := 16#1000_0000#;
+
+      --  What the applications at each end do while the wire runs: A's
+      --  writes To_Write bytes of a pattern to Writer, and closes it
+      --  after them if Writer_Closes; B's reads Reader while Reading,
+      --  checks the pattern, and closes it at the end of the stream if
+      --  Reader_Closes.
+
+      Writer        : Connection_Id := No_Connection;
+      To_Write      : Natural := 0;
+      Written       : Natural := 0;
+      Writer_Closes : Boolean := False;
+      Writer_Closed : Boolean := False;
+      Reader        : Connection_Id := No_Connection;
+      Reading       : Boolean := True;
+      Read_Count    : Natural := 0;
+      Read_Bad      : Boolean := False;
+      Reader_Ended  : Boolean := False;
+      Reader_Closes : Boolean := False;
+
+      HTTP     : constant Port_Number := 80;
+      Nowhere  : constant IPv4_Address := 16#0A_00_02_09#;  --  10.0.2.9
+
+      procedure Clean_Up;
+      --  Abort everything at both ends, free the slots, stop listening,
+      --  and empty the wire.
+
+      procedure Open_Pair
+        (Listener : Valid_Listener_Id;
+         Client   : out Connection_Id;
+         Server   : out Connection_Id);
+      --  Open a connection from A to B's port 80, and accept it.
+
+      function Pattern (N : Natural) return Octet
+      is (Octet ((N * 7 + N / 251) mod 256));
+
+      function Random return Unsigned_32;
+
+      procedure Run (Duration : Time);
+      --  Run the wire, the timers and the applications for Duration.
+
+      procedure Serve;
+
+      procedure Transfer
+        (Client : Connection_Id;
+         Server : Connection_Id;
+         Bytes  : Natural);
+      --  Have A's application write Bytes to Client, and B's read them
+      --  from Server.
+
+      --------------
+      -- Clean_Up --
+      --------------
+
+      procedure Clean_Up is
+      begin
+         A.Abort_All;
+         B.Abort_All;
+         for Id in Valid_Connection_Id loop
+            if A.Is_Owned (Id) then
+               A.Close (Wire_Now, Id);
+            end if;
+            if B.Is_Owned (Id) then
+               B.Close (Wire_Now, Id);
+            end if;
+         end loop;
+         for L in Valid_Listener_Id loop
+            if B.Is_Listening (L) then
+               B.Stop_Listening (Wire_Now, L);
+            end if;
+         end loop;
+         for F of Wire loop
+            F.Used := False;
+         end loop;
+         Writer := No_Connection;
+         Reader := No_Connection;
+         Wire_Loss := 0;
+         Wire_Duplicates := 0;
+         Wire_Jitter := 0;
+         Wire_Drops := (others => 0);
+         Wire_Cut := False;
+      end Clean_Up;
+
+      ---------------
+      -- Open_Pair --
+      ---------------
+
+      procedure Open_Pair
+        (Listener : Valid_Listener_Id;
+         Client   : out Connection_Id;
+         Server   : out Connection_Id)
+      is
+      begin
+         A.Open (Wire_Now, Other_IP, HTTP, Client);
+         Run (200);
+         B.Take_Accepted (Listener, Server);
+      end Open_Pair;
+
+      ------------
+      -- Random --
+      ------------
+
+      function Random return Unsigned_32 is
+         Result : constant Unsigned_32 := Next_Random;
+      begin
+         Next_Random := Next_Random + 16#0101_0101#;
+         return Result;
+      end Random;
+
+      ---------
+      -- Run --
+      ---------
+
+      procedure Run (Duration : Time) is
+         Stop  : constant Time := Wire_Now + Duration;
+         Steps : Natural := 0;
+      begin
+         loop
+            Serve;
+
+            declare
+               Next : Time :=
+                 Time'Min (Time'Min (A.Next_Deadline, B.Next_Deadline),
+                           Time'Min (LA.Next_Deadline, LB.Next_Deadline));
+            begin
+               for F of Wire loop
+                  if F.Used then
+                     Next := Time'Min (Next, F.Due);
+                  end if;
+               end loop;
+               exit when Next > Stop;
+               Wire_Now := Time'Max (Wire_Now, Next);
+            end;
+
+            Steps := Steps + 1;
+            if Steps > 1_000_000 then
+               Check ("the wire runs down", False);
+               exit;
+            end if;
+
+            --  Deliver what is due, in order.
+
+            loop
+               declare
+                  Best : Natural := 0;
+               begin
+                  for I in Wire'Range loop
+                     if Wire (I).Used and then Wire (I).Due <= Wire_Now
+                       and then
+                         (Best = 0
+                          or else Wire (I).Due < Wire (Best).Due
+                          or else (Wire (I).Due = Wire (Best).Due
+                                   and then Wire (I).Order
+                                     < Wire (Best).Order))
+                     then
+                        Best := I;
+                     end if;
+                  end loop;
+                  exit when Best = 0;
+
+                  Wire (Best).Used := False;
+                  declare
+                     Frame : constant Octets :=
+                       Wire (Best).Data (1 .. Wire (Best).Size);
+                  begin
+                     if Wire (Best).To = 1 then
+                        LA.Receive_Frame (Wire_Now, Frame);
+                     else
+                        LB.Receive_Frame (Wire_Now, Frame);
+                     end if;
+                  end;
+               end;
+            end loop;
+
+            if A.Next_Deadline <= Wire_Now then
+               A.Tick (Wire_Now);
+            end if;
+            if B.Next_Deadline <= Wire_Now then
+               B.Tick (Wire_Now);
+            end if;
+            if LA.Next_Deadline <= Wire_Now then
+               LA.Tick (Wire_Now);
+            end if;
+            if LB.Next_Deadline <= Wire_Now then
+               LB.Tick (Wire_Now);
+            end if;
+         end loop;
+         Wire_Now := Stop;
+      end Run;
+
+      -----------
+      -- Serve --
+      -----------
+
+      procedure Serve is
+      begin
+         if Writer /= No_Connection and then A.Is_Owned (Writer) then
+            while Written < To_Write loop
+               declare
+                  Chunk  : constant Natural :=
+                    Natural'Min (1_000, To_Write - Written);
+                  Data   : Octets (1 .. Index (Chunk));
+                  Result : Send_Result;
+               begin
+                  for I in Data'Range loop
+                     Data (I) := Pattern (Written + Natural (I) - 1);
+                  end loop;
+                  A.Send (Wire_Now, Writer, Data, Result);
+                  exit when Result /= Accepted;
+                  Written := Written + Chunk;
+               end;
+            end loop;
+
+            if Writer_Closes and then Written = To_Write
+              and then not Writer_Closed
+            then
+               A.Close (Wire_Now, Writer);
+               Writer_Closed := True;
+            end if;
+         end if;
+
+         if Reading and then Reader /= No_Connection
+           and then B.Is_Owned (Reader)
+         then
+            loop
+               declare
+                  Buffer : Octets (1 .. 700);
+                  Last   : Index;
+                  Result : Receive_Result;
+               begin
+                  B.Receive (Wire_Now, Reader, Buffer, Last, Result);
+                  if Result = End_Of_Stream then
+                     Reader_Ended := True;
+                     if Reader_Closes then
+                        B.Close (Wire_Now, Reader);
+                     end if;
+                  end if;
+                  exit when Result /= Data;
+                  for I in Buffer'First .. Last loop
+                     if Buffer (I) /= Pattern (Read_Count) then
+                        Read_Bad := True;
+                     end if;
+                     Read_Count := Read_Count + 1;
+                  end loop;
+               end;
+            end loop;
+         end if;
+      end Serve;
+
+      --------------
+      -- Transfer --
+      --------------
+
+      procedure Transfer
+        (Client : Connection_Id;
+         Server : Connection_Id;
+         Bytes  : Natural)
+      is
+      begin
+         Writer := Client;
+         To_Write := Bytes;
+         Written := 0;
+         Writer_Closes := False;
+         Writer_Closed := False;
+         Reader := Server;
+         Reading := True;
+         Read_Count := 0;
+         Read_Bad := False;
+         Reader_Ended := False;
+         Reader_Closes := False;
+      end Transfer;
+
+      L       : Listener_Id;
+      C, S    : Connection_Id;
+      Other   : Listener_Id;
+      Other_C : Connection_Id;
+      Ready  : Boolean;
+      Buffer : Octets (1 .. 16);
+      Last   : Index;
+      Got    : Receive_Result;
+      Put    : Send_Result;
+
+   begin
+      LA.Start (Our_MAC);
+      LA.Set_Address (Our_IP, 24, Gateway_IP);
+      LA.Add_Static (Other_IP, Other_MAC);
+      LB.Start (Other_MAC);
+      LB.Set_Address (Other_IP, 24, Gateway_IP);
+      LB.Add_Static (Our_IP, Our_MAC);
+      A.Start (Random'Unrestricted_Access);
+      B.Start (Random'Unrestricted_Access);
+
+      --  Refused: nothing listens.
+
+      A.Open (Wire_Now, Other_IP, 81, C);
+      Check ("open a connection",
+             C /= No_Connection and then A.State (C) = Syn_Sent
+             and then A.Local_Port (C) >= First_Ephemeral);
+      Run (1_000);
+      Check ("a port with no listener refuses it",
+             A.State (C) = Closed and then A.Failure (C) = Refused
+             and then B.Counts.Resets_Sent = 1
+             and then B.Counts.Unmatched = 1);
+      A.Close (Wire_Now, C);
+      Check ("closing it frees it", not A.Is_Owned (C));
+
+      --  The handshake.
+
+      B.Listen (HTTP, L);
+      B.Listen (HTTP, Other);
+      Check ("listen", L /= No_Listener and then B.Is_Listening (L)
+             and then not B.Has_Waiting (L));
+      Check ("only once on a port", Other = No_Listener);
+
+      A.Open (Wire_Now, Other_IP, HTTP, C);
+      Run (100);
+      A.Take_Changed (C, Ready);
+      Check ("the client is established, and told",
+             A.State (C) = Established and then Ready);
+      B.Take_Listener_Changed (L, Ready);
+      Check ("the listener has it waiting, and is told",
+             B.Has_Waiting (L) and then Ready);
+      B.Take_Accepted (L, S);
+      Check ("accept it",
+             S /= No_Connection and then B.Is_Owned (S)
+             and then B.State (S) = Established
+             and then B.Remote (S) = Our_IP
+             and then B.Remote_Port (S) = A.Local_Port (C)
+             and then B.Local_Port (S) = HTTP
+             and then not B.Has_Waiting (L));
+      B.Take_Accepted (L, Other_C);
+      Check ("nothing more to accept", Other_C = No_Connection);
+      Check ("both ends sent their segment size",
+             A.Peer_Segment_Size (C) = 1460
+             and then B.Peer_Segment_Size (S) = 1460);
+      Check ("the round trip of the SYN is measured",
+             A.Smoothed_RTT (C) = 20
+             and then A.Retransmission_Timeout (C) = Min_RTO);
+      Check ("the first window is three segments (RFC 5681)",
+             A.Congestion_Window (C) = 3 * 1460);
+
+      --  A few bytes each way.
+
+      A.Receive (Wire_Now, C, Buffer, Last, Got);
+      Check ("nothing to receive yet",
+             Got = Empty and then Last = Buffer'First - 1);
+      A.Send (Wire_Now, C, (16#68#, 16#69#), Put);
+      Check ("send", Put = Accepted
+             and then A.Send_Space (C) = Buffer_Size - 2);
+      Run (100);
+      B.Receive (Wire_Now, S, Buffer, Last, Got);
+      Check ("receive", Got = Data and then Last = 2
+             and then Buffer (1 .. 2) = (16#68#, 16#69#));
+      Check ("what is acknowledged leaves the send buffer",
+             A.Send_Space (C) = Buffer_Size);
+      B.Send (Wire_Now, S, (1 => 16#21#), Put);
+      Run (100);
+      A.Receive (Wire_Now, C, Buffer, Last, Got);
+      Check ("and back", Got = Data and then Last = 1
+             and then Buffer (1) = 16#21#);
+      declare
+         Long : constant Octets (1 .. Buffer_Size + 1) := (others => 0);
+      begin
+         A.Send (Wire_Now, C, Long, Put);
+         Check ("more than a buffer never fits", Put = Too_Long);
+      end;
+
+      --  A clean transfer.
+
+      Transfer (C, S, 100_000);
+      Run (10_000);
+      Check ("100000 bytes arrive, in order",
+             Read_Count = 100_000 and then not Read_Bad);
+      Check ("with no retransmissions",
+             A.Counts.Timeouts = 0 and then A.Counts.Fast_Retransmits = 0);
+      Check ("and the congestion window grows",
+             A.Congestion_Window (C) > 3 * 1460);
+
+      --  An orderly close: A first, so A waits in Time_Wait.
+
+      Writer := No_Connection;
+      Reader := No_Connection;
+      A.Close (Wire_Now, C);
+      Run (100);
+      B.Receive (Wire_Now, S, Buffer, Last, Got);
+      Check ("the far end sees the end of the stream",
+             Got = End_Of_Stream and then B.State (S) = Close_Wait
+             and then A.State (C) = Fin_Wait_2);
+      B.Send (Wire_Now, S, (1 => 1), Put);
+      Check ("and can still send", Put = Accepted);
+      B.Close (Wire_Now, S);
+      Run (100);
+      Check ("both closed: A in Time_Wait, B's slot freed",
+             A.State (C) = Time_Wait and then B.State (S) = Closed
+             and then not B.Is_Owned (S));
+      Run (2 * Max_Segment_Lifetime - 300);
+      Check ("Time_Wait lasts twice the segment lifetime",
+             A.State (C) = Time_Wait);
+      Run (300);
+      Check ("and then the slot is freed", A.State (C) = Closed);
+
+      --  Loss, duplicates and reordering, with a close at each end.
+
+      Open_Pair (L, C, S);
+      Transfer (C, S, 200_000);
+      Writer_Closes := True;
+      Reader_Closes := True;
+      Wire_Loss := 3;
+      Wire_Duplicates := 3;
+      Wire_Jitter := 15;
+      Run (600_000);
+      Check ("200000 bytes arrive over a bad wire, in order",
+             Read_Count = 200_000 and then not Read_Bad
+             and then Reader_Ended);
+      Check ("after retransmissions",
+             A.Counts.Timeouts + A.Counts.Fast_Retransmits > 0
+             and then Wire_Dropped > 0
+             and then B.Counts.Out_Of_Order > 0);
+      Check ("and both ends close",
+             A.State (C) = Closed and then B.State (S) = Closed);
+      Clean_Up;
+
+      --  One lost segment: fast retransmit, without the timer.
+
+      B.Listen (HTTP, L);
+      Open_Pair (L, C, S);
+      declare
+         Timeouts : constant Net.Connections.Counter := A.Counts.Timeouts;
+         Fast     : constant Net.Connections.Counter :=
+           A.Counts.Fast_Retransmits;
+      begin
+         Transfer (C, S, 60_000);
+         Wire_Drops (1) := Wire_Sent (1) + 10;
+         Run (10_000);
+         Check ("a lost segment is sent again at the third duplicate",
+                A.Counts.Fast_Retransmits = Fast + 1
+                and then A.Counts.Timeouts = Timeouts);
+         Check ("and the transfer completes",
+                Read_Count = 60_000 and then not Read_Bad);
+         Check ("with a smaller threshold",
+                A.Slow_Start_Threshold (C) < 65_535);
+      end;
+      Wire_Drops := (others => 0);
+
+      --  A closed window: B stops reading.
+
+      declare
+         Probes : constant Net.Connections.Counter := A.Counts.Window_Probes;
+      begin
+         Transfer (C, S, 40_000);
+         Reading := False;
+         Run (300_000);
+         Check ("a reader that doesn't read stops the writer",
+                Written < To_Write and then A.State (C) = Established
+                and then A.Send_Space (C) < Buffer_Size);
+         Check ("which probes the window, and keeps the connection",
+                A.Counts.Window_Probes > Probes
+                and then A.Failure (C) = None);
+         Reading := True;
+         Run (120_000);
+         Check ("reading again opens it, and everything arrives",
+                Read_Count = 40_000 and then not Read_Bad);
+      end;
+
+      --  The far end goes silent while data is sent.
+
+      Transfer (C, S, 5_000);
+      Wire_Cut := True;
+      Run (1_100);
+      Check ("a timeout cuts the window to one segment",
+             A.Counts.Timeouts > 0
+             and then A.Congestion_Window (C) = 1460
+             and then A.Retransmission_Timeout (C) = 2 * Min_RTO);
+      Run (400_000);
+      Check ("and in the end the connection times out",
+             A.State (C) = Closed and then A.Failure (C) = Timed_Out);
+      A.Send (Wire_Now, C, (1 => 1), Put);
+      A.Receive (Wire_Now, C, Buffer, Last, Got);
+      Check ("and fails from then on", Put = Failed and then Got = Failed);
+      Clean_Up;
+
+      --  A SYN that is never answered.
+
+      Wire_Cut := True;
+      A.Open (Wire_Now, Other_IP, HTTP, C);
+      Run (14_900);
+      Check ("a SYN is sent again until 15 seconds",
+             A.State (C) = Syn_Sent and then Wire_Sent (1) > 0);
+      Run (200);
+      Check ("then the connection fails",
+             A.State (C) = Closed and then A.Failure (C) = Timed_Out);
+      Clean_Up;
+
+      --  A host that doesn't answer ARP.
+
+      A.Open (Wire_Now, Nowhere, HTTP, C);
+      Run (5_000);
+      Check ("a host that can't be reached",
+             A.State (C) = Closed and then A.Failure (C) = Unreachable);
+      Clean_Up;
+
+      --  Closing with data unread resets the connection.
+
+      B.Listen (HTTP, L);
+      Open_Pair (L, C, S);
+      A.Send (Wire_Now, C, (1, 2, 3), Put);
+      Run (100);
+      B.Close (Wire_Now, S);
+      Run (100);
+      Check ("closing with data unread resets the far end",
+             A.State (C) = Closed and then A.Failure (C) = Reset);
+      Clean_Up;
+
+      --  Sequence numbers that wrap around.
+
+      B.Listen (HTTP, L);
+      Next_Random := 16#FFFF_F000#;
+      Open_Pair (L, C, S);
+      Transfer (C, S, 20_000);
+      Run (10_000);
+      Check ("sequence numbers wrap around",
+             Read_Count = 20_000 and then not Read_Bad);
+      Clean_Up;
+
+      --  The backlog.
+
+      B.Listen (HTTP, L);
+      declare
+         Ids     : array (1 .. Backlog + 1) of Connection_Id;
+         Refused : constant Net.Connections.Counter := B.Counts.Refused_SYNs;
+      begin
+         for I in Ids'Range loop
+            A.Open (Wire_Now, Other_IP, HTTP, Ids (I));
+         end loop;
+         Run (200);
+         Check ("the backlog holds four",
+                (for all I in 1 .. Backlog =>
+                   A.State (Ids (I)) = Established)
+                and then A.State (Ids (Ids'Last)) = Syn_Sent
+                and then B.Counts.Refused_SYNs > Refused);
+         B.Stop_Listening (Wire_Now, L);
+         Run (200);
+         Check ("and they are reset when it stops listening",
+                (for all I in 1 .. Backlog =>
+                   A.Failure (Ids (I)) = Reset));
+      end;
+      Clean_Up;
+
+      --  A restore.
+
+      B.Listen (HTTP, L);
+      Open_Pair (L, C, S);
+      B.Abort_All;
+      Check ("a restore resets the connections",
+             B.State (S) = Closed and then B.Failure (S) = Reset);
+      Check ("and keeps the listeners", B.Is_Listening (L));
+      B.Close (Wire_Now, S);
+      Clean_Up;
+   end Test_Connections;
 
    --------------------
    -- Test_Datagrams --
@@ -1977,6 +2647,228 @@ procedure Test_Net is
    end Test_Pings;
 
    --------------
+   -- Test_TCP --
+   --------------
+
+   procedure Test_TCP is
+      use Net.TCP;
+
+      procedure Seal (Data : in out Octets);
+      --  Write Data's checksum again, after a test has changed it, for a
+      --  segment from Our_IP to Other_IP.
+
+      function Sealed (Data : Octets) return Boolean;
+      --  Whether Data's checksum is the one worked out here, from the
+      --  pseudo-header's bytes, rather than by Net.Checksums.Pseudo_Header.
+
+      ----------
+      -- Seal --
+      ----------
+
+      procedure Seal (Data : in out Octets) is
+      begin
+         Put_16 (Data, Data'First + 16, 0);
+         Put_16 (Data, Data'First + 16,
+                 Net.Checksums.Finish
+                   (Net.Checksums.Add
+                      (Net.Checksums.Pseudo_Header
+                         (Our_IP, Other_IP, Net.IPv4.Protocol_TCP,
+                          Data'Length),
+                       Data)));
+      end Seal;
+
+      ------------
+      -- Sealed --
+      ------------
+
+      function Sealed (Data : Octets) return Boolean is
+         Whole : Octets (1 .. 12 + Data'Length) := (others => 0);
+      begin
+         Put_IPv4 (Whole, 1, Our_IP);
+         Put_IPv4 (Whole, 5, Other_IP);
+         Whole (10) := 6;
+         Put_16 (Whole, 11, Unsigned_16 (Data'Length));
+         Whole (13 .. Whole'Last) := Data;
+         Whole (13 + 16 .. 13 + 17) := (0, 0);
+         return Net.Checksums.Checksum (Whole) = Get_16 (Data, 17);
+      end Sealed;
+
+      Item   : Header;
+      Result : Parse_Result;
+
+   begin
+      declare
+         SYN  : constant Header :=
+           (Source_Port      => 16#C000#,
+            Destination_Port => 80,
+            Sequence         => 16#1234_5678#,
+            Acknowledgement  => 0,
+            Control          => (SYN => True, others => False),
+            Window           => 8192,
+            Urgent           => 0,
+            MSS              => 1460,
+            Header_Length    => 0);
+         Data : Octets (1 .. 24) := (others => 16#EE#);
+      begin
+         Check ("a SYN with a size option has a 24-byte header",
+                Header_Size (SYN) = 24);
+         Put (Data, Our_IP, Other_IP, SYN, (1 .. 0 => 0));
+         Check ("a SYN's header",
+                Get_16 (Data, 1) = 16#C000# and then Get_16 (Data, 3) = 80
+                and then Get_32 (Data, 5) = 16#1234_5678#
+                and then Get_32 (Data, 9) = 0
+                and then Data (13) = 16#60# and then Data (14) = 16#02#
+                and then Get_16 (Data, 15) = 8192
+                and then Get_16 (Data, 19) = 0);
+         Check ("its size option",
+                Data (21 .. 22) = (2, 4) and then Get_16 (Data, 23) = 1460);
+         Check ("its checksum over the pseudo-header", Sealed (Data));
+
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("parse it",
+                Result = Valid and then Item.Source_Port = 16#C000#
+                and then Item.Destination_Port = 80
+                and then Item.Sequence = 16#1234_5678#
+                and then Item.Control = (SYN => True, others => False)
+                and then Item.Window = 8192 and then Item.MSS = 1460
+                and then Item.Header_Length = 24);
+         Check ("a SYN uses one sequence number",
+                Segment_Length (Item, 0) = 1);
+
+         Parse (Data, Our_IP, Gateway_IP, Item, Result);
+         Check ("the pseudo-header's addresses are checked",
+                Result = Bad_Checksum);
+
+         Data (24) := Data (24) + 1;
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("so are the options", Result = Bad_Checksum);
+      end;
+
+      declare
+         Data_Header : constant Header :=
+           (Source_Port      => 80,
+            Destination_Port => 16#C000#,
+            Sequence         => 16#FFFF_FFFE#,
+            Acknowledgement  => 16#1234_5679#,
+            Control          => (ACK | PSH | FIN => True, others => False),
+            Window           => 65_535,
+            Urgent           => 0,
+            MSS              => 0,
+            Header_Length    => 0);
+         Data : Octets (1 .. 23) := (others => 0);
+      begin
+         Put (Data, Our_IP, Other_IP, Data_Header, (16#61#, 16#62#, 16#63#));
+         Check ("a segment with data has a 20-byte header",
+                Data (13) = 16#50# and then Data (14) = 16#19#
+                and then Data (21 .. 23) = (16#61#, 16#62#, 16#63#));
+         Check ("and its checksum", Sealed (Data));
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("parse it",
+                Result = Valid and then Item.Header_Length = 20
+                and then Item.Acknowledgement = 16#1234_5679#
+                and then Item.Control
+                  = (ACK | PSH | FIN => True, others => False)
+                and then Item.MSS = 0);
+         Check ("its data and FIN use four sequence numbers",
+                Segment_Length (Item, 3) = 4);
+
+         Data (16 .. 17) := (0, 0);
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("a checksum of 0 is checked, not none",
+                Result = Bad_Checksum);
+
+         Check ("the ports and sequence number of a quoted segment",
+                Ports_Of (Data (1 .. 8)).Source_Port = 80
+                and then Ports_Of (Data (1 .. 8)).Destination_Port = 16#C000#
+                and then Ports_Of (Data (1 .. 8)).Sequence = 16#FFFF_FFFE#);
+      end;
+
+      declare
+         Data : Octets (1 .. 20) := (others => 0);
+      begin
+         Put (Data, Our_IP, Other_IP,
+              (Control => (RST => True, others => False), others => <>),
+              (1 .. 0 => 0));
+         Check ("a reset", Data (14) = 16#04#);
+         Parse (Data (1 .. 19), Our_IP, Other_IP, Item, Result);
+         Check ("too short", Result = Too_Short);
+         Data (13) := 16#40#;
+         Seal (Data);
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("a data offset under 20 bytes", Result = Bad_Offset);
+         Data (13) := 16#60#;
+         Seal (Data);
+         Parse (Data, Our_IP, Other_IP, Item, Result);
+         Check ("a data offset past the data", Result = Bad_Offset);
+      end;
+
+      declare
+         --  A header with 12 bytes of options, before a byte of data.
+
+         Data : Octets (1 .. 33) := (others => 0);
+
+         procedure Try
+           (Name    : String;
+            Options : Octets;
+            Ok      : Boolean;
+            MSS     : Natural := 0)
+           with Pre => Options'Length = 12;
+
+         ---------
+         -- Try --
+         ---------
+
+         procedure Try
+           (Name    : String;
+            Options : Octets;
+            Ok      : Boolean;
+            MSS     : Natural := 0)
+         is
+         begin
+            Data (13) := 16#80#;
+            Data (21 .. 32) := Options;
+            Data (33) := 16#7A#;
+            Seal (Data);
+            Parse (Data, Our_IP, Other_IP, Item, Result);
+            Check (Name,
+                   (if Ok
+                    then Result = Valid and then Item.MSS = MSS
+                         and then Item.Header_Length = 32
+                    else Result = Bad_Option));
+         end Try;
+
+      begin
+         Put (Data (1 .. 20), Our_IP, Other_IP, (others => <>),
+              (1 .. 0 => 0));
+         Try ("no-operations before the size option",
+              (1, 1, 2, 4, 16#05#, 16#B4#, 0, 0, 0, 0, 0, 0), True, 1460);
+         Try ("an unknown option is skipped",
+              (8, 10, 1, 2, 3, 4, 5, 6, 7, 8, 2, 2), False);
+         Try ("an option past the header",
+              (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8, 3), False);
+         Try ("an option with a length under 2",
+              (1, 8, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0), False);
+         Try ("a kind with no room for its length",
+              (1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 8), False);
+         Try ("a size option of the wrong length",
+              (2, 3, 16#05#, 0, 0, 0, 0, 0, 0, 0, 0, 0), False);
+         Try ("an unknown option, then the size",
+              (8, 6, 1, 2, 3, 4, 2, 4, 16#02#, 16#18#, 0, 0), True, 536);
+         Try ("nothing is read after the end of the options",
+              (0, 8, 1, 2, 3, 4, 2, 3, 0, 0, 0, 0), True, 0);
+      end;
+
+      Check ("1 is before 2", Before (1, 2) and then not Before (2, 1));
+      Check ("nothing is before itself",
+             not Before (7, 7) and then At_Or_Before (7, 7));
+      Check ("numbers wrap around",
+             Before (16#FFFF_FFF0#, 5) and then not Before (5, 16#FFFF_FFF0#)
+             and then At_Or_Before (16#FFFF_FFFF#, 0));
+      Check ("of two numbers half the space apart, neither is first",
+             not Before (0, 2 ** 31) and then not Before (2 ** 31, 0));
+   end Test_TCP;
+
+   --------------
    -- Test_UDP --
    --------------
 
@@ -2047,6 +2939,16 @@ procedure Test_Net is
       Item.Unreachable_Size := Payload'Length;
    end Unreachable;
 
+   -----------------
+   -- Wire_Random --
+   -----------------
+
+   function Wire_Random (Bound : Positive) return Natural is
+   begin
+      Wire_Seed := Wire_Seed * 1_103_515_245 + 12_345;
+      return Natural (Wire_Seed / 65_536) mod Bound;
+   end Wire_Random;
+
 begin
    Test_Addresses;
    Test_Checksums;
@@ -2060,6 +2962,8 @@ begin
    Test_Pings;
    Test_UDP;
    Test_Datagrams;
+   Test_TCP;
+   Test_Connections;
    Test_DHCP;
    Test_DHCP_Client;
 

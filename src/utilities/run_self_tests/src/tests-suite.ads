@@ -120,6 +120,7 @@ package Tests.Suite is
                    Tests.Replacement.Replace_User_Test'Access,
                    Tests.Network.Echo_Test'Access,
                    Tests.Network.Datagram_Test'Access,
+                   Tests.Network.Connection_Test'Access,
                    Tests.Network.Resolver_Test'Access,
                    Tests.Signed.Signed_Test'Access);
 

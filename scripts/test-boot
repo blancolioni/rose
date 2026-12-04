@@ -544,6 +544,50 @@ type_text "cat x:y
 wait_for_console "knows no scheme" 20 "$mark" \
     || fail "petal did not refuse a scheme"
 
+# Ada.Text_IO opens files by name in the current directory (ADR 0045,
+# #1124). text_file_test creates, writes, adds to and reads back a file,
+# and checks the names and the Delete that must be refused. A command
+# that fails part way, or completes with the file still open, commits
+# nothing: -c checks that the file still holds what the first run left,
+# and that the file created part way is empty. In //system, which is
+# fixed, petal refuses the writable current directory.
+echo "Opening files by name"
+mark=$(console_mark)
+type_text "text_file_test tft
+"
+wait_for_console "^text file test passed" 30 "$mark" \
+    || { console_since "$mark"; fail "text_file_test failed"; }
+mark=$(console_mark)
+type_text "text_file_test -f tft
+"
+wait_for_console "^text file test failing part way" 30 "$mark" \
+    || { console_since "$mark"; fail "text_file_test -f did not run"; }
+mark=$(console_mark)
+type_text "text_file_test -c tft
+"
+wait_for_console "^text file check passed" 30 "$mark" \
+    || { console_since "$mark"; fail "a failed command committed its files"; }
+mark=$(console_mark)
+type_text "text_file_test -l tft
+"
+wait_for_console "^text file test leaving the file open" 30 "$mark" \
+    || { console_since "$mark"; fail "text_file_test -l did not run"; }
+mark=$(console_mark)
+type_text "text_file_test -c tft
+"
+wait_for_console "^text file check passed" 30 "$mark" \
+    || { console_since "$mark"; fail "a file left open was committed"; }
+mark=$(console_mark)
+type_text "cd //system
+"
+type_text "text_file_test tft
+"
+wait_for_console "writes to the current directory, which is fixed" 20 \
+    "$mark" \
+    || { console_since "$mark"; fail "petal gave a writable //system"; }
+type_text "cd
+"
+
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 # A word that isn't an address names no host.
