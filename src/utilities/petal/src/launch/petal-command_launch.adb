@@ -317,6 +317,13 @@ package body Petal.Command_Launch is
          Network   : Boolean := False;
          --  Cap is a Host or a Service that petal got for the command, and
          --  deletes when it ends (#1188).
+         Path      : Slice;
+         --  The word in the command line that named the file to read, or
+         --  the directory to make a version in.
+         Into_Directory : Boolean := False;
+         --  A version argument whose word named a directory: the version
+         --  is made in it once every word is bound, named after the one
+         --  file that the command reads (#1384).
       end record;
    --  The value bound to an argument: a data word, the text of a String
    --  in the command line or in the signature's default, or the cap of
@@ -1601,6 +1608,9 @@ package body Petal.Command_Launch is
                      use all type Petal.Session.File_Lookup;
                      Result : Petal.Session.File_Lookup;
                   begin
+                     if From_Line then
+                        Value.Path := Where;
+                     end if;
                      Petal.Session.Open_Reader (Text, Value.Cap, Result);
                      case Result is
                         when File_Found =>
@@ -1620,6 +1630,9 @@ package body Petal.Command_Launch is
                      use all type Petal.Session.File_Lookup;
                      Result : Petal.Session.File_Lookup;
                   begin
+                     if From_Line then
+                        Value.Path := Where;
+                     end if;
                      Petal.Session.Find_File
                        (Text, Is_Writable_File (Item, Argument), Value.Cap,
                         Result);
@@ -1644,7 +1657,23 @@ package body Petal.Command_Launch is
                         when Version_Made =>
                            null;
                         when Not_A_Version_File =>
-                           Fail ("'" & Text & "' is not a file");
+
+                           --  A directory: the version is made in it, and
+                           --  named once every word is bound (#1384).
+
+                           declare
+                              Grant : Rose.Capabilities.Capability;
+                              Found : Boolean;
+                           begin
+                              Petal.Session.Find_Grant
+                                (Text, False, Grant, Found);
+                              if Found and then From_Line then
+                                 Value.Into_Directory := True;
+                                 Value.Path := Where;
+                              else
+                                 Fail ("'" & Text & "' is not a file");
+                              end if;
+                           end;
                         when No_Version =>
                            Fail ("cannot write '" & Text & "'");
                         when Bad_Path =>
@@ -1656,8 +1685,8 @@ package body Petal.Command_Launch is
                         & ": only in Directory, in Writable_Directory, in"
                         & " File, in Writable_File, in"
                         & " Transactional_Writable_File, in Network.Host,"
-                        & " in Network.Service and in Reader :="
-                        & " Standard_Input arguments are supported");
+                        & " in Network.Service and in Reader arguments are"
+                        & " supported");
                end if;
          end case;
       end Set_Value;
@@ -1947,6 +1976,73 @@ package body Petal.Command_Launch is
                Fail ("missing argument " & Argument_Name (Index));
             end if;
          end;
+      end loop;
+
+      --  A version argument given a directory (#1384): the file in it is
+      --  named after the last segment of the word of the one file that
+      --  the command reads, a Reader or a File named in the command line.
+      --  With none, or more than one, there is no name to give it.
+
+      for Index in 1 .. Item.Argument_Count loop
+         exit when Failed;
+         if Values (Index).Into_Directory then
+            declare
+               use all type Petal.Session.Version_Lookup;
+               Directory : constant String :=
+                 Line (Values (Index).Path.First .. Values (Index).Path.Last);
+               Base      : constant String :=
+                 (if Directory (Directory'Last) = '/'
+                  then Directory (Directory'First .. Directory'Last - 1)
+                  else Directory);
+               Source    : Natural := 0;
+               Sources   : Natural := 0;
+               Result    : Petal.Session.Version_Lookup;
+            begin
+               for Other in 1 .. Item.Argument_Count loop
+                  if Other /= Index
+                    and then (Is_Input_Stream (Item, Item.Arguments (Other))
+                              or else Is_In_File
+                                        (Item, Item.Arguments (Other)))
+                    and then Values (Other).Path.Last
+                               >= Values (Other).Path.First
+                  then
+                     Sources := Sources + 1;
+                     Source := Other;
+                  end if;
+               end loop;
+
+               if Sources /= 1 then
+                  Fail ("'" & Directory & "' is a directory");
+               else
+                  declare
+                     Word : constant String :=
+                       Line (Values (Source).Path.First
+                             .. Values (Source).Path.Last);
+                     Name : constant String :=
+                       Petal.Command_Lines.Last_Segment (Word);
+                     Path : constant String := Base & "/" & Name;
+                  begin
+                     if Name = "" then
+                        Fail ("'" & Word & "' has no name for a file in '"
+                              & Directory & "': name the file");
+                     else
+                        Petal.Session.New_Version
+                          (Path, Values (Index).Cap, Result);
+                        case Result is
+                           when Version_Made =>
+                              null;
+                           when Not_A_Version_File =>
+                              Fail ("'" & Path & "' is not a file");
+                           when No_Version =>
+                              Fail ("cannot write '" & Path & "'");
+                           when Bad_Path =>
+                              Fail (Petal.Session.Path_Error);
+                        end case;
+                     end if;
+                  end;
+               end if;
+            end;
+         end if;
       end loop;
 
       --  A background job can't read the console, which would take the

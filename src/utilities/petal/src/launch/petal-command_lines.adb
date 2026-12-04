@@ -42,6 +42,49 @@ package body Petal.Command_Lines is
       Result := Pipeline;
    end Find_Stages;
 
+   ------------------
+   -- Last_Segment --
+   ------------------
+
+   function Last_Segment (Word : String) return String is
+      Slash     : Natural := 0;
+      Authority : Natural := 0;
+      --  The second "/" of a "//" that starts an authority: at the start
+      --  of Word, or after a scheme's ":".
+      Colon     : Natural := 0;
+   begin
+      for I in Word'Range loop
+         if Word (I) = '/' then
+            Slash := I;
+         elsif Word (I) = ':' and then Slash = 0 and then Colon = 0 then
+            Colon := I;
+         end if;
+      end loop;
+
+      if Word'Length >= 2 and then Word (Word'First .. Word'First + 1) = "//"
+      then
+         Authority := Word'First + 1;
+      elsif Colon > 0 and then Colon + 2 <= Word'Last
+        and then Word (Colon + 1 .. Colon + 2) = "//"
+      then
+         Authority := Colon + 2;
+      end if;
+
+      if Slash > 0 and then Slash = Authority then
+         return "";
+      end if;
+
+      declare
+         Name : constant String := Word (Slash + 1 .. Word'Last);
+      begin
+         if Name = "" or else Name = "." or else Name = ".." then
+            return "";
+         else
+            return Name;
+         end if;
+      end;
+   end Last_Segment;
+
    -----------
    -- Split --
    -----------

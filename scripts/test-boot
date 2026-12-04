@@ -504,6 +504,20 @@ type_text "copy no-such-file other-copy
 wait_for_console "no file named 'no-such-file'" 20 "$mark" \
     || { console_since "$mark"; fail "copy of a missing file was not refused"; }
 
+# A directory as the target: the file in it is named after the source
+# (#1384), and a directory that can't be written is refused.
+mark=$(console_mark)
+type_text "copy //system/version .
+"
+type_text "cat version
+"
+wait_for_console "^Rose Version " 20 "$mark" \
+    || { console_since "$mark"; fail "copy into . did not make version"; }
+type_text "copy version-copy //system
+"
+wait_for_console "cannot write '//system/version-copy'" 20 "$mark" \
+    || { console_since "$mark"; fail "copy into //system was not refused"; }
+
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.
 echo "Using paths"
