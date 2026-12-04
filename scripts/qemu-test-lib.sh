@@ -48,11 +48,13 @@ fail () {
 start_qemu () {
     # The machine is the one that the scripts in qemu boot, with a virtio
     # network card on QEMU's user-mode network in place of QEMU's default
-    # e1000 (#293).
+    # e1000 (#293). QEMU runs cat for each TCP connection to 10.0.2.100
+    # port 7, an echo server for the self tests' connection test (#301).
     rm -f "$MONITOR"
     qemu-system-i386 -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
         -serial file:"$CONSOLE" \
-        -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
+        -netdev user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat \
+        -device virtio-net-pci,netdev=net0 \
         -monitor unix:"$MONITOR",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
