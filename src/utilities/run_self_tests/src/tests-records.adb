@@ -203,9 +203,11 @@ package body Tests.Records is
          Write_List (File, 2);
          if Rows.Type_Id /= Core_Files.File_Info_Type_Id
            or else Rows.Row_Count /= 2
-           or else Rows.Field_Count /= 3
+           or else Rows.Field_Count /= 5
            or else Rows.Field_Name (1) /= "name"
            or else Rows.Field_Name (3) /= "size"
+           or else Rows.Field_Name (4) /= "created"
+           or else Rows.Field_Name (5) /= "modified"
            or else Rows.Field_Kind (2) /= Enumeration_Value
            or else Rows.Field_Kind (3) /= Unsigned_Value
          then
