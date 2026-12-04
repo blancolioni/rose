@@ -5,11 +5,12 @@ Command Rose.Core.Copy : Streams.Standard_Error
           current directory, which is replaced if it exists and made if
           it doesn't. Copy commits TARGET only once the copy is complete
           (ADR 0026), so a copy that fails leaves TARGET as it was, or
-          empty if it was made.
+          empty if it was made. If TARGET is a directory, the file in it
+          is named after the last part of SOURCE.
           """
 is
    Source : in Streams.Reader
      with Help => "what to copy";
    Target : in Files.Transactional_Writable_File
-     with Help => "the file to write";
+     with Help => "the file to write, or the directory to write it in";
 end Rose.Core.Copy;
