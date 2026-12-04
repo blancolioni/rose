@@ -25,7 +25,8 @@
 #      pointer-trace on the kernel's command line: so the mouse works
 #      after a restore, which sets it up again (#588); then types
 #      Ctrl+Alt+D, which moves the console onto the display server, and
-#      a command there, and Ctrl+Alt+D again, which moves it back (#655);
+#      a command there, opens windows, more than a session's eight slots
+#      in all (#1388), and Ctrl+Alt+D again, which moves it back (#655);
 #   3. in the middle of 2, once the console is on the display server and
 #      dial's window has the focus, waits for a checkpoint, stops the
 #      machine, and boots again, which restores the session: the whole
@@ -463,6 +464,27 @@ face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
     || fail "the cancelled dial's face is still on the screen (${face:-no} pixels)"
 wait_for "^dial: cancelled" 20 || fail "petal didn't cancel dial"
+
+# More windows than a session's eight slots (#1388). The console keeps a
+# closed window's slot until every slot is full, and then forgets the
+# closed ones. Each terminal window here takes the focus, and Ctrl+Alt+W
+# closes it, which gives the focus back to the console, the first window.
+# Nine of them, after the windows above, fill every slot at least once,
+# so a window opens only if the console forgets closed windows without
+# releasing them again.
+echo "Opening and closing more windows than a session's slots"
+opened=0
+while [ $opened -lt 9 ]; do
+    mark=$(console_mark)
+    type_text "terminal
+"
+    wait_for_console "^window: open\$" 30 "$mark" \
+        || fail "window $((opened + 1)) of 9 didn't open"
+    sleep 5
+    monitor "sendkey ctrl-alt-w"
+    sleep 5
+    opened=$((opened + 1))
+done
 
 echo "Moving the console back onto the screen"
 mark=$(console_mark)

@@ -5,6 +5,8 @@ with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Files.Writable_Directory;
 
+private with Ada.Strings.Unbounded;
+
 private with Rose.Interfaces.Files.Directory.Client;
 private with Rose.Interfaces.Files.Fixed_Directory.Client;
 private with Rose.Interfaces.Files.Writable_Directory.Client;
@@ -67,10 +69,8 @@ package Rose.Paths is
    function Current_View return View
      with Pre => Has_Current_Directory;
 
-   --  The table of names (ADR 0045, section 4).
-
-   Max_Names       : constant := 16;
-   Max_Name_Length : constant := 32;
+   --  The table of names (ADR 0045, section 4). It holds as many names
+   --  as the program adds, of any length.
 
    procedure Add_Name
      (Name      : String;
@@ -79,12 +79,12 @@ package Rose.Paths is
    --  Name Directory in the table, so that //Name starts from it, with
    --  the view its type has. A name already in the table is given the new
    --  directory. Directory's caps stay the caller's, who must keep them
-   --  while the name is in the table. Raises Name_Error if Name is empty,
-   --  longer than Max_Name_Length, or has a "/" or a ":", and Use_Error
-   --  if the table is full.
+   --  while the name is in the table. Raises Name_Error if Name is empty
+   --  or has a "/" or a ":", and Use_Error if Directory has no cap.
 
    procedure Remove_Name (Name : String);
-   --  Take Name out of the table, if it is there.
+   --  Take Name out of the table, if it is there. A Location that Find
+   --  left in the named directory must be released first.
 
    --  Where a path leads.
 
@@ -153,8 +153,7 @@ private
          --  The directory that the walk opened, if Owned.
          Current   : Handle_Access;
          --  The directory: Own, the current directory, or a name's.
-         Name      : String (1 .. Max_Name_Length * 4);
-         Name_Last : Natural := 0;
+         Name      : Ada.Strings.Unbounded.Unbounded_String;
          Has_Name  : Boolean := False;
       end record;
 

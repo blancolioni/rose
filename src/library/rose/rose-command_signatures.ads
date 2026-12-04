@@ -265,15 +265,23 @@ package Rose.Command_Signatures is
       return Boolean
    is (Argument.Of_Type = Interface_Type
        and then Argument.Mode = In_Mode
+       and then Value (Item, Argument.Interface_Name) = "Streams.Reader");
+   --  True if Argument is an in Reader (#395; idle#52; #1385). It names a
+   --  file, which the shell opens a reader on. The command is given the
+   --  Read cap, as it is for the Standard_Input role, and can't tell a
+   --  file from standard input.
+
+   function Defaults_To_Standard_Input
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Is_Input_Stream (Item, Argument)
        and then Argument.Has_Default
        and then Value (Item, Argument.Default)
                   = "Streams.Standard_Input");
-   --  True if Argument is an in Reader whose default is standard input
-   --  (#395; idle#52). It names a file in the current directory, which
-   --  the shell opens a reader on, or if it is not given, it is the
-   --  shell's own standard input. The command is given the Read cap of
-   --  either, as it is for the Standard_Input role, and can't tell which
-   --  it has.
+   --  True if Argument is an in Reader whose default is standard input.
+   --  If it is not given, it is the shell's own standard input, or a
+   --  pipe. A Reader without a default must be given.
 
    function Is_Output_Stream
      (Item     : Signature;
