@@ -25,6 +25,7 @@ package body Tests.Network is
    Gateway     : constant String := "10.0.2.2";
    Nobody      : constant String := "10.0.2.99";
    Name_Server : constant String := "10.0.2.3";
+   Echo_Server : constant String := "10.0.2.100";
 
    Datagram_Bit : constant := 17;
    --  The signal bit that the datagram endpoint is Notified with. The
@@ -34,6 +35,106 @@ package body Tests.Network is
    function Network_Ready return Boolean;
    --  Whether the roles and an address are there: if not, report why the
    --  test is skipped.
+
+   ---------------------
+   -- Connection_Test --
+   ---------------------
+
+   function Connection_Test return Boolean is
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+   begin
+      Ada.Text_IO.Put ("Network connection test");
+
+      if not Network_Ready then
+         return True;
+      end if;
+
+      declare
+         use Ada.Streams;
+
+         Hosts : Rose.Interfaces.Network.Remote_Hosts.Client
+           .Remote_Hosts_Client :=
+             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
+               (Tests.Registry.Remote_Hosts);
+      begin
+         declare
+            Host       : Rose.Interfaces.Network.Host.Host_Object'Class :=
+              Hosts.Get_Host (Echo_Server);
+            Service    : Rose.Interfaces.Network.Service.Service_Object'Class
+              := Host.Get_Service (7);
+            Connection : Rose.Interfaces.Network.Connection
+              .Connection_Object'Class := Service.Connect;
+            Message    : Stream_Element_Array (1 .. 3_000);
+            Reply      : Stream_Element_Array (1 .. 3_000) := (others => 0);
+            Got        : Stream_Element_Offset := 0;
+            Last       : Stream_Element_Offset;
+         begin
+            for I in Message'Range loop
+               Message (I) := Stream_Element (I mod 251);
+            end loop;
+
+            Connection.Write (Message);
+            while Got < Reply'Last loop
+               Connection.Read (Reply (Got + 1 .. Reply'Last), Last);
+               exit when Last <= Got;
+               Got := Last;
+            end loop;
+
+            Check ("the echo gave" & Natural'Image (Natural (Got))
+                   & " of 3000 bytes",
+                   Got = Reply'Last);
+            Check ("the echo differs", Reply = Message);
+
+            Connection.Release;
+            begin
+               Connection.Write (Message (1 .. 1));
+               Check ("a write after Release", False);
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Check ("the connection to " & Echo_Server & " port 7 failed",
+                      False);
+         end;
+
+         declare
+            Host    : Rose.Interfaces.Network.Host.Host_Object'Class :=
+              Hosts.Get_Host (Gateway);
+            Service : Rose.Interfaces.Network.Service.Service_Object'Class :=
+              Host.Get_Service (1);
+         begin
+            declare
+               Connection : Rose.Interfaces.Network.Connection
+                 .Connection_Object'Class := Service.Connect;
+               pragma Unreferenced (Connection);
+            begin
+               Check ("a connection to " & Gateway & " port 1", False);
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+      end;
+
+      return Passed;
+   end Connection_Test;
 
    -------------------
    -- Datagram_Test --
@@ -92,22 +193,6 @@ package body Tests.Network is
            (16#12#, 16#98#, 16#01#, 16#00#, 0, 1, 0, 0, 0, 0, 0, 0,
             0, 0, 2, 0, 1);
       begin
-         declare
-            Service : Rose.Interfaces.Network.Service.Service_Object'Class
-              := Host.Get_Service (53);
-         begin
-            declare
-               Connection : Rose.Interfaces.Network.Connection
-                 .Connection_Object'Class := Service.Connect;
-               pragma Unreferenced (Connection);
-            begin
-               Check ("a connection before TCP", False);
-            end;
-         exception
-            when Rose.Interfaces.Objects.Invocation_Error =>
-               null;
-         end;
-
          declare
             Service : Rose.Interfaces.Network.Service.Service_Object'Class
               := Host.Get_Service (53);
