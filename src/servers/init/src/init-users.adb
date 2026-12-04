@@ -603,16 +603,23 @@ package body Init.Users is
 
       --  Its roles' caps, as src/utilities/auth/rose-core-auth.idl
       --  declares them, each named (ADR 0052); its argument Kinds; and
-      --  its results Auth, Admin and Control.
+      --  its results Auth, Admin and Control. There are more than four
+      --  caps, so they are named first and sent together.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Create_Endpoint", Create_Endpoint);
-      Rose.Launch_Calls.Send_Cap (Params, "Commands.Find_Command", Commands);
-      Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
-      Rose.Launch_Calls.Send_Cap (Params, "Time.Clock_Service", Clock);
-      Rose.Launch_Calls.Send_Cap (Params, "Kinds", Kinds);
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Cap_Set_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Kinds");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Commands,
+          Cap_Sets,
+          Clock,
+          Kinds));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);
