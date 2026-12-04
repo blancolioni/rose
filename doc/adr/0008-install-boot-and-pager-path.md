@@ -1,6 +1,7 @@
 # 8. An install boot, and a hard-disk boot with only the pager path
 
 - **Status:** Accepted
+- **Amended by:** #1378, the timer (section 5)
 - **Date:** 2026-10-27
 - **Related:** #321 (partition layout), #322 (booting from hd0), #327 and #348 (fresh pages after a restore), #305 (allocating storage on first write), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (persistent console)
 
@@ -85,6 +86,8 @@ If there is no checkpoint to restore, the hard-disk boot stops and says to boot 
 ### 5. Timers on the pager path
 
 `checkpoint` uses `timer` to schedule checkpoints, and `ata` uses it for timeouts. A persistent `timer` can't serve the pager path. The pager path instead uses the kernel's set-timeout and get-ticks caps directly, which is all `timer` wraps. The persistent `timer` serves everything else, and its pending timeouts are saved with it.
+
+Amended by #1378. The persistent `timer` hasn't been made: `timer` is still a boot module, with a fixed object id, and `ata` is given it at boot. The caps that persistent processes hold to it keep working across a restore, but it starts again with no timers, so every timer set before the checkpoint is lost. Until it is handed over to a persistent process (#1379), a persistent client sets its timers again in `Restored`, as `net`, `dns` and `dial` do. The client deletes its old cap for destroying a timer, and doesn't call `Destroy` through it, since its identifier may now name another process's timer.
 
 ### 6. Rebooting
 

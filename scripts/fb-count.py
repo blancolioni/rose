@@ -5,10 +5,12 @@ test-screen uses it to see what a graphical command drew, such as dial's
 face (#1330), and that it has gone once the window is closed.  The screen
 dump is fb-text.py's.
 
-Usage: fb-count.py MONITOR RED GREEN BLUE
+Usage: fb-count.py MONITOR RED GREEN BLUE [--centre]
 
 MONITOR is QEMU's monitor socket.  It writes the number of pixels whose
-colour is exactly RED, GREEN, BLUE, each from 0 to 255.
+colour is exactly RED, GREEN, BLUE, each from 0 to 255.  With --centre,
+it writes the mean column and row of those pixels after the count, so
+that test-screen can see dial's second hand move (#1378).
 """
 
 import importlib.util
@@ -28,8 +30,10 @@ def fb_text():
 
 
 def main():
-    if len(sys.argv) != 5:
-        print("usage: fb-count.py MONITOR RED GREEN BLUE", file=sys.stderr)
+    centre = sys.argv[5:] == ["--centre"]
+    if len(sys.argv) != 5 and not centre:
+        print("usage: fb-count.py MONITOR RED GREEN BLUE [--centre]",
+              file=sys.stderr)
         return 2
 
     colour = bytes(int(value) for value in sys.argv[2:5])
@@ -39,10 +43,20 @@ def main():
         return 1
 
     count = 0
+    columns = 0
+    rows = 0
     for offset in range(0, width * height * 3, 3):
         if pixels[offset:offset + 3] == colour:
             count += 1
-    print(count)
+            columns += (offset // 3) % width
+            rows += (offset // 3) // width
+    if centre:
+        if count == 0:
+            print("0 0 0")
+        else:
+            print(count, columns // count, rows // count)
+    else:
+        print(count)
     return 0
 
 

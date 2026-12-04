@@ -1,0 +1,17 @@
+command Rose.Core.Hold_Timer
+  : Caps.Create_Endpoint, Streams.Standard_Output, Caps.Create_Signal,
+    Time.Timer_Service
+  with Summary     => "Keep a timer set across a restore.",
+       Description => """
+          Hold_Timer is a test of the timer across a restore (#1378).
+          Init launches it on a new install. It sets a timer for two
+          seconds, which signals it, and sets it again each time it
+          fires. The timer is a boot module, and loses its timers at
+          every boot, so each time Hold_Timer is restored it sets its
+          timer again, and writes to standard output when it fires. When
+          the timer is handed over to a persistent process (#1379), it
+          can stop setting it again. It never completes.
+          """,
+       Server      => Timer_Holder.Start_Server
+is
+end Rose.Core.Hold_Timer;

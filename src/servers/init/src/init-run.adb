@@ -458,6 +458,20 @@ package body Init.Run is
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: hold_cap_set did not start" & NL);
          end if;
+
+         --  A persistent holder of a timer, which says after a restore
+         --  that its timer fired (#1378).
+
+         if not Init.Self_Tests.Start_Timer_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap,
+            Create_Signal   => Rose.Init_Capabilities.Create_Signal_Cap,
+            Timer           => Init.Boot.Timer_Interface_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: hold_timer did not start" & NL);
+         end if;
       end Run_Install_Tests;
 
       ---------------------
