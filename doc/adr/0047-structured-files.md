@@ -127,7 +127,7 @@ Rose already avoids this in two places. A program finds out what it was given fr
 ## Open questions
 
 - **Large values,** such as an image in a configuration leaf. ADR 0042 reads them through `Get_Reader`, and they may need a value kind of their own.
-- **Colours,** which ADR 0042 spells `#rrggbb`: a value kind, or a spelling of an unsigned word.
+- **Colours,** which ADR 0042 spells `#rrggbb`: answered by #732. A colour is a spelling of `Rose.Configuration`'s, `#rrggbb` in either case, read as an unsigned 24-bit value. It isn't a value kind of its own, and one can be added if a record field needs it.
 - **How petal learns a file's kind.** It can read `Entry_Kind` from a directory that has it, but some directories, such as `isofs`'s, don't, and asking a directory whether it does is a probe.
 - **How a creator reaches the kind's writable interface.** `Create_File_Of_Kind (Name, Kind)` returns a `Files.Writable_File`, and generated conversions only go from an interface to its ancestors. The creator knows the kind it asked for, and can open the kind's client on the cap it was given, which nothing checks; a create for each kind would be checked, but would change the directory's interface with every kind.
 - **Changing a file's kind,** such as serving a list written with `>` as records: whether petal creates a file of the records kind when a command's output carries records, or a command converts one.

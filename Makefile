@@ -47,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -141,6 +141,14 @@ test-drawing:
 test-launch-manifests:
 	cd src/library/rose/tests 	    && gprbuild -q -P launch_manifests_tests.gpr 	    && ./build/test_launch_manifests
 
+# The tests of the paths and value spellings of a configuration
+# (ADR 0042, #732), built and run on the host, in a few seconds.  CI
+# runs them.
+test-configuration:
+	cd src/library/rose/tests \
+	    && gprbuild -q -P configuration_text_tests.gpr \
+	    && ./build/test_configuration_text
+
 # The tests of the store's block map and free map (ADR 0038, #504), built
 # and run on the host, in a few seconds.  CI runs them.
 # Commands built for the host's own Ada run-time, to test them without
@@ -163,8 +171,20 @@ host-commands:
 	    $(MAKE) -C src/tests/$$command host || exit 1; \
 	done
 
-test-host: host-commands
+# HAC, the HAC Ada Compiler (#1332), built for the host from the git
+# submodule src/utilities/hac/hac with src/utilities/hac/hac.gpr, which
+# chooses the same sources as the hac command for Rose will. test-host
+# runs HAC's own tests with it (scripts/test-hac). An existing checkout
+# gets the submodule with "git submodule update --init".
+host-hac:
+	@test -f src/utilities/hac/hac/src/hat.ads || { \
+	    echo "host-hac: no HAC sources in src/utilities/hac/hac:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -q -p -P src/utilities/hac/hac.gpr
+
+test-host: host-commands host-hac
 	sh ./scripts/test-host
+	python3 ./scripts/test-hac
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \

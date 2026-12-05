@@ -262,6 +262,12 @@ package body Trellis_Server is
    --  section 5), so the buffers, and the clients' caps to them, outlive
    --  the handover.
 
+   Bank        : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+   Bank_Opened : Boolean := False;
+   --  The client of Buffers, opened when the first buffer is reserved,
+   --  and kept: a client fetches the caps for its calls when it is first
+   --  used, and a new one each time would hold more (#1408).
+
    Service_Cap : Rose.Capabilities.Capability :=
                    Rose.Capabilities.Null_Capability;
    --  The cap set server's Constructor, for Rose.Replacement.
@@ -325,6 +331,11 @@ package body Trellis_Server is
    Root_Events_Cap : Rose.Capabilities.Capability :=
                        Rose.Capabilities.Null_Capability;
    Root_Address  : System.Address := System.Null_Address;
+   Root_Buffer   : Rose.Interfaces.Storage.Region_Access.Client
+     .Region_Access_Client;
+   Root_Mapped   : Boolean := False;
+   --  The root's buffer, mapped at Root_Address, if Root_Mapped. It is
+   --  closed when the root gives a new one.
    Root_Width    : Natural := 0;
    Root_Height   : Natural := 0;
 
@@ -499,7 +510,18 @@ package body Trellis_Server is
    --  The root has signalled: read its events until there are none.
 
    procedure Free (Item : in out Buffer);
-   --  Unmap and release Item, if it is a buffer.
+   --  Unmap and release Item, if it is a buffer, and delete its caps.
+
+   procedure Forget_Signal (Signal : in out Rose.Capabilities.Capability);
+   --  Delete Signal, a client's signal cap that trellis no longer uses,
+   --  if it isn't null, and make it null.
+
+   function Map_Region
+     (Access_Cap : Rose.Capabilities.Capability)
+      return System.Address;
+   --  Map the region that Access_Cap gives access to, and keep only
+   --  Access_Cap: the caps that the mapping fetched for the region's
+   --  calls are deleted.
 
    function New_Buffer (Area : Trellis_Layout.Rectangle) return Buffer;
    --  Reserve a buffer the size of Area from trellis's own bank, and map
@@ -819,6 +841,18 @@ package body Trellis_Server is
    is (Rose.Interfaces.Streams.Reader.Client.From_Cap
          (Readers (Window_Of (Item.Index)).Reader_Cap));
 
+   -------------------
+   -- Forget_Signal --
+   -------------------
+
+   procedure Forget_Signal (Signal : in out Rose.Capabilities.Capability) is
+   begin
+      if Signal /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Signal);
+         Signal := Rose.Capabilities.Null_Capability;
+      end if;
+   end Forget_Signal;
+
    ----------
    -- Free --
    ----------
@@ -829,14 +863,20 @@ package body Trellis_Server is
          Rose.Shared_Regions.Unmap (Item.Address);
       end if;
 
+      --  Closing the region releases it, and deletes Item.Region and the
+      --  caps that the release fetched for the region's calls.
+
       if Item.Region /= Rose.Capabilities.Null_Capability then
          declare
-            Region : Rose.Interfaces.Storage.Region.Client.Region_Client :=
-                       Rose.Interfaces.Storage.Region.Client.From_Cap
-                         (Item.Region);
+            Region : Rose.Interfaces.Storage.Region.Client.Region_Client;
          begin
-            Region.Release;
+            Rose.Interfaces.Storage.Region.Client.Open (Region, Item.Region);
+            Rose.Interfaces.Storage.Region.Client.Close (Region);
          end;
+      end if;
+
+      if Item.Region_Access /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Item.Region_Access);
       end if;
 
       Item := (others => <>);
@@ -1029,16 +1069,34 @@ package body Trellis_Server is
    procedure Map_Buffer (Item : in out Buffer) is
    begin
       if Item.Region_Access /= Rose.Capabilities.Null_Capability then
-         declare
-            Region : Rose.Interfaces.Storage.Region_Access.Client
-              .Region_Access_Client :=
-                Rose.Interfaces.Storage.Region_Access.Client.From_Cap
-                  (Item.Region_Access);
-         begin
-            Item.Address := Rose.Shared_Regions.Map (Region);
-         end;
+         Item.Address := Map_Region (Item.Region_Access);
       end if;
    end Map_Buffer;
+
+   ----------------
+   -- Map_Region --
+   ----------------
+
+   function Map_Region
+     (Access_Cap : Rose.Capabilities.Capability)
+      return System.Address
+   is
+      use Rose.Interfaces.Storage.Region_Access.Client;
+      Region  : Region_Access_Client;
+      Address : System.Address;
+   begin
+      Open (Region, Access_Cap);
+      Address := Rose.Shared_Regions.Map (Region);
+
+      --  Mapping read the region's range, which fetched the caps for
+      --  all its calls.
+
+      Rose.System_Calls.Delete_Cap (Get_Get_Range_Cap (Region));
+      Rose.System_Calls.Delete_Cap (Get_Get_Cap (Region));
+      Rose.System_Calls.Delete_Cap (Get_Put_Cap (Region));
+      Rose.System_Calls.Delete_Cap (Get_Read_Cap (Region));
+      return Address;
+   end Map_Region;
 
    --------------
    -- Map_Root --
@@ -1057,6 +1115,11 @@ package body Trellis_Server is
          Root_Address := System.Null_Address;
       end if;
 
+      if Root_Mapped then
+         Rose.Interfaces.Storage.Region_Access.Client.Close (Root_Buffer);
+         Root_Mapped := False;
+      end if;
+
       Root.Get_Size (Width, Height);
       Root_Width := Natural (Width);
       Root_Height := Natural (Height);
@@ -1065,7 +1128,10 @@ package body Trellis_Server is
          Region : Rose.Interfaces.Storage.Region_Access
            .Region_Access_Object'Class := Root.Get_Buffer;
       begin
-         Root_Address := Rose.Shared_Regions.Map (Region);
+         Rose.Interfaces.Storage.Region_Access.Client.Open
+           (Root_Buffer, Region.Region_Access_Cap);
+         Root_Mapped := True;
+         Root_Address := Rose.Shared_Regions.Map (Root_Buffer);
       end;
    end Map_Root;
 
@@ -1094,17 +1160,29 @@ package body Trellis_Server is
    ----------------
 
    function New_Buffer (Area : Trellis_Layout.Rectangle) return Buffer is
-      Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Buffers);
-      Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
-                 Bank.Reserve_Storage
-                   (Word_64'Max
-                      (Word_64 (Area.Width) * Word_64 (Area.Height) * 4,
-                       4));
    begin
-      return (Region        => Region.Region_Cap,
-              Region_Access => Region.Region_Access_Cap,
-              Address       => Rose.Shared_Regions.Map (Region));
+      if not Bank_Opened then
+         Rose.Interfaces.Storage.Bank.Client.Open (Bank, Buffers);
+         Bank_Opened := True;
+      end if;
+
+      declare
+         Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                    Bank.Reserve_Storage
+                      (Word_64'Max
+                         (Word_64 (Area.Width) * Word_64 (Area.Height) * 4,
+                          4));
+         Result : Buffer;
+      begin
+
+         --  The region is used only for its caps, so it fetches none for
+         --  its calls; it is mapped through its Region_Access.
+
+         Result.Region := Region.Region_Cap;
+         Result.Region_Access := Region.Region_Access_Cap;
+         Result.Address := Map_Region (Result.Region_Access);
+         return Result;
+      end;
    end New_Buffer;
 
    ----------------
@@ -1180,8 +1258,12 @@ package body Trellis_Server is
      (Item   : in out Window_Surface;
       Signal : Rose.Capabilities.Capability)
    is
+      W : Window renames Windows (Window_Of (Item.Index));
    begin
-      Windows (Window_Of (Item.Index)).Signal := Signal;
+      if Signal /= W.Signal then
+         Forget_Signal (W.Signal);
+      end if;
+      W.Signal := Signal;
    end Notify;
 
    ---------------------
@@ -1194,6 +1276,9 @@ package body Trellis_Server is
    is
       pragma Unreferenced (Item);
    begin
+      if Signal /= Request_Signal then
+         Forget_Signal (Request_Signal);
+      end if;
       Request_Signal := Signal;
    end Notify_Requests;
 
@@ -1623,6 +1708,7 @@ package body Trellis_Server is
       end if;
       Free (W.Current);
       Free (W.Old);
+      Forget_Signal (W.Signal);
       W := (others => <>);
       Trellis_Layout.Remove (Layout, Window_Of (Item.Index));
       Dragging := 0;

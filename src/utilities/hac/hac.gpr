@@ -1,0 +1,47 @@
+--  HAC, the HAC Ada Compiler (#1332). Its sources are the git submodule
+--  in hac/, pinned to a commit on the rose branch of blancolioni/hac,
+--  which fixes StMax for Rose and adds hat-non_standard_rose.adb.
+--
+--  This project chooses HAC's sources for Rose: HAT.Non_Standard is the
+--  Rose body (no C system, '/' as the directory separator), and
+--  hac_multi, which needs Ada tasking, is left out. The amd64 target
+--  (hac_sys-targets-amd64_windows_console_fasm) stays in, since hac's
+--  own command line, HAC_Pkg, offers it.
+--
+--  For now it builds hac for the host, which "make test-host" tests with
+--  HAC's own tests (scripts/test-hac). The hac command for Rose needs
+--  units that the userland run-time system doesn't have yet (#1425); its
+--  project will extend this one, and so choose the same sources.
+
+project HAC is
+
+   for Source_Dirs use
+     ("hac/src",
+      "hac/src/apps",
+      "hac/src/compile",
+      "hac/src/compile/emit",
+      "hac/src/execute",
+      "hac/src/manage");
+
+   for Excluded_Source_Files use
+     ("hat-non_standard.adb",
+      "hat-non_standard_oawin64.adb",
+      "hac_multi.adb");
+
+   for Object_Dir use "build/host/obj";
+   for Exec_Dir use "build/host/bin";
+   for Main use ("hac.adb");
+
+   package Naming is
+      for Body ("HAT.Non_Standard") use "hat-non_standard_rose.adb";
+   end Naming;
+
+   package Compiler is
+      for Default_Switches ("ada") use ("-g", "-O2");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end HAC;
