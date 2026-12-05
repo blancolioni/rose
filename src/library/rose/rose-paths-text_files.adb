@@ -284,15 +284,22 @@ package body Rose.Paths.Text_Files is
       Close_All (Item);
       Result := Streams.Failed;
 
-      if Name'Length > Max_Path then
-         Result := Streams.Not_Found;
-         return;
-      end if;
-
-      Item.Name (1 .. Name'Length) := Name;
-      Item.Name_Last := Name'Length;
+      --  The full name is kept, so that Reopen finds the same file after
+      --  the default directory moves (ADR 0056, section 2).
 
       begin
+         declare
+            Full : constant String := Full_Name (Name);
+         begin
+            if Full'Length > Max_Path then
+               Result := Streams.Not_Found;
+               return;
+            end if;
+
+            Item.Name (1 .. Full'Length) := Full;
+            Item.Name_Last := Full'Length;
+         end;
+
          Find (Name, Where);
       exception
          when Name_Error =>

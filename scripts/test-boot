@@ -604,6 +604,17 @@ wait_for_console "writes to the current directory, which is fixed" 20 \
 type_text "cd
 "
 
+# Ada.Directories (ADR 0056, #1331). directories_test works in the
+# directory adt, under the home directory: it creates a path, moves the
+# default directory, searches, renames, copies and deletes, then makes its
+# current directory read-only and checks that every change is refused.
+echo "Ada.Directories"
+mark=$(console_mark)
+type_text "directories_test adt
+"
+wait_for_console "^directories test passed" 60 "$mark" \
+    || { console_since "$mark"; fail "directories_test failed"; }
+
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 # A word that isn't an address names no host.
