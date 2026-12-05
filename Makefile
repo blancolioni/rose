@@ -11,7 +11,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns
+DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list
@@ -47,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -149,6 +149,18 @@ test-configuration:
 	    && gprbuild -q -P configuration_text_tests.gpr \
 	    && ./build/test_configuration_text
 
+# The tests of the QOI decoder (ADR 0051, #705), built and run on the
+# host, in a few seconds: small images written by hand, and GRUB's splash,
+# converted by scripts/png-to-qoi.py, decoded and compared pixel by pixel.
+# CI runs them.
+QOI_TESTS=src/library/rose/tests/build
+test-qoi:
+	cd src/library/rose/tests && gprbuild -q -P qoi_tests.gpr
+	python3 scripts/png-to-qoi.py --pixels $(QOI_TESTS)/rose-splash.pixels \
+	    boot/iso/images/rose-splash.png $(QOI_TESTS)/rose-splash.qoi
+	$(QOI_TESTS)/test_qoi $(QOI_TESTS)/rose-splash.qoi \
+	    $(QOI_TESTS)/rose-splash.pixels
+
 # The tests of the store's block map and free map (ADR 0038, #504), built
 # and run on the host, in a few seconds.  CI runs them.
 # Commands built for the host's own Ada run-time, to test them without
@@ -209,11 +221,12 @@ test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns
 
-# The tests of http_reader's HTTP code: the request, and the head of a
-# response (#1382), built and run on the host, in a few seconds.  CI runs
-# them.
+# The tests of the http scheme's code (#1382): http_reader's request
+# and the head of a response, and http's URLs, built and run on the host,
+# in a few seconds.  CI runs them.
 test-http:
 	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
+	cd src/drivers/http/tests && gprbuild -q -P http_url_tests.gpr 	    && ./build/test_urls
 
 # The tests of aragain's core, the Z-machine (#1287): Zork I runs on the
 # host with a script of commands, and what it prints is compared with a

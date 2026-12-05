@@ -66,6 +66,11 @@ package body Init.Run is
    --  Both are here, with Start_Console_Lock, rather than in Run_Init,
    --  whose stack is at init's limit (-Wstack-usage).
 
+   Http_Cap         : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
+   --  It is here for the same reason.
+
    procedure Start_Console_Lock
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -417,7 +422,8 @@ package body Init.Run is
             Timer           => Init.Boot.Timer_Interface_Cap,
             Remote_Hosts    => Network_Hosts_Cap,
             Network_Status  => Network_Status_Cap,
-            Resolver        => Network_Resolver_Cap)
+            Resolver        => Network_Resolver_Cap,
+            Http            => Http_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);
@@ -1084,6 +1090,18 @@ package body Init.Run is
       if Clock_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: no clock" & NL);
+      end if;
+
+      --  The http scheme's process (ADR 0057, section 3), before the
+      --  self tests, which test it.
+
+      Init.Users.Start_Http
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint_Cap,
+         Http            => Http_Cap);
+      if Http_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start http" & NL);
       end if;
 
       --  A test install, with self-tests on the kernel's command line,

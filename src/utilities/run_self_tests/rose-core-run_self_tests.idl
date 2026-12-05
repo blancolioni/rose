@@ -3,7 +3,7 @@ command Rose.Core.Run_Self_Tests
     Storage.Storage_Service, Screens.Screen_Service, Caps.Create_Signal, Caps.Cap_Set_Service,
     Processes.Replace_Process, Time.Timer_Service,
     Network.Remote_Hosts_Service, Network.Status_Service,
-    Network.Resolver_Service
+    Network.Resolver_Service, Network.HTTP_Service
   with Summary     => "Run Rose's self tests.",
        Description => """
           Run_Self_Tests runs Rose's self tests, and writes each test's

@@ -1,0 +1,27 @@
+command Rose.Core.Http : Caps.Create_Endpoint, Caps.Create_Signal
+  with Summary     => "Serve the http scheme.",
+       Description => """
+          Http serves the http scheme (ADR 0057, section 3). Init launches
+          it, and gives its Network.HTTP to the programs that have the
+          public Network.HTTP_Service role. Each asks it for a scheme,
+          with its own Remote_Hosts and Resolver: http holds no network
+          caps of its own, so a scheme reaches only the hosts of the
+          Remote_Hosts it was made from.
+          A scheme resolves a URL to a Streams.Readable at once: it looks
+          the host up, and asks it for a Network.Service on the URL's
+          port. Each reader opened on it is one transfer, in a process of
+          the http_reader command, which http launches with
+          Reader_Launch, and to which it gives the service, its
+          Create_Signal cap and the request. Http never reads a
+          connection, so a slow server stalls only its own transfer.
+          Scheme and URL objects hold authority, not state, and are kept
+          for good: there is no release for them. The same URL from the
+          same scheme gives the same object.
+          """,
+       Server      => Http_Server.Start_Server
+is
+   Reader_Launch : in Processes.Launch
+     with Help => "the launch interface of the http_reader command";
+   Service : out Network.HTTP
+     with Help => "the interface that schemes are made with";
+end Rose.Core.Http;

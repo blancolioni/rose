@@ -136,6 +136,8 @@
 16#E5D4_3E03_A4F5_AA95#  rose.interfaces.files.linking_directory.add_directory(in string; in interface rose.interfaces.files.writable_directory)
 16#687A_8143_394A_2B74#  interface rose.interfaces.files.protecting_directory
 16#BAB0_F89C_016E_E445#  rose.interfaces.files.protecting_directory.make_read_only(in string)
+16#1847_6075_CAE6_D342#  interface rose.interfaces.files.scheme
+16#DA10_4EBD_0F0E_2BD6#  rose.interfaces.files.scheme.get_readable(in string) return interface rose.interfaces.streams.readable
 16#0020_432D_A175_040C#  interface rose.interfaces.files.timestamped
 16#25EB_C4A2_3822_C89E#  rose.interfaces.files.timestamped.created return rose.interfaces.core.units.time
 16#4C64_2357_E40B_5E43#  rose.interfaces.files.timestamped.modified return rose.interfaces.core.units.time
@@ -167,6 +169,8 @@
 16#1C71_232B_09BF_65D3#  rose.interfaces.network.host.address return string
 16#5024_18F8_839D_7EC5#  rose.interfaces.network.host.get_service(in natural) return interface rose.interfaces.network.service
 16#BA42_7501_27ED_7B25#  rose.interfaces.network.host.echo(in natural) return natural
+16#C14C_77D3_CB14_C056#  interface rose.interfaces.network.http
+16#9062_B2A6_7D9F_BD35#  rose.interfaces.network.http.get_scheme(in interface rose.interfaces.network.remote_hosts; in interface rose.interfaces.network.resolver) return interface rose.interfaces.files.scheme
 16#7035_DEFE_0818_4DB2#  interface rose.interfaces.network.listener
 16#47BD_EC9E_EB50_A149#  rose.interfaces.network.listener.accept_connection return interface rose.interfaces.network.connection
 16#C345_08EC_A2EE_79D4#  interface rose.interfaces.network.local_port

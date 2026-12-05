@@ -42,6 +42,8 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Resolver_Cap        : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
+   Http_Cap            : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
 
    ----------
    -- Bank --
@@ -140,6 +142,15 @@ package body Tests.Registry is
       when Rose.Interfaces.Objects.Invocation_Error =>
          return Rose.Capabilities.Null_Capability;
    end File_Endpoint;
+
+   ----------
+   -- Http --
+   ----------
+
+   function Http return Rose.Capabilities.Capability is
+   begin
+      return Http_Cap;
+   end Http;
 
    ------------
    -- Launch --
@@ -363,6 +374,15 @@ package body Tests.Registry is
    begin
       Registry.Open (Commands.Lookup_Cap);
    end Set_Commands;
+
+   --------------
+   -- Set_Http --
+   --------------
+
+   procedure Set_Http (Http : Rose.Capabilities.Capability) is
+   begin
+      Http_Cap := Http;
+   end Set_Http;
 
    ------------------------
    -- Set_Network_Status --
