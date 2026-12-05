@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-04
+- **Revised:** 2026-12-05, before it was built: `http` is given `http_reader`'s launch cap when it is launched, as `directory` is given `file`'s, since ADR 0029's installed caps aren't built yet; and the transfer process is `http_reader`, as program directories are named (section 4, Implementation)
 - **Related:** #1382 (this decision), #301 (TCP), #1384 (`copy` into a directory), #1385 (`copy` reads a `Streams.Reader`), [ADR 0007](0007-networking.md) (networking), [ADR 0010](0010-resources.md) (resources), [ADR 0011](0011-end-of-file-at-the-console.md) (end of stream), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0042](0042-configuration-as-a-tree.md) (readables), [ADR 0044](0044-petal-paths-as-uri-references.md) (paths as URI references)
 - **Amends:** [ADR 0044](0044-petal-paths-as-uri-references.md), sections 5 and 6, where every scheme is refused and schemes are left for later; [ADR 0007](0007-networking.md), section 3, where a command that fetches one URL takes a `Network.Service`
 
@@ -70,15 +71,16 @@ end Network.HTTP;
 
 ### 4. Each transfer is a process
 
-`Open_Reader` on a URL object launches `http-reader`, gives it the URL object's `Network.Service` and the request, and returns the `Streams.Releasable_Reader` that `http-reader` serves. It doesn't wait for the far end.
+`Open_Reader` on a URL object launches `http_reader`, gives it the URL object's `Network.Service` and the request, and returns the `Streams.Releasable_Reader` that `http_reader` serves. It doesn't wait for the far end.
 
 - **`http` never reads a connection,** so a slow or silent server stalls only the one transfer that is reading from it, and never `http`, which serves every petal. A process for each transfer is how a server that serves connections works until connections can signal, or until servers have tasks (ADR 0043).
-- **`http-reader` holds one `Network.Service`:** one address and one port. It is the first user of the narrowest network grant (ADR 0007, section 3).
-- **At its first `Read`,** `http-reader` connects, sends the request, and reads the status line and the headers. If the connection fails, or the status isn't 2xx, or the response can't be parsed or uses a transfer encoding that `http-reader` doesn't know, that `Read` raises.
+- **`http_reader` holds one `Network.Service`:** one address and one port. It is the first user of the narrowest network grant (ADR 0007, section 3).
+- **At its first `Read`,** `http_reader` connects, sends the request, and reads the status line and the headers. If the connection fails, or the status isn't 2xx, or the response can't be parsed or uses a transfer encoding that `http_reader` doesn't know, that `Read` raises.
 - **Each `Read` returns some of the body.** An empty `Read` is the end of the stream (ADR 0011): when `Content-Length` bytes have been read, or when the far end closes, if there is no `Content-Length`.
-- **`Release` closes the connection,** and `http-reader` ends.
+- **`Release` closes the connection,** and `http_reader` ends.
 - **Each reader is a new request,** so a URL can be read twice, and two readers on one URL are two transfers.
-- **`http` launches `http-reader` through an installed launch cap** (ADR 0029).
+- **`http` is launched with `http_reader`'s launch cap,** an argument `Reader_Launch : in Processes.Launch`, which init finds in the command map, as `directory` is launched with `file`'s. An installed launch cap (ADR 0029) would do the same, once installed caps are built.
+- **`http_reader` ends itself** once the reply to `Release` has gone: `Release` raises a signal to its own process (ADR 0006), and the process ends when it is sent.
 
 The command holds only the reader. It holds no network cap, and can't reach any other host, port or path.
 
@@ -92,14 +94,14 @@ The command holds only the reader. It holds no network cap, and can't reach any 
 ### 6. Restore
 
 - **Scheme caps and URL objects keep working.** They hold authority, not state (ADR 0007, section 6).
-- **A transfer in progress fails.** `net` resets its connection at a restore, so `http-reader`'s next call to `net` fails, and so does the `Read` it is serving. The command sees the failure, as with any stream that ends early.
+- **A transfer in progress fails.** `net` resets its connection at a restore, so `http_reader`'s next call to `net` fails, and so does the `Read` it is serving. The command sees the failure, as with any stream that ends early.
 
 ## Consequences
 
 **Benefits**
 
 - **No new command.** `copy`, `cat`, `more` and every other command that takes a reader read a URL, and none of them contains HTTP code.
-- **The least authority at each step.** The command holds a reader, `http-reader` holds one service, and `http` holds only what each petal gave it.
+- **The least authority at each step.** The command holds a reader, `http_reader` holds one service, and `http` holds only what each petal gave it.
 - **The scheme table is general.** An `https` scheme, or any other, is another cap in petal's table, with no change to commands or to idle.
 - **A failure is contained.** A stalled or failed transfer affects one process and the command reading from it.
 
@@ -110,7 +112,7 @@ The command holds only the reader. It holds no network cap, and can't reach any 
 - **`http` waits for `dns`** while a name resolves, and serves no one else meanwhile.
 - **A URL isn't a file.** It has no size and can't seek, so a command that takes an `in Files.File`, such as an editor, can't open one.
 - **Petal takes one more role,** `Network.HTTP_Service`, and holds one scheme cap.
-- **Without a read timeout in `net`,** a server that accepts the connection and then sends nothing holds `http-reader` and the command until the user interrupts it. ADR 0007, section 5, lets `net` time out a held request, and `net` doesn't yet.
+- **Without a read timeout in `net`,** a server that accepts the connection and then sends nothing holds `http_reader` and the command until the user interrupts it. ADR 0007, section 5, lets `net` time out a held request, and `net` doesn't yet.
 
 ## Alternatives considered
 
@@ -124,16 +126,16 @@ The command holds only the reader. It holds no network cap, and can't reach any 
 
 ## Open questions
 
-- **Whose bank pays for a transfer?** `http-reader` is launched by `http`, so its pages come from `http`'s bank, not from the bank of the user who asked for it (ADR 0014, ADR 0015). The request could carry the caller's bank, as a launch through petal does.
+- **Whose bank pays for a transfer?** `http_reader` is launched by `http`, so its pages come from `http`'s bank, not from the bank of the user who asked for it (ADR 0014, ADR 0015). The request could carry the caller's bank, as a launch through petal does.
 - **Replacing `http`** (ADR 0032). Its state is its scheme and URL objects, which hold caps. Whether a replacement hands them over is left to #1262's work on `net`.
-- **Redirects.** Following one may lead to another host, which the scheme cap can check against its `Remote_Hosts`, but `http-reader` holds only one service. Either `http` follows redirects before the transfer, or `http-reader` reports the new URL.
+- **Redirects.** Following one may lead to another host, which the scheme cap can check against its `Remote_Hosts`, but `http_reader` holds only one service. Either `http` follows redirects before the transfer, or `http_reader` reports the new URL.
 
 ## Implementation
 
 1. IDL: `Files.Scheme`; `Network.HTTP`, and its role `Network.HTTP_Service`.
-2. `http`, in `src/drivers/http`: serves `Network.HTTP`, `Files.Scheme` and the URL objects' `Streams.Readable`, and launches `http-reader`.
-3. `http-reader`: one transfer, serving `Streams.Releasable_Reader`, with the HTTP parsing in a unit that the host tests cover.
+2. `http`, in `src/drivers/http`: serves `Network.HTTP`, `Files.Scheme` and the URL objects' `Streams.Readable`, and launches `http_reader`.
+3. `http_reader`: one transfer, serving `Streams.Releasable_Reader`, with the HTTP parsing in a unit that the host tests cover.
 4. Petal: the scheme table, the `Network.HTTP_Service` role and `Get_Scheme` at start, and the rules in sections 1 and 2. The refusal of unknown schemes keeps its form.
-5. Init and the installer: launch `http`, and install its launch cap for `http-reader`.
+5. Init and the installer: install `http_reader` as a saved program, and launch `http` with its launch cap.
 6. Tests: QEMU's `guestfwd` answers `10.0.2.100` port 80 with a fixed response, as it answers port 7 for the connection test (#301). `test-boot` copies a URL and checks the file, and checks that a 404 fails the copy and leaves the target as it was.
 7. The Rose Book: URLs in `files.adoc`, next to paths.
