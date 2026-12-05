@@ -5,12 +5,15 @@ Website: [rose-os.org](https://rose-os.org)
 
 ## Requirements
 
-Rose builds only with gcc 15, and is known to build on Fedora 43.  The
-run-time system is built from the GNAT sources, which `rts/kernel/copy-runtime.sh`
-and `rts/user/create-sources.sh` copy from the installed compiler, and Rose's
-own versions of some of those units are based on gcc 15's.  Other versions of
-gcc ship different run-time units, so the build fails with them.  On a newer
-Fedora, build in a `fedora:43` container (see
+Rose builds with gcc 15 or gcc 16: on Fedora 43 (gcc 15), and on Fedora 44
+and 45 (gcc 16).  CI builds and boot-tests with gcc 16, and checks that the
+build still works with gcc 15.  The run-time system is built from the GNAT
+sources, which `rts/kernel/copy-runtime.sh` and `rts/user/create-sources.sh`
+copy from the installed compiler: `rts/user/gnat-units` lists the units
+that both versions have, and `gnat-units-15` and `gnat-units-16` those that
+only one has.  Rose's own versions of some units are based on gcc 15's, and
+build with both.  Other versions of gcc ship different run-time units, so
+the build fails with them.  Elsewhere, build in a container (see
 [Building in a container](#building-in-a-container)).
 `make check-env` checks that everything the build needs is installed, and
 `clean-build.sh` runs it first.
@@ -41,7 +44,8 @@ gem install --user-install asciidoctor-epub3
 Rose's interfaces are written in IDL and compiled to Ada by
 [idle](https://github.com/blancolioni/idle), which isn't on Alire yet, so you
 build it first.  idle needs [syn](https://github.com/blancolioni/syn) next to
-it.
+it.  Build idle with the gcc that builds Rose: built with Fedora's GNAT, it
+needs that version's shared GNAT library to run.
 
 ```
 git clone https://github.com/blancolioni/rose.git
@@ -73,9 +77,9 @@ without any, as they were built before, which makes them 1% to 6% smaller.
 
 ### Building in a container
 
-On a system without gcc 15, or without the packages above, build in a
+On a system without gcc 15 or 16, or without the packages above, build in a
 container instead.  `scripts/make-build-container`, run from the top of the
-tree, makes a Fedora 43 container called `rose-build`, installs the packages
+tree, makes a Fedora 44 container called `rose-build`, installs the packages
 and Alire in it, and builds idle and Syn there, from GitHub.  It needs only
 podman or docker on the host.  `scripts/container-build` then runs a build
 in it:

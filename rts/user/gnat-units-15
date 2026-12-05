@@ -1,0 +1,18 @@
+# The GNAT run-time units that the userland RTS takes from GCC 15 and
+# that GCC 16 doesn't have (#1412): the SPARK ghost units that GCC 15's
+# value and image units name. See gnat-units.
+
+a-nbnbig.adb
+a-nbnbig.ads
+s-spark.ads
+s-spcuop.adb
+s-spcuop.ads
+s-vaispe.adb
+s-vaispe.ads
+s-valspe.adb
+s-valspe.ads
+s-vauspe.adb
+s-vauspe.ads
+s-vs_int.ads
+s-vs_uns.ads
+s-vs_llu.ads
