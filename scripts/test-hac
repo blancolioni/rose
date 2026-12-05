@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""HAC's regression tests, run with hac built for the host (#1332).
+
+"make test-host" builds hac from the submodule src/utilities/hac/hac with
+src/utilities/hac/hac.gpr, which chooses Rose's body of HAT.Non_Standard,
+and runs this. HAC's own runner, test/all_silent_tests.adb, starts each
+test through HAT.Shell_Execute, which Rose's body refuses, so this runs
+the same tests itself: it reads the list from all_silent_tests.adb, and
+runs hac once for each test, several at a time, in a copy of test/ and
+exm/ under ROSE_TEST_DIR ($HOME/scratch by default), so the submodule is
+left clean. The copy is removed if every test passes.
+
+A test passes when hac exits with 0: the test programs set a failing
+exit status themselves. Two tests that all_silent_tests drives through
+Shell_Execute are done here instead: remarks_check (hac -c -r0 -rX on
+exm/remarks.adb, compared with remarks_X_ok.txt) and pkg_demo, whose
+packages pkg_demo_gen writes first and deletes afterwards.
+
+The fork fixes the interpreter's stack, StMax, at 100_000 cells for Rose,
+where upstream has 5_000_000. Every test in test/, and every example
+that all_silent_tests runs as a normal test, fits; 32 of the Advent of
+Code programs don't. Those are listed in TOO_BIG: each must pass, or
+fail only for want of stack ("requires too much storage" when it is
+built, or Storage_Error when it runs), which is reported as SKIP. Any
+other test that fails for want of stack fails.
+
+Usage: test-hac [NAME...] runs only the tests whose names contain one of
+the NAMEs (aggregates, aoc_2022, ...). JOBS sets how many run at once.
+"""
+
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+HAC_DIR = os.path.join(HERE, "..", "src", "utilities", "hac")
+SOURCES = os.path.join(HAC_DIR, "hac")
+HAC = os.path.abspath(os.path.join(HAC_DIR, "build", "host", "bin", "hac"))
+TIMEOUT = 900
+
+# The Advent of Code programs that need more stack than StMax = 100_000.
+# Checked 2026-12-05: with 1_000_000, 15 of them still fail, and with
+# 4_000_000, aoc_2023_25 does.
+TOO_BIG = """
+aoc_2020_17 aoc_2020_22 aoc_2020_23 aoc_2021_05 aoc_2021_13 aoc_2021_15
+aoc_2022_09 aoc_2022_12 aoc_2022_14 aoc_2022_23 aoc_2023_08 aoc_2023_10
+aoc_2023_12 aoc_2023_14 aoc_2023_16 aoc_2023_17 aoc_2023_18 aoc_2023_20
+aoc_2023_21 aoc_2023_23 aoc_2023_25 aoc_2024_01 aoc_2024_09 aoc_2024_11
+aoc_2024_12 aoc_2024_16 aoc_2024_18 aoc_2024_19 aoc_2024_20 aoc_2024_22
+aoc_2024_23 aoc_2025_08
+""".split()
+
+OUT_OF_STACK = ("the program requires too much storage",
+                "HAC VM: raised Storage_Error")
+
+
+def fail_setup(message):
+    print("test-hac: " + message)
+    sys.exit(2)
+
+
+def ada_string(expression):
+    """The value of a string expression in all_silent_tests.adb."""
+    names = {"examples_dir": '"../exm/"', "Directory_Separator": '"/"'}
+    value = ""
+    for part in expression.split("&"):
+        part = part.strip().lstrip("+").strip()
+        part = names.get(part, part)
+        if not (part.startswith('"') and part.endswith('"')):
+            fail_setup("can't read %r in all_silent_tests.adb" % expression)
+        value += part[1:-1]
+    return value
+
+
+def read_tests():
+    """Each test as (name, directory under the copy, [commands])."""
+    with open(os.path.join(SOURCES, "test", "all_silent_tests.adb")) as f:
+        text = f.read()
+    tests = []
+    for match in re.finditer(r"^\s*Normal_Test \((.*)\);", text, re.M):
+        line = ada_string(match.group(1)).split()
+        source = [word for word in line if word.endswith(".adb")][0]
+        name = os.path.basename(source)[:-4]
+        if name == "remarks_check":
+            for letter in "kruv":
+                tests.append(("remarks_check -r" + letter, "test",
+                              [["remarks", letter]]))
+        elif name == "pkg_demo":
+            generate = [HAC, "../exm/pkg_demo_gen.adb"]
+            tests.append((name, "test",
+                          [generate, [HAC] + line, generate + ["delete"]]))
+        else:
+            tests.append((name, "test", [[HAC] + line]))
+    for match in re.finditer(
+            r'^\s*Launch_AoC \(\+"(\d+)", \+"(\d+)", \+"([^"]*)"\);',
+            text, re.M):
+        year, day, answers = match.groups()
+        name = "aoc_%s_%s" % (year, day)
+        tests.append((name, os.path.join("exm", "aoc", year),
+                      [[HAC, name + ".adb"] + answers.split()]))
+    calls = len(re.findall(r"^\s*(Normal_Test|Launch_AoC) \(", text, re.M))
+    found = len({t[0].split()[0] for t in tests})
+    if calls != found:
+        fail_setup("read %d of the %d tests in all_silent_tests.adb"
+                   % (found, calls))
+    return tests
+
+
+def run_test(work, test):
+    """Run one test; return (name, passed, what it wrote)."""
+    name, directory, commands = test
+    cwd = os.path.join(work, directory)
+    log = ""
+    for command in commands:
+        if command[0] == "remarks":
+            letter = command[1]
+            command = [HAC, "-c", "-r0", "-r" + letter, "../exm/remarks.adb"]
+            result = subprocess.run(command, cwd=cwd, capture_output=True,
+                                    text=True, timeout=TIMEOUT)
+            expected_file = os.path.join(cwd, "remarks_%s_ok.txt" % letter)
+            with open(expected_file) as f:
+                expected = f.read().splitlines()
+            if result.stderr.splitlines() != expected:
+                return (name, False,
+                        "remarks differ from remarks_%s_ok.txt:\n%s"
+                        % (letter, result.stderr))
+            continue
+        try:
+            result = subprocess.run(command, cwd=cwd, capture_output=True,
+                                    text=True, timeout=TIMEOUT,
+                                    stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            return (name, False, "%s: timed out after %d s"
+                    % (" ".join(command[1:]), TIMEOUT))
+        log += result.stdout + result.stderr
+        if result.returncode != 0:
+            return (name, False, "%s: exit status %d\n%s"
+                    % (" ".join(command[1:]), result.returncode, log))
+    return (name, True, log)
+
+
+def main():
+    if not os.path.isfile(os.path.join(SOURCES, "src", "hat.ads")):
+        fail_setup("no HAC sources in src/utilities/hac/hac: "
+                   "run git submodule update --init")
+    if not os.access(HAC, os.X_OK):
+        fail_setup("hac isn't built for the host (make host-hac)")
+    tests = read_tests()
+    if len(sys.argv) > 1:
+        tests = [t for t in tests if any(a in t[0] for a in sys.argv[1:])]
+
+    scratch = os.environ.get("ROSE_TEST_DIR") or \
+        os.path.join(os.environ["HOME"], "scratch")
+    os.makedirs(scratch, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="rose-hac.", dir=scratch)
+    for part in ("test", "exm"):
+        shutil.copytree(os.path.join(SOURCES, part), os.path.join(work, part))
+
+    jobs = int(os.environ.get("JOBS") or os.cpu_count() or 1)
+    passes = failures = skips = 0
+    with ThreadPoolExecutor(max_workers=jobs) as pool:
+        for name, passed, log in pool.map(lambda t: run_test(work, t), tests):
+            if passed:
+                passes += 1
+                print("PASS hac " + name)
+            elif name in TOO_BIG and any(m in log for m in OUT_OF_STACK):
+                skips += 1
+                print("SKIP hac %s: needs more stack than StMax" % name)
+            else:
+                failures += 1
+                print("FAIL hac " + name)
+                for line in log.rstrip().splitlines()[-20:]:
+                    print("    " + line)
+
+    print("test-hac: %d passed, %d failed, %d skipped"
+          % (passes, failures, skips))
+    if failures == 0:
+        shutil.rmtree(work)
+        return 0
+    print("test-hac: kept " + work)
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

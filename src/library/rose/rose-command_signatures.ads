@@ -118,8 +118,8 @@ package Rose.Command_Signatures is
       Package_State_Cap, Current_Directory_Cap, Current_Fixed_Directory_Cap,
       Current_Writable_Directory_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
-      Status_Service_Cap, Resolver_Service_Cap, Window_Service_Cap,
-      Surface_Service_Cap, Other_Role_Cap);
+      Status_Service_Cap, Resolver_Service_Cap, Http_Service_Cap,
+      Window_Service_Cap, Surface_Service_Cap, Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
    --  makes below its own for each command (ADR 0025, #517), the screen
@@ -134,6 +134,8 @@ package Rose.Command_Signatures is
    --  Timer_Service role (#1014, #1280), the network's Remote_Hosts and
    --  Status for the Remote_Hosts_Service and Status_Service roles
    --  (#297, #1188), dns's Resolver for the Resolver_Service role (#300),
+   --  http's Network.HTTP for the HTTP_Service role, which petal gives as
+   --  the null cap until it holds one (#1382),
    --  the console's Window_Opener for the session for the
    --  Window_Service role, or the null cap when there is none (#1270), a
    --  surface of the display server that petal opens for the command for

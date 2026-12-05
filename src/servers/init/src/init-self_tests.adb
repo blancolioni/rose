@@ -1455,7 +1455,8 @@ package body Init.Self_Tests is
       Timer           : Rose.Capabilities.Capability;
       Remote_Hosts    : Rose.Capabilities.Capability;
       Network_Status  : Rose.Capabilities.Capability;
-      Resolver        : Rose.Capabilities.Capability)
+      Resolver        : Rose.Capabilities.Capability;
+      Http            : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Words.Word;
@@ -1494,6 +1495,7 @@ package body Init.Self_Tests is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Remote_Hosts_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Status_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.Resolver_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.HTTP_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Standard_Output,
@@ -1508,7 +1510,8 @@ package body Init.Self_Tests is
           Timer,
           Remote_Hosts,
           Network_Status,
-          Resolver));
+          Resolver,
+          Http));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);

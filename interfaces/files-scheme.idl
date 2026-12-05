@@ -1,0 +1,16 @@
+--  A scheme in petal's table (ADR 0057, section 1): it resolves a word
+--  with a scheme, such as http://example.org/notes, to something that
+--  can be read. Petal gives it the whole word, scheme included, so that
+--  one server can serve more than one scheme, and so that an error can
+--  report the word as it was typed.
+
+interface Files.Scheme is
+
+   function Get_Readable
+     (Reference : String)
+      return interface Streams.Readable;
+   --  What Reference names. Fails if Reference can't be parsed, if its
+   --  host doesn't resolve or is outside what the scheme may reach, or if
+   --  its port is out of range.
+
+end Files.Scheme;

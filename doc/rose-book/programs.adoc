@@ -303,6 +303,7 @@ Code that doesn't use Rose's interfaces can also be tested on its own, with a pr
 * `Rose.Drawing` and `Rose.Drawing.Text` are tested by `make test-drawing`, with a project of their own in `src/library/drawing/tests`.
 * The store's block and free maps are tested by `make test-store`.
 * Petal's `sudo` decisions are plain Ada, tested by `make -C src/utilities/petal test`.
+* HAC, the HAC Ada Compiler, whose sources are the git submodule `src/utilities/hac/hac` (#1332), is built for the host with `src/utilities/hac/hac.gpr` by `make test-host`, which runs HAC's own tests with `scripts/test-hac`.
 * `Rose.Crypto` is tested against its test vectors in `src/tests/crypto`.
 
 == Alire
