@@ -16,20 +16,26 @@ package Rose.Paths is
    --  Names of files and directories, as a program reads them (ADR 0045,
    --  section 1), with the rules that petal follows (ADR 0044):
    --
+   --    //./path      starts from the current directory that the command
+   --                  was granted, one of the Files.Current_*_Directory
+   --                  roles (ADR 0056, section 1);
    --    //name/path   starts from the directory called name: the
    --                  program's own table of names first (Add_Name), and
    --                  then the Files.Named_Directories role, if the
    --                  program has it;
-   --    path          starts from the program's current directory, one
-   --                  of the Files.Current_*_Directory roles.
+   --    path          starts from the default directory, which is //.
+   --                  until Set_Default_Directory moves it (ADR 0056,
+   --                  section 2).
    --
    --  Segments are separated by "/". A "." is skipped, and a ".." goes
-   --  back to the directory before it. A "/" at the end is allowed.
+   --  back to the directory before it. A "/" at the end is allowed. A
+   --  relative path is resolved as if it followed the default directory's
+   --  full name, so its ".." can go back past the default directory.
    --  Refused, with Name_Error:
    --
    --    * /path: the program has its current directory, not the root it
    --      is in;
-   --    * a ".." that would leave the directory the path starts from;
+   --    * a ".." that would climb above //. or above a //name;
    --    * an empty segment, an empty name after "//", and a ":" before
    --      the first "/", which would be a scheme;
    --    * a name that is in neither the table nor the names role, and a
@@ -42,7 +48,8 @@ package Rose.Paths is
    --  membership test, and never by asking its server.
    --
    --  Ada.Text_IO opens files through this package (Rose.Paths.Text_Files),
-   --  and Ada.Directories can resolve its names the same way.
+   --  and Ada.Directories resolves its names the same way
+   --  (Rose.Paths.Directories).
 
    Name_Error : exception renames Ada.IO_Exceptions.Name_Error;
    Use_Error  : exception renames Ada.IO_Exceptions.Use_Error;
@@ -70,7 +77,9 @@ package Rose.Paths is
      with Pre => Has_Current_Directory;
 
    --  The table of names (ADR 0045, section 4). It holds as many names
-   --  as the program adds, of any length.
+   --  as the program adds, of any length. The name "." is the current
+   --  directory that the command was granted (ADR 0056, section 1), which
+   --  the program can't add or remove.
 
    procedure Add_Name
      (Name      : String;
@@ -79,12 +88,30 @@ package Rose.Paths is
    --  Name Directory in the table, so that //Name starts from it, with
    --  the view its type has. A name already in the table is given the new
    --  directory. Directory's caps stay the caller's, who must keep them
-   --  while the name is in the table. Raises Name_Error if Name is empty
-   --  or has a "/" or a ":", and Use_Error if Directory has no cap.
+   --  while the name is in the table. Raises Name_Error if Name is empty,
+   --  "." or "..", or has a "/" or a ":", and Use_Error if Directory has
+   --  no cap.
 
    procedure Remove_Name (Name : String);
    --  Take Name out of the table, if it is there. A Location that Find
    --  left in the named directory must be released first.
+
+   --  Full names and the default directory (ADR 0056, sections 1 and 2).
+
+   function Full_Name (Path : String) return String;
+   --  Path as a full name: //. or //name, then its segments, with no
+   --  ".", "..", or "/" at the end. A relative path starts from the
+   --  default directory. The name is not looked up. Raises Name_Error if
+   --  Path is refused.
+
+   function Default_Directory return String;
+   --  The default directory's full name. It starts as //.
+
+   procedure Set_Default_Directory (Path : String);
+   --  Make the directory Path the default directory, from which relative
+   --  paths start. Raises Name_Error if Path is refused or doesn't name a
+   --  directory. The rights follow the name: a default directory under
+   --  //. has the view that the command was granted.
 
    --  Where a path leads.
 
@@ -100,6 +127,13 @@ package Rose.Paths is
    --  Walk Path to the directory that holds its last segment. Raises
    --  Name_Error, with a message that says why, if the path is refused,
    --  or a directory on the way isn't there. Where is released first.
+
+   procedure Find_Directory
+     (Path  : String;
+      Where : in out Location);
+   --  Walk Path to the directory it names, which Where then holds, with
+   --  no entry name. Raises Name_Error if the path is refused, or doesn't
+   --  name a directory.
 
    procedure Release (Where : in out Location);
    --  Close the directories that Find opened. Where can be used again.
