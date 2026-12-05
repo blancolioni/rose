@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-25
 - **Related:** #1124 (this decision), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands and directory caps), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0021](0021-privilege.md) (categorised roles), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0027](0027-new-files-in-a-transaction.md) (new files in a transaction), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0044](0044-petal-paths-as-uri-references.md) (paths as URI references)
+- **Amended by:** [ADR 0056](0056-ada-directories.md), where the current directory is `//.` in the table, and a relative path starts from a default directory that `Set_Directory` moves (section 4)
 - **Amends:** [ADR 0044](0044-petal-paths-as-uri-references.md), whose consequences say that petal is the only program that resolves paths
 
 ## Context
@@ -63,6 +64,8 @@ The run-time system keeps a table of named directory caps:
 - **`//name` looks in the table first, then asks `Named_Directories`,** if the command has that role. If neither has `name`, `Name_Error`.
 - **A program can add to the table,** for example a `Directory` argument under a name of its own choosing, so that names it reads elsewhere can refer to it.
 - **The current directory isn't in the table.** Relative paths reach it, and it has no name of its own.
+
+  Amended by [ADR 0056](0056-ada-directories.md): the table holds the current directory under the name `.`, so `//.` names it, and relative paths start from a default directory, which is `//.` until `Ada.Directories.Set_Directory` moves it.
 
 ### 5. What Text_IO does
 

@@ -1,0 +1,18 @@
+command Rose.Core.Directories_Test : Streams.Standard_Output, Files.Current_Writable_Directory
+  with Summary     => "Test Ada.Directories.",
+       Description => """
+          Directories_Test checks Ada.Directories (ADR 0056), for the boot
+          test. It works in the directory NAME, under the current
+          directory, which it creates and deletes again. Under the
+          writable current directory, it creates a path, moves the
+          default directory, writes files there with Ada.Text_IO,
+          searches with patterns and filters, checks kinds, sizes and
+          times, renames, copies and deletes. Then it makes the current
+          directory read-only and checks that each change raises
+          Use_Error. It writes "directories test passed" if every check
+          passed.
+          """
+is
+   Name : String
+     with Help => "the directory to work in, under the current directory";
+end Rose.Core.Directories_Test;
