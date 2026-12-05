@@ -174,6 +174,15 @@ package body Restore.Checkpoints is
 
    procedure Fail (Message : String);
 
+   procedure Fail_Process (Name : String; Message : String);
+   --  Like Fail, for a failure of the process Name, whose name comes
+   --  before Message (#1410).
+
+   procedure Put_Process (Name : String);
+   --  Start a message about the failure of the process Name: write
+   --  "restore: " and Name, without the spaces or NULs that pad it, and
+   --  ": ". The caller writes the rest of the line.
+
    ---------------------
    -- Add_Batch_Pages --
    ---------------------
@@ -424,6 +433,16 @@ package body Restore.Checkpoints is
       Rose.Console_IO.Put_Line (Message);
    end Fail;
 
+   ------------------
+   -- Fail_Process --
+   ------------------
+
+   procedure Fail_Process (Name : String; Message : String) is
+   begin
+      Put_Process (Name);
+      Rose.Console_IO.Put_Line (Message);
+   end Fail_Process;
+
    -------------------
    -- Find_Endpoint --
    -------------------
@@ -519,6 +538,24 @@ package body Restore.Checkpoints is
          Name (Last) := Ch;
       end loop;
    end Get_Restored_Name;
+
+   -----------------
+   -- Put_Process --
+   -----------------
+
+   procedure Put_Process (Name : String) is
+      Last : Natural := Name'Last;
+   begin
+      while Last >= Name'First
+        and then (Name (Last) = ' ' or else Name (Last) = Character'Val (0))
+      loop
+         Last := Last - 1;
+      end loop;
+
+      Rose.Console_IO.Put ("restore: ");
+      Rose.Console_IO.Put (Name (Name'First .. Last));
+      Rose.Console_IO.Put (": ");
+   end Put_Process;
 
    ----------
    -- Read --
@@ -707,7 +744,11 @@ package body Restore.Checkpoints is
       begin
          for P in 1 .. Process_Count loop
             if not Read (Reader, Checkpoint, Index) then
-               Fail ("cannot read a process record");
+               Rose.Console_IO.Put ("restore: cannot read process record ");
+               Rose.Console_IO.Put (P);
+               Rose.Console_IO.Put (" of ");
+               Rose.Console_IO.Put (Process_Count);
+               Rose.Console_IO.New_Line;
                return;
             end if;
             Process_Pages (1 .. Page_Size) := Page;
@@ -748,13 +789,29 @@ package body Restore.Checkpoints is
                end if;
 
                if 1 + Cap_Pages > Max_Process_Pages then
-                  Fail ("a process has too many caps");
+                  Put_Process (Process_Item.Name);
+                  Rose.Console_IO.Put
+                    (Integer (Process_Item.Cap_Count));
+                  Rose.Console_IO.Put (" caps in ");
+                  Rose.Console_IO.Put (Cap_Pages);
+                  Rose.Console_IO.Put (" pages; restore reads at most ");
+                  Rose.Console_IO.Put
+                    (Integer'((Max_Process_Pages - 1)
+                              * Rose.Checkpoints.Caps_Per_Page));
+                  Rose.Console_IO.Put (", in ");
+                  Rose.Console_IO.Put (Integer'(Max_Process_Pages - 1));
+                  Rose.Console_IO.Put_Line (" pages");
                   return;
                end if;
 
                for C in 1 .. Cap_Pages loop
                   if not Read (Reader, Checkpoint, Index + C) then
-                     Fail ("cannot read a process's caps");
+                     Put_Process (Process_Item.Name);
+                     Rose.Console_IO.Put ("cannot read cap page ");
+                     Rose.Console_IO.Put (C);
+                     Rose.Console_IO.Put (" of ");
+                     Rose.Console_IO.Put (Cap_Pages);
+                     Rose.Console_IO.New_Line;
                      return;
                   end if;
                   Process_Pages
@@ -772,7 +829,8 @@ package body Restore.Checkpoints is
                Rose.System_Calls.Invoke_Capability (Params);
 
                if Params.Control.Flags (Rose.Invocation.Error) then
-                  Fail ("the kernel cannot restore a process");
+                  Fail_Process
+                    (Process_Item.Name, "the kernel cannot restore it");
                   return;
                end if;
 
@@ -794,7 +852,12 @@ package body Restore.Checkpoints is
 
       for I in 1 .. Layout.Mem_Pages - 1 loop
          if not Read (Reader, Checkpoint, Layout.Mem_First + I) then
-            Fail ("cannot read a memory process record");
+            Rose.Console_IO.Put
+              ("restore: cannot read memory process record ");
+            Rose.Console_IO.Put (I);
+            Rose.Console_IO.Put (" of ");
+            Rose.Console_IO.Put (Layout.Mem_Pages - 1);
+            Rose.Console_IO.New_Line;
             return;
          end if;
 
@@ -870,7 +933,13 @@ package body Restore.Checkpoints is
                   if Rose.Interfaces.Checkpoints.Memory_Restore.Client
                     .Has_Error
                   then
-                     Fail ("mem refused a saved segment");
+                     Put_Process (Restored (R).Name);
+                     Rose.Console_IO.Put
+                       ("mem refused its segment of pages ");
+                     Rose.Console_IO.Put (Segment.Base);
+                     Rose.Console_IO.Put (" .. ");
+                     Rose.Console_IO.Put (Segment.Bound);
+                     Rose.Console_IO.New_Line;
                      return;
                   end if;
                 end;
