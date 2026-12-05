@@ -104,6 +104,13 @@ package body Petal.Session is
    --  granted it: its Writable_Directory interface if Writable, which
    --  only a writable Directory has, or else its Directory interface.
 
+   function Special_File_Cap
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Rose.Capabilities.Capability;
+   --  The stream cap of the special file at Index. Its client isn't
+   --  closed, so the cap stays.
+
    function Grant_Of
      (Directory : Directory_Access;
       Writable  : Boolean)
@@ -614,24 +621,41 @@ package body Petal.Session is
    is
    begin
       --  Only the file's interface cap: its client isn't closed, so the
-      --  cap stays, for the command.
+      --  cap stays, for the command. Each client has its own declaration,
+      --  since GCC 16 refuses an if expression of these calls as a
+      --  client's initial value (#1412).
 
       if Writable then
+         if Directory.Writable then
+            declare
+               Item : Rose.Interfaces.Files.Writable_File
+                 .Writable_File_Object'Class :=
+                   Directory.Writable_Client.Get_Writable_File (Index);
+            begin
+               return Item.Writable_File_Cap;
+            end;
+         else
+            declare
+               Item : Rose.Interfaces.Files.Writable_File
+                 .Writable_File_Object'Class :=
+                   Directory.Fixed_Client.Get_Writable_File (Index);
+            begin
+               return Item.Writable_File_Cap;
+            end;
+         end if;
+      elsif Directory.Writable then
          declare
-            Item : Rose.Interfaces.Files.Writable_File
-              .Writable_File_Object'Class :=
-                (if Directory.Writable
-                 then Directory.Writable_Client.Get_Writable_File (Index)
-                 else Directory.Fixed_Client.Get_Writable_File (Index));
+            Item : Rose.Interfaces.Files.File
+              .File_Object'Class :=
+                Directory.Writable_Client.Get_Ordinary_File (Index);
          begin
-            return Item.Writable_File_Cap;
+            return Item.File_Cap;
          end;
       else
          declare
-            Item : Rose.Interfaces.Files.File.File_Object'Class :=
-              (if Directory.Writable
-               then Directory.Writable_Client.Get_Ordinary_File (Index)
-               else Directory.Fixed_Client.Get_Ordinary_File (Index));
+            Item : Rose.Interfaces.Files.File
+              .File_Object'Class :=
+                Directory.Fixed_Client.Get_Ordinary_File (Index);
          begin
             return Item.File_Cap;
          end;
@@ -661,12 +685,19 @@ package body Petal.Session is
          begin
             return Item.Writable_Directory_Cap;
          end;
+      elsif Directory.Writable then
+         declare
+            Item : Rose.Interfaces.Files.Directory
+              .Directory_Object'Class :=
+                Directory.Writable_Client.Get_Directory (Index);
+         begin
+            return Item.Directory_Cap;
+         end;
       else
          declare
-            Item : Rose.Interfaces.Files.Directory.Directory_Object'Class :=
-              (if Directory.Writable
-               then Directory.Writable_Client.Get_Directory (Index)
-               else Directory.Fixed_Client.Get_Directory (Index));
+            Item : Rose.Interfaces.Files.Directory
+              .Directory_Object'Class :=
+                Directory.Fixed_Client.Get_Directory (Index);
          begin
             return Item.Directory_Cap;
          end;
@@ -1153,19 +1184,16 @@ package body Petal.Session is
             end if;
 
             declare
-               Special : Rose.Interfaces.Streams.Stream
-                 .Stream_Object'Class :=
-                   (if Directory.Writable
-                    then Directory.Writable_Client.Get_Special_File (Index)
-                    else Directory.Fixed_Client.Get_Special_File (Index));
+               Special : constant Rose.Capabilities.Capability :=
+                 Special_File_Cap (Directory, Index);
             begin
-               if Special.Stream_Cap = Rose.Capabilities.Null_Capability then
+               if Special = Rose.Capabilities.Null_Capability then
                   Result := No_Such_File;
                   return;
                end if;
                Special_Count := Special_Count + 1;
                Rose.Interfaces.Streams.Stream.Client.Open
-                 (Special_Streams (Special_Count), Special.Stream_Cap);
+                 (Special_Streams (Special_Count), Special);
             end;
             Reader := Special_Streams (Special_Count).Get_Read_Cap;
             Result := File_Found;
@@ -1443,18 +1471,15 @@ package body Petal.Session is
              = Rose.Interfaces.Files.Directory.Special_File
          then
             declare
-               Special : Rose.Interfaces.Streams.Stream
-                 .Stream_Object'Class :=
-                   (if Directory.Writable
-                    then Directory.Writable_Client.Get_Special_File (Index)
-                    else Directory.Fixed_Client.Get_Special_File (Index));
+               Special : constant Rose.Capabilities.Capability :=
+                 Special_File_Cap (Directory, Index);
             begin
-               if Special.Stream_Cap = Rose.Capabilities.Null_Capability then
+               if Special = Rose.Capabilities.Null_Capability then
                   Result := No_Version;
                   return;
                end if;
                Rose.Interfaces.Streams.Stream.Client.Open
-                 (Output_Stream, Special.Stream_Cap);
+                 (Output_Stream, Special);
             end;
             Special_Output := True;
             Output := Output_Stream.Get_Write_Cap;
@@ -1751,6 +1776,35 @@ package body Petal.Session is
       when Invocation_Error =>
          Ada_Text_IO.Put_Line ("petal: no library directory");
    end Set_System;
+
+   ----------------------
+   -- Special_File_Cap --
+   ----------------------
+
+   function Special_File_Cap
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Directory.Writable then
+         declare
+            Item : Rose.Interfaces.Streams.Stream
+              .Stream_Object'Class :=
+                Directory.Writable_Client.Get_Special_File (Index);
+         begin
+            return Item.Stream_Cap;
+         end;
+      else
+         declare
+            Item : Rose.Interfaces.Streams.Stream
+              .Stream_Object'Class :=
+                Directory.Fixed_Client.Get_Special_File (Index);
+         begin
+            return Item.Stream_Cap;
+         end;
+      end if;
+   end Special_File_Cap;
 
    -----------
    -- Start --

@@ -2,9 +2,11 @@ GNAT's exception personality routine, for the userland run-time system
 (#170).
 
 raise-gcc.c, raise.h and runtime.h are from GCC's gcc/ada directory, and
-unwind-pe.h from libgcc, on the releases/gcc-15 branch, to match the GCC 15
-compiler that builds Rose. They are unchanged. GCC installs the Ada run-time
-system's Ada sources, but not these.
+unwind-pe.h from libgcc, on the releases/gcc-15 branch. They are unchanged.
+GCC installs the Ada run-time system's Ada sources, but not these.
+releases/gcc-16's copies differ only in their copyright lines and in a
+fallback definition of ATTRIBUTE_PRINTF_2 in raise-gcc.c, and these build
+with GCC 15 and GCC 16 (#1412).
 
 raise-gcc.c is compiled freestanding, with STANDALONE (which uses
 runtime.h, and no C library), IN_RTS, and without C++ exception

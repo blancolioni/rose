@@ -5,11 +5,17 @@ TARGET=$ARCH-$OS
 DIRS="src/adainclude src/arch/$ARCH ../../src/base ../../src/library/capabilities ../../src/library/kernelapi/system-calls ../../src/library/kernelapi/system-calls-user ../../src/library/kernelapi/arch/$ARCH"
 
 # The GNAT units that the RTS takes unchanged from the installed GCC: those
-# listed in gnat-units (#416).
+# listed in gnat-units (#416), and in gnat-units-15 or gnat-units-16 for
+# the units that only that version of GCC has (#1412).
 
+GCC_MAJOR=`gcc -dumpversion | cut -d. -f1`
+[ -f gnat-units-$GCC_MAJOR ] || {
+    echo "create-sources.sh: gcc is version $GCC_MAJOR; Rose builds with gcc 15 or 16" >&2
+    exit 1
+}
 GNAT_INCLUDE=`gcc -print-file-name=adainclude`
 mkdir -p build/gnat-src
-for file in `grep -v '^#' gnat-units`
+for file in `cat gnat-units gnat-units-$GCC_MAJOR | grep -v '^#'`
 do
     cp $GNAT_INCLUDE/$file build/gnat-src/ || exit 1
 done
