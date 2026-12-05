@@ -1,0 +1,34 @@
+project Configuration_Text_Tests is
+
+   --  The tests of Rose.Configuration_Text, the paths and value spellings
+   --  of a configuration (ADR 0042, #732), built and run on the host with
+   --  its own GNAT and run-time system:
+   --
+   --     gprbuild -P configuration_text_tests.gpr \
+   --        && ./build/test_configuration_text
+   --
+   --  or "make test-configuration" at the top. The package needs only the
+   --  root package Rose and Rose.Lists.Values.
+
+   for Source_Dirs use (".", "..", "../..");
+   for Source_Files use
+     ("test_configuration_text.adb",
+      "rose.ads",
+      "rose-configuration_text.ads",
+      "rose-configuration_text.adb",
+      "rose-lists.ads",
+      "rose-lists-json.ads",
+      "rose-lists-json.adb",
+      "rose-lists-values.ads",
+      "rose-lists-values.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_configuration_text.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Configuration_Text_Tests;

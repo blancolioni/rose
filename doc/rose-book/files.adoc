@@ -307,6 +307,56 @@ What each operation does, with the interfaces of this chapter:
   `Sequential_IO` and `Stream_IO` can follow on the same code; `Direct_IO` needs writes at a position, which no file interface has; `Ada.Directories` is #1331.
 * *A program has at most 8 files open at once,* besides its standard streams.
 
+== Reading Settings
+
+A program's settings are a `Tree` (ADR 0042): a branch is a group of settings, and a leaf holds one value, as one line of text.
+An ordinary directory of one-line files is a configuration, and there is no file format to parse.
+The library `Rose.Configuration` reads them (#732):
+
+[source,ada]
+----
+Settings : Rose.Configuration.Settings;
+...
+Rose.Configuration.Add_Layer (Settings, Overrides);
+Rose.Configuration.Add_Layer (Settings, Defaults);
+
+Colour    := Rose.Configuration.Get_Colour
+               (Settings, "background/colour", Default => 0);
+Placement := Rose.Configuration.Get_Choice
+               (Settings, "background/placement", "centre tile fill",
+                Default => 1);
+----
+
+* *A path is names separated by `/`,* looked up one at a time with `Find_Entry`.
+  Paths exist only in the library, so no server parses them, and a program sees only the branch it was given.
+* *A `Settings` is a list of trees, its layers,* looked up in the order they were added, such as a user's overrides and then the installed defaults.
+  The first layer that has the path as a leaf gives the value.
+  Layers are joined leaf by leaf: an override of `background/colour` hides only that leaf, and `background/placement` can still come from the defaults.
+  `Iterate_Children` gives the names at a path in every layer, each once.
+* *Each kind of value has one spelling:*
++
+[cols="1,2,2",options="header"]
+|===
+| Getter | Spelling | Example
+| `Get_String` | the line, with no quotes | `rose`
+| `Get_Boolean` | `true` or `false` | `true`
+| `Get_Integer` | decimal | `-17`
+| `Get_Colour` | `#rrggbb` | `#1a2b3c`
+| `Get_Choice` | one of a list of words | `fill`
+|===
++
+Letters may be in either case, except in a string.
+* *Defaults belong to the program.*
+  A getter with a default returns it only when no layer has the path.
+  A leaf that is there but doesn't parse raises `Format_Error`, with the path in its message, so the program can say why it used its default.
+* *A large value,* such as an image, is read through a reader, with `Open_Reader`.
+  A leaf read as one line can hold at most 1024 bytes.
+* *The library deletes every cap it gets,* of branches, leaves and readers, once it is done with it.
+  It never deletes the caps of the trees it was given.
+
+A user changes a setting with `echo`, `cat` and `remove`, as with any file.
+Writing settings from the program, into the user's package state, is #1405.
+
 == Limits and Open Questions
 
 * *A new file exists before anything is committed to it* (ADR 0027).

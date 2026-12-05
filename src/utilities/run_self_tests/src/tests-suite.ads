@@ -2,6 +2,7 @@ with Tests.Ada_Calendar;
 with Tests.Banks;
 with Tests.Cap_Sets;
 with Tests.Clock;
+with Tests.Configuration;
 with Tests.Containers;
 with Tests.Direct;
 with Tests.Directories;
@@ -71,6 +72,7 @@ package Tests.Suite is
                    Tests.Directories.Directory_Test'Access,
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,
+                   Tests.Configuration.Configuration_Test'Access,
                    Tests.Times.Times_Test'Access,
                    Tests.Kinds.Kind_Test'Access,
                    Tests.Records.Records_Test'Access,

@@ -110,6 +110,9 @@ jobs:
       - name: Test the names of a launch call
         run: make test-launch-manifests
 
+      - name: Test the text of a configuration
+        run: make test-configuration
+
       - name: Test the store's block map and free map
         run: make test-store
 
