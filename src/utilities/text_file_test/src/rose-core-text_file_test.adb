@@ -1,4 +1,6 @@
+with Ada.Integer_Text_IO;
 with Ada.IO_Exceptions;
+with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 
 procedure Rose.Core.Text_File_Test
@@ -35,6 +37,14 @@ is
    procedure Check_Delete_Refused;
    --  Fail unless Delete raises Use_Error.
 
+   procedure Check_Number_IO;
+   --  Write integers and enumeration values to NAME.num with Integer_IO
+   --  and Enumeration_IO, and fail unless Get reads them back (#1425).
+
+   procedure Check_Stream_IO;
+   --  Write NAME.bin with Ada.Streams.Stream_IO, add to it, and fail
+   --  unless it reads back, sizes and seeks as it should (#1425).
+
    --------------------
    -- Check_Contents --
    --------------------
@@ -66,6 +76,71 @@ is
          null;
    end Check_Delete_Refused;
 
+   ---------------------
+   -- Check_Number_IO --
+   ---------------------
+
+   procedure Check_Number_IO is
+      type Colour is (Red, Green, Blue);
+
+      package Long_IO is new Integer_IO (Long_Long_Integer);
+      package Colour_IO is new Enumeration_IO (Colour);
+      package Boolean_IO is new Enumeration_IO (Boolean);
+
+      Num_Name : constant String := Name & ".num";
+      File     : File_Type;
+      Int      : Integer;
+      Long     : Long_Long_Integer;
+      Hue      : Colour;
+      Flag     : Boolean;
+      Image    : String (1 .. 8);
+   begin
+      Create (File, Out_File, Num_Name);
+      Ada.Integer_Text_IO.Put (File, -42);
+      New_Line (File);
+      Long_IO.Put (File, 12_345_678_901);
+      New_Line (File);
+      Ada.Integer_Text_IO.Put (File, 255, Width => 0, Base => 16);
+      New_Line (File);
+      Colour_IO.Put (File, Green);
+      Put (File, ' ');
+      Boolean_IO.Put (File, True, Set => Lower_Case);
+      New_Line (File);
+      Close (File);
+
+      Open (File, In_File, Num_Name);
+      Ada.Integer_Text_IO.Get (File, Int);
+      if Int /= -42 then
+         Fail ("Integer_IO read" & Int'Image & ", not -42");
+      end if;
+      Long_IO.Get (File, Long);
+      if Long /= 12_345_678_901 then
+         Fail ("Integer_IO read" & Long'Image & ", not 12345678901");
+      end if;
+      Ada.Integer_Text_IO.Get (File, Int);
+      if Int /= 255 then
+         Fail ("Integer_IO read" & Int'Image & ", not 16#FF#");
+      end if;
+      Colour_IO.Get (File, Hue);
+      if Hue /= Green then
+         Fail ("Enumeration_IO read " & Hue'Image & ", not GREEN");
+      end if;
+      Boolean_IO.Get (File, Flag);
+      if not Flag then
+         Fail ("Enumeration_IO read FALSE, not true");
+      end if;
+      Close (File);
+
+      Ada.Integer_Text_IO.Put (Image, 7);
+      if Image /= "       7" then
+         Fail ("Integer_IO put '" & Image & "', not 7");
+      end if;
+      Colour_IO.Put (Image, Blue, Set => Lower_Case);
+      if Image /= "blue    " then
+         Fail ("Enumeration_IO put '" & Image & "', not blue");
+      end if;
+   end Check_Number_IO;
+
    -------------------
    -- Check_Refused --
    -------------------
@@ -80,6 +155,137 @@ is
       when Ada.IO_Exceptions.Name_Error =>
          null;
    end Check_Refused;
+
+   ---------------------
+   -- Check_Stream_IO --
+   ---------------------
+
+   procedure Check_Stream_IO is
+      package SIO renames Ada.Streams.Stream_IO;
+      use Ada.Streams;
+      use type SIO.Count;
+
+      Bin_Name : constant String := Name & ".bin";
+      File     : SIO.File_Type;
+      Data     : Stream_Element_Array (1 .. 300);
+      Got      : Stream_Element_Array (1 .. 300);
+      Last     : Stream_Element_Offset;
+      Number   : Integer;
+
+      procedure Expect_Size (Size : SIO.Count; What : String);
+      --  Fail unless File's size is Size.
+
+      procedure Expect_Size (Size : SIO.Count; What : String) is
+      begin
+         if SIO.Size (File) /= Size then
+            Fail (What & " size" & SIO.Size (File)'Image
+                  & ", not" & Size'Image);
+         end if;
+      end Expect_Size;
+
+   begin
+      for I in Data'Range loop
+         Data (I) := Stream_Element (I mod 256);
+      end loop;
+
+      --  Written, then added to.
+
+      SIO.Create (File, SIO.Out_File, Bin_Name);
+      SIO.Write (File, Data (1 .. 200));
+      Integer'Write (SIO.Stream (File), 1425);
+      Expect_Size (204, "written");
+      SIO.Close (File);
+
+      SIO.Open (File, SIO.Append_File, Bin_Name);
+      if SIO.Index (File) /= 205 then
+         Fail ("appending at" & SIO.Index (File)'Image & ", not 205");
+      end if;
+      SIO.Write (File, Data (201 .. 300));
+      SIO.Close (File);
+
+      --  Read back in order, to its end.
+
+      SIO.Open (File, SIO.In_File, Bin_Name);
+      Expect_Size (304, "read");
+      SIO.Read (File, Got (1 .. 200), Last);
+      Integer'Read (SIO.Stream (File), Number);
+      SIO.Read (File, Got (201 .. 300), Last);
+      if Last /= 300 or else Got /= Data or else Number /= 1425 then
+         Fail ("Stream_IO read back something else");
+      end if;
+      if not SIO.End_Of_File (File) then
+         Fail ("Stream_IO is not at the end");
+      end if;
+
+      --  Back, forward, and past the end.
+
+      SIO.Set_Index (File, 101);
+      SIO.Read (File, Got (1 .. 10), Last);
+      if Last /= 10 or else Got (1 .. 10) /= Data (101 .. 110) then
+         Fail ("Stream_IO read the wrong part after Set_Index");
+      end if;
+      SIO.Read (File, Got (1 .. 1), Last, From => 3);
+      if Last /= 1 or else Got (1) /= Data (3) then
+         Fail ("Stream_IO read the wrong part with From");
+      end if;
+      SIO.Read (File, Got (1 .. 2), Last, From => 300);
+      if Last /= 2 or else Got (1 .. 2) /= Data (296 .. 297) then
+         Fail ("Stream_IO read the wrong part going forward");
+      end if;
+      SIO.Set_Index (File, 400);
+      SIO.Read (File, Got (1 .. 1), Last);
+      if Last /= 0 or else not SIO.End_Of_File (File) then
+         Fail ("Stream_IO read past its end");
+      end if;
+      SIO.Close (File);
+
+      --  A file being written can't go back, and a file that is opened to
+      --  be written from its start can't be written over.
+
+      SIO.Open (File, SIO.Out_File, Bin_Name);
+      begin
+         SIO.Write (File, Data (1 .. 10));
+         Fail ("Stream_IO wrote over a file opened to be written");
+      exception
+         when SIO.Use_Error =>
+            null;
+      end;
+      SIO.Close (File);
+
+      SIO.Create (File, SIO.Out_File, Bin_Name);
+      SIO.Write (File, Data (1 .. 10));
+      begin
+         SIO.Write (File, Data (1 .. 1), To => 1);
+         Fail ("Stream_IO wrote over what it had written");
+      exception
+         when SIO.Use_Error =>
+            null;
+      end;
+      SIO.Close (File);
+
+      SIO.Open (File, SIO.In_File, Bin_Name);
+      Expect_Size (10, "rewritten");
+
+      --  Delete is refused, as Text_IO's is, and so is a temporary file:
+      --  there is nowhere to make one.
+
+      begin
+         SIO.Delete (File);
+         Fail ("Stream_IO Delete was not refused");
+      exception
+         when SIO.Use_Error =>
+            null;
+      end;
+
+      begin
+         SIO.Create (File);
+         SIO.Close (File);
+         Fail ("Stream_IO made a temporary file");
+      exception
+         when SIO.Use_Error =>
+            null;
+      end;
+   end Check_Stream_IO;
 
    ------------
    -- Expect --
@@ -176,6 +382,9 @@ begin
 
       Check_Delete_Refused;
       Check_Contents;
+
+      Check_Number_IO;
+      Check_Stream_IO;
 
       Put_Line ("text file test passed");
    end if;

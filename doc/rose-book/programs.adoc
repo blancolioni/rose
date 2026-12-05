@@ -198,7 +198,7 @@ Everything it uses is given to it, through its roles and arguments.
 | In the same directories as `Ada.Text_IO`. Full names start with `//`, and `//.` is the directory the command was granted; `Set_Directory` moves the default directory, from which `Ada.Text_IO` resolves relative names too. `Rename` works within one directory, and `Delete_Tree` isn't atomic (see <<Ada.Directories>>).
 
 | `Ada.Streams.Stream_IO`
-| None yet. A file or directory is an argument, such as `in Files.File` or `in Files.Writable_Directory`, and the program uses its interface (see <<Files and Directories>>).
+| On files opened by name, as with `Ada.Text_IO`, and committed the same way. A file being read can be moved anywhere with `Set_Index`, but one being written only grows at its end: moving it back raises `Use_Error`, and so does writing to a non-empty file opened with `Out_File`, which would write over it. `Create` empties a file and writes it afresh. A special file has no size, so `Size` and `End_Of_File` fail on it. `Delete`, and `Create` of a temporary file, raise `Use_Error`.
 
 | The exit status
 | None. A command completes by returning, and fails by raising `Rose.Command_Line.Command_Failed`.
@@ -213,9 +213,9 @@ Everything it uses is given to it, through its roles and arguments.
 | A 1 MiB heap and a 256 KiB stack, with no stack checking.
 |===
 
-What works as it does elsewhere: tagged types, allocators, finalization, exceptions with their messages, `Ada.Strings` and unbounded strings, the containers, `Ada.Numerics` with the random number generators, `Ada.Text_IO` on the standard streams and on files the program opens by name, and `Ada.Directories`.
+What works as it does elsewhere: tagged types, allocators, finalization, exceptions with their messages, `Ada.Strings` and unbounded strings, the containers, `Ada.Numerics` with the random number generators, `Ada.Text_IO` on the standard streams and on files the program opens by name, with `Integer_IO`, `Enumeration_IO` and `Float_IO`, `Ada.Streams.Stream_IO`, and `Ada.Directories`.
 
-The compiler is the host's GNAT, version 15, with `-m32`, not a cross compiler.
+The compiler is the host's GNAT, version 15 or 16, with `-m32`, not a cross compiler.
 The run-time system is built from that compiler's own sources (`rts/user/create-sources.sh`), so it must be the same version.
 
 A program is persistent like everything else: if it is still running at a checkpoint, it is restored with its memory, and an argument it was given is still a cap it holds (see <<Persistence>>).

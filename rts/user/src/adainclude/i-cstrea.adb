@@ -61,6 +61,15 @@ package body Interfaces.C_Streams is
          At_End     : Boolean   := False;
          Error      : Boolean   := False;
          --  A write to a file failed.
+         Position   : int64     := 0;
+         --  Where the program is in a file (#1425): how much of it has
+         --  been read, or, for one being written, how much it has, since
+         --  a file is only written at its end.
+         Wanted     : int64     := -1;
+         --  Where fseek put a file being read, which the next read goes to
+         --  first, or -1. A seek only moves the file when it is read, so
+         --  that Ada.Streams.Stream_IO's Size, which seeks to the end to
+         --  ask for it, reads nothing.
       end record;
 
    Streams : array (Stream_Index) of Stream_State;
@@ -99,7 +108,19 @@ package body Interfaces.C_Streams is
 
    procedure Clear (Index : Stream_Index);
    --  Forget everything about the stream: what was read and not taken,
-   --  what was written and not sent, and any error.
+   --  what was written and not sent, its position, and any error.
+
+   procedure Start_Position (File : FS.File_Stream; Mode : FS.File_Mode);
+   --  File has been opened, or opened again, for Mode: it is at its start,
+   --  or at its end for Append_File.
+
+   function File_Size (File : FS.File_Stream) return int64;
+   --  The size of File, from its provider, or -1 if it has none.
+
+   procedure Settle (File : FS.File_Stream);
+   --  Move File, which is being read, to where fseek put it, if it did:
+   --  forward by skipping what is between, or back by reading it again
+   --  from its start.
 
    function Char_At
      (Base   : System.Address;
@@ -210,6 +231,8 @@ package body Interfaces.C_Streams is
       S.Out_Last := 0;
       S.Pushed_Ch := LF;
       S.Error := False;
+      S.Position := 0;
+      S.Wanted := -1;
    end Clear;
 
    --------------
@@ -340,12 +363,17 @@ package body Interfaces.C_Streams is
          return EOF;
       end if;
 
+      if Index (stream) in FS.File_Stream then
+         Settle (Index (stream));
+      end if;
+
       declare
          S  : Stream_State renames Streams (Index (stream));
          Ch : Character;
       begin
          if S.Pushed then
             S.Pushed := False;
+            S.Position := S.Position + 1;
             return Character'Pos (S.Pushed_Ch);
          end if;
 
@@ -359,6 +387,7 @@ package body Interfaces.C_Streams is
 
          Ch := S.In_Buffer (S.In_First);
          S.In_First := S.In_First + 1;
+         S.Position := S.Position + 1;
          return Character'Pos (Ch);
       end;
    end fgetc;
@@ -419,6 +448,22 @@ package body Interfaces.C_Streams is
          return (if FS.Provider.Exists (Copy) then 1 else 0);
       end;
    end file_exists;
+
+   ---------------
+   -- File_Size --
+   ---------------
+
+   function File_Size (File : FS.File_Stream) return int64 is
+      Size  : FS.Byte_Count;
+      Known : Boolean;
+   begin
+      if FS.Is_Released (File) then
+         return -1;
+      end if;
+
+      FS.Provider.Size (File, Size, Known);
+      return (if Known then int64 (Size) else -1);
+   end File_Size;
 
    ------------
    -- fileno --
@@ -560,6 +605,7 @@ package body Interfaces.C_Streams is
             return Set_Error (Result);
          end if;
          FS.Set_Open (File, Wanted);
+         Start_Position (File, Wanted);
          return Handle (File);
       end;
    end fopen;
@@ -678,6 +724,7 @@ package body Interfaces.C_Streams is
             return Set_Error (Result);
          end if;
          FS.Set_Mode (File, Wanted);
+         Start_Position (File, Wanted);
          return stream;
       end;
    end freopen;
@@ -705,19 +752,70 @@ package body Interfaces.C_Streams is
       origin : int) return int
    is
    begin
-      --  A file that is being written is always at its end, which is
-      --  where System.File_IO puts an Append_File when it opens it.
+      --  The standard streams have no positions.
 
-      if offset = 0
-        and then origin = SEEK_END
-        and then Is_File (Index (stream))
-        and then FS.Mode (Index (stream)) /= FS.Read_File
-      then
-         return 0;
+      if not Is_File (Index (stream)) then
+         System.OS_Lib.Set_Errno (System.OS_Lib.ESPIPE);
+         return -1;
       end if;
 
-      System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
-      return -1;
+      declare
+         File    : constant FS.File_Stream := Index (stream);
+         S       : Stream_State renames Streams (File);
+         Reading : constant Boolean := FS.Mode (File) = FS.Read_File;
+         Here    : constant int64 :=
+                     (if S.Wanted >= 0 then S.Wanted else S.Position);
+         Base    : int64;
+         Target  : int64;
+      begin
+         if origin = SEEK_SET then
+            Base := 0;
+         elsif origin = SEEK_CUR then
+            Base := Here;
+         elsif origin = SEEK_END then
+            Base := (if Reading then File_Size (File) else S.Position);
+            if Base < 0 then
+               System.OS_Lib.Set_Errno (System.OS_Lib.ESPIPE);
+               return -1;
+            end if;
+         else
+            System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
+            return -1;
+         end if;
+
+         Target := Base + offset;
+         if Target < 0 then
+            System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
+            return -1;
+         end if;
+
+         --  A file that is being written is always at its end, which is
+         --  where System.File_IO puts an Append_File when it opens it, and
+         --  it stays there: what has been written can't be written again.
+
+         if not Reading then
+            if Target /= S.Position then
+               System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
+               return -1;
+            end if;
+            return 0;
+         end if;
+
+         --  A file being read goes back by being read again from its
+         --  start, which a special file's reader can't do: it has no size.
+
+         if Target < S.Position
+           and then origin /= SEEK_END
+           and then File_Size (File) < 0
+         then
+            System.OS_Lib.Set_Errno (System.OS_Lib.ESPIPE);
+            return -1;
+         end if;
+
+         S.Wanted := Target;
+         S.At_End := False;
+         return 0;
+      end;
    end fseek64;
 
    -----------
@@ -725,10 +823,13 @@ package body Interfaces.C_Streams is
    -----------
 
    function ftell (stream : FILEs) return long is
-      pragma Unreferenced (stream);
+      Position : constant int64 := ftell64 (stream);
    begin
-      System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
-      return -1;
+      if Position > int64 (long'Last) then
+         System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
+         return -1;
+      end if;
+      return long (Position);
    end ftell;
 
    -------------
@@ -736,10 +837,17 @@ package body Interfaces.C_Streams is
    -------------
 
    function ftell64 (stream : FILEs) return int64 is
-      pragma Unreferenced (stream);
    begin
-      System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
-      return -1;
+      if not Is_File (Index (stream)) then
+         System.OS_Lib.Set_Errno (System.OS_Lib.ESPIPE);
+         return -1;
+      end if;
+
+      declare
+         S : Stream_State renames Streams (Index (stream));
+      begin
+         return (if S.Wanted >= 0 then S.Wanted else S.Position);
+      end;
    end ftell64;
 
    ---------------
@@ -844,6 +952,7 @@ package body Interfaces.C_Streams is
    begin
       S.Out_Last := S.Out_Last + 1;
       S.Out_Buffer (S.Out_Last) := Item;
+      S.Position := S.Position + 1;
 
       --  A stream is sent each line, so that it is seen as it is written,
       --  but a file only a buffer at a time, and when it is closed.
@@ -887,6 +996,8 @@ package body Interfaces.C_Streams is
             Result : FS.Open_Result;
          begin
             Reset_Input (Index (stream));
+            Streams (Index (stream)).Position := 0;
+            Streams (Index (stream)).Wanted := -1;
             FS.Provider.Reopen (Index (stream), FS.Read_File, Result);
             if Result /= FS.Opened then
                Streams (Index (stream)).Error := True;
@@ -940,6 +1051,57 @@ package body Interfaces.C_Streams is
       null;
    end set_text_mode;
 
+   ------------
+   -- Settle --
+   ------------
+
+   procedure Settle (File : FS.File_Stream) is
+      S : Stream_State renames Streams (File);
+   begin
+      if S.Wanted < 0 then
+         return;
+      end if;
+
+      if S.Wanted < S.Position then
+         declare
+            Result : FS.Open_Result;
+         begin
+            Reset_Input (File);
+            S.Position := 0;
+            FS.Provider.Reopen (File, FS.Read_File, Result);
+            if Result /= FS.Opened then
+               S.Error := True;
+               S.Wanted := -1;
+               return;
+            end if;
+         end;
+      end if;
+
+      --  What is skipped is read and dropped, a buffer at a time. A file
+      --  read past its end stops there, and the next read gives EOF.
+
+      while S.Position < S.Wanted loop
+         if S.Pushed then
+            S.Pushed := False;
+            S.Position := S.Position + 1;
+         elsif S.In_First <= S.In_Last then
+            declare
+               Skip : constant Natural :=
+                 Natural (int64'Min (int64 (S.In_Last - S.In_First + 1),
+                                     S.Wanted - S.Position));
+            begin
+               S.In_First := S.In_First + Skip;
+               S.Position := S.Position + int64 (Skip);
+            end;
+         else
+            Fill (File);
+            exit when S.In_Last = 0;
+         end if;
+      end loop;
+
+      S.Wanted := -1;
+   end Settle;
+
    -------------
    -- setvbuf --
    -------------
@@ -955,6 +1117,21 @@ package body Interfaces.C_Streams is
       --  Output is sent at the end of a line, or when the buffer is full.
       return 0;
    end setvbuf;
+
+   --------------------
+   -- Start_Position --
+   --------------------
+
+   procedure Start_Position (File : FS.File_Stream; Mode : FS.File_Mode) is
+      S : Stream_State renames Streams (File);
+   begin
+      S.Wanted := -1;
+      S.Position := 0;
+
+      if Mode = FS.Append_File then
+         S.Position := int64'Max (File_Size (File), 0);
+      end if;
+   end Start_Position;
 
    ------------
    -- stderr --
@@ -1013,12 +1190,19 @@ package body Interfaces.C_Streams is
          return EOF;
       end if;
 
+      if Index (stream) in FS.File_Stream then
+         Settle (Index (stream));
+      end if;
+
       declare
          S : Stream_State renames Streams (Index (stream));
       begin
          S.Pushed_Ch := Character'Val (c);
          S.Pushed    := True;
          S.At_End    := False;
+         if S.Position > 0 then
+            S.Position := S.Position - 1;
+         end if;
       end;
       return c;
    end ungetc;
