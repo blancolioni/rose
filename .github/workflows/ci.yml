@@ -114,6 +114,9 @@ jobs:
       - name: Test the text of a configuration
         run: make test-configuration
 
+      - name: Test the QOI decoder
+        run: make test-qoi
+
       - name: Test the store's block map and free map
         run: make test-store
 

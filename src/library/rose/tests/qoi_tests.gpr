@@ -1,0 +1,29 @@
+project QOI_Tests is
+
+   --  The tests of Rose.Images.QOI, the QOI decoder (ADR 0051, #705),
+   --  built and run on the host with its own GNAT and run-time system:
+   --
+   --     gprbuild -P qoi_tests.gpr && ./build/test_qoi [IMAGE.qoi PIXELS]
+   --
+   --  or "make test-qoi" at the top, which also decodes GRUB's splash,
+   --  converted by scripts/png-to-qoi.py. The package needs only the root
+   --  package Rose and Rose.Images.
+
+   for Source_Dirs use (".", "..", "../..");
+   for Source_Files use
+     ("test_qoi.adb",
+      "rose.ads",
+      "rose-images.ads",
+      "rose-images-qoi.ads",
+      "rose-images-qoi.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_qoi.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end QOI_Tests;
