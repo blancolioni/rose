@@ -87,6 +87,12 @@ directory          drivers  save
 null_stream        drivers  save
 kinds              drivers  save
 
+# Saved, not launched: init launches it once, with http_reader's launch
+# interface, and gives its Network.HTTP out for the HTTP_Service role
+# (ADR 0057, section 3, #1382).
+
+http               drivers  save
+
 # Saved, not launched: run_self_tests' End_Process_Test launches it with
 # Launch, for its Process cap (#320, #831). test_only: only a test
 # install, with self-tests on the kernel's command line, installs it

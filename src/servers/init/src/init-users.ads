@@ -22,6 +22,16 @@ package Init.Users is
    --  record file, Records.Sequence, which the records command serves.
    --  Init keeps neither the right to add kinds nor kinds's Replaceable.
 
+   procedure Start_Http
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Http            : out Rose.Capabilities.Capability);
+   --  Launch the http command, with the launch interface of http_reader,
+   --  and return its Network.HTTP (ADR 0057, section 3; #1382), or the
+   --  null cap if it can't be launched. Init gives it out for the public
+   --  HTTP_Service role. It needs nothing from the network: each scheme
+   --  is made with its holder's own Remote_Hosts and Resolver.
+
    procedure Start_Auth
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

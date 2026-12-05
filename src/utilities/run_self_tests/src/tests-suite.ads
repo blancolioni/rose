@@ -124,6 +124,7 @@ package Tests.Suite is
                    Tests.Network.Datagram_Test'Access,
                    Tests.Network.Connection_Test'Access,
                    Tests.Network.Resolver_Test'Access,
+                   Tests.Network.Http_Test'Access,
                    Tests.Signed.Signed_Test'Access);
 
 end Tests.Suite;

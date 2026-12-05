@@ -2910,6 +2910,14 @@ package body Petal.Command_Launch is
                      Fail ("petal has no resolver to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Resolver_Cap;
+               when Http_Service_Cap =>
+
+                  --  Null until petal is given http's Network.HTTP
+                  --  (#1382), which the command says, as for a missing
+                  --  display server.
+
+                  Caps (Role.Cap_Index + 1) :=
+                    Rose.Capabilities.Null_Capability;
                when Window_Service_Cap =>
 
                   --  Null when the console has no display server, which
