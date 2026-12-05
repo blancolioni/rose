@@ -125,6 +125,9 @@ jobs:
       - name: Test the resolver's protocol code
         run: make test-dns
 
+      - name: Test http_reader's HTTP code
+        run: make test-http
+
       - name: Test aragain's Z-machine
         run: make test-aragain
 

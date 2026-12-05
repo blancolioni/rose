@@ -247,7 +247,7 @@ Until directories record a file's kind (#1155), petal can't tell a file that isn
 == Opening Files by Name
 
 A program can open a file by name with `Ada.Text_IO`, as it would elsewhere, but only in directories it was given (ADR 0045).
-The name is a path with petal's rules (see <<No Global Namespace>>), with two differences: the program has no root, and nothing above its current directory.
+The name is a path with petal's rules (see <<No Global Namespace>>), with two differences: the program has no root, and nothing above the directory it was granted.
 
 The current directory is a role, and the command's IDL says which view of it the command asks for:
 
@@ -271,13 +271,17 @@ end Rose.Core.Text_File_Test;
 
 The body opens `Name` with `Ada.Text_IO` and nothing else; the run-time system has the role's cap.
 
-* *A relative path starts from the current directory.*
+* *`//.` is the current directory that the command was granted* (ADR 0056).
+  The run-time system's table of names holds it under the name `.`, which petal's table never uses, and a `//.` name has the rights of the role's view.
+  The name means something only inside the program: another program's `//.` is its own directory, and petal doesn't accept it.
+* *A relative path starts from the default directory,* which is `//.` until `Ada.Directories.Set_Directory` moves it.
   `notes` and `src/notes` are files in it or below it, and `.` is skipped.
 * *`//name/path` starts from a directory in the run-time system's table of names.*
-  The table starts empty.
+  Besides `.`, the table starts empty.
   A program adds a directory it holds, such as a `Directory` argument, with `Rose.Paths.Add_Name`, under a name of its own choosing.
   A command with the role `Files.Named_Directories` can also ask for a name that isn't in the table, as a read-only `Directory`.
-* *Some paths raise `Name_Error`:* a path that starts with one `/`, because the program has no root; `..` that would leave the current directory, or the directory a `//name` starts from; an empty name between two `/`; a name that isn't in the table; and a `:` before the first `/`.
+* *Some paths raise `Name_Error`:* a path that starts with one `/`, because the program has no root; `..` that would climb above `//.` or above a `//name`; an empty name between two `/`; a name that isn't in the table; and a `:` before the first `/`.
+  A relative path's `..` is resolved against the default directory's full name, so after `Set_Directory ("docs")`, `..` is `//.` and `../..` is refused.
 * *A missing right raises `Use_Error`.*
   The run-time system tells a right by the type of the cap it holds, with a membership test, and doesn't ask the server.
   Reading needs any view, writing an existing file needs `Fixed_Directory` or wider, and creating a file needs `Writable_Directory`.
@@ -304,8 +308,44 @@ What each operation does, with the interfaces of this chapter:
 * *`Create` of a new name makes the entry at once,* so a program that fails leaves it, empty, as petal's redirections do (ADR 0027).
 * *`Form` strings are ignored.*
 * *Only `Ada.Text_IO` opens files by name, and `Ada.Wide_Text_IO` and `Ada.Wide_Wide_Text_IO`, which share its code.*
-  `Sequential_IO` and `Stream_IO` can follow on the same code; `Direct_IO` needs writes at a position, which no file interface has; `Ada.Directories` is #1331.
+  `Sequential_IO` and `Stream_IO` can follow on the same code; `Direct_IO` needs writes at a position, which no file interface has.
 * *A program has at most 8 files open at once,* besides its standard streams.
+
+=== Ada.Directories
+
+`Ada.Directories` resolves names as `Ada.Text_IO` does, through the same table and the same default directory (ADR 0056).
+It reaches nothing that `Ada.Text_IO` doesn't: the current-directory role the command declares, the directories the program names itself, and read-only named directories.
+
+* *`Full_Name` and `Current_Directory` return `//.` names* for anything under the granted directory: `Full_Name ("docs/notes")` is `//./docs/notes`.
+  Anything reached through another name keeps it: `//system/version`.
+* *`Set_Directory` takes any name that reaches a directory,* relative or full, `//system` included.
+  The rights follow the name: a default directory under `//.` has the granted view, and one under `//system` is read-only.
+
+[cols="2,3,4",options="header"]
+|===
+| Operation | Needs | Does
+| `Exists`, `Kind`, `Size`, `Modification_Time` | any view | `Find_Entry`, `Entry_File_Kind`, `Entry_Size` and `Entry_Modified` in the directory that holds the entry. `Exists` is `False` if any step is missing.
+| `Start_Search`, `Search` | any view | Reads the directory's names and kinds once, at the start, and the size and time of the entries that pass the filter and the pattern.
+| `Create_Directory`, `Create_Path` | `Writable_Directory` | `Create_Directory`, for each missing step of a path.
+| `Delete_File`, `Delete_Directory` | `Writable_Directory` | `Delete_File` (an ordinary or a special file), `Delete_Directory` (which fails if it has entries).
+| `Delete_Tree` | `Writable_Directory` | Depth first: the files, then the directories, then the directory itself.
+| `Rename` | `Writable_Directory` | `Rename`, when both names are in one directory.
+| `Copy_File` | `Fixed_Directory` to replace, `Writable_Directory` to create | Reads the source, writes a new version of the target, and commits it once, when the copy is complete.
+|===
+
+* *A missing right raises `Use_Error`,* tested by the type of the cap the run-time system holds, as for `Ada.Text_IO`.
+* *A pattern is a glob,* as GNAT's is: `*`, `?` and `[...]`, matched by `System.Regexp`. The empty pattern matches every name.
+* *A search sees the directory as it was when it started.*
+  `Files.Directory`'s indexes are valid only while the directory doesn't change, and a search can last as long as the program likes.
+* *`Rename` between two directories raises `Use_Error`.*
+  The two are compared by their full names, since a cap can't say which directory it is.
+  A move needs an operation that hands the entry over, which `Files.Writable_Directory` doesn't have yet; a copy and a delete would be a different file, with new times, and the caps held to the old one would stop working.
+* *`Delete_Tree` isn't atomic.*
+  If a delete fails part way, what was already deleted stays deleted, and the exception comes from where it failed.
+* *`Size` of a directory or a special file raises `Use_Error`,* and so does `Modification_Time` of a file served without a clock, whose time is 0 (ADR 0053).
+* *Names are case sensitive,* and the name functions (`Simple_Name`, `Containing_Directory`, `Compose`, `Hierarchical_File_Names`) work on the text only.
+  A full name starts with `//`, and a `//name` alone is a root, which has no containing directory.
+* *`Form` strings are ignored,* and `Ada.Directories.Information` isn't there.
 
 == Reading Settings
 

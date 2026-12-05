@@ -495,3 +495,13 @@ a-zchuni.adb
 s-utf_32.ads
 s-utf_32.adb
 a-ztexio.ads
+
+# Ada.Directories and Ada.Directories.Hierarchical_File_Names (#1331), and
+# System.Regexp, which matches a search's pattern as a glob (ADR 0056,
+# section 4). Their bodies are Rose's own, in src/adainclude, over
+# Rose.Named_Files: Rose's names start from //name, and //. is the
+# directory that the command was granted.
+a-direct.ads
+a-dhfina.ads
+s-regexp.ads
+s-regexp.adb

@@ -194,7 +194,10 @@ Everything it uses is given to it, through its roles and arguments.
 | `Ada.Text_IO.Open` and `Create`
 | Only in the current directory the command's role gives it, `Files.Current_Directory` or one of its wider views, and in directories it names itself. The program commits a file it writes when it closes it, and a file still open when it ends keeps what it held (see <<Opening Files by Name>>).
 
-| `Ada.Streams.Stream_IO`, `Ada.Directories`
+| `Ada.Directories`
+| In the same directories as `Ada.Text_IO`. Full names start with `//`, and `//.` is the directory the command was granted; `Set_Directory` moves the default directory, from which `Ada.Text_IO` resolves relative names too. `Rename` works within one directory, and `Delete_Tree` isn't atomic (see <<Ada.Directories>>).
+
+| `Ada.Streams.Stream_IO`
 | None yet. A file or directory is an argument, such as `in Files.File` or `in Files.Writable_Directory`, and the program uses its interface (see <<Files and Directories>>).
 
 | The exit status
@@ -210,7 +213,7 @@ Everything it uses is given to it, through its roles and arguments.
 | A 1 MiB heap and a 256 KiB stack, with no stack checking.
 |===
 
-What works as it does elsewhere: tagged types, allocators, finalization, exceptions with their messages, `Ada.Strings` and unbounded strings, the containers, `Ada.Numerics` with the random number generators, and `Ada.Text_IO` on the standard streams and on files the program opens by name.
+What works as it does elsewhere: tagged types, allocators, finalization, exceptions with their messages, `Ada.Strings` and unbounded strings, the containers, `Ada.Numerics` with the random number generators, `Ada.Text_IO` on the standard streams and on files the program opens by name, and `Ada.Directories`.
 
 The compiler is the host's GNAT, version 15, with `-m32`, not a cross compiler.
 The run-time system is built from that compiler's own sources (`rts/user/create-sources.sh`), so it must be the same version.
