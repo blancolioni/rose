@@ -1,0 +1,4 @@
+[submodule "src/utilities/hac/hac"]
+	path = src/utilities/hac/hac
+	url = https://github.com/blancolioni/hac.git
+	branch = rose

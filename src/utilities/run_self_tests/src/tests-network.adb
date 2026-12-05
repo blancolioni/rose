@@ -1,18 +1,23 @@
 with Ada.Streams;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Rose.Capabilities;
 with Rose.System_Calls;
 with Rose.Timer_Waits;
+with Rose.Interfaces.Files.Scheme.Client;
 with Rose.Interfaces.Network.Connection;
 with Rose.Interfaces.Network.Datagram;
 with Rose.Interfaces.Network.Host;
+with Rose.Interfaces.Network.Http.Client;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Time.Timer.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Streams.Readable.Client;
+with Rose.Interfaces.Streams.Releasable_Reader.Client;
 
 with Tests.Registry;
 
@@ -401,6 +406,220 @@ package body Tests.Network is
       return Passed;
    end Echo_Test;
 
+
+   ---------------
+   -- Http_Test --
+   ---------------
+
+   function Http_Test return Boolean is
+      use Ada.Streams;
+
+      Fixture : constant String := "http://" & Echo_Server;
+      Hello   : constant String :=
+        "Hello from the http fixture." & Character'Val (10);
+      Passed  : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      function Big_Line (Index : Positive) return String;
+      --  Line Index of /big: its number in five digits, 34 x's and a line
+      --  feed, 40 characters, as scripts/http-fixture.sh writes it.
+
+      function Read_All
+        (Scheme    : in out Rose.Interfaces.Files.Scheme.Client
+           .Scheme_Client;
+         Reference : String;
+         Body_Text : out Ada.Strings.Unbounded.Unbounded_String)
+         return Boolean;
+      --  Read the whole of what Reference names into Body_Text, and
+      --  release the reader. False, with Body_Text empty, if any of it
+      --  fails.
+
+      function Resolves
+        (Scheme    : in out Rose.Interfaces.Files.Scheme.Client
+           .Scheme_Client;
+         Reference : String)
+         return Boolean;
+      --  Whether Get_Readable gives something for Reference.
+
+      --------------
+      -- Big_Line --
+      --------------
+
+      function Big_Line (Index : Positive) return String is
+         Number : String (1 .. 5) := "00000";
+         Rest   : Natural := Index;
+      begin
+         for I in reverse Number'Range loop
+            Number (I) := Character'Val (Character'Pos ('0') + Rest mod 10);
+            Rest := Rest / 10;
+         end loop;
+         return Number & (1 .. 34 => 'x') & Character'Val (10);
+      end Big_Line;
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+      --------------
+      -- Read_All --
+      --------------
+
+      function Read_All
+        (Scheme    : in out Rose.Interfaces.Files.Scheme.Client
+           .Scheme_Client;
+         Reference : String;
+         Body_Text : out Ada.Strings.Unbounded.Unbounded_String)
+         return Boolean
+      is
+         use Ada.Strings.Unbounded;
+         Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+           .Releasable_Reader_Client;
+         Opened : Boolean := False;
+      begin
+         Body_Text := Null_Unbounded_String;
+
+         declare
+            Readable : Rose.Interfaces.Streams.Readable.Readable_Object'Class
+              := Scheme.Get_Readable (Reference);
+            Source   : Rose.Interfaces.Streams.Readable.Client
+              .Readable_Client;
+         begin
+            Rose.Interfaces.Streams.Readable.Client.Open
+              (Source, Readable.Readable_Cap);
+            declare
+               New_Reader : Rose.Interfaces.Streams.Releasable_Reader
+                 .Releasable_Reader_Object'Class := Source.Open_Reader;
+            begin
+               Rose.Interfaces.Streams.Releasable_Reader.Client.Open
+                 (Reader, New_Reader.Releasable_Reader_Cap);
+               Opened := True;
+            end;
+         end;
+
+         loop
+            declare
+               Buffer : Stream_Element_Array (1 .. 1024);
+               Last   : Stream_Element_Offset;
+            begin
+               Reader.Read (Buffer, Last);
+               exit when Last < Buffer'First;
+               for I in Buffer'First .. Last loop
+                  Append (Body_Text, Character'Val (Buffer (I)));
+               end loop;
+            end;
+         end loop;
+
+         Reader.Release;
+         return True;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Body_Text := Null_Unbounded_String;
+            if Opened then
+               begin
+                  Reader.Release;
+               exception
+                  when Rose.Interfaces.Objects.Invocation_Error =>
+                     null;
+               end;
+            end if;
+            return False;
+      end Read_All;
+
+      --------------
+      -- Resolves --
+      --------------
+
+      function Resolves
+        (Scheme    : in out Rose.Interfaces.Files.Scheme.Client
+           .Scheme_Client;
+         Reference : String)
+         return Boolean
+      is
+      begin
+         declare
+            Readable : Rose.Interfaces.Streams.Readable.Readable_Object'Class
+              := Scheme.Get_Readable (Reference);
+            pragma Unreferenced (Readable);
+         begin
+            return True;
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            return False;
+      end Resolves;
+
+   begin
+      Ada.Text_IO.Put ("Network http test");
+
+      if not Network_Ready then
+         return True;
+      elsif Tests.Registry.Http = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no http)");
+         return True;
+      end if;
+
+      declare
+         use Ada.Strings.Unbounded;
+         Root     : Rose.Interfaces.Network.Http.Client.Http_Client :=
+           Rose.Interfaces.Network.Http.Client.From_Cap
+             (Tests.Registry.Http);
+         Hosts    : Rose.Interfaces.Network.Remote_Hosts.Client
+           .Remote_Hosts_Client :=
+             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
+               (Tests.Registry.Remote_Hosts);
+         Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client
+           := Rose.Interfaces.Network.Resolver.Client.From_Cap
+             (Tests.Registry.Resolver);
+         Made     : Rose.Interfaces.Files.Scheme.Scheme_Object'Class :=
+           Root.Get_Scheme (Hosts, Resolver);
+         Scheme   : Rose.Interfaces.Files.Scheme.Client.Scheme_Client :=
+           Rose.Interfaces.Files.Scheme.Client.From_Cap (Made.Scheme_Cap);
+         Got      : Unbounded_String;
+         Big      : Unbounded_String;
+      begin
+         for I in 1 .. 500 loop
+            Append (Big, Big_Line (I));
+         end loop;
+
+         Check ("hello.txt can't be read",
+                Read_All (Scheme, Fixture & "/hello.txt", Got));
+         Check ("hello.txt is '" & To_String (Got) & "'", Got = Hello);
+         Check ("hello.txt can't be read a second time",
+                Read_All (Scheme, Fixture & "/hello.txt", Got)
+                and then Got = Hello);
+         Check ("HTTP://...:80/hello.txt#top isn't hello.txt",
+                Read_All (Scheme, "HTTP://" & Echo_Server
+                          & ":80/hello.txt#top", Got)
+                and then Got = Hello);
+         Check ("big can't be read", Read_All (Scheme, Fixture & "/big", Got));
+         Check ("big has" & Natural'Image (Length (Got)) & " bytes",
+                Length (Got) = Length (Big));
+         Check ("big isn't its lines", Got = Big);
+         Check ("a 404 can be read",
+                not Read_All (Scheme, Fixture & "/missing", Got));
+         Check ("a refused connection can be read",
+                not Read_All (Scheme, "http://" & Gateway & ":1/", Got));
+         Check ("nothing.invalid resolves",
+                not Resolves (Scheme, "http://nothing.invalid/"));
+         Check ("ftp:// resolves",
+                not Resolves (Scheme, "ftp://" & Echo_Server & "/"));
+         Check ("port 0 resolves",
+                not Resolves (Scheme, Fixture & ":0/"));
+         Check ("a user name resolves",
+                not Resolves (Scheme, "http://user@" & Echo_Server & "/"));
+      end;
+
+      return Passed;
+   end Http_Test;
 
    -------------------
    -- Network_Ready --

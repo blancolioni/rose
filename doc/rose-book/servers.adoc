@@ -335,6 +335,26 @@ Its protocol code, in `src/drivers/dns/src`, needs nothing from Rose but `net`'s
 * **After a restore,** `dns` empties its cache, since it can't tell how long the system was down without the clock, and sends the queries in flight again. ADR 0007 (section 6) wants the answers that are still valid kept; that needs the clock (#1337).
 * **It isn't replaceable yet,** as `net` isn't (#1262).
 
+=== `http`
+
+The http scheme (ADR 0057, sections 3 to 5, #1382): it resolves an `http://` URL to a `Streams.Readable`, and each reader opened on one is a transfer in a process of its own.
+
+Provides:: `Network.HTTP`, the result of its command, `Rose.Core.Http`, and the `Files.Scheme` and `Streams.Readable` objects that it makes.
+Requests:: `Create_Endpoint` and `Create_Signal`, as roles of its command declaration, and `Reader_Launch`, the launch interface of `http_reader`, as its argument. It holds no network caps of its own.
+Used by:: `init`, which launches it at install, before the self tests, and gives its `Network.HTTP` to `run_self_tests` for its `HTTP_Service` role. Petal will take the role too, and keep the scheme it makes in its table of schemes (ADR 0057, section 1). Until then, petal gives a command with the role the null cap.
+
+Its URL parsing, `Http.URLs` in `src/drivers/http/src`, needs nothing from Rose, and `make test-http` tests it on the host, with `http_reader`'s HTTP code.
+
+* **`Get_Scheme`** makes a scheme from the caller's own `Remote_Hosts` and `Resolver`. The scheme reaches only the hosts of that `Remote_Hosts`, so a program given a restricted one gets a restricted scheme. The `Resolver` may be null, and then only addresses resolve.
+* **`Get_Readable`** takes the whole word, scheme included: `http://HOST[:PORT][PATH][?QUERY]`. The scheme is compared without regard to case, the port defaults to 80, the target to `/`, and a fragment is dropped. A user name, an IPv6 address, a port out of range, or a space or control character in the path is refused. A name is looked up with the `Resolver`, and its address is then given to the scheme's `Remote_Hosts`, as an address is, since `dns` may reach hosts that the scheme may not. The URL object holds the `Network.Service` for the host and port, the `Host` field and the target. The same URL from the same scheme gives the same object.
+* **`Open_Reader`** launches `http_reader`, against `http`'s own bank, gives it its `Create_Endpoint` and `Create_Signal` caps, the service and the request, and returns the reader that `http_reader` serves. The far end isn't asked until the first `Read`, so `http` never waits on a connection. It keeps the cap of the last reader it gave, and deletes it at the next `Open_Reader`.
+* **Schemes and URL objects are kept for good.** They hold authority, not state, and have no `Release`, so each scheme that a program asks for, and each URL it resolves, takes a little of `http`'s heap and a capability for good.
+* **It isn't replaceable yet.** Its objects hold caps, and how a replacement hands them over is left to `net`'s work (#1262).
+
+`http_reader`, a command in `/bin`, makes one transfer (ADR 0057, section 4). At its first `Read`, it connects to its `Network.Service`, sends `GET` with the fields `Host` and `Connection: close`, and reads the head of the response, past any 1xx responses. The read fails if the connection fails, if the status isn't 2xx, or if the head can't be read or has a `Transfer-Encoding` other than `identity`. Each `Read` then returns some of the body, until `Content-Length` bytes have been read, or until the far end closes if there is none. `Release` closes the connection, and the process ends itself through a signal to its own process, once the reply has gone. A reader that is never released keeps its process.
+
+On a test install, QEMU runs `scripts/http-fixture.sh` for each connection to `10.0.2.100` port 80, and the `Network http test` of `run_self_tests` reads `/hello.txt`, which has a `Content-Length`, and `/big`, which ends when the connection closes, and checks that a 404, a refused connection and bad URLs fail.
+
 === `clock`
 
 Serves the system's time (ADR 0020, #494).

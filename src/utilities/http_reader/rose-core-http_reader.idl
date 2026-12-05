@@ -1,4 +1,4 @@
-command Rose.Core.Http_Reader : Caps.Create_Signal
+command Rose.Core.Http_Reader : Caps.Create_Endpoint, Caps.Create_Signal
   with Summary     => "Read the body of one HTTP response.",
        Description => """
           Http_Reader makes one HTTP transfer for the http scheme (ADR

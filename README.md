@@ -48,13 +48,21 @@ it.  Build idle with the gcc that builds Rose: built with Fedora's GNAT, it
 needs that version's shared GNAT library to run.
 
 ```
-git clone https://github.com/blancolioni/rose.git
+git clone --recurse-submodules https://github.com/blancolioni/rose.git
 cd rose
 git clone https://github.com/blancolioni/syn
 git clone https://github.com/blancolioni/idle
 (cd idle; alr build)
 IDLE=$PWD/idle/bin/idle sh ./clean-build.sh
 ```
+
+The sources of HAC, the HAC Ada Compiler, are a git submodule,
+`src/utilities/hac/hac`, from the `rose` branch of
+[blancolioni/hac](https://github.com/blancolioni/hac) (#1332).  In a
+checkout made without `--recurse-submodules`, fetch them with
+`git submodule update --init`, and after a pull that moves the submodule,
+`git submodule update` checks out the commit that Rose names.
+`make test-host` builds HAC for the host and runs its tests.
 
 A bootable iso is created in the images directory.  `make test` boots it
 under QEMU, runs the self tests, and checks the checkpoint log; it needs

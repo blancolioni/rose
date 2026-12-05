@@ -11,7 +11,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns
+DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list
@@ -47,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -183,8 +183,20 @@ host-commands:
 	    $(MAKE) -C src/tests/$$command host || exit 1; \
 	done
 
-test-host: host-commands
+# HAC, the HAC Ada Compiler (#1332), built for the host from the git
+# submodule src/utilities/hac/hac with src/utilities/hac/hac.gpr, which
+# chooses the same sources as the hac command for Rose will. test-host
+# runs HAC's own tests with it (scripts/test-hac). An existing checkout
+# gets the submodule with "git submodule update --init".
+host-hac:
+	@test -f src/utilities/hac/hac/src/hat.ads || { \
+	    echo "host-hac: no HAC sources in src/utilities/hac/hac:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -q -p -P src/utilities/hac/hac.gpr
+
+test-host: host-commands host-hac
 	sh ./scripts/test-host
+	python3 ./scripts/test-hac
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -209,11 +221,12 @@ test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns
 
-# The tests of http_reader's HTTP code: the request, and the head of a
-# response (#1382), built and run on the host, in a few seconds.  CI runs
-# them.
+# The tests of the http scheme's code (#1382): http_reader's request
+# and the head of a response, and http's URLs, built and run on the host,
+# in a few seconds.  CI runs them.
 test-http:
 	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
+	cd src/drivers/http/tests && gprbuild -q -P http_url_tests.gpr 	    && ./build/test_urls
 
 # The tests of aragain's core, the Z-machine (#1287): Zork I runs on the
 # host with a script of commands, and what it prints is compared with a

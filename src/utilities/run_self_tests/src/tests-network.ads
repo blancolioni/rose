@@ -47,6 +47,25 @@ package Tests.Network is
    --  network has no address five seconds on, as on a machine with no
    --  card.
 
+   function Http_Test return Boolean;
+   --  The http scheme (#1382), through the Network.HTTP that
+   --  Run_Self_Tests is given for its HTTP_Service role, with a scheme
+   --  made from its own Remote_Hosts and Resolver. QEMU runs
+   --  scripts/http-fixture.sh for each connection to 10.0.2.100 port 80:
+   --
+   --  - /hello.txt is a line, with a Content-Length, and reads the same a
+   --    second time, and through HTTP://...:80/hello.txt#top;
+   --  - /big is 500 lines of 40 bytes, with no Content-Length, so it ends
+   --    when the fixture closes the connection;
+   --  - /missing is a 404, which fails the first read;
+   --  - a refused connection, to the gateway's port 1, fails the first
+   --    read;
+   --  - nothing.invalid, an ftp URL, port 0 and a user name are refused
+   --    by Get_Readable.
+   --
+   --  Skipped as the echo test is, and when the role's cap is null, as
+   --  petal gives it until it holds http's (#1382).
+
    function Resolver_Test return Boolean;
    --  Names (#300), through the Resolver that Run_Self_Tests is given for
    --  its Resolver_Service role:

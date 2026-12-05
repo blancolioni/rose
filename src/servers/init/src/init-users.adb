@@ -650,6 +650,69 @@ package body Init.Users is
       Rose.Interfaces.Screens.Supervisor.Client.Start (Supervisor);
    end Start_Console;
 
+   ----------------
+   -- Start_Http --
+   ----------------
+
+   procedure Start_Http
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Http            : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Words.Word;
+      Http_Launch   : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "http");
+      Reader_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "http_reader");
+      Launcher      : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint      : Rose.Capabilities.Capability;
+      Params        : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Http := Rose.Capabilities.Null_Capability;
+
+      if Http_Launch = Rose.Capabilities.Null_Capability
+        or else Reader_Launch = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Http_Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  Its roles' caps, as src/drivers/http/rose-core-http.idl declares
+      --  them, each named (ADR 0052): Create_Endpoint and Create_Signal,
+      --  which it gives each http_reader, and its argument Reader_Launch;
+      --  and its result Service.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Signal",
+         Rose.Init_Capabilities.Create_Signal_Cap);
+      Rose.Launch_Calls.Send_Cap (Params, "Reader_Launch", Reader_Launch);
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return;
+      end if;
+
+      Http := Params.Caps (0);
+   end Start_Http;
+
    -----------------
    -- Start_Kinds --
    -----------------

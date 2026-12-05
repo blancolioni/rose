@@ -15,7 +15,8 @@ package Init.Self_Tests is
       Timer           : Rose.Capabilities.Capability;
       Remote_Hosts    : Rose.Capabilities.Capability;
       Network_Status  : Rose.Capabilities.Capability;
-      Resolver        : Rose.Capabilities.Capability)
+      Resolver        : Rose.Capabilities.Capability;
+      Http            : Rose.Capabilities.Capability)
       return Boolean;
    --  Run the run_self_tests command, found through the command
    --  registry's Find_Cap, and wait for it to finish (#460). It is called
@@ -34,7 +35,8 @@ package Init.Self_Tests is
    --  Network_Status, net's Remote_Hosts and Status, or null caps, for
    --  its Remote_Hosts_Service and Status_Service roles (#297), and
    --  Resolver, dns's Resolver or the null cap, for its
-   --  Resolver_Service role (#300).
+   --  Resolver_Service role (#300), and Http, http's Network.HTTP or the
+   --  null cap, for its HTTP_Service role (#1382).
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
 
