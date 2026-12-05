@@ -47,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-store test-ps2 test-net test-dns test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -188,6 +188,12 @@ test-net:
 test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns
+
+# The tests of http_reader's HTTP code: the request, and the head of a
+# response (#1382), built and run on the host, in a few seconds.  CI runs
+# them.
+test-http:
+	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
 
 # The tests of aragain's core, the Z-machine (#1287): Zork I runs on the
 # host with a script of commands, and what it prints is compared with a

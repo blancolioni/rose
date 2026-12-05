@@ -163,6 +163,11 @@ aragain            bin      save
 sort               bin      save
 render             bin      save
 pipe               bin      save
+
+# One HTTP transfer for the http scheme (ADR 0057, section 4, #1382).
+# The http process launches it for each reader opened on a URL.
+
+http_reader        bin      save
 stage              bin      save
 head               bin      save
 delve_map          bin      save
