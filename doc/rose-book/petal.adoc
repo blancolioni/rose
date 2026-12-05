@@ -30,7 +30,7 @@ Its roles give it what it passes on to the commands it runs:
 * the clock, the timer and the create-signal capability, for commands that tell the time or wait;
 * the rights broker, for commands with privileged roles (see <<sudo>>);
 * the system directory (ADR 0035);
-* the network's `Remote_Hosts` and `Status`, and `dns`'s `Resolver`, which are null when there is no network;
+* the network's `Remote_Hosts` and `Status`, `dns`'s `Resolver`, and `http`'s `Network.HTTP`, which are null when there is no network;
 * the console's `Window_Opener`, which is null when the console has no display server.
 
 When it starts, petal says
@@ -108,7 +108,11 @@ These are errors, and petal says which:
 * `..` above a named directory;
 * an empty name between two `/`;
 * a name that isn't in the table of named directories;
-* a `:` before the first `/`, which would be a URI scheme, and petal knows none.
+* a `:` before the first `/`, which names a URI scheme, when the scheme isn't in petal's table of schemes.
+
+Petal's table of schemes (ADR 0057) has `http`, which petal makes at start from `http`'s `Network.HTTP`, its own `Remote_Hosts` and its own `Resolver`, when there is a network.
+A word with a scheme in the table is a URL, which is accepted only for an `in Streams.Reader` argument: petal asks the scheme's cap for it, opens a reader on what it gives, and releases the reader when the command ends.
+Anywhere a path is wanted, a URL is refused with `names something to read, not a file` (see the files chapter).
 
 == Finding a Command
 
@@ -250,8 +254,8 @@ Petal gives each role from what it holds itself:
 | `Package_State`
 | The directory `//home/package-state/PACKAGE`, made if it isn't there, where the command's package keeps its state (ADR 0040).
 
-| `Remote_Hosts_Service`, `Status_Service`, `Resolver_Service`
-| The network's interfaces, and `dns`'s, or null if there is no network (#1188).
+| `Remote_Hosts_Service`, `Status_Service`, `Resolver_Service`, `HTTP_Service`
+| The network's interfaces, `dns`'s and `http`'s, or null if there is no network (#1188, #1382).
 
 | `Window_Service`
 | The console's `Window_Opener` for the session, or null if the console has no display server (#1270).

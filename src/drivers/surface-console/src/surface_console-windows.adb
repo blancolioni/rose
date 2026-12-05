@@ -33,6 +33,7 @@ package body Surface_Console.Windows is
    Hosts_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
    Resolver_Cap : Rose.Capabilities.Capability := Null_Cap;
+   Http_Cap     : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
    Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
@@ -169,6 +170,7 @@ package body Surface_Console.Windows is
       Drop (Hosts_Cap);
       Drop (Status_Cap);
       Drop (Resolver_Cap);
+      Drop (Http_Cap);
 
       --  The server rescinds the Window_Opener; this is a copy of its
       --  cap, which it keeps.
@@ -299,6 +301,7 @@ package body Surface_Console.Windows is
             Remote_Hosts_Service => Hosts_Cap,
             Status_Service   => Status_Cap,
             Resolver_Service => Resolver_Cap,
+            Http_Service     => Http_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
             User             => User_Cap);
@@ -416,6 +419,7 @@ package body Surface_Console.Windows is
             Remote_Hosts_Service => Hosts_Cap,
             Status_Service   => Status_Cap,
             Resolver_Service => Resolver_Cap,
+            Http_Service     => Http_Cap,
             Window_Service   => Opener_Cap,
             User             => User_Cap,
             Window           => Null_Cap,
@@ -433,6 +437,15 @@ package body Surface_Console.Windows is
          Text_Console.Serial.Trace
            ("display: the start script didn't start");
    end Run_Start_Script;
+
+   --------------
+   -- Set_Http --
+   --------------
+
+   procedure Set_Http (Http : Rose.Capabilities.Capability) is
+   begin
+      Http_Cap := Http;
+   end Set_Http;
 
    -----------------
    -- Set_Network --

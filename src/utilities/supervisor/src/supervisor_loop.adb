@@ -10,6 +10,7 @@ with Rose.Core.Petal_Client;
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Network.Http.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Status.Client;
@@ -57,6 +58,7 @@ package body Supervisor_Loop is
    Hosts_Interface_Cap  : Rose.Capabilities.Capability := 0;
    Status_Interface_Cap : Rose.Capabilities.Capability := 0;
    Resolver_Interface_Cap : Rose.Capabilities.Capability := 0;
+   Http_Interface_Cap   : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -141,6 +143,7 @@ package body Supervisor_Loop is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
+      Http     : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -161,6 +164,7 @@ package body Supervisor_Loop is
       Hosts_Interface_Cap := Hosts;
       Status_Interface_Cap := Status;
       Resolver_Interface_Cap := Resolver;
+      Http_Interface_Cap := Http;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -222,11 +226,15 @@ package body Supervisor_Loop is
          Names   : Rose.Interfaces.Network.Resolver.Client.Resolver_Client :=
                      Rose.Interfaces.Network.Resolver.Client.From_Cap
                        (Resolver_Interface_Cap);
+         Web     : Rose.Interfaces.Network.Http.Client.Http_Client :=
+                     Rose.Interfaces.Network.Http.Client.From_Cap
+                       (Http_Interface_Cap);
       begin
          Console.Set_Session (User, Commands, Windows, Rescind);
          Console.Set_Services (Clock, Timer, Rights, System);
          Console.Set_Network (Hosts, Status);
          Console.Set_Resolver (Names);
+         Console.Set_Http (Web);
 
          declare
             Opener : constant Rose.Interfaces.Screens.Window_Opener
@@ -348,7 +356,8 @@ package body Supervisor_Loop is
          --  Petal passes its Create_Signal cap and the timer on to its
          --  commands (#1280), and binds network words and roles with the
          --  network's Remote_Hosts and Status (#1188), looks names up
-         --  with dns's Resolver (#300), and gives the console's
+         --  with dns's Resolver (#300), makes its http scheme with
+         --  http's Network.HTTP (#1382), and gives the console's
          --  Window_Opener, which is null without a display
          --  server, to the terminal command (#1270). The client names
          --  each cap, so petal can gain a role or an argument with a
@@ -381,6 +390,7 @@ package body Supervisor_Loop is
                Remote_Hosts_Service => Hosts_Interface_Cap,
                Status_Service       => Status_Interface_Cap,
                Resolver_Service     => Resolver_Interface_Cap,
+               Http_Service         => Http_Interface_Cap,
                Window_Service       => Opener_Cap,
                User                 => User_Cap);
          exception

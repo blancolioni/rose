@@ -19,8 +19,12 @@ package Petal.Session is
    --  "." is the directory itself, and ".." the one before it on the
    --  path. ".." above a named directory, an empty name between two "/",
    --  a name that isn't in the table, and a ":" before the first "/" (a
-   --  scheme, which petal doesn't know) are errors, which Path_Error
-   --  describes.
+   --  scheme) are errors, which Path_Error describes.
+
+   --  Petal also has a table of schemes (ADR 0057, section 1), whose caps
+   --  resolve a whole word, scheme included, to something to read. A word
+   --  with a scheme in the table is accepted only where something is
+   --  read, by Open_Reader, and is refused as a path everywhere else.
 
    procedure Start (User : in out Rose.Interfaces.Users.User
      .User_Object'Class);
@@ -48,6 +52,14 @@ package Petal.Session is
       Directory : Rose.Capabilities.Capability);
    --  Name Directory, the cap of a Writable_Directory interface, in the
    --  table, or report that the table is full. The table keeps the cap.
+
+   procedure Add_Scheme
+     (Name   : String;
+      Scheme : Rose.Capabilities.Capability);
+   --  Name Scheme, the cap of a Files.Scheme interface, in the table of
+   --  schemes, unless it is null. Name is in lower case: schemes are
+   --  compared without regard to case (RFC 3986, section 3.1). The table
+   --  keeps the cap. If the table is full, the cap is deleted.
 
    function Package_State
      (Package_Name : String)
@@ -98,9 +110,13 @@ package Petal.Session is
    --  For an in Reader argument whose default is standard input (#395):
    --  a reader of its own on the ordinary file at Path, from the start of
    --  the file (ADR 0009), or the reader of the special file at Path (ADR
-   --  0035, section 5). Reader is the reader's Read cap, which the
-   --  command reads as it reads standard input. Result is as for
-   --  Find_File. The reader is petal's until Release_Files releases it.
+   --  0035, section 5). If Path starts with a scheme in the table of
+   --  schemes, it is a reader on what the scheme's cap resolves Path to,
+   --  and Result is Bad_Path, with Path_Error saying why, if the scheme
+   --  can't resolve it or open a reader on it (ADR 0057, section 2).
+   --  Reader is the reader's Read cap, which the command reads as it
+   --  reads standard input. Result is as for Find_File. The reader is
+   --  petal's until Release_Files releases it.
 
    function Holds_Files return Boolean;
    --  Open_Reader or New_Version has given petal a reader or a version

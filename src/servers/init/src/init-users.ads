@@ -120,6 +120,7 @@ package Init.Users is
       Hosts           : Rose.Capabilities.Capability;
       Status          : Rose.Capabilities.Capability;
       Resolver        : Rose.Capabilities.Capability;
+      Http            : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -133,8 +134,9 @@ package Init.Users is
    --  Session_Lock, which the supervisor tells each session's user
    --  (#507), or null. Hosts and Status are net's Remote_Hosts
    --  and Status, which petal binds network words and roles with
-   --  (#1188), and Resolver is dns's, which it looks names up with
-   --  (#300): each is null if there is no network.
+   --  (#1188), Resolver is dns's, which it looks names up with (#300),
+   --  and Http is http's Network.HTTP, which it makes its http scheme
+   --  with (#1382): each is null if there is no network.
    --  False if it can't be launched.
 
    function Start_Lock

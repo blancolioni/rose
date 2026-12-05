@@ -13,6 +13,7 @@ with Rose.Interfaces.Caps.Bank_Constructor;
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Commands.Lookup;
 with Rose.Interfaces.Files.Fixed_Directory;
+with Rose.Interfaces.Network.Http;
 with Rose.Interfaces.Network.Remote_Hosts;
 with Rose.Interfaces.Network.Resolver;
 with Rose.Interfaces.Network.Status;
@@ -164,6 +165,10 @@ package body Surface_Console.Server is
      (Item     : in out Console;
       Resolver : in out
         Rose.Interfaces.Network.Resolver.Resolver_Object'Class);
+
+   overriding procedure Set_Http
+     (Item : in out Console;
+      Http : in out Rose.Interfaces.Network.Http.Http_Object'Class);
 
    overriding procedure End_Session (Item : in out Console);
 
@@ -882,6 +887,19 @@ package body Surface_Console.Server is
          Surface_Console.Line_Discipline.Set_Editing (Enabled);
       end if;
    end Set_Editing;
+
+   --------------
+   -- Set_Http --
+   --------------
+
+   overriding procedure Set_Http
+     (Item : in out Console;
+      Http : in out Rose.Interfaces.Network.Http.Http_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Http (Http.Http_Cap);
+   end Set_Http;
 
    -----------------
    -- Set_Network --

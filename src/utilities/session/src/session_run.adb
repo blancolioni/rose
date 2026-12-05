@@ -26,6 +26,7 @@ package body Session_Run is
    Hosts_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Status_Cap   : Rose.Capabilities.Capability := Null_Cap;
    Resolver_Cap : Rose.Capabilities.Capability := Null_Cap;
+   Http_Cap     : Rose.Capabilities.Capability := Null_Cap;
    Windows_Cap  : Rose.Capabilities.Capability := Null_Cap;
 
    type String_Access is access constant String;
@@ -52,6 +53,7 @@ package body Session_Run is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
+      Http     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Startup  : String;
       Interactive : Boolean)
@@ -70,6 +72,7 @@ package body Session_Run is
       Hosts_Cap := Hosts;
       Status_Cap := Status;
       Resolver_Cap := Resolver;
+      Http_Cap := Http;
       Windows_Cap := Windows;
    end Keep;
 
@@ -140,6 +143,7 @@ package body Session_Run is
             Remote_Hosts_Service => Hosts_Cap,
             Status_Service   => Status_Cap,
             Resolver_Service => Resolver_Cap,
+            Http_Service     => Http_Cap,
             Window_Service   => Windows_Cap,
             User             => User_Cap,
             Startup          => Startup_Name.all,

@@ -1330,6 +1330,7 @@ package body Init.Run is
          Hosts           => Network_Hosts_Cap,
          Status          => Network_Status_Cap,
          Resolver        => Network_Resolver_Cap,
+         Http            => Http_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,
