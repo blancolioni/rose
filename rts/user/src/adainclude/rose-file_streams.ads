@@ -82,6 +82,18 @@ package Rose.File_Streams is
    is abstract;
    --  Write Text at the end of File. Written is False if it failed.
 
+   type Byte_Count is range 0 .. Long_Long_Integer'Last;
+
+   procedure Size
+     (Provider : in out File_Provider;
+      File     : File_Stream;
+      Size     : out Byte_Count;
+      Known    : out Boolean)
+   is abstract;
+   --  The size of File as it is now, with what has been written to it and
+   --  sent (#1425). Known is False for a file that has no size, such as a
+   --  special file's reader, or if its server failed the call.
+
    procedure Close
      (Provider  : in out File_Provider;
       File      : File_Stream;

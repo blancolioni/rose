@@ -13,6 +13,7 @@ package System.OS_Lib is
    EACCES       : constant := 13;
    EINVAL       : constant := 22;
    EMFILE       : constant := 24;
+   ESPIPE       : constant := 29;
    ENAMETOOLONG : constant := 36;
    ENOSYS       : constant := 38;
 
