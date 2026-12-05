@@ -111,3 +111,7 @@ On the left, demonstration of typed streams - the `list` command produces a stre
 On the right, playing Zork I.  Have not gotten very far yet.
 
 The pretty rose is the default mouse pointer.
+
+<img width="818" height="617" alt="image" src="https://github.com/user-attachments/assets/dd533ae1-c70a-4be2-99e4-b1e4abfa2bdd" />
+
+Rose is the operating system, Petal is the shell, and Trellis is the bare bones window manager.
