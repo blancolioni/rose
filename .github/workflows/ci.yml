@@ -73,7 +73,10 @@ jobs:
               grub2-pc-modules mtools qemu-img qemu-system-x86-core \
               curl unzip diffutils
 
+      # HAC's sources are a submodule (#1332), which make test-host builds.
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       # The container runs as root, but the checkout belongs to the runner,
       # so git refuses it unless it's marked safe.  check-endpoint-ids
@@ -82,6 +85,8 @@ jobs:
       - name: Fetch the tags
         run: |
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git config --global --add safe.directory \
+              "$GITHUB_WORKSPACE/src/utilities/hac/hac"
           git fetch --depth=1 origin '+refs/tags/v*:refs/tags/v*'
 
       # idle needs Syn next to it.  Alire builds idle with the GNAT that is
