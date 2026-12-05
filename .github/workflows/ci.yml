@@ -131,7 +131,7 @@ jobs:
       - name: Test the resolver's protocol code
         run: make test-dns
 
-      - name: Test http_reader's HTTP code
+      - name: Test the http scheme's HTTP and URL code
         run: make test-http
 
       - name: Test aragain's Z-machine

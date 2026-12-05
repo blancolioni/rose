@@ -11,7 +11,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns
+DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list
@@ -209,11 +209,12 @@ test-dns:
 	cd src/drivers/dns/tests && gprbuild -q -P dns_tests.gpr \
 	    && ./build/test_dns
 
-# The tests of http_reader's HTTP code: the request, and the head of a
-# response (#1382), built and run on the host, in a few seconds.  CI runs
-# them.
+# The tests of the http scheme's code (#1382): http_reader's request
+# and the head of a response, and http's URLs, built and run on the host,
+# in a few seconds.  CI runs them.
 test-http:
 	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
+	cd src/drivers/http/tests && gprbuild -q -P http_url_tests.gpr 	    && ./build/test_urls
 
 # The tests of aragain's core, the Z-machine (#1287): Zork I runs on the
 # host with a script of commands, and what it prints is compared with a

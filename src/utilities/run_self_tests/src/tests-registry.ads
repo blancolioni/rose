@@ -83,6 +83,12 @@ package Tests.Registry is
 
    function Resolver return Rose.Capabilities.Capability;
 
+   procedure Set_Http (Http : Rose.Capabilities.Capability);
+   --  http's Network.HTTP, for the HTTP_Service role (#1382), or the null
+   --  cap.
+
+   function Http return Rose.Capabilities.Capability;
+
    function Commands return Rose.Capabilities.Capability;
    --  The command registry's Commands interface, which Run_Self_Tests is
    --  given for its Find_Command role.

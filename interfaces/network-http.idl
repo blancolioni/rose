@@ -1,0 +1,16 @@
+--  The http process (ADR 0057, section 3), which serves the http scheme.
+--  It holds no network caps of its own: each scheme it makes reaches only
+--  the hosts of the Remote_Hosts it was made from, so it can't widen a
+--  program's authority.
+
+interface Network.HTTP is
+
+   function Get_Scheme
+     (Hosts    : interface Network.Remote_Hosts;
+      Resolver : interface Network.Resolver)
+      return interface Files.Scheme;
+   --  The http scheme, for URLs whose hosts are in Hosts. Names are
+   --  looked up with Resolver, and the address each gives must be in
+   --  Hosts too. Resolver may be null, and then only addresses resolve.
+
+end Network.HTTP;
