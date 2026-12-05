@@ -1,12 +1,15 @@
 command Rose.Core.Text_File_Test : Streams.Standard_Output, Files.Current_Writable_Directory
-  with Summary     => "Test opening files by name with Ada.Text_IO.",
+  with Summary     => "Test files opened by name, with Text_IO and Stream_IO.",
        Description => """
           Text_File_Test opens the file NAME in the current directory by
           name, with Ada.Text_IO (ADR 0045), for the boot test. With no
           option, it creates the file, writes it, adds to it, reads it
           back, checks what it reads, and checks that names that must be
-          refused are, and that Delete is refused. It writes "text file
-          test passed" if every check passed.
+          refused are, and that Delete is refused. It then writes numbers
+          and enumeration values to NAME.num with Integer_IO and
+          Enumeration_IO and reads them back, and writes, adds to, reads,
+          sizes and seeks in NAME.bin with Ada.Streams.Stream_IO. It
+          writes "text file test passed" if every check passed.
 
           With -f, it rewrites NAME and creates NAME.new, then fails
           before it closes them, so that neither is committed. With -l,

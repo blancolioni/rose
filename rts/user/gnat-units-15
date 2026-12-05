@@ -16,3 +16,4 @@ s-vauspe.ads
 s-vs_int.ads
 s-vs_uns.ads
 s-vs_llu.ads
+s-vs_lli.ads

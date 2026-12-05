@@ -496,3 +496,50 @@ a-direct.ads
 a-dhfina.ads
 s-regexp.ads
 s-regexp.adb
+
+# Ada.Text_IO.Integer_IO, Enumeration_IO and Ada.Integer_Text_IO (#1425),
+# with Integer_Aux and Enumeration_Aux; the image and value units of
+# Integer and Long_Long_Integer that Integer_IO names; and the value units
+# of enumeration types and Boolean that Enumeration_IO's 'Value takes.
+# Integer_IO's body is Rose's own, in src/adainclude: the one GNAT uses on
+# 32-bit targets, without the 128-bit units.
+a-tiinio.ads
+a-tiinau.ads
+a-tiinau.adb
+a-tienio.ads
+a-tienio.adb
+a-tienau.ads
+a-tienau.adb
+a-inteio.ads
+s-imageb.ads
+s-imageb.adb
+s-imagew.ads
+s-imagew.adb
+s-imgbiu.ads
+s-imgbiu.adb
+s-imgwiu.ads
+s-imgwiu.adb
+s-imglli.ads
+s-imglli.adb
+s-imgllb.ads
+s-imgllb.adb
+s-imgllw.ads
+s-imgllw.adb
+s-vallli.ads
+s-vallli.adb
+s-valllu.ads
+s-valllu.adb
+s-valuen.ads
+s-valuen.adb
+s-vaenu8.ads
+s-vaen16.ads
+s-vaen32.ads
+s-valboo.ads
+s-valboo.adb
+
+# Ada.Streams.Stream_IO (#1425), with System.Communication. Its body is
+# Rose's own, in src/adainclude: a copy of GNAT's whose Close commits the
+# file, as Text_IO's does (ADR 0045, section 5).
+a-ststio.ads
+s-commun.ads
+s-commun.adb

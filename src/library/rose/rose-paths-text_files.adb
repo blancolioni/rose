@@ -90,6 +90,12 @@ package body Rose.Paths.Text_Files is
       Text     : String;
       Written  : out Boolean);
 
+   overriding procedure Size
+     (Provider : in out Provider_Type;
+      File     : Streams.File_Stream;
+      Size     : out Streams.Byte_Count;
+      Known    : out Boolean);
+
    overriding procedure Close
      (Provider  : in out Provider_Type;
       File      : Streams.File_Stream;
@@ -578,6 +584,39 @@ package body Rose.Paths.Text_Files is
          Close_All (Item);
       end if;
    end Reopen;
+
+   ----------
+   -- Size --
+   ----------
+
+   overriding procedure Size
+     (Provider : in out Provider_Type;
+      File     : Streams.File_Stream;
+      Size     : out Streams.Byte_Count;
+      Known    : out Boolean)
+   is
+      pragma Unreferenced (Provider);
+      Item : Open_File renames Open_Files (File);
+   begin
+      Size := 0;
+      Known := False;
+
+      --  A file being written is its version, which has what was written
+      --  to it; a special file's reader has no size.
+
+      if Item.Has_Version then
+         Size := Streams.Byte_Count (Item.Version.Size);
+         Known := True;
+      elsif Item.Has_File then
+         Size := Streams.Byte_Count (Item.File.Size);
+         Known := True;
+      end if;
+
+   exception
+      when Invocation_Error =>
+         Size := 0;
+         Known := False;
+   end Size;
 
    ------------------
    -- Start_Reader --
