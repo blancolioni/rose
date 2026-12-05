@@ -123,4 +123,21 @@ package body System.Traceback.Symbolic is
       null;
    end Enable_Cache;
 
+   --------------------
+   -- Calling_Entity --
+   --------------------
+
+   --  GCC 16's spec declares it, and GCC 15's doesn't, so for GCC 15 it
+   --  is a body without a spec, which is never called (#1412). There are
+   --  no symbols to name the caller with.
+
+   pragma Style_Checks (Off);
+   pragma Warnings (Off);
+   function Calling_Entity return String is
+   begin
+      return "???";
+   end Calling_Entity;
+   pragma Warnings (On);
+   pragma Style_Checks (On);
+
 end System.Traceback.Symbolic;

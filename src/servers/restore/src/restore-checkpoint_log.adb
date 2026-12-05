@@ -98,7 +98,10 @@ package body Restore.Checkpoint_Log is
      (Reader   : Log_Reader_Client;
       Location : Rose.Words.Word_64)
       return Boolean;
+   pragma No_Inline (Check_Entry);
    --  Check the entry at Location, and report it if it is inconsistent.
+   --  Not inlined: Find_Checkpoint's frame would hold Check_Entry's too,
+   --  which takes it over the boot servers' stack limit (#1412).
 
    function Check_Kernel_Tables
      (Reader       : Log_Reader_Client;

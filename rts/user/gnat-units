@@ -2,9 +2,14 @@
 # installed GCC's adainclude (#416); create-sources.sh copies them. Rose's
 # own versions are in src/adainclude, and each says what it changes and why.
 #
-# s-trasym.adb is in src/adainclude, unchanged from GCC's git
-# (releases/gcc-15): the installed GCC has the Linux body, which reads the
-# executable's DWARF line tables, and Rose uses GCC's target-independent body.
+# Rose builds with GCC 15 or GCC 16 (#1412). This list has the units that
+# both have; gnat-units-15 and gnat-units-16 have those that only one of
+# them has, and create-sources.sh adds the installed GCC's.
+#
+# s-trasym.adb is in src/adainclude, GCC's target-independent body from
+# GCC's git (releases/gcc-15), with a Calling_Entity for GCC 16's spec: the
+# installed GCC has the Linux body, which reads the executable's DWARF line
+# tables.
 #
 # s-powllf.ads is in src/adainclude, GCC's with its tables aligned so that
 # no Long_Long_Float in them crosses a page, which QEMU loads wrongly (#905).
@@ -24,8 +29,6 @@ a-exextr.adb
 a-exstat.adb
 a-finali.adb
 a-finali.ads
-a-nbnbig.adb
-a-nbnbig.ads
 a-nubinu.ads
 a-numeri.ads
 a-tags.adb
@@ -86,9 +89,6 @@ s-soflin.adb
 s-soflin.ads
 s-soliin.adb
 s-soliin.ads
-s-spark.ads
-s-spcuop.adb
-s-spcuop.ads
 s-stache.adb
 s-stache.ads
 s-stalib.adb
@@ -105,20 +105,12 @@ s-traent.adb
 s-traent.ads
 s-trasym.ads
 s-unstyp.ads
-s-vaispe.adb
-s-vaispe.ads
-s-valspe.adb
-s-valspe.ads
 s-valueu.adb
 s-valueu.ads
 s-valuns.adb
 s-valuns.ads
 s-valuti.adb
 s-valuti.ads
-s-vauspe.adb
-s-vauspe.ads
-s-vs_int.ads
-s-vs_uns.ads
 s-wchcnv.adb
 s-wchcnv.ads
 s-wchcon.adb
@@ -414,7 +406,6 @@ s-imguti.ads
 s-imguti.adb
 s-imgllu.ads
 s-imgllu.adb
-s-vs_llu.ads
 s-valflt.ads
 s-vallfl.ads
 s-valllf.ads
@@ -495,3 +486,13 @@ a-zchuni.adb
 s-utf_32.ads
 s-utf_32.adb
 a-ztexio.ads
+
+# Ada.Directories and Ada.Directories.Hierarchical_File_Names (#1331), and
+# System.Regexp, which matches a search's pattern as a glob (ADR 0056,
+# section 4). Their bodies are Rose's own, in src/adainclude, over
+# Rose.Named_Files: Rose's names start from //name, and //. is the
+# directory that the command was granted.
+a-direct.ads
+a-dhfina.ads
+s-regexp.ads
+s-regexp.adb

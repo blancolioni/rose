@@ -14,12 +14,14 @@
 # too.  SELinux labels are not used for the container (label=disable), so
 # the mounted directory is not relabelled.
 #
-# The container is Fedora 43, for GCC 15 (see the README).  The package
-# list is the one in .github/workflows/ci.yml; keep them in step.
+# The container is Fedora 44, for GCC 16, as CI's build-and-boot job (see
+# the README); ROSE_BUILD_IMAGE=registry.fedoraproject.org/fedora:43 makes
+# one with GCC 15.  The package list is the one in
+# .github/workflows/ci.yml; keep them in step.
 #
 # Settings, from the environment:
 #   CONTAINER_ENGINE  podman or docker (podman if it is installed)
-#   ROSE_BUILD_IMAGE  the image (registry.fedoraproject.org/fedora:43)
+#   ROSE_BUILD_IMAGE  the image (registry.fedoraproject.org/fedora:44)
 #   ALIRE_VERSION     the Alire release that builds idle (2.1.0)
 #   SYN_REF, IDLE_REF the Syn and idle commits to build (main)
 
@@ -41,7 +43,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-IMAGE=${ROSE_BUILD_IMAGE:-registry.fedoraproject.org/fedora:43}
+IMAGE=${ROSE_BUILD_IMAGE:-registry.fedoraproject.org/fedora:44}
 ALIRE_VERSION=${ALIRE_VERSION:-2.1.0}
 SYN_REF=${SYN_REF:-main}
 IDLE_REF=${IDLE_REF:-main}

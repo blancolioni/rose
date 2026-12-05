@@ -1,0 +1,29 @@
+command Rose.Core.Http_Reader : Caps.Create_Signal
+  with Summary     => "Read the body of one HTTP response.",
+       Description => """
+          Http_Reader makes one HTTP transfer for the http scheme (ADR
+          0057, section 4). The http process launches it for each reader
+          opened on a URL, with a service for the URL's host and port,
+          and gives the reader it serves to whoever opened it.
+          At the first read, Http_Reader connects to Service, sends
+          GET PATH with the fields Host and Connection: close, and reads
+          the head of the response. The read fails if the connection
+          fails, if the status isn't 2xx, or if the head can't be read.
+          Each read then returns some of the body, and an empty read is
+          its end (ADR 0011): once Content-Length bytes have been read,
+          or when the far end closes the connection if there is no
+          Content-Length. Releasing the reader closes the connection and
+          ends Http_Reader.
+          """,
+       Server      => Http_Reader_Server.Start_Server
+is
+   Service : in Network.Service
+     with Help => "the server's address and port";
+   Host : in String
+     with Help => "the Host field: the URL's host, and its port if it"
+                  & " isn't 80";
+   Path : in String
+     with Help => "the request target: the URL's path and query";
+   Output : out Streams.Releasable_Reader
+     with Help => "the body; releasing it ends the transfer";
+end Rose.Core.Http_Reader;
