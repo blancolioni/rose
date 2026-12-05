@@ -5,9 +5,12 @@ with Ada.Unchecked_Deallocation;
 with Rose.Interfaces.Files.Directory_Names.Client;
 with Rose.Interfaces.Objects;
 
+with Rose.Paths.Directories;
 with Rose.Paths.Text_Files;
 
 package body Rose.Paths is
+
+   use Ada.Strings.Unbounded;
 
    use type Rose.Capabilities.Capability;
    use type Rose.Interfaces.Files.Directory.File_Kind;
@@ -41,8 +44,26 @@ package body Rose.Paths is
    --  The table of names. Each directory is on the heap, so that a
    --  Location can point at it, and is freed when its name is removed.
 
+   Granted_Name : constant String := ".";
+   --  The table's name for the current directory (ADR 0056, section 1).
+
+   Default : Unbounded_String := To_Unbounded_String ("//" & Granted_Name);
+   --  The default directory's full name (ADR 0056, section 2).
+
    procedure Free is
      new Ada.Unchecked_Deallocation (Handle, Handle_Access);
+
+   procedure Install_Providers;
+   --  Make this package the provider of Rose.File_Streams, for
+   --  Ada.Text_IO, and of Rose.Named_Files, for Ada.Directories.
+
+   procedure Enter
+     (Where   : in out Location;
+      Segment : String;
+      Found   : out Boolean);
+   --  Move Where into its directory's entry Segment, if that is a
+   --  directory, with the same view. Found is False, and Where is
+   --  unchanged, if it isn't.
 
    function Same (Left, Right : String) return Boolean;
    --  Left and Right are the same, in any case: role names are not case
@@ -128,7 +149,7 @@ package body Rose.Paths is
       end if;
 
       Open (Item.all, Kind, Cap);
-      Rose.Paths.Text_Files.Install;
+      Install_Providers;
    end Add_Name;
 
    ----------------
@@ -139,6 +160,9 @@ package body Rose.Paths is
    begin
       if Name = "" then
          raise Name_Error with "a directory's name is empty";
+      elsif Name = Granted_Name or else Name = ".." then
+         raise Name_Error
+           with "'" & Name & "': the name is the run-time system's";
       end if;
 
       for Ch of Name loop
@@ -219,6 +243,16 @@ package body Rose.Paths is
       return Current_Directory.Kind;
    end Current_View;
 
+   -----------------------
+   -- Default_Directory --
+   -----------------------
+
+   function Default_Directory return String is
+   begin
+      return To_String (Default);
+   end Default_Directory;
+
+
    ---------------
    -- Directory --
    ---------------
@@ -241,13 +275,51 @@ package body Rose.Paths is
       return Where.Current.Kind;
    end Directory_View;
 
+   -----------
+   -- Enter --
+   -----------
+
+   procedure Enter
+     (Where   : in out Location;
+      Segment : String;
+      Found   : out Boolean)
+   is
+      Index : Natural;
+      Cap   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Kind  : constant View := Where.Current.Kind;
+   begin
+      begin
+         Index := Object (Where.Current).Find_Entry (Segment);
+         if Index /= 0
+           and then Object (Where.Current).Entry_File_Kind (Index)
+             = Rose.Interfaces.Files.Directory.Directory
+         then
+            Cap := Child_Cap (Where.Current, Index);
+         end if;
+      exception
+         when Invocation_Error =>
+            Cap := Rose.Capabilities.Null_Capability;
+      end;
+
+      Found := Cap /= Rose.Capabilities.Null_Capability;
+
+      if Found then
+         if Where.Current = Where.Own'Unchecked_Access then
+            Close (Where.Own);
+         end if;
+         Open (Where.Own, Kind, Cap);
+         Where.Current := Where.Own'Unchecked_Access;
+      end if;
+   end Enter;
+
    ----------------
    -- Entry_Name --
    ----------------
 
    function Entry_Name (Where : Location) return String is
    begin
-      return Ada.Strings.Unbounded.To_String (Where.Name);
+      return To_String (Where.Name);
    end Entry_Name;
 
    ----------
@@ -258,19 +330,6 @@ package body Rose.Paths is
      (Path  : String;
       Where : in out Location)
    is
-      Max_Depth : constant := 64;
-
-      type Slice is
-         record
-            First : Positive;
-            Last  : Natural;
-         end record;
-
-      Segments : array (1 .. Max_Depth) of Slice;
-      Count    : Natural := 0;
-      First    : Positive := Path'First;
-      Start    : Handle_Access;
-
       procedure Refuse (Why : String)
         with No_Return;
 
@@ -283,178 +342,126 @@ package body Rose.Paths is
          raise Name_Error with "'" & Path & "': " & Why;
       end Refuse;
 
+      Start : Handle_Access;
+
    begin
       Release (Where);
 
-      if Path = "" then
-         raise Name_Error with "a name is empty";
-      end if;
+      declare
+         Full      : constant String := Full_Name (Path);
+         Root_Last : Natural := Full'Last;
+      begin
+         for I in Full'First + 2 .. Full'Last loop
+            if Full (I) = '/' then
+               Root_Last := I - 1;
+               exit;
+            end if;
+         end loop;
 
-      --  A ":" before the first "/" would be a scheme (ADR 0044, section
-      --  5), and there are none yet.
-
-      for Ch of Path loop
-         exit when Ch = '/';
-         if Ch = ':' then
-            Refuse ("a scheme is not a name");
-         end if;
-      end loop;
-
-      if Path'Length >= 2
-        and then Path (Path'First .. Path'First + 1) = "//"
-      then
-
-         --  //name: the program's table, then the names role.
+         --  //. is the current directory (ADR 0056, section 1); another
+         --  //name is in the program's table, or the names role's.
 
          declare
-            Slash : Natural := Path'Last + 1;
+            Name     : constant String := Full (Full'First + 2 .. Root_Last);
+            Position : constant Name_Maps.Cursor := Table.Find (Name);
          begin
-            for I in Path'First + 2 .. Path'Last loop
-               if Path (I) = '/' then
-                  Slash := I;
-                  exit;
+            if Name = Granted_Name then
+               if not Current_Directory.Is_Open then
+                  Refuse ("there is no current directory");
                end if;
-            end loop;
-
-            declare
-               Name  : constant String := Path (Path'First + 2 .. Slash - 1);
-               Position : constant Name_Maps.Cursor := Table.Find (Name);
-            begin
-               if Name = "" then
-                  Refuse ("there is no name after //");
-               elsif Name_Maps.Has_Element (Position) then
-                  Start := Name_Maps.Element (Position);
-               elsif Have_Names then
+               Start := Current_Directory'Access;
+            elsif Name_Maps.Has_Element (Position) then
+               Start := Name_Maps.Element (Position);
+            elsif Have_Names then
+               declare
+                  Cap : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+               begin
                   declare
-                     Cap : Rose.Capabilities.Capability :=
-                       Rose.Capabilities.Null_Capability;
+                     Named : Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class :=
+                         Names.Get_Directory (Name);
                   begin
-                     declare
-                        Named : Rose.Interfaces.Files.Directory
-                          .Directory_Object'Class :=
-                            Names.Get_Directory (Name);
-                     begin
-                        Cap := Named.Directory_Cap;
-                     end;
-                     if Cap /= Rose.Capabilities.Null_Capability then
-                        Open (Where.Own, Read_Only, Cap);
-                        Start := Where.Own'Unchecked_Access;
-                     end if;
-                  exception
-                     when Invocation_Error =>
-                        null;
+                     Cap := Named.Directory_Cap;
                   end;
-               end if;
-
-               if Start = null then
-                  Refuse ("there is no directory named //" & Name);
-               end if;
-            end;
-
-            First := Slash + 1;
-         end;
-
-      elsif Path (Path'First) = '/' then
-         Refuse ("a path from the root is refused (use a relative path,"
-                 & " or //name)");
-
-      elsif not Current_Directory.Is_Open then
-         Refuse ("there is no current directory");
-
-      else
-         Start := Current_Directory'Access;
-      end if;
-
-      --  The segments, separated by "/". A "/" at the end is allowed, but
-      --  an empty segment between two is not (ADR 0044, section 5).
-
-      while First <= Path'Last loop
-         declare
-            Last : Natural := First - 1;
-         begin
-            while Last < Path'Last and then Path (Last + 1) /= '/' loop
-               Last := Last + 1;
-            end loop;
-
-            declare
-               Segment : String renames Path (First .. Last);
-            begin
-               if Segment = "" then
-                  Refuse ("a name is missing");
-               elsif Segment = "." then
-                  null;
-               elsif Segment = ".." then
-                  if Count = 0 then
-                     Refuse ("'..' would leave the directory that the path"
-                             & " starts from");
+                  if Cap /= Rose.Capabilities.Null_Capability then
+                     Open (Where.Own, Read_Only, Cap);
+                     Start := Where.Own'Unchecked_Access;
                   end if;
-                  Count := Count - 1;
-               elsif Count = Max_Depth then
-                  Refuse ("too deep");
-               else
-                  Count := Count + 1;
-                  Segments (Count) := (First, Last);
-               end if;
-            end;
-
-            First := Last + 2;
-         end;
-      end loop;
-
-      Where.Current := Start;
-
-      --  Each segment but the last is a directory, with the view of the
-      --  one before it.
-
-      for I in 1 .. Count - 1 loop
-         declare
-            Segment : constant String :=
-              Path (Segments (I).First .. Segments (I).Last);
-            Index   : Natural;
-            Cap     : Rose.Capabilities.Capability :=
-              Rose.Capabilities.Null_Capability;
-            Kind    : constant View := Where.Current.Kind;
-         begin
-            begin
-               Index := Object (Where.Current).Find_Entry (Segment);
-               if Index /= 0
-                 and then Object (Where.Current).Entry_File_Kind (Index)
-                   = Rose.Interfaces.Files.Directory.Directory
-               then
-                  Cap := Child_Cap (Where.Current, Index);
-               end if;
-            exception
-               when Invocation_Error =>
-                  Cap := Rose.Capabilities.Null_Capability;
-            end;
-
-            if Cap = Rose.Capabilities.Null_Capability then
-               Refuse ("there is no directory " & Segment);
+               exception
+                  when Invocation_Error =>
+                     null;
+               end;
             end if;
 
-            if Where.Current = Where.Own'Unchecked_Access then
-               Close (Where.Own);
+            if Start = null then
+               Refuse ("there is no directory named //" & Name);
             end if;
-            Open (Where.Own, Kind, Cap);
-            Where.Current := Where.Own'Unchecked_Access;
          end;
-      end loop;
 
-      if Count > 0 then
+         Where.Current := Start;
+
+         --  Full has no ".", "..", or empty segment. Each segment but the
+         --  last is a directory, with the view of the one before it.
+
          declare
-            Last : Slice renames Segments (Count);
+            First : Positive := Root_Last + 2;
          begin
-            Where.Name := Ada.Strings.Unbounded.To_Unbounded_String
-              (Path (Last.First .. Last.Last));
-            Where.Has_Name := True;
+            while First <= Full'Last loop
+               declare
+                  Last  : Natural := First - 1;
+                  Found : Boolean;
+               begin
+                  while Last < Full'Last and then Full (Last + 1) /= '/' loop
+                     Last := Last + 1;
+                  end loop;
+
+                  if Last = Full'Last then
+                     Where.Name :=
+                       To_Unbounded_String (Full (First .. Last));
+                     Where.Has_Name := True;
+                  else
+                     Enter (Where, Full (First .. Last), Found);
+                     if not Found then
+                        Refuse ("there is no directory "
+                                & Full (First .. Last));
+                     end if;
+                  end if;
+
+                  First := Last + 2;
+               end;
+            end loop;
          end;
-      end if;
+      end;
 
    exception
       when Name_Error =>
          Release (Where);
          raise;
    end Find;
+
+   --------------------
+   -- Find_Directory --
+   --------------------
+
+   procedure Find_Directory
+     (Path  : String;
+      Where : in out Location)
+   is
+      Found : Boolean := True;
+   begin
+      Find (Path, Where);
+      if Where.Has_Name then
+         Enter (Where, To_String (Where.Name), Found);
+         Where.Name := Null_Unbounded_String;
+         Where.Has_Name := False;
+      end if;
+
+      if not Found then
+         Release (Where);
+         raise Name_Error with "'" & Path & "' is not a directory";
+      end if;
+   end Find_Directory;
 
    ---------------------
    -- Fixed_Directory --
@@ -485,6 +492,131 @@ package body Rose.Paths is
       Item.Is_Open := False;
    end Forget;
 
+   ---------------
+   -- Full_Name --
+   ---------------
+
+   function Full_Name (Path : String) return String is
+
+      Max_Depth : constant := 64;
+
+      type Slice is
+         record
+            First : Positive;
+            Last  : Natural;
+         end record;
+
+      procedure Refuse (Why : String)
+        with No_Return;
+
+      ------------
+      -- Refuse --
+      ------------
+
+      procedure Refuse (Why : String) is
+      begin
+         raise Name_Error with "'" & Path & "': " & Why;
+      end Refuse;
+
+   begin
+      if Path = "" then
+         raise Name_Error with "a name is empty";
+      end if;
+
+      --  A ":" before the first "/" would be a scheme (ADR 0044, section
+      --  5), and there are none yet.
+
+      for Ch of Path loop
+         exit when Ch = '/';
+         if Ch = ':' then
+            Refuse ("a scheme is not a name");
+         end if;
+      end loop;
+
+      if Path (Path'First) = '/'
+        and then (Path'Length < 2 or else Path (Path'First + 1) /= '/')
+      then
+         Refuse ("a path from the root is refused (use a relative path,"
+                 & " or //name)");
+      end if;
+
+      declare
+
+         --  A relative path follows the default directory's full name
+         --  (ADR 0056, section 2).
+
+         Text : constant String :=
+           (if Path (Path'First) = '/' then Path
+            else To_String (Default) & "/" & Path);
+
+         Segments  : array (1 .. Max_Depth) of Slice;
+         Count     : Natural := 0;
+         Root_Last : Natural := Text'Last;
+         First     : Positive;
+      begin
+         for I in Text'First + 2 .. Text'Last loop
+            if Text (I) = '/' then
+               Root_Last := I - 1;
+               exit;
+            end if;
+         end loop;
+
+         if Root_Last < Text'First + 2 then
+            Refuse ("there is no name after //");
+         end if;
+
+         --  The segments, separated by "/". A "/" at the end is allowed,
+         --  but an empty segment between two is not (ADR 0044, section
+         --  5).
+
+         First := Root_Last + 2;
+         while First <= Text'Last loop
+            declare
+               Last : Natural := First - 1;
+            begin
+               while Last < Text'Last and then Text (Last + 1) /= '/' loop
+                  Last := Last + 1;
+               end loop;
+
+               declare
+                  Segment : String renames Text (First .. Last);
+               begin
+                  if Segment = "" then
+                     Refuse ("a name is missing");
+                  elsif Segment = "." then
+                     null;
+                  elsif Segment = ".." then
+                     if Count = 0 then
+                        Refuse ("'..' would climb above "
+                                & Text (Text'First .. Root_Last));
+                     end if;
+                     Count := Count - 1;
+                  elsif Count = Max_Depth then
+                     Refuse ("too deep");
+                  else
+                     Count := Count + 1;
+                     Segments (Count) := (First, Last);
+                  end if;
+               end;
+
+               First := Last + 2;
+            end;
+         end loop;
+
+         declare
+            Result : Unbounded_String :=
+              To_Unbounded_String (Text (Text'First .. Root_Last));
+         begin
+            for I in 1 .. Count loop
+               Append (Result, "/");
+               Append (Result,
+                       Text (Segments (I).First .. Segments (I).Last));
+            end loop;
+            return To_String (Result);
+         end;
+      end;
+   end Full_Name;
+
    ---------------------------
    -- Has_Current_Directory --
    ---------------------------
@@ -502,6 +634,17 @@ package body Rose.Paths is
    begin
       return Where.Has_Name;
    end Has_Entry_Name;
+
+   -----------------------
+   -- Install_Providers --
+   -----------------------
+
+   procedure Install_Providers is
+   begin
+      Rose.Paths.Text_Files.Install;
+      Rose.Paths.Directories.Install;
+   end Install_Providers;
+
 
    ------------
    -- Object --
@@ -596,6 +739,20 @@ package body Rose.Paths is
       return True;
    end Same;
 
+   ---------------------------
+   -- Set_Default_Directory --
+   ---------------------------
+
+   procedure Set_Default_Directory (Path : String) is
+      Full  : constant String := Full_Name (Path);
+      Where : Location;
+   begin
+      Find_Directory (Path, Where);
+      Release (Where);
+      Default := To_Unbounded_String (Full);
+   end Set_Default_Directory;
+
+
    --------------
    -- Use_Role --
    --------------
@@ -628,7 +785,7 @@ package body Rose.Paths is
          return;
       end if;
 
-      Rose.Paths.Text_Files.Install;
+      Install_Providers;
    end Use_Role;
 
    ------------------------

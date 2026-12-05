@@ -1,6 +1,6 @@
 # 56. Ada.Directories in the userland run-time system
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Related:** #1331 (this decision), #1124 and [ADR 0045](0045-opening-files-by-name.md) (opening files by name), #1334 and [ADR 0053](0053-file-and-directory-times.md) (file times), #1332 (HAC), [ADR 0002](0002-typed-commands-and-directory-caps.md) (directory caps), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0027](0027-new-files-in-a-transaction.md) (new files in a transaction), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0044](0044-petal-paths-as-uri-references.md) (paths as URI references)
 - **Amends:** [ADR 0045](0045-opening-files-by-name.md), section 4, which says that the current directory has no name
