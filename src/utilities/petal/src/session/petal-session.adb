@@ -8,6 +8,9 @@ with Rose.System_Calls;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Files.Scheme.Client;
+with Rose.Interfaces.Streams.Readable;
+with Rose.Interfaces.Streams.Readable.Client;
 with Rose.Interfaces.Streams.Stream;
 with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Objects;
@@ -161,6 +164,27 @@ package body Petal.Session is
       Found : out Boolean);
    --  Keep Cap for Release_Files. Found is False, and Cap is deleted, if
    --  there is no room for it.
+
+   package Scheme_Clients renames Rose.Interfaces.Files.Scheme.Client;
+
+   Max_Schemes     : constant := 4;
+   Max_Scheme_Name : constant := 16;
+
+   type Scheme_Record is
+      record
+         Name   : String (1 .. Max_Scheme_Name);
+         Last   : Natural := 0;
+         Client : Scheme_Clients.Scheme_Client;
+      end record;
+
+   Schemes      : array (1 .. Max_Schemes) of Scheme_Record;
+   Scheme_Count : Natural := 0;
+   --  The table of schemes (ADR 0057, section 1).
+
+   function Find_Scheme (Word : String) return Natural;
+   --  The index in the table of schemes of the scheme that Word starts
+   --  with, before a ":" that comes before any "/", or 0 if it has none
+   --  or the table doesn't have it.
 
    Max_Readers  : constant := 4;
    Readers      : array (1 .. Max_Readers)
@@ -347,6 +371,34 @@ package body Petal.Session is
          Item.Directory := Directory;
       end;
    end Add_Entry;
+
+   ----------------
+   -- Add_Scheme --
+   ----------------
+
+   procedure Add_Scheme
+     (Name   : String;
+      Scheme : Rose.Capabilities.Capability)
+   is
+   begin
+      if Scheme = Rose.Capabilities.Null_Capability then
+         return;
+      elsif Scheme_Count = Max_Schemes
+        or else Name'Length > Max_Scheme_Name
+      then
+         Rose.System_Calls.Delete_Cap (Scheme);
+         return;
+      end if;
+
+      Scheme_Count := Scheme_Count + 1;
+      declare
+         Item : Scheme_Record renames Schemes (Scheme_Count);
+      begin
+         Item.Last := Name'Length;
+         Item.Name (1 .. Item.Last) := Name;
+         Scheme_Clients.Open (Item.Client, Scheme);
+      end;
+   end Add_Scheme;
 
    ----------------------
    -- Change_Directory --
@@ -890,6 +942,53 @@ package body Petal.Session is
       return 0;
    end Find_Root;
 
+   -----------------
+   -- Find_Scheme --
+   -----------------
+
+   function Find_Scheme (Word : String) return Natural is
+      Colon : Natural := 0;
+
+      function Lower (Ch : Character) return Character
+      is (if Ch in 'A' .. 'Z'
+          then Character'Val (Character'Pos (Ch) + 32)
+          else Ch);
+
+   begin
+      for I in Word'Range loop
+         exit when Word (I) = '/';
+         if Word (I) = ':' then
+            Colon := I;
+            exit;
+         end if;
+      end loop;
+
+      if Colon = 0 then
+         return 0;
+      end if;
+
+      for Index in 1 .. Scheme_Count loop
+         declare
+            Item : Scheme_Record renames Schemes (Index);
+            Same : Boolean := Colon - Word'First = Item.Last;
+         begin
+            if Same then
+               for I in 1 .. Item.Last loop
+                  if Lower (Word (Word'First + I - 1)) /= Item.Name (I) then
+                     Same := False;
+                     exit;
+                  end if;
+               end loop;
+            end if;
+            if Same then
+               return Index;
+            end if;
+         end;
+      end loop;
+
+      return 0;
+   end Find_Scheme;
+
    --------------
    -- Grant_Of --
    --------------
@@ -1237,12 +1336,61 @@ package body Petal.Session is
             Result := No_Such_File;
       end Look;
 
-      Valid : Boolean;
+      Valid  : Boolean;
+      Scheme : constant Natural := Find_Scheme (Path);
    begin
       Reader := Rose.Capabilities.Null_Capability;
       Result := No_Such_File;
 
       if Reader_Count = Max_Readers then
+         return;
+      end if;
+
+      --  A word with a scheme in the table is resolved by the scheme's
+      --  cap, which is given the whole word (ADR 0057, section 1), and a
+      --  reader is opened on what it gives. A URL's errors come at the
+      --  command's first Read, as its reader doesn't wait for the far end
+      --  (ADR 0057, section 4).
+
+      if Scheme > 0 then
+         declare
+            Resolved : Boolean := False;
+         begin
+            declare
+               Readable : Rose.Interfaces.Streams.Readable
+                 .Readable_Object'Class :=
+                   Schemes (Scheme).Client.Get_Readable (Path);
+               Source   : Rose.Interfaces.Streams.Readable.Client
+                 .Readable_Client;
+            begin
+               Resolved := True;
+               Rose.Interfaces.Streams.Readable.Client.Open
+                 (Source, Readable.Readable_Cap);
+               declare
+                  New_Reader : Rose.Interfaces.Streams.Releasable_Reader
+                    .Releasable_Reader_Object'Class := Source.Open_Reader;
+               begin
+                  Reader_Count := Reader_Count + 1;
+                  Reader_Clients.Open
+                    (Readers (Reader_Count),
+                     New_Reader.Releasable_Reader_Cap);
+               end;
+               Rose.Interfaces.Streams.Readable.Client.Close (Source);
+            exception
+               when Invocation_Error =>
+                  Rose.Interfaces.Streams.Readable.Client.Close (Source);
+                  raise;
+            end;
+            Reader := Readers (Reader_Count).Get_Read_Cap;
+            Result := File_Found;
+         exception
+            when Invocation_Error =>
+               Set_Error
+                 ("'" & Path & "': "
+                  & (if Resolved then "cannot be read"
+                     else "cannot be resolved"));
+               Result := Bad_Path;
+         end;
          return;
       end if;
 
@@ -1333,13 +1481,19 @@ package body Petal.Session is
          return;
       end if;
 
-      --  A ":" before the first "/" would be a scheme (ADR 0044, section
-      --  5), and petal knows none.
+      --  A ":" before the first "/" is a scheme (ADR 0044, section 5).
+      --  A word with a scheme in the table names something to read, and
+      --  only Open_Reader takes it (ADR 0057, section 2).
 
       for Ch of Path loop
          exit when Ch = '/';
          if Ch = ':' then
-            Set_Error ("'" & Path & "': petal knows no scheme");
+            if Find_Scheme (Path) > 0 then
+               Set_Error
+                 ("'" & Path & "': names something to read, not a file");
+            else
+               Set_Error ("'" & Path & "': petal knows no scheme");
+            end if;
             return;
          end if;
       end loop;

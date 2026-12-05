@@ -134,8 +134,7 @@ package Rose.Command_Signatures is
    --  Timer_Service role (#1014, #1280), the network's Remote_Hosts and
    --  Status for the Remote_Hosts_Service and Status_Service roles
    --  (#297, #1188), dns's Resolver for the Resolver_Service role (#300),
-   --  http's Network.HTTP for the HTTP_Service role, which petal gives as
-   --  the null cap until it holds one (#1382),
+   --  http's Network.HTTP for the HTTP_Service role (#1382),
    --  the console's Window_Opener for the session for the
    --  Window_Service role, or the null cap when there is none (#1270), a
    --  surface of the display server that petal opens for the command for

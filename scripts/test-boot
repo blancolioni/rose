@@ -640,6 +640,39 @@ if [ "$NETWORK_CARD" = virtio ]; then
 "
     wait_for_console "no host 'nothing.invalid'" 30 "$mark" \
         || { console_since "$mark"; fail "petal found a host for nothing.invalid"; }
+
+    # An http: word names something to read (ADR 0057; #1382). copy
+    # reads QEMU's fixture at 10.0.2.100 port 80 (scripts/http-fixture.sh)
+    # through petal's http scheme, and the file it makes in . is named
+    # after the URL's path. A 404 fails the copy at its first read, and
+    # leaves the target as it was. A URL is refused where a file or a
+    # directory is wanted.
+    echo "Copying a URL"
+    mark=$(console_mark)
+    type_text "copy http://10.0.2.100/hello.txt .
+"
+    type_text "cat hello.txt
+"
+    wait_for_console "^Hello from the http fixture\." 30 "$mark" \
+        || { console_since "$mark"; fail "copy did not copy a URL"; }
+    mark=$(console_mark)
+    type_text "copy http://10.0.2.100/missing hello.txt
+"
+    type_text "cat hello.txt
+"
+    type_text "echo url done
+"
+    wait_for_console "^url done" 30 "$mark" \
+        || { console_since "$mark"; fail "petal stopped after a 404"; }
+    console_since "$mark" | grep -q "^Hello from the http fixture\." \
+        || { console_since "$mark"; fail "a 404 changed the target"; }
+    console_since "$mark" | grep -q "^not found" \
+        && { console_since "$mark"; fail "a 404's body was copied"; }
+    mark=$(console_mark)
+    type_text "cd http://10.0.2.100/
+"
+    wait_for_console "names something to read, not a file" 20 "$mark" \
+        || { console_since "$mark"; fail "cd to a URL was not refused"; }
 fi
 
 # 127.0.0.1 is the host itself, with or without a card or an address

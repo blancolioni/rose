@@ -182,6 +182,7 @@ package body Terminal_Server is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
+      Http     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability)
    is
    begin
@@ -229,6 +230,7 @@ package body Terminal_Server is
             Remote_Hosts_Service => Hosts,
             Status_Service   => Status,
             Resolver_Service => Resolver,
+            Http_Service     => Http,
             Window_Service   => Windows,
             User             => User,
             Window           => The_Window.Resource_Cap);

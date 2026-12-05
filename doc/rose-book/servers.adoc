@@ -341,7 +341,7 @@ The http scheme (ADR 0057, sections 3 to 5, #1382): it resolves an `http://` URL
 
 Provides:: `Network.HTTP`, the result of its command, `Rose.Core.Http`, and the `Files.Scheme` and `Streams.Readable` objects that it makes.
 Requests:: `Create_Endpoint` and `Create_Signal`, as roles of its command declaration, and `Reader_Launch`, the launch interface of `http_reader`, as its argument. It holds no network caps of its own.
-Used by:: `init`, which launches it at install, before the self tests, and gives its `Network.HTTP` to `run_self_tests` for its `HTTP_Service` role. Petal will take the role too, and keep the scheme it makes in its table of schemes (ADR 0057, section 1). Until then, petal gives a command with the role the null cap.
+Used by:: `init`, which launches it at install, before the self tests, and gives its `Network.HTTP` to `run_self_tests` and to the console supervisor, for their `HTTP_Service` roles. The supervisor passes it on, through `session` and the console's windows, to petal, which makes its `http` scheme with it and keeps the scheme in its table of schemes (ADR 0057, section 1), and gives it to a command with the role.
 
 Its URL parsing, `Http.URLs` in `src/drivers/http/src`, needs nothing from Rose, and `make test-http` tests it on the host, with `http_reader`'s HTTP code.
 

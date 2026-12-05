@@ -9,6 +9,8 @@ with Ada_Text_IO;
 with Rose.Core.Pipe_Client;
 with Rose.Core.Render_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
+with Rose.Interfaces.Files.Scheme;
+with Rose.Interfaces.Network.Http.Client;
 with Rose.Interfaces.Network.Host.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
@@ -94,6 +96,11 @@ package body Petal.Command_Launch is
 
    Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client;
    --  The same Resolver, if there is one.
+
+   Http_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  http's Network.HTTP, for the HTTP_Service role, which petal makes
+   --  its http scheme with (ADR 0057, section 3; #1382).
 
    Windows_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -2911,13 +2918,10 @@ package body Petal.Command_Launch is
                   end if;
                   Caps (Role.Cap_Index + 1) := Resolver_Cap;
                when Http_Service_Cap =>
-
-                  --  Null until petal is given http's Network.HTTP
-                  --  (#1382), which the command says, as for a missing
-                  --  display server.
-
-                  Caps (Role.Cap_Index + 1) :=
-                    Rose.Capabilities.Null_Capability;
+                  if Http_Cap = Rose.Capabilities.Null_Capability then
+                     Fail ("petal has no http to give the command");
+                  end if;
+                  Caps (Role.Cap_Index + 1) := Http_Cap;
                when Window_Service_Cap =>
 
                   --  Null when the console has no display server, which
@@ -3922,6 +3926,7 @@ package body Petal.Command_Launch is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
+      Http     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
@@ -3945,6 +3950,37 @@ package body Petal.Command_Launch is
          Rose.Interfaces.Network.Resolver.Client.Open
            (Command_Launch.Resolver, Resolver_Cap);
       end if;
+
+      --  Petal's http scheme is made from its own Remote_Hosts and
+      --  Resolver, so it reaches the hosts that petal's words reach, and
+      --  no others (ADR 0057, section 3). Without a network, or if http
+      --  refuses, petal has no http scheme, and refuses http words as it
+      --  refuses any scheme it doesn't know.
+
+      Http_Cap := Http;
+      if Http_Cap /= Rose.Capabilities.Null_Capability
+        and then Hosts_Cap /= Rose.Capabilities.Null_Capability
+      then
+         declare
+            Web : Rose.Interfaces.Network.Http.Client.Http_Client :=
+              Rose.Interfaces.Network.Http.Client.From_Cap (Http_Cap);
+            Names : Rose.Interfaces.Network.Resolver.Client.Resolver_Client
+              := Rose.Interfaces.Network.Resolver.Client.From_Cap
+                (Resolver_Cap);
+         begin
+            declare
+               Scheme : constant Rose.Interfaces.Files.Scheme
+                 .Scheme_Object'Class :=
+                   Web.Get_Scheme (Command_Launch.Hosts, Names);
+            begin
+               Petal.Session.Add_Scheme ("http", Scheme.Scheme_Cap);
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+      end if;
+
       Windows_Cap := Windows;
       if Windows_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Screens.Surface_Opener.Client.Open

@@ -44,7 +44,8 @@ package Petal.Command_Lines is
    --  when it is made in a directory (#1384): what comes after the last
    --  "/". It is "" if there is no name: if Word ends in "/", is "." or
    --  "..", or names only a table entry or a host, as "//home" and
-   --  "http://example.org" do.
+   --  "http://example.org" do. A URI's query and fragment are left out:
+   --  "http://example.org/notes?page=2" gives "notes" (#1382).
 
    Max_Stages : constant := 8;
    --  The most commands in a pipeline. Each one but the last costs a pipe

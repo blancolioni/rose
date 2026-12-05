@@ -53,6 +53,22 @@ package body Petal.Command_Lines is
       --  of Word, or after a scheme's ":".
       Colon     : Natural := 0;
    begin
+      --  A URI's query and fragment aren't part of its path (RFC 3986,
+      --  section 3), so a file takes its name from the path alone. A
+      --  petal path has neither, and "?" and "#" can be in a name.
+
+      for I in Word'Range loop
+         exit when Word (I) = '/';
+         if Word (I) = ':' then
+            for J in I + 1 .. Word'Last loop
+               if Word (J) = '?' or else Word (J) = '#' then
+                  return Last_Segment (Word (Word'First .. J - 1));
+               end if;
+            end loop;
+            exit;
+         end if;
+      end loop;
+
       for I in Word'Range loop
          if Word (I) = '/' then
             Slash := I;

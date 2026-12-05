@@ -156,6 +156,16 @@ begin
    Check (Last_Segment ("http://example.org") = "", "a host has no name");
    Check (Last_Segment ("http://example.org/") = "",
           "a URI that ends in / has no name");
+   Check (Last_Segment ("http://example.org/notes?page=2") = "notes",
+          "a URI's query isn't in its name (#1382)");
+   Check (Last_Segment ("HTTP://example.org/notes#top") = "notes",
+          "a URI's fragment isn't in its name");
+   Check (Last_Segment ("http://example.org/a?next=/b/c") = "a",
+          "a / in a URI's query doesn't start a segment");
+   Check (Last_Segment ("http://example.org?x") = "",
+          "a host with a query has no name");
+   Check (Last_Segment ("docs/what?.txt") = "what?.txt",
+          "a ? in a path is part of the name");
    Check (Last_Segment ("docs/") = "", "a path that ends in / has no name");
    Check (Last_Segment (".") = "", ". has no name");
    Check (Last_Segment ("docs/..") = "", ".. has no name");

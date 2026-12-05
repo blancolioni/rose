@@ -15,6 +15,7 @@ package Terminal_Server is
       Hosts    : Rose.Capabilities.Capability;
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
+      Http     : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability);
    --  Draw on Surface, serve a Terminal there, and launch session, which
    --  runs User's first program on it with Commands, Clock, Timer, Rights,

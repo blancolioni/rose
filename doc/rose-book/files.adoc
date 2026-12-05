@@ -167,7 +167,40 @@ Some paths are errors, where RFC 3986 would guess:
 * `..` above a named directory, because there is nothing above it;
 * an empty name between two `/`, as in `docs//notes`;
 * a name after `//` that isn't in the table;
-* a `:` before the first `/`, which would be a scheme, and petal knows none yet.
+* a `:` before the first `/`, which names a scheme, when the scheme isn't in petal's table of schemes.
+
+=== URLs Are Things to Read
+
+A word with a scheme, such as `http://example.org/notes`, is a URL (ADR 0057).
+Petal keeps a table of scheme caps next to its table of named directories, and asks the cap for the whole word, scheme included.
+The cap resolves it to a `Streams.Readable`, something that readers can be opened on, and not to a file: a URL has no size, can't be written, and can't be listed.
+So petal accepts a URL only where something is read:
+
+* for an `in Streams.Reader` argument, such as `copy`'s source or `cat`'s input, petal opens a reader on it, and releases the reader when the command ends, as it does for a file;
+* anywhere else, for a file or directory argument, for `cd` or for `>`, the word is refused:
+
+----
+petal: 'http://example.org/notes': names something to read, not a file
+----
+
+A command can't tell a URL from a file, so no command has HTTP code of its own:
+
+----
+copy http://10.0.2.100/hello.txt .
+cat http://example.org/notes
+----
+
+The first makes `hello.txt` in the current directory, named after the URL's last segment, as `copy` into a directory does for a path; a query and a fragment aren't part of the name.
+
+Petal's one scheme is `http`.
+When petal starts, it asks the `http` process (see the servers chapter) for a scheme made from petal's own `Remote_Hosts` and `Resolver`, so the scheme reaches the hosts that petal's network words reach, and no others.
+The scheme looks the host up and finds the service on the port before the command runs, so a host that doesn't resolve fails in petal, with `cannot be resolved`.
+Each reader is a transfer in an `http_reader` process of its own, which connects at the command's first `Read`.
+A status that isn't 2xx, or a connection that fails, fails that `Read`, so a `copy` from a missing page fails and leaves its target as it was.
+For now `http` speaks plain HTTP/1.0 and HTTP/1.1, with no redirects, chunked encoding or HTTPS (ADR 0057, section 5).
+
+Without a network petal has no `http` scheme, and refuses an `http:` word as it refuses any scheme it doesn't know.
+The run-time system never resolves schemes, so `Ada.Text_IO` opens only files.
 
 == Commit and Rollback
 
