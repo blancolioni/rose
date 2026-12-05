@@ -47,7 +47,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -148,6 +148,18 @@ test-configuration:
 	cd src/library/rose/tests \
 	    && gprbuild -q -P configuration_text_tests.gpr \
 	    && ./build/test_configuration_text
+
+# The tests of the QOI decoder (ADR 0051, #705), built and run on the
+# host, in a few seconds: small images written by hand, and GRUB's splash,
+# converted by scripts/png-to-qoi.py, decoded and compared pixel by pixel.
+# CI runs them.
+QOI_TESTS=src/library/rose/tests/build
+test-qoi:
+	cd src/library/rose/tests && gprbuild -q -P qoi_tests.gpr
+	python3 scripts/png-to-qoi.py --pixels $(QOI_TESTS)/rose-splash.pixels \
+	    boot/iso/images/rose-splash.png $(QOI_TESTS)/rose-splash.qoi
+	$(QOI_TESTS)/test_qoi $(QOI_TESTS)/rose-splash.qoi \
+	    $(QOI_TESTS)/rose-splash.pixels
 
 # The tests of the store's block map and free map (ADR 0038, #504), built
 # and run on the host, in a few seconds.  CI runs them.

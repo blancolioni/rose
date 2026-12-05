@@ -75,7 +75,7 @@ Trellis reads the following leaves. Paths are relative to the tree it is given.
 ### 3. Images are QOI
 
 - **A background image is a QOI file** ("Quite OK Image" format). QOI is lossless, and its files are about the size of a PNG's. It needs no decompressor: the decoder is about a page of code, and it reads the image once, front to back.
-- **The decoder is a library, `Rose.Images.QOI`.** It decodes into 32-bit XRGB, which is the format a surface uses. Like trellis's layout, it is tested on the host.
+- **The decoder is a library, `Rose.Images.QOI`.** It decodes into 32-bit pixels in a surface's XRGB order, with alpha in the X byte, so that trellis can draw an image that has transparent parts over the background colour. It gives the image back one row at a time, so trellis never holds the whole decoded image: centre, tile and fill can each be drawn row by row, and a 4096 by 4096 image would take 64 MB. Like trellis's layout, it is tested on the host.
 - **The decoder refuses an image larger than 4096 by 4096.** It also refuses an image whose data ends early. In both cases trellis uses the default (section 2).
 - **PNG is converted at build time.** A script, `scripts/png-to-qoi.py`, does this, beside `png-to-cursor.py`. A user who has a PNG converts it on the host, until Rose can decode PNG itself.
 - **The GRUB splash is 1.41 MB as QOI,** compared with 1.07 MB as PNG and 3.1 MB as raw pixels.
@@ -152,10 +152,10 @@ The defaults are the same for everyone. A user who wants something else override
 
 ## Implementation
 
-1. `Rose.Images.QOI`, with host tests; `scripts/png-to-qoi.py`; and the default image.
+1. `Rose.Images.QOI`, with host tests, and `scripts/png-to-qoi.py`. The default image is built with the library lines, in item 4.
 2. The read side of `Rose.Configuration` (#732): `Get_String` with a default, the colour getter, `Get_Reader`, and lookup through a list of trees.
 3. Trellis's `Settings` argument and the background: colour, image and placement. The placement arithmetic goes in a unit with no I/O, tested on the host as `trellis_layout` is.
-4. The library lines for `display/settings`, the installer's grant to the console, and the console passing it to trellis.
+4. The default image, the library lines for `display/settings`, the installer's grant to the console, and the console passing it to trellis.
 5. Overrides: `Session_Console.Set_Display_Settings`, the supervisor's lookup, `Screens.Display_Settings`, and the reset at `End_Session`.
 6. The `start` script: petal's and `session`'s `Startup` and `Interactive` arguments, and the console running the script (section 6). This waits for ADR 0052 (#1324).
 7. Tests:
