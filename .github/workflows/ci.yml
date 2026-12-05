@@ -1,9 +1,10 @@
 name: CI
 
 # Builds Rose from scratch and boot-tests the ISO under QEMU (make test), on
-# every pull request and every push to main.  Fedora 43 is what the build is
-# known to work on (see the README).  QEMU has no KVM on a hosted runner, so
-# the boot test is slow.
+# every pull request and every push to main, with GCC 16 on Fedora 44.  Rose
+# also builds with GCC 15 (#1412), so build-gcc-15 builds it on Fedora 43,
+# without the tests.  QEMU has no KVM on a hosted runner, so the boot test is
+# slow.
 #
 # A pull request that changes only the docs (doc/ and Markdown files) skips
 # the build.  The workflow still runs, because main's ruleset requires the
@@ -51,7 +52,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    container: fedora:43
+    container: fedora:44
     timeout-minutes: 90
     env:
       ALIRE_VERSION: 2.1.0
@@ -114,6 +115,9 @@ jobs:
 
       - name: Test the names of a launch call
         run: make test-launch-manifests
+
+      - name: Test the text of a configuration
+        run: make test-configuration
 
       - name: Test the store's block map and free map
         run: make test-store
@@ -178,3 +182,53 @@ jobs:
             /tmp/rose-test.*/install-serial
             /tmp/rose-test.*/qemu.log
           if-no-files-found: ignore
+
+  # The build with GCC 15: the same steps as build-and-boot's, up to the
+  # build, and no tests.
+  build-gcc-15:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: fedora:43
+    timeout-minutes: 60
+    env:
+      ALIRE_VERSION: 2.1.0
+      SYN_REF: main
+      IDLE_REF: main
+    steps:
+      - name: Install the build requirements
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+              git-core make gcc gcc-gnat gprbuild binutils findutils gawk sed \
+              python3 python3-pyyaml xorriso grub2-tools grub2-tools-extra \
+              grub2-pc-modules mtools qemu-img qemu-system-x86-core \
+              curl unzip diffutils
+
+      - uses: actions/checkout@v4
+
+      - name: Fetch the tags
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      # idle is built with GCC 15 too: Fedora's GNAT links its own version
+      # of the shared GNAT library.
+      - name: Build idle
+        run: |
+          curl -sSfL -o alr.zip "https://github.com/alire-project/alire/releases/download/v${ALIRE_VERSION}/alr-${ALIRE_VERSION}-bin-x86_64-linux.zip"
+          unzip -q alr.zip -d "$HOME/alire"
+          export PATH="$HOME/alire/bin:$PATH"
+          alr settings --global --set toolchain.assistant false
+          alr settings --global --set solver.timeout 600
+          git clone https://github.com/blancolioni/syn ../syn
+          git -C ../syn checkout "$SYN_REF"
+          git clone https://github.com/blancolioni/idle ../idle
+          git -C ../idle checkout "$IDLE_REF"
+          (cd ../idle && alr --non-interactive build)
+          echo "IDLE=$(realpath ../idle)/bin/idle" >> "$GITHUB_ENV"
+
+      - name: Check the build requirements
+        run: make check-env
+
+      - name: Build
+        run: ./clean-build.sh

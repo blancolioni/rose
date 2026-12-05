@@ -1,0 +1,8 @@
+# The GNAT run-time units that the userland RTS takes from GCC 16 and
+# that GCC 15 doesn't have (#1412): System.Case_Util_Nss, which GCC 16's
+# System.File_IO uses, and System.CRTL's body, since GCC 16's read and
+# write are no longer imported directly. See gnat-units.
+
+s-cautns.adb
+s-cautns.ads
+s-crtl.adb

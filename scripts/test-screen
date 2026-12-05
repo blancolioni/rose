@@ -28,8 +28,11 @@
 #      a command there, opens windows, more than a session's eight slots
 #      in all (#1388), and Ctrl+Alt+D again, which moves it back (#655);
 #   3. in the middle of 2, once the console is on the display server and
-#      dial's window has the focus, waits for a checkpoint, stops the
-#      machine, and boots again, which restores the session: the whole
+#      dial's window has the focus, resizes the two windows forty times,
+#      waits for a checkpoint, stops the machine, checks that the
+#      checkpoint's trellis holds no more than 400 caps, which it would if
+#      it kept the caps of the buffers it freed (#1408), and boots again,
+#      which restores the session: the whole
 #      display has to be locked (ADR 0018, #507), with the console's lock
 #      prompt and without dial's face, and the password typed has to reach
 #      the prompt, not dial; the unlock has to show dial again, and give
@@ -284,11 +287,31 @@ face=$(face_pixels)
 [ "${face:-0}" -ge 1000 ] \
     || fail "dial's face isn't on the screen (${face:-no} pixels)"
 
+# Trellis keeps no caps for buffers it has freed (#1408). Each Ctrl+Alt+[
+# or ] resizes dial's window and the console's, so trellis reserves a new
+# buffer for each and frees the old ones. Trellis once kept a few dozen
+# caps for each buffer, and forty of these took it past the caps that
+# restore can read back.
+echo "Resizing the windows on the display server"
+resized=0
+while [ $resized -lt 20 ]; do
+    monitor "sendkey ctrl-alt-bracket_left"
+    sleep 1
+    monitor "sendkey ctrl-alt-bracket_right"
+    sleep 1
+    resized=$((resized + 1))
+done
+
 echo "Restoring the session on the display server"
 wait_for_checkpoint 180 || fail "no checkpoint with dial open"
 # The log's last writes come after the kernel leaves the checkpoint.
 sleep 15
 stop_qemu
+trellis_caps=$(python3 "$HERE/check-log.py" -v "$DISK" \
+    | awk '$3 == "trellis" { caps = $(NF - 1) } END { print caps }')
+echo "trellis holds ${trellis_caps:-no} caps after the resizes"
+[ -n "$trellis_caps" ] && [ "$trellis_caps" -le 400 ] \
+    || fail "trellis holds ${trellis_caps:-no} caps after the resizes"
 mv "$WORK/serial" "$WORK/boot2-serial"
 start_qemu
 boot_with pointer-trace
