@@ -33,13 +33,6 @@ with System.Storage_Elements; use System.Storage_Elements;
 
 package body System.Storage_Pools.Subpools is
 
-   function Header_Size_With_Padding
-     (Alignment : System.Storage_Elements.Storage_Count)
-      return System.Storage_Elements.Storage_Count;
-   --  Given an arbitrary alignment, calculate the size of the header which
-   --  precedes a controlled object as the nearest multiple rounded up of the
-   --  alignment.
-
    -----------------------------
    -- Allocate_Any_Controlled --
    -----------------------------

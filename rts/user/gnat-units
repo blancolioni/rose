@@ -543,3 +543,28 @@ s-valboo.adb
 a-ststio.ads
 s-commun.ads
 s-commun.adb
+
+# Units that HAC (#1332) uses: Ada.Strings.Unbounded.Hash and
+# Ada.Text_IO.Text_Streams; System.Img_Char and Val_Char, for the Image
+# and Value of Character; System.Boolean_Array_Operations, with the
+# vector operations it instantiates, for "or" and the others on Boolean
+# arrays; and System.Exp_LLI, with System.Expont, for "**" on
+# Long_Long_Integer.
+a-stunha.ads
+a-stunha.adb
+a-titest.ads
+a-titest.adb
+s-imgcha.ads
+s-imgcha.adb
+s-valcha.ads
+s-valcha.adb
+s-boarop.ads
+s-geveop.ads
+s-geveop.adb
+s-veboop.ads
+s-veboop.adb
+s-vector.ads
+s-explli.ads
+s-explli.adb
+s-expont.ads
+s-expont.adb

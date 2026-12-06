@@ -14,7 +14,7 @@ PROJDRIVERS=projects/drivers_$(ARCH).gpr
 DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
-LIBRARY=stories/zork1.z3 samples/files.list
+LIBRARY=stories/zork1.z3 samples/files.list $(wildcard samples/hac/*.ad[sb])
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\

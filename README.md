@@ -61,8 +61,9 @@ The sources of HAC, the HAC Ada Compiler, are a git submodule,
 [blancolioni/hac](https://github.com/blancolioni/hac) (#1332).  In a
 checkout made without `--recurse-submodules`, fetch them with
 `git submodule update --init`, and after a pull that moves the submodule,
-`git submodule update` checks out the commit that Rose names.
-`make test-host` builds HAC for the host and runs its tests.
+`git submodule update` checks out the commit that Rose names.  The
+build needs them: they are the `hac` command, and `make test-host` also
+builds HAC for the host and runs its tests.
 
 A bootable iso is created in the images directory.  `make test` boots it
 under QEMU, runs the self tests, and checks the checkpoint log; it needs

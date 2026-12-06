@@ -1,0 +1,39 @@
+command Rose.Core.HAC
+  : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
+    Time.Clock_Service
+  with Summary     => "Compile and run an Ada program with HAC.",
+       Description => """
+          HAC compiles SOURCE, an Ada main procedure, with HAC, the HAC
+          Ada Compiler, and runs it in HAC's virtual machine (#1332). HAC
+          compiles a subset of Ada, with its own HAT package for files,
+          strings and the command line. Units that SOURCE withs are found
+          beside it. ARGUMENTS are what the program sees as its command
+          line: put "--" before them if one starts with "-".
+
+          The program reads and writes files by name in DIRECTORY, which
+          is the current directory if it is not given. Given a writable
+          directory, the program can write files and make directories in
+          it; given a fixed or a read-only one, a write raises Use_Error
+          in the program. The program has standard input and output, and
+          the clock.
+
+          HAC fails if SOURCE doesn't compile, or if the program ends
+          with an exception that it didn't handle.
+          """,
+       Name        => "hac"
+is
+   Source : String
+     with Help => "the main procedure's source file";
+   Arguments : String_List
+     with Help => "the program's arguments";
+   Directory : in Files.Directory or Files.Fixed_Directory
+                  or Files.Writable_Directory
+     with Short_Name => 'd',
+          Help       => "the directory the program uses, with the rights it gives";
+   Compile_Only : Boolean := False
+     with Short_Name => 'c',
+          Help       => "compile, but don't run";
+   Verbosity : Natural := 0
+     with Short_Name => 'v',
+          Help       => "how much HAC reports, from 0 to 2";
+end Rose.Core.HAC;

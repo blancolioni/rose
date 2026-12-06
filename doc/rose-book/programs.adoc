@@ -265,6 +265,35 @@ Then run it from petal by its name: `touch notes`.
 
 In QEMU, `scripts/test-boot` installs and boots the image, and the other `scripts/test-*` scripts show how to type at petal and read what it writes.
 
+[#hac]
+== Ada on Rose Itself: `hac`
+
+A small Ada program can also be compiled and run on Rose, without a host: `hac` is HAC, the HAC Ada Compiler, built as a Rose command (#1332).
+HAC compiles a subset of Ada to p-code and runs it in its own virtual machine.
+Its programs use its `HAT` package for strings, files and the command line; HAC's own documentation, in `src/utilities/hac/hac`, describes the subset.
+
+[source]
+----
+petal> hac greet.adb Rose
+Hello, Rose, from HAC on Rose
+----
+
+* *The source and its units.* `SOURCE` is a main procedure, named as a program names a file (see <<Opening Files by Name>>). A unit that it withs is found beside it, as `greetings.ads` and `greetings.adb` are beside `greet.adb`.
+* *The program's arguments* are the words after the source. HAC's own options are petal's: `-c` compiles without running, and `-v 1` or `-v 2` reports what HAC does. Put `--` before an argument that starts with `-`.
+* *The directory.* The program reads and writes files in the directory that `hac` is given, `-d DIRECTORY`, or in the current directory. Its argument is `Files.Directory or Files.Fixed_Directory or Files.Writable_Directory`, so petal passes the widest view it holds: under `//home` the program can write, and in `//library` or `//system` a write raises `Use_Error` in the program.
+* *Standard input and output* are the program's, and so is the clock.
+* *What fails.* `hac` fails if the source doesn't compile, or if the program ends with an exception that it didn't handle; HAC writes the exception and an approximate trace-back first.
+
+What HAC can't do on Rose:
+
+* *`delay`* raises `Program_Error`, as it does in any Rose program, until the run-time system has tasking (#363).
+* *`Shell_Execute`* fails: Rose has no shell string to run.
+* *Environment variables* don't exist (ADR 0037): `Get_Env` finds none, and `Set_Env` raises `Program_Error`.
+* *The interpreter's stack* holds 100,000 entries, which the fork of HAC fixes so that `hac` fits in memory; some large programs need more (#1429).
+
+HAC's sources are the git submodule `src/utilities/hac/hac`, from the `rose` branch of the fork blancolioni/hac.
+`src/utilities/hac/hac_rose.gpr` builds them with the userland run-time system, with the command's own main, `src/utilities/hac/src/rose-core-hac.adb`, in place of HAC's.
+
 [#testing-on-the-host]
 == Testing on the Host
 

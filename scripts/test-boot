@@ -615,6 +615,35 @@ type_text "directories_test adt
 wait_for_console "^directories test passed" 60 "$mark" \
     || { console_since "$mark"; fail "directories_test failed"; }
 
+# HAC (#1332) compiles and runs the Ada programs in
+# //library/samples/hac. With -d, hac uses the library directory, which
+# it can only read: greet.adb withs Greetings, which hac finds beside it,
+# and round_trip.adb can't write its file there, and says so. Copied to
+# the home directory, round_trip.adb writes the file and reads it back.
+echo "Running Ada programs with hac"
+mark=$(console_mark)
+type_text "hac -d //library/samples/hac greet.adb Rose
+"
+wait_for_console "^Hello, Rose, from HAC on Rose" 120 "$mark" \
+    || { console_since "$mark"; fail "hac did not run greet.adb"; }
+mark=$(console_mark)
+type_text "hac -d //library/samples/hac round_trip.adb
+"
+wait_for_console "^round trip refused" 120 "$mark" \
+    || { console_since "$mark"; fail "hac wrote in //library"; }
+mark=$(console_mark)
+type_text "copy //library/samples/hac/round_trip.adb .
+"
+type_text "hac round_trip.adb
+"
+wait_for_console "^read back: written by HAC" 120 "$mark" \
+    || { console_since "$mark"; fail "hac did not write in //home"; }
+mark=$(console_mark)
+type_text "hac no_such_program.adb
+"
+wait_for_console "no source file named 'no_such_program.adb'" 60 "$mark" \
+    || { console_since "$mark"; fail "hac ran a missing source"; }
+
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 # A word that isn't an address names no host.
