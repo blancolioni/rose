@@ -1,5 +1,6 @@
 --  Write a file in the directory that hac was given, and read it back
---  (#1332). Where the directory can't be written, say so.
+--  (#1332). Where the directory can't be written, Create raises
+--  Use_Error, which ends the program: HAC has no exception handlers.
 
 with HAT;
 
@@ -16,7 +17,4 @@ begin
   Get_Line (F, Line);
   Close (F);
   Put_Line ("read back: " & Line);
-exception
-  when others =>
-    Put_Line ("round trip refused");
 end Round_Trip;

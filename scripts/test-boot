@@ -618,8 +618,9 @@ wait_for_console "^directories test passed" 60 "$mark" \
 # HAC (#1332) compiles and runs the Ada programs in
 # //library/samples/hac. With -d, hac uses the library directory, which
 # it can only read: greet.adb withs Greetings, which hac finds beside it,
-# and round_trip.adb can't write its file there, and says so. Copied to
-# the home directory, round_trip.adb writes the file and reads it back.
+# and round_trip.adb can't write its file there, so it ends with the
+# exception, which hac reports. Copied to the home directory,
+# round_trip.adb writes the file and reads it back.
 echo "Running Ada programs with hac"
 mark=$(console_mark)
 type_text "hac -d //library/samples/hac greet.adb Rose
@@ -629,7 +630,7 @@ wait_for_console "^Hello, Rose, from HAC on Rose" 120 "$mark" \
 mark=$(console_mark)
 type_text "hac -d //library/samples/hac round_trip.adb
 "
-wait_for_console "^round trip refused" 120 "$mark" \
+wait_for_console "round_trip.adb raised" 120 "$mark" \
     || { console_since "$mark"; fail "hac wrote in //library"; }
 mark=$(console_mark)
 type_text "copy //library/samples/hac/round_trip.adb .
