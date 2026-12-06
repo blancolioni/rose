@@ -1217,6 +1217,14 @@ package body Init.Run is
             "init: unable to create the system directory" & NL);
       end if;
 
+      --  The display's default settings, which the library now has, go to
+      --  the console on a surface, which gives them to trellis at each
+      --  Ctrl+Alt+D (ADR 0051, section 4).
+
+      Init.Library.Give_Display_Settings
+        (Surface_Console => Session_Console_Cap,
+         Console         => Console_Stream_Cap);
+
       --  The first user, with a home directory (ADR 0003), whose name and
       --  password the person installing types (#456). Init runs only on
       --  a fresh boot, so it is created once.
