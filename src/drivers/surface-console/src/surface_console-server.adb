@@ -17,6 +17,7 @@ with Rose.Interfaces.Network.Http;
 with Rose.Interfaces.Network.Remote_Hosts;
 with Rose.Interfaces.Network.Resolver;
 with Rose.Interfaces.Network.Status;
+with Rose.Interfaces.Processes.System_Statistics;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Console_Lock;
@@ -169,6 +170,11 @@ package body Surface_Console.Server is
    overriding procedure Set_Http
      (Item : in out Console;
       Http : in out Rose.Interfaces.Network.Http.Http_Object'Class);
+
+   overriding procedure Set_Statistics
+     (Item       : in out Console;
+      Statistics : in out Rose.Interfaces.Processes.System_Statistics
+        .System_Statistics_Object'Class);
 
    overriding procedure End_Session (Item : in out Console);
 
@@ -968,6 +974,21 @@ package body Surface_Console.Server is
          Rescind.Cap_Cap);
       Start_Opener;
    end Set_Session;
+
+   --------------------
+   -- Set_Statistics --
+   --------------------
+
+   overriding procedure Set_Statistics
+     (Item       : in out Console;
+      Statistics : in out Rose.Interfaces.Processes.System_Statistics
+        .System_Statistics_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Statistics
+        (Statistics.System_Statistics_Cap);
+   end Set_Statistics;
 
    ------------------
    -- Start_Opener --
