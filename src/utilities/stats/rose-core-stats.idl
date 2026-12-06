@@ -1,0 +1,15 @@
+command Rose.Core.Stats
+  : Streams.Standard_Output (Core.Statistics.Totals),
+    Processes.System_Statistics_Service
+  with Summary     => "Write the whole system's totals.",
+       Description => """
+          Stats writes one Core.Statistics.Totals record: how
+          long the system has run since this boot and how much of that
+          was idle, how many processes there are and how many are ready
+          to run, and how much physical memory and storage is in use.
+          It asks the observe server (ADR 0054, section 6), which reads
+          them from the kernel, the memory server and the store at the
+          time. At the console, the record is shown as a table.
+          """
+is
+end Rose.Core.Stats;
