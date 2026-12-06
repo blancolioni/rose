@@ -28,6 +28,8 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-block_array-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-region.o \
 	$(BUILDDIR)/rose-interfaces-storage-region-server.o \
+	$(BUILDDIR)/rose-interfaces-storage-store_observer.o \
+	$(BUILDDIR)/rose-interfaces-storage-store_observer-server.o \
 	$(BUILDDIR)/rose-interfaces-storage-store.o \
 	$(BUILDDIR)/rose-interfaces-storage-store-server.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-storage_checkpoint.o \

@@ -23,6 +23,7 @@ package Trellis_Server is
    procedure Create_Server
      (Root            : Rose.Capabilities.Capability;
       Is_Screen       : Boolean;
+      Settings        : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Lock            : out Rose.Capabilities.Capability;
@@ -33,6 +34,8 @@ package Trellis_Server is
    --  Is_Screen is True if Root
    --  is the screen itself, and trellis is to draw the pointer's cursor
    --  on it (#589); a version that takes over has that from the state.
+   --  Settings is a Common.Tree of how the display looks (ADR 0051): the
+   --  background's colour, image and placement. It may be null.
    --  Served is the Display, Lock its Display_Lock (#507), and Control
    --  its Replaceable interface.
    --  Cap_Set_Service is the cap set server's Constructor, for

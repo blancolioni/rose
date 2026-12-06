@@ -7,6 +7,8 @@ with Rose.System_Calls;
 with Rose.Words;
 
 with Rose.Init_Capabilities;
+with Rose.Interfaces.Processes.Memory_Observer.Client;
+with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Limits;
 with Rose.Process_Readings;
 with Rose.Interfaces.Devices.Pci_Bus.Client;
@@ -809,6 +811,129 @@ package body Init.Self_Tests is
 
       return Params.Caps (0);
    end Launch_Probe;
+
+   ---------------------------
+   -- Observer_Sources_Test --
+   ---------------------------
+
+   function Observer_Sources_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Mem_Observer    : Rose.Capabilities.Capability;
+      Store_Observer  : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word_32;
+      use type Rose.Words.Word_64;
+      package Memory renames Rose.Interfaces.Processes.Memory_Observer.Client;
+      package Storage renames Rose.Interfaces.Storage.Store_Observer.Client;
+
+      Passed       : Boolean := True;
+      Mem_Client   : Memory.Memory_Observer_Client;
+      Store_Client : Storage.Store_Observer_Client;
+      Count        : Natural := 0;
+      Resident     : Rose.Words.Word_64 := 0;
+      Faults       : Rose.Words.Word_64 := 0;
+      With_Bank    : Natural := 0;
+      Orphans      : Natural := 0;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "observer sources test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+   begin
+      Check ("mem has a Memory_Observer",
+             Mem_Observer /= Rose.Capabilities.Null_Capability);
+      Check ("the store has a Store_Observer",
+             Store_Observer /= Rose.Capabilities.Null_Capability);
+
+      if not Passed then
+         return False;
+      end if;
+
+      Memory.Open (Mem_Client, Mem_Observer);
+      Storage.Open (Store_Client, Store_Observer);
+
+      declare
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Params, Rose.Init_Capabilities.Process_Readings_Cap);
+         Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+         Rose.System_Calls.Send_Buffer
+           (Params, Rose.Limits.Page_Size, Readings_Buffer'Address,
+            Writable => True);
+         Rose.System_Calls.Receive_Words (Params, 4);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if not Params.Control.Flags (Rose.Invocation.Error) then
+            Count := Natural'Min (Natural (Params.Data (0)),
+                                  Readings_Buffer'Length);
+         end if;
+      end;
+
+      Check ("the process table is read", Count > 0);
+
+      for I in 1 .. Count loop
+         declare
+            Oid         : constant Rose.Objects.Object_Id :=
+                            Rose.Objects.Object_Id (Readings_Buffer (I).Oid);
+            Bank        : Rose.Words.Word;
+            Parent_Bank : Rose.Words.Word;
+            Pages       : Rose.Words.Word_64;
+         begin
+            Resident := Resident + Memory.Resident_Pages (Mem_Client, Oid);
+            Faults := Faults + Rose.Words.Word_64 (Readings_Buffer (I).Faults);
+            Storage.Get_Process_Bank
+              (Store_Client, Oid, Bank, Parent_Bank, Pages);
+            if Bank /= 0 then
+               With_Bank := With_Bank + 1;
+               if Parent_Bank = 0 then
+                  Orphans := Orphans + 1;
+               end if;
+            end if;
+         end;
+      end loop;
+
+      Check ("processes have pages mapped", Resident > 0);
+      Check ("processes have taken page faults", Faults > 0);
+      Check ("some process has a bank", With_Bank > 0);
+      Check ("every process bank has a parent", Orphans = 0);
+      Check ("a process with no object id has no pages",
+             Memory.Resident_Pages (Mem_Client, 0) = 0);
+
+      declare
+         Total, Free, Dirty : Rose.Words.Word_64;
+      begin
+         Memory.Get_Physical_Memory (Mem_Client, Total, Free, Dirty);
+         Check ("physical memory has pages", Total > 0);
+         Check ("some physical pages are in use", Free < Total);
+         Check ("dirty pages are no more than all", Dirty <= Total);
+      end;
+
+      declare
+         Pages, Regions, Reads, Writes : Rose.Words.Word_64;
+      begin
+         Storage.Get_Store_Usage (Store_Client, Pages, Regions, Reads, Writes);
+         Check ("the root bank has pages", Pages > 0);
+         Check ("the root bank has regions", Regions > 0);
+         Check ("the store has read or written", Reads + Writes > 0);
+      end;
+
+      return Passed;
+   end Observer_Sources_Test;
 
    -------------------
    -- Page_Out_Test --

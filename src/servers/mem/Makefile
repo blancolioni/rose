@@ -27,6 +27,8 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-processes-heap-server.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory-server.o \
+	$(BUILDDIR)/rose-interfaces-processes-memory_observer.o \
+	$(BUILDDIR)/rose-interfaces-processes-memory_observer-server.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-memory_restore.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-memory_restore-server.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-page_log.o \

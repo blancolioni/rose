@@ -219,6 +219,9 @@
 16#AC92_8D24_2B6B_0251#  rose.interfaces.processes.memory.processes_ended
 16#B560_3ACC_A08B_D37F#  rose.interfaces.processes.memory.set_page_log(in interface rose.interfaces.checkpoints.page_log)
 16#B622_D70E_0BBD_A457#  rose.interfaces.processes.memory.log_committed
+16#E446_543F_537A_9870#  interface rose.interfaces.processes.memory_observer
+16#A3ED_A518_007F_8031#  rose.interfaces.processes.memory_observer.resident_pages(in object_id) return word_64
+16#58EE_CD4B_BB98_5EA4#  rose.interfaces.processes.memory_observer.get_physical_memory(out word_64; out word_64; out word_64)
 16#C353_4F25_4299_7779#  interface rose.interfaces.processes.process
 16#D79B_C2CA_81C9_6FBC#  rose.interfaces.processes.process.heap_interface return interface rose.interfaces.processes.heap
 16#D969_D83E_E234_B149#  rose.interfaces.processes.process.bank return interface rose.interfaces.storage.bank
@@ -364,6 +367,9 @@
 16#A664_354D_4CBE_DE5F#  interface rose.interfaces.storage.store
 16#3195_E09A_2069_74A0#  rose.interfaces.storage.store.add_backing_store(in interface rose.interfaces.storage.block_array)
 16#C7A3_14EF_33E3_E84A#  rose.interfaces.storage.store.get_root_bank return interface rose.interfaces.storage.bank
+16#61D4_0BED_79D7_B7AA#  interface rose.interfaces.storage.store_observer
+16#0806_A28E_85D8_6F87#  rose.interfaces.storage.store_observer.get_process_bank(in object_id; out word; out word; out word_64)
+16#315A_C768_AE7C_0B58#  rose.interfaces.storage.store_observer.get_store_usage(out word_64; out word_64; out word_64; out word_64)
 16#C917_1AFE_591E_DBD4#  interface rose.interfaces.streams.output_redirect
 16#EB20_394F_54D0_9E6F#  rose.interfaces.streams.output_redirect.redirect(in interface rose.interfaces.streams.writer)
 16#3F1C_BF1C_6CE8_E5DC#  interface rose.interfaces.streams.readable

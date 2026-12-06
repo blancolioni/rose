@@ -11,6 +11,7 @@ with Rose.Interfaces.Storage.Bank.Server;
 with Rose.Interfaces.Storage.Dependent.Server;
 with Rose.Interfaces.Storage.Process_Banks.Server;
 with Rose.Interfaces.Storage.Region.Server;
+with Rose.Interfaces.Storage.Store_Observer.Server;
 with Rose.Interfaces.Checkpoints.Storage_Checkpoint.Server;
 with Rose.Interfaces.Streams.Reader.Server;
 
@@ -110,6 +111,15 @@ package body Store.Server is
          Restore_Region     => Store.Devices.Restore_Region'Access,
          Restore_Table_Page => Store.Devices.Restore_Table_Page'Access,
          Find_Region        => Store.Devices.Find_Region'Access);
+
+      --  Attached last, so that the endpoints of the interfaces above
+      --  are where they were. Only init has it, for the observe server
+      --  (ADR 0054).
+
+      Rose.Interfaces.Storage.Store_Observer.Server.Attach_Interface
+        (Server_Context   => Server_Context,
+         Get_Process_Bank => Store.Devices.Get_Process_Bank'Access,
+         Get_Store_Usage  => Store.Devices.Get_Store_Usage'Access);
    end Create_Server;
 
    -------------

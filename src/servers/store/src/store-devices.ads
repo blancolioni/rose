@@ -208,4 +208,20 @@ package Store.Devices is
    --  The cap for the region whose pages are Base .. Bound - 1, or the
    --  null cap if there is none.
 
+   procedure Get_Process_Bank
+     (Id          : Rose.Objects.Capability_Identifier;
+      Process     : Rose.Objects.Object_Id;
+      Bank        : out Rose.Words.Word;
+      Parent_Bank : out Rose.Words.Word;
+      Pages       : out Rose.Words.Word_64);
+   --  Store_Observer.Get_Process_Bank (ADR 0054).
+
+   procedure Get_Store_Usage
+     (Id      : Rose.Objects.Capability_Identifier;
+      Pages   : out Rose.Words.Word_64;
+      Regions : out Rose.Words.Word_64;
+      Reads   : out Rose.Words.Word_64;
+      Writes  : out Rose.Words.Word_64);
+   --  Store_Observer.Get_Store_Usage (ADR 0054).
+
 end Store.Devices;

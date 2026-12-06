@@ -2,6 +2,7 @@ with Rose.Capabilities;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Caps.Bank_Constructor;
+with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Screens.Screen;
 
@@ -12,6 +13,7 @@ procedure Rose.Core.Trellis
    Cap_Set_Service : in out
      Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class;
    Root          : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+   Settings      : in out Rose.Interfaces.Common.Tree.Tree_Object'Class;
    Served        : out Rose.Capabilities.Capability;
    Lock          : out Rose.Capabilities.Capability;
    Control       : out Rose.Capabilities.Capability)
@@ -46,6 +48,7 @@ begin
    Trellis_Server.Create_Server
      (Root            => Root_Cap,
       Is_Screen       => Is_Screen,
+      Settings        => Settings.Tree_Cap,
       Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
       Served          => Served,
       Lock            => Lock,

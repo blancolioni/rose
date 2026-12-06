@@ -317,4 +317,18 @@ package Mem.Processes is
       Store_Page : Rose.Objects.Object_Id;
       Page       : System.Storage_Elements.Storage_Array);
 
+   function Resident_Pages
+     (Id      : Rose.Objects.Capability_Identifier;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Words.Word_64;
+   --  Memory_Observer.Resident_Pages: the pages mapped for the process
+   --  whose object id is Process, or 0 if there is none (ADR 0054).
+
+   procedure Get_Physical_Memory
+     (Id    : Rose.Objects.Capability_Identifier;
+      Total : out Rose.Words.Word_64;
+      Free  : out Rose.Words.Word_64;
+      Dirty : out Rose.Words.Word_64);
+   --  Memory_Observer.Get_Physical_Memory.
+
 end Mem.Processes;

@@ -236,9 +236,9 @@ test-aragain:
 	    && ./build/test_aragain ../../../../stories/zork1.z3 \
 	        zork1.commands | diff -u zork1.expected -
 
-# The tests of the surfaces' event queue and of the display server's
-# layout (#583), built and run on the host, in a few seconds.  CI runs
-# them.
+# The tests of the surfaces' event queue, of the display server's
+# layout (#583), and of where it draws a background image (#705), built
+# and run on the host, in a few seconds.  CI runs them.
 test-surfaces:
 	cd src/library/surface_events_tests \
 	    && gprbuild -q -P surface_events_tests.gpr \
@@ -246,6 +246,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_layout_tests.gpr \
 	    && ./build/test_trellis_layout
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -P trellis_background_tests.gpr \
+	    && ./build/test_trellis_background
 
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle

@@ -1,0 +1,27 @@
+project Trellis_Background_Tests is
+
+   --  The tests of Trellis_Background, where trellis draws a background
+   --  image (ADR 0051, #705), built and run on the host with its own GNAT
+   --  and run-time system:
+   --
+   --     gprbuild -P trellis_background_tests.gpr \
+   --        && ./build/test_trellis_background
+   --
+   --  or "make test-trellis-background" at the top.
+
+   for Source_Dirs use (".", "../src");
+   for Source_Files use
+     ("test_trellis_background.adb",
+      "trellis_background.ads",
+      "trellis_background.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_trellis_background.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Trellis_Background_Tests;
