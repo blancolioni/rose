@@ -3,6 +3,8 @@ with System.Storage_Elements;
 with Rose.Words;
 
 with Rose.Devices;
+with Rose.Limits;
+with Rose.Process_Readings;
 
 with Rose.Kernel.Processes;
 with Rose.Kernel.Panic;
@@ -953,6 +955,40 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
             Rose.Kernel.Processes.Set_Current_State
               (Rose.Kernel.Processes.Current_Process_Id,
                Rose.Kernel.Processes.Ready);
+
+         when Process_Readings_Endpoint =>
+            if not Params.Control.Flags (Rose.Invocation.Send_Buffer)
+              or else not Params.Control.Flags
+                (Rose.Invocation.Writable_Buffer)
+              or else System.Storage_Elements."<"
+                (Params.Buffer_Length, Rose.Limits.Page_Size)
+            then
+               Rose.Kernel.Processes.Return_Error
+                 (Params, Rose.Invocation.Request_Error);
+               return;
+            end if;
+
+            declare
+               First    : constant Rose.Words.Word :=
+                            (if Params.Control.Flags
+                               (Rose.Invocation.Send_Words)
+                             then Params.Data (0)
+                             else 0);
+               Readings : Rose.Process_Readings.Process_Reading_Array
+                 with Import, Address => Params.Buffer_Address;
+               Count    : Natural;
+               Next     : Rose.Words.Word;
+               Low      : Rose.Words.Word;
+               High     : Rose.Words.Word;
+            begin
+               Rose.Kernel.Processes.Read_Processes
+                 (First, Readings, Count, Next);
+               Rose.Kernel.Clock.Current_Ticks_64 (Low, High);
+               Reply_With_Word (Params, Rose.Words.Word (Count));
+               Rose.Invocation.Send_Word (Params.all, Next);
+               Rose.Invocation.Send_Word (Params.all, Low);
+               Rose.Invocation.Send_Word (Params.all, High);
+            end;
 
          when others =>
             Rose.Kernel.Panic.Panic

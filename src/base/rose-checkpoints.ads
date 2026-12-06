@@ -204,7 +204,8 @@ package Rose.Checkpoints is
                             + Max_Saved_Endpoints * 16
                             + 4 + Saved_FPU_Bytes
                             + Max_Saved_Shared * 16
-                            + 4;
+                            + 4
+                            + 4 * 8;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
    --  tables no longer fit a page. With 64 endpoints it is 2,216.
@@ -258,6 +259,14 @@ package Rose.Checkpoints is
          Signals          : Rose.Words.Word_32 := 0;
          --  The signal bits that are set and not yet delivered (ADR
          --  0006).
+         CPU_Ticks        : Rose.Words.Word_64 := 0;
+         Invocations      : Rose.Words.Word_64 := 0;
+         Received         : Rose.Words.Word_64 := 0;
+         Age_Ticks        : Rose.Words.Word_64 := 0;
+         --  The process's counters (ADR 0054, section 4). Age_Ticks is
+         --  the ticks from its creation to the checkpoint, so that its
+         --  age carries on after a restore. A record saved before they
+         --  were added has zeros here, and the counts start again.
          Reserved         : System.Storage_Elements.Storage_Array
                               (1 .. Rose.Limits.Page_Size
                                    - Process_Record_Bytes) :=

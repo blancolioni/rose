@@ -64,6 +64,8 @@ package body Rose.Kernel.Clock is
          High_Ticks := High_Ticks + 1;
       end if;
 
+      Rose.Kernel.Processes.Charge_Tick (Current_Pid);
+
       if Ticks mod 20 = 0 then
          declare
             Allocated   : Physical_Bytes;

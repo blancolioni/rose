@@ -7,6 +7,8 @@ with Rose.System_Calls;
 with Rose.Words;
 
 with Rose.Init_Capabilities;
+with Rose.Limits;
+with Rose.Process_Readings;
 with Rose.Interfaces.Devices.Pci_Bus.Client;
 with Rose.Interfaces.Devices.Pci_Device.Client;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -37,6 +39,10 @@ package body Init.Self_Tests is
    --  How far down a capability can be derived.
 
    NL : constant Character := Character'Val (10);
+
+   Readings_Buffer : Rose.Process_Readings.Process_Reading_Array
+     with Alignment => Rose.Limits.Page_Size;
+   --  At library level, since init's stack is small.
 
    subtype Chain_Index is Natural range 0 .. Max_Depth + 1;
    type Chain_Array is
@@ -1130,6 +1136,113 @@ package body Init.Self_Tests is
 
       return Passed;
    end PCI_Test;
+
+   ---------------------------
+   -- Process_Readings_Test --
+   ---------------------------
+
+   function Process_Readings_Test
+     (Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word_32;
+      use type Rose.Words.Word_64;
+
+      Passed      : Boolean := True;
+      Total       : Natural := 0;
+      Found_Idle  : Boolean := False;
+      Found_Init  : Boolean := False;
+      Init_Calls  : Rose.Words.Word_64 := 0;
+      Charged     : Rose.Words.Word_64 := 0;
+      Clock_Ticks : Rose.Words.Word_64 := 0;
+      Refused     : Boolean;
+      Next        : Rose.Words.Word := 0;
+      Pages       : Natural := 0;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "process readings test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+   begin
+      declare
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Params, Rose.Init_Capabilities.Process_Readings_Cap);
+         Rose.System_Calls.Receive_Words (Params, 4);
+         Rose.System_Calls.Invoke_Capability (Params);
+         Refused := Params.Control.Flags (Rose.Invocation.Error);
+      end;
+
+      loop
+         declare
+            Params : aliased Rose.Invocation.Invocation_Record;
+            Count  : Natural;
+         begin
+            Rose.System_Calls.Initialize_Send
+              (Params, Rose.Init_Capabilities.Process_Readings_Cap);
+            Rose.System_Calls.Send_Word (Params, Next);
+            Rose.System_Calls.Send_Buffer
+              (Params, Rose.Limits.Page_Size, Readings_Buffer'Address,
+               Writable => True);
+            Rose.System_Calls.Receive_Words (Params, 4);
+            Rose.System_Calls.Invoke_Capability (Params);
+
+            if Params.Control.Flags (Rose.Invocation.Error) then
+               Check ("the table is read", False);
+               return False;
+            end if;
+
+            Pages := Pages + 1;
+            Count := Natural'Min (Natural (Params.Data (0)),
+                                  Readings_Buffer'Length);
+            Next := Params.Data (1);
+            Clock_Ticks := Rose.Words.Word_64 (Params.Data (2))
+              + 2 ** 32 * Rose.Words.Word_64 (Params.Data (3));
+
+            for I in 1 .. Count loop
+               declare
+                  Oid : constant Rose.Words.Word_64 := Readings_Buffer (I).Oid;
+               begin
+                  Total := Total + 1;
+                  Charged := Charged + Readings_Buffer (I).CPU_Ticks;
+                  if Oid = 1 then
+                     Found_Idle := Readings_Buffer (I).Name (1 .. 4) = "idle";
+                  elsif Oid = 2 then
+                     Found_Init := True;
+                     Init_Calls := Readings_Buffer (I).Invocations;
+                  end if;
+               end;
+            end loop;
+         end;
+
+         exit when Next = 0 or else Pages > 4;
+      end loop;
+
+      Check ("a call with no buffer is refused", Refused);
+      Check ("the table is read to its end", Next = 0);
+      Check ("there are processes", Total > 2);
+      Check ("idle is there", Found_Idle);
+      Check ("init is there", Found_Init);
+      Check ("init has invoked caps", Init_Calls > 0);
+      Check ("ticks were charged", Charged > 0);
+      Check ("no more ticks charged than counted", Charged <= Clock_Ticks);
+
+      return Passed;
+   end Process_Readings_Test;
 
    -------------
    -- Replace --

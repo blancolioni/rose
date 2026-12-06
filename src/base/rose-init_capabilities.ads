@@ -119,7 +119,11 @@ package Rose.Init_Capabilities is
    --  faults between the pages it saves in a checkpoint (ADR 0030, section
    --  7, as amended by #1336).
 
-   Last_Cap               : constant := 42;
+   Process_Readings_Cap   : constant := 43;
+   --  Reads the kernel's process table (Rose.Process_Readings): init
+   --  gives it to the observe server (ADR 0054).
+
+   Last_Cap               : constant := 43;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;
