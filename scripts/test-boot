@@ -381,6 +381,23 @@ if console_since "$mark" | grep -q "^petal: "; then
     fail "petal reported the failure of a stage whose pipe was closed"
 fi
 
+# stats writes the whole system's totals (ADR 0054, section 6; #198),
+# which petal can give it only if init started observe and the role
+# reached the session. Through cat they come out in canonical form, one
+# JSON object, whose time since boot and process count can't be 0.
+echo "Showing the system's totals"
+mark=$(console_mark)
+type_text "stats | cat
+"
+wait_for_console '"processes": *[1-9]' 30 "$mark" \
+    || { console_since "$mark"; fail "stats did not show the processes"; }
+console_since "$mark" | grep -q '"up": *"*[1-9]' \
+    || { console_since "$mark"; fail "stats did not show the time since boot"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    console_since "$mark"
+    fail "petal reported an error running stats"
+fi
+
 # The display's default settings (ADR 0051, section 4; #705), which
 # everyone can read: the colour, the placement, and the image, which is
 # GRUB's splash as QOI, 1,410,675 bytes.

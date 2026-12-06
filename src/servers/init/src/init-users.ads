@@ -134,6 +134,7 @@ package Init.Users is
       Status          : Rose.Capabilities.Capability;
       Resolver        : Rose.Capabilities.Capability;
       Http            : Rose.Capabilities.Capability;
+      Statistics      : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -149,7 +150,10 @@ package Init.Users is
    --  and Status, which petal binds network words and roles with
    --  (#1188), Resolver is dns's, which it looks names up with (#300),
    --  and Http is http's Network.HTTP, which it makes its http scheme
-   --  with (#1382): each is null if there is no network.
+   --  with (#1382): each is null if there is no network. Statistics is
+   --  observe's System_Statistics, which petal gives to commands with
+   --  the System_Statistics_Service role (ADR 0054, section 6; #198), or
+   --  null if observe isn't running.
    --  False if it can't be launched.
 
    function Start_Lock

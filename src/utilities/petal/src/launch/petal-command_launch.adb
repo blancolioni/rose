@@ -102,6 +102,11 @@ package body Petal.Command_Launch is
    --  http's Network.HTTP, for the HTTP_Service role, which petal makes
    --  its http scheme with (ADR 0057, section 3; #1382).
 
+   Stats_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  observe's System_Statistics, for the System_Statistics_Service role
+   --  (ADR 0054, section 6; #198), or null if observe isn't running.
+
    Windows_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The console's Window_Opener for the session, for the Window_Service
@@ -2922,6 +2927,11 @@ package body Petal.Command_Launch is
                      Fail ("petal has no http to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Http_Cap;
+               when System_Statistics_Service_Cap =>
+                  if Stats_Cap = Rose.Capabilities.Null_Capability then
+                     Fail ("petal has no statistics to give the command");
+                  end if;
+                  Caps (Role.Cap_Index + 1) := Stats_Cap;
                when Window_Service_Cap =>
 
                   --  Null when the console has no display server, which
@@ -3927,6 +3937,7 @@ package body Petal.Command_Launch is
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
+      Stats    : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
@@ -3981,6 +3992,7 @@ package body Petal.Command_Launch is
          end;
       end if;
 
+      Stats_Cap := Stats;
       Windows_Cap := Windows;
       if Windows_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Screens.Surface_Opener.Client.Open

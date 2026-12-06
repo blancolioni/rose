@@ -16,6 +16,7 @@ package Supervisor_Loop is
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
+      Stats    : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -24,7 +25,8 @@ package Supervisor_Loop is
    --  Terminal, the command registry, the timer, the clock, the rights
    --  broker, the system directory, the network's Remote_Hosts and
    --  Status (#1188) and dns's Resolver (#300), which are null if there
-   --  is no network, and auth.
+   --  is no network, observe's System_Statistics (ADR 0054, section 6;
+   --  #198), which is null if observe isn't running, and auth.
    --  Sessions is the console's
    --  Session_Console, which is given each session's caps so that it can
    --  open windows for it (#586), or null. Lock is the lock process's

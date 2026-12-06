@@ -17,6 +17,7 @@ package Petal.Command_Launch is
       Status   : Rose.Capabilities.Capability;
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
+      Stats    : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability);
    --  Use Commands, the command registry's Commands interface, to find
@@ -31,14 +32,16 @@ package Petal.Command_Launch is
    --  Resolver_Service role, and look up the names in those words with it
    --  (#300), give Http, http's Network.HTTP, to one with the
    --  HTTP_Service role, and make petal's http scheme with it (ADR 0057,
-   --  section 3; #1382), give Windows, the console's Window_Opener for
+   --  section 3; #1382), give Stats, observe's System_Statistics, to
+   --  one with the System_Statistics_Service role (ADR 0054, section 6;
+   --  #198), give Windows, the console's Window_Opener for
    --  the session, to one with the Window_Service role (#1270), and ask
    --  Rights, the rights broker's Rights interface, for the authority of
    --  a command's categorised roles (ADR 0021). Petal's command
-   --  declaration gives all ten (rose-core-petal.idl). Hosts, Status,
-   --  Resolver and Http are null if there is no network, and Windows if
-   --  the console has no display server: the command is given the null
-   --  cap, and says so.
+   --  declaration gives all eleven (rose-core-petal.idl). Hosts, Status,
+   --  Resolver and Http are null if there is no network, Stats if observe
+   --  isn't running, and Windows if the console has no display server:
+   --  the command is given the null cap, and says so.
 
    procedure Run (Line : String);
    --  Run the command line Line: a command name and its arguments, as
