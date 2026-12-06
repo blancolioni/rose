@@ -24,6 +24,10 @@ fail only for want of stack ("requires too much storage" when it is
 built, or Storage_Error when it runs), which is reported as SKIP. Any
 other test that fails for want of stack fails.
 
+A test in NOT_ON_ROSE needs what Rose doesn't have, and hac built for the
+host uses Rose's body of HAT.Non_Standard: it is reported as SKIP if it
+fails with Rose's refusal, and fails for any other reason.
+
 Usage: test-hac [NAME...] runs only the tests whose names contain one of
 the NAMEs (aggregates, aoc_2022, ...). JOBS sets how many run at once.
 """
@@ -56,6 +60,12 @@ aoc_2024_23 aoc_2025_08
 
 OUT_OF_STACK = ("the program requires too much storage",
                 "HAC VM: raised Storage_Error")
+
+# The tests that need what Rose refuses, with the refusal: os_env sets and
+# reads environment variables, which Rose has none of (ADR 0037).
+NOT_ON_ROSE = {
+    "os_env": "Rose has no environment variables",
+}
 
 
 def fail_setup(message):
@@ -170,6 +180,9 @@ def main():
             elif name in TOO_BIG and any(m in log for m in OUT_OF_STACK):
                 skips += 1
                 print("SKIP hac %s: needs more stack than StMax" % name)
+            elif name in NOT_ON_ROSE and NOT_ON_ROSE[name] in log:
+                skips += 1
+                print("SKIP hac %s: %s" % (name, NOT_ON_ROSE[name]))
             else:
                 failures += 1
                 print("FAIL hac " + name)

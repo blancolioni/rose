@@ -208,6 +208,8 @@ jobs:
               curl unzip diffutils
 
       - uses: actions/checkout@v4
+        with:
+          submodules: true
 
       - name: Fetch the tags
         run: |
