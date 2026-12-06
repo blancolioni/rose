@@ -23,7 +23,7 @@ with Store.Page_Trees;
 package body Store.Devices is
 
    use type Rose.Objects.Object_Id;
-   use type Rose.Words.Word_8;
+   use type Rose.Words.Word_16;
    use type Rose.Words.Word_32;
    use type Rose.Words.Word_64;
 
@@ -211,7 +211,7 @@ package body Store.Devices is
       return Natural;
    --  As Region_Id and Region_Slot, for banks.
 
-   procedure Next_Generation (Generation : in out Rose.Words.Word_8);
+   procedure Next_Generation (Generation : in out Rose.Words.Word_16);
    --  A region or bank has gone from the slot of Generation.
 
    type Bank_Record is
@@ -263,26 +263,29 @@ package body Store.Devices is
 
    Dependents : Dependent_Array;
 
-   First_Dependent_Id : constant := 16#8000#;
+   First_Dependent_Id : constant := 2 ** 31;
    --  A dependent's identifier is First_Dependent_Id + its index, above
-   --  every region's (slot + 256 * generation, with generations below
-   --  Retired_Generation), because the two share Release (#1220).
+   --  every region's (slot + Store_Generation_Unit * generation, with
+   --  generations below Retired_Generation), because the two share
+   --  Release (#1220).
 
    function Dependent_Id
      (Index : Positive)
       return Rose.Objects.Capability_Identifier
-   is (Rose.Objects.Capability_Identifier (First_Dependent_Id + Index));
+   is (Rose.Objects."+"
+         (First_Dependent_Id, Rose.Objects.Capability_Identifier (Index)));
 
    function Dependent_Index
      (Id : Rose.Objects.Capability_Identifier)
       return Natural
-   is (if Natural (Id) > First_Dependent_Id
-       then Natural (Id) - First_Dependent_Id
+   is (if Rose.Objects.">" (Id, First_Dependent_Id)
+       then Natural (Rose.Objects."-" (Id, First_Dependent_Id))
        else 0);
    --  The index of the dependent whose caps carry Id, which may not be in
    --  use, or zero if Id is no dependent's.
 
-   Ended_Queue : array (1 .. Max_Banks) of Rose.Objects.Object_Id :=
+   Ended_Queue : array (1 .. Rose.Limits.Max_Processes)
+     of Rose.Objects.Object_Id :=
                    (others => 0);
    Ended_Count : Natural := 0;
    Ended_Cap   : Rose.Capabilities.Capability := 0;
@@ -319,6 +322,8 @@ package body Store.Devices is
    Region_Table : Rose.Checkpoints.Region_Page
      with Import, Address => Table_Page'Address;
    Bank_Table   : Rose.Checkpoints.Bank_Page
+     with Import, Address => Table_Page'Address;
+   Generation_Table : Rose.Checkpoints.Store_Generation_Page
      with Import, Address => Table_Page'Address;
    --  The page in which Checkpoint builds the region table.
 
@@ -563,7 +568,8 @@ package body Store.Devices is
       use type Rose.Objects.Capability_Identifier;
    begin
       return Rose.Objects.Capability_Identifier (Index)
-        + 256 * Rose.Objects.Capability_Identifier (Bank_Generations (Index));
+        + Rose.Checkpoints.Store_Generation_Unit
+          * Rose.Objects.Capability_Identifier (Bank_Generations (Index));
    end Bank_Id;
 
    ----------------
@@ -591,10 +597,12 @@ package body Store.Devices is
       return Natural
    is
       use type Rose.Objects.Capability_Identifier;
-      Index : constant Natural := Natural (Id mod 256);
+      Index : constant Natural :=
+                Natural (Id mod Rose.Checkpoints.Store_Generation_Unit);
    begin
       if Index in 1 .. Max_Banks
-        and then Natural (Id / 256) = Natural (Bank_Generations (Index))
+        and then Id / Rose.Checkpoints.Store_Generation_Unit
+          = Rose.Objects.Capability_Identifier (Bank_Generations (Index))
       then
          return Index;
       else
@@ -699,7 +707,8 @@ package body Store.Devices is
       Table_Header.Next_Page := Rose.Words.Word_64 (Next_Page);
       Table_Header.Page_Count :=
         Rose.Words.Word_32
-          (1 + (Count + Regions_Per_Page - 1) / Regions_Per_Page
+          (Store_Header_Pages
+           + (Count + Regions_Per_Page - 1) / Regions_Per_Page
            + Bank_Pages);
       Table_Header.Region_Count := Rose.Words.Word_32 (Count);
       Table_Header.Tree_Height := Rose.Words.Word_32 (Height);
@@ -707,13 +716,15 @@ package body Store.Devices is
       Table_Header.Bank_Count := Rose.Words.Word_32 (Bank_Count);
       Table_Header.Bank_Page_Count := Rose.Words.Word_32 (Bank_Pages);
       Table_Header.Tree_Root := Rose.Words.Word_64 (Root);
-      Table_Header.Region_Generations := Region_Generations;
-      Table_Header.Bank_Generations := Bank_Generations;
       Table_Header.Ended_Count := Rose.Words.Word_32 (Ended_Count);
       for Index in 1 .. Ended_Count loop
          Table_Header.Ended (Index) :=
            Rose.Words.Word_64 (Ended_Queue (Index));
       end loop;
+      Append;
+
+      Generation_Table.Region_Generations := Region_Generations;
+      Generation_Table.Bank_Generations := Bank_Generations;
       Append;
 
       for Index in 1 .. Region_Count loop
@@ -1021,11 +1032,15 @@ package body Store.Devices is
    -- Destroy_Bank_Tree --
    -----------------------
 
+   Doomed : array (1 .. Max_Banks) of Boolean := (others => False);
+   --  Destroy_Bank_Tree's banks to destroy, which it sets for every bank
+   --  each time. It is here, not on the stack, since there are 1023
+   --  (#1444).
+
    procedure Destroy_Bank_Tree
      (Bank   : Natural;
       Ending : Rose.Objects.Object_Id)
    is
-      Doomed : array (1 .. Max_Banks) of Boolean := (others => False);
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
       if Bank not in Root_Bank + 1 .. Max_Banks
@@ -1539,7 +1554,7 @@ package body Store.Devices is
    -- Next_Generation --
    ---------------------
 
-   procedure Next_Generation (Generation : in out Rose.Words.Word_8) is
+   procedure Next_Generation (Generation : in out Rose.Words.Word_16) is
    begin
       if Generation < Rose.Checkpoints.Retired_Generation then
          Generation := Generation + 1;
@@ -1915,7 +1930,7 @@ package body Store.Devices is
       use type Rose.Objects.Capability_Identifier;
    begin
       return Rose.Objects.Capability_Identifier (Index)
-        + 256
+        + Rose.Checkpoints.Store_Generation_Unit
           * Rose.Objects.Capability_Identifier (Region_Generations (Index));
    end Region_Id;
 
@@ -1928,10 +1943,12 @@ package body Store.Devices is
       return Natural
    is
       use type Rose.Objects.Capability_Identifier;
-      Index : constant Natural := Natural (Id mod 256);
+      Index : constant Natural :=
+                Natural (Id mod Rose.Checkpoints.Store_Generation_Unit);
    begin
       if Index in 1 .. Max_Regions
-        and then Natural (Id / 256) = Natural (Region_Generations (Index))
+        and then Id / Rose.Checkpoints.Store_Generation_Unit
+          = Rose.Objects.Capability_Identifier (Region_Generations (Index))
       then
          return Index;
       else
@@ -2294,15 +2311,14 @@ package body Store.Devices is
                    (Next_Page, Rose.Objects.Object_Id (Header.Next_Page));
                Restore_Region_Count := Natural (Header.Region_Count);
                Restore_Last_Region :=
-                 1 + (Restore_Region_Count + Regions_Per_Page - 1)
+                 Store_Header_Pages
+                 + (Restore_Region_Count + Regions_Per_Page - 1)
                  / Regions_Per_Page;
                Restore_Regions_Left := Restore_Region_Count;
                Restore_First_Bank := Restore_Last_Region + 1;
                Restore_Last_Bank :=
                  Restore_Last_Region + Natural (Header.Bank_Page_Count);
                Restore_Banks_Left := Natural (Header.Bank_Count);
-               Region_Generations := Header.Region_Generations;
-               Bank_Generations := Header.Bank_Generations;
 
                --  The processes queued to end when the checkpoint was
                --  taken are queued again. Mem ends them when the restore
@@ -2341,7 +2357,18 @@ package body Store.Devices is
             end if;
          end;
 
-         --  Restore_Region recreated the regions before the header came,
+      elsif Index = Store_Header_Pages then
+         declare
+            Table : Store_Generation_Page
+              with Import, Address => Page'Address;
+         begin
+            if Restore_Last_Region >= Store_Header_Pages then
+               Region_Generations := Table.Region_Generations;
+               Bank_Generations := Table.Bank_Generations;
+            end if;
+         end;
+
+         --  Restore_Region recreated the regions before the tables came,
          --  and now their slots' generations are known (#967).
 
          for Region in 1 .. Region_Count loop
@@ -2357,7 +2384,7 @@ package body Store.Devices is
             end if;
          end loop;
 
-      elsif Index in 2 .. Restore_Last_Region then
+      elsif Index in Store_Header_Pages + 1 .. Restore_Last_Region then
 
          --  The regions are recreated already: set each one's bank, and
          --  the pages of it that have space, which charge the bank.
