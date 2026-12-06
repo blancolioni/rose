@@ -1,0 +1,19 @@
+command Rose.Core.Observe
+  : Caps.Create_Endpoint, Processes.Process_Readings,
+    Processes.Memory_Observer_Service, Storage.Store_Observer_Service
+  with Summary     => "Serve what the system is doing.",
+       Description => """
+          Observe gathers what the kernel, the memory server and the
+          storage server know about the system, and serves it (ADR 0054,
+          section 6). Init launches it once, with the kernel cap that
+          reads the process table and the read-only interfaces of mem and
+          the store, which nothing else holds. It keeps no copies: each
+          answer is read from them when it is asked for.
+          It serves the whole system's totals, Statistics, which init
+          gives out for the public System_Statistics_Service role.
+          """,
+       Server      => Observe_Server.Start_Server
+is
+   Statistics : out Processes.System_Statistics
+     with Help => "the whole system's totals";
+end Rose.Core.Observe;

@@ -31,7 +31,8 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     screens-session_lock screens-surface_console \
     processes-replacer processes-replacement processes-saveable \
     processes-replaceable files-kind_table files-kind_registry \
-    records-sequence processes-memory_observer storage-store_observer
+    records-sequence processes-memory_observer storage-store_observer \
+    processes-system_statistics
 
 # Declarations for commands (ADR 0002): the roles they inherit, and the
 # package of the core commands. They are checked with the interfaces, but

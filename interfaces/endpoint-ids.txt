@@ -256,6 +256,12 @@
 16#C2DE_3307_4855_4505#  rose.interfaces.processes.starting_process.add_cap(in capability)
 16#85CC_015E_7E38_3EB0#  rose.interfaces.processes.starting_process.start return capability
 16#5C1D_A9E9_B9ED_FF7F#  rose.interfaces.processes.starting_process.bank return interface rose.interfaces.storage.bank
+16#A739_3199_76AA_4EF4#  interface rose.interfaces.processes.system_statistics
+16#85A6_C467_1FB2_D77E#  rose.interfaces.processes.system_statistics.get_times(out word_64; out word_64)
+16#78C1_F9BF_39BD_9C9C#  rose.interfaces.processes.system_statistics.get_processes(out word; out word; out word)
+16#A527_1FFE_532D_F591#  rose.interfaces.processes.system_statistics.get_memory(out word_64; out word_64; out word_64)
+16#53B9_B1B2_F4D7_874C#  rose.interfaces.processes.system_statistics.get_storage(out word_64; out word_64)
+16#B87F_FB9D_4D69_D649#  rose.interfaces.processes.system_statistics.get_storage_transfers(out word_64; out word_64)
 16#5CC8_A3B0_E92C_239B#  interface rose.interfaces.records.sequence
 16#9CC7_5154_F8EE_3902#  rose.interfaces.records.sequence.type_id return endpoint
 16#83E0_FF0E_9EEE_67D6#  rose.interfaces.records.sequence.row_count return natural
