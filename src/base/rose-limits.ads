@@ -1,18 +1,23 @@
 package Rose.Limits is
 
-   Max_Processes : constant := 80;
+   Max_Processes : constant := 96;
    --  The kernel's limit: the most processes it runs at once, boot
    --  modules included. It bounds everything that counts processes, such
    --  as the processes in a checkpoint (checkpoint, restore). It was 64
-   --  until #913; a checkpoint doesn't depend on it, so one made with the
-   --  old limit restores.
+   --  until #913, and 80 until #1437; a checkpoint doesn't depend on it,
+   --  so one made with an old limit restores.
    --
-   --  Not more: the memory server's caps run out before 128 processes
-   --  (#1131), and a process that calls it then faults, so the kernel's
-   --  limit is kept below that, where a launch is refused cleanly. The
-   --  kernel's and mem's process tables are also reserved at boot: 256
-   --  took about 2.4 MB more than 64, too much when Rose ran in 32 MB
-   --  (its minimum is 64 MB since #1345).
+   --  Each file and directory in //library is a persistent process, so
+   --  the library alone takes many of them: at 80, the self tests after
+   --  a restore had about 5 to spare, and #1332's samples took them.
+   --
+   --  Not 128 or more: at 128 the memory server's caps came close to
+   --  running out (#1131, before #1152), and a system short of physical
+   --  memory hangs instead of refusing a launch (#1161). At 64 MB, Rose's
+   --  minimum since #1345, 128 slots filled and the next launch was
+   --  refused cleanly; 96 keeps clear of both. The kernel's and mem's
+   --  process tables are reserved at boot: 96 takes about 0.3 MB more
+   --  than 80.
 
    Mem_Boot_Entries : constant := 24;
    --  The memory server's table keeps entries 1 to Mem_Boot_Entries for
