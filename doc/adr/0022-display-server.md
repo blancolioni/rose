@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-31
 - **Related:** #578 (this decision), project 54 (the implementation), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (the persistent console), [ADR 0006](0006-signals.md) (signals), [ADR 0013](0013-typed-streams.md) (typed streams), [ADR 0014](0014-banks.md) (banks)
-- **Amended by:** #653, where a holder that is a server is told of its surface's events by a signal, and reads them without waiting (section 2); #654, where the early messages are replayed on the screen when the console starts (section 1); #588, where the wheel is an event of its own (sections 4 and 7); #586, where a terminal in a new window is the same user's session; #1270, where a session asks for a window with the console's Window_Opener; #1330, where a command draws on a surface of its own, which petal opens for it (after #1270's amendment)
+- **Amended by:** #653, where a holder that is a server is told of its surface's events by a signal, and reads them without waiting (section 2); #654, where the early messages are replayed on the screen when the console starts (section 1); #588, where the wheel is an event of its own (sections 4 and 7); #586, where a terminal in a new window is the same user's session; #1270, where a session asks for a window with the console's Window_Opener; #1330, where a command draws on a surface of its own, which petal opens for it (after #1270's amendment); #705, where the background comes from the display's settings (section 5, ADR 0051)
 
 ## Context
 
@@ -115,6 +115,11 @@ Amended by #585. The tiles are the leaves of a tree of splits:
   - W asks the focused surface's client to close it.
   Any other key with Control and Alt goes to the focused surface, as the console's Ctrl+Alt+D does.
 - **Closing is a request.** A Close event, a sixth kind, asks the client to release its surface; the tile stays until it does. The server never releases a client's surface itself: a client, the console among them, may refuse.
+
+Amended by #705. The background is the display's setting (ADR 0051):
+
+- **The server takes a `Settings` tree,** which the console passes at each launch. Its `background/colour`, `background/image` (QOI) and `background/placement` say what the gutters and the rest of the screen show where no surface is. With neither a colour nor an image, the server draws the weave as before.
+- **The installed defaults are in `//library/display/settings`:** black, GRUB's rose, and `fill`. Init gives them to the console once it has made the library.
 
 ### 6. Persistence
 

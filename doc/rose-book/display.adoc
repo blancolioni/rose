@@ -32,7 +32,7 @@ The console's window is the display's lock surface: the console asks trellis for
 Only the console holds trellis's `Display_Lock`, which trellis gives whoever launched it.
 
 * *Trellis locks when it is restored,* before it gives out any key.
-  It shows only the console's window, with the lock prompt, and the weave everywhere else, so no other window can be seen.
+  It shows only the console's window, with the lock prompt, and the background everywhere else, so no other window can be seen.
 * *Every key goes to the console's window,* whatever has the focus, and the chords with Control and Alt go to it as keys.
   The pointer reaches only the console's window, and no divider can be dragged.
 * *The console unlocks trellis when it is unlocked itself,* with `Display_Lock.Unlock`.
@@ -46,7 +46,7 @@ A new window splits the focused window's tile in two, and takes the focus.
 The split is along the tile's longer side, unless a chord chose otherwise: a wide tile gets a window beside it, and a tall one a window below it.
 A tile is never made narrower or shorter than 32 pixels, and a window that would need it is refused.
 
-A gutter of 4 pixels separates the two sides of each split, and shows the background.
+A gutter of 4 pixels separates the two sides of each split, and shows the background (see <<The Background>>).
 Closing a window gives its tile's space to the other side of the split.
 
 *Ctrl+Alt+Return* opens a terminal window (#586).
@@ -61,6 +61,46 @@ A command can have a window of its own to draw in (#1330).
 For a command with the `Screens.Surface_Service` role, petal asks the console for a surface before it runs the command, and releases it when the command ends, even if the command failed, so no tile is left behind.
 The window counts towards the session's eight, and the shell waits while the command runs, as it does for any command.
 `dial`, a clock face, is the first such command.
+
+== The Background
+
+Wherever no window is, trellis draws the display's background (ADR 0051; #705).
+It reads the background from a settings tree, which the console gives it at each Ctrl+Alt+D.
+Each setting is a file:
+
+[cols="2,2,3"]
+|===
+| File | Value | When it's missing
+
+| `background/colour`
+| `#rrggbb`
+| the weave
+
+| `background/image`
+| a QOI image
+| no image
+
+| `background/placement`
+| `centre`, `tile` or `fill`
+| `centre`
+|===
+
+* *The colour fills the screen,* and the image is drawn over it.
+  With neither, trellis draws a black and white weave.
+* *The placement:* `centre` puts the image in the middle at its own size, `tile` repeats it from the top left corner, and `fill` scales it to cover the screen, keeping its shape and cutting off what overhangs.
+* *A setting that can't be used is skipped.*
+  Trellis takes its default instead, and keeps running.
+  So does an image larger than 4096 by 4096, or one whose data ends early.
+* *Trellis composes the background once,* when it starts, into a buffer the size of the screen, and copies from it wherever a window isn't.
+  A checkpoint saves the buffer with trellis's other memory.
+
+The defaults are in `//library/display/settings`: a black colour, the photograph of a rose that GRUB's menu shows, and `fill`.
+`//library/display/README` gives the photograph's credit and licence.
+Everyone can read the defaults, and nobody can change them, since the library is read-only (see <<Files and Directories>>).
+Init gives the console the settings directory once it has made the library, with `Surface_Console.Set_Display_Settings`.
+
+Images are QOI ("Quite OK Image"), which is lossless and needs a decoder of only about a page of code.
+Rose can't read PNG, so a PNG is converted on the host with `scripts/png-to-qoi.py`, as the build does for the rose.
 
 == The Start Script
 
@@ -166,5 +206,5 @@ Every pointer action has a chord as well, so the display works with only a keybo
 
 == Not Yet
 
-* A configuration directory for the display, with its background (#705), and a user's own background while they are signed in (#1326).
+* A user's own background while they are signed in (#1326).
 * Display tests with host, nested and QEMU screendumps (#587).

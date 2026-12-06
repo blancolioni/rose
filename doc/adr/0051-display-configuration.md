@@ -1,7 +1,7 @@
 # 51. Display configuration: the background is trellis's, what starts is the user's
 
-- **Status:** Proposed
-- **Date:** 2026-12-01
+- **Status:** Accepted
+- **Date:** 2026-12-01, accepted 2026-12-06
 - **Related:** #705 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server, and its #586 and #1270 amendments), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (configuration as a tree), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0052](0052-launch-arguments-by-name.md) (launch arguments by name, which petal's startup argument needs), #731 (the configuration server), #732 (the `Rose.Configuration` library), #587 (display tests)
 
 ## Context
@@ -87,7 +87,7 @@ Trellis reads the following leaves. Paths are relative to the tree it is given.
   - `display/settings/background/colour`: black, which shows where the image doesn't reach.
   - `display/settings/background/placement`: `fill`, so that the rose covers a screen of any size.
   - `display/README`: the photograph's credit and licence, taken from `boot/iso/images/README`.
-- **The installer gives the console a cap to `library/display/settings`,** narrowed to `Tree`. The console passes it to trellis as `Settings`, at each Ctrl+Alt+D. Init does this, because it makes the library: once the library exists, it calls a new `Surface_Console` operation, `Set_Display_Settings`, on the console's interface, which init already holds for the supervisor. If the install copied no settings, init says so, the console gives trellis none, and trellis draws its weave. The VGA console has no display server, and isn't told.
+- **Init gives the console a cap to `library/display/settings`,** narrowed to `Tree`. The console passes it to trellis as `Settings`, at each Ctrl+Alt+D. Init does this, because it makes the library: once the library exists, it calls a new `Surface_Console` operation, `Set_Display_Settings`, on the console's interface, which init already holds for the supervisor. If the install copied no settings, init says so, the console gives trellis none, and trellis draws its weave. The VGA console has no display server, and isn't told.
 - **Every user can read the defaults,** as `//library/display/settings`. Nobody can change them, because the library is read-only.
 - **The default is data only,** so ADR 0042's rule for installed configuration (section 5) holds.
 - **When installed arguments exist (ADR 0029),** trellis can bind its defaults itself with `Installed => "settings"`. The console would then stop passing them.
@@ -155,11 +155,11 @@ The defaults are the same for everyone. A user who wants something else override
 1. `Rose.Images.QOI`, with host tests, and `scripts/png-to-qoi.py`. The default image is built with the library lines, in item 4.
 2. The read side of `Rose.Configuration` (#732): `Get_String` with a default, the colour getter, `Get_Reader`, and lookup through a list of trees.
 3. Trellis's `Settings` argument and the background: colour, image and placement. The placement arithmetic goes in a unit with no I/O, tested on the host as `trellis_layout` is.
-4. The default image, the library lines for `display/settings`, the installer's grant to the console, and the console passing it to trellis.
+4. The default image, the library lines for `display/settings`, init's `Set_Display_Settings` call to the console, and the console passing the settings to trellis.
 5. Overrides: `Session_Console.Set_Display_Settings`, the supervisor's lookup, `Screens.Display_Settings`, and the reset at `End_Session`.
 6. The `start` script: petal's and `session`'s `Startup` and `Interactive` arguments, and the console running the script (section 6). This waits for ADR 0052 (#1324).
 7. Tests:
-   - test-screen checks a pixel of the background image in a screendump (#587);
+   - test-screen checks a pixel of the background image in a screendump (#587). This waits until the background shows in more than a gutter, for example when windows can be moved and resized: today the windows cover the screen, and the background is a strip 4 pixels wide;
    - test-boot checks that a broken image and an unknown placement take their defaults: the colour, with no image.
 8. Docs:
    - the display chapter, with #705 removed from "Not Yet";
