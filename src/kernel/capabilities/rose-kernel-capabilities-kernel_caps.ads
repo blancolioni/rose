@@ -150,6 +150,15 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  between the pages it saves in a checkpoint (ADR 0030, section 7,
    --  as amended by #1336).
 
+   Process_Readings_Endpoint : constant Rose.Objects.Endpoint_Index := 31;
+   --  Fill the writable buffer sent, of a page, with a reading of each
+   --  process in the table (Rose.Process_Readings), from the entry in
+   --  data word 0 on, or the first if no word is sent. Reply with the
+   --  number of readings in data word 0, the entry to ask from for the
+   --  rest in data word 1, or 0 if there are no more, and the clock's
+   --  tick count in data words 2 and 3, low word first. Only init has
+   --  this cap, for the observe server (ADR 0054).
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);

@@ -1,6 +1,7 @@
 with Rose.Addresses;
 with Rose.Capabilities.Layout;
 with Rose.Invocation;
+with Rose.Process_Readings;
 with Rose.Words;
 
 private with Rose.Kernel.Arch;
@@ -547,6 +548,19 @@ package Rose.Kernel.Processes is
    function Page_Fault_Count
      return Natural;
 
+   procedure Charge_Tick (Pid : Process_Id);
+   --  A clock tick came while Pid ran: idle's entry when no process did.
+
+   procedure Read_Processes
+     (First    : Rose.Words.Word;
+      Readings : out Rose.Process_Readings.Process_Reading_Array;
+      Count    : out Natural;
+      Next     : out Rose.Words.Word);
+   --  Readings, from its first element, gets the processes in the table
+   --  from entry First on, as many as fit, and Count says how many.
+   --  Next is the entry to start from for the rest, or 0 if there are no
+   --  more (ADR 0054).
+
    --  Replacing a running process (ADR 0032, sections 4 and 6, #862).
    --  Mem holds a process's calls while its new version takes over, and
    --  then swaps the two processes' identities. The state that this
@@ -865,7 +879,19 @@ private
          --  the restore notice names, so that Rose.Server forgets the
          --  deferred calls they would have answered (#1114). Not saved
          --  in a checkpoint.
+         CPU_Ticks         : Rose.Words.Word_64 := 0;
+         Invocations       : Rose.Words.Word_64 := 0;
+         Received          : Rose.Words.Word_64 := 0;
+         Created_Tick      : Rose.Words.Word_64 := 0;
+         --  Counters for observing the process (ADR 0054, section 4):
+         --  the ticks charged to it, the caps it invoked, the messages
+         --  delivered to it, and the tick when it was created, which a
+         --  restore sets from the process's saved age, so it can be
+         --  "before" this boot.
       end record;
+
+   function Current_Tick return Rose.Words.Word_64;
+   --  The clock's tick count.
 
    type Kernel_Process_Table is
      array (Process_Id
