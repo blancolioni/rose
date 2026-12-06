@@ -1,0 +1,3 @@
+--  The whole system's totals (ADR 0054, sections 2 and 5). Public: they
+--  say only how busy and how full the machine is.
+role Processes.System_Statistics_Service : Processes.System_Statistics;

@@ -65,10 +65,23 @@ package Init.Self_Tests is
    function DMA_Test
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean;
+   --  Grant init two DMA pages (#291), as a device-pages request does,
+   --  map them, and check that they hold what is written to them; and
+   --  check that a grant that overlaps them for another owner is refused,
+   --  and that the kernel refuses a range that runs past the first
+   --  megabyte, and one that is RAM. The pages are 16#9C# and 16#9D#,
+   --  above init's own image. It reports each check on Standard_Output,
+   --  and is True if they all passed.
 
    function Process_Readings_Test
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean;
+   --  Read the kernel's process table with the Process_Readings cap (ADR
+   --  0054), a page at a time, and check that idle and init are there,
+   --  that init has invoked caps, and that the ticks charged to the
+   --  processes add up to no more than the clock's count; and that a
+   --  call with no buffer is refused. It reports each check on
+   --  Standard_Output, and is True if they all passed.
 
    function Observer_Sources_Test
      (Standard_Output : Rose.Capabilities.Capability;
@@ -84,19 +97,19 @@ package Init.Self_Tests is
    --  persistent holders have started, so that launched processes have
    --  banks. It reports each check on Standard_Output, and is True if
    --  they all passed.
-   --  Read the kernel's process table with the Process_Readings cap (ADR
-   --  0054), a page at a time, and check that idle and init are there,
-   --  that init has invoked caps, and that the ticks charged to the
-   --  processes add up to no more than the clock's count; and that a
-   --  call with no buffer is refused. It reports each check on
-   --  Standard_Output, and is True if they all passed.
-   --  Grant init two DMA pages (#291), as a device-pages request does,
-   --  map them, and check that they hold what is written to them; and
-   --  check that a grant that overlaps them for another owner is refused,
-   --  and that the kernel refuses a range that runs past the first
-   --  megabyte, and one that is RAM. The pages are 16#9C# and 16#9D#,
-   --  above init's own image. It reports each check on Standard_Output,
-   --  and is True if they all passed.
+
+   function Statistics_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Statistics      : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Ask Statistics, the observe server's System_Statistics (ADR 0054,
+   --  section 6), for each of its totals, and check that they are
+   --  plausible and agree with each other: the clock has ticked, idle
+   --  has had no more of the ticks than there are, there are processes, no
+   --  more ready than there are and no more than the limit, some
+   --  physical pages are in use, the root bank has pages, the store has
+   --  read or written, and the times only go up. It reports each check
+   --  on Standard_Output, and is True if they all passed.
 
    function Swap_Test
      (Find_Cap        : Rose.Capabilities.Capability;

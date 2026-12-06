@@ -32,6 +32,19 @@ package Init.Users is
    --  HTTP_Service role. It needs nothing from the network: each scheme
    --  is made with its holder's own Remote_Hosts and Resolver.
 
+   procedure Start_Observe
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Mem_Observer    : Rose.Capabilities.Capability;
+      Store_Observer  : Rose.Capabilities.Capability;
+      Statistics      : out Rose.Capabilities.Capability);
+   --  Launch the observe command, with the kernel's Process_Readings cap
+   --  and Mem_Observer and Store_Observer, the read-only interfaces of
+   --  mem and the store, and return its System_Statistics (ADR 0054,
+   --  section 6; #198), or the null cap if it can't be launched. Init
+   --  holds those three for observe alone, and gives Statistics out for
+   --  the public System_Statistics_Service role.
+
    procedure Start_Auth
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

@@ -41,6 +41,11 @@ package body Tests.Network is
    --  Whether the roles and an address are there: if not, report why the
    --  test is skipped.
 
+   No_Address : Boolean := False;
+   --  Set when Network_Ready has waited for an address and found none, so
+   --  that the tests after the first are skipped at once, not after five
+   --  seconds each (#1439).
+
    ---------------------
    -- Connection_Test --
    ---------------------
@@ -635,13 +640,24 @@ package body Tests.Network is
          return False;
       end if;
 
+      if No_Address then
+         Ada.Text_IO.Put (" (skipped: no address)");
+         return False;
+      end if;
+
       --  DHCP may still be at work just after boot (#299), so wait for
-      --  an address for up to five seconds, when there is a timer.
+      --  an address for up to five seconds, when there is a timer. One
+      --  timer client serves every wait: each new client loads the
+      --  timer's caps again, and keeps them, and fifty waits a test
+      --  filled run_self_tests' cap table (#1439).
 
       declare
          Status : Rose.Interfaces.Network.Status.Client.Status_Client :=
            Rose.Interfaces.Network.Status.Client.From_Cap
              (Tests.Registry.Network_Status);
+         Timer  : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
+           Rose.Interfaces.Time.Timer.Client.From_Cap
+             (Tests.Registry.Timer);
       begin
          for Attempt in 1 .. 50 loop
             exit when Status.Local_Address /= ""
@@ -649,16 +665,11 @@ package body Tests.Network is
                 = Rose.Capabilities.Null_Capability
               or else Rose.System_Calls.Create_Signal_Capability
                 = Rose.Capabilities.Null_Capability;
-            declare
-               Timer : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
-                 Rose.Interfaces.Time.Timer.Client.From_Cap
-                   (Tests.Registry.Timer);
-            begin
-               Rose.Timer_Waits.Wait (Timer, 100);
-            end;
+            Rose.Timer_Waits.Wait (Timer, 100);
          end loop;
 
          if Status.Local_Address = "" then
+            No_Address := True;
             Ada.Text_IO.Put (" (skipped: no address)");
             return False;
          end if;

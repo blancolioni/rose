@@ -47,6 +47,8 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-processes-memory_observer-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-store_observer.o \
 	$(BUILDDIR)/rose-interfaces-storage-store_observer-client.o \
+	$(BUILDDIR)/rose-interfaces-processes-system_statistics.o \
+	$(BUILDDIR)/rose-interfaces-processes-system_statistics-client.o \
 	$(BUILDDIR)/rose-interfaces-common-named-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions-client.o \
@@ -65,6 +67,9 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-store-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-terminal.o \
 	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o \
+	$(BUILDDIR)/rose-interfaces-screens-console_lock-client.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface_console-client.o \
+	$(BUILDDIR)/rose-interfaces-caps-bank_constructor-client.o \
 	$(BUILDDIR)/rose-interfaces-streams-reader-client.o \
 	$(BUILDDIR)/rose-interfaces-devices.o \
 	$(BUILDDIR)/rose-interfaces-devices-pci_bus-client.o \

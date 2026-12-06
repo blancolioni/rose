@@ -19,6 +19,12 @@ package Surface_Console.Display is
    --  them once the install has finished. Until then, Toggle says that
    --  there is no display server.
 
+   procedure Set_Settings (Settings : Rose.Capabilities.Capability);
+   --  The display's default settings, a Tree (ADR 0051, section 4), which
+   --  the display server is given each time it is launched. Init gives
+   --  them once it has made the library. Until then, the display server
+   --  is given none.
+
    procedure Set_Lockable;
    --  The console's lock has been given out (#507). From then on, the
    --  console's surface on the display server is the display's lock

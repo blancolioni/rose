@@ -1,0 +1,40 @@
+--  Totals for the whole system (ADR 0054, section 5), which the observe
+--  server serves to anyone with the System_Statistics_Service role. They
+--  say how busy the machine is, and how full, and nothing about which
+--  process is doing what. Each count only goes up, except where it says
+--  otherwise, so a rate is the difference between two readings.
+
+interface Processes.System_Statistics is
+
+   procedure Get_Times
+     (Ticks      : out Word_64;
+      Idle_Ticks : out Word_64);
+   --  The clock's ticks since this boot, and those of them when no
+   --  process ran. A tick is 10 ms. Both start again from 0 at each boot.
+
+   procedure Get_Processes
+     (Count : out Word;
+      Ready : out Word;
+      Limit : out Word);
+   --  The processes there are now, boot modules and idle included, those
+   --  ready to run or running, and the most there can be. Readings, not
+   --  counts.
+
+   procedure Get_Memory
+     (Total_Pages : out Word_64;
+      Free_Pages  : out Word_64;
+      Dirty_Pages : out Word_64);
+   --  Physical pages: all that the memory server manages, those free now,
+   --  and those written since the last checkpoint. Readings, not counts.
+
+   procedure Get_Storage
+     (Pages   : out Word_64;
+      Regions : out Word_64);
+   --  What has been reserved from the root bank. Readings, not counts.
+
+   procedure Get_Storage_Transfers
+     (Reads  : out Word_64;
+      Writes : out Word_64);
+   --  The pages read from and written to the backing stores since boot.
+
+end Processes.System_Statistics;

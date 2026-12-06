@@ -71,6 +71,12 @@ package body Init.Run is
    --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
    --  It is here for the same reason.
 
+   Statistics_Cap   : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  observe's System_Statistics, for the System_Statistics_Service
+   --  role (ADR 0054, section 6; #198), or null. Here for the same
+   --  reason.
+
    procedure Start_Console_Lock
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -501,6 +507,16 @@ package body Init.Run is
             Init.Calls.Send_String
               (Console_Stream_Cap,
                "init: observer sources test failed" & NL);
+         end if;
+
+         --  The observe server's totals (ADR 0054, section 6).
+
+         if not Init.Self_Tests.Statistics_Test
+           (Standard_Output => Console_Stream_Cap,
+            Statistics      => Statistics_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: statistics test failed" & NL);
          end if;
       end Run_Install_Tests;
 
@@ -1128,6 +1144,21 @@ package body Init.Run is
            (Console_Stream_Cap, "init: unable to start http" & NL);
       end if;
 
+      --  The observe server (ADR 0054, section 6), which alone gets the
+      --  kernel's Process_Readings cap and the observer interfaces of mem
+      --  and the store, before the self tests, which test it.
+
+      Init.Users.Start_Observe
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint_Cap,
+         Mem_Observer    => Init.Boot.Mem_Observer_Cap,
+         Store_Observer  => Init.Boot.Store_Observer_Cap,
+         Statistics      => Statistics_Cap);
+      if Statistics_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start observe" & NL);
+      end if;
+
       --  A test install, with self-tests on the kernel's command line,
       --  runs the tests and starts the persistent holders that the boot
       --  tests check after a restore. Any other install leaves them out,
@@ -1216,6 +1247,14 @@ package body Init.Run is
            (Console_Stream_Cap,
             "init: unable to create the system directory" & NL);
       end if;
+
+      --  The display's default settings, which the library now has, go to
+      --  the console on a surface, which gives them to trellis at each
+      --  Ctrl+Alt+D (ADR 0051, section 4).
+
+      Init.Library.Give_Display_Settings
+        (Surface_Console => Session_Console_Cap,
+         Console         => Console_Stream_Cap);
 
       --  The first user, with a home directory (ADR 0003), whose name and
       --  password the person installing types (#456). Init runs only on

@@ -27,6 +27,10 @@ package body Surface_Console.Display is
    Service_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  From the installer, once it has finished.
 
+   Settings_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The display's default settings, a Tree, from init once it has made
+   --  the library (ADR 0051, section 4).
+
    Bank_Cap    : Rose.Capabilities.Capability := Null_Cap;
    --  The bank that trellis runs in, below the console's own. Destroying
    --  it ends trellis, and frees every buffer of trellis's.
@@ -146,7 +150,7 @@ package body Surface_Console.Display is
             Cap_Set_Service => Service_Cap,
             Root            => Surface_Cap,
             Root_Selector   => 1,
-            Settings        => Null_Cap,
+            Settings        => Settings_Cap,
             Served          => Served,
             Lock            => Lock,
             Control         => Control);
@@ -312,6 +316,15 @@ package body Surface_Console.Display is
       Server_Cap := Server;
       Service_Cap := Cap_Set_Service;
    end Set_Server;
+
+   ------------------
+   -- Set_Settings --
+   ------------------
+
+   procedure Set_Settings (Settings : Rose.Capabilities.Capability) is
+   begin
+      Settings_Cap := Settings;
+   end Set_Settings;
 
    ------------
    -- Toggle --

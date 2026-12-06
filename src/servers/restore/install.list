@@ -93,6 +93,13 @@ kinds              drivers  save
 
 http               drivers  save
 
+# Saved, not launched: init launches it once, with the kernel's
+# Process_Readings cap and the observer interfaces of mem and the store,
+# and gives its System_Statistics out for the System_Statistics_Service
+# role (ADR 0054, section 6, #198).
+
+observe            drivers  save
+
 # Saved, not launched: run_self_tests' End_Process_Test launches it with
 # Launch, for its Process cap (#320, #831). test_only: only a test
 # install, with self-tests on the kernel's command line, installs it
@@ -185,6 +192,15 @@ petal              bin      save    requires_input_stream
 # The library (ADR 0050): Zork I, for aragain (#1039).
 
 stories/zork1.z3   library  copy
+
+# The display's default settings (ADR 0051, section 4), which init gives
+# the console, and the console trellis. The image is built from GRUB's
+# splash. Each file and directory is a persistent process.
+
+display/README                         library  copy
+display/settings/background/colour     library  copy
+display/settings/background/placement  library  copy
+display/settings/background/image      library  copy
 
 # A list of Core.Files.File_Info, which test-boot sorts at the prompt to
 # see a table of records (#1217). make sample-lists writes it.

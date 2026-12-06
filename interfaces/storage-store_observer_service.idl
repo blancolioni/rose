@@ -1,0 +1,3 @@
+--  The store's read-only view of banks and storage (ADR 0054). Only init
+--  has it, and gives it to the observe server.
+role Storage.Store_Observer_Service : Storage.Store_Observer;
