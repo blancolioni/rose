@@ -59,18 +59,21 @@ image::capability.svg[Generic capability layout]
 * `W` requests write access to some resource.
 * `X` requests execution access to some resource.
 * `Endpoint` is an index into the endpoint table of the process that serves the capability, which is translated by the kernel into an endpoint id (see <<endpoints>>).
-* `Identifier` is provided to the receiving object.
-* `Rescinded Count` is the number of times a capability has been rescinded.
+* `Rescinded Count` is the number of times a capability has been rescinded, in 32 bits.
   Any time the capability is invoked, the rescinded counts must match.
 * `Derivation` names the record of what the capability was derived from, or is 0 if it was not derived.
   A capability is valid only if no record from its own up to the root has been revoked (see <<revocation>>).
 * `Payload` is a type-specific payload, often an object id.
+  A capability that names a process also carries its identifier there (see <<endpoint-capabilities>>).
 
+[#endpoint-capabilities]
 === Endpoint Capabilities
 
 An endpoint capability is used to invoke an endpoint on the remote object.
 The `Endpoint` field names which of the server's endpoints the call is for, and the server receives the call, with the `Identifier` of the capability, on the receive capability that listens for that endpoint.
-The payload is the object id of the process that serves it.
+The payload names the process that serves it: its object id is the low half, and the `Identifier`, which is given to the server with each call, is the high half (#1228).
+Process, receive and reply capabilities have the same payload.
+A process's object id has at most 32 bits, so this costs only that nothing but a process can be called through an endpoint capability, which is all that the kernel does.
 
 Before the kernel delivers a call it checks that the capability is valid, by the rescinded count and the derivation (see <<revocation>>).
 A call through a capability that is not valid fails with `Invalid_Capability`, and the server does not see it.
@@ -227,6 +230,7 @@ The possible endpoints are as follows.
 | 4 | port in range | Invocation data specifies port offsets, result written to received words
 |===
 
+The payload's low word has the first port, in bits 0 to 15, and the size of each access, as its base 2 logarithm (`Sz`), in bits 16 and 17; its high word has the last port.
 Init holds a port capability for the whole range of ports, and derives from it a capability for the range that a driver needs, which cannot be widened.
 
 ==== Invocation word format
@@ -254,7 +258,7 @@ Three numbers name one, and they are easy to confuse.
   It is the same in every process, so a client that knows an interface can name it.
 * The *endpoint index* is the number that the kernel gives an endpoint in the table of the process that serves it, when the process registers its id (the meta capability's `Create Endpoint`).
   It is what a capability holds, in its `Endpoint` field, which is 8 bits, and the kernel translates it back to the id when it delivers a call, in the `Endpoint Id` field of the invocation.
-* The *identifier* is 16 bits in the capability, and tells the objects that one endpoint serves apart.
+* The *identifier* is 32 bits, in the high half of the capability's payload, and tells the objects that one endpoint serves apart.
   A file server registers the endpoints of `File` once, and gives a client a capability whose identifier is the file.
 
 A process can register at most `Rose.Objects.Max_Process_Endpoints` endpoints, which is 64: the kernel's table in the process record, the table in a checkpoint's process record and `Rose.Server`'s are all sized from it (#1198).
@@ -335,7 +339,7 @@ Rose takes capabilities back in three ways, each where it fits (ADR 0001).
 The kernel has a table of 4,095 _derivation records_, one for each capability that was derived, and for each that is rescinded.
 A record has the record that it was derived from, which is its parent, or none for a capability that was derived from one that was not; its depth, which is one more than its parent's, and at most eight; whether it has been revoked; and how many capabilities and records name it.
 The layout of a capability that was derived holds the number of its record, in `Derivation`, and one that was not holds 0.
-A record is 12 bits in a layout, and nothing else in an invocation changes.
+A record is 16 bits in a layout, in `Derivation`, and nothing else in an invocation changes.
 
 A call is valid if its rescinded count is that of the serving process's capability, which is what makes rescinding the server's own capability revoke every copy, and if its record, and each record above it, has not been revoked.
 That is at most nine reads, and the kernel allocates nothing.
@@ -386,8 +390,7 @@ The diagram above is generated from `Rose.Invocation.Invocation_Record`.
 * `Reply Capability` is set by the kernel, when `Create_Reply_Cap` asks for it, and gives the target of an invocation a capability on which to send a reply.
   Otherwise it is null, so that a null `Reply Capability` means that no reply is wanted; the kernel never reads the caller's.
 * `Endpoint Id` is set by the kernel when it delivers a call, to the 64-bit id of the endpoint that the capability names.
-* `Identifier` is the identifier of the capability that was invoked.
-  The rest of its word is not used.
+* `Identifier` is the identifier of the capability that was invoked, the whole word.
 * `Parameter words` and `Capabilities` are the words and capabilities that are sent, and where those that are received are put.
 * `Buffer address` and `Buffer length` are the buffer that is shared with the receiver, if `Send_Buffer` is set.
 

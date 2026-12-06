@@ -17,10 +17,14 @@ rows:
     - [1, W]
     - [1, X]
     - [8, Endpoint]
-    - [16, Identifier]
+    - [16, Derivation]
   revocation: &revocation
-    - [20, Rescinded Count]
-    - [12, Derivation]
+    - [32, Rescinded Count]
+  # The payload of a capability that names a process (#1228).
+  process-payload: &process-payload
+    - [32, Object Id]
+  identifier: &identifier
+    - [32, Identifier]
 
 # Check fields shared by several diagrams (see "make check-layouts").
 checks:
@@ -28,7 +32,6 @@ checks:
     Rescinded Count: Rescinded_Count
     Derivation: Derivation
     Endpoint: Endpoint
-    Identifier: Identifier
   access-header: &access-header-check
     record: Rose.Capabilities.Layout.Capability_Header
     fields:
@@ -57,12 +60,14 @@ diagrams:
     rows:
       - *access-header
       - *revocation
-      - {words: 2, name: Object Id}
+      - *process-payload
+      - *identifier
     check:
       records:
         - *access-header-check
-        - record: Rose.Capabilities.Layout.Capability_Layout
-          fields: {Object Id: Payload}
+        - record: Rose.Capabilities.Layout.Endpoint_Payload
+          offset: 64
+          fields: {Object Id: Object, Identifier: Identifier}
 
   page-object-cap:
     title: Page object capability layout
@@ -73,7 +78,7 @@ diagrams:
         - [1, W]
         - [1, X]
         - [8, Endpoint]
-        - [16, Identifier]
+        - [16, Derivation]
       - *revocation
       - {words: 2, name: Page Object Id}
     check:
@@ -97,15 +102,17 @@ diagrams:
         - [2, Op]
         - [2, "0", const]
         - [8, Endpoint]
-        - [16, Identifier]
+        - [16, Derivation]
       - *revocation
-      - {words: 2, name: Process Object Id}
+      - - [32, Process Object Id]
+      - *identifier
     check:
       records:
         - record: Rose.Capabilities.Layout.Capability_Header
           fields: *header-fields
-        - record: Rose.Capabilities.Layout.Capability_Layout
-          fields: {Process Object Id: Payload}
+        - record: Rose.Capabilities.Layout.Endpoint_Payload
+          offset: 64
+          fields: {Process Object Id: Object, Identifier: Identifier}
       values:
         "0011": Rose.Capabilities.Layout.Process_Cap
 
@@ -115,8 +122,7 @@ diagrams:
       - - [4, "1000", const]
         - [4, "0", const]
         - [24, "0", const]
-      - - [20, Rescinded Count]
-        - [12, "0", const]
+      - - [32, Rescinded Count]
       - - [32, "0", const]
       - - [32, "0", const]
     check:
@@ -132,17 +138,17 @@ diagrams:
       - - [4, "1110", const]
         - [4, "0", const]
         - [8, Endpoint]
-        - [16, Identifier (log2 size)]
+        - [16, Derivation]
       - *revocation
-      - - [32, First Port]
-      - - [32, Last Port]
+      - - [16, First Port]
+        - [2, Sz]
+        - [14, "0", const]
+      - - [16, Last Port]
+        - [16, "0", const]
     check:
       records:
         - record: Rose.Capabilities.Layout.Capability_Header
-          fields:
-            Rescinded Count: Rescinded_Count
-            Endpoint: Endpoint
-            Identifier (log2 size): Identifier
+          fields: *header-fields
       values:
         "1110": Rose.Capabilities.Layout.Arch_Cap
 
@@ -161,8 +167,7 @@ diagrams:
       - {words: 1, name: Capability}
       - {words: 1, name: Reply Capability}
       - {words: 2, name: Endpoint Id}
-      - - [16, Identifier]
-        - [16, unused]
+      - {words: 1, name: Identifier}
       - {words: 8, name: Parameter words (8), height: 2}
       - {words: 4, name: Capabilities (4)}
       - {words: 1, name: Buffer address}
@@ -184,7 +189,6 @@ diagrams:
             Reply Capability: Reply_Cap
             Endpoint Id: Endpoint
             Identifier: Identifier
-            unused: Unused
             Parameter words (8): Data
             Capabilities (4): Caps
             Buffer address: Buffer_Address

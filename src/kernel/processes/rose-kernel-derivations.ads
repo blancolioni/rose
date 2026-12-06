@@ -28,13 +28,15 @@ is
 
    use type Rose.Objects.Derivation_Id;
 
-   subtype Record_Id is Rose.Objects.Derivation_Id;
+   Max_Records : constant := 4095;
+
+   subtype Record_Id is Rose.Objects.Derivation_Id range 0 .. Max_Records;
    --  0 is no record: a capability that was not derived, or the parent of
-   --  a record that was derived from one.
+   --  a record that was derived from one. A layout has 16 bits for it
+   --  (#1228), but the table has only Max_Records, and the kernel puts no
+   --  other number in a layout.
 
    subtype Record_Number is Record_Id range 1 .. Record_Id'Last;
-
-   Max_Records : constant := 4095;
 
    Max_Depth : constant := 8;
    --  The most levels of derivation, so that a check is at most this many

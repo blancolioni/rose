@@ -26,13 +26,20 @@ package Rose.Objects is
      (Max_Process_Endpoints > Endpoint_Index'Last,
       "a capability's endpoint field can't name that many endpoints");
 
-   type Capability_Identifier is mod 2 ** 16;
+   type Capability_Identifier is mod 2 ** 32;
+   --  What a server names the object that a capability reaches. It is
+   --  carried in the top half of the payload of a capability whose
+   --  payload is a process's object id, and arrives whole in the
+   --  invocation record (#1228). It was 16 bits, in the header, before.
 
-   type Rescinded_Count is mod 2 ** 20;
+   type Rescinded_Count is mod 2 ** 32;
+   --  It was 20 bits before #1228, and wrapped after about a million
+   --  rescinds of one capability.
 
-   type Derivation_Id is mod 2 ** 12;
+   type Derivation_Id is mod 2 ** 16;
    --  The derivation record of a capability, or 0 if it was not derived
-   --  (ADR 0001).
+   --  (ADR 0001). The kernel's table is sized on its own
+   --  (Rose.Kernel.Derivations.Max_Records); this only bounds it.
 
    type Page_Id is new Rose.Words.Word_64;
    Null_Page_Id : constant Page_Id := 0;
@@ -70,10 +77,13 @@ package Rose.Objects is
    is (Id in Process_Object_Id);
 
    function Process_Identifier (Oid : Object_Id) return Capability_Identifier
-   is (Capability_Identifier (Oid mod (2 ** 16 - 1) + 1));
+   is (Capability_Identifier (Oid mod 2 ** 32));
    --  The identifier of the caps that mem makes for the process with
    --  object id Oid, and of the kernel's message to mem when the process
-   --  exits (#697). It is never 0.
+   --  exits (#697): the object id itself, which is never 0, and which no
+   --  other process has (#1228). Oid is a process object id, which has
+   --  no more than 32 bits. It was folded into 16 bits before, and
+   --  two processes could share one.
 
    type Rose_Ticks is new Rose.Words.Word_64;
 

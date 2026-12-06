@@ -444,7 +444,8 @@ A context has no finalization, so its tables last as long as the program.
 
 An object's identifier comes from `Rose.Server.New_Identifier`, and is unique in the process among the identifiers in use (idle#84).
 The server packages of interfaces with a common ancestor can therefore be attached in one process: each registers its handlers with `Owns`, and `Rose.Server` sends an invocation to the handler whose package has an object with its identifier.
-A resource that is released frees its slot and its identifier once its capabilities are rescinded, and `New_Identifier` gives a freed identifier out again only after every other one.
+A resource that is released frees its slot and its identifier once its capabilities are rescinded.
+`New_Identifier` counts up from 1 and never gives an identifier out twice, so a capability that outlives its object reaches no other (#1228).
 Rescinding the capabilities of one object doesn't work yet, though (#769): the kernel checks a capability against the latest one made for its endpoint, whichever object that was for.
 Until then, a server that releases objects is given no rescind capability, and a released object's slot and identifier are retired instead, never to be used again, as the file server's readers are.
 Identifier 0 names the object in the first slot of a package's table in the context.

@@ -69,7 +69,8 @@ package body Rose.Kernel.Debug is
       Put (": ep=");
       Put (Rose.Words.Word_16 (Layout.Header.Endpoint));
       Put (" id=");
-      Put (Natural (Layout.Header.Identifier));
+      Put (Rose.Words.Word_32
+             (Rose.Capabilities.Layout.Identifier_Of (Layout)));
       Put (" payload=");
       Put (Rose.Words.Word_32 (Layout.Payload));
       Put_Flag ("E", Error);
@@ -159,7 +160,8 @@ package body Rose.Kernel.Debug is
       Put (": ep=");
       Put (Rose.Words.Word_16 (Layout.Header.Endpoint));
       Put (" id=");
-      Put (Natural (Layout.Header.Identifier));
+      Put (Rose.Words.Word_32
+             (Rose.Capabilities.Layout.Identifier_Of (Layout)));
       Put (" payload=");
       Put (Rose.Words.Word_32 (Layout.Payload));
       New_Line;

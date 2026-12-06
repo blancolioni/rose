@@ -197,10 +197,11 @@ package body Rose.Kernel.Capabilities.Meta is
               (Cap_Type   => Rose.Capabilities.Layout.Process_Cap,
                Endpoint   =>
                  Rose.Kernel.Capabilities.Processes.Signal_Process_Endpoint,
-               Identifier =>
-                 Rose.Objects.Capability_Identifier (Params.Data (0)),
                others     => <>),
-            Payload => Rose.Kernel.Processes.To_Object_Id (Process_Id)));
+            Payload    =>
+              Rose.Capabilities.Layout.Process_Payload
+                (Rose.Kernel.Processes.To_Object_Id (Process_Id),
+                 Rose.Objects.Capability_Identifier (Params.Data (0)))));
 
       Params.Control.Last_Sent_Cap := 0;
       Params.Caps (0) := Signal_Cap;

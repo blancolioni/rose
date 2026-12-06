@@ -3,6 +3,7 @@ with System;
 with Rose.Capabilities;
 with Rose.Capabilities.Layout;
 with Rose.Objects;
+with Rose.Words;
 
 with Rose.Kernel.Cap_Slots;
 
@@ -14,6 +15,8 @@ is
    --  The contracts are proved (make prove), not executed.
 
    pragma Unevaluated_Use_Of_Old (Allow);
+
+   use type Rose.Words.Word_64;
 
    --  The capabilities of one process (ADR 0023).  A capability is a
    --  number from 1 to Max_Capability_Index, and is active from Create to
@@ -121,7 +124,6 @@ is
           Execution_Access => Layout.Header.Execution_Access,
           Rescinded_Count  => Layout.Header.Rescinded_Count + 1,
           Endpoint         => Layout.Header.Endpoint,
-          Identifier       => Layout.Header.Identifier,
           Derivation       => Layout.Header.Derivation),
        Payload => Layout.Payload)
    with Ghost;
@@ -131,19 +133,16 @@ is
      (Layout     : Rose.Capabilities.Layout.Capability_Layout;
       Identifier : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Layout.Capability_Layout
-   is (Header  =>
-         (Cap_Type         => Layout.Header.Cap_Type,
-          Single_Use       => Layout.Header.Single_Use,
-          Read_Access      => Layout.Header.Read_Access,
-          Write_Access     => Layout.Header.Write_Access,
-          Execution_Access => Layout.Header.Execution_Access,
-          Rescinded_Count  => Layout.Header.Rescinded_Count,
-          Endpoint         => Layout.Header.Endpoint,
-          Identifier       => Identifier,
-          Derivation       => Layout.Header.Derivation),
-       Payload => Layout.Payload)
+   is (if Rose.Capabilities.Layout.Has_Identifier (Layout.Header.Cap_Type)
+       then (Header  => Layout.Header,
+             Payload =>
+               Rose.Capabilities.Layout.Process_Payload
+                 (Layout.Payload, Identifier))
+       else Layout)
    with Ghost;
-   --  Layout, with another identifier.
+   --  Layout, with another identifier, if it is a kind of capability that
+   --  has one (Rose.Capabilities.Layout.Has_Identifier). The identifier
+   --  is the top half of the payload (#1228).
 
    --  Whether a capability is still valid after the capability that it is
    --  checked against has been rescinded.
@@ -158,9 +157,10 @@ is
 
    function Count_After
      (Count    : Rose.Objects.Rescinded_Count;
-      Rescinds : Natural)
+      Rescinds : Rose.Words.Word_64)
       return Rose.Objects.Rescinded_Count
-   is (Count + Rose.Objects.Rescinded_Count (Rescinds mod 2 ** 20))
+   is (Count + Rose.Objects.Rescinded_Count
+                 (Rescinds mod Rose.Objects.Rescinded_Count'Modulus))
    with Ghost;
    --  The count of a capability that has been rescinded Rescinds times.
 
@@ -172,12 +172,13 @@ is
 
    procedure Lemma_Count_Wraps
      (Count    : Rose.Objects.Rescinded_Count;
-      Rescinds : Natural)
+      Rescinds : Rose.Words.Word_64)
    with Ghost,
         Post => (Count_After (Count, Rescinds) = Count)
-                = (Rescinds mod 2 ** 20 = 0);
+                = (Rescinds mod Rose.Objects.Rescinded_Count'Modulus = 0);
    --  ... unless the count has gone all the way round, which is after a
-   --  multiple of 2 ** 20 rescinds.
+   --  multiple of Rescinded_Count'Modulus rescinds: 2 ** 32 since #1228,
+   --  2 ** 20 before.
 
    procedure Set_Page
      (Table   : in out Cap_Table;
