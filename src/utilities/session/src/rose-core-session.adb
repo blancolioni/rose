@@ -21,6 +21,9 @@ procedure Rose.Core.Session
      Rose.Interfaces.Network.Resolver.Resolver_Object'Class;
    Http_Service     : in out
      Rose.Interfaces.Network.Http.Http_Object'Class;
+   System_Statistics_Service : in out
+     Rose.Interfaces.Processes.System_Statistics
+     .System_Statistics_Object'Class;
    Window_Service   : in out
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    User             : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -45,6 +48,7 @@ begin
       Status   => Status_Service.Status_Cap,
       Resolver => Resolver_Service.Resolver_Cap,
       Http     => Http_Service.Http_Cap,
+      Stats    => System_Statistics_Service.System_Statistics_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Startup  => Startup,
       Interactive => Interactive);

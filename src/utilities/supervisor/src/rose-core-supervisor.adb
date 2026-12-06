@@ -22,6 +22,9 @@ procedure Rose.Core.Supervisor
      .Resolver_Object'Class;
    Http_Service     : in out Rose.Interfaces.Network.Http
      .Http_Object'Class;
+   System_Statistics_Service : in out
+     Rose.Interfaces.Processes.System_Statistics
+     .System_Statistics_Object'Class;
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
    Sessions         : in out Rose.Interfaces.Screens.Session_Console
      .Session_Console_Object'Class;
@@ -48,6 +51,7 @@ begin
       Status   => Status_Service.Status_Cap,
       Resolver => Resolver_Service.Resolver_Cap,
       Http     => Http_Service.Http_Cap,
+      Stats    => System_Statistics_Service.System_Statistics_Cap,
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
       Lock     => Lock.Session_Lock_Cap,

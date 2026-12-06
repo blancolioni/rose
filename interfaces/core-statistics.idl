@@ -1,0 +1,33 @@
+--  The record that stats writes (ADR 0054, section 5; #198): the whole
+--  system's totals, as observe's Processes.System_Statistics gives them,
+--  in the units that a reader wants rather than in ticks and pages.
+--  Within a series it only gains fields, at its end, each with a default
+--  (ADR 0048, section 4).
+
+interface Core.Statistics is
+
+   type Totals is record
+      Up            : Core.Units.Duration;
+      Idle          : Core.Units.Duration;
+      Processes     : Natural;
+      Ready         : Natural;
+      Process_Limit : Natural;
+      Memory        : Core.Units.Bytes;
+      Free_Memory   : Core.Units.Bytes;
+      Dirty_Memory  : Core.Units.Bytes;
+      Stored        : Core.Units.Bytes;
+      Regions       : Natural;
+      Read          : Core.Units.Bytes;
+      Written       : Core.Units.Bytes;
+   end record;
+   --  Up is the time since this boot, and Idle the part of it when no
+   --  process ran, both to the clock's tick of 10 ms. Processes are
+   --  those there are now, Ready those ready to run or running, and
+   --  Process_Limit the most there can be. Memory is the physical memory
+   --  that the memory server manages, Free_Memory what is free now, and
+   --  Dirty_Memory what has been written since the last checkpoint.
+   --  Stored is what has been reserved from the store's root bank, in
+   --  Regions regions, and Read and Written what has gone to and from
+   --  the backing stores since this boot.
+
+end Core.Statistics;

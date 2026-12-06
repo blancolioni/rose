@@ -1394,6 +1394,7 @@ package body Init.Run is
          Status          => Network_Status_Cap,
          Resolver        => Network_Resolver_Cap,
          Http            => Http_Cap,
+         Statistics      => Statistics_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,

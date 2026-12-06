@@ -3,3 +3,15 @@ rose.interfaces.core.files.file_info 2 kind rose.interfaces.files.directory.file
 rose.interfaces.core.files.file_info 3 size rose.interfaces.core.units.bytes
 rose.interfaces.core.files.file_info 4 created rose.interfaces.core.units.time := 0
 rose.interfaces.core.files.file_info 5 modified rose.interfaces.core.units.time := 0
+rose.interfaces.core.statistics.totals 1 up rose.interfaces.core.units.duration
+rose.interfaces.core.statistics.totals 2 idle rose.interfaces.core.units.duration
+rose.interfaces.core.statistics.totals 3 processes natural
+rose.interfaces.core.statistics.totals 4 ready natural
+rose.interfaces.core.statistics.totals 5 process_limit natural
+rose.interfaces.core.statistics.totals 6 memory rose.interfaces.core.units.bytes
+rose.interfaces.core.statistics.totals 7 free_memory rose.interfaces.core.units.bytes
+rose.interfaces.core.statistics.totals 8 dirty_memory rose.interfaces.core.units.bytes
+rose.interfaces.core.statistics.totals 9 stored rose.interfaces.core.units.bytes
+rose.interfaces.core.statistics.totals 10 regions natural
+rose.interfaces.core.statistics.totals 11 read rose.interfaces.core.units.bytes
+rose.interfaces.core.statistics.totals 12 written rose.interfaces.core.units.bytes
