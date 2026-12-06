@@ -280,7 +280,7 @@ Hello, Rose, from HAC on Rose
 
 * *The source and its units.* `SOURCE` is a main procedure, named as a program names a file (see <<Opening Files by Name>>). A unit that it withs is found beside it, as `greetings.ads` and `greetings.adb` are beside `greet.adb`.
 * *The program's arguments* are the words after the source. HAC's own options are petal's: `-c` compiles without running, and `-v 1` or `-v 2` reports what HAC does. Put `--` before an argument that starts with `-`.
-* *The directory.* The program reads and writes files in the directory that `hac` is given, `-d DIRECTORY`, or in the current directory. Its argument is `Files.Directory or Files.Fixed_Directory or Files.Writable_Directory`, so petal passes the widest view it holds: under `//home` the program can write, and in `//library` or `//system` a write raises `Use_Error` in the program.
+* *The directory.* The program reads and writes files in the directory that `hac` is given, `-d DIRECTORY`, or in the current directory. Its argument is `Files.Directory or Files.Writable_Directory`, so petal passes the widest view it holds: under `//home` the program can write, and in `//library` or `//system` a write raises `Use_Error` in the program.
 * *Standard input and output* are the program's, and so is the clock.
 * *What fails.* `hac` fails if the source doesn't compile, or if the program ends with an exception that it didn't handle; HAC writes the exception and an approximate trace-back first.
 

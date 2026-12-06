@@ -13,8 +13,8 @@ command Rose.Core.HAC
           The program reads and writes files by name in DIRECTORY, which
           is the current directory if it is not given. Given a writable
           directory, the program can write files and make directories in
-          it; given a fixed or a read-only one, a write raises Use_Error
-          in the program. The program has standard input and output, and
+          it; given a read-only one, a write raises Use_Error in the
+          program. The program has standard input and output, and
           the clock.
 
           HAC fails if SOURCE doesn't compile, or if the program ends
@@ -26,8 +26,7 @@ is
      with Help => "the main procedure's source file";
    Arguments : String_List
      with Help => "the program's arguments";
-   Directory : in Files.Directory or Files.Fixed_Directory
-                  or Files.Writable_Directory
+   Directory : in Files.Directory or Files.Writable_Directory
      with Short_Name => 'd',
           Help       => "the directory the program uses, with the rights it gives";
    Compile_Only : Boolean := False

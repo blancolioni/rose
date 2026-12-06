@@ -18,7 +18,7 @@ with HAC_Sys.Co_Defs;
 with HAC_Sys.PCode.Interpreter;
 with HAT;
 
-with Rose.Interfaces.Files.Fixed_Directory;
+with Rose.Clock;
 with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Paths;
 
@@ -31,10 +31,9 @@ procedure Rose.Core.HAC
    Compile_Only  : Boolean := False;
    Verbosity     : Natural := 0)
 is
-   pragma Unreferenced (Clock_Service, Arguments);
-   --  The run-time system reads the clock and the arguments itself:
-   --  Ada.Calendar through the Clock_Service role, and Ada.Command_Line
-   --  from the generated main (ADR 0037).
+   pragma Unreferenced (Arguments);
+   --  The run-time system reads the arguments itself, for
+   --  Ada.Command_Line, from the generated main (ADR 0037).
 
    package Interpreter renames HAC_Sys.PCode.Interpreter;
 
@@ -112,7 +111,6 @@ is
    -------------------
 
    procedure Use_Directory is
-      use Rose.Interfaces.Files.Fixed_Directory;
       use Rose.Interfaces.Files.Writable_Directory;
    begin
       if Directory in Writable_Directory_Object'Class then
@@ -120,10 +118,6 @@ is
            ("Files.Current_Writable_Directory",
             Writable_Directory_Object'Class (Directory)
               .Writable_Directory_Cap);
-      elsif Directory in Fixed_Directory_Object'Class then
-         Rose.Paths.Use_Role
-           ("Files.Current_Fixed_Directory",
-            Fixed_Directory_Object'Class (Directory).Fixed_Directory_Cap);
       else
          Rose.Paths.Use_Role
            ("Files.Current_Directory", Directory.Directory_Cap);
@@ -141,6 +135,10 @@ is
       detail_level => Verbosity);
 
 begin
+   Rose.Clock.Open (Clock_Service.Clock_Cap);
+   --  Ada.Calendar reads the clock that this opens (Rose.Clock_Source):
+   --  HAC times its compilation, and the program can read the time.
+
    Use_Directory;
 
    HAC_Pkg.verbosity := Verbosity;
