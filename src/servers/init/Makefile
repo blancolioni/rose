@@ -43,6 +43,10 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-processes-launch-client.o \
 	$(BUILDDIR)/rose-interfaces-files-kind_registry-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-process_banks-client.o \
+	$(BUILDDIR)/rose-interfaces-processes-memory_observer.o \
+	$(BUILDDIR)/rose-interfaces-processes-memory_observer-client.o \
+	$(BUILDDIR)/rose-interfaces-storage-store_observer.o \
+	$(BUILDDIR)/rose-interfaces-storage-store_observer-client.o \
 	$(BUILDDIR)/rose-interfaces-common-named-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions.o \
 	$(BUILDDIR)/rose-interfaces-storage-partitions-client.o \

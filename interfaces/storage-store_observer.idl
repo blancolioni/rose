@@ -1,0 +1,25 @@
+--  What the storage server knows of each process's bank, and of its own
+--  use, for observing the system (ADR 0054, sections 3 and 5). It only
+--  reads. Init holds it, and gives it to the observe server.
+
+interface Storage.Store_Observer is
+
+   procedure Get_Process_Bank
+     (Process     : Object_Id;
+      Bank        : out Word;
+      Parent_Bank : out Word;
+      Pages       : out Word_64);
+   --  Bank is Process's own bank, and Parent_Bank the bank it was
+   --  launched against, each as Bank.Index gives it, or 0 for none.
+   --  Pages is what has been reserved from Process's bank and the banks
+   --  below it. All three are 0 if Process has no bank.
+
+   procedure Get_Store_Usage
+     (Pages   : out Word_64;
+      Regions : out Word_64;
+      Reads   : out Word_64;
+      Writes  : out Word_64);
+   --  What has been reserved from the root bank, and the pages read from
+   --  and written to the backing stores since boot.
+
+end Storage.Store_Observer;

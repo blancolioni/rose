@@ -883,9 +883,13 @@ private
          Invocations       : Rose.Words.Word_64 := 0;
          Received          : Rose.Words.Word_64 := 0;
          Created_Tick      : Rose.Words.Word_64 := 0;
+         Faults            : Rose.Words.Word_64 := 0;
          --  Counters for observing the process (ADR 0054, section 4):
          --  the ticks charged to it, the caps it invoked, the messages
-         --  delivered to it, and the tick when it was created, which a
+         --  delivered to it, the page faults it took (ADR 0054 says mem
+         --  counts them, but every fault comes through the kernel first,
+         --  and a count here is saved with the rest), and the tick when it
+         --  was created, which a
          --  restore sets from the process's saved age, so it can be
          --  "before" this boot.
       end record;

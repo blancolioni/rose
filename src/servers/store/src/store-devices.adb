@@ -1309,6 +1309,42 @@ package body Store.Devices is
 
    end Get;
 
+   ----------------------
+   -- Get_Process_Bank --
+   ----------------------
+
+   procedure Get_Process_Bank
+     (Id          : Rose.Objects.Capability_Identifier;
+      Process     : Rose.Objects.Object_Id;
+      Bank        : out Rose.Words.Word;
+      Parent_Bank : out Rose.Words.Word;
+      Pages       : out Rose.Words.Word_64)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Bank := 0;
+      Parent_Bank := 0;
+      Pages := 0;
+
+      if Process = 0 then
+         return;
+      end if;
+
+      for Index in Banks'Range loop
+         if Banks (Index).In_Use and then Banks (Index).Owner = Process then
+            Bank := Rose.Words.Word (Bank_Id (Index));
+            Pages := Banks (Index).Pages;
+            if Banks (Index).Parent in Banks'Range
+              and then Banks (Banks (Index).Parent).In_Use
+            then
+               Parent_Bank :=
+                 Rose.Words.Word (Bank_Id (Banks (Index).Parent));
+            end if;
+            return;
+         end if;
+      end loop;
+   end Get_Process_Bank;
+
    ---------------
    -- Get_Range --
    ---------------
@@ -1349,6 +1385,39 @@ package body Store.Devices is
       Create_Root_Bank;
       return Banks (Root_Bank).Access_Cap;
    end Get_Root_Bank;
+
+   ---------------------
+   -- Get_Store_Usage --
+   ---------------------
+
+   procedure Get_Store_Usage
+     (Id      : Rose.Objects.Capability_Identifier;
+      Pages   : out Rose.Words.Word_64;
+      Regions : out Rose.Words.Word_64;
+      Reads   : out Rose.Words.Word_64;
+      Writes  : out Rose.Words.Word_64)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Pages := 0;
+      Regions := 0;
+      Reads := 0;
+      Writes := 0;
+
+      for Bank of Banks loop
+         if Bank.In_Use and then Bank.Parent = 0 then
+            Pages := Bank.Pages;
+            Regions := Rose.Words.Word_64 (Bank.Regions);
+            exit;
+         end if;
+      end loop;
+
+      for Index in 1 .. Backing_Store_Count loop
+         Reads := Reads + Rose.Words.Word_64 (Backing_Stores (Index).Reads);
+         Writes :=
+           Writes + Rose.Words.Word_64 (Backing_Stores (Index).Writes);
+      end loop;
+   end Get_Store_Usage;
 
    ---------------
    -- Get_Usage --

@@ -707,6 +707,24 @@ package body Mem.Processes is
       return 0;
    end Get_Page_Object_Id;
 
+   -------------------------
+   -- Get_Physical_Memory --
+   -------------------------
+
+   procedure Get_Physical_Memory
+     (Id    : Rose.Objects.Capability_Identifier;
+      Total : out Rose.Words.Word_64;
+      Free  : out Rose.Words.Word_64;
+      Dirty : out Rose.Words.Word_64)
+   is
+      pragma Unreferenced (Id);
+      use type Rose.Words.Word_64;
+   begin
+      Free := Rose.Words.Word_64 (Mem.Physical_Map.Available_Pages);
+      Total := Free + Rose.Words.Word_64 (Mem.Physical_Map.Allocated_Pages);
+      Dirty := Rose.Words.Word_64 (Mem.Page_Table.Dirty_Page_Count);
+   end Get_Physical_Memory;
+
    ----------------------------
    -- Get_Process_Heap_Bound --
    ----------------------------
@@ -1725,6 +1743,42 @@ package body Mem.Processes is
       Put (Shared, 'S');
       Rose.Console_IO.New_Line;
    end Report_Segment;
+
+   --------------------
+   -- Resident_Pages --
+   --------------------
+
+   function Resident_Pages
+     (Id      : Rose.Objects.Capability_Identifier;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Words.Word_64
+   is
+      pragma Unreferenced (Id);
+      Pid   : constant Process_Id := Find_By_Oid (Process);
+      Count : Rose.Words.Word_64 := 0;
+
+      procedure Add (Position : Mem.Page_Table.Cursor);
+      --  Count the page at Position if it is mapped.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Position : Mem.Page_Table.Cursor) is
+         use type Rose.Words.Word_64;
+      begin
+         if Mem.Page_Table.Is_Mapped (Position) then
+            Count := Count + 1;
+         end if;
+      end Add;
+
+   begin
+      if Pid /= 0 then
+         Mem.Page_Table.Iterate_Process_Pages
+           (Pid, 0, Rose.Addresses.Virtual_Page_Address'Last, Add'Access);
+      end if;
+      return Count;
+   end Resident_Pages;
 
    --------------------
    -- Resize_Segment --

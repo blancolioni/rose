@@ -11,6 +11,7 @@ with Rose.Trace;
 
 with Rose.Interfaces.Processes.Heap.Server;
 with Rose.Interfaces.Processes.Memory.Server;
+with Rose.Interfaces.Processes.Memory_Observer.Server;
 with Rose.Interfaces.Checkpoints.Memory_Restore.Server;
 
 with Rose.Interfaces.Processes.Process.Server;
@@ -777,6 +778,15 @@ package body Mem.Server is
          Get_Object_Id       => Mem.Processes.Get_Object_Id'Access,
          Instanced           => True);
 
+
+      --  Attached last, so that the endpoints of the interfaces above
+      --  are where they were. Only init has it, for the observe server
+      --  (ADR 0054).
+
+      Rose.Interfaces.Processes.Memory_Observer.Server.Attach_Interface
+        (Server_Context      => Server,
+         Resident_Pages      => Mem.Processes.Resident_Pages'Access,
+         Get_Physical_Memory => Mem.Processes.Get_Physical_Memory'Access);
    end Create_Server;
 
    ----------------------

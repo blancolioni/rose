@@ -69,6 +69,21 @@ package Init.Self_Tests is
    function Process_Readings_Test
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean;
+
+   function Observer_Sources_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Mem_Observer    : Rose.Capabilities.Capability;
+      Store_Observer  : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Ask mem's Memory_Observer and the store's Store_Observer (ADR 0054)
+   --  about the processes in the first page of the kernel's process
+   --  table, and about physical memory and the store, and check that the
+   --  answers are plausible: some process has pages mapped, a bank and
+   --  page faults, every process with a bank has a parent bank, and the
+   --  store has reserved pages and read or written some. Run after the
+   --  persistent holders have started, so that launched processes have
+   --  banks. It reports each check on Standard_Output, and is True if
+   --  they all passed.
    --  Read the kernel's process table with the Process_Readings cap (ADR
    --  0054), a page at a time, and check that idle and init are there,
    --  that init has invoked caps, and that the ticks charged to the

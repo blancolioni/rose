@@ -89,6 +89,9 @@ package body Rose.Kernel.Processes is
 
    procedure Release_Entry (Pid : Process_Id);
 
+   procedure Count_Page_Fault (Pid : Process_Id);
+   --  Pid has a page fault: count it, for the system and for Pid.
+
    procedure Add_Reference
      (Layout : Rose.Capabilities.Layout.Capability_Layout);
    --  A slot now holds Layout.
@@ -368,7 +371,7 @@ package body Rose.Kernel.Processes is
          P.Flags (Reply_Fault) := True;
          Set_Current_State (Pid, Interrupted);
 
-         Current_Page_Fault_Count := Current_Page_Fault_Count + 1;
+         Count_Page_Fault (Pid);
 
          Handle_Page_Fault
            (Pid               => Pid,
@@ -521,6 +524,18 @@ package body Rose.Kernel.Processes is
                Cap_Layout (From_Process_Id, From_Cap));
    end Copy_Cap_Layout;
 
+   ----------------------
+   -- Count_Page_Fault --
+   ----------------------
+
+   procedure Count_Page_Fault (Pid : Process_Id) is
+   begin
+      Current_Page_Fault_Count := Current_Page_Fault_Count + 1;
+      if Pid in Process_Table'Range then
+         Process_Table (Pid).Faults := Process_Table (Pid).Faults + 1;
+      end if;
+   end Count_Page_Fault;
+
    ----------------
    -- Create_Cap --
    ----------------
@@ -649,6 +664,7 @@ package body Rose.Kernel.Processes is
       Proc.Invocations := 0;
       Proc.Received := 0;
       Proc.Created_Tick := Current_Tick;
+      Proc.Faults := 0;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
@@ -1109,7 +1125,7 @@ package body Rose.Kernel.Processes is
       Restart_Call (P);
       P.Flags (Call_Restart) := True;
 
-      Current_Page_Fault_Count := Current_Page_Fault_Count + 1;
+      Count_Page_Fault (Pid);
 
       Handle_Page_Fault
         (Pid               => Pid,
@@ -1300,7 +1316,7 @@ package body Rose.Kernel.Processes is
          Debug.Report_Process (Current_Process_Id);
       end if;
 
-      Current_Page_Fault_Count := Current_Page_Fault_Count + 1;
+      Count_Page_Fault (Current_Process_Id);
 
       --  While mem writes a checkpoint, the kernel makes a page writable
       --  itself where it can, and the process goes on at once with the
@@ -2459,7 +2475,8 @@ package body Rose.Kernel.Processes is
                           Rose.Words.Word_8 (Process_Priority'Pos
                                                (P.Priority)),
                         Flags       => Flags,
-                        Reserved    => 0,
+                        Faults      =>
+                          Rose.Words.Word_32'Mod (P.Faults),
                         CPU_Ticks   => P.CPU_Ticks,
                         Invocations => P.Invocations,
                         Received    => P.Received,
