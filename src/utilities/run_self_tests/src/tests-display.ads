@@ -1,5 +1,13 @@
 package Tests.Display is
 
+   function Background_Test return Boolean;
+   --  Trellis's background (ADR 0051, #705), on a test surface, in a bank
+   --  of the test's own: with a Settings directory of a colour, a QOI
+   --  image of 4 by 2 that is partly transparent, and fill, the root
+   --  shows the image scaled, cut and blended over the colour; a new
+   --  version that takes over shows the same; and with a broken image
+   --  and an unknown placement, the root is the colour.
+
    function Display_Test return Boolean;
    --  The display server, trellis (#583), on a test surface,
    --  memory_surface, of 320 by 200, in a bank of the test's own: it

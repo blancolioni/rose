@@ -45,6 +45,19 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           the focus, until Display_Lock's Unlock. Its chords do nothing
           while it is locked.
 
+          The background is drawn from the Settings tree, if it is
+          given one (ADR 0051, #705): the colour in the leaf
+          background/colour, as #rrggbb, fills the root, and a QOI image
+          in background/image is drawn over it, placed as
+          background/placement says: centre, at its own size, tile, from
+          the top left corner, or fill, scaled to cover the root and cut
+          to it. An image's alpha lets the colour show through. Without
+          a colour, the image is drawn over the weave; with neither, or
+          with no settings, the background is the weave. A leaf that
+          can't be read or doesn't parse takes its default, and trellis
+          writes why to serial. The background is composed once, and
+          again when the root has a new size.
+
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below
           trellis's own, which moves to the new version, so the clients
@@ -58,6 +71,8 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
 is
    Root : in Screens.Surface or Screens.Screen
      with Help => "the surface it draws on: the screen, or a window";
+   Settings : in Common.Tree
+     with Help => "how the display looks: its background";
    Served : out Screens.Display
      with Help => "the display, which gives each client a surface";
    Lock : out Screens.Display_Lock

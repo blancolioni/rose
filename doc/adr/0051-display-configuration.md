@@ -68,7 +68,7 @@ Trellis reads the following leaves. Paths are relative to the tree it is given.
   - `tile` repeats the image from the top left corner.
   - `fill` scales the image to cover the root surface, keeping its shape, and cuts off whatever overhangs.
 - **The gutters show the background,** as they do now.
-- **A bad setting never stops trellis.** If a leaf is missing, can't be read or doesn't parse, trellis uses the default for that leaf and writes the reason to serial.
+- **A bad setting never stops trellis.** If a leaf is missing, can't be read or doesn't parse, trellis uses the default for that leaf. A leaf that is there but can't be used also gets a line on trellis's standard output, with the leaf's path and the reason. Trellis has no standard output yet, so the line goes nowhere until it has one, for example from ADR 0054's observability work. Trellis isn't given a trace cap for this alone.
 - **Trellis composes the background once,** into a buffer the size of the root surface, in its own bank. It does this at start and when its settings change (section 5). `Draw_Background` then copies from that buffer. The buffer costs as much memory as one full-screen window: about 3 MB at 1024×768.
 - **A restore needs nothing new.** The composed buffer is ordinary memory, so a checkpoint saves it with trellis's other pages.
 
@@ -160,7 +160,7 @@ The defaults are the same for everyone. A user who wants something else override
 6. The `start` script: petal's and `session`'s `Startup` and `Interactive` arguments, and the console running the script (section 6). This waits for ADR 0052 (#1324).
 7. Tests:
    - test-screen checks a pixel of the background image in a screendump (#587);
-   - test-boot checks that a broken image leaves the weave and a trace.
+   - test-boot checks that a broken image and an unknown placement take their defaults: the colour, with no image.
 8. Docs:
    - the display chapter, with #705 removed from "Not Yet";
    - an amendment to ADR 0022;
