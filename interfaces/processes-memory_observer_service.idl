@@ -1,0 +1,3 @@
+--  Mem's read-only view of memory (ADR 0054). Only init has it, and gives
+--  it to the observe server.
+role Processes.Memory_Observer_Service : Processes.Memory_Observer;

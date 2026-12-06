@@ -9,6 +9,7 @@ with Rose.Words;
 with Rose.Init_Capabilities;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
+with Rose.Interfaces.Processes.System_Statistics.Client;
 with Rose.Limits;
 with Rose.Process_Readings;
 with Rose.Interfaces.Devices.Pci_Bus.Client;
@@ -2077,6 +2078,92 @@ package body Init.Self_Tests is
         and then Params.Control.Flags (Rose.Invocation.Send_Words)
         and then Params.Data (0) = Completed;
    end Start_Transient_Holder;
+
+   ---------------------
+   -- Statistics_Test --
+   ---------------------
+
+   function Statistics_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Statistics      : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      use type Rose.Words.Word_64;
+      package Client renames
+        Rose.Interfaces.Processes.System_Statistics.Client;
+
+      Passed : Boolean := True;
+      Stats  : Client.System_Statistics_Client;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "statistics test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+   begin
+      Check ("observe is running",
+             Statistics /= Rose.Capabilities.Null_Capability);
+
+      if not Passed then
+         return False;
+      end if;
+
+      Client.Open (Stats, Statistics);
+
+      declare
+         Ticks, Idle_Ticks   : Rose.Words.Word_64;
+         Ticks_2, Idle_2     : Rose.Words.Word_64;
+         Count, Ready, Limit : Rose.Words.Word;
+      begin
+         Client.Get_Times (Stats, Ticks, Idle_Ticks);
+         Client.Get_Processes (Stats, Count, Ready, Limit);
+         Client.Get_Times (Stats, Ticks_2, Idle_2);
+
+         Check ("the clock has ticked", Ticks > 0);
+         Check ("idle has no more ticks than the clock",
+                Idle_Ticks <= Ticks);
+         Check ("the times only go up",
+                Ticks_2 >= Ticks and then Idle_2 >= Idle_Ticks);
+         Check ("there are processes", Count > 2);
+         Check ("no more are ready than there are", Ready <= Count);
+         Check ("observe is running, so one is ready", Ready > 0);
+         Check ("no more processes than the limit", Count <= Limit);
+      end;
+
+      declare
+         Total, Free, Dirty : Rose.Words.Word_64;
+      begin
+         Client.Get_Memory (Stats, Total, Free, Dirty);
+         Check ("physical memory has pages", Total > 0);
+         Check ("some physical pages are in use", Free < Total);
+         Check ("dirty pages are no more than all", Dirty <= Total);
+      end;
+
+      declare
+         Pages, Regions, Reads, Writes : Rose.Words.Word_64;
+      begin
+         Client.Get_Storage (Stats, Pages, Regions);
+         Client.Get_Storage_Transfers (Stats, Reads, Writes);
+         Check ("the root bank has pages", Pages > 0);
+         Check ("the root bank has regions", Regions > 0);
+         Check ("the store has read or written", Reads + Writes > 0);
+      end;
+
+      return Passed;
+   end Statistics_Test;
 
    ---------------
    -- Swap_Test --
