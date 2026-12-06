@@ -1,10 +1,15 @@
+with Ada.Exceptions;
+with Ada.Text_IO;
 with Ada.Unchecked_Conversion;
+with Ada.Unchecked_Deallocation;
 
 with System.Storage_Elements;
 
 with Interfaces;
 
+with Rose.Configuration;
 with Rose.Drawing;
+with Rose.Images.QOI;
 with Rose.Invocation;
 with Rose.Keys;
 with Rose.Objects;
@@ -27,8 +32,10 @@ with Rose.Interfaces.Storage.Region.Client;
 with Rose.Interfaces.Storage.Region_Access;
 with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Streams.Reader.Client;
+with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Server;
 
+with Trellis_Background;
 with Trellis_Cursors;
 with Trellis_Cursors.Rose;
 with Trellis_Layout;
@@ -339,6 +346,23 @@ package body Trellis_Server is
    Root_Width    : Natural := 0;
    Root_Height   : Natural := 0;
 
+   Config : Rose.Configuration.Settings;
+   --  How the display looks (ADR 0051, section 2): the Settings tree that
+   --  trellis was given, or no layer, if it was given none.
+
+   type Pixel_Array is array (Natural range <>) of Rose.Drawing.Pixel;
+   type Pixel_Array_Access is access Pixel_Array;
+
+   procedure Free is
+     new Ada.Unchecked_Deallocation (Pixel_Array, Pixel_Array_Access);
+
+   Background : Pixel_Array_Access;
+   --  The background, composed from the settings, Root_Width by
+   --  Root_Height, row by row, which Draw_Background copies from; or null,
+   --  if the settings have neither a colour nor an image, and the
+   --  background is the weave. It is on the heap, and composed again when
+   --  the root has a new size, and by a version that takes over.
+
    Layout : Trellis_Layout.Tree;
    --  Where the windows go: the leaves of a tree of splits (#585).
 
@@ -444,11 +468,18 @@ package body Trellis_Server is
    function Cap_Prefix (Index : Window_Index) return String;
    --  The start of the names of window Index's caps in the state.
 
+   procedure Compose_Background;
+   --  Compose the background from the settings, at the root's size, or
+   --  free it, if the settings have neither a colour nor an image. A leaf
+   --  that is missing, can't be read or doesn't parse takes its default,
+   --  and the reason goes to serial: a bad setting never stops trellis.
+
    procedure Damage_Root (Area : Trellis_Layout.Rectangle);
    --  Tell the root that Area of its buffer has changed.
 
    procedure Draw_Background (Area : Trellis_Layout.Rectangle);
-   --  Draw the weave over Area of the root.
+   --  Draw the background over Area of the root: the composed one, or the
+   --  weave.
 
    procedure Event_Queued (Index : Window_Index);
    --  Give a waiting Read of window Index's events the event, and signal
@@ -559,6 +590,217 @@ package body Trellis_Server is
       return "Window." & Image (Image'First + 1 .. Image'Last) & ".";
    end Cap_Prefix;
 
+   ------------------------
+   -- Compose_Background --
+   ------------------------
+
+   procedure Compose_Background is
+
+      Colour_Path    : constant String := "background/colour";
+      Image_Path     : constant String := "background/image";
+      Placement_Path : constant String := "background/placement";
+
+      Has_Colour : Boolean := False;
+      Has_Image  : Boolean := False;
+      Colour     : Rose.Drawing.Pixel := Black;
+      Place      : Trellis_Background.Placement :=
+                     Trellis_Background.Centre;
+
+      procedure Draw_Base;
+      --  Fill the background with the colour, or the weave.
+
+      procedure Draw_Image;
+      --  Decode the image over the base, at its place.
+
+      procedure Trace
+        (Path    : String;
+         Message : String);
+      --  Write to standard output why the leaf at Path takes its default
+      --  (ADR 0051, section 2). Trellis has no standard output yet.
+
+      ---------------
+      -- Draw_Base --
+      ---------------
+
+      procedure Draw_Base is
+      begin
+         for Y in 0 .. Root_Height - 1 loop
+            for X in 0 .. Root_Width - 1 loop
+               Background (Y * Root_Width + X) :=
+                 (if Has_Colour then Colour
+                  elsif Trellis_Layout.Is_Weave (X, Y) then Black
+                  else White);
+            end loop;
+         end loop;
+      end Draw_Base;
+
+      ----------------
+      -- Draw_Image --
+      ----------------
+
+      procedure Draw_Image is
+         Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+           .Releasable_Reader_Client;
+         Fit    : Trellis_Background.Image_Fit;
+
+         procedure Read
+           (Buffer : out Ada.Streams.Stream_Element_Array;
+            Last   : out Ada.Streams.Stream_Element_Offset);
+
+         procedure Start (Header : Rose.Images.QOI.Image_Header);
+
+         procedure Put_Row
+           (Y   : Natural;
+            Row : Rose.Images.QOI.Pixel_Row);
+
+         procedure Decode is
+           new Rose.Images.QOI.Decode (Read, Start, Put_Row);
+
+         -------------
+         -- Put_Row --
+         -------------
+
+         procedure Put_Row
+           (Y   : Natural;
+            Row : Rose.Images.QOI.Pixel_Row)
+         is
+            procedure Draw_Row (Root_Row : Natural);
+
+            procedure Draw_Rows is
+              new Trellis_Background.Iterate_Rows (Draw_Row);
+
+            --------------
+            -- Draw_Row --
+            --------------
+
+            procedure Draw_Row (Root_Row : Natural) is
+               Base : constant Natural := Root_Row * Root_Width;
+            begin
+               for X in 0 .. Root_Width - 1 loop
+                  declare
+                     Column : constant Integer :=
+                                Trellis_Background.Source_Column (Fit, X);
+                  begin
+                     if Column /= Trellis_Background.No_Column then
+                        Background (Base + X) :=
+                          Rose.Drawing.Pixel
+                            (Trellis_Background.Blend
+                               (Trellis_Background.Pixel (Row (Column)),
+                                Trellis_Background.Pixel
+                                  (Background (Base + X))));
+                     end if;
+                  end;
+               end loop;
+            end Draw_Row;
+
+         begin
+            Draw_Rows (Fit, Y);
+         end Put_Row;
+
+         ----------
+         -- Read --
+         ----------
+
+         procedure Read
+           (Buffer : out Ada.Streams.Stream_Element_Array;
+            Last   : out Ada.Streams.Stream_Element_Offset)
+         is
+         begin
+            Reader.Read (Buffer, Last);
+         end Read;
+
+         -----------
+         -- Start --
+         -----------
+
+         procedure Start (Header : Rose.Images.QOI.Image_Header) is
+         begin
+            Fit := Trellis_Background.Fit
+              (Root_Width, Root_Height, Header.Width, Header.Height, Place);
+         end Start;
+
+      begin
+         Rose.Configuration.Open_Reader (Config, Image_Path, Reader);
+         begin
+            Decode;
+         exception
+            when others =>
+               Rose.Interfaces.Streams.Releasable_Reader.Client.Close
+                 (Reader);
+               raise;
+         end;
+         Rose.Interfaces.Streams.Releasable_Reader.Client.Close (Reader);
+      end Draw_Image;
+
+      -----------
+      -- Trace --
+      -----------
+
+      procedure Trace
+        (Path    : String;
+         Message : String)
+      is
+      begin
+         Ada.Text_IO.Put_Line
+           ("trellis: " & Path & " takes its default: " & Message);
+      end Trace;
+
+   begin
+      Free (Background);
+
+      if Rose.Configuration.Layer_Count (Config) = 0
+        or else Root_Width = 0
+        or else Root_Height = 0
+      then
+         return;
+      end if;
+
+      begin
+         Has_Colour := Rose.Configuration.Has (Config, Colour_Path);
+         if Has_Colour then
+            Colour := Rose.Drawing.Pixel
+              (Rose.Configuration.Get_Colour (Config, Colour_Path, 0));
+         end if;
+      exception
+         when E : others =>
+            Trace (Colour_Path, Ada.Exceptions.Exception_Message (E));
+            Has_Colour := False;
+      end;
+
+      begin
+         Has_Image := Rose.Configuration.Has (Config, Image_Path);
+      exception
+         when E : others =>
+            Trace (Image_Path, Ada.Exceptions.Exception_Message (E));
+      end;
+
+      if not Has_Colour and then not Has_Image then
+         return;
+      end if;
+
+      begin
+         Place := Trellis_Background.Placement'Val
+           (Rose.Configuration.Get_Choice
+              (Config, Placement_Path, "centre tile fill", 1) - 1);
+      exception
+         when E : others =>
+            Trace (Placement_Path, Ada.Exceptions.Exception_Message (E));
+      end;
+
+      Background := new Pixel_Array (0 .. Root_Width * Root_Height - 1);
+      Draw_Base;
+
+      if Has_Image then
+         begin
+            Draw_Image;
+         exception
+            when E : others =>
+               Trace (Image_Path, Ada.Exceptions.Exception_Message (E));
+               Draw_Base;
+         end;
+      end if;
+   end Compose_Background;
+
    -------------------------
    -- Create_Lock_Surface --
    -------------------------
@@ -590,6 +832,7 @@ package body Trellis_Server is
    procedure Create_Server
      (Root            : Rose.Capabilities.Capability;
       Is_Screen       : Boolean;
+      Settings        : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability;
       Served          : out Rose.Capabilities.Capability;
       Lock            : out Rose.Capabilities.Capability;
@@ -605,6 +848,12 @@ package body Trellis_Server is
 
       Rose.Interfaces.Screens.Surface.Client.Open
         (Trellis_Server.Root, Root);
+
+      --  The settings are read when the root is mapped, and composed at
+      --  its size (ADR 0051). A version that takes over is given the old
+      --  version's Settings argument, and composes the background again.
+
+      Rose.Configuration.Add_Layer (Config, Settings);
       Map_Root;
 
       --  The pointer starts in the middle of the root, as the screen's
@@ -798,15 +1047,23 @@ package body Trellis_Server is
    ---------------------
 
    procedure Draw_Background (Area : Trellis_Layout.Rectangle) is
-      Pixels : array (0 .. Root_Width * Root_Height - 1)
-        of Rose.Drawing.Pixel
+      Pixels : Pixel_Array (0 .. Root_Width * Root_Height - 1)
         with Import, Address => Root_Address;
    begin
       for Y in Area.Y .. Area.Y + Area.Height - 1 loop
-         for X in Area.X .. Area.X + Area.Width - 1 loop
-            Pixels (Y * Root_Width + X) :=
-              (if Trellis_Layout.Is_Weave (X, Y) then Black else White);
-         end loop;
+         if Background = null then
+            for X in Area.X .. Area.X + Area.Width - 1 loop
+               Pixels (Y * Root_Width + X) :=
+                 (if Trellis_Layout.Is_Weave (X, Y) then Black else White);
+            end loop;
+         else
+            declare
+               First : constant Natural := Y * Root_Width + Area.X;
+               Last  : constant Natural := First + Area.Width - 1;
+            begin
+               Pixels (First .. Last) := Background (First .. Last);
+            end;
+         end if;
       end loop;
    end Draw_Background;
 
@@ -1133,6 +1390,8 @@ package body Trellis_Server is
          Root_Mapped := True;
          Root_Address := Rose.Shared_Regions.Map (Root_Buffer);
       end;
+
+      Compose_Background;
    end Map_Root;
 
    -----------------

@@ -146,6 +146,7 @@ package body Surface_Console.Display is
             Cap_Set_Service => Service_Cap,
             Root            => Surface_Cap,
             Root_Selector   => 1,
+            Settings        => Null_Cap,
             Served          => Served,
             Lock            => Lock,
             Control         => Control);
