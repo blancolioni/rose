@@ -489,6 +489,19 @@ package body Init.Run is
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: hold_timer did not start" & NL);
          end if;
+
+         --  The read-only interfaces of mem and the store, for the
+         --  observe server (ADR 0054), once the holders have banks.
+
+         if not Init.Self_Tests.Observer_Sources_Test
+           (Standard_Output => Console_Stream_Cap,
+            Mem_Observer    => Init.Boot.Mem_Observer_Cap,
+            Store_Observer  => Init.Boot.Store_Observer_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap,
+               "init: observer sources test failed" & NL);
+         end if;
       end Run_Install_Tests;
 
       ---------------------

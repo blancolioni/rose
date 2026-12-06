@@ -158,6 +158,8 @@ stages:
         mem_log_committed: Processes.Memory.Log_Committed_Endpoint
         memory_restore: Checkpoints.Memory_Restore.Memory_Restore_Interface
         mem_replace_process: Processes.Replacer.Replacer_Interface
+        # For the observe server (ADR 0054).
+        mem_observer: Processes.Memory_Observer.Memory_Observer_Interface
 
     - launch: timer
       oid: 13
@@ -229,6 +231,8 @@ stages:
         store_restore: Checkpoints.Storage_Checkpoint.Storage_Checkpoint_Interface
         # For mem: which bank is each process's own (ADR 0015, #750).
         process_banks: Storage.Process_Banks.Process_Banks_Interface
+        # For the observe server (ADR 0054).
+        store_observer: Storage.Store_Observer.Store_Observer_Interface
 
     # Mem is launched before the store, so it is given the store's
     # Process_Banks once the store is running, on every boot (#750).

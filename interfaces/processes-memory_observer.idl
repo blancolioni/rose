@@ -1,0 +1,19 @@
+--  What the memory server knows of each process's memory, and of physical
+--  memory, for observing the system (ADR 0054, sections 3 and 5). It only
+--  reads. Init holds it, and gives it to the observe server.
+
+interface Processes.Memory_Observer is
+
+   function Resident_Pages
+     (Process : Object_Id)
+      return Word_64;
+   --  The pages mapped for Process now, or 0 if mem doesn't know it.
+
+   procedure Get_Physical_Memory
+     (Total : out Word_64;
+      Free  : out Word_64;
+      Dirty : out Word_64);
+   --  Physical pages: all that mem manages, those that are free, and
+   --  those written since the last checkpoint that it hasn't saved yet.
+
+end Processes.Memory_Observer;
