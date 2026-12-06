@@ -81,6 +81,18 @@ if grep -q "init: cannot copy\|init: unable to create the library" \
     fail "init did not make the library"
 fi
 
+# The display's default settings (ADR 0051, section 4): restore gives init
+# each file, and init gives the console the directory they are in.
+for f in display/README display/settings/background/colour \
+    display/settings/background/placement \
+    display/settings/background/image; do
+    grep -q "restore: copying: $f: done" "$CONSOLE" \
+        || fail "restore did not copy $f to the library"
+done
+if grep -q "init: no display settings in the library" "$CONSOLE"; then
+    fail "init did not give the console the display's settings"
+fi
+
 # The table of kinds (#1157), which init gives the system directory and
 # auth, and auth each home. A home without one makes only ordinary files,
 # which no other check would notice.
@@ -367,6 +379,27 @@ wait_for_console "^after closed" 30 "$mark" \
     || fail "petal did not come back from a closed pipe"
 if console_since "$mark" | grep -q "^petal: "; then
     fail "petal reported the failure of a stage whose pipe was closed"
+fi
+
+# The display's default settings (ADR 0051, section 4; #705), which
+# everyone can read: the colour, the placement, and the image, which is
+# GRUB's splash as QOI, 1,410,675 bytes.
+echo "Reading the display's default settings"
+mark=$(console_mark)
+type_text "cat //library/display/settings/background/colour
+"
+wait_for_console "^#000000" 30 "$mark" \
+    || fail "the display's default colour is not #000000"
+type_text "cat //library/display/settings/background/placement
+"
+wait_for_console "^fill" 30 "$mark" \
+    || fail "the display's default placement is not fill"
+type_text "list //library/display/settings/background
+"
+wait_for_console "^image  *ordinary_file  *1.3 MiB " 60 "$mark" \
+    || fail "the display's default image is not in the library"
+if console_since "$mark" | grep -q "^petal: "; then
+    fail "petal reported an error reading the display's settings"
 fi
 
 echo "Running keytest on the 80 by 24 text screen"

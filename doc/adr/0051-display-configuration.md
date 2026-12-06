@@ -87,7 +87,7 @@ Trellis reads the following leaves. Paths are relative to the tree it is given.
   - `display/settings/background/colour`: black, which shows where the image doesn't reach.
   - `display/settings/background/placement`: `fill`, so that the rose covers a screen of any size.
   - `display/README`: the photograph's credit and licence, taken from `boot/iso/images/README`.
-- **The installer gives the console a cap to `library/display/settings`,** as a `Fixed_Directory` narrowed to `Tree`. The console passes it to trellis as `Settings`, at each Ctrl+Alt+D.
+- **The installer gives the console a cap to `library/display/settings`,** narrowed to `Tree`. The console passes it to trellis as `Settings`, at each Ctrl+Alt+D. Init does this, because it makes the library: once the library exists, it calls a new `Surface_Console` operation, `Set_Display_Settings`, on the console's interface, which init already holds for the supervisor. If the install copied no settings, init says so, the console gives trellis none, and trellis draws its weave. The VGA console has no display server, and isn't told.
 - **Every user can read the defaults,** as `//library/display/settings`. Nobody can change them, because the library is read-only.
 - **The default is data only,** so ADR 0042's rule for installed configuration (section 5) holds.
 - **When installed arguments exist (ADR 0029),** trellis can bind its defaults itself with `Installed => "settings"`. The console would then stop passing them.
