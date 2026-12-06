@@ -9,6 +9,7 @@ with Rose.Interfaces.Processes.Signalled;
 with Rose.Arch.Interrupts;
 with Rose.Kernel.Cap_Tables;
 with Rose.Kernel.Checkpoint_Copies;
+with Rose.Kernel.Clock;
 with Rose.Kernel.Derivations;
 with Rose.Kernel.Page_Table;
 with Rose.Kernel.Processes.Debug;
@@ -23,6 +24,9 @@ with Rose.Invocation.Trace;
 with Rose.Arch;
 
 package body Rose.Kernel.Processes is
+
+   use type Rose.Words.Word_16;
+   use type Rose.Words.Word_64;
 
    FPU_Buffer : Rose.Kernel.Arch.FPU_State
      with Alignment => 16;
@@ -274,6 +278,17 @@ package body Rose.Kernel.Processes is
          return Rose.Capabilities.Layout.Null_Cap;
       end if;
    end Cap_Type;
+
+   -----------------
+   -- Charge_Tick --
+   -----------------
+
+   procedure Charge_Tick (Pid : Process_Id) is
+   begin
+      if Pid in Process_Table'Range then
+         Process_Table (Pid).CPU_Ticks := Process_Table (Pid).CPU_Ticks + 1;
+      end if;
+   end Charge_Tick;
 
    ------------------------
    -- Check_Buffer_Pages --
@@ -630,6 +645,10 @@ package body Rose.Kernel.Processes is
       Proc.FPU_Valid := False;
       Proc.Signals := 0;
       Proc.Orphan_Reply_Count := 0;
+      Proc.CPU_Ticks := 0;
+      Proc.Invocations := 0;
+      Proc.Received := 0;
+      Proc.Created_Tick := Current_Tick;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
@@ -750,6 +769,17 @@ package body Rose.Kernel.Processes is
          return Calling;
       end if;
    end Current_Activity;
+
+   ------------------
+   -- Current_Tick --
+   ------------------
+
+   function Current_Tick return Rose.Words.Word_64 is
+      Low, High : Rose.Words.Word;
+   begin
+      Rose.Kernel.Clock.Current_Ticks_64 (Low, High);
+      return Rose.Words.Word_64 (High) * 2 ** 32 + Rose.Words.Word_64 (Low);
+   end Current_Tick;
 
    ----------------
    -- Delete_Cap --
@@ -2356,6 +2386,90 @@ package body Rose.Kernel.Processes is
       end if;
    end Raise_Signal;
 
+   --------------------
+   -- Read_Processes --
+   --------------------
+
+   procedure Read_Processes
+     (First    : Rose.Words.Word;
+      Readings : out Rose.Process_Readings.Process_Reading_Array;
+      Count    : out Natural;
+      Next     : out Rose.Words.Word)
+   is
+      use Rose.Process_Readings;
+      use type Rose.Words.Word_32;
+      Now   : constant Rose.Words.Word_64 := Current_Tick;
+      Start : constant Process_Id :=
+                (if First < Rose.Words.Word (Process_Table'First)
+                 then Process_Table'First
+                 elsif First > Rose.Words.Word (Process_Table'Last)
+                 then Process_Table'Last + 1
+                 else Process_Id (First));
+   begin
+      Count := 0;
+      Next := 0;
+
+      for Pid in Start .. Process_Table'Last loop
+         declare
+            P : Kernel_Process_Entry renames Process_Table (Pid);
+         begin
+            if P.State /= Available then
+               if Count = Readings'Length then
+                  Next := Rose.Words.Word (Pid);
+                  return;
+               end if;
+
+               Count := Count + 1;
+
+               declare
+                  R     : Process_Reading renames
+                            Readings (Readings'First + Count - 1);
+                  Flags : Rose.Words.Word_16 := 0;
+
+                  procedure Set (Flag : Rose.Words.Word_16; On : Boolean);
+
+                  ---------
+                  -- Set --
+                  ---------
+
+                  procedure Set (Flag : Rose.Words.Word_16; On : Boolean) is
+                  begin
+                     if On then
+                        Flags := Flags or Flag;
+                     end if;
+                  end Set;
+
+               begin
+                  Set (Persistent_Flag, P.Flags (Persistent));
+                  Set (Boot_Module_Flag, P.Flags (Boot_Module));
+                  Set (Receiving_Flag,
+                       P.State = Blocked
+                       and then (P.Flags (Receive_Any)
+                                 or else P.Flags (Receive_Cap)));
+                  Set (Waiting_Reply_Flag, P.Flags (Wait_Reply));
+                  Set (Waiting_Page_Flag,
+                       P.Flags (Fault_Pending)
+                       or else P.Flags (Checkpoint_Page_Fault));
+
+                  R := (Oid         => Rose.Words.Word_64 (P.Oid),
+                        Name        => P.Name,
+                        State       =>
+                          Rose.Words.Word_8 (Process_State'Pos (P.State)),
+                        Priority    =>
+                          Rose.Words.Word_8 (Process_Priority'Pos
+                                               (P.Priority)),
+                        Flags       => Flags,
+                        Reserved    => 0,
+                        CPU_Ticks   => P.CPU_Ticks,
+                        Invocations => P.Invocations,
+                        Received    => P.Received,
+                        Age_Ticks   => Now - P.Created_Tick);
+               end;
+            end if;
+         end;
+      end loop;
+   end Read_Processes;
+
    -------------
    -- Receive --
    -------------
@@ -3389,6 +3503,7 @@ package body Rose.Kernel.Processes is
                   then
                      Queue_Message;
                   else
+                     To.Received := To.Received + 1;
                      Send_Cap (From_Process_Id, To_Process_Id,
                                Sender_Cap, Sender_Cap, Send_Params);
                   end if;
@@ -3702,6 +3817,8 @@ package body Rose.Kernel.Processes is
    procedure Start_Invocation (Pid : Process_Id) is
       P : Kernel_Process_Entry renames Process_Table (Pid);
    begin
+      P.Invocations := P.Invocations + 1;
+
       --  Receive sets both again if this invocation receives. Until then
       --  the process's state may say Blocked, and its last receive cap is
       --  still there, but it isn't receiving: a message or signal sent to

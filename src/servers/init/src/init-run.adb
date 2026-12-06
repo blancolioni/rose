@@ -301,6 +301,17 @@ package body Init.Run is
               (Console_Stream_Cap, "init: dma test failed" & NL);
          end if;
 
+         --  The kernel's process table, for observing the system (ADR
+         --  0054).
+
+         if not Init.Self_Tests.Process_Readings_Test
+           (Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap,
+               "init: process readings test failed" & NL);
+         end if;
+
          --  The pci server's interfaces and init's PCI grants (#292).
 
          if not Init.Self_Tests.PCI_Test

@@ -65,6 +65,16 @@ package Init.Self_Tests is
    function DMA_Test
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean;
+
+   function Process_Readings_Test
+     (Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Read the kernel's process table with the Process_Readings cap (ADR
+   --  0054), a page at a time, and check that idle and init are there,
+   --  that init has invoked caps, and that the ticks charged to the
+   --  processes add up to no more than the clock's count; and that a
+   --  call with no buffer is refused. It reports each check on
+   --  Standard_Output, and is True if they all passed.
    --  Grant init two DMA pages (#291), as a device-pages request does,
    --  map them, and check that they hold what is written to them; and
    --  check that a grant that overlaps them for another owner is refused,

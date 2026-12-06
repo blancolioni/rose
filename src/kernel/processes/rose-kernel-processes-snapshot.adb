@@ -533,6 +533,10 @@ package body Rose.Kernel.Processes.Snapshot is
          FPU_Bytes := Item.FPU_State;
          P.Signals := Item.Signals;
          P.Orphan_Reply_Count := 0;
+         P.CPU_Ticks := Item.CPU_Ticks;
+         P.Invocations := Item.Invocations;
+         P.Received := Item.Received;
+         P.Created_Tick := Current_Tick - Item.Age_Ticks;
 
          for I in Page_Range_Index loop
             declare
@@ -1067,6 +1071,10 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.FPU_Valid := (if P.FPU_Valid then 1 else 0);
       Item.FPU_State := FPU_Bytes;
       Item.Signals := P.Signals;
+      Item.CPU_Ticks := P.CPU_Ticks;
+      Item.Invocations := P.Invocations;
+      Item.Received := P.Received;
+      Item.Age_Ticks := Current_Tick - P.Created_Tick;
 
       for I in Page_Range_Index loop
          declare
