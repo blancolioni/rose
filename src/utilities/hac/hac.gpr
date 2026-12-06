@@ -8,10 +8,9 @@
 --  (hac_sys-targets-amd64_windows_console_fasm) stays in, since hac's
 --  own command line, HAC_Pkg, offers it.
 --
---  For now it builds hac for the host, which "make test-host" tests with
---  HAC's own tests (scripts/test-hac). The hac command for Rose needs
---  units that the userland run-time system doesn't have yet (#1425); its
---  project will extend this one, and so choose the same sources.
+--  It builds hac for the host, which "make test-host" tests with HAC's
+--  own tests (scripts/test-hac). The hac command for Rose is built by
+--  hac_rose.gpr, which must choose the same sources.
 
 project HAC is
 

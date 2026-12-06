@@ -76,6 +76,14 @@ package System.Storage_Pools.Subpools is
    --  Compiler interface. Free an object allocated by
    --  Allocate_Any_Controlled.
 
+   function Header_Size_With_Padding
+     (Alignment : System.Storage_Elements.Storage_Count)
+      return System.Storage_Elements.Storage_Count;
+   --  Compiler interface, as in GNAT: given an arbitrary alignment, the
+   --  size of the header which precedes a controlled object, rounded up
+   --  to a multiple of the alignment. The compiler calls it for an
+   --  allocator of an array of controlled components (#1332).
+
 private
 
    type Root_Subpool is abstract tagged limited null record;

@@ -16,7 +16,8 @@ DRIVERS=command ps2 exec file records directory null_stream kinds vga-console cl
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
     display/settings/background/colour \
-    display/settings/background/placement
+    display/settings/background/placement \
+    $(wildcard samples/hac/*.ad[sb])
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
 # converted to QOI (ADR 0051, sections 3 and 4).
