@@ -193,6 +193,15 @@ petal              bin      save    requires_input_stream
 
 stories/zork1.z3   library  copy
 
+# The display's default settings (ADR 0051, section 4), which init gives
+# the console, and the console trellis. The image is built from GRUB's
+# splash. Each file and directory is a persistent process.
+
+display/README                         library  copy
+display/settings/background/colour     library  copy
+display/settings/background/placement  library  copy
+display/settings/background/image      library  copy
+
 # A list of Core.Files.File_Info, which test-boot sorts at the prompt to
 # see a table of records (#1217). make sample-lists writes it.
 

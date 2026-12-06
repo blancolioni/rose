@@ -12,6 +12,7 @@ with Rose.Words;
 with Rose.Interfaces.Caps.Bank_Constructor;
 with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Commands.Lookup;
+with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Network.Http;
 with Rose.Interfaces.Network.Remote_Hosts;
@@ -136,6 +137,10 @@ package body Surface_Console.Server is
         Rose.Interfaces.Processes.Launch.Launch_Object'Class;
       Cap_Set_Service : in out
         Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class);
+
+   overriding procedure Set_Display_Settings
+     (Item     : in out Console;
+      Settings : in out Rose.Interfaces.Common.Tree.Tree_Object'Class);
 
    overriding function Surface_Console_Cap
      (Item : in out Console)
@@ -861,6 +866,19 @@ package body Surface_Console.Server is
       Surface_Console.Display.Set_Server
         (Server.Launch_Cap, Cap_Set_Service.Bank_Constructor_Cap);
    end Set_Display_Server;
+
+   --------------------------
+   -- Set_Display_Settings --
+   --------------------------
+
+   overriding procedure Set_Display_Settings
+     (Item     : in out Console;
+      Settings : in out Rose.Interfaces.Common.Tree.Tree_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Display.Set_Settings (Settings.Tree_Cap);
+   end Set_Display_Settings;
 
    --------------
    -- Set_Echo --

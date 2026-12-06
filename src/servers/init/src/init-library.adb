@@ -6,11 +6,13 @@ with Rose.Limits;
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Interfaces.Common.Tree.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Screens.Surface_Console.Client;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 
@@ -409,6 +411,57 @@ package body Init.Library is
       Directories (Directory_Count).Path (1 .. Path'Length) := Path;
       Index := Directory_Count;
    end Find_Or_Launch;
+
+   ---------------------------
+   -- Give_Display_Settings --
+   ---------------------------
+
+   procedure Give_Display_Settings
+     (Surface_Console : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+   is
+      Tree_Ancestor : constant := 1;
+      --  Asked for its first ancestor, a Writable_Directory interface cap
+      --  gives Tree (as in Init.Users.Create_System_Directory).
+
+      Params   : aliased Rose.Invocation.Invocation_Record;
+      Settings : Rose.Interfaces.Common.Tree.Client.Tree_Client;
+      Target   : Rose.Interfaces.Screens.Surface_Console.Client
+        .Surface_Console_Client;
+   begin
+      if Surface_Console = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      for Directory of Directories (1 .. Directory_Count) loop
+         if Directory.Path (1 .. Directory.Last) = Display_Settings_Path then
+            Rose.System_Calls.Initialize_Send (Params, Directory.Served);
+            Rose.System_Calls.Send_Word
+              (Params, Rose.Words.Word'(Tree_Ancestor));
+            Rose.System_Calls.Receive_Caps (Params, 1);
+            Rose.System_Calls.Invoke_Capability (Params);
+            exit when Params.Control.Flags (Rose.Invocation.Error);
+
+            --  The console gets its own copy of the Tree cap, so init's
+            --  client is closed. The console's client is not: its Close
+            --  would delete Surface_Console, which init gives the
+            --  supervisor next.
+
+            Rose.Interfaces.Common.Tree.Client.Open
+              (Settings, Params.Caps (0));
+            Rose.Interfaces.Screens.Surface_Console.Client.Open
+              (Target, Surface_Console);
+            Rose.Interfaces.Screens.Surface_Console.Client
+              .Set_Display_Settings (Target, Settings);
+            Rose.Interfaces.Common.Tree.Client.Close (Settings);
+            return;
+         end if;
+      end loop;
+
+      Init.Calls.Send_String
+        (Console,
+         "init: no display settings in the library" & Character'Val (10));
+   end Give_Display_Settings;
 
    ----------------------
    -- Launch_Directory --

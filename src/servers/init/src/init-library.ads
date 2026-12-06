@@ -63,4 +63,18 @@ package Init.Library is
    --  no file has been copied, or null, which Console says, if it can't be
    --  launched.
 
+   Display_Settings_Path : constant String := "display/settings";
+   --  The display's default settings in the library (ADR 0051, section
+   --  4).
+
+   procedure Give_Display_Settings
+     (Surface_Console : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability);
+   --  Give Surface_Console, the console's published interface, the
+   --  directory at Display_Settings_Path in the library, as a Tree, which
+   --  can't change it. Nothing happens if Surface_Console is null, as it
+   --  is for the VGA console. If the library has no such directory,
+   --  because the install copied no settings, Console, a stream, says so,
+   --  and the display server draws its weave.
+
 end Init.Library;

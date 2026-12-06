@@ -17,4 +17,11 @@ interface Screens.Surface_Console : Screens.Lockable_Terminal is
    --  trellis and launched the cap set server, both of which come after
    --  the console. Until then, Ctrl+Alt+D does nothing.
 
+   procedure Set_Display_Settings (Settings : interface Common.Tree);
+   --  The display's default settings, //library/display/settings (ADR
+   --  0051, section 4), which the console gives the display server each
+   --  time it launches it. Init calls this once it has made the library.
+   --  Until then, and if it is never called, the display server has no
+   --  settings, and draws its weave.
+
 end Screens.Surface_Console;
