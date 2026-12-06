@@ -14,7 +14,14 @@ PROJDRIVERS=projects/drivers_$(ARCH).gpr
 DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
-LIBRARY=stories/zork1.z3 samples/files.list
+LIBRARY=stories/zork1.z3 samples/files.list display/README \
+    display/settings/background/colour \
+    display/settings/background/placement
+# The library's files that the build makes, each at its library path below
+# build/library-generated: the display's default image is GRUB's splash,
+# converted to QOI (ADR 0051, sections 3 and 4).
+LIBRARY_GENERATED=display/settings/background/image
+GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -80,7 +87,7 @@ INSTALL_FLAGS=src/servers/restore/src/restore-installer.ads
 
 check-install-list:
 	python3 ./scripts/check-install-list $(INSTALL_LIST) $(INSTALL_FLAGS) \
-	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY)"
+	    "$(DRIVERS)" "$(UTILITIES)" "$(LIBRARY) $(LIBRARY_GENERATED)"
 
 install-list: build/install/list
 
@@ -333,12 +340,25 @@ copy-test-images: replaceable_test
 # The library's files (ADR 0050), at their paths below build/install/
 # library, which is /rose/install/library on the ISO. The directory is made
 # again each time, so that a file taken out of LIBRARY isn't left there.
-library:
+# The files of LIBRARY_GENERATED come from GENERATED_LIBRARY_DIR.
+library: $(addprefix $(GENERATED_LIBRARY_DIR)/,$(LIBRARY_GENERATED))
 	rm -rf build/install/library
 	for f in $(LIBRARY); do \
 	    mkdir -p build/install/library/$$(dirname $$f) && \
 	    cp $$f build/install/library/$$f || exit 1; \
 	done
+	for f in $(LIBRARY_GENERATED); do \
+	    mkdir -p build/install/library/$$(dirname $$f) && \
+	    cp $(GENERATED_LIBRARY_DIR)/$$f build/install/library/$$f \
+	        || exit 1; \
+	done
+
+# The display's default image (ADR 0051, section 4): the same rose as the
+# boot menu's.
+$(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
+    boot/iso/images/rose-splash.png scripts/png-to-qoi.py
+	mkdir -p $(dir $@)
+	python3 ./scripts/png-to-qoi.py $< $@
 
 exports:
 	sh ./scripts/export-elf-trace
