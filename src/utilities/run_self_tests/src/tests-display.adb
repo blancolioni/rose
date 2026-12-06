@@ -1,3 +1,4 @@
+with Ada.Exceptions;
 with Ada.Streams;
 with Ada.Text_IO;
 
@@ -15,19 +16,27 @@ with Rose.Words;
 
 with Rose.Core.Trellis_Client;
 
+with Rose.Interfaces.Files.Writable_Directory.Client;
+with Rose.Interfaces.Files.Writable_File;
+with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Process_Control;
+with Rose.Interfaces.Processes.Process_Control.Client;
 with Rose.Interfaces.Processes.Replacement;
 with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Screens.Display.Client;
 with Rose.Interfaces.Screens.Surface;
+with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Test_Surface.Client;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Storage.Region_Access;
+with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Streams.Reader;
 
+with Tests.Files;
 with Tests.Registry;
 with Tests.Replacement;
 
@@ -106,14 +115,412 @@ package body Tests.Display is
       In_Bank  : Rose.Capabilities.Capability;
       Served   : out Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability;
-      Selector : Natural := 0);
+      Selector : Natural := 0;
+      Settings : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability);
    --  Start trellis on the surface Root, in In_Bank. Served is its
    --  Display, and Control its Replaceable interface, or null caps if it
    --  didn't start. Root is given as a plain Surface, with Selector 0, or
    --  as a Screen, with Selector 1, on which trellis draws the cursor.
+   --  Settings is its Settings tree, if any.
 
    function Weave (X, Y : Natural) return Word_32;
    --  The background's pixel at X, Y: X's root weave.
+
+   ---------------------
+   -- Background_Test --
+   ---------------------
+
+   function Background_Test return Boolean is
+      use Ada.Streams;
+
+      package Directory_Client renames
+        Rose.Interfaces.Files.Writable_Directory.Client;
+
+      subtype Directory_Class is
+        Rose.Interfaces.Files.Writable_Directory
+          .Writable_Directory_Object'Class;
+
+      subtype Display_Client is
+        Rose.Interfaces.Screens.Display.Client.Display_Client;
+
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                    Rose.Interfaces.Storage.Bank.Client.From_Cap
+                      (Rose.System_Calls.Own_Bank.Cap);
+      Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                    Own.Create_Sub_Bank (0, 0);
+      In_Bank   : constant Rose.Capabilities.Capability :=
+                    Test_Bank.Bank_Cap;
+
+      Line_Feed : constant Character := Character'Val (10);
+
+      Image : constant Stream_Element_Array :=
+        (Character'Pos ('q'), Character'Pos ('o'),
+         Character'Pos ('i'), Character'Pos ('f'),
+         0, 0, 0, 4, 0, 0, 0, 2, 4, 0,
+         16#FE#, 16#FF#, 16#00#, 16#00#,            --  opaque red
+         16#FE#, 16#00#, 16#FF#, 16#00#,            --  opaque green
+         16#FF#, 16#00#, 16#00#, 16#FF#, 16#00#,    --  transparent blue
+         16#FF#, 16#FF#, 16#FF#, 16#FF#, 16#80#,    --  half white
+         16#FF#, 16#00#, 16#00#, 16#FF#, 16#FF#,    --  opaque blue
+         16#C2#,                                    --  and three more
+         0, 0, 0, 0, 0, 0, 0, 1);
+      --  A QOI image of 4 by 2: red, green, transparent blue and half
+      --  white, over four of blue.
+
+      Colour : constant Word_32 := 16#0010_2030#;
+
+      --  The test runs in run_self_tests, with the other tests, so it
+      --  closes every client it opens: each holds a cap for each of its
+      --  interface's calls, and the process's caps would run out.
+
+      procedure Close (Directory : in out Directory_Class);
+
+      function Run return Boolean;
+
+      function Text (Item : String) return Stream_Element_Array;
+      --  Item and a line feed, as bytes.
+
+      function With_Trellis
+        (Settings : Rose.Capabilities.Capability;
+         Check    : not null access function
+                      (Address : System.Address;
+                       Display : in out Display_Client;
+                       Control : Rose.Capabilities.Capability)
+                      return Boolean)
+         return Boolean;
+      --  Start a test surface, and trellis on it with Settings, and call
+      --  Check with the root's buffer, mapped at Address, trellis's
+      --  Display and its Replaceable interface. Close all of them
+      --  afterwards. False if trellis didn't start, or Check fails.
+
+      procedure Write
+        (Directory : in out Directory_Class;
+         Name      : String;
+         Data      : Stream_Element_Array);
+      --  Make a file Name in Directory that holds Data.
+
+      -----------
+      -- Close --
+      -----------
+
+      procedure Close (Directory : in out Directory_Class) is
+      begin
+         Directory_Client.Close
+           (Directory_Client.Writable_Directory_Client (Directory));
+      end Close;
+
+      ---------
+      -- Run --
+      ---------
+
+      function Run return Boolean is
+         Good : Directory_Client.Writable_Directory_Client;
+         Bad  : Directory_Client.Writable_Directory_Client;
+
+         function Bad_Settings
+           (Address : System.Address;
+            Display : in out Display_Client;
+            Control : Rose.Capabilities.Capability)
+            return Boolean;
+         --  Step 3: a broken image and an unknown placement take their
+         --  defaults, no image and centre, and the colour fills the root.
+
+         function Good_Settings
+           (Address : System.Address;
+            Display : in out Display_Client;
+            Control : Rose.Capabilities.Capability)
+            return Boolean;
+         --  Steps 1 and 2.
+
+         ------------------
+         -- Bad_Settings --
+         ------------------
+
+         function Bad_Settings
+           (Address : System.Address;
+            Display : in out Display_Client;
+            Control : Rose.Capabilities.Capability)
+            return Boolean
+         is
+            pragma Unreferenced (Display, Control);
+            Screen : Pixel_Array with Import, Address => Address;
+         begin
+            if (for some P of Screen => P /= 16#0040_5060#) then
+               return Fail ("bad settings didn't give the colour");
+            end if;
+            return True;
+         end Bad_Settings;
+
+         -------------------
+         -- Good_Settings --
+         -------------------
+
+         function Good_Settings
+           (Address : System.Address;
+            Display : in out Display_Client;
+            Control : Rose.Capabilities.Capability)
+            return Boolean
+         is
+            Screen : Pixel_Array with Import, Address => Address;
+
+            type Sample is
+               record
+                  X, Y     : Natural;
+                  Expected : Word_32;
+               end record;
+
+            Samples : constant array (Positive range <>) of Sample :=
+              ((0, 0, 16#00FF_0000#),
+               (59, 99, 16#00FF_0000#),
+               (60, 0, 16#0000_FF00#),
+               (159, 50, 16#0000_FF00#),
+               (160, 50, Colour),
+               (259, 50, Colour),
+               (260, 50, 16#0088_9098#),
+               (319, 99, 16#0088_9098#),
+               (0, 100, 16#0000_00FF#),
+               (319, 199, 16#0000_00FF#));
+            --  The half white is (128 * 255 + 127 * C + 127) / 255 of
+            --  each of the colour's channels, C.
+
+            function Right return Boolean;
+            --  Whether the root shows each sample's pixel.
+
+            -----------
+            -- Right --
+            -----------
+
+            function Right return Boolean is
+            begin
+               for S of Samples loop
+                  if Screen (S.Y * Width + S.X) /= S.Expected then
+                     return Fail
+                       ("pixel" & Natural'Image (S.X) & ","
+                        & Natural'Image (S.Y) & " is"
+                        & Word_32'Image (Screen (S.Y * Width + S.X)));
+                  end if;
+               end loop;
+               return True;
+            end Right;
+
+         begin
+            --  Step 1: the image fills 320 by 200, scaled by 100 to 400
+            --  by 200, with 40 cut off on the left: root column X shows
+            --  image column (X + 40) / 100, and root row Y image row
+            --  Y / 100. The colour shows through where the image is
+            --  transparent.
+
+            if not Right then
+               return False;
+            end if;
+
+            --  Step 2: a surface covers the root, and its drawing hides the
+            --  background. A new version takes over, is given the old
+            --  version's settings, and composes the background again,
+            --  which the root shows when the surface goes.
+
+            declare
+               Surface : Surface_Class := Display.Create_Surface (10, 10);
+               Passed  : Boolean := True;
+            begin
+               Draw (Surface, 0, 0, Width, Height, Drawn);
+               if Screen (0) /= Drawn then
+                  Passed := Fail ("the surface's drawing isn't on the root");
+               elsif not Replace_Trellis (Control) then
+                  Passed := Fail ("the new version didn't take over");
+               end if;
+
+               --  Closing the client releases the surface.
+
+               Rose.Interfaces.Screens.Surface.Client.Close
+                 (Rose.Interfaces.Screens.Surface.Client.Surface_Client
+                    (Surface));
+
+               if Passed and then not Right then
+                  Passed := Fail ("after the new version took over");
+               end if;
+               return Passed;
+            end;
+         end Good_Settings;
+
+         Passed : Boolean;
+
+      begin
+         Good.Open (Tests.Registry.Launch_Directory (In_Bank));
+         Bad.Open (Tests.Registry.Launch_Directory (In_Bank));
+         if Good.Writable_Directory_Cap = Rose.Capabilities.Null_Capability
+           or else Bad.Writable_Directory_Cap
+             = Rose.Capabilities.Null_Capability
+         then
+            return Fail ("no directory server");
+         end if;
+
+         declare
+            Background : Directory_Class :=
+              Good.Create_Directory ("background");
+         begin
+            Write (Background, "colour", Text ("#102030"));
+            Write (Background, "image", Image);
+            Write (Background, "placement", Text ("fill"));
+            Close (Background);
+         end;
+
+         declare
+            Background : Directory_Class :=
+              Bad.Create_Directory ("background");
+         begin
+            Write (Background, "colour", Text ("#405060"));
+            Write (Background, "image", Text ("not an image"));
+            Write (Background, "placement", Text ("sideways"));
+            Close (Background);
+         end;
+
+         Passed := With_Trellis (Good.Tree_Cap, Good_Settings'Access)
+           and then With_Trellis (Bad.Tree_Cap, Bad_Settings'Access);
+
+         Directory_Client.Close (Good);
+         Directory_Client.Close (Bad);
+         return Passed;
+      end Run;
+
+      ----------
+      -- Text --
+      ----------
+
+      function Text (Item : String) return Stream_Element_Array is
+         Result : Stream_Element_Array (1 .. Item'Length + 1);
+      begin
+         for I in Item'Range loop
+            Result (Stream_Element_Offset (I - Item'First + 1)) :=
+              Character'Pos (Item (I));
+         end loop;
+         Result (Result'Last) := Character'Pos (Line_Feed);
+         return Result;
+      end Text;
+
+      ------------------
+      -- With_Trellis --
+      ------------------
+
+      function With_Trellis
+        (Settings : Rose.Capabilities.Capability;
+         Check    : not null access function
+                      (Address : System.Address;
+                       Display : in out Display_Client;
+                       Control : Rose.Capabilities.Capability)
+                      return Boolean)
+         return Boolean
+      is
+         Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                      Tests.Registry.Launcher ("memory_surface");
+         Process  : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
+         Root     : Rose.Interfaces.Screens.Test_Surface.Client
+           .Test_Surface_Client;
+         Served   : Rose.Capabilities.Capability;
+         Control  : Rose.Capabilities.Capability;
+         Display  : Display_Client;
+         Passed   : Boolean;
+      begin
+         Rose.Interfaces.Screens.Test_Surface.Client.Open
+           (Root, Process.Published_Interface);
+         Start_Trellis
+           (Root.Surface_Cap, In_Bank, Served, Control,
+            Settings => Settings);
+
+         if Served = Rose.Capabilities.Null_Capability
+           or else Control = Rose.Capabilities.Null_Capability
+         then
+            Passed := Fail ("trellis didn't start with settings");
+         else
+            Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
+
+            declare
+               Root_Buffer : Rose.Interfaces.Storage.Region_Access
+                 .Region_Access_Object'Class := Root.Get_Buffer;
+               Address     : constant System.Address :=
+                               Rose.Shared_Regions.Map (Root_Buffer);
+            begin
+               begin
+                  Passed := Check (Address, Display, Control);
+               exception
+                  when E : others =>
+                     Passed := Fail
+                       (Ada.Exceptions.Exception_Name (E) & ": "
+                        & Ada.Exceptions.Exception_Message (E));
+               end;
+               Rose.Shared_Regions.Unmap (Address);
+               Rose.Interfaces.Storage.Region_Access.Client.Close
+                 (Rose.Interfaces.Storage.Region_Access.Client
+                    .Region_Access_Client (Root_Buffer));
+            end;
+
+            Rose.Interfaces.Screens.Display.Client.Close (Display);
+            Rose.System_Calls.Delete_Cap (Control);
+         end if;
+
+         Rose.Interfaces.Screens.Test_Surface.Client.Close (Root);
+         Rose.Interfaces.Processes.Process_Control.Client.Close
+           (Rose.Interfaces.Processes.Process_Control.Client
+              .Process_Control_Client (Process));
+         Rose.Interfaces.Processes.Launch.Client.Close
+           (Rose.Interfaces.Processes.Launch.Client.Launch_Client
+              (Surfaces));
+         return Passed;
+      end With_Trellis;
+
+      -----------
+      -- Write --
+      -----------
+
+      procedure Write
+        (Directory : in out Directory_Class;
+         Name      : String;
+         Data      : Stream_Element_Array)
+      is
+         File : Rose.Interfaces.Files.Writable_File
+           .Writable_File_Object'Class := Directory.Create_File (Name);
+      begin
+         Tests.Files.Append (File, Data);
+         Rose.Interfaces.Files.Writable_File.Client.Close
+           (Rose.Interfaces.Files.Writable_File.Client
+              .Writable_File_Client (File));
+      end Write;
+
+      Passed : Boolean;
+
+   begin
+      Ada.Text_IO.Put ("Background test");
+
+      if Rose.System_Calls.Create_Signal_Capability
+        = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put (" (skipped: no Create_Signal cap)");
+         Test_Bank.Destroy;
+         return True;
+      end if;
+
+      --  Step 2 replaces trellis, so the test needs the Replacer. Without
+      --  it, on the installed system, the process limit is near too
+      --  (#1440).
+
+      if Tests.Registry.Replacer = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no Replacer)");
+         Test_Bank.Destroy;
+         return True;
+      end if;
+
+      begin
+         Passed := Run;
+      exception
+         when others =>
+            Test_Bank.Destroy;
+            raise;
+      end;
+      Test_Bank.Destroy;
+      return Passed;
+   end Background_Test;
 
    -----------------
    -- Cursor_Test --
@@ -1064,6 +1471,7 @@ package body Tests.Display is
                   Create_Signal   => Null_Cap,
                   Cap_Set_Service => Null_Cap,
                   Root            => Null_Cap,
+                  Settings        => Null_Cap,
                   Served          => Served,
                   Lock            => Lock,
                   Control         => New_Control,
@@ -1095,7 +1503,9 @@ package body Tests.Display is
       In_Bank  : Rose.Capabilities.Capability;
       Served   : out Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability;
-      Selector : Natural := 0)
+      Selector : Natural := 0;
+      Settings : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
    is
       Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
                   Tests.Registry.Launcher ("trellis");
@@ -1108,6 +1518,7 @@ package body Tests.Display is
          Cap_Set_Service => Tests.Registry.Cap_Sets,
          Root            => Root,
          Root_Selector   => Selector,
+         Settings        => Settings,
          Served          => Served,
          Lock            => Lock,
          Control         => Control);
