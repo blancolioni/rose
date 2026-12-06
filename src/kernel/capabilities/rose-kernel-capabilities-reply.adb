@@ -19,7 +19,7 @@ package body Rose.Kernel.Capabilities.Reply is
                    Rose.Kernel.Processes.Current_Process_Id;
       To_Pid   : constant Rose.Kernel.Processes.Process_Id :=
                    Rose.Kernel.Processes.To_Process_Id
-                     (Cap.Payload);
+                     (Rose.Capabilities.Layout.Object_Of (Cap));
    begin
       if To_Pid = Rose.Kernel.Processes.Null_Process_Id
         or else not Rose.Kernel.Processes.Is_Blocked_On_Reply (To_Pid)

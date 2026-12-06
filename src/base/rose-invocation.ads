@@ -156,8 +156,7 @@ is
          Reply_Cap      : Rose.Capabilities.Capability := 0;
          Endpoint       : Rose.Objects.Endpoint_Id     := 0;
          Identifier     : Rose.Objects.Capability_Identifier := 0;
-         Unused         : Word_16 := 0;
-         Data           : Parameter_Words := (others => 0);
+         Data          : Parameter_Words := (others => 0);
          Caps           : Capability_Words := (others => 0);
          Buffer_Address : System.Address := System.Null_Address;
          Buffer_Length  : System.Storage_Elements.Storage_Count := 0;
@@ -174,8 +173,7 @@ is
          Cap            at   4 range  0 .. 31;
          Reply_Cap      at   8 range  0 .. 31;
          Endpoint       at  12 range  0 .. 63;
-         Identifier     at  20 range  0 .. 15;
-         Unused         at  20 range 16 .. 31;
+         Identifier     at  20 range  0 .. 31;
          Data           at  24 range  0 .. 8 * 32 - 1;
          Caps           at  56 range  0 .. 4 * 32 - 1;
          Buffer_Address at  72 range  0 .. 31;

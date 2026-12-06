@@ -145,9 +145,9 @@ package body Rose.Kernel.Processes.Snapshot is
          Layout : constant Capability_Layout := Cap_Layout (Pid, Cap);
       begin
          if Layout.Header.Cap_Type = Endpoint_Cap
-           and then Rose.Objects.Is_Process_Object_Id (Layout.Payload)
+           and then Rose.Objects.Is_Process_Object_Id (Object_Of (Layout))
          then
-            return To_Process_Id (Layout.Payload);
+            return To_Process_Id (Object_Of (Layout));
          else
             return Null_Process_Id;
          end if;
@@ -171,7 +171,7 @@ package body Rose.Kernel.Processes.Snapshot is
                Layout : constant Capability_Layout := Cap_Layout (Pid, Cap);
             begin
                if Layout.Header.Cap_Type = Reply_Cap
-                 and then To_Process_Id (Layout.Payload) = Null_Process_Id
+                 and then To_Process_Id (Object_Of (Layout)) = Null_Process_Id
                then
                   Delete_Cap (Pid, Cap);
                   Deleted := Deleted + 1;
@@ -220,7 +220,7 @@ package body Rose.Kernel.Processes.Snapshot is
                Layout : constant Capability_Layout := Cap_Layout (Pid, Cap);
             begin
                if Layout.Header.Cap_Type = Reply_Cap
-                 and then Layout.Payload = Caller
+                 and then Object_Of (Layout) = Caller
                then
                   Delete_Cap (Pid, Cap);
                end if;
@@ -248,7 +248,7 @@ package body Rose.Kernel.Processes.Snapshot is
                Layout : constant Capability_Layout := Cap_Layout (Pid, Cap);
             begin
                if Layout.Header.Cap_Type = Reply_Cap
-                 and then Layout.Payload = Caller
+                 and then Object_Of (Layout) = Caller
                then
                   return True;
                end if;

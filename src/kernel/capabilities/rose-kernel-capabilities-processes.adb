@@ -20,7 +20,7 @@ package body Rose.Kernel.Capabilities.Processes is
    is
       Pid : constant Rose.Kernel.Processes.Process_Id :=
               Rose.Kernel.Processes.To_Process_Id
-                (Cap.Payload);
+                (Rose.Capabilities.Layout.Object_Of (Cap));
       Current_Pid : constant Rose.Kernel.Processes.Process_Id :=
                       Rose.Kernel.Processes.Current_Process_Id;
    begin
@@ -107,7 +107,8 @@ package body Rose.Kernel.Capabilities.Processes is
                                 Endpoint =>
                                   Endpoints (First + I - 1).Endpoint,
                                 others   => <>),
-                           Payload => Cap.Payload));
+                           Payload =>
+                             Rose.Capabilities.Layout.Object_Of (Cap)));
                   end loop;
 
                   Params.Control.Flags :=
@@ -129,7 +130,7 @@ package body Rose.Kernel.Capabilities.Processes is
             --  (ADR 0006).
 
             Rose.Kernel.Processes.Raise_Signal
-              (Pid, Natural (Cap.Header.Identifier));
+              (Pid, Natural (Rose.Capabilities.Layout.Identifier_Of (Cap)));
             Params.Control.Flags :=
               (Rose.Invocation.Reply => True, others => False);
             Rose.Kernel.Processes.Set_Current_State
@@ -166,7 +167,8 @@ package body Rose.Kernel.Capabilities.Processes is
 
          when Kill_Process_Endpoint =>
             Rose.Boot.Console.Put ("Killing: ");
-            Rose.Boot.Console.Put (Natural (Cap.Payload));
+            Rose.Boot.Console.Put
+              (Natural (Rose.Capabilities.Layout.Object_Of (Cap)));
             Rose.Boot.Console.New_Line;
 
             Rose.Kernel.Processes.Kill_Process (Pid);
@@ -177,7 +179,8 @@ package body Rose.Kernel.Capabilities.Processes is
          when Start_Process_Endpoint =>
 
             Rose.Boot.Console.Put ("starting process ");
-            Rose.Boot.Console.Put (Natural (Cap.Payload));
+            Rose.Boot.Console.Put
+              (Natural (Rose.Capabilities.Layout.Object_Of (Cap)));
             Rose.Boot.Console.Put (" at ");
             Rose.Boot.Console.Put (Params.Data (0));
             Rose.Boot.Console.New_Line;
@@ -188,7 +191,7 @@ package body Rose.Kernel.Capabilities.Processes is
             Params.Control.Flags :=
               (Rose.Invocation.Reply => True, others => False);
             Rose.Invocation.Send_Object_Id
-              (Params.all, Cap.Payload);
+              (Params.all, Rose.Capabilities.Layout.Object_Of (Cap));
 
             Rose.Kernel.Processes.Set_Current_State
               (Rose.Kernel.Processes.Current_Process_Id,

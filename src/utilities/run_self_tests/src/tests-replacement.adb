@@ -141,13 +141,13 @@ package body Tests.Replacement is
       end if;
 
       --  The number of identifiers, a Natural, little-endian, and then
-      --  each identifier in two bytes.
+      --  each identifier in four bytes (#1228).
 
       for I in reverse Stream_Element_Offset range 1 .. 4 loop
          Count := Count * 256
            + Stream_Element_Offset (State (State'First + Header + I - 1));
       end loop;
-      Start := State'First + Header + 4 + 2 * Count;
+      Start := State'First + Header + 4 + 4 * Count;
       if Start > State'Last + 1 then
          return State;
       end if;

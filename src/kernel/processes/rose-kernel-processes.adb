@@ -909,7 +909,8 @@ package body Rose.Kernel.Processes is
             then
                declare
                   Caller : constant Process_Id :=
-                    To_Process_Id (Layout.Payload);
+                    To_Process_Id
+                      (Rose.Capabilities.Layout.Object_Of (Layout));
                begin
                   if Caller /= Null_Process_Id
                     and then Caller /= Pid
@@ -3100,7 +3101,6 @@ package body Rose.Kernel.Processes is
                 (Cap_Type         => Rose.Capabilities.Layout.Kernel_Cap,
                  Single_Use       => True,
                  Endpoint         => 5,
-                 Identifier       => 0,
                  others           => <>),
               Payload => 0));
 
@@ -3933,10 +3933,9 @@ package body Rose.Kernel.Processes is
       function Mem_Identifier
         (Oid : Rose.Objects.Object_Id)
          return Rose.Objects.Capability_Identifier;
-      --  Rose.Objects.Process_Identifier (Oid), without its 64-bit
-      --  division, which the kernel has no support for: 2 ** 16 is 1
-      --  modulo 2 ** 16 - 1, so Oid is congruent to the sum of its four
-      --  16-bit digits.
+      --  Rose.Objects.Process_Identifier (Oid): the object id itself,
+      --  which fits, since a process's object id is at most 32 bits
+      --  (#1228).
 
       ----------
       -- Fail --
@@ -3959,16 +3958,7 @@ package body Rose.Kernel.Processes is
       function Mem_Identifier
         (Oid : Rose.Objects.Object_Id)
          return Rose.Objects.Capability_Identifier
-      is
-         Sum : Rose.Words.Word_32 := 0;
-         X   : Rose.Objects.Object_Id := Oid;
-      begin
-         for Digit in 1 .. 4 loop
-            Sum := Sum + Rose.Words.Word_32 (X and 16#FFFF#);
-            X := X / 2 ** 16;
-         end loop;
-         return Rose.Objects.Capability_Identifier (Sum mod (2 ** 16 - 1) + 1);
-      end Mem_Identifier;
+      is (Rose.Objects.Capability_Identifier (Oid and 16#FFFF_FFFF#));
 
    begin
       Success := False;
@@ -4120,7 +4110,7 @@ package body Rose.Kernel.Processes is
                   J      : constant Rose.Objects.Endpoint_Index :=
                              Layout.Header.Endpoint;
                begin
-                  if Layout.Payload = New_Oid
+                  if Object_Of (Layout) = New_Oid
                     and then (Layout.Header.Cap_Type = Endpoint_Cap
                               or else Layout.Header.Cap_Type = Receive_Cap)
                   then
@@ -4145,7 +4135,8 @@ package body Rose.Kernel.Processes is
                         end if;
                         Layout.Header.Endpoint := Map (J);
                      end if;
-                     Layout.Payload := Old_Oid;
+                     Layout.Payload :=
+                       Process_Payload (Old_Oid, Identifier_Of (Layout));
                      Set_Cap (New_Pid, Cap, Layout);
 
                   --  Mem's caps for a process have an identifier from the
@@ -4155,11 +4146,12 @@ package body Rose.Kernel.Processes is
 
                   elsif Mem_Process /= Null_Process_Id
                     and then Layout.Header.Cap_Type = Endpoint_Cap
-                    and then Layout.Payload = Process_Table (Mem_Process).Oid
-                    and then Layout.Header.Identifier
-                      = Mem_Identifier (New_Oid)
+                    and then Object_Of (Layout)
+                      = Process_Table (Mem_Process).Oid
+                    and then Identifier_Of (Layout) = Mem_Identifier (New_Oid)
                   then
-                     Layout.Header.Identifier := Mem_Identifier (Old_Oid);
+                     Layout :=
+                       With_Identifier (Layout, Mem_Identifier (Old_Oid));
                      Set_Cap (New_Pid, Cap, Layout);
                   end if;
                end;
@@ -4554,7 +4546,8 @@ package body Rose.Kernel.Processes is
                then
                   declare
                      Caller : constant Process_Id :=
-                       To_Process_Id (Layout.Payload);
+                       To_Process_Id
+                         (Rose.Capabilities.Layout.Object_Of (Layout));
                   begin
                      if Caller /= Null_Process_Id
                        and then Caller /= Pid

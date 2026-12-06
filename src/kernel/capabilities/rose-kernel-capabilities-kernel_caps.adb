@@ -1120,7 +1120,6 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
            Capability_Header'
              (Cap_Type         => Process_Cap,
               Endpoint         => Endpoint,
-              Identifier       => 0,
               others           => <>),
          Payload =>
            Rose.Kernel.Processes.To_Object_Id (Pid));
@@ -1177,7 +1176,7 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
          return Null_Process_Id;
       end if;
 
-      return To_Process_Id (Layout.Payload);
+      return To_Process_Id (Rose.Capabilities.Layout.Object_Of (Layout));
    end Sent_Process;
 
    -----------------

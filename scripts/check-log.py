@@ -85,9 +85,11 @@ SHARED_PAGE_SAVED = 1
 SHARED_PAGE_RELEASED = 2
 
 STORE_TABLE_MAGIC = 0x53544F5245544231
-STORE_TABLE_VERSION = 7
-MAX_STORE_SLOTS = 255           # Rose.Checkpoints.Max_Store_Slots (#967)
-RETIRED_GENERATION = 127      # Rose.Checkpoints.Retired_Generation (#1220)
+STORE_TABLE_VERSION = 8
+MAX_STORE_SLOTS = 1023          # Rose.Checkpoints.Max_Store_Slots (#1444)
+RETIRED_GENERATION = 2 ** 15 - 1  # Rose.Checkpoints.Retired_Generation
+STORE_HEADER_PAGES = 2          # Rose.Checkpoints.Store_Header_Pages
+MAX_PROCESSES = 96              # Rose.Limits.Max_Processes
 REGIONS_PER_PAGE = PAGE_SIZE // 32
 BANKS_PER_PAGE = PAGE_SIZE // 32
 MAX_TREE_HEIGHT = 7
@@ -407,17 +409,20 @@ def check_store_tables(log, first, last, verbose):
     if bank_count == 0 \
             or bank_pages != (bank_count + BANKS_PER_PAGE - 1) \
             // BANKS_PER_PAGE \
-            or page_count != 1 + region_pages + bank_pages \
+            or page_count != STORE_HEADER_PAGES + region_pages \
+            + bank_pages \
             or first + page_count - 1 > last:
         return False, ("storage tables: %d pages for %d regions and %d "
                        "banks (%d pages)"
                        % (page_count, region_count, bank_count,
                           bank_pages)), 0, regions
 
-    # Each slot's generation (#967), which no region or bank in the
-    # tables can have retired.
-    region_generations = page[56:56 + MAX_STORE_SLOTS]
-    bank_generations = page[56 + MAX_STORE_SLOTS:56 + 2 * MAX_STORE_SLOTS]
+    # Each slot's generation (#967), on the page after the header (#1444),
+    # which no region or bank in the tables can have retired.
+    generations = struct.unpack_from("<%dH" % (2 * MAX_STORE_SLOTS),
+                                     log.page(first + 1))
+    region_generations = generations[:MAX_STORE_SLOTS]
+    bank_generations = generations[MAX_STORE_SLOTS:]
     retired = sum(1 for g in region_generations + bank_generations
                   if g >= RETIRED_GENERATION)
 
@@ -425,7 +430,7 @@ def check_store_tables(log, first, last, verbose):
     # in the table, and the root bank, 1, has none.
     banks = {}
     for i in range(bank_count):
-        record = log.page(first + 1 + region_pages
+        record = log.page(first + STORE_HEADER_PAGES + region_pages
                           + i // BANKS_PER_PAGE)
         index, parent, page_limit, region_limit, _, flags, _ = \
             struct.unpack_from("<IIQIIII", record,
@@ -452,7 +457,8 @@ def check_store_tables(log, first, last, verbose):
     roots = {}
     mapped = 0
     for i in range(region_count):
-        record = log.page(first + 1 + i // REGIONS_PER_PAGE)
+        record = log.page(first + STORE_HEADER_PAGES
+                          + i // REGIONS_PER_PAGE)
         index, root, base, bound, pages, bank = \
             struct.unpack_from("<IIQQII", record,
                                (i % REGIONS_PER_PAGE) * 32)
@@ -604,10 +610,9 @@ def check_entry(log, first, last, verbose, info):
     # The processes the store has queued to end, whose banks and regions
     # are gone, but which the kernel and mem still have (#1174).
     store_page = log.page(kernel_first + kernel_pages)
-    ended_count = min(u32(store_page, 44), MAX_STORE_SLOTS)
+    ended_count = min(u32(store_page, 44), MAX_PROCESSES)
     info["store_ended"] = set(
-        struct.unpack_from("<%dQ" % ended_count, store_page,
-                           56 + 2 * MAX_STORE_SLOTS))
+        struct.unpack_from("<%dQ" % ended_count, store_page, 56))
     if ended_count:
         store += "; %d process%s to end" % (
             ended_count, "" if ended_count == 1 else "es")

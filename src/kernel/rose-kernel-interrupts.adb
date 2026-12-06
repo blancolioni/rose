@@ -198,7 +198,7 @@ package body Rose.Kernel.Interrupts is
          To_Process_Id   => Pid,
          Sender_Cap      => Params.Cap,
          Endpoint        => Layout.Header.Endpoint,
-         Identifier      => Layout.Header.Identifier,
+         Identifier      => Rose.Capabilities.Layout.Identifier_Of (Layout),
          Params          => Params,
          Kind            => Rose.Kernel.Processes.Interrupt);
    end Send_Interrupt_Cap;

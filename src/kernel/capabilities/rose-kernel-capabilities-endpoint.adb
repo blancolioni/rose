@@ -26,7 +26,8 @@ package body Rose.Kernel.Capabilities.Endpoint is
       Params : Rose.Invocation.Invocation_Access)
    is
       use Rose.Kernel.Processes;
-      Oid : constant Rose.Objects.Object_Id := Cap.Payload;
+      Oid : constant Rose.Objects.Object_Id :=
+              Rose.Capabilities.Layout.Object_Of (Cap);
       Pid : constant Rose.Kernel.Processes.Process_Id :=
               (if Rose.Objects.Is_Process_Object_Id (Oid)
                then Rose.Kernel.Processes.To_Process_Id (Oid)
@@ -109,7 +110,7 @@ package body Rose.Kernel.Capabilities.Endpoint is
             Reply_Layout : constant Capability_Layout :=
                              Reply_Capability
                                (To_Object_Id (Current_Process_Id),
-                                Cap.Header.Identifier);
+                                Identifier_Of (Cap));
          begin
             Set_Cap (Pid, Params.Reply_Cap, Reply_Layout);
 
@@ -134,7 +135,7 @@ package body Rose.Kernel.Capabilities.Endpoint is
         (Sender     => Rose.Kernel.Processes.Current_Process_Id,
          Receiver   => Pid,
          Endpoint   => Endpoint_Index,
-         Identifier => Cap.Header.Identifier,
+         Identifier => Rose.Capabilities.Layout.Identifier_Of (Cap),
          Params     => Params);
 
    end Handle;
