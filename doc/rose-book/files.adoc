@@ -72,7 +72,7 @@ A file or directory comes in two forms, and the type of a cap says which right i
 * *The system directory* is made at install, and holds `null`, the null stream: reading it gives end of file, and writing to it succeeds and keeps nothing.
   It also holds `version`, the Rose version and build id, and `views`, the views that the interfaces declare, one to a line as `idle --list-views` writes them (#1226), which petal reads to pass a command the view of its bound (ADR 0048, section 5).
   Init writes both and makes them read-only.
-* *The library* (ADR 0050) holds what comes with Rose, such as `stories/zork1.z3`, the story that `aragain` plays (#1039).
+* *The library* (ADR 0050) holds what comes with Rose, such as `stories/zork1.z3`, the story that `aragain` plays (#1039), and `display/settings`, the display's default background (ADR 0051; see <<The Background>>).
   The installer copies the files that the install list's `library` lines name, makes each one read-only, and links the library into the system directory as `library`.
   Petal names it `library` too, so `//library/stories/zork1.z3` and `//system/library/stories/zork1.z3` are the same file, and nobody can change it or add to the library.
   A user's own content goes in their home.

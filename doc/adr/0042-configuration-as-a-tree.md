@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-11-22
-- **Related:** #729 (this decision), #730 (the base interfaces), #731 (a configuration server), #732 (the `Rose.Configuration` library), [ADR 0010](0010-resources.md) (resources, `Releasable_Reader`), [ADR 0022](0022-display-server.md) (the display server), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0031](0031-updating-an-installation.md) (the interfaces freeze with 0.4.0), [ADR 0034](0034-interface-packages.md) (interface packages), [ADR 0035](0035-system-directory-and-special-files.md) (special files), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0040](0040-package-state.md) (package state), #933 (interfaces before the 0.4.0 tag)
+- **Related:** #729 (this decision), #730 (the base interfaces), #731 (a configuration server), #732 (the `Rose.Configuration` library), [ADR 0010](0010-resources.md) (resources, `Releasable_Reader`), [ADR 0022](0022-display-server.md) (the display server), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0031](0031-updating-an-installation.md) (the interfaces freeze with 0.4.0), [ADR 0034](0034-interface-packages.md) (interface packages), [ADR 0035](0035-system-directory-and-special-files.md) (special files), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0040](0040-package-state.md) (package state), [ADR 0051](0051-display-configuration.md) (display configuration, which replaces the display's `launch/` example), #933 (interfaces before the 0.4.0 tag)
 
 ## Context
 
@@ -81,6 +81,7 @@ end Files.Directory;
 ### 4. Authority comes from caps, not names
 
 - **A configuration doesn't name programs or files for its program to find.** It holds the caps. The display server's `launch/` entries are `Launch` caps, so it never turns a program's name into a process, and can start only what it was given.
+  The display no longer works this way. Its configuration holds only data, the background, and what starts on the display is a petal script in the user's home (ADR 0051, section 6), because every window belongs to a session. The example still holds for other programs.
 - **Whoever starts a program builds its configuration** and puts in the caps it holds. The program can do no more than that. These caps are an ordinary grant from the caller, at run time, like a directory it passes, so ADR 0002's rule that the caller supplies a command's caps still holds.
 - **Cap entries are `Other` to a `Tree`.** The configuration server's interface, which descends from `Tree`, adds `Get_Cap (Index) return Capability` and says which of its other entries are caps (#731).
 - **A cap entry isn't checked against a type** before the program uses it. The configuration comes from whoever launched the program, who already decides every cap it has, so a cap of the wrong type is a bug in the launcher and not an attack. When the kernel can say what a cap is (#1038), the library checks it, and raises on a mismatch.

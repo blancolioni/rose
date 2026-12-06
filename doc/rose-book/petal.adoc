@@ -337,6 +337,7 @@ Render writes the list as a table, in its display form (ADR 0049):
 petal> list //library
 name     kind       size
 stories  directory   0 B
+display  directory   0 B
 samples  directory   0 B
 ----
 
@@ -361,6 +362,7 @@ petal> list //library | sort -r name
 name     kind       size
 stories  directory   0 B
 samples  directory   0 B
+display  directory   0 B
 ----
 
 Petal binds every command of the pipeline before any of them starts, so a mistake anywhere in the line is reported, and nothing runs.
@@ -390,6 +392,7 @@ A generic command such as `sort` reads the records of the command before it, and
 ----
 petal> list //library | cat
 {"name":"stories","kind":"directory","size":0}
+{"name":"display","kind":"directory","size":0}
 {"name":"samples","kind":"directory","size":0}
 ----
 
