@@ -658,7 +658,7 @@ package body Restore.Checkpoints is
             if (I - 1) mod Rose.Checkpoints.Regions_Per_Page = 0
               and then not Read
                 (Reader, Checkpoint,
-                 Base + Kernel_Pages + 2
+                 Base + Kernel_Pages + 1 + Rose.Checkpoints.Store_Header_Pages
                  + (I - 1) / Rose.Checkpoints.Regions_Per_Page)
             then
                Fail ("cannot read the storage tables");

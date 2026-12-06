@@ -79,15 +79,15 @@ package Rose.Server is
    --  An identifier for a new object, unique in the process among the
    --  identifiers in use, so that the objects of every server package in
    --  the process can be told apart (idle#84). It is never 0, the
-   --  identifier of an endpoint that is not instanced. A freed identifier
-   --  is given out again only after every other one has been. Raises
-   --  Constraint_Error if all are in use.
+   --  identifier of an endpoint that is not instanced. No identifier is
+   --  given out twice, so a cap that outlives its object can reach no
+   --  other (#1228). Raises Constraint_Error once all 2 ** 32 - 1 have
+   --  been given out.
 
    procedure Free_Identifier
      (Identifier : Rose.Objects.Capability_Identifier);
-   --  Identifier can be given out again. Call it only once every cap
-   --  with Identifier has been rescinded, so that none can reach the next
-   --  object to have it.
+   --  Identifier is no longer in use, and Write_Identifiers leaves it
+   --  out. It is not given out again.
 
    --  A new version of a replaceable server gives its objects the
    --  identifiers that they had in the old version, which clients' caps

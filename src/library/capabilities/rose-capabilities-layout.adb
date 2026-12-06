@@ -17,9 +17,8 @@ is
         (Header  => Capability_Header'
            (Cap_Type    => Endpoint_Cap,
             Endpoint    => Endpoint,
-            Identifier  => Identifier,
             others      => <>),
-         Payload => Oid);
+         Payload => Process_Payload (Oid, Identifier));
    end Endpoint_Capability;
 
    ------------------------
@@ -37,7 +36,7 @@ is
            (Cap_Type    => Receive_Cap,
             Endpoint    => Endpoint,
             others      => <>),
-         Payload => Oid);
+         Payload => Process_Payload (Oid, 0));
    end Receive_Capability;
 
 end Rose.Capabilities.Layout;

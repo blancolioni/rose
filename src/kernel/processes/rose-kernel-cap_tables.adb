@@ -114,7 +114,7 @@ is
 
    procedure Lemma_Count_Wraps
      (Count    : Rose.Objects.Rescinded_Count;
-      Rescinds : Natural)
+      Rescinds : Rose.Words.Word_64)
    is
    begin
       null;
@@ -248,7 +248,13 @@ is
                        Rose.Kernel.Cap_Slots.Image
             with Ghost;
          begin
-            Layout.Header.Identifier := Identifier;
+            if Rose.Capabilities.Layout.Has_Identifier
+              (Layout.Header.Cap_Type)
+            then
+               Layout.Payload :=
+                 Rose.Capabilities.Layout.Process_Payload
+                   (Layout.Payload, Identifier);
+            end if;
             Rose.Kernel.Cap_Slots.Write (Page, Slot, Layout);
             Lemma_Frame (Table, Cap, Before, Layout);
          end;

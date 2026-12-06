@@ -303,11 +303,12 @@ package Rose.Checkpoints is
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 
-   --  The storage server's part comes next: a header page, then its
-   --  regions, Regions_Per_Page to a page.  A region is saved with its
-   --  index, which the caps for it carry as their identifier, its pages
-   --  Base .. Bound - 1, Root, the index of the region that the pages
-   --  were reserved for, which is its own unless it is a subregion, and
+   --  The storage server's part comes next: a header page, a page of
+   --  generations, then its regions, Regions_Per_Page to a page.  A
+   --  region is saved with its index, which the caps for it carry as
+   --  their identifier, its pages Base .. Bound - 1, Root, the index of
+   --  the region that the pages were reserved for, which is its own
+   --  unless it is a subregion, and
    --  Pages, how many of its pages have space on a backing store, which
    --  only a region that is its own root counts.  A region's pages are
    --  the page ids from the header's Next_Page on, never used again.
@@ -330,38 +331,55 @@ package Rose.Checkpoints is
    --
    --  A region or a bank is in a slot, 1 .. Max_Store_Slots, and the
    --  identifier that its caps carry is its slot and the slot's
-   --  generation: slot + 256 * generation (#967).  Releasing a region, or
-   --  destroying a bank, moves its slot to the next generation, so the
-   --  caps to it don't reach the next region or bank in the slot.  A slot
-   --  that reaches Retired_Generation is never used again (ADR 0010,
-   --  section 3).  The header has the generation of every slot, used or
-   --  not, so that a restore doesn't make old caps work again.  The
-   --  tables' index of a region or bank is its slot.
+   --  generation: slot + Store_Generation_Unit * generation (#967,
+   --  #1444).  Releasing a region, or destroying a bank, moves its slot
+   --  to the next generation, so the caps to it don't reach the next
+   --  region or bank in the slot.  A slot that reaches Retired_Generation
+   --  is never used again (ADR 0010, section 3).  The page after the
+   --  header has the generation of every slot, used or not, so that a
+   --  restore doesn't make old caps work again; the regions start after
+   --  it (Store_Header_Pages).  The tables' index of a region or bank is
+   --  its slot.
    --
    --  Version 3 replaced the space of each region and its fresh pages
    --  with the map, version 4 added the banks, version 5 replaced the
-   --  map with the tree on the backing stores, and version 6 added the
-   --  generations.  A version of 0 is a table whose tree couldn't be
-   --  written, which can't be restored.
+   --  map with the tree on the backing stores, version 6 added the
+   --  generations, and version 8 moved them to a page of their own, of
+   --  16 bits each, for 1023 slots (#1444).  A version of 0 is a table
+   --  whose tree couldn't be written, which can't be restored.
 
    Store_Table_Magic   : constant := 16#5354_4F52_4554_4231#;
-   Store_Table_Version : constant := 7;
+   Store_Table_Version : constant := 8;
 
-   Max_Store_Slots    : constant := 255;
-   Retired_Generation : constant := 127;
-   --  127, not 255, so that every region's and bank's identifier is
-   --  below 16#8000#: the store's dependents have the identifiers above
-   --  it, and a call to Release, which regions and dependents share, is
-   --  given to the one that owns its identifier (#1220). A wider
-   --  identifier would allow more (#1228).
+   Max_Store_Slots       : constant := 1023;
+   Store_Generation_Unit : constant := 2 ** 16;
+   Retired_Generation    : constant := 2 ** 15 - 1;
+   --  Every region's and bank's identifier is below 2 ** 31: the store's
+   --  dependents have the identifiers from there, and a call to Release,
+   --  which regions and dependents share, is given to the one that owns
+   --  its identifier (#1220).
+
+   Store_Header_Pages : constant := 2;
+   --  The header and the generations: the regions start after them.
 
    type Store_Generations is
-     array (1 .. Max_Store_Slots) of Rose.Words.Word_8
-     with Pack, Size => Max_Store_Slots * 8;
+     array (1 .. Max_Store_Slots) of Rose.Words.Word_16
+     with Pack, Size => Max_Store_Slots * 16;
+
+   type Store_Generation_Page is
+      record
+         Region_Generations : Store_Generations := (others => 0);
+         Bank_Generations   : Store_Generations := (others => 0);
+         Reserved           : System.Storage_Elements.Storage_Array
+                                (1 .. Rose.Limits.Page_Size
+                                        - 4 * Max_Store_Slots) :=
+                                  (others => 0);
+      end record
+     with Pack, Size => Rose.Limits.Page_Size * 8;
 
    type Store_Ended_Processes is
-     array (1 .. Max_Store_Slots) of Rose.Words.Word_64
-     with Pack, Size => Max_Store_Slots * 64;
+     array (1 .. Rose.Limits.Max_Processes) of Rose.Words.Word_64
+     with Pack, Size => Rose.Limits.Max_Processes * 64;
    --  The processes that the store has queued for mem to end, because
    --  their banks were destroyed, and that mem hadn't ended when the
    --  store saved its tables (#1174). A restore ends them before any
@@ -384,13 +402,10 @@ package Rose.Checkpoints is
          --  It was always zero before, so a table without them reads
          --  as one with none.
          Tree_Root        : Rose.Words.Word_64 := 0;
-         Region_Generations : Store_Generations := (others => 0);
-         Bank_Generations   : Store_Generations := (others => 0);
          Ended            : Store_Ended_Processes := (others => 0);
          Reserved         : System.Storage_Elements.Storage_Array
                               (1 .. Rose.Limits.Page_Size - 56
-                                      - 2 * Max_Store_Slots
-                                      - 8 * Max_Store_Slots) :=
+                                      - 8 * Rose.Limits.Max_Processes) :=
                                 (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;

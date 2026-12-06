@@ -1,4 +1,5 @@
 with Ada.Containers.Ordered_Maps;
+with Ada.Containers.Ordered_Sets;
 
 with System;
 
@@ -112,16 +113,18 @@ package body Rose.Server is
       Any_Object : Boolean);
    --  Unblock, or Unblock_Endpoint if Any_Object.
 
-   type Identifier_Set is
-     array (Rose.Objects.Capability_Identifier) of Boolean
-     with Pack;
+   package Identifier_Sets is
+     new Ada.Containers.Ordered_Sets
+       (Element_Type => Rose.Objects.Capability_Identifier,
+        "<"          => Rose.Objects."<",
+        "="          => Rose.Objects."=");
 
-   In_Use     : Identifier_Set := (others => False);
+   In_Use     : Identifier_Sets.Set;
    Last_Given : Rose.Objects.Capability_Identifier := 0;
    --  The identifiers of the process's objects, which are its own,
-   --  whichever context serves them (idle#84). New_Identifier goes on
-   --  from the last one it gave out, so a freed identifier is the last to
-   --  be given out again.
+   --  whichever context serves them (idle#84). New_Identifier counts on
+   --  from the last one it gave out and never gives one out again
+   --  (#1228).
 
    -----------------
    -- Add_Handler --
@@ -394,7 +397,7 @@ package body Rose.Server is
      (Identifier : Rose.Objects.Capability_Identifier)
    is
    begin
-      In_Use (Identifier) := False;
+      In_Use.Exclude (Identifier);
    end Free_Identifier;
 
    ----------------------
@@ -486,17 +489,13 @@ package body Rose.Server is
 
    function New_Identifier return Rose.Objects.Capability_Identifier is
       use type Rose.Objects.Capability_Identifier;
-      Candidate : Rose.Objects.Capability_Identifier := Last_Given;
    begin
-      for Count in 1 .. Rose.Objects.Capability_Identifier'Modulus loop
-         Candidate := Candidate + 1;
-         if Candidate /= 0 and then not In_Use (Candidate) then
-            In_Use (Candidate) := True;
-            Last_Given := Candidate;
-            return Candidate;
-         end if;
-      end loop;
-      raise Constraint_Error with "Rose.Server: no identifiers left";
+      if Last_Given = Rose.Objects.Capability_Identifier'Last then
+         raise Constraint_Error with "Rose.Server: no identifiers left";
+      end if;
+      Last_Given := Last_Given + 1;
+      In_Use.Insert (Last_Given);
+      return Last_Given;
    end New_Identifier;
 
    -----------------------
@@ -535,7 +534,7 @@ package body Rose.Server is
       Natural'Read (Stream, Count);
       for I in 1 .. Count loop
          Rose.Objects.Capability_Identifier'Read (Stream, Identifier);
-         In_Use (Identifier) := True;
+         In_Use.Include (Identifier);
          if Identifier > Last_Given then
             Last_Given := Identifier;
          end if;
@@ -1011,19 +1010,10 @@ package body Rose.Server is
    procedure Write_Identifiers
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
    is
-      Count : Natural := 0;
    begin
-      for Used of In_Use loop
-         if Used then
-            Count := Count + 1;
-         end if;
-      end loop;
-
-      Natural'Write (Stream, Count);
-      for Identifier in In_Use'Range loop
-         if In_Use (Identifier) then
-            Rose.Objects.Capability_Identifier'Write (Stream, Identifier);
-         end if;
+      Natural'Write (Stream, Natural (In_Use.Length));
+      for Identifier of In_Use loop
+         Rose.Objects.Capability_Identifier'Write (Stream, Identifier);
       end loop;
    end Write_Identifiers;
 

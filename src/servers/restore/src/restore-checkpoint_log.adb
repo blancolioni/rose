@@ -36,7 +36,7 @@ package body Restore.Checkpoint_Log is
      with Import, Address => Page'Address;
 
    Max_Processes : constant := Rose.Limits.Max_Processes;
-   Max_Regions   : constant := 256;
+   Max_Regions   : constant := Rose.Checkpoints.Max_Store_Slots;
 
    type Region_Range is
       record
@@ -669,7 +669,8 @@ package body Restore.Checkpoint_Log is
 
       if Count > Max_Regions
         or else Store_Pages
-          /= 1 + (Count + Rose.Checkpoints.Regions_Per_Page - 1)
+          /= Rose.Checkpoints.Store_Header_Pages
+             + (Count + Rose.Checkpoints.Regions_Per_Page - 1)
                / Rose.Checkpoints.Regions_Per_Page
                + Bank_Pages
         or else Bank_Count = 0
@@ -686,7 +687,8 @@ package body Restore.Checkpoint_Log is
          if (I - 1) mod Rose.Checkpoints.Regions_Per_Page = 0 then
             Read_Page
               (Reader, Location,
-               First + 1 + (I - 1) / Rose.Checkpoints.Regions_Per_Page, Page);
+               First + Rose.Checkpoints.Store_Header_Pages
+               + (I - 1) / Rose.Checkpoints.Regions_Per_Page, Page);
             if Has_Error then
                Report_Bad_Entry (Location, "cannot read storage tables");
                return False;

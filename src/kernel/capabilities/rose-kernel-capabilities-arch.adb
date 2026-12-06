@@ -19,13 +19,17 @@ package body Rose.Kernel.Capabilities.Arch is
       use type Rose.Objects.Object_Id;
       use type Rose.Objects.Endpoint_Id;
       use Rose.Words;
+      --  The payload holds the first port in bits 0 .. 15, the access
+      --  size in bits 16 .. 17, and the last port in bits 32 .. 47. The
+      --  size was in the header's identifier until #1228.
+
       First_Port : constant Word_16 :=
                      Word_16 (Cap.Payload mod 65536);
       Last_Port  : constant Word_16 :=
                      Word_16 (Cap.Payload / 2 ** 32 mod 65536);
       Size       : constant Port_IO_Size :=
                      Port_IO_Size'Val
-                       (Natural (Cap.Header.Identifier) mod 4);
+                       (Natural (Cap.Payload / 2 ** 16 mod 4));
       Log_Calls : constant Boolean := Log_Port_IO;
 
       procedure Send_To_Encoded_Port (Value : Word);
@@ -123,10 +127,10 @@ package body Rose.Kernel.Capabilities.Arch is
               (Header  =>
                  (Cap_Type   => Rose.Capabilities.Layout.Arch_Cap,
                   Endpoint   => Rose.Objects.Endpoint_Index (Endpoint),
-                  Identifier => Rose.Objects.Capability_Identifier (Size),
                   others     => <>),
                Payload =>
                  Rose.Objects.Object_Id (First)
+               + Rose.Objects.Object_Id (Size) * 2 ** 16
                + Rose.Objects.Object_Id (Last) * 2 ** 32));
 
          Params.Control.Flags :=
