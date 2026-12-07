@@ -9,6 +9,7 @@ private with Rose.Kernel.Cap_Tables;
 private with Rose.Kernel.Derivations;
 private with Rose.Kernel.Interrupts;
 private with Rose.Kernel.Limits;
+private with Rose.Kernel.Page_Table;
 
 package Rose.Kernel.Processes is
 
@@ -897,15 +898,101 @@ private
    function Current_Tick return Rose.Words.Word_64;
    --  The clock's tick count.
 
-   type Kernel_Process_Table is
-     array (Process_Id
-            range 1 .. Rose.Kernel.Limits.Max_Processes)
-     of aliased Kernel_Process_Entry;
+   type Checked_Record is
+      record
+         Address : Rose.Words.Word_32 := 0;
+         Changes : Rose.Kernel.Page_Table.Change_Count := 0;
+         Valid   : Boolean := False;
+      end record;
+   --  For each process, the last invocation record that passed the check,
+   --  and the page table change count then (#717). It is kept out of the
+   --  process entry, so that a checkpoint never saves it.
 
-   type Process_Table_Access is
-     access all Kernel_Process_Table;
+   type Handover_Record is
+      record
+         Held    : Boolean := False;
+         Except  : Rose.Objects.Endpoint_Index := 0;
+         Caller  : Process_Id := Null_Process_Id;
+         Retired : Boolean := False;
+      end record;
 
-   Process_Table : Process_Table_Access;
+   Chunk_Entries : constant := 64;
+   --  The process table is a directory of chunks, each for this many
+   --  pids. A chunk holds a pointer to each pid's entry, and the pid's
+   --  Checked_Record and Handover_Record. Entries are taken from the
+   --  kernel heap one at a time, in pid order, when every existing entry
+   --  is in use, and chunks when their first pid is; neither is given
+   --  back (#1464). So every pid from 1 to Last_Pid has an entry, and
+   --  nothing needs more of the heap at once than an entry, which the
+   --  heap that the memory server adds always has room for.
+
+   Max_Chunks : constant :=
+                  (Rose.Kernel.Limits.Max_Processes + Chunk_Entries - 1)
+                  / Chunk_Entries;
+
+   type Chunk_Index is range 0 .. Max_Chunks - 1;
+   subtype Chunk_Slot is Process_Id range 0 .. Chunk_Entries - 1;
+
+   type Chunk_Entry_Array is
+     array (Chunk_Slot) of Kernel_Process_Access;
+   type Checked_Record_Array is
+     array (Chunk_Slot) of aliased Checked_Record;
+   type Handover_Record_Array is
+     array (Chunk_Slot) of aliased Handover_Record;
+
+   type Process_Chunk is
+      record
+         Entries   : Chunk_Entry_Array;
+         Checked   : Checked_Record_Array;
+         Handovers : Handover_Record_Array;
+      end record;
+
+   type Process_Chunk_Access is access all Process_Chunk;
+
+   Chunks : array (Chunk_Index) of Process_Chunk_Access :=
+              (others => null);
+
+   Last_Pid : Process_Id := 0;
+   --  The highest pid with an entry, never more than Max_Processes.
+
+   function Has_Entry (Pid : Process_Id) return Boolean
+   is (Pid in 1 .. Last_Pid);
+
+   function Chunk_Of (Pid : Process_Id) return Process_Chunk_Access
+   is (Chunks (Chunk_Index ((Pid - 1) / Chunk_Entries)))
+   with Pre => Has_Entry (Pid);
+
+   function Slot_Of (Pid : Process_Id) return Chunk_Slot
+   is ((Pid - 1) mod Chunk_Entries)
+   with Pre => Has_Entry (Pid);
+
+   function Entry_Of (Pid : Process_Id) return Kernel_Process_Access
+   is (Chunk_Of (Pid).Entries (Slot_Of (Pid)))
+   with Pre => Has_Entry (Pid);
+
+   function Checked_Of
+     (Pid : Process_Id)
+      return not null access Checked_Record
+   is (Chunk_Of (Pid).Checked (Slot_Of (Pid))'Access)
+   with Pre => Has_Entry (Pid);
+
+   function Handover_Of
+     (Pid : Process_Id)
+      return not null access Handover_Record
+   is (Chunk_Of (Pid).Handovers (Slot_Of (Pid))'Access)
+   with Pre => Has_Entry (Pid);
+
+   function Add_Entry return Boolean;
+   --  Take an entry from the kernel heap, Available, for pid Last_Pid + 1,
+   --  and its chunk too if it is the chunk's first. False if the process
+   --  table already has Max_Processes entries, or the heap hasn't room
+   --  for them; then nothing changes, and mem is asked for more heap.
+
+   function Find_Available_Entry
+     (Start : Process_Id)
+      return Process_Id;
+   --  An Available entry: the first from Start round to it again, or else
+   --  a new one. Null_Process_Id if there is none and none can be added.
 
    Derivation_Records : Rose.Kernel.Derivations.Table;
    --  What the capabilities that were derived name (ADR 0001).  A slot
@@ -920,10 +1007,14 @@ private
    --  invocation buffer page and standard page ranges, ready to start.
 
    Process_Table_Heap_Size : constant Rose.Addresses.Physical_Bytes :=
-                               Kernel_Process_Table'Size / 8
+                               Process_Chunk'Size / 8
                                  + Rose.Addresses.Physical_Bytes
-                                     (Rose.Kernel.Limits.Max_Processes)
-                                 * Rose.Addresses.Physical_Page_Bytes;
+                                     (Rose.Kernel.Limits.Boot_Processes)
+                                 * (Kernel_Process_Entry'Size / 8 + 16
+                                    + Rose.Addresses.Physical_Page_Bytes);
+   --  The first chunk, and an entry (with room to align it) and a page
+   --  each for the processes that run before the memory server adds to
+   --  the heap. The rest come from the heap that it adds (#1464).
    Current_Process : Kernel_Process_Access;
    pragma Export (C, Current_Process, "current_process_ptr");
 
@@ -957,24 +1048,24 @@ private
    function Is_Valid_Process_Id
      (Id : Rose.Kernel.Processes.Process_Id)
       return Boolean
-   is (Id in Process_Table'Range);
+   is (Has_Entry (Id));
 
    function Is_Active_Process_Id
      (Id : Rose.Kernel.Processes.Process_Id)
       return Boolean
-   is (Id in Process_Table'Range
-       and then Process_Table (Id).State /= Available);
+   is (Has_Entry (Id)
+       and then Entry_Of (Id).State /= Available);
 
    function Is_Available_Process_Id
      (Id : Rose.Kernel.Processes.Process_Id)
       return Boolean
-   is (Id in Process_Table'Range
-       and then Process_Table (Id).State = Available);
+   is (Has_Entry (Id)
+       and then Entry_Of (Id).State = Available);
 
    function Current_State
      (Pid : Process_Id)
       return Process_State
-   is (Process_Table (Pid).State);
+   is (Entry_Of (Pid).State);
 
    function Blocked
      (Pid : Process_Id)
@@ -984,7 +1075,7 @@ private
    function Current_Receive_Cap
      (Pid : Process_Id)
       return Rose.Capabilities.Capability
-   is (Process_Table (Pid).Receive_Cap);
+   is (Entry_Of (Pid).Receive_Cap);
 
    function Create_Cap return Rose.Capabilities.Capability
    is (Create_Cap (Current_Process_Id));
@@ -1004,34 +1095,34 @@ private
    function To_Object_Id
      (Pid : Process_Id)
       return Rose.Objects.Object_Id
-   is (Process_Table (Pid).Oid);
+   is (Entry_Of (Pid).Oid);
 
    function Current_Object_Id return Rose.Objects.Object_Id
    is (Current_Process.Oid);
 
    function Trace (Process : Process_Id) return Boolean
    is (Is_Valid_Process_Id (Process)
-       and then Process_Table (Process).Flags (Trace));
+       and then Entry_Of (Process).Flags (Trace));
 
    function Directory_Page
      (Pid : Process_Id)
       return Rose.Addresses.Physical_Address
-   is (Process_Table (Pid).Directory_Page);
+   is (Entry_Of (Pid).Directory_Page);
 
    function Is_Boot_Module
      (Id : Process_Id)
       return Boolean
-   is (Process_Table (Id).Flags (Boot_Module));
+   is (Entry_Of (Id).Flags (Boot_Module));
 
    function Is_Blocked_On_Reply
      (Pid : Process_Id)
       return Boolean
-   is (Process_Table (Pid).Flags (Wait_Reply));
+   is (Entry_Of (Pid).Flags (Wait_Reply));
 
 --     function Has_Queued_Message
 --       (Process : Process_Id)
 --        return Boolean
---     is (Process_Table (Process).Flags (Message_Queued));
+--     is (Entry_Of (Process).Flags (Message_Queued));
 
    function Handle_General_Protection_Fault
      return Rose.Kernel.Interrupts.Interrupt_Handler_Status;

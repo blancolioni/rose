@@ -145,6 +145,15 @@ package body Rose.Kernel.Heap is
         + Physical_Bytes (Free_Page_Count) * Physical_Page_Bytes;
    end Available_Heap;
 
+   ---------------------
+   -- Contiguous_Heap --
+   ---------------------
+
+   function Contiguous_Heap return Virtual_Bytes is
+   begin
+      return Virtual_Bytes (Heap_Bound - Heap_End);
+   end Contiguous_Heap;
+
    ----------
    -- Free --
    ----------

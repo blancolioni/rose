@@ -13,7 +13,7 @@ package body Rose.Kernel.Processes.Debug is
 
    procedure Put (Pid : Process_Id) is
    begin
-      if Pid not in Process_Table'Range then
+      if not Has_Entry (Pid) then
          Rose.Boot.Console.Put (Natural (Pid));
          Rose.Boot.Console.Put ("/none");
          return;
@@ -28,7 +28,7 @@ package body Rose.Kernel.Processes.Debug is
 
    procedure Put_EIP (Pid : Process_Id) is
    begin
-      Rose.Boot.Console.Put (Process_Table (Pid).Stack.EIP);
+      Rose.Boot.Console.Put (Entry_Of (Pid).Stack.EIP);
    end Put_EIP;
 
    ---------------
@@ -36,7 +36,7 @@ package body Rose.Kernel.Processes.Debug is
    ---------------
 
    procedure Put_Entry (Pid : Process_Id) is
-      Name : String renames Process_Table (Pid).Name;
+      Name : String renames Entry_Of (Pid).Name;
    begin
       Rose.Boot.Console.Put (Natural (Pid));
       if Name (Name'First) /= '/' then
@@ -53,7 +53,7 @@ package body Rose.Kernel.Processes.Debug is
          Rose.Boot.Console.Put ("BR");
       else
          Rose.Boot.Console.Put
-           (case Process_Table (Pid).State is
+           (case Entry_Of (Pid).State is
                when Available   => "A",
                when Starting    => "S",
                when Ready       => "R",
@@ -78,7 +78,7 @@ package body Rose.Kernel.Processes.Debug is
       use Rose.Boot.Console;
       use Rose.Words;
       Proc : Kernel_Process_Entry renames
-               Process_Table (Pid);
+               Entry_Of (Pid).all;
    begin
       Put ("Name:   ");
       Put (Proc.Name);

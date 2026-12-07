@@ -568,3 +568,12 @@ s-explli.ads
 s-explli.adb
 s-expont.ads
 s-expont.adb
+
+# Units that Leander and Skit (#1482) use: Ada.Strings.Fixed.Hash; and
+# System.Strings.Stream_Ops, with System.Strings, which the indefinite
+# containers use to read and write String in streams.
+a-stfiha.ads
+s-string.ads
+s-string.adb
+s-ststop.ads
+s-ststop.adb

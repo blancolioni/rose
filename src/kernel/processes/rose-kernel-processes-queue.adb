@@ -25,7 +25,7 @@ package body Rose.Kernel.Processes.Queue is
    begin
 
       if Have_Process_Handlers
-        and then Process_Table (Mem_Process).State = Blocked
+        and then Entry_Of (Mem_Process).State = Blocked
         and then Rose.Kernel.Heap.Available_Heap <= 64 * 1024
       then
          Expand_Heap (128 * 1024);
@@ -89,7 +89,7 @@ package body Rose.Kernel.Processes.Queue is
      (Process : Rose.Kernel.Processes.Process_Id)
    is
       P : constant Kernel_Process_Access :=
-            Process_Table (Process)'Access;
+            Entry_Of (Process);
       Q : Process_Queue_Type renames
             Process_Queue (P.Priority);
    begin
@@ -141,7 +141,7 @@ package body Rose.Kernel.Processes.Queue is
      (Process : Rose.Kernel.Processes.Process_Id)
    is
       P : constant Kernel_Process_Access :=
-            Process_Table (Process)'Access;
+            Entry_Of (Process);
       Q : Process_Queue_Type renames
             Process_Queue (P.Priority);
    begin
@@ -163,7 +163,7 @@ package body Rose.Kernel.Processes.Queue is
      (Process : Rose.Kernel.Processes.Process_Id)
    is
       P : constant Kernel_Process_Access :=
-            Process_Table (Process)'Access;
+            Entry_Of (Process);
    begin
       for Q of Process_Queue loop
          if Q.First = P then
