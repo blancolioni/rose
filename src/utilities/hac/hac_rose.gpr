@@ -1,44 +1,23 @@
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
+with "../../../projects/hac_library.gpr";
 
 project HAC_Rose is
 
-   --  The hac command for Rose (#1332): HAC's sources, as hac.gpr chooses
-   --  them for the host, built with the userland run-time system, and the
-   --  command's own main, src/rose-core-hac.adb, in place of HAC's
-   --  hac.adb. The interface packages and Rose's userland packages come
-   --  from user_library.gpr (#1067), and the RTS's own units from
-   --  rose_rts.gpr (#1080).
-   --
-   --  The source directories, the files left out and the Naming clause
-   --  must stay as hac.gpr has them. A project can't extend hac.gpr
-   --  instead: its sources would be compiled in hac.gpr's object
-   --  directory, for the host.
+   --  The hac command for Rose (#1332): the command's own main,
+   --  src/rose-core-hac.adb, in place of HAC's hac.adb, with HAC itself
+   --  from the library projects/hac_library.gpr (#1473). The interface
+   --  packages and Rose's userland packages come from user_library.gpr
+   --  (#1067), and the RTS's own units from rose_rts.gpr (#1080).
 
    for Source_Dirs use
      ("src",
-      "build/generated",
-      "hac/src",
-      "hac/src/apps",
-      "hac/src/compile",
-      "hac/src/compile/emit",
-      "hac/src/execute",
-      "hac/src/manage");
-
-   for Excluded_Source_Files use
-     ("hat-non_standard.adb",
-      "hat-non_standard_oawin64.adb",
-      "hac_multi.adb",
-      "hac.adb");
+      "build/generated");
 
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
    for Main use ("rose-core-hac_main.adb");
-
-   package Naming is
-      for Body ("HAT.Non_Standard") use "hat-non_standard_rose.adb";
-   end Naming;
 
    package Builder is
       for Global_Configuration_Pragmas use "hac-pragmas.config";
@@ -48,21 +27,11 @@ project HAC_Rose is
          "--RTS=../../../rts/user/build/i686-rose");
    end Builder;
 
-   --  HAC's own sources are compiled as upstream compiles them, without
-   --  Rose's style checks; the command's main and the generated units
-   --  with them.
-
-   Rose_Switches :=
-     ("-g", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib",
-      "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
-     & Checks.Switches & Checks.Optimisation_Switches;
-
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g", "-m32", "-fno-strict-aliasing", "-nostdlib", "-gnatws",
-         "-O2");
-      for Switches ("rose-core-hac.adb") use Rose_Switches;
-      for Switches ("rose-core-hac_main.adb") use Rose_Switches;
+        ("-g", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib",
+         "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
+        & Checks.Switches & Checks.Optimisation_Switches;
    end Compiler;
 
    package Binder is
