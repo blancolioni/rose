@@ -726,20 +726,22 @@ if [ "$NETWORK_CARD" = virtio ]; then
     # through petal's http scheme, and the file it makes in . is named
     # after the URL's path. A 404 fails the copy at its first read, and
     # leaves the target as it was. A URL is refused where a file or a
-    # directory is wanted.
+    # directory is wanted. Each command waits for the one before it to
+    # end: cat typed while copy reads would print after the next prompt,
+    # on its line.
     echo "Copying a URL"
     mark=$(console_mark)
-    type_text "copy http://10.0.2.100/hello.txt .
-"
+    run_to_prompt "copy http://10.0.2.100/hello.txt ." 30 \
+        || { console_since "$mark"; fail "copy of a URL did not end"; }
     type_text "cat hello.txt
 "
     wait_for_console "^Hello from the http fixture\." 30 "$mark" \
         || { console_since "$mark"; fail "copy did not copy a URL"; }
     mark=$(console_mark)
-    type_text "copy http://10.0.2.100/missing hello.txt
-"
-    type_text "cat hello.txt
-"
+    run_to_prompt "copy http://10.0.2.100/missing hello.txt" 30 \
+        || { console_since "$mark"; fail "copy of a 404 did not end"; }
+    run_to_prompt "cat hello.txt" 30 \
+        || { console_since "$mark"; fail "cat after a 404 did not end"; }
     type_text "echo url done
 "
     wait_for_console "^url done" 30 "$mark" \
