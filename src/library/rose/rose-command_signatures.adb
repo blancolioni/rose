@@ -288,6 +288,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Package_State"
                            then Package_State_Cap
                            elsif Key = "cap"
+                             and then Name = "Package_Library"
+                           then Package_Library_Cap
+                           elsif Key = "cap"
                              and then Name = "Current_Directory"
                            then Current_Directory_Cap
                            elsif Key = "cap"

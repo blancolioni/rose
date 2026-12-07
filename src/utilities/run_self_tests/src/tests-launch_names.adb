@@ -4,7 +4,6 @@ with Ada.Text_IO;
 
 with Rose.Capabilities;
 with Rose.Command_Line.Launch_Client;
-with Rose.System_Calls.Own_Bank;
 
 with Rose.Interfaces.Common.Named.Client;
 with Rose.Interfaces.Objects;
@@ -52,15 +51,14 @@ package body Tests.Launch_Names is
       end if;
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
-         Program   : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-           Tests.Registry.Launcher ("replaceable_test");
-         Probe     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-           Tests.Registry.Launcher ("swap_probe");
+         Program   : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+           renames Tests.Registry.Launcher ("replaceable_test").all;
+         Probe     : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+           renames Tests.Registry.Launcher ("swap_probe").all;
       begin
 
          --  Out of order, in another case, and with a role and a word that

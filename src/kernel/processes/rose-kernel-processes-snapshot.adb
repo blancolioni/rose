@@ -593,8 +593,15 @@ package body Rose.Kernel.Processes.Snapshot is
                           Rose.Capabilities.Capability (Saved.Index);
                Layout : Rose.Capabilities.Layout.Capability_Layout
                  with Import, Address => Saved.Layout'Address;
+               Loaded : Boolean := False;
             begin
+               --  A cap can only be in use in a page that is there.
+
                if Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) then
+                  Load_Cap_Page (Pid, Cap_Tables.Page_Index (Cap), Loaded);
+               end if;
+
+               if Loaded then
                   Cap_Tables.Activate (P.Caps, Cap);
                   Set_Cap (Pid, Cap, Layout);
                end if;

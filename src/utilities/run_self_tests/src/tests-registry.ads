@@ -3,10 +3,23 @@ with Rose.Objects;
 
 with Rose.Interfaces.Commands.Lookup;
 with Rose.Interfaces.Files.Writable_File;
+with Rose.Interfaces.Network.Http.Client;
+with Rose.Interfaces.Network.Remote_Hosts.Client;
+with Rose.Interfaces.Network.Resolver.Client;
+with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Records.Sequence;
+with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Time.Timer.Client;
 
 package Tests.Registry is
+
+   --  A client loads a cap for each operation it calls, and keeps it
+   --  until it is closed. Run_Self_Tests' cap table is not large enough
+   --  for every test to make its own clients of the same interfaces, so
+   --  the registry makes one of each, and the tests share it (#1451).
+   --  A test must not close a shared client.
 
    procedure Set_Commands
      (Commands : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class);
@@ -89,6 +102,40 @@ package Tests.Registry is
 
    function Http return Rose.Capabilities.Capability;
 
+   type Bank_Reference is
+     not null access all Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+
+   function Own_Bank_Client return Bank_Reference;
+   --  The shared client of Run_Self_Tests' own bank.
+
+   function Bank_Client return Bank_Reference;
+   --  The shared client of Bank, the Storage_Service bank.
+
+   function Remote_Hosts_Client
+     return not null access Rose.Interfaces.Network.Remote_Hosts.Client
+       .Remote_Hosts_Client;
+
+   function Network_Status_Client
+     return not null access Rose.Interfaces.Network.Status.Client
+       .Status_Client;
+
+   function Resolver_Client
+     return not null access Rose.Interfaces.Network.Resolver.Client
+       .Resolver_Client;
+
+   function Http_Client
+     return not null access Rose.Interfaces.Network.Http.Client
+       .Http_Client;
+
+   function Timer_Client
+     return not null access Rose.Interfaces.Time.Timer.Client.Timer_Client;
+
+   function Replacer_Client
+     return not null access Rose.Interfaces.Processes.Replacer.Client
+       .Replacer_Client;
+   --  The shared clients of Remote_Hosts, Network_Status, Resolver, Http,
+   --  Timer and Replacer.
+
    function Commands return Rose.Capabilities.Capability;
    --  The command registry's Commands interface, which Run_Self_Tests is
    --  given for its Find_Command role.
@@ -97,11 +144,13 @@ package Tests.Registry is
    --  The create endpoint cap that Run_Self_Tests is given for its
    --  Create_Endpoint role.
 
-   function Launcher
-     (Name : String)
-      return Rose.Interfaces.Processes.Launch.Launch_Object'Class;
-   --  The Launch interface of the program Name, from the command
-   --  registry.
+   type Launcher_Reference is
+     not null access all Rose.Interfaces.Processes.Launch.Launch_Object'Class;
+
+   function Launcher (Name : String) return Launcher_Reference;
+   --  The shared client of the Launch interface of the program Name. The
+   --  registry asks the command registry for it the first time, and
+   --  keeps it.
 
    function Launcher_Cap
      (Name : String)

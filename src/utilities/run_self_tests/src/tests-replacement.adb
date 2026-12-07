@@ -222,9 +222,8 @@ package body Tests.Replacement is
       end if;
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          Server    : constant Started :=
@@ -451,17 +450,15 @@ package body Tests.Replacement is
       --  (#913, #1437), past which a launch is refused.
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
-             .Replacer);
-         Launcher  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-           Tests.Registry.Launcher ("auth");
+           .Replacer_Client renames
+           Tests.Registry.Replacer_Client.all;
+         Launcher  : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+           renames Tests.Registry.Launcher ("auth").all;
          Endpoint  : constant Rose.Capabilities.Capability :=
            Launcher.Launch_Command (Test_Bank.Bank_Cap);
          Kinds     : constant Rose.Capabilities.Capability :=
@@ -660,15 +657,13 @@ package body Tests.Replacement is
       --  which it destroys at the end (#724).
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
-             .Replacer);
+           .Replacer_Client renames
+           Tests.Registry.Replacer_Client.all;
          Endpoint  : constant Rose.Capabilities.Capability :=
            Tests.Registry.Directory_Endpoint (Test_Bank.Bank_Cap);
          Kinds     : constant Rose.Capabilities.Capability :=
@@ -979,15 +974,13 @@ package body Tests.Replacement is
       --  test's own, which it destroys at the end (#724).
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
-             .Replacer);
+           .Replacer_Client renames
+           Tests.Registry.Replacer_Client.all;
          Endpoint  : constant Rose.Capabilities.Capability :=
            Tests.Registry.File_Endpoint (Test_Bank.Bank_Cap);
          Served    : Rose.Capabilities.Capability := Null_Cap;
@@ -1175,18 +1168,16 @@ package body Tests.Replacement is
       --  bank of the test's own, which it destroys at the end.
 
       declare
-         Own          : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own          : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank    : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          Replacer     : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
-             .Replacer);
+           .Replacer_Client renames
+           Tests.Registry.Replacer_Client.all;
          Launcher     : Rose.Interfaces.Processes.Launch
-           .Launch_Object'Class :=
-           Tests.Registry.Launcher ("kinds");
+           .Launch_Object'Class renames
+           Tests.Registry.Launcher ("kinds").all;
          Endpoint     : constant Rose.Capabilities.Capability :=
            Launcher.Launch_Command (Test_Bank.Bank_Cap);
          Registry_Cap : Rose.Capabilities.Capability := Null_Cap;
@@ -1223,11 +1214,11 @@ package body Tests.Replacement is
               .Kind_Table_Client :=
               Rose.Interfaces.Files.Kind_Table.Client.From_Cap (Table_Cap);
             File      : Rose.Interfaces.Processes.Launch
-              .Launch_Object'Class :=
-              Tests.Registry.Launcher ("file");
+              .Launch_Object'Class renames
+              Tests.Registry.Launcher ("file").all;
             Records   : Rose.Interfaces.Processes.Launch
-              .Launch_Object'Class :=
-              Tests.Registry.Launcher ("records");
+              .Launch_Object'Class renames
+              Tests.Registry.Launcher ("records").all;
             Committed : Boolean := False;
          begin
             Registry.Add_Kind (Tests.Registry.Test_Kind, File);
@@ -1375,17 +1366,15 @@ package body Tests.Replacement is
       --  leaves no servers behind (#724).
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          In_Bank   : constant Rose.Capabilities.Capability :=
            Test_Bank.Bank_Cap;
          Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
-             .Replacer);
+           .Replacer_Client renames
+           Tests.Registry.Replacer_Client.all;
       begin
          Check ("no test bank", In_Bank /= Null_Cap);
 
@@ -1640,17 +1629,15 @@ package body Tests.Replacement is
       --  launches a user in the user's bank.
 
       declare
-         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
          Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
            Own.Create_Sub_Bank (0, 0);
          Replacer  : Rose.Interfaces.Processes.Replacer.Client
-           .Replacer_Client :=
-           Rose.Interfaces.Processes.Replacer.Client.From_Cap (Tests.Registry
-             .Replacer);
-         Launcher  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-           Tests.Registry.Launcher ("user");
+           .Replacer_Client renames
+           Tests.Registry.Replacer_Client.all;
+         Launcher  : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+           renames Tests.Registry.Launcher ("user").all;
          Home      : Rose.Interfaces.Files.Writable_Directory.Client
            .Writable_Directory_Client;
          Endpoint  : constant Rose.Capabilities.Capability :=
@@ -1818,9 +1805,8 @@ package body Tests.Replacement is
 
       function New_Bank return Rose.Interfaces.Storage.Bank
         .Bank_Object'Class is
-         Own : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-           Rose.Interfaces.Storage.Bank.Client.From_Cap
-             (Rose.System_Calls.Own_Bank.Cap);
+         Own : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
       begin
          return Own.Create_Sub_Bank (0, 0);
       end New_Bank;
@@ -2226,8 +2212,8 @@ package body Tests.Replacement is
       Replacement : Rose.Capabilities.Capability := Null_Cap)
       return Started
    is
-      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Tests.Registry.Launcher ("replaceable_test");
+      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Tests.Registry.Launcher ("replaceable_test").all;
       Endpoint : constant Rose.Capabilities.Capability :=
         Launcher.Launch_Command
           ((if Bank /= Null_Cap then Bank

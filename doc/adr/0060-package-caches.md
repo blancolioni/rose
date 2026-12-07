@@ -1,6 +1,6 @@
 # 60. Package state by name, over the package's library, with a cache
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-07
 - **Related:** #1488 (this decision), #1481, #1483 and #1486 (Leander, whose Prelude is the first library file a user can override, and whose compiled `.skix` images are the first cache), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (configuration, whose section 7 reserves `settings` and layers overrides over defaults), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0056](0056-ada-directories.md) (Ada.Directories)
 

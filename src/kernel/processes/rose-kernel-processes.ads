@@ -1081,11 +1081,14 @@ private
    is (Create_Cap (Current_Process_Id));
 
    procedure Load_Cap_Page
-     (Pid  : Process_Id;
-      Page : Rose.Kernel.Cap_Tables.Capability_Page_Index);
-   --  Allocate the page of Pid's capabilities, if it has not got it, for
-   --  Set_Cap, Rescind_Cap and Set_Cap_Id, which need one.  Reading a
-   --  capability, and deleting one, do not.
+     (Pid     : Process_Id;
+      Page    : Rose.Kernel.Cap_Tables.Capability_Page_Index;
+      Success : out Boolean);
+   --  Allocate a page of Pid's capabilities, if it has not got it: a
+   --  capability can only be in use in a page that is there, so
+   --  Create_Cap adds one when all the others are full, and a restore
+   --  before it puts a capability back (#1465).  Success is False, and
+   --  mem is asked for more heap, if the kernel heap has no page.
 
    function Cap_Layout
      (Pid : Process_Id;

@@ -11,7 +11,6 @@ with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
-with Rose.System_Calls.Own_Bank;
 
 with Tests.Files;
 with Tests.Registry;
@@ -57,9 +56,8 @@ package body Tests.Configuration is
    ------------------------
 
    function Configuration_Test return Boolean is
-      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-        Rose.Interfaces.Storage.Bank.Client.From_Cap
-          (Rose.System_Calls.Own_Bank.Cap);
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+        Tests.Registry.Own_Bank_Client.all;
       Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
         Own.Create_Sub_Bank (0, 0);
       --  The directories are commands, which run in a bank that the test
