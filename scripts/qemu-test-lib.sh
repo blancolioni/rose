@@ -75,39 +75,93 @@ time.sleep(0.3)
 EOF
 }
 
+wait_for_grub_menu () {
+    # wait_for_grub_menu [SECONDS]: wait until GRUB has drawn its menu,
+    # before the keys that choose an entry. GRUB switches the display to
+    # 1024x768 (gfxmode in both grub.cfg files) as it draws the menu;
+    # until then the screen is the BIOS's text mode. Keys sent before
+    # the menu are lost: on a loaded host the disk's menu took 30
+    # seconds, the Enter after twelve seconds of End never arrived, and
+    # GRUB stayed at its menu (#1464). After SECONDS (default 180), go
+    # on anyway.
+    deadline=$(( $(date +%s) + ${1:-180} ))
+    dump="$MONITOR.screen.ppm"
+    while :; do
+        rm -f "$dump"
+        monitor "screendump $dump"
+        head -c 16 "$dump" 2> /dev/null | tr '\n' ' ' \
+            | grep -q "^P6 1024 768 " && break
+        [ "$(date +%s)" -lt "$deadline" ] || break
+        sleep 1
+    done
+    rm -f "$dump"
+}
+
+press_grub_enter () {
+    # press_grub_enter: press Enter at GRUB's menu, and again while the
+    # screen is still the menu as it was. On a loaded host GRUB redraws
+    # its menu slowly after each key, and can lose a key that comes
+    # meanwhile (#1464).
+    menu="$MONITOR.menu.ppm"
+    now="$MONITOR.now.ppm"
+    # The menu as it is once GRUB has caught up with the keys before:
+    # two dumps a second apart that are the same.
+    rm -f "$menu" "$now"
+    monitor "screendump $menu"
+    tries=0
+    while [ $tries -lt 30 ]; do
+        sleep 1
+        monitor "screendump $now"
+        cmp -s "$menu" "$now" && break
+        mv "$now" "$menu"
+        tries=$((tries + 1))
+    done
+    tries=0
+    while [ $tries -lt 5 ]; do
+        monitor "sendkey ret"
+        sleep 5
+        rm -f "$now"
+        monitor "screendump $now"
+        cmp -s "$menu" "$now" || break
+        tries=$((tries + 1))
+    done
+    rm -f "$menu" "$now"
+}
+
 choose_last_entry () {
     # Choose the last entry of the GRUB menu, which is text mode on the
     # install media and the boot disk: the first is the framebuffer. On
     # the install media, it is the test install, with self-tests on the
-    # kernel's command line (#1009). End
-    # is pressed for twelve seconds, which is long enough for the menu to
-    # appear and stop its countdown, and does nothing more however often
-    # it is pressed.
+    # kernel's command line (#1009). Once the menu is drawn, End is
+    # pressed four times, a second apart, which stops its countdown and
+    # does nothing more however often it is pressed.
+    wait_for_grub_menu
     i=0
-    while [ $i -lt 24 ]; do
+    while [ $i -lt 4 ]; do
         monitor "sendkey end"
-        sleep 0.5
+        sleep 1
         i=$((i + 1))
     done
-    monitor "sendkey ret"
+    press_grub_enter
 }
 
 choose_entry_from_bottom () {
     # choose_entry_from_bottom N: choose the entry N above the last of the
     # GRUB menu, as choose_last_entry does, but then with N presses of Up.
+    wait_for_grub_menu
     i=0
-    while [ $i -lt 24 ]; do
+    while [ $i -lt 4 ]; do
         monitor "sendkey end"
-        sleep 0.5
+        sleep 1
         i=$((i + 1))
     done
     i=0
     while [ $i -lt "$1" ]; do
         monitor "sendkey up"
-        sleep 0.5
+        sleep 1
         i=$((i + 1))
     done
-    monitor "sendkey ret"
+    press_grub_enter
 }
 
 choose_entry () {
@@ -118,18 +172,20 @@ choose_entry () {
     # mode (#830, #1092), entry 3 installs, entry 4 installs, erasing it
     # (#836), and entry 5 is the test install with the framebuffer
     # (#1088). With no Rose on the disk, the install entries start at 0.
+    wait_for_grub_menu
     i=0
-    while [ $i -lt 24 ]; do
+    while [ $i -lt 4 ]; do
         monitor "sendkey home"
-        sleep 0.5
+        sleep 1
         i=$((i + 1))
     done
     i=0
     while [ $i -lt "$1" ]; do
         monitor "sendkey down"
+        sleep 1
         i=$((i + 1))
     done
-    monitor "sendkey ret"
+    press_grub_enter
 }
 
 stop_qemu () {
@@ -241,6 +297,33 @@ wait_for_console () {
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 1
     done
+}
+
+wait_for_prompt () {
+    # wait_for_prompt SECONDS [MARK]: wait until the last line of CONSOLE,
+    # after its first MARK lines, is petal's prompt with nothing typed
+    # after it
+    deadline=$(( $(date +%s) + $1 ))
+    while :; do
+        console_since "${2:-0}" | tail -n 1 | grep -q '^petal> *$' \
+            && return 0
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
+run_to_prompt () {
+    # run_to_prompt COMMAND SECONDS: at petal's prompt, type COMMAND, and
+    # wait until petal prompts again. Text typed while a command runs is
+    # echoed at once, but its output comes after the next prompt, on the
+    # prompt's own line, where a pattern anchored with ^ doesn't find it.
+    wait_for_prompt "$2" || return 1
+    # The prompt is the line after the last one ended; the command's
+    # echo ends it, so the next prompt comes after it.
+    prompt_line=$(( $(console_mark) + 1 ))
+    type_text "$1
+"
+    wait_for_prompt "$2" "$prompt_line"
 }
 
 answered=
