@@ -254,6 +254,9 @@ Petal gives each role from what it holds itself:
 | `Package_State`
 | The directory `//home/package-state/PACKAGE`, made if it isn't there, where the command's package keeps its state (ADR 0040).
 
+| `Package_Library`
+| The directory `//library/PACKAGE`, read-only, which holds the files installed with the command's package, or the null directory if there are none (ADR 0060). PACKAGE is named as for `Package_State`. The program reads the two together as `//state` (see <<Package State and the Library>>).
+
 | `Remote_Hosts_Service`, `Status_Service`, `Resolver_Service`, `HTTP_Service`
 | The network's interfaces, `dns`'s and `http`'s, or null if there is no network (#1188, #1382).
 

@@ -1,0 +1,18 @@
+command Rose.Core.Tests.State_Test : Streams.Standard_Output, Files.Package_State, Files.Package_Library
+  with Summary     => "Test //state and //cache.",
+       Description => """
+          State_Test checks the package state over the package's library,
+          //state, and the cache in the package state, //cache (ADR
+          0060), for the boot test. Its package, Rose.Core.Tests, has
+          files in library/rose-core-tests. With PART first, it reads
+          them through //state, overrides them in its package state and
+          deletes the overrides again, checks that changes to library
+          files are refused, and writes an entry in //cache. With PART
+          second, in a later run, it reads the entry back, deletes the
+          cache, and checks that //cache is made again, empty. It writes
+          "state test passed" with the part's name if every check passed.
+          """
+is
+   Part : String
+     with Help => "first, or second for the later run";
+end Rose.Core.Tests.State_Test;

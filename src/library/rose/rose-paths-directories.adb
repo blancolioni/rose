@@ -278,6 +278,11 @@ package body Rose.Paths.Directories is
          raise Use_Error with "'" & Target_Name & "' is a directory";
       end if;
 
+      --  Under //state, the copy is written in the package state (ADR
+      --  0060, section 3).
+
+      Prepare_Write (Target_Where);
+
       declare
          Target_Index : constant Natural := Entry_Index (Target_Where);
       begin
@@ -365,6 +370,7 @@ package body Rose.Paths.Directories is
          raise Use_Error with "'" & Name & "' already exists";
       end if;
 
+      Prepare_Write (Where);
       Need_Writable (Name, Where);
 
       declare
@@ -612,12 +618,25 @@ package body Rose.Paths.Directories is
    is
       pragma Unreferenced (Provider);
       Where : Location;
-   begin
-      Find_Directory (Directory, Where);
 
-      declare
-         Item : constant not null access Rose.Interfaces.Files.Directory
-           .Directory_Object'Class := Rose.Paths.Directory (Where);
+      procedure List_Entries
+        (Item  : not null access Rose.Interfaces.Files.Directory
+                   .Directory_Object'Class;
+         Above : access Rose.Interfaces.Files.Directory
+                   .Directory_Object'Class);
+      --  Give Receiver the entries of Item, apart from those that Above,
+      --  if there is one, has too.
+
+      ------------------
+      -- List_Entries --
+      ------------------
+
+      procedure List_Entries
+        (Item  : not null access Rose.Interfaces.Files.Directory
+                   .Directory_Object'Class;
+         Above : access Rose.Interfaces.Files.Directory
+                   .Directory_Object'Class)
+      is
       begin
          for Index in 1 .. Item.Entry_Count loop
             declare
@@ -630,7 +649,9 @@ package body Rose.Paths.Directories is
                --  they are read only for the entries that are wanted (ADR
                --  0056, section 4).
 
-               if Receiver.Want (Name, Kind) then
+               if (Above = null or else Above.Find_Entry (Name) = 0)
+                 and then Receiver.Want (Name, Kind)
+               then
                   Receiver.Add
                     (Name     => Name,
                      Kind     => Kind,
@@ -643,6 +664,25 @@ package body Rose.Paths.Directories is
                end if;
             end;
          end loop;
+      end List_Entries;
+
+   begin
+      Find_Directory (Directory, Where);
+
+      --  Under //state, a directory lists the entries of both layers,
+      --  each name once, with the package state's where both have it
+      --  (ADR 0060, section 3).
+
+      declare
+         Item  : constant not null access Rose.Interfaces.Files.Directory
+           .Directory_Object'Class := Rose.Paths.Directory (Where);
+         Lower : constant access Rose.Interfaces.Files.Directory
+           .Directory_Object'Class := Merged_Lower (Where);
+      begin
+         List_Entries (Item, null);
+         if Lower /= null then
+            List_Entries (Lower, Item);
+         end if;
       end;
 
       Release (Where);

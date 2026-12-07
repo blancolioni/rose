@@ -20,9 +20,18 @@ package Rose.Paths is
    --                  was granted, one of the Files.Current_*_Directory
    --                  roles (ADR 0056, section 1);
    --    //name/path   starts from the directory called name: the
-   --                  program's own table of names first (Add_Name), and
-   --                  then the Files.Named_Directories role, if the
-   --                  program has it;
+   --                  program's own table of names first (Add_Name), then
+   --                  //state and //cache, and then the
+   --                  Files.Named_Directories role, if the program has
+   --                  it;
+   --    //state/path  is the package's state over its library (ADR 0060,
+   --                  section 3), if the program has the
+   --                  Files.Package_State or Files.Package_Library role:
+   --                  each segment is looked up in the package state
+   --                  first, and then in the library;
+   --    //cache/path  starts from the directory cache in the package
+   --                  state (ADR 0060, section 4), which is made the
+   --                  first time it is named;
    --    path          starts from the default directory, which is //.
    --                  until Set_Default_Directory moves it (ADR 0056,
    --                  section 2).
@@ -65,11 +74,12 @@ package Rose.Paths is
    --  Keep Cap if Name is a role this package uses:
    --  Files.Current_Directory, Files.Current_Fixed_Directory or
    --  Files.Current_Writable_Directory, the current directory, with the
-   --  view the role names (ADR 0045, section 2), or
-   --  Files.Named_Directories (section 3). Other names, and a null Cap,
-   --  are ignored. The cap stays the caller's: it is never deleted here.
-   --  Rose.Command_Line.Launch.Use_Role calls this for each role member
-   --  of a command.
+   --  view the role names (ADR 0045, section 2),
+   --  Files.Named_Directories (section 3), or Files.Package_State and
+   --  Files.Package_Library, the two layers of //state (ADR 0060). Other
+   --  names, and a null Cap, are ignored. The cap stays the caller's: it
+   --  is never deleted here. Rose.Command_Line.Launch.Use_Role calls
+   --  this for each role member of a command.
 
    function Has_Current_Directory return Boolean;
 
@@ -138,6 +148,17 @@ package Rose.Paths is
    procedure Release (Where : in out Location);
    --  Close the directories that Find opened. Where can be used again.
 
+   procedure Prepare_Write (Where : in out Location)
+     with Pre => Has_Entry_Name (Where);
+   --  Make Where ready for its entry to be created or replaced. Under
+   --  //state, the directories on the path that are only in the library
+   --  are made in the package state, and Where moves to the package
+   --  state's directory, so that the entry is written there and hides
+   --  the library's (ADR 0060, section 3). It stays where it is if the
+   --  entry it sees is a library directory or special file, which can't
+   --  be replaced. Elsewhere it does nothing. Raises Use_Error if a
+   --  directory can't be made.
+
    function Has_Entry_Name (Where : Location) return Boolean;
    --  The path ended with a name, which may or may not be an entry.
 
@@ -189,6 +210,29 @@ private
          --  The directory: Own, the current directory, or a name's.
          Name      : Ada.Strings.Unbounded.Unbounded_String;
          Has_Name  : Boolean := False;
+
+         --  A path under //state has two layers (ADR 0060, section 3).
+
+         Overlay   : Boolean := False;
+         Top       : Handle_Access;
+         --  The deepest directory on the path that is in the package
+         --  state, the package state itself, or Own; null if the program
+         --  has no package state.
+         Pending   : Ada.Strings.Unbounded.Unbounded_String;
+         --  The directories on the path below Top that are only in the
+         --  library, each followed by "/"; empty when Top is the path's
+         --  directory.
+         Lower_Own : aliased Handle;
+         Lower     : Handle_Access;
+         --  The path's directory in the library, the library itself, or
+         --  Lower_Own; null if the library has none. Current is Top or
+         --  Lower.
       end record;
+
+   function Merged_Lower
+     (Where : in out Location)
+      return access Rose.Interfaces.Files.Directory.Directory_Object'Class;
+   --  The library's directory whose entries a listing of Where's
+   --  directory adds to Current's, each that Current hasn't, or null.
 
 end Rose.Paths;
