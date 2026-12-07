@@ -110,8 +110,8 @@ package body Tests.Screen is
       use Ada.Streams;
       use type System.Address;
 
-      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                   Tests.Registry.Launcher ("memory_surface");
+      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                   Tests.Registry.Launcher ("memory_surface").all;
       Process  : Rose.Interfaces.Processes.Process_Control
         .Process_Control_Object'Class :=
           Launcher.Launch (Rose.System_Calls.Own_Bank.Cap);
