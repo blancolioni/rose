@@ -1,4 +1,3 @@
-with System.Address_To_Access_Conversions;
 with System.Storage_Elements;
 
 with Ada.Unchecked_Conversion;
@@ -6,7 +5,6 @@ with Ada.Unchecked_Conversion;
 with Rose.Arch;
 with Rose.Words;
 
-with Rose.Kernel.Limits;
 with Rose.Kernel.Heap;
 
 with Rose.Kernel.Page_Table;
@@ -30,9 +28,6 @@ with Rose.Boot.Console;
 with Rose.Arch.Interrupts;
 
 package body Rose.Kernel.Processes.Init is
-
-   package Process_Table_Conversions is
-     new System.Address_To_Access_Conversions (Kernel_Process_Table);
 
    Enable_Paging : constant Boolean := True;
 
@@ -183,34 +178,16 @@ package body Rose.Kernel.Processes.Init is
    ------------------------
 
    procedure Init_Process_Table is
-      Table_Address : constant Virtual_Address :=
-                        Rose.Kernel.Heap.Allocate
-                          (Count => Rose.Kernel.Limits.Max_Processes
-                           * Kernel_Process_Entry'Size / 8,
-                           Align => 4);
       function To_Word is
         new Ada.Unchecked_Conversion (System.Address, Rose.Words.Word);
       Idle          : Rose.Words.Word;
       pragma Import (C, Idle, "idle");
    begin
-      Process_Table :=
-        Process_Table_Access
-          (Process_Table_Conversions.To_Pointer
-             (System'To_Address (Table_Address)));
+      if not Add_Entry then
+         Rose.Kernel.Panic.Panic ("no heap for the process table");
+      end if;
 
-      for I in Process_Table'Range loop
-         declare
-            P : Kernel_Process_Entry renames Process_Table (I);
-         begin
-            P.Pid := I;
-            P.Oid := Rose.Objects.Null_Object_Id;
-            P.State := Available;
-            P.Name := (others => ' ');
-            P.Shared_Pages := (others => (0, 0));
-         end;
-      end loop;
-
-      Current_Process := Process_Table (1)'Access;
+      Current_Process := Entry_Of (1);
       Current_Process.Flags (Boot_Module) := True;
 
       Current_Process.Stack :=
@@ -262,13 +239,14 @@ package body Rose.Kernel.Processes.Init is
       Length            : System.Storage_Elements.Storage_Count;
       Name              : Process_Name;
       Name_Length       : Natural;
-      Pid               : Process_Id := 1;
+      Pid               : Process_Id;
       Launch_Params     : Rose.Invocation.Invocation_Record;
    begin
 
-      while Process_Table (Pid).State /= Available loop
-         Pid := Pid + 1;
-      end loop;
+      Pid := Find_Available_Entry (1);
+      if Pid = Null_Process_Id then
+         Rose.Kernel.Panic.Panic ("no process entry for a boot module");
+      end if;
 
       Rose.Kernel.Modules.Get_Module_Name (Module, Name, Name_Length);
       Rose.Kernel.Modules.Get_Module_Image (Module, Base, Length);
@@ -277,7 +255,7 @@ package body Rose.Kernel.Processes.Init is
          use Rose.Formats.ELF;
          Image                   : constant Elf_Image := Load (Base, Length);
          Proc                    : constant Kernel_Process_Access :=
-                                     Process_Table (Pid)'Access;
+                                     Entry_Of (Pid);
          Directory_VP            : Virtual_Page_Address;
          Physical_Directory_Page : Physical_Page_Address;
 
@@ -665,7 +643,7 @@ package body Rose.Kernel.Processes.Init is
          Rose.Kernel.Processes.Queue.Queue_Process (Pid);
 
          Rose.Boot.Console.Put ("started boot module process ");
-         Rose.Boot.Console.Put (Process_Table (Pid).Name);
+         Rose.Boot.Console.Put (Entry_Of (Pid).Name);
          Rose.Boot.Console.New_Line;
 
       end;

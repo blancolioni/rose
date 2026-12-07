@@ -1,3 +1,4 @@
+with System.Address_To_Access_Conversions;
 with System.Storage_Elements;
 
 with Rose.Boot.Console;
@@ -51,28 +52,6 @@ package body Rose.Kernel.Processes is
    --  there is no room for its copy or its record: the writer then waits
    --  until End_Page_Copies.
 
-   type Checked_Record is
-      record
-         Address : Rose.Words.Word_32 := 0;
-         Changes : Rose.Kernel.Page_Table.Change_Count := 0;
-         Valid   : Boolean := False;
-      end record;
-
-   Checked_Records : array (Kernel_Process_Table'Range) of Checked_Record;
-   --  For each process, the last invocation record that passed the check,
-   --  and the page table change count then (#717). It is kept out of the
-   --  process table, so that a checkpoint never saves it.
-
-   type Handover_Record is
-      record
-         Held    : Boolean := False;
-         Except  : Rose.Objects.Endpoint_Index := 0;
-         Caller  : Process_Id := Null_Process_Id;
-         Retired : Boolean := False;
-      end record;
-
-   Handovers : array (Kernel_Process_Table'Range) of Handover_Record;
-
    Checkpoint_Held : Process_Id := Null_Process_Id;
    --  The process whose calls Hold_Calls_For_Checkpoint holds until the
    --  checkpoint ends (#1061).
@@ -83,9 +62,11 @@ package body Rose.Kernel.Processes is
    Memory_Waiter : Process_Id := Null_Process_Id;
    --  The process that waits for mem to receive before it starts a
    --  checkpoint (Wait_For_Memory).
-   --  Each process's part in a handover (Hold_Calls, Swap_Processes). It
-   --  is kept out of the process table, as Checked_Records is: a
-   --  checkpoint never starts while a handover is in progress.
+   --
+   --  Each process's part in a handover (Hold_Calls, Swap_Processes) is
+   --  its Handover_Of record. It is kept out of the process entry, as its
+   --  Checked_Of record is: a checkpoint never starts while a handover is
+   --  in progress.
 
    procedure Release_Entry (Pid : Process_Id);
 
@@ -206,6 +187,74 @@ package body Rose.Kernel.Processes is
      (Process : in out Kernel_Process_Entry;
       Saved   : Boolean);
 
+   package Chunk_Conversions is
+     new System.Address_To_Access_Conversions (Process_Chunk);
+   package Entry_Conversions is
+     new System.Address_To_Access_Conversions (Kernel_Process_Entry);
+   --  At library level, so that Add_Entry can keep what it allocates in
+   --  Chunks.
+
+   ---------------
+   -- Add_Entry --
+   ---------------
+
+   function Add_Entry return Boolean is
+      Align       : constant := 8;
+      Chunk_Bytes : constant Rose.Addresses.Virtual_Bytes :=
+                      Process_Chunk'Size / 8;
+      Entry_Bytes : constant Rose.Addresses.Virtual_Bytes :=
+                      Kernel_Process_Entry'Size / 8;
+      Pid         : constant Process_Id := Last_Pid + 1;
+      Index       : constant Chunk_Index :=
+                      Chunk_Index ((Pid - 1) / Chunk_Entries);
+      New_Chunk   : constant Boolean := Chunks (Index) = null;
+      Needed      : constant Rose.Addresses.Virtual_Bytes :=
+                      Entry_Bytes + Align
+                      + (if New_Chunk then Chunk_Bytes + Align else 0);
+   begin
+      if Last_Pid >= Rose.Kernel.Limits.Max_Processes then
+         return False;
+      end if;
+
+      if Rose.Kernel.Heap.Contiguous_Heap < Needed then
+         Rose.Boot.Console.Put_Line
+           ("kernel: too little heap for a process entry");
+         Expand_Heap (128 * 1024);
+         return False;
+      end if;
+
+      --  Allocate zeroes what it gives: an empty chunk, and an entry
+      --  whose other fields Create_Process_Table_Entry sets.
+
+      if New_Chunk then
+         Chunks (Index) :=
+           Process_Chunk_Access
+             (Chunk_Conversions.To_Pointer
+                (System'To_Address
+                   (Rose.Kernel.Heap.Allocate
+                      (Count => Chunk_Bytes, Align => Align))));
+      end if;
+
+      declare
+         P : constant Kernel_Process_Access :=
+               Kernel_Process_Access
+                 (Entry_Conversions.To_Pointer
+                    (System'To_Address
+                       (Rose.Kernel.Heap.Allocate
+                          (Count => Entry_Bytes, Align => Align))));
+      begin
+         P.Pid := Pid;
+         P.Oid := Rose.Objects.Null_Object_Id;
+         P.State := Available;
+         P.Name := (others => ' ');
+         P.Shared_Pages := (others => (0, 0));
+         Chunks (Index).Entries ((Pid - 1) mod Chunk_Entries) := P;
+      end;
+
+      Last_Pid := Pid;
+      return True;
+   end Add_Entry;
+
    -------------------
    -- Add_Reference --
    -------------------
@@ -232,7 +281,7 @@ package body Rose.Kernel.Processes is
    procedure Assign_Object_Id (Pid : Process_Id) is
       use type Rose.Objects.Object_Id;
    begin
-      Process_Table (Pid).Oid := Next_Object_Id;
+      Entry_Of (Pid).Oid := Next_Object_Id;
       Next_Object_Id := Next_Object_Id + 1;
    end Assign_Object_Id;
 
@@ -260,7 +309,7 @@ package body Rose.Kernel.Processes is
       return Rose.Capabilities.Layout.Capability_Layout
    is
    begin
-      return Cap_Tables.Layout (Process_Table (Pid).Caps, Cap);
+      return Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
    end Cap_Layout;
 
    --------------
@@ -288,8 +337,8 @@ package body Rose.Kernel.Processes is
 
    procedure Charge_Tick (Pid : Process_Id) is
    begin
-      if Pid in Process_Table'Range then
-         Process_Table (Pid).CPU_Ticks := Process_Table (Pid).CPU_Ticks + 1;
+      if Has_Entry (Pid) then
+         Entry_Of (Pid).CPU_Ticks := Entry_Of (Pid).CPU_Ticks + 1;
       end if;
    end Charge_Tick;
 
@@ -341,7 +390,7 @@ package body Rose.Kernel.Processes is
       Writable : out Boolean)
    is
       use type Rose.Words.Word;
-      P            : Kernel_Process_Entry renames Process_Table (Pid);
+      P            : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Record_Bytes : constant Virtual_Address :=
                        Rose.Invocation.Invocation_Record'Size / 8;
       First        : constant Virtual_Address :=
@@ -428,7 +477,7 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
       use Rose.Kernel.Page_Table;
-      P         : Kernel_Process_Entry renames Process_Table (Pid);
+      P         : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Directory : Rose.Addresses.Virtual_Page_Address;
       Kind      : Checkpoint_Page_Kind;
       Ready     : Boolean;
@@ -531,8 +580,8 @@ package body Rose.Kernel.Processes is
    procedure Count_Page_Fault (Pid : Process_Id) is
    begin
       Current_Page_Fault_Count := Current_Page_Fault_Count + 1;
-      if Pid in Process_Table'Range then
-         Process_Table (Pid).Faults := Process_Table (Pid).Faults + 1;
+      if Has_Entry (Pid) then
+         Entry_Of (Pid).Faults := Entry_Of (Pid).Faults + 1;
       end if;
    end Count_Page_Fault;
 
@@ -547,7 +596,7 @@ package body Rose.Kernel.Processes is
       use type Rose.Capabilities.Capability;
       Cap : Rose.Capabilities.Capability;
    begin
-      Cap_Tables.Create (Process_Table (Pid).Caps, Cap);
+      Cap_Tables.Create (Entry_Of (Pid).Caps, Cap);
 
       if Cap = Rose.Capabilities.Null_Capability then
          Debug.Put (Pid);
@@ -589,7 +638,7 @@ package body Rose.Kernel.Processes is
       return Rose.Objects.Endpoint_Index
    is
       use type Rose.Objects.Endpoint_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for I in P.Endpoints'Range loop
          if P.Endpoints (I).Endpoint = Rose.Objects.Null_Endpoint_Id then
@@ -619,7 +668,7 @@ package body Rose.Kernel.Processes is
 
       return Cap : constant Capability := Create_Cap (Pid) do
          if Cap /= Null_Capability then
-            Process_Table (Pid).Endpoints (Eix).Send_Cap := Cap;
+            Entry_Of (Pid).Endpoints (Eix).Send_Cap := Cap;
          end if;
       end return;
    end Create_Endpoint_Cap;
@@ -634,7 +683,7 @@ package body Rose.Kernel.Processes is
       Persistent : Boolean := True)
    is
       use Rose.Kernel.Page_Table;
-      Proc : Kernel_Process_Entry renames Process_Table (Pid);
+      Proc : Kernel_Process_Entry renames Entry_Of (Pid).all;
       System_Call_Page : constant Physical_Page_Address :=
                                   Rose.Kernel.Heap.Get_Physical_Page
                                     (Virtual_Address_To_Page
@@ -654,7 +703,7 @@ package body Rose.Kernel.Processes is
 
       --  A new process starts with a clean FPU and SSE state.
 
-      if FPU_Owner = Process_Table (Pid)'Access then
+      if FPU_Owner = Entry_Of (Pid) then
          FPU_Owner := null;
       end if;
       Proc.FPU_Valid := False;
@@ -767,7 +816,7 @@ package body Rose.Kernel.Processes is
       return Activity
    is
       use type Rose.Capabilities.Capability;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if P.State /= Blocked then
          return Other;
@@ -806,13 +855,13 @@ package body Rose.Kernel.Processes is
       Cap : Rose.Capabilities.Capability)
    is
       Layout : constant Rose.Capabilities.Layout.Capability_Layout :=
-                 Cap_Tables.Layout (Process_Table (Pid).Caps, Cap);
+                 Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
    begin
-      if Cap_Tables.Is_Active (Process_Table (Pid).Caps, Cap) then
+      if Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap) then
          Drop_Reference (Layout);
       end if;
 
-      Cap_Tables.Delete (Process_Table (Pid).Caps, Cap);
+      Cap_Tables.Delete (Entry_Of (Pid).Caps, Cap);
    end Delete_Cap;
 
    ----------------
@@ -900,7 +949,7 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Capabilities.Layout.Capability_Type;
    begin
-      if Cap_Tables.Is_Active (Process_Table (Pid).Caps, Cap) then
+      if Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap) then
          declare
             Layout : constant Rose.Capabilities.Layout.Capability_Layout :=
               Cap_Layout (Pid, Cap);
@@ -914,8 +963,8 @@ package body Rose.Kernel.Processes is
                begin
                   if Caller /= Null_Process_Id
                     and then Caller /= Pid
-                    and then Process_Table (Caller).State = Blocked
-                    and then Process_Table (Caller).Flags (Wait_Reply)
+                    and then Entry_Of (Caller).State = Blocked
+                    and then Entry_Of (Caller).Flags (Wait_Reply)
                   then
                      Wake_With_Error (Caller, Rose.Invocation.Closed);
 
@@ -927,9 +976,9 @@ package body Rose.Kernel.Processes is
                      --  pages that the caller now uses for something
                      --  else, and doesn't run out of slots.
 
-                     for Server in Process_Table'Range loop
+                     for Server in 1 .. Last_Pid loop
                         if Server /= Caller
-                          and then Process_Table (Server).State
+                          and then Entry_Of (Server).State
                             not in Available | Killed
                         then
                            Unmap_Invocation_Buffer (Server, Caller);
@@ -971,41 +1020,46 @@ package body Rose.Kernel.Processes is
    begin
       Rose.Kernel.Checkpoint_Copies.Stop_Copies;
 
-      for P of Process_Table.all loop
-         if P.State /= Available
-           and then P.Flags (Persistent)
-         then
-            End_Write_Pages (P, Saved);
-            if P.State = Interrupted
-              and then P.Flags (Checkpoint_Page_Fault)
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if P.State /= Available
+              and then P.Flags (Persistent)
             then
-               Debug.Put (To_Process_Id (P.Oid));
-               Rose.Boot.Console.Put_Line (": resuming after checkpoint");
-               P.Flags (Checkpoint_Page_Fault) := False;
+               End_Write_Pages (P, Saved);
+               if P.State = Interrupted
+                 and then P.Flags (Checkpoint_Page_Fault)
+               then
+                  Debug.Put (To_Process_Id (P.Oid));
+                  Rose.Boot.Console.Put_Line (": resuming after checkpoint");
+                  P.Flags (Checkpoint_Page_Fault) := False;
 
-               if Current_Process_Id = Mem_Process then
+                  if Current_Process_Id = Mem_Process then
 
-                  --  Mem is in its own call, End_Page_Copies, whose reply
-                  --  would replace a fault sent to it now, and the writer
-                  --  would wait for ever. The fault waits until mem next
-                  --  receives, as one does while mem is busy (#1013).
+                     --  Mem is in its own call, End_Page_Copies, whose reply
+                     --  would replace a fault sent to it now, and the writer
+                     --  would wait for ever. The fault waits until mem next
+                     --  receives, as one does while mem is busy (#1013).
 
-                  P.Pending_Fault_Page := P.Checkpoint_Fault;
-                  P.Pending_Fault_Mapped := True;
-                  P.Pending_Fault_Write := True;
-                  P.Pending_Fault_Execute := False;
-                  P.Flags (Fault_Pending) := True;
-               else
-                  Handle_Page_Fault
-                    (Pid               => P.Pid,
-                     Virtual_Page      => P.Checkpoint_Fault,
-                     Is_Mapped         => True,
-                     Read_Attempt      => False,
-                     Write_Attempt     => True,
-                     Execution_Attempt => False);
+                     P.Pending_Fault_Page := P.Checkpoint_Fault;
+                     P.Pending_Fault_Mapped := True;
+                     P.Pending_Fault_Write := True;
+                     P.Pending_Fault_Execute := False;
+                     P.Flags (Fault_Pending) := True;
+                  else
+                     Handle_Page_Fault
+                       (Pid               => P.Pid,
+                        Virtual_Page      => P.Checkpoint_Fault,
+                        Is_Mapped         => True,
+                        Read_Attempt      => False,
+                        Write_Attempt     => True,
+                        Execution_Attempt => False);
+                  end if;
                end if;
             end if;
-         end if;
+         end;
       end loop;
    end End_Page_Copies;
 
@@ -1040,12 +1094,17 @@ package body Rose.Kernel.Processes is
 
       Rose.Kernel.Checkpoint_Copies.Start_Copies;
 
-      for P of Process_Table.all loop
-         if P.State /= Available
-           and then P.Flags (Persistent)
-         then
-            Disable_Write_Pages (P);
-         end if;
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if P.State /= Available
+              and then P.Flags (Persistent)
+            then
+               Disable_Write_Pages (P);
+            end if;
+         end;
       end loop;
    end Enter_Checkpoint;
 
@@ -1054,7 +1113,7 @@ package body Rose.Kernel.Processes is
    ------------------
 
    procedure Exit_Process (Pid : Process_Id) is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if not Have_Process_Handlers
         or else not P.Flags (Memory_Registered)
@@ -1109,7 +1168,7 @@ package body Rose.Kernel.Processes is
       Write        : Boolean)
    is
       use type Rose.Words.Word;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if Log_Page_Faults and then Trace (Pid) then
          Debug.Put (Pid);
@@ -1137,6 +1196,27 @@ package body Rose.Kernel.Processes is
          Execution_Attempt => False);
    end Fault_Call;
 
+   --------------------------
+   -- Find_Available_Entry --
+   --------------------------
+
+   function Find_Available_Entry
+     (Start : Process_Id)
+      return Process_Id
+   is
+      Pid : Process_Id := (if Has_Entry (Start) then Start else 1);
+   begin
+      for Count in 1 .. Last_Pid loop
+         if Entry_Of (Pid).State = Available then
+            return Pid;
+         end if;
+         Pid := (if Pid >= Last_Pid then 1 else Pid + 1);
+      end loop;
+
+      Pid := Last_Pid + 1;
+      return (if Add_Entry then Pid else Null_Process_Id);
+   end Find_Available_Entry;
+
    -------------------
    -- Find_Endpoint --
    -------------------
@@ -1147,7 +1227,7 @@ package body Rose.Kernel.Processes is
       return Rose.Objects.Endpoint_Index
    is
       use type Rose.Objects.Endpoint_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Id in P.Endpoints'Range loop
          if P.Endpoints (Id).Endpoint = Endpoint then
@@ -1167,7 +1247,7 @@ package body Rose.Kernel.Processes is
       return Rose.Capabilities.Capability
    is
       use type Rose.Objects.Endpoint_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Rec of P.Endpoints loop
          if Rec.Endpoint = Endpoint then
@@ -1187,7 +1267,7 @@ package body Rose.Kernel.Processes is
       return Rose.Capabilities.Capability
    is
       use type Rose.Objects.Endpoint_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Rec of P.Endpoints loop
          if Rec.Endpoint = Endpoint then
@@ -1202,7 +1282,7 @@ package body Rose.Kernel.Processes is
    --------------------
 
    function Free_Cap_Count (Pid : Process_Id) return Natural is
-      Table : Cap_Tables.Cap_Table renames Process_Table (Pid).Caps;
+      Table : Cap_Tables.Cap_Table renames Entry_Of (Pid).Caps;
       Used  : Natural := 0;
    begin
       for Cap in 1 .. Cap_Tables.Last_Cap (Table) loop
@@ -1223,7 +1303,7 @@ package body Rose.Kernel.Processes is
       Layout : out Rose.Capabilities.Layout.Capability_Layout)
    is
    begin
-      Layout := Cap_Tables.Layout (Process_Table (Pid).Caps, Cap);
+      Layout := Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
    end Get_Cap;
 
    ----------------------------
@@ -1235,7 +1315,7 @@ package body Rose.Kernel.Processes is
       Invocation : out Rose.Invocation.Invocation_Record)
    is
    begin
-      Invocation := Process_Table (Pid).Current_Params;
+      Invocation := Entry_Of (Pid).Current_Params;
    end Get_Current_Invocation;
 
    ----------------------
@@ -1249,7 +1329,7 @@ package body Rose.Kernel.Processes is
    is
    begin
       Last := Name'First - 1;
-      for Ch of Process_Table (Pid).Name loop
+      for Ch of Entry_Of (Pid).Name loop
          exit when Ch = ' ' or else Last >= Name'Last;
          Last := Last + 1;
          Name (Last) := Ch;
@@ -1360,7 +1440,7 @@ package body Rose.Kernel.Processes is
       if Rose.Kernel.Checkpoint_Copies.Copying
         and then Is_Mapped
         and then Write_Attempt
-        and then Process_Table (Pid).Flags (Persistent)
+        and then Entry_Of (Pid).Flags (Persistent)
       then
          --  A write to a mapped page while mem writes the checkpoint,
          --  which the kernel couldn't make writable (Checkpoint_Write):
@@ -1382,7 +1462,7 @@ package body Rose.Kernel.Processes is
 
          declare
             Proc : Kernel_Process_Entry renames
-                     Process_Table (Pid);
+                     Entry_Of (Pid).all;
          begin
             Proc.Flags (Checkpoint_Page_Fault) := True;
             Proc.Checkpoint_Fault := Virtual_Page;
@@ -1401,7 +1481,7 @@ package body Rose.Kernel.Processes is
       end if;
 
       declare
-         Proc : Kernel_Process_Entry renames Process_Table (Pid);
+         Proc : Kernel_Process_Entry renames Entry_Of (Pid).all;
       begin
          Proc.Pending_Fault_Page := Virtual_Page;
          Proc.Pending_Fault_Mapped := Is_Mapped;
@@ -1415,7 +1495,7 @@ package body Rose.Kernel.Processes is
       if Can_Send_To_Memory then
          Send_Page_Fault (Pid);
       else
-         Process_Table (Pid).Flags (Fault_Pending) := True;
+         Entry_Of (Pid).Flags (Fault_Pending) := True;
       end if;
 
    end Handle_Page_Fault;
@@ -1426,10 +1506,10 @@ package body Rose.Kernel.Processes is
 
    function Handover_In_Progress return Boolean is
    begin
-      for Pid in Handovers'Range loop
-         if (Handovers (Pid).Held
+      for Pid in 1 .. Last_Pid loop
+         if (Handover_Of (Pid).Held
              and then not (Memory_Held and then Pid = Mem_Process))
-           or else Handovers (Pid).Retired
+           or else Handover_Of (Pid).Retired
          then
             return True;
          end if;
@@ -1449,7 +1529,7 @@ package body Rose.Kernel.Processes is
       use Rose.Capabilities.Layout;
       Layout : Capability_Layout;
    begin
-      if not Cap_Tables.Is_Active (Process_Table (Pid).Caps, Cap) then
+      if not Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap) then
          return False;
       else
          Get_Cap (Pid, Cap, Layout);
@@ -1468,7 +1548,7 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Kernel.Page_Table.Change_Count;
       use type Rose.Words.Word_32;
-      Checked : Checked_Record renames Checked_Records (Pid);
+      Checked : Checked_Record renames Checked_Of (Pid).all;
    begin
       return Checked.Valid
         and then Checked.Address = Address
@@ -1481,10 +1561,15 @@ package body Rose.Kernel.Processes is
 
    function Has_Pending_Fault return Boolean is
    begin
-      for P of Process_Table.all loop
-         if P.Flags (Fault_Pending) then
-            return True;
-         end if;
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if P.Flags (Fault_Pending) then
+               return True;
+            end if;
+         end;
       end loop;
       return False;
    end Has_Pending_Fault;
@@ -1504,12 +1589,17 @@ package body Rose.Kernel.Processes is
          return True;
       end if;
 
-      for P of Process_Table.all loop
-         if P.Flags (Fault_Pending)
-           or else (P.Flags (Exit_Pending) and then not Active_Checkpoint)
-         then
-            return True;
-         end if;
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if P.Flags (Fault_Pending)
+              or else (P.Flags (Exit_Pending) and then not Active_Checkpoint)
+            then
+               return True;
+            end if;
+         end;
       end loop;
       return False;
    end Has_Pending_Memory_Request;
@@ -1525,7 +1615,7 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Objects.Endpoint_Index;
       use type Rose.Words.Word_32;
-      P : Kernel_Process_Entry renames Process_Table (Process);
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
       if P.Signals = 0 then
          return False;
@@ -1553,7 +1643,7 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
       use type Rose.Objects.Endpoint_Index;
-      P : Kernel_Process_Entry renames Process_Table (Process);
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
       return P.Flags (Message_Queued)
         and then (Endpoint = 0
@@ -1570,7 +1660,7 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
       use type Rose.Objects.Endpoint_Index;
-      P : Kernel_Process_Entry renames Process_Table (Process);
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
       return P.Flags (Restore_Notice)
         and then (Endpoint = 0
@@ -1609,11 +1699,11 @@ package body Rose.Kernel.Processes is
 
       --  Find_Endpoint would find a free slot for the null id.
 
-      Handovers (Pid).Held := True;
-      Handovers (Pid).Except :=
+      Handover_Of (Pid).Held := True;
+      Handover_Of (Pid).Except :=
         (if Except = Rose.Objects.Null_Endpoint_Id then 0
          else Find_Endpoint (Pid, Except));
-      Handovers (Pid).Caller := Caller;
+      Handover_Of (Pid).Caller := Caller;
       Success := True;
    end Hold_Calls;
 
@@ -1631,17 +1721,17 @@ package body Rose.Kernel.Processes is
    begin
       if not Active_Checkpoint
         or else Checkpoint_Held /= Null_Process_Id
-        or else Handovers (Pid).Held
+        or else Handover_Of (Pid).Held
       then
          Success := False;
          return;
       end if;
 
-      Handovers (Pid).Held := True;
-      Handovers (Pid).Except :=
+      Handover_Of (Pid).Held := True;
+      Handover_Of (Pid).Except :=
         (if Except = Rose.Objects.Null_Endpoint_Id then 0
          else Find_Endpoint (Pid, Except));
-      Handovers (Pid).Caller := Caller;
+      Handover_Of (Pid).Caller := Caller;
       Checkpoint_Held := Pid;
       Success := True;
    end Hold_Calls_For_Checkpoint;
@@ -1656,9 +1746,9 @@ package body Rose.Kernel.Processes is
          return;
       end if;
 
-      Handovers (Mem_Process).Held := True;
-      Handovers (Mem_Process).Except := 0;
-      Handovers (Mem_Process).Caller := Caller;
+      Handover_Of (Mem_Process).Held := True;
+      Handover_Of (Mem_Process).Except := 0;
+      Handover_Of (Mem_Process).Caller := Caller;
       Memory_Held := True;
    end Hold_Memory;
 
@@ -1671,7 +1761,7 @@ package body Rose.Kernel.Processes is
       Endpoint_Index : Rose.Objects.Endpoint_Index)
       return Boolean
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if P.State /= Blocked then
          return False;
@@ -1750,7 +1840,7 @@ package body Rose.Kernel.Processes is
    function Is_Command (Pid : Process_Id) return Boolean is
       use type Rose.Objects.Endpoint_Index;
    begin
-      return Process_Table (Pid).Command_Endpoint /= 0;
+      return Entry_Of (Pid).Command_Endpoint /= 0;
    end Is_Command;
 
    -------------------------
@@ -1765,7 +1855,7 @@ package body Rose.Kernel.Processes is
       use type Rose.Objects.Endpoint_Index;
    begin
       return Endpoint /= 0
-        and then Process_Table (Pid).Command_Endpoint = Endpoint;
+        and then Entry_Of (Pid).Command_Endpoint = Endpoint;
    end Is_Command_Endpoint;
 
    -------------
@@ -1780,10 +1870,10 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Objects.Endpoint_Index;
    begin
-      return Handovers (Pid).Held
-        and then Endpoint /= Handovers (Pid).Except
-        and then (Handovers (Pid).Caller = Null_Process_Id
-                  or else Caller /= Handovers (Pid).Caller);
+      return Handover_Of (Pid).Held
+        and then Endpoint /= Handover_Of (Pid).Except
+        and then (Handover_Of (Pid).Caller = Null_Process_Id
+                  or else Caller /= Handover_Of (Pid).Caller);
    end Is_Held;
 
    --------------------
@@ -1795,7 +1885,7 @@ package body Rose.Kernel.Processes is
       Virtual_Page : Rose.Addresses.Virtual_Page_Address)
       return Boolean
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return P.Pinned_Pages > 0
         and then Virtual_Page >= P.Pinned_Page
@@ -1840,7 +1930,7 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
    begin
-      return Handovers (Pid).Retired;
+      return Handover_Of (Pid).Retired;
    end Is_Retired;
 
    ------------------
@@ -1852,7 +1942,7 @@ package body Rose.Kernel.Processes is
       Virtual_Page : Rose.Addresses.Virtual_Page_Address)
       return Boolean
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return Rose.Kernel.Page_Table.Is_User_Page
         (Rose.Kernel.Heap.Get_Virtual_Page
@@ -1887,7 +1977,7 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
       use type Rose.Objects.Endpoint_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return Endpoint_Index in P.Endpoints'Range
         and then P.Endpoints (Endpoint_Index).Endpoint
@@ -1904,7 +1994,7 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
       use type Rose.Objects.Endpoint_Id;
-      To   : Kernel_Process_Entry renames Process_Table (Destination_Process);
+      To   : Kernel_Process_Entry renames Entry_Of (Destination_Process).all;
       Endpoint : constant Rose.Objects.Endpoint_Index :=
                    Source_Cap.Header.Endpoint;
    begin
@@ -1932,7 +2022,7 @@ package body Rose.Kernel.Processes is
       Virtual_Page : Rose.Addresses.Virtual_Page_Address)
       return Boolean
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return Rose.Kernel.Page_Table.Is_Writable_User_Page
         (Rose.Kernel.Heap.Get_Virtual_Page
@@ -1947,7 +2037,7 @@ package body Rose.Kernel.Processes is
    procedure Kill_Process
      (Process : Process_Id)
    is
-      P : Kernel_Process_Entry renames Process_Table (Process);
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
       if Trace_Launch then
          Debug.Put (Process);
@@ -1957,7 +2047,7 @@ package body Rose.Kernel.Processes is
       end if;
 
       Wake_Waiting_Processes (Process);
-      Handovers (Process) := (others => <>);
+      Handover_Of (Process).all := (others => <>);
 
       if Process = Current_Process_Id then
          P.State := Available;
@@ -2007,7 +2097,7 @@ package body Rose.Kernel.Processes is
      (Pid  : Process_Id;
       Page : Cap_Tables.Capability_Page_Index)
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if not Cap_Tables.Has_Page (P.Caps, Page) then
          declare
@@ -2036,7 +2126,7 @@ package body Rose.Kernel.Processes is
       Managed       : Boolean := False;
       Write_Tracked : Boolean := False)
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       Rose.Kernel.Page_Table.Map_Page
         (Rose.Kernel.Heap.Get_Virtual_Page
@@ -2060,7 +2150,7 @@ package body Rose.Kernel.Processes is
       Virtual_Page : Rose.Addresses.Virtual_Page_Address)
       return Rose.Addresses.Physical_Page_Address
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return Rose.Kernel.Page_Table.Mapped_Physical_Page
         (Directory_Page =>
@@ -2090,7 +2180,7 @@ package body Rose.Kernel.Processes is
       end if;
 
       declare
-         W : Kernel_Process_Entry renames Process_Table (Memory_Waiter);
+         W : Kernel_Process_Entry renames Entry_Of (Memory_Waiter).all;
       begin
          W.Current_Params.Control.Flags :=
            (Rose.Invocation.Error => True,
@@ -2152,11 +2242,7 @@ package body Rose.Kernel.Processes is
       Transient : Boolean := False)
      return Process_Id
    is
-      function Next (Pid : Process_Id) return Process_Id
-      is (if Pid = Process_Table'Last then Process_Table'First
-          else Pid + 1);
-
-      Pid : Process_Id := Next_Pid;
+      Pid : Process_Id;
 
       Process_Heap_Reserve : constant := 64 * 1024;
       --  A new process takes heap pages at once, and more as it runs, for
@@ -2174,18 +2260,17 @@ package body Rose.Kernel.Processes is
       end if;
 
       --  Look at each entry once, from where the last search stopped, so
-      --  that entries freed by processes that have gone are used again.
+      --  that entries freed by processes that have gone are used again,
+      --  and take a new chunk only when every entry is in use.
 
-      while Process_Table (Pid).State /= Available loop
-         Pid := Next (Pid);
-         if Pid = Next_Pid then
-            return Null_Process_Id;
-         end if;
-      end loop;
+      Pid := Find_Available_Entry (Next_Pid);
+      if Pid = Null_Process_Id then
+         return Null_Process_Id;
+      end if;
 
       Create_Process_Table_Entry (Pid, Name, Persistent => not Transient);
 
-      Next_Pid := Next (Pid);
+      Next_Pid := (if Pid >= Last_Pid then 1 else Pid + 1);
       return Pid;
 
    end New_Process;
@@ -2204,7 +2289,7 @@ package body Rose.Kernel.Processes is
       loop
          declare
             It     : Kernel_Process_Access :=
-                       Process_Table (Receiver_Id).Waiting_First;
+                       Entry_Of (Receiver_Id).Waiting_First;
             Prev   : Kernel_Process_Access := null;
             Mapped : Boolean;
          begin
@@ -2227,7 +2312,7 @@ package body Rose.Kernel.Processes is
             end if;
 
             if Prev = null then
-               Process_Table (Receiver_Id).Waiting_First := It.Waiting_Next;
+               Entry_Of (Receiver_Id).Waiting_First := It.Waiting_Next;
             else
                Prev.Waiting_Next := It.Waiting_Next;
             end if;
@@ -2273,7 +2358,7 @@ package body Rose.Kernel.Processes is
       Pid    : Process_Id)
    is
       use Rose.Invocation;
-      Proc : Kernel_Process_Entry renames Process_Table (Pid);
+      Proc : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       Proc.Flags (Fault_Pending) := False;
 
@@ -2307,7 +2392,7 @@ package body Rose.Kernel.Processes is
       Kind     : Message_Kind;
       Endpoint : Rose.Objects.Endpoint_Index)
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
 
       procedure Put_Kind (Item : Message_Kind);
 
@@ -2365,7 +2450,7 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Objects.Endpoint_Index;
       use type Rose.Words.Word_32;
-      P               : Kernel_Process_Entry renames Process_Table (Process);
+      P               : Kernel_Process_Entry renames Entry_Of (Process).all;
       Signal_Endpoint : constant Rose.Objects.Endpoint_Index :=
                           Find_Endpoint
                             (Process,
@@ -2417,18 +2502,17 @@ package body Rose.Kernel.Processes is
       use type Rose.Words.Word_32;
       Now   : constant Rose.Words.Word_64 := Current_Tick;
       Start : constant Process_Id :=
-                (if First < Rose.Words.Word (Process_Table'First)
-                 then Process_Table'First
-                 elsif First > Rose.Words.Word (Process_Table'Last)
-                 then Process_Table'Last + 1
+                (if First < 1 then 1
+                 elsif First > Rose.Words.Word (Last_Pid)
+                 then Last_Pid + 1
                  else Process_Id (First));
    begin
       Count := 0;
       Next := 0;
 
-      for Pid in Start .. Process_Table'Last loop
+      for Pid in Start .. Last_Pid loop
          declare
-            P : Kernel_Process_Entry renames Process_Table (Pid);
+            P : Kernel_Process_Entry renames Entry_Of (Pid).all;
          begin
             if P.State /= Available then
                if Count = Readings'Length then
@@ -2496,7 +2580,7 @@ package body Rose.Kernel.Processes is
      (Receiver_Id : Process_Id;
       Params      : Rose.Invocation.Invocation_Record)
    is
-      P : Kernel_Process_Entry renames Process_Table (Receiver_Id);
+      P : Kernel_Process_Entry renames Entry_Of (Receiver_Id).all;
    begin
       P.Flags (Receive_Any) := False;
       P.Current_Params := Params;
@@ -2516,7 +2600,7 @@ package body Rose.Kernel.Processes is
    is
    begin
       Receive (Receiver_Id, Params);
-      Process_Table (Receiver_Id).Flags (Receive_Any) := True;
+      Entry_Of (Receiver_Id).Flags (Receive_Any) := True;
    end Receive_Any;
 
    --------------------------
@@ -2535,11 +2619,11 @@ package body Rose.Kernel.Processes is
    procedure Release_Calls
      (Pid : Process_Id)
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
-      Handovers (Pid).Held := False;
-      Handovers (Pid).Except := 0;
-      Handovers (Pid).Caller := Null_Process_Id;
+      Handover_Of (Pid).Held := False;
+      Handover_Of (Pid).Except := 0;
+      Handover_Of (Pid).Caller := Null_Process_Id;
 
       --  A process that is not waiting to receive takes the calls that
       --  wait when it next receives, as it would after any busy spell.
@@ -2557,7 +2641,7 @@ package body Rose.Kernel.Processes is
       begin
          if Sender /= Null_Process_Id then
             declare
-               S : Kernel_Process_Entry renames Process_Table (Sender);
+               S : Kernel_Process_Entry renames Entry_Of (Sender).all;
             begin
                Send_To_Endpoint
                  (From_Process_Id => Sender,
@@ -2578,30 +2662,35 @@ package body Rose.Kernel.Processes is
    procedure Release_Entry (Pid : Process_Id) is
       use System.Storage_Elements;
       use type System.Address;
-      P   : Kernel_Process_Entry renames Process_Table (Pid);
+      P   : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Me  : constant Kernel_Process_Access := P'Access;
    begin
       Rose.Kernel.Processes.Queue.Remove_Process (Pid);
-      Handovers (Pid) := (others => <>);
+      Handover_Of (Pid).all := (others => <>);
 
       --  A process that went while it waited to send is still on its
       --  receiver's list.
 
-      for Receiver of Process_Table.all loop
-         if Receiver.Waiting_First = Me then
-            Receiver.Waiting_First := Me.Waiting_Next;
-         else
-            declare
-               It : Kernel_Process_Access := Receiver.Waiting_First;
-            begin
-               while It /= null and then It.Waiting_Next /= Me loop
-                  It := It.Waiting_Next;
-               end loop;
-               if It /= null then
-                  It.Waiting_Next := Me.Waiting_Next;
-               end if;
-            end;
-         end if;
+      for Receiver_Pid in 1 .. Last_Pid loop
+         declare
+            Receiver : Kernel_Process_Entry renames
+              Entry_Of (Receiver_Pid).all;
+         begin
+            if Receiver.Waiting_First = Me then
+               Receiver.Waiting_First := Me.Waiting_Next;
+            else
+               declare
+                  It : Kernel_Process_Access := Receiver.Waiting_First;
+               begin
+                  while It /= null and then It.Waiting_Next /= Me loop
+                     It := It.Waiting_Next;
+                  end loop;
+                  if It /= null then
+                     It.Waiting_Next := Me.Waiting_Next;
+                  end if;
+               end;
+            end if;
+         end;
       end loop;
 
       for Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) loop
@@ -2694,7 +2783,7 @@ package body Rose.Kernel.Processes is
       return Rose.Objects.Endpoint_Index
    is
       use type Rose.Objects.Endpoint_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Id in P.Endpoints'Range loop
          if P.Endpoints (Id).Endpoint = Endpoint then
@@ -2721,15 +2810,15 @@ package body Rose.Kernel.Processes is
          use Rose.Kernel.Derivations;
          use type Rose.Objects.Derivation_Id;
          Layout : Rose.Capabilities.Layout.Capability_Layout :=
-                    Cap_Tables.Layout (Process_Table (Pid).Caps, Cap);
+                    Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
          Old_Id : constant Record_Id := Layout.Header.Derivation;
          New_Id : Record_Id := 0;
       begin
          if Old_Id = 0
-           or else not Cap_Tables.Is_Active (Process_Table (Pid).Caps, Cap)
+           or else not Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap)
            or else not Is_Used (Derivation_Records, Old_Id)
          then
-            Cap_Tables.Rescind (Process_Table (Pid).Caps, Cap);
+            Cap_Tables.Rescind (Entry_Of (Pid).Caps, Cap);
             return;
          end if;
 
@@ -2828,8 +2917,8 @@ package body Rose.Kernel.Processes is
       pragma Unreferenced (Sender_Cap);
       use Rose.Capabilities;
       use Rose.Invocation;
-      From : Kernel_Process_Entry renames Process_Table (From_Process_Id);
-      To   : Kernel_Process_Entry renames Process_Table (To_Process_Id);
+      From : Kernel_Process_Entry renames Entry_Of (From_Process_Id).all;
+      To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
 
       Receiver_Expects_Buffer : constant Boolean :=
                                   To.Current_Params.Control.Flags
@@ -3047,7 +3136,7 @@ package body Rose.Kernel.Processes is
 
    procedure Send_Exit (Pid : Process_Id) is
       use Rose.Invocation;
-      Proc   : Kernel_Process_Entry renames Process_Table (Pid);
+      Proc   : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Params : Invocation_Record;
    begin
       Proc.Flags (Exit_Pending) := False;
@@ -3157,15 +3246,13 @@ package body Rose.Kernel.Processes is
       --  Start after the process served last, so that none waits for
       --  ever behind others.
 
-      for Count in Process_Table'Range loop
-         Pid := (if Pid >= Process_Table'Last
-                 then Process_Table'First
-                 else Pid + 1);
-         if Process_Table (Pid).Flags (Fault_Pending) then
+      for Count in 1 .. Last_Pid loop
+         Pid := (if Pid >= Last_Pid then 1 else Pid + 1);
+         if Entry_Of (Pid).Flags (Fault_Pending) then
             Last_Fault_Pid := Pid;
             Send_Page_Fault (Pid);
             return;
-         elsif Process_Table (Pid).Flags (Exit_Pending)
+         elsif Entry_Of (Pid).Flags (Exit_Pending)
            and then not Active_Checkpoint
          then
             Last_Fault_Pid := Pid;
@@ -3182,7 +3269,7 @@ package body Rose.Kernel.Processes is
    procedure Send_Queued_Message
      (Process : Process_Id)
    is
-      To   : Kernel_Process_Entry renames Process_Table (Process);
+      To   : Kernel_Process_Entry renames Entry_Of (Process).all;
    begin
       if To.Flags (Trace) then
          Debug.Put (Process);
@@ -3220,8 +3307,8 @@ package body Rose.Kernel.Processes is
    is
       use Rose.Capabilities;
       use Rose.Invocation;
-      From : Kernel_Process_Entry renames Process_Table (From_Process_Id);
-      To   : Kernel_Process_Entry renames Process_Table (To_Process_Id);
+      From : Kernel_Process_Entry renames Entry_Of (From_Process_Id).all;
+      To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
    begin
       if To_Process_Id = 0 then
          return;
@@ -3348,7 +3435,7 @@ package body Rose.Kernel.Processes is
      (Process : Process_Id)
    is
       use Rose.Invocation;
-      To     : Kernel_Process_Entry renames Process_Table (Process);
+      To     : Kernel_Process_Entry renames Entry_Of (Process).all;
       Count  : constant Natural := To.Orphan_Reply_Count;
       Params : Invocation_Record :=
                  Invocation_Record'
@@ -3400,7 +3487,7 @@ package body Rose.Kernel.Processes is
      (Process : Process_Id)
    is
       use Rose.Invocation;
-      To     : Kernel_Process_Entry renames Process_Table (Process);
+      To     : Kernel_Process_Entry renames Entry_Of (Process).all;
       Params : Invocation_Record :=
                  Invocation_Record'
                    (Control =>
@@ -3446,7 +3533,7 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Objects.Endpoint_Id;
       use type Rose.Objects.Endpoint_Index;
-      To   : Kernel_Process_Entry renames Process_Table (To_Process_Id);
+      To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
    begin
       if Trace_Launch
         and then Endpoint /= 0
@@ -3558,11 +3645,11 @@ package body Rose.Kernel.Processes is
 
       declare
          Old : constant Rose.Capabilities.Layout.Capability_Layout :=
-                 Cap_Tables.Layout (Process_Table (Pid).Caps, Cap);
+                 Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
          Held : constant Boolean :=
-                  Cap_Tables.Is_Active (Process_Table (Pid).Caps, Cap);
+                  Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap);
       begin
-         Cap_Tables.Set (Process_Table (Pid).Caps, Cap, Layout);
+         Cap_Tables.Set (Entry_Of (Pid).Caps, Cap, Layout);
 
          if Held then
             Add_Reference (Layout);
@@ -3585,7 +3672,7 @@ package body Rose.Kernel.Processes is
          Load_Cap_Page (Pid, Cap_Tables.Page_Index (Cap));
       end if;
 
-      Cap_Tables.Set_Identifier (Process_Table (Pid).Caps, Cap, Cap_Id);
+      Cap_Tables.Set_Identifier (Entry_Of (Pid).Caps, Cap, Cap_Id);
    end Set_Cap_Id;
 
    ------------------------
@@ -3597,7 +3684,7 @@ package body Rose.Kernel.Processes is
       Address : Rose.Words.Word_32)
    is
    begin
-      Checked_Records (Pid) :=
+      Checked_Of (Pid).all :=
         (Address => Address,
          Changes => Rose.Kernel.Page_Table.Changes,
          Valid   => True);
@@ -3612,7 +3699,7 @@ package body Rose.Kernel.Processes is
       Endpoint : Rose.Objects.Endpoint_Index)
    is
    begin
-      Process_Table (Pid).Command_Endpoint := Endpoint;
+      Entry_Of (Pid).Command_Endpoint := Endpoint;
    end Set_Command_Endpoint;
 
    ----------------------------
@@ -3634,7 +3721,7 @@ package body Rose.Kernel.Processes is
      (Pid : Process_Id;
       State   : Process_State)
    is
-      Current_Process : Kernel_Process_Entry renames Process_Table (Pid);
+      Current_Process : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if Current_Process.State = State then
          return;
@@ -3723,7 +3810,7 @@ package body Rose.Kernel.Processes is
       Receive_Cap : Rose.Capabilities.Capability)
    is
       Current_Process : Kernel_Process_Entry renames
-                          Process_Table (Pid);
+                          Entry_Of (Pid).all;
    begin
       --  The kernel has no range checks, and an index outside the array
       --  writes into the fields around it (#861).
@@ -3750,7 +3837,7 @@ package body Rose.Kernel.Processes is
                                (Pid          => From_Process,
                                 Virtual_Page => Address);
       P                  : constant Kernel_Process_Access :=
-                             Process_Table (To_Process)'Access;
+                             Entry_Of (To_Process);
       Index              : Shared_Page_Index := 1;
       Virtual_Page       : Virtual_Page_Address :=
                              P.Shared_Pages (Index).Page;
@@ -3795,8 +3882,8 @@ package body Rose.Kernel.Processes is
          User          => True);
 
       if Log_Shared_Buffers
-        or else (Process_Table (From_Process).Flags (Trace)
-                 and then Process_Table (To_Process).Flags (Trace))
+        or else (Entry_Of (From_Process).Flags (Trace)
+                 and then Entry_Of (To_Process).Flags (Trace))
       then
          Debug.Put (From_Process);
          Rose.Boot.Console.Put (": share page with ");
@@ -3832,7 +3919,7 @@ package body Rose.Kernel.Processes is
    ----------------------
 
    procedure Start_Invocation (Pid : Process_Id) is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       P.Invocations := P.Invocations + 1;
 
@@ -3854,7 +3941,7 @@ package body Rose.Kernel.Processes is
       Address : Rose.Words.Word)
    is
       Proc : constant Kernel_Process_Access :=
-               Process_Table (Process)'Access;
+               Entry_Of (Process);
    begin
       Proc.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
@@ -3869,7 +3956,7 @@ package body Rose.Kernel.Processes is
 
    procedure Start_Trace (Process : Process_Id) is
    begin
-      Process_Table (Process).Flags (Trace) := True;
+      Entry_Of (Process).Flags (Trace) := True;
    end Start_Trace;
 
    ----------------
@@ -3878,7 +3965,7 @@ package body Rose.Kernel.Processes is
 
    procedure Stop_Trace (Process : Process_Id) is
    begin
-      Process_Table (Process).Flags (Trace) := False;
+      Entry_Of (Process).Flags (Trace) := False;
    end Stop_Trace;
 
    --------------------
@@ -3899,8 +3986,8 @@ package body Rose.Kernel.Processes is
       use type Rose.Objects.Rescinded_Count;
       use type Rose.Words.Word_32;
 
-      Old_Entry : Kernel_Process_Entry renames Process_Table (Old_Pid);
-      New_Entry : Kernel_Process_Entry renames Process_Table (New_Pid);
+      Old_Entry : Kernel_Process_Entry renames Entry_Of (Old_Pid).all;
+      New_Entry : Kernel_Process_Entry renames Entry_Of (New_Pid).all;
       Old_Oid   : constant Rose.Objects.Object_Id := Old_Entry.Oid;
       New_Oid   : constant Rose.Objects.Object_Id := New_Entry.Oid;
 
@@ -3964,10 +4051,10 @@ package body Rose.Kernel.Processes is
       Success := False;
 
       if Old_Pid = New_Pid
-        or else not Handovers (Old_Pid).Held
-        or else Handovers (Old_Pid).Retired
-        or else Handovers (New_Pid).Held
-        or else Handovers (New_Pid).Retired
+        or else not Handover_Of (Old_Pid).Held
+        or else Handover_Of (Old_Pid).Retired
+        or else Handover_Of (New_Pid).Held
+        or else Handover_Of (New_Pid).Retired
       then
          Fail ("not a handover");
          return;
@@ -4147,7 +4234,7 @@ package body Rose.Kernel.Processes is
                   elsif Mem_Process /= Null_Process_Id
                     and then Layout.Header.Cap_Type = Endpoint_Cap
                     and then Object_Of (Layout)
-                      = Process_Table (Mem_Process).Oid
+                      = Entry_Of (Mem_Process).Oid
                     and then Identifier_Of (Layout) = Mem_Identifier (New_Oid)
                   then
                      Layout :=
@@ -4247,12 +4334,12 @@ package body Rose.Kernel.Processes is
       --  The new version's own calls needed no exception, so its hold
       --  takes none: until Release_Calls, every call to it waits.
 
-      Handovers (New_Pid) :=
+      Handover_Of (New_Pid).all :=
         (Held    => True,
-         Except  => Handovers (Old_Pid).Except,
+         Except  => Handover_Of (Old_Pid).Except,
          Caller  => Null_Process_Id,
          Retired => False);
-      Handovers (Old_Pid) :=
+      Handover_Of (Old_Pid).all :=
         (Held    => False,
          Except  => 0,
          Caller  => Null_Process_Id,
@@ -4307,11 +4394,9 @@ package body Rose.Kernel.Processes is
       --  In turn, from the process after the one served last, as
       --  Send_Pending_Memory_Request does, so that none waits for ever.
 
-      for Count in Process_Table'Range loop
-         Pid := (if Pid >= Process_Table'Last
-                 then Process_Table'First
-                 else Pid + 1);
-         if Process_Table (Pid).Flags (Fault_Pending) then
+      for Count in 1 .. Last_Pid loop
+         Pid := (if Pid >= Last_Pid then 1 else Pid + 1);
+         if Entry_Of (Pid).Flags (Fault_Pending) then
             Last_Fault_Pid := Pid;
             Rose.Invocation.Send_Word (Params, 1);
             Put_Fault (Params, Pid);
@@ -4336,10 +4421,15 @@ package body Rose.Kernel.Processes is
          return Null_Process_Id;
       end if;
 
-      for P of Process_Table.all loop
-         if P.Oid = Oid and then P.State /= Available then
-            return P.Pid;
-         end if;
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if P.Oid = Oid and then P.State /= Available then
+               return P.Pid;
+            end if;
+         end;
       end loop;
 
       return Null_Process_Id;
@@ -4355,7 +4445,7 @@ package body Rose.Kernel.Processes is
       Receiver_Params : Rose.Invocation.Invocation_Access)
    is
       P : constant Kernel_Process_Access :=
-            Process_Table (From_Process_Id)'Access;
+            Entry_Of (From_Process_Id);
    begin
       Send_To_Endpoint
         (From_Process_Id => From_Process_Id,
@@ -4364,7 +4454,7 @@ package body Rose.Kernel.Processes is
          Endpoint        => P.Waiting_Endpoint,
          Identifier      => P.Waiting_Cap_Id,
          Params          => P.Current_Params);
-      Receiver_Params.all := Process_Table (To_Process_Id).Current_Params;
+      Receiver_Params.all := Entry_Of (To_Process_Id).Current_Params;
    end Unblock_And_Send;
 
    -----------------------------
@@ -4374,7 +4464,7 @@ package body Rose.Kernel.Processes is
    procedure Unmap_Invocation_Buffer
      (From_Pid, To_Pid : Process_Id)
    is
-      P : Kernel_Process_Entry renames Process_Table (From_Pid);
+      P : Kernel_Process_Entry renames Entry_Of (From_Pid).all;
       --  Base : constant Virtual_Page_Address :=
       --           P.Page_Ranges (Invocation_Range_Index).Base;
       --  Found : Boolean := False;
@@ -4413,7 +4503,7 @@ package body Rose.Kernel.Processes is
 
       --  Every slot that named To_Pid was for its one call (#972).
 
-      Process_Table (To_Pid).Pinned_Pages := 0;
+      Entry_Of (To_Pid).Pinned_Pages := 0;
 
    end Unmap_Invocation_Buffer;
 
@@ -4425,7 +4515,7 @@ package body Rose.Kernel.Processes is
      (Pid           : Process_Id;
       Virtual_Page  : Rose.Addresses.Virtual_Page_Address)
    is
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       Rose.Kernel.Page_Table.Unmap_Page
         (Directory_Page =>
@@ -4481,9 +4571,9 @@ package body Rose.Kernel.Processes is
       Params               : Rose.Invocation.Invocation_Record)
    is
       P : constant Kernel_Process_Access :=
-            Process_Table (Waiting_Process_Id)'Access;
+            Entry_Of (Waiting_Process_Id);
       Q : constant Kernel_Process_Access :=
-            Process_Table (Receiving_Process_Id)'Access;
+            Entry_Of (Receiving_Process_Id);
    begin
       Set_Current_State (Waiting_Process_Id, Blocked);
       P.Current_Params := Params;
@@ -4510,7 +4600,7 @@ package body Rose.Kernel.Processes is
 
    procedure Wait_For_Reply (Pid : Process_Id) is
    begin
-      Process_Table (Pid).Flags (Wait_Reply) := True;
+      Entry_Of (Pid).Flags (Wait_Reply) := True;
    end Wait_For_Reply;
 
    ----------------------------
@@ -4519,7 +4609,7 @@ package body Rose.Kernel.Processes is
 
    procedure Wake_Waiting_Processes (Pid : Process_Id) is
       use type Rose.Capabilities.Layout.Capability_Type;
-      P    : Kernel_Process_Entry renames Process_Table (Pid);
+      P    : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Next : Kernel_Process_Access := P.Waiting_First;
    begin
       P.Waiting_First := null;
@@ -4551,8 +4641,8 @@ package body Rose.Kernel.Processes is
                   begin
                      if Caller /= Null_Process_Id
                        and then Caller /= Pid
-                       and then Process_Table (Caller).State = Blocked
-                       and then Process_Table (Caller).Flags (Wait_Reply)
+                       and then Entry_Of (Caller).State = Blocked
+                       and then Entry_Of (Caller).Flags (Wait_Reply)
                      then
                         Wake_With_Error (Caller, Rose.Invocation.Closed);
                      end if;
@@ -4571,7 +4661,7 @@ package body Rose.Kernel.Processes is
      (Pid   : Process_Id;
       Error : Rose.Invocation.Invocation_Error)
    is
-      W : Kernel_Process_Entry renames Process_Table (Pid);
+      W : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if Trace_Launch or else W.Flags (Trace) then
          Debug.Put (Pid);
