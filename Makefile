@@ -42,7 +42,7 @@ endif
 
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library exports stripped bootdisk iso finished
 
-programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
+programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library
 
 all:
 	$(MAKE) idl
@@ -55,7 +55,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -408,6 +408,7 @@ $(RELOC): kernel boot
 $(BOOT_MODULES): config interfaces version $(KERNEL_RTS_LIB) $(ROSE)
 $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
+leander-library: $(USER_RTS_LIB)
 kernel: config interfaces version
 boot: kernel
 exports stripped: programs
@@ -459,6 +460,20 @@ user-library:
 	    | grep '\.ad[sb]$$' > $(USER_LIBRARY)/units.lst
 	gprbuild -p -j0 -P projects/user_library.gpr \
 	    -XROSE_USER_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# Leander, the Haskell compiler, and Skit, its SKI combinator machine, as a
+# library for the programs that use it (#1482): src/library/leander/
+# leander.gpr, from the git submodules src/library/leander/leander and
+# src/library/leander/skit. As with the user library, the programs see it
+# as already built, so it is built here.
+
+leander-library:
+	@test -f src/library/leander/leander/src/leander.ads \
+	    -a -f src/library/leander/skit/src/skit.ads || { \
+	    echo "leander-library: no Leander or Skit sources in" \
+	        "src/library/leander: run git submodule update --init"; exit 1; }
+	gprbuild -p -j0 -P src/library/leander/leander.gpr \
+	    -XROSE_LEANDER_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 config:
 	mkdir -p $(BUILDDIR)

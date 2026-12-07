@@ -74,6 +74,8 @@ jobs:
               curl unzip diffutils
 
       # HAC's sources are a submodule (#1332), which make test-host builds.
+      # Leander's and Skit's are submodules too, for the Leander library
+      # (#1482).
       - uses: actions/checkout@v4
         with:
           submodules: true
@@ -87,6 +89,10 @@ jobs:
           git config --global --add safe.directory "$GITHUB_WORKSPACE"
           git config --global --add safe.directory \
               "$GITHUB_WORKSPACE/src/utilities/hac/hac"
+          git config --global --add safe.directory \
+              "$GITHUB_WORKSPACE/src/library/leander/leander"
+          git config --global --add safe.directory \
+              "$GITHUB_WORKSPACE/src/library/leander/skit"
           git fetch --depth=1 origin '+refs/tags/v*:refs/tags/v*'
 
       # idle needs Syn next to it.  Alire builds idle with the GNAT that is

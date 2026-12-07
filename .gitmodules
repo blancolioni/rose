@@ -2,3 +2,11 @@
 	path = src/utilities/hac/hac
 	url = https://github.com/blancolioni/hac.git
 	branch = rose
+[submodule "src/library/leander/leander"]
+	path = src/library/leander/leander
+	url = https://github.com/blancolioni/leander.git
+	branch = main
+[submodule "src/library/leander/skit"]
+	path = src/library/leander/skit
+	url = https://github.com/blancolioni/skit.git
+	branch = main

@@ -134,7 +134,7 @@ package body Rose.Kernel.Processes.Snapshot is
 
    function Called_Server (Pid : Process_Id) return Process_Id is
       use Rose.Capabilities.Layout;
-      P   : Kernel_Process_Entry renames Process_Table (Pid);
+      P   : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Cap : constant Rose.Capabilities.Capability := P.Current_Params.Cap;
    begin
       if not Cap_Tables.Is_Active (P.Caps, Cap) then
@@ -160,7 +160,7 @@ package body Rose.Kernel.Processes.Snapshot is
 
    procedure Delete_Orphan_Reply_Caps (Pid : Process_Id) is
       use Rose.Capabilities.Layout;
-      P       : Kernel_Process_Entry renames Process_Table (Pid);
+      P       : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Deleted : Natural := 0;
    begin
       P.Orphan_Reply_Count := 0;
@@ -212,7 +212,7 @@ package body Rose.Kernel.Processes.Snapshot is
    is
       use Rose.Capabilities.Layout;
       use type Rose.Objects.Object_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) loop
          if Cap_Tables.Is_Active (P.Caps, Cap) then
@@ -240,7 +240,7 @@ package body Rose.Kernel.Processes.Snapshot is
    is
       use Rose.Capabilities.Layout;
       use type Rose.Objects.Object_Id;
-      P : Kernel_Process_Entry renames Process_Table (Pid);
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) loop
          if Cap_Tables.Is_Active (P.Caps, Cap) then
@@ -414,9 +414,9 @@ package body Rose.Kernel.Processes.Snapshot is
       Pid : constant Process_Id := To_Process_Id (Object);
    begin
       Success := Interrupt in 32 .. 47
-        and then Pid in Process_Table'Range
-        and then Process_Table (Pid).State /= Available
-        and then Process_Table (Pid).Flags (Persistent)
+        and then Has_Entry (Pid)
+        and then Entry_Of (Pid).State /= Available
+        and then Entry_Of (Pid).Flags (Persistent)
         and then not Rose.Kernel.Interrupts.Has_Handler (Interrupt);
 
       if Success then
@@ -468,12 +468,7 @@ package body Rose.Kernel.Processes.Snapshot is
             return;
          end if;
 
-         for P of Process_Table.all loop
-            if P.State = Available then
-               Pid := P.Pid;
-               exit;
-            end if;
-         end loop;
+         Pid := Find_Available_Entry (1);
 
          if Pid = Null_Process_Id then
             return;
@@ -497,11 +492,11 @@ package body Rose.Kernel.Processes.Snapshot is
             end if;
          end loop;
          Create_Process_Table_Entry (Pid, Item.Name (1 .. Last));
-         Process_Table (Pid).Oid := Rose.Objects.Object_Id (Item.Oid);
+         Entry_Of (Pid).Oid := Rose.Objects.Object_Id (Item.Oid);
       end;
 
       declare
-         P         : Kernel_Process_Entry renames Process_Table (Pid);
+         P         : Kernel_Process_Entry renames Entry_Of (Pid).all;
          Registers : Storage_Array (1 .. P.Stack'Size / 8)
            with Import, Address => P.Stack'Address;
          Current   : Storage_Array (1 .. P.Current_Params'Size / 8)
@@ -717,8 +712,8 @@ package body Rose.Kernel.Processes.Snapshot is
    is
       use Rose.Addresses;
       use type Rose.Objects.Object_Id;
-      P         : Kernel_Process_Entry renames Process_Table (Caller);
-      S         : Kernel_Process_Entry renames Process_Table (Server);
+      P         : Kernel_Process_Entry renames Entry_Of (Caller).all;
+      S         : Kernel_Process_Entry renames Entry_Of (Server).all;
       Params    : Rose.Invocation.Invocation_Record renames
                     P.Current_Params;
       First     : constant Virtual_Page_Address :=
@@ -847,7 +842,7 @@ package body Rose.Kernel.Processes.Snapshot is
      (Pid     : Process_Id;
       Waiting : out Boolean)
    is
-      P      : Kernel_Process_Entry renames Process_Table (Pid);
+      P      : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Server : constant Process_Id :=
                  (if P.Flags (Wait_Reply)
                   then Called_Server (Pid)
@@ -861,8 +856,8 @@ package body Rose.Kernel.Processes.Snapshot is
       --  again, and gets a new reply cap.
 
       if Server /= Null_Process_Id
-        and then Process_Table (Server).State /= Available
-        and then Process_Table (Server).Flags (Persistent)
+        and then Entry_Of (Server).State /= Available
+        and then Entry_Of (Server).Flags (Persistent)
         and then not Undelivered_Overflow
       then
          if Is_Undelivered (P.Oid) then
@@ -912,9 +907,9 @@ package body Rose.Kernel.Processes.Snapshot is
    begin
       Release_Restore_Holds;
 
-      Success := Pid in Process_Table'Range
-        and then Process_Table (Pid).State = Starting
-        and then Process_Table (Pid).Flags (Persistent);
+      Success := Has_Entry (Pid)
+        and then Entry_Of (Pid).State = Starting
+        and then Entry_Of (Pid).Flags (Persistent);
 
       if Success then
 
@@ -924,7 +919,7 @@ package body Rose.Kernel.Processes.Snapshot is
 
          declare
             use type Rose.Objects.Endpoint_Index;
-            P       : Kernel_Process_Entry renames Process_Table (Pid);
+            P       : Kernel_Process_Entry renames Entry_Of (Pid).all;
             Waiting : Boolean := False;
          begin
             if P.Flags (Restored_Blocked) then
@@ -1110,7 +1105,7 @@ package body Rose.Kernel.Processes.Snapshot is
               (Page   => Word_32 (P.Shared_Pages (I).Page),
                Unused => 0,
                Caller =>
-                 Word_64 (Process_Table (P.Shared_Pages (I).Pid).Oid));
+                 Word_64 (Entry_Of (P.Shared_Pages (I).Pid).Oid));
          end if;
       end loop;
 
@@ -1167,12 +1162,17 @@ package body Rose.Kernel.Processes.Snapshot is
         / Rose.Checkpoints.Records_Per_Page;
 
       Page_Count := 1 + Record_Pages;
-      for P of Process_Table.all loop
-         if Is_Saved (P) then
-            Process_Count := Process_Count + 1;
-            Page_Count := Page_Count + 1
-              + Cap_Page_Count (Active_Cap_Count (P));
-         end if;
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if Is_Saved (P) then
+               Process_Count := Process_Count + 1;
+               Page_Count := Page_Count + 1
+                 + Cap_Page_Count (Active_Cap_Count (P));
+            end if;
+         end;
       end loop;
 
       if Page_Count > Available then
@@ -1204,8 +1204,8 @@ package body Rose.Kernel.Processes.Snapshot is
          is
             Pid : constant Process_Id := To_Process_Id (Object);
          begin
-            if Pid in Process_Table'Range
-              and then Is_Saved (Process_Table (Pid))
+            if Has_Entry (Pid)
+              and then Is_Saved (Entry_Of (Pid).all)
             then
                if Header.Interrupt_Count
                  = Rose.Checkpoints.Max_Saved_Interrupts
@@ -1265,24 +1265,29 @@ package body Rose.Kernel.Processes.Snapshot is
 
       Next_Page := 1 + Record_Pages;
 
-      for P of Process_Table.all loop
-         if Is_Saved (P) then
-            Next_Page := Next_Page + 1;
-            declare
-               Item : Rose.Checkpoints.Process_Record
-                 with Import, Address => Page_Address (Next_Page);
-            begin
-               Save_Process (P, Item, Success);
-               if not Success then
-                  Page_Count := 0;
-                  return;
-               end if;
-               if Item.Cap_Page_Count > 0 then
-                  Save_Caps (P, Page_Address (Next_Page + 1));
-               end if;
-               Next_Page := Next_Page + Natural (Item.Cap_Page_Count);
-            end;
-         end if;
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            P : Kernel_Process_Entry renames
+              Entry_Of (P_Pid).all;
+         begin
+            if Is_Saved (P) then
+               Next_Page := Next_Page + 1;
+               declare
+                  Item : Rose.Checkpoints.Process_Record
+                    with Import, Address => Page_Address (Next_Page);
+               begin
+                  Save_Process (P, Item, Success);
+                  if not Success then
+                     Page_Count := 0;
+                     return;
+                  end if;
+                  if Item.Cap_Page_Count > 0 then
+                     Save_Caps (P, Page_Address (Next_Page + 1));
+                  end if;
+                  Next_Page := Next_Page + Natural (Item.Cap_Page_Count);
+               end;
+            end if;
+         end;
       end loop;
 
       Success := True;
