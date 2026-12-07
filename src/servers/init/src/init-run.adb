@@ -77,6 +77,11 @@ package body Init.Run is
    --  role (ADR 0054, section 6; #198), or null. Here for the same
    --  reason.
 
+   Observing_Cap    : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  observe's Observing (ADR 0054, section 1), which gives an observer
+   --  for a bank's Observer_Token, or null. Here for the same reason.
+
    procedure Start_Console_Lock
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -517,6 +522,19 @@ package body Init.Run is
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: statistics test failed" & NL);
+         end if;
+
+         --  An observer sees only its bank's scope (ADR 0054, section 1).
+
+         if not Init.Self_Tests.Observer_Test
+           (Find_Cap        => Find_Cap,
+            Standard_Output => Console_Stream_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Storage         => Storage_Cap,
+            Observing       => Observing_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: observer test failed" & NL);
          end if;
       end Run_Install_Tests;
 
@@ -1153,7 +1171,8 @@ package body Init.Run is
          Create_Endpoint => Create_Endpoint_Cap,
          Mem_Observer    => Init.Boot.Mem_Observer_Cap,
          Store_Observer  => Init.Boot.Store_Observer_Cap,
-         Statistics      => Statistics_Cap);
+         Statistics      => Statistics_Cap,
+         Observing       => Observing_Cap);
       if Statistics_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start observe" & NL);

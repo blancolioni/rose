@@ -224,6 +224,16 @@
 16#E446_543F_537A_9870#  interface rose.interfaces.processes.memory_observer
 16#A3ED_A518_007F_8031#  rose.interfaces.processes.memory_observer.resident_pages(in object_id) return word_64
 16#58EE_CD4B_BB98_5EA4#  rose.interfaces.processes.memory_observer.get_physical_memory(out word_64; out word_64; out word_64)
+16#C288_CA1F_F732_1737#  interface rose.interfaces.processes.observer
+16#A649_225A_925D_147D#  rose.interfaces.processes.observer.next_process(in object_id) return object_id
+16#0E08_BA69_5A89_BAAD#  rose.interfaces.processes.observer.process_name(in object_id) return string
+16#980F_9DE4_89C0_5075#  rose.interfaces.processes.observer.get_state(in object_id; out word; out word; out word; out word)
+16#77AC_8944_2BD2_3452#  rose.interfaces.processes.observer.get_times(in object_id; out word_64; out word_64)
+16#4814_CE99_FF85_B564#  rose.interfaces.processes.observer.get_messages(in object_id; out word_64; out word_64)
+16#3CB1_165A_0D6E_0F21#  rose.interfaces.processes.observer.get_pages(in object_id; out word_64; out word_64)
+16#8ACC_0179_DD82_2377#  rose.interfaces.processes.observer.get_banks(in object_id; out word; out word)
+16#47E1_8775_87EC_F436#  interface rose.interfaces.processes.observing
+16#F9E7_CCEA_545F_C878#  rose.interfaces.processes.observing.observe(in word_64) return interface rose.interfaces.processes.observer
 16#C353_4F25_4299_7779#  interface rose.interfaces.processes.process
 16#D79B_C2CA_81C9_6FBC#  rose.interfaces.processes.process.heap_interface return interface rose.interfaces.processes.heap
 16#D969_D83E_E234_B149#  rose.interfaces.processes.process.bank return interface rose.interfaces.storage.bank
@@ -347,6 +357,7 @@
 16#3154_3081_C39A_938C#  rose.interfaces.storage.bank.get_usage(out word_64; out word; out word_64; out word)
 16#410A_3C4C_F58C_7651#  rose.interfaces.storage.bank.destroy
 16#638D_03D9_64D6_997E#  rose.interfaces.storage.bank.index return word
+16#44AA_7BDD_E7D8_3ECE#  rose.interfaces.storage.bank.observer_token return word_64
 16#EEDD_AC75_26E2_DDE4#  interface rose.interfaces.storage.block_array
 16#ACA7_F019_F72A_43BC#  rose.interfaces.storage.block_array.get_parameters(out rose.interfaces.storage.block_array.block_address_type; out rose.interfaces.storage.block_array.block_size_type)
 16#997E_FD91_A146_F750#  rose.interfaces.storage.block_array.read_blocks(in rose.interfaces.storage.block_array.block_address_type; in natural; out storage_array)
@@ -380,6 +391,9 @@
 16#61D4_0BED_79D7_B7AA#  interface rose.interfaces.storage.store_observer
 16#0806_A28E_85D8_6F87#  rose.interfaces.storage.store_observer.get_process_bank(in object_id; out word; out word; out word_64)
 16#315A_C768_AE7C_0B58#  rose.interfaces.storage.store_observer.get_store_usage(out word_64; out word_64; out word_64; out word_64)
+16#6DC0_2B5D_8C41_1276#  rose.interfaces.storage.store_observer.find_token(in word_64; out word; out boolean)
+16#1DE7_60B6_A17F_11A5#  rose.interfaces.storage.store_observer.next_owner(in word; in object_id) return object_id
+16#ED01_591F_9659_FAEF#  rose.interfaces.storage.store_observer.in_scope(in object_id; in word) return boolean
 16#C917_1AFE_591E_DBD4#  interface rose.interfaces.streams.output_redirect
 16#EB20_394F_54D0_9E6F#  rose.interfaces.streams.output_redirect.redirect(in interface rose.interfaces.streams.writer)
 16#3F1C_BF1C_6CE8_E5DC#  interface rose.interfaces.streams.readable

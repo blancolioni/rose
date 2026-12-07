@@ -22,4 +22,27 @@ interface Storage.Store_Observer is
    --  What has been reserved from the root bank, and the pages read from
    --  and written to the backing stores since boot.
 
+   procedure Find_Token
+     (Token : Word_64;
+      Bank  : out Word;
+      Root  : out Boolean);
+   --  Bank is the bank whose Observer_Token is Token, as Bank.Index gives
+   --  it, and Root is True if it is the root bank. Bank is 0, and Root
+   --  False, if Token names no bank.
+
+   function Next_Owner
+     (Scope : Word;
+      After : Object_Id)
+      return Object_Id;
+   --  The least object id above After of a process whose own bank is
+   --  Scope or below it, or 0 if there is none. Scope is as Bank.Index
+   --  gives it. Processes with no bank are in no scope but the root's,
+   --  which the observe server walks in the kernel's table instead.
+
+   function In_Scope
+     (Process : Object_Id;
+      Scope   : Word)
+      return Boolean;
+   --  True if Process's own bank is Scope or below it.
+
 end Storage.Store_Observer;

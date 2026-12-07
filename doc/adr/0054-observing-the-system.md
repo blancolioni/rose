@@ -2,6 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
+- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6)
 - **Related:** #1341 (this decision), #198 (`ps` and `stats`), #1266 (inspecting another process's caps), #1038 (`caps`), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0048](0048-records-and-views.md) (records), [ADR 0049](0049-text-renderings.md) (text renderings)
 
 ## Context
@@ -28,26 +29,28 @@ Two things limit what observing may show:
 ### 1. What you may observe is what your bank holds
 
 - **An observer is scoped to a bank.** It sees the processes whose banks are that bank or below it, and nothing else. A session's observer sees the session's jobs, a user's sees all of that user's sessions, and the system's sees everything.
-- **The authority to observe is a read-only view of a bank,** `Storage.Bank_Observer`, which `Storage.Bank` gives with `Observer`. It can't reserve storage, make sub-banks or destroy anything, as ADR 0036's `Directory` is a read-only view of a writable directory. Whoever holds a bank can already end everything under it, so seeing it grants nothing new.
+- **The authority to observe comes from holding the bank.** `Storage.Bank.Observer_Token` gives a random word that names the bank to the `observe` server, and `Processes.Observing.Observe` gives a `Processes.Observer` of that bank's scope for it. The token grants only observing: no storage, no sub-banks and no destroying. Whoever holds a bank can already end everything under it, so seeing it grants nothing new.
+- **A token, not a cap** (amended, #198). This decision first had a read-only view of the bank, `Storage.Bank_Observer`, which `observe` would hand back to the store to learn which bank it is. But a server can't recognise a cap it made when the cap comes back to it: a cap is opaque even to the process that serves it. A token needs no new kernel call. The store keeps it in memory only, so a restore or the bank's end makes it name nothing. It is only as unguessable as `Rose.Random`, which isn't yet good enough for secrets (#476).
 - **At the edge of the scope, only interfaces show.** A cap held by a process in scope may be served by a process outside it. The observer then shows the cap's interface and operation, but not which process serves it or the server's identifier. So a user sees what their programs hold, but not how the system's servers are arranged.
 
 ### 2. Roles
 
 ```
-role Processes.Session_Observer_Service : Storage.Bank_Observer;
-role Processes.User_Observer_Service : Storage.Bank_Observer;
-role Processes.System_Observer_Service : Storage.Bank_Observer
+role Processes.Session_Observer_Service : Processes.Observer;
+role Processes.User_Observer_Service : Processes.Observer;
+role Processes.System_Observer_Service : Processes.Observer
   with Category => "observe";
-role System.Statistics_Service : System.Statistics;
+role Processes.System_Statistics_Service : Processes.System_Statistics;
 ```
 
-- **Petal gives the session and user observers** from the banks it already holds (#517). They're public: a user can always see their own processes.
-- **The system observer is categorised,** and comes from the rights broker (ADR 0021): `sudo observe ps`. Seeing every user's processes, and how the system's servers are arranged, is an administrator's authority.
-- **`System.Statistics` is public** (section 5). It gives totals only, no process names or counts per process.
+- **Petal gives the session and user observers** from the banks it already holds (#517): it asks each bank for its token, and `observe` for an observer of it. They're public: a user can always see their own processes.
+- **The system observer is categorised,** and comes from the rights broker (ADR 0021): `sudo observe ps`. Seeing every user's processes, and how the system's servers are arranged, is an administrator's authority. Init gives the broker an observer of the root bank, which the broker hands out through a forwarding object it can revoke, as it does for the clock.
+- **The roles carry the observer itself** (amended, #198), not the bank's authority: a command needs one cap, and the broker can revoke it.
+- **`Processes.System_Statistics` is public** (section 5). It gives totals only, no process names or counts per process.
 
 ### 3. What an observer shows of a process
 
-`Processes.Observer` (served by the `observe` server, section 6) gives a list (ADR 0048) of `Core.Processes.Process_Info` records:
+`Processes.Observer` (served by the `observe` server, section 6) gives what `ps` writes as a list (ADR 0048) of `Core.Processes.Process_Info` records. An operation can carry only eight words, so the observer walks the processes with `Next_Process`, and gives each one's fields in a few small calls, as `Files.Directory` gives an entry's (amended, #198). Each call is a fresh reading.
 
 | Field | Type | From |
 |---|---|---|
@@ -75,12 +78,12 @@ role System.Statistics_Service : System.Statistics;
 
 - **The kernel counts; it doesn't average.** It charges each tick to the running process, or to idle if there is none. It also counts each process's invocations and messages received. These are plain counters that only go up.
 - **A rate is two readings apart.** "How busy" is the change in busy ticks divided by the change in all ticks, over whatever window the reader chooses. A `top`-like command reads twice, a second apart. Nothing in the kernel holds a window or a decay constant.
-- **The ready queue's length** is a reading, not a counter. It is in `System.Statistics` (section 5) for anyone who wants to see contention as it happens.
+- **The ready queue's length** is a reading, not a counter. It is in `Processes.System_Statistics` (section 5) for anyone who wants to see contention as it happens.
 - **A tick is 10 ms,** so CPU time is accurate to a tick, and a process that runs for less than a tick between two others may not be charged at all. Better accounting, with the time-stamp counter at each switch, can come later without changing the interface.
 
 ### 5. Statistics for the whole system
 
-`System.Statistics` gives one `Core.System.Statistics` record, which `stats` writes:
+`Processes.System_Statistics` gives the totals, which `stats` writes as one `Core.Statistics.Totals` record:
 
 - **Time:** ticks since boot, busy ticks and idle ticks, and `Time.Clock`'s monotonic reading.
 - **Processes:** how many there are, how many are ready, and the limit.
@@ -95,8 +98,8 @@ These are totals, as the status line shows them now. They say how busy the machi
 - **The sources keep their own numbers.** The kernel keeps per-process counters in its process table, mem keeps faults and mapped pages, and the store keeps banks and their usage.
 - **A persistent server, `observe`, puts them together** and applies the scope. Init launches it, with a new kernel cap to read the process table and each process's cap slots, and caps for mem's and the store's new read-only interfaces. Nothing else holds those caps, so the scope can't be bypassed.
 - **It decides scope with the store's table** of which process owns which bank, which already survives a restore.
-- **It keeps no copies.** Each reading goes to the sources, so a list is as fresh as the call that makes it. A list is read process by process, so it isn't one instant, but each record is.
-- **It serves one `Processes.Observer` for each `Bank_Observer` it is shown,** and `System.Statistics` to anyone.
+- **It keeps no copies.** Each reading goes to the sources, so a list is as fresh as the call that makes it. A list is read process by process, and a record field by field, so neither is one instant.
+- **It serves a `Processes.Observer` for each bank token it is shown,** through `Processes.Observing`, and `Processes.System_Statistics`, to anyone. The store checks the token, and tells `observe` which bank it names and which processes are in its scope (`Storage.Store_Observer`). An observer is a `Common.Resource`: releasing it ends every cap to it, and `observe` serves at most 32 at once.
 
 ### 7. Not in this decision
 
@@ -124,7 +127,7 @@ These are totals, as the status line shows them now. They say how busy the machi
 
 ## Implementation
 
-1. IDL: `Storage.Bank_Observer` and `Bank.Observer`; `Processes.Observer`; `System.Statistics`; `Core.Processes.Process_Info`, `Core.Processes.Cap_Info` and `Core.System.Statistics`; the four roles, with the system observer's category.
+1. IDL: `Bank.Observer_Token`; `Processes.Observing` and `Processes.Observer`; `Processes.System_Statistics`; `Core.Processes.Process_Info`, `Core.Processes.Cap_Info` and `Core.Statistics.Totals`; the four roles, with the system observer's category.
 2. Kernel: ticks charged to processes and to idle, invocation and receive counters, the start time, saving them in a checkpoint, and a kernel cap that reads a process's entry and its cap slots (ADR 0023).
 3. mem and the store: read-only interfaces for faults, mapped pages, physical memory, banks and I/O counters.
 4. The `observe` server, launched by init, and the rights broker's table entry for `observe`.

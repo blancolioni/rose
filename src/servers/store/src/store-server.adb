@@ -64,6 +64,7 @@ package body Store.Server is
          Store.Devices.Get_Usage'Access,
          Store.Devices.Destroy_Bank'Access,
          Store.Devices.Bank_Index'Access,
+         Store.Devices.Observer_Token'Access,
          Instanced => True);
       Rose.Interfaces.Storage.Process_Banks.Server.Attach_Interface
         (Server_Context,
@@ -119,7 +120,10 @@ package body Store.Server is
       Rose.Interfaces.Storage.Store_Observer.Server.Attach_Interface
         (Server_Context   => Server_Context,
          Get_Process_Bank => Store.Devices.Get_Process_Bank'Access,
-         Get_Store_Usage  => Store.Devices.Get_Store_Usage'Access);
+         Get_Store_Usage  => Store.Devices.Get_Store_Usage'Access,
+         Find_Token       => Store.Devices.Find_Token'Access,
+         Next_Owner       => Store.Devices.Next_Owner'Access,
+         In_Scope         => Store.Devices.In_Scope'Access);
    end Create_Server;
 
    -------------
