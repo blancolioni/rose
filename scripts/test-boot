@@ -665,6 +665,22 @@ type_text "directories_test adt
 wait_for_console "^directories test passed" 60 "$mark" \
     || { console_since "$mark"; fail "directories_test failed"; }
 
+# //state and //cache (ADR 0060, #1488). state_test's package has files in
+# library/rose-core-tests. The first run reads them through //state,
+# overrides and restores them, and fills //cache; the second, a separate
+# process, reads the cache back, deletes it and finds it made again.
+echo "Package state over the library"
+mark=$(console_mark)
+type_text "state_test first
+"
+wait_for_console "^state test passed: first" 60 "$mark" \
+    || { console_since "$mark"; fail "state_test first failed"; }
+mark=$(console_mark)
+type_text "state_test second
+"
+wait_for_console "^state test passed: second" 60 "$mark" \
+    || { console_since "$mark"; fail "state_test second failed"; }
+
 # HAC (#1332) compiles and runs the Ada programs in
 # //library/samples/hac. With -d, hac uses the library directory, which
 # it can only read: greet.adb withs Greetings, which hac finds beside it,

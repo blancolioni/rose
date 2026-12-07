@@ -69,6 +69,15 @@ package Petal.Session is
    --  made if it isn't there, or the null cap if there is no home or it
    --  can't be made. Release_Files deletes the cap.
 
+   function Package_Library
+     (Package_Name : String)
+      return Rose.Capabilities.Capability;
+   --  The package's directory in the library, library/<package> (ADR
+   --  0060, section 1), named as for Package_State, as a read-only
+   --  Directory; or, if the library has no such directory, the system
+   --  directory's null-directory (ADR 0040, section 5). The null cap if
+   --  petal has neither. Release_Files deletes the cap.
+
    function Path_Error return String;
    --  Why the last path that couldn't be resolved couldn't be.
 

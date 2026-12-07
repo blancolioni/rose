@@ -310,7 +310,7 @@ The body opens `Name` with `Ada.Text_IO` and nothing else; the run-time system h
 * *A relative path starts from the default directory,* which is `//.` until `Ada.Directories.Set_Directory` moves it.
   `notes` and `src/notes` are files in it or below it, and `.` is skipped.
 * *`//name/path` starts from a directory in the run-time system's table of names.*
-  Besides `.`, the table starts empty.
+  Besides `.`, the table starts empty, apart from `//state` and `//cache` for a command with package state or a package library (see <<Package State and the Library>>).
   A program adds a directory it holds, such as a `Directory` argument, with `Rose.Paths.Add_Name`, under a name of its own choosing.
   A command with the role `Files.Named_Directories` can also ask for a name that isn't in the table, as a read-only `Directory`.
 * *Some paths raise `Name_Error`:* a path that starts with one `/`, because the program has no root; `..` that would climb above `//.` or above a `//name`; an empty name between two `/`; a name that isn't in the table; and a `:` before the first `/`.
@@ -379,6 +379,49 @@ It reaches nothing that `Ada.Text_IO` doesn't: the current-directory role the co
 * *Names are case sensitive,* and the name functions (`Simple_Name`, `Containing_Directory`, `Compose`, `Hierarchical_File_Names`) work on the text only.
   A full name starts with `//`, and a `//name` alone is a root, which has no containing directory.
 * *`Form` strings are ignored,* and `Ada.Directories.Information` isn't there.
+
+=== Package State and the Library
+
+A package keeps what it needs between runs in its package state, `//home/package-state/PACKAGE`, and comes with files of its own in the library, `//library/PACKAGE`, where PACKAGE is the package's name in lower case with `-` for `.` (ADR 0040, ADR 0050).
+A command asks for them with two roles, and petal gives both (see <<petal-roles>>):
+
+[source,ada]
+----
+role Files.Package_State : Files.Writable_Directory;
+role Files.Package_Library : Files.Directory;
+----
+
+The run-time system names the two together `//state`, with the package state over the library, and the cache in the package state `//cache` (ADR 0060).
+A program reaches both with plain `Ada.Text_IO` and `Ada.Directories`:
+
+[source,ada]
+----
+Ada.Text_IO.Open (Prelude, Ada.Text_IO.In_File, "//state/modules/Prelude.hs");
+Ada.Directories.Create_Path ("//cache/images");
+----
+
+* *A path in `//state` is looked up a segment at a time, in the package state first.*
+  `//state/modules/Prelude.hs` is the user's own `modules/Prelude.hs` if they have one, and otherwise the library's.
+  A directory that both have is merged all the way down, and lists each name once, with the package state's where both have it.
+  This is where it differs from a Plan 9 union, which merges only the directory at the name.
+* *What is in the package state hides what is in the library.*
+  A file hides a library entry of the same name, and so does a directory.
+  Deleting the user's file shows the library's again.
+  Nothing can hide a library file without replacing it.
+* *A program writes in the package state.*
+  `Create`, `Open` with `Out_File`, and the target of `Copy_File` write a file there, even when the library has one of that name, and the directories on its path that only the library has are made there first.
+  Nothing is copied from the library.
+* *A library file can't be changed in place.*
+  `Open` with `Append_File`, `Delete_File` and `Rename` of a name that is only in the library raise `Use_Error`, as they would in the library itself.
+* *`//cache` is the directory `cache` in the package state,* made the first time a path in it is resolved.
+  It holds only what the package can compute again: anyone may delete it, and a program copes with a cache that is empty, missing or out of date.
+  The library has no `cache`, and the install list refuses one.
+* *Either layer can be missing.*
+  A command with only `Package_Library` has the library alone as `//state`, and every change raises `Use_Error`; it has no `//cache`, and a path in it raises `Name_Error`.
+  A command with only `Package_State` has its package state alone.
+* *A name can mean a different file from one run to the next.*
+  A cache entry kept under a name in `//state` has to record the file's size and time, or its contents, as well.
+* *A program can replace either name* with `Rose.Paths.Add_Name`, as any name in the table.
 
 == Reading Settings
 
