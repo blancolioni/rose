@@ -66,9 +66,8 @@ package body Tests.Cap_Sets is
            .Bank_Constructor_Client
            := Rose.Interfaces.Caps.Bank_Constructor.Client.From_Cap
                 (Tests.Registry.Bank_Cap_Sets);
-         Test_Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                         Rose.Interfaces.Storage.Bank.Client.From_Cap
-                           (Tests.Registry.Bank);
+         Test_Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                         Tests.Registry.Bank_Client.all;
          Doomed      : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
          Kept        : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
          Lost_Set    : Releasable_Cap_Set_Client :=

@@ -122,8 +122,8 @@ package body Tests.Processes is
    ----------------------
 
    function End_Process_Test return Boolean is
-      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Tests.Registry.Launcher ("process_probe");
+      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Tests.Registry.Launcher ("process_probe").all;
 
       function Launch_Probe
         return Rose.Interfaces.Processes.Process_Control
@@ -227,8 +227,8 @@ package body Tests.Processes is
 
       Probes     : array (1 .. Max_Probes) of Control.Process_Control_Client;
       Count      : Natural := 0;
-      Launcher   : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                     Tests.Registry.Launcher ("process_probe");
+      Launcher   : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                     Tests.Registry.Launcher ("process_probe").all;
 
       function Launch_Probe return Rose.Capabilities.Capability;
       --  The Process_Control cap of a new probe, or the null cap if the

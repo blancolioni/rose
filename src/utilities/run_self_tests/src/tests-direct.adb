@@ -4,7 +4,6 @@ with Ada.Text_IO;
 
 with Rose.Capabilities;
 with Rose.Records.Direct;
-with Rose.System_Calls.Own_Bank;
 
 with Rose.Interfaces.Core.Files;
 with Rose.Interfaces.Core.Units;
@@ -91,9 +90,8 @@ package body Tests.Direct is
    -----------------
 
    function Direct_Test return Boolean is
-      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-        Rose.Interfaces.Storage.Bank.Client.From_Cap
-          (Rose.System_Calls.Own_Bank.Cap);
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+        Tests.Registry.Own_Bank_Client.all;
       Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
         Own.Create_Sub_Bank (0, 0);
       Result    : Boolean;

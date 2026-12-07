@@ -11,7 +11,6 @@ with Rose.Keys;
 with Rose.Shared_Regions;
 with Rose.Surface_Events;
 with Rose.System_Calls;
-with Rose.System_Calls.Own_Bank;
 with Rose.Words;
 
 with Rose.Core.Trellis_Client;
@@ -21,7 +20,6 @@ with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
-with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Processes.Process_Control.Client;
 with Rose.Interfaces.Processes.Replacement;
@@ -144,9 +142,8 @@ package body Tests.Display is
       subtype Display_Client is
         Rose.Interfaces.Screens.Display.Client.Display_Client;
 
-      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                    Rose.Interfaces.Storage.Bank.Client.From_Cap
-                      (Rose.System_Calls.Own_Bank.Cap);
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                    Tests.Registry.Own_Bank_Client.all;
       Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                     Own.Create_Sub_Bank (0, 0);
       In_Bank   : constant Rose.Capabilities.Capability :=
@@ -412,8 +409,8 @@ package body Tests.Display is
                       return Boolean)
          return Boolean
       is
-         Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                      Tests.Registry.Launcher ("memory_surface");
+         Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                      renames Tests.Registry.Launcher ("memory_surface").all;
          Process  : Rose.Interfaces.Processes.Process_Control
            .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
          Root     : Rose.Interfaces.Screens.Test_Surface.Client
@@ -464,9 +461,6 @@ package body Tests.Display is
          Rose.Interfaces.Processes.Process_Control.Client.Close
            (Rose.Interfaces.Processes.Process_Control.Client
               .Process_Control_Client (Process));
-         Rose.Interfaces.Processes.Launch.Client.Close
-           (Rose.Interfaces.Processes.Launch.Client.Launch_Client
-              (Surfaces));
          return Passed;
       end With_Trellis;
 
@@ -530,8 +524,8 @@ package body Tests.Display is
      (In_Bank : Rose.Capabilities.Capability)
       return Boolean
    is
-      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                   Tests.Registry.Launcher ("memory_surface");
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                   Tests.Registry.Launcher ("memory_surface").all;
       Process  : Rose.Interfaces.Processes.Process_Control
         .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
       Root     : Rose.Interfaces.Screens.Test_Surface.Client
@@ -714,9 +708,8 @@ package body Tests.Display is
    ------------------
 
    function Display_Test return Boolean is
-      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                    Rose.Interfaces.Storage.Bank.Client.From_Cap
-                      (Rose.System_Calls.Own_Bank.Cap);
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                    Tests.Registry.Own_Bank_Client.all;
       Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                     Own.Create_Sub_Bank (0, 0);
       In_Bank   : constant Rose.Capabilities.Capability :=
@@ -755,8 +748,8 @@ package body Tests.Display is
       end if;
 
       declare
-         Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                      Tests.Registry.Launcher ("memory_surface");
+         Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                      renames Tests.Registry.Launcher ("memory_surface").all;
          Process  : Rose.Interfaces.Processes.Process_Control
            .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
          Root     : Rose.Interfaces.Screens.Test_Surface.Client
@@ -1433,9 +1426,8 @@ package body Tests.Display is
       Null_Cap    : constant Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
       Replacer    : Rose.Interfaces.Processes.Replacer.Client
-        .Replacer_Client :=
-          Rose.Interfaces.Processes.Replacer.Client.From_Cap
-            (Tests.Registry.Replacer);
+        .Replacer_Client renames
+          Tests.Registry.Replacer_Client.all;
       Replacement : Rose.Interfaces.Processes.Replacement
         .Replacement_Object'Class :=
           Replacer.Replace_Process (Control);
@@ -1449,8 +1441,8 @@ package body Tests.Display is
          Ready       : Boolean := False;
          Sibling     : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                          Replacement.Bank;
-         Trellis     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                         Tests.Registry.Launcher ("trellis");
+         Trellis     : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                         renames Tests.Registry.Launcher ("trellis").all;
          New_Version : Rose.Capabilities.Capability;
          Served      : Rose.Capabilities.Capability;
          Lock        : Rose.Capabilities.Capability;
@@ -1507,8 +1499,8 @@ package body Tests.Display is
       Settings : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability)
    is
-      Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                  Tests.Registry.Launcher ("trellis");
+      Trellis : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                  Tests.Registry.Launcher ("trellis").all;
       Lock    : Rose.Capabilities.Capability;
    begin
       Rose.Core.Trellis_Client.Call
@@ -1541,8 +1533,8 @@ package body Tests.Display is
    is
       use Rose.Surface_Events;
 
-      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                   Tests.Registry.Launcher ("memory_surface");
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                   Tests.Registry.Launcher ("memory_surface").all;
       Process  : Rose.Interfaces.Processes.Process_Control
         .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
       Root     : Rose.Interfaces.Screens.Test_Surface.Client
