@@ -1,6 +1,7 @@
 with Ada.Text_IO;
 
 with Rose.Capabilities;
+with Rose.Limits;
 
 with Rose.Interfaces.Caps.Bank_Constructor.Client;
 with Rose.Interfaces.Caps.Constructor.Client;
@@ -13,10 +14,14 @@ package body Tests.Cap_Sets is
 
    use type Rose.Capabilities.Capability;
 
-   Least_Filled : constant := 3_000;
-   --  The sets share the server's cap table, of 4095, with each other and
-   --  the server's own caps, so a set that is the only large one takes at
-   --  least this many.
+   Least_Filled : constant := Rose.Limits.Max_Process_Caps * 3 / 4;
+   --  The sets share the server's cap table, of Rose.Limits.Max_Process_Caps
+   --  (4095 until #1465), with each other and the server's own caps, so a
+   --  set that is the only large one takes at least this many.
+
+   Most_Filled  : constant := 2 * Rose.Limits.Max_Process_Caps;
+   --  Far more than the server's table holds: a set that takes this many
+   --  without raising has no limit.
 
    -------------------
    -- Bank_Set_Test --
@@ -171,7 +176,7 @@ package body Tests.Cap_Sets is
       begin
          Filled := 0;
          Raised := False;
-         while Filled < 8_192 loop
+         while Filled < Most_Filled loop
             begin
                Set.Append (Cap);
             exception
