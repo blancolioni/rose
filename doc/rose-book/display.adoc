@@ -2,7 +2,8 @@
 = The Display
 
 Rose's display server is `trellis` (ADR 0022).
-It shares the screen between windows, which it tiles: a window never overlaps another, and the screen is always filled.
+It shares the screen between windows, which it tiles: a window never overlaps another.
+Its windows are on nine workspaces, one of which is shown, as in xmonad (ADR 0059, #1474).
 A window is a surface that a client asked trellis for, and the client draws in it as it would draw on the screen.
 
 This chapter says how to reach the display, and what each key chord does there.
@@ -32,22 +33,31 @@ The console's window is the display's lock surface: the console asks trellis for
 Only the console holds trellis's `Display_Lock`, which trellis gives whoever launched it.
 
 * *Trellis locks when it is restored,* before it gives out any key.
-  It shows only the console's window, with the lock prompt, and the background everywhere else, so no other window can be seen.
+  It shows the console window's workspace, but only the console's window, with the lock prompt, and the background everywhere else, so no other window can be seen.
 * *Every key goes to the console's window,* whatever has the focus, and the chords with Control and Alt go to it as keys.
-  The pointer reaches only the console's window, and no divider can be dragged.
+  The pointer reaches only the console's window.
 * *The console unlocks trellis when it is unlocked itself,* with `Display_Lock.Unlock`.
-  Every window is drawn again, and the focused window has the keys again.
+  The workspace that was shown before the lock is shown again, and its focused window has the keys again.
 
 A display whose console window was opened before the console's lock was given out has no lock surface, and doesn't lock.
 
 == Windows
 
-A new window splits the focused window's tile in two, and takes the focus.
-The split is along the tile's longer side, unless a chord chose otherwise: a wide tile gets a window beside it, and a tall one a window below it.
-A tile is never made narrower or shorter than 32 pixels, and a window that would need it is refused.
+Each workspace keeps its windows in order, and one of them has the focus.
+The first is the master.
+A new window goes on the shown workspace, in front of the focused one, and takes the focus, so it is the master if the master had the focus.
+When the focused window closes, the window after it takes the focus, or else the one before.
 
-A gutter of 4 pixels separates the two sides of each split, and shows the background (see <<The Background>>).
-Closing a window gives its tile's space to the other side of the split.
+The workspace's layout says where its windows go:
+
+* *Tall,* which a workspace starts with, puts the master on the left, and the other windows on the right, one above the other, sharing its height.
+  The master has half the width to start with, and Ctrl+Alt+[ and Ctrl+Alt+] change its share by a twentieth, from a tenth to nine tenths.
+  A gutter of 4 pixels separates the windows, and shows the background (see <<The Background>>).
+* *Full* gives the focused window the whole screen, and shows no other.
+
+A window is never narrower or shorter than 32 pixels: where tall's windows would be, the workspace is shown full.
+A window that the layout doesn't place, or that is on a workspace that isn't shown, isn't drawn, but it keeps its size and what it drew, and is drawn again when it is shown.
+A display has eight windows at most.
 
 *Ctrl+Alt+Return* opens a terminal window (#586).
 Trellis only signals that a window was asked for: the console opens it, and launches `window-terminal` there with a petal session of the user signed in at the console.
@@ -58,7 +68,7 @@ The `terminal` command opens one too (#1270), from the console's petal or from a
 It fails if the console isn't on the display, or if the session already has eight windows, and in text mode it says that the console has no display server.
 
 A command can have a window of its own to draw in (#1330).
-For a command with the `Screens.Surface_Service` role, petal asks the console for a surface before it runs the command, and releases it when the command ends, even if the command failed, so no tile is left behind.
+For a command with the `Screens.Surface_Service` role, petal asks the console for a surface before it runs the command, and releases it when the command ends, even if the command failed, so no window is left behind.
 The window counts towards the session's eight, and the shell waits while the command runs, as it does for any command.
 `dial`, a clock face, is the first such command.
 
@@ -134,39 +144,54 @@ The console destroys the bank of the last run before it runs the script again, a
 Control and Alt together are the display's modifier.
 Trellis acts on the chords in the first table itself, and no window sees them, except while the display is locked (see <<Locked after a Restore>>).
 It gives every other key to the focused window, chords with Control and Alt among them.
+These are trellis's built-in bindings (ADR 0059, section 4); scripts are to change them (#1475).
 
 .Trellis's chords
 [cols="1,3"]
 |===
 | Chord | What it does
 
-| Ctrl+Alt+arrow
-| Moves the focus to the next window that way.
+| Ctrl+Alt+Down
+| Moves the focus to the next window, or from the last to the master.
 
-| Ctrl+Shift+Alt+arrow
-| Swaps the focused window with the next window that way.
+| Ctrl+Alt+Up
+| Moves the focus to the window before, or from the master to the last.
 
-| Ctrl+Alt+H
-| The next new window goes beside the focused one.
+| Ctrl+Shift+Alt+Down
+| Swaps the focused window with the next one.
 
-| Ctrl+Alt+V
-| The next new window goes below the focused one.
+| Ctrl+Shift+Alt+Up
+| Swaps the focused window with the one before.
+
+| Ctrl+Shift+Alt+Return
+| Swaps the focused window with the master.
+
+| Ctrl+Alt+Space
+| Changes the workspace's layout, from tall to full, and back.
 
 | Ctrl+Alt+[
-| Narrows the focused window, by moving the divider of its own split.
+| Narrows the master.
 
 | Ctrl+Alt+]
-| Widens the focused window, the same way.
+| Widens the master.
+
+| Ctrl+Alt+1 to 9
+| Shows that workspace.
+
+| Ctrl+Shift+Alt+1 to 9
+| Moves the focused window to that workspace.
 
 | Ctrl+Alt+W
 | Asks the focused window's client to close it.
 
 | Ctrl+Alt+Return
 | Asks for a new terminal window.
+
+| Ctrl+Alt+Q
+| Reads trellis's scripts again; until there are scripts (#1475), it does nothing.
 |===
 
-H and V choose only for the next window.
-After it opens, the split is along the longer side again.
+Ctrl+Shift+Alt+1 to 9 are read from the characters that Shift gives the digits on a US keyboard, the only layout that `ps2` has.
 
 .Chords that windows act on
 [cols="1,1,3"]
@@ -185,7 +210,7 @@ To leave the display, move the focus to the console first.
 == Closing a Window
 
 Closing is a request.
-Ctrl+Alt+W sends the focused window's client a Close event, and the tile stays until the client releases its surface.
+Ctrl+Alt+W sends the focused window's client a Close event, and the window stays until the client releases its surface.
 Trellis never releases a client's surface itself.
 
 * A terminal window ends its session and releases its surface.
@@ -198,9 +223,6 @@ Trellis never releases a client's surface itself.
 Every pointer action has a chord as well, so the display works with only a keyboard.
 
 * *A button going down over a window* gives it the focus, and grabs the pointer for it until every button is up.
-* *A button going down on a gutter* starts a drag of that divider.
-  Each side keeps at least 32 pixels.
-  No client is told of the drag; the windows on each side only get their new sizes.
 * Trellis draws the cursor (#589).
   It is a rose, unless the window under it has chosen a shape: an arrow, a text bar, a crosshair or busy.
 

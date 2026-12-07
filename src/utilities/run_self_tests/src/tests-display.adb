@@ -56,8 +56,12 @@ package body Tests.Display is
    Half    : constant := (Width - Gutter) / 2;
    Right_X : constant := Half + Gutter;
    --  Two surfaces side by side: each is Half wide, with Gutter pixels of
-   --  the background between them, so the right one starts at Right_X
-   --  (#585).
+   --  the background between them, so the right one starts at Right_X.
+   --  The newer is the master, on the left (#1474).
+
+   Minus_Right_X : constant Word_32 := Word_32'Last - Right_X + 1;
+   --  -Right_X, as an event gives it: the place of a pointer that is
+   --  Right_X to the left of a surface's own pixels.
 
    Black : constant Word_32 := 0;
    White : constant Word_32 := 16#00FF_FFFF#;
@@ -72,11 +76,11 @@ package body Tests.Display is
    --  Start trellis in In_Bank on a test surface that it is given as a
    --  screen, and test the cursor that it draws (#589).
 
-   function Tiling_Test
+   function Workspaces_Test
      (In_Bank : Rose.Capabilities.Capability)
       return Boolean;
-   --  Start trellis in In_Bank on a test surface, and test its tiles and
-   --  its chords (#585).
+   --  Start trellis in In_Bank on a test surface, and test its layouts,
+   --  its workspaces and its key bindings (#1474).
 
    procedure Draw
      (Surface    : in out Surface_Class;
@@ -872,8 +876,9 @@ package body Tests.Display is
 
                   Before := Regions;
 
-                  --  Step 5: a second surface splits the root, side by
-                  --  side, and the first is told its new size.
+                  --  Step 5: a second surface goes in front of the
+                  --  first, as the master, on the left (#1474), and the
+                  --  first, on the right, is told its new size.
 
                   if Passed then
                      declare
@@ -925,7 +930,9 @@ package body Tests.Display is
 
                         if Passed then
                            Surface.Damage (10, 10, 20, 20);
-                           if At_Root (15, 15) /= Weave (15, 15) then
+                           if At_Root (Right_X + 15, 15)
+                             /= Weave (Right_X + 15, 15)
+                           then
                               Passed :=
                                 Fail ("damage from the old buffer was drawn");
                            end if;
@@ -936,13 +943,11 @@ package body Tests.Display is
                         if Passed then
                            Draw (Surface, 0, 0, 5, 5, Drawn);
                            Draw (Second, 0, 0, 5, 5, Other);
-                           if At_Root (2, 2) /= Drawn
-                             or else At_Root (Right_X + 2, 2) /= Other
+                           if At_Root (Right_X + 2, 2) /= Drawn
+                             or else At_Root (2, 2) /= Other
                            then
                               Passed := Fail ("the halves aren't drawn");
-                           elsif At_Root (Right_X + 10, 10)
-                             /= Weave (Right_X + 10, 10)
-                           then
+                           elsif At_Root (10, 10) /= Weave (10, 10) then
                               Passed := Fail ("too much of a half is drawn");
                            end if;
                         end if;
@@ -956,8 +961,7 @@ package body Tests.Display is
 
                         if Passed then
                            Root.Inject
-                             (Rose.Surface_Events.Pointer_Event,
-                              Right_X + 7, 9, 0);
+                             (Rose.Surface_Events.Pointer_Event, 7, 9, 0);
                            if not Next_Event
                              (Second, Rose.Surface_Events.Pointer_Event, 7, 9)
                            then
@@ -968,10 +972,10 @@ package body Tests.Display is
 
                         if Passed then
                            Root.Inject
-                             (Rose.Surface_Events.Pointer_Event, 5, 5, 1);
-                           Root.Inject
                              (Rose.Surface_Events.Pointer_Event,
-                              Right_X + 8, 9, 1);
+                              Right_X + 5, 5, 1);
+                           Root.Inject
+                             (Rose.Surface_Events.Pointer_Event, 8, 9, 1);
                            if not Next_Event
                              (Surface, Rose.Surface_Events.Focus_Event, 1, 0)
                            then
@@ -981,12 +985,12 @@ package body Tests.Display is
                              (Surface, Rose.Surface_Events.Pointer_Event, 5, 5)
                              or else not Next_Event
                                (Surface, Rose.Surface_Events.Pointer_Event,
-                                Right_X + 8, 9)
+                                Minus_Right_X + 8, 9)
                            then
                               Passed :=
                                 Fail ("the grab didn't keep the pointer");
                            elsif not Pointer_Is
-                             (Surface, True, Right_X + 8, 9, 1)
+                             (Surface, True, 8 - Right_X, 9, 1)
                            then
                               Passed :=
                                 Fail ("Get_Pointer is wrong in a grab");
@@ -995,14 +999,12 @@ package body Tests.Display is
 
                         if Passed then
                            Root.Inject
-                             (Rose.Surface_Events.Pointer_Event,
-                              Right_X + 8, 10, 0);
+                             (Rose.Surface_Events.Pointer_Event, 8, 10, 0);
                            Root.Inject
-                             (Rose.Surface_Events.Pointer_Event,
-                              Right_X + 9, 9, 0);
+                             (Rose.Surface_Events.Pointer_Event, 9, 9, 0);
                            if not Next_Event
                              (Surface, Rose.Surface_Events.Pointer_Event,
-                              Right_X + 8, 10)
+                              Minus_Right_X + 8, 10)
                            then
                               Passed :=
                                 Fail ("the grab's release wasn't given");
@@ -1331,7 +1333,7 @@ package body Tests.Display is
       end if;
 
       if Passed then
-         Passed := Tiling_Test (In_Bank);
+         Passed := Workspaces_Test (In_Bank);
       end if;
 
       Test_Bank.Destroy;
@@ -1531,11 +1533,23 @@ package body Tests.Display is
       end if;
    end Start_Trellis;
 
-   -----------------
-   -- Tiling_Test --
-   -----------------
+   -----------
+   -- Weave --
+   -----------
 
-   function Tiling_Test
+   function Weave (X, Y : Natural) return Word_32 is
+      Rows : constant array (0 .. 3) of Word_32 :=
+               (16#07#, 16#0D#, 16#0B#, 16#0E#);
+   begin
+      return (if (Rows (Y mod 4) / 2 ** (X mod 4)) mod 2 = 1
+              then Black else White);
+   end Weave;
+
+   ---------------------
+   -- Workspaces_Test --
+   ---------------------
+
+   function Workspaces_Test
      (In_Bank : Rose.Capabilities.Capability)
       return Boolean
    is
@@ -1553,6 +1567,14 @@ package body Tests.Display is
       Passed   : Boolean := True;
 
       Ctrl_Alt : constant Word := Rose.Keys.Control + Rose.Keys.Alt;
+
+      Stacked : constant := (Height - Gutter) / 2;
+      --  The height of each of two surfaces that share the right.
+
+      Wider : constant := (Width - Gutter) * 55 / 100;
+      Rest  : constant := Width - Gutter - Wider;
+      --  The master's width and the others', once Ctrl+Alt+] has given
+      --  the master a twentieth more.
 
       procedure Chord
         (Code    : Word;
@@ -1604,7 +1626,7 @@ package body Tests.Display is
         (Root, Process.Published_Interface);
       Start_Trellis (Root.Surface_Cap, In_Bank, Served, Control);
       if Served = Rose.Capabilities.Null_Capability then
-         return Fail ("trellis didn't start for the tiles");
+         return Fail ("trellis didn't start for the workspaces");
       end if;
       Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
 
@@ -1619,37 +1641,41 @@ package body Tests.Display is
          B : Surface_Class := Display.Create_Surface (1, 1);
          C : Surface_Class := Display.Create_Surface (1, 1);
          W, H : Word;
+         A_Released : Boolean := False;
       begin
 
-         --  Step 21: each new surface splits the focused one's longer
-         --  side, and takes the focus. A and B are side by side, and C
-         --  is below B.
+         --  Step 21: each new surface goes in front of the focused one,
+         --  as the master, on the left, and takes the focus; the others
+         --  share the right, one above the other (#1474). The surfaces
+         --  are C, then B, then A. A's first Size event is an old one by
+         --  the time it is read: Get_Size gives the size C's left it.
 
          if not Next_Event (A, Focus_Event, 1, 0)
-           or else not Sized (A, Half, Height)
+           or else not Next_Event (A, Size_Event, Half, Height)
            or else not Next_Event (A, Focus_Event, 0, 0)
+           or else not Sized (A, Half, Stacked)
          then
-            Passed := Fail ("the first didn't give half to the second");
+            Passed := Fail ("the first didn't go to the right");
          elsif not Next_Event (B, Focus_Event, 1, 0)
-           or else not Sized (B, Half, (Height - Gutter) / 2)
+           or else not Sized (B, Half, Stacked)
            or else not Next_Event (B, Focus_Event, 0, 0)
          then
-            Passed := Fail ("the second didn't give half to the third");
+            Passed := Fail ("the second didn't go to the right");
          elsif not Next_Event (C, Focus_Event, 1, 0) then
             Passed := Fail ("the third didn't take the focus");
          else
             C.Get_Size (W, H);
-            if W /= Half or else H /= (Height - Gutter) / 2 then
-               Passed := Fail ("the third's size is wrong");
+            if W /= Half or else H /= Height then
+               Passed := Fail ("the third isn't the master");
             end if;
          end if;
 
          --  The gutter shows the background.
 
          if Passed then
-            Draw (A, 0, 0, Half, Height, Drawn);
+            Draw (C, 0, 0, Half, Height, Drawn);
             if Screen (50 * Width + Half - 1) /= Drawn then
-               Passed := Fail ("the first isn't drawn up to its edge");
+               Passed := Fail ("the master isn't drawn up to its edge");
             elsif (for some X in Half .. Right_X - 1 =>
                      Screen (50 * Width + X) /= Weave (X, 50))
             then
@@ -1657,134 +1683,159 @@ package body Tests.Display is
             end if;
          end if;
 
-         --  Step 22: Ctrl+Alt+Left moves the focus from C to A, and goes
-         --  to neither; the next key goes to A. Ctrl+Alt+D isn't one of
-         --  trellis's chords, and goes to A as typed.
+         --  Step 22: Ctrl+Alt+Down moves the focus from C to the next,
+         --  B, and goes to neither; the next key goes to B. Ctrl+Alt+D
+         --  isn't one of trellis's bindings, and goes to B as typed.
 
          if Passed then
-            Chord (Rose.Keys.Left);
+            Chord (Rose.Keys.Down);
             Root.Inject (Key_Event, 16#78#, 0, 0);
             Chord (Character'Pos ('d') mod 32);
-            if not Next_Event (A, Focus_Event, 1, 0)
+            if not Next_Event (B, Focus_Event, 1, 0)
               or else not Next_Event (C, Focus_Event, 0, 0)
             then
-               Passed := Fail ("Ctrl+Alt+Left didn't move the focus");
-            elsif not Next_Event (A, Key_Event, 16#78#, 0) then
-               Passed := Fail ("the key after a chord didn't follow it");
-            elsif not Next_Event (A, Key_Event, 4, Ctrl_Alt) then
+               Passed := Fail ("Ctrl+Alt+Down didn't move the focus");
+            elsif not Next_Event (B, Key_Event, 16#78#, 0) then
+               Passed := Fail ("the key after a binding didn't follow it");
+            elsif not Next_Event (B, Key_Event, 4, Ctrl_Alt) then
                Passed := Fail ("Ctrl+Alt+D didn't reach the surface");
             end if;
          end if;
 
-         --  Step 23: Ctrl+Alt+Shift+Right swaps A with the nearest
-         --  surface to its right that shares the most of its edge, the
-         --  first of the two: B.
+         --  Step 23: Ctrl+Alt+Shift+Return swaps B with the master, C.
 
          if Passed then
-            Chord (Rose.Keys.Right, Shifted => True);
-            if not Sized (A, Half, (Height - Gutter) / 2)
-              or else not Sized (B, Half, Height)
+            Chord (10, Shifted => True);
+            if not Sized (B, Half, Height)
+              or else not Sized (C, Half, Stacked)
             then
-               Passed := Fail ("Ctrl+Alt+Shift+Right didn't swap");
+               Passed := Fail ("Ctrl+Alt+Shift+Return didn't swap");
             end if;
          end if;
 
-         --  Step 24: Ctrl+Alt+] gives A a twentieth more of its split
-         --  with C.
+         --  Step 24: Ctrl+Alt+] gives the master a twentieth more of the
+         --  width.
 
          if Passed then
             Chord (Character'Pos (']'));
-            if not Sized (A, Half, 107)
-              or else not Sized (C, Half, 89)
+            if not Sized (B, Wider, Height)
+              or else not Sized (C, Rest, Stacked)
+              or else not Sized (A, Rest, Stacked)
             then
-               Passed := Fail ("Ctrl+Alt+] didn't widen the surface");
+               Passed := Fail ("Ctrl+Alt+] didn't widen the master");
             end if;
          end if;
 
-         --  Step 25: after Ctrl+Alt+V, a new surface goes below A,
-         --  though A is wider than it is tall.
+         --  Step 25: Ctrl+Alt+Space shows the focused surface alone,
+         --  with the whole root; the focus moves as before, and the
+         --  surface that has it is shown. Ctrl+Alt+Space again goes back
+         --  to the master and the others, and A, whose size is the same,
+         --  is told of none.
 
          if Passed then
-            Chord (Character'Pos ('v'));
-            declare
-               D : Surface_Class := Display.Create_Surface (1, 1);
-            begin
-               if not Sized (A, Half, 51)
-                 or else not Next_Event (A, Focus_Event, 0, 0)
-                 or else not Next_Event (D, Focus_Event, 1, 0)
-               then
-                  Passed := Fail ("Ctrl+Alt+V didn't split above and below");
-               else
-                  D.Get_Size (W, H);
-                  if W /= Half or else H /= 52 then
-                     Passed := Fail ("the fourth's size is wrong");
-                  end if;
-               end if;
-
-               --  Step 26: Ctrl+Alt+W asks D's client to close it, and
-               --  D stays until it is released; then A has its space
-               --  and the focus back.
-
-               if Passed then
-                  Chord (Character'Pos ('w'));
-                  if not Next_Event (D, Close_Event, 0, 0) then
-                     Passed := Fail ("Ctrl+Alt+W didn't ask to close");
-                  elsif Display.Surface_Count /= 4 then
-                     Passed := Fail ("Ctrl+Alt+W closed the surface");
-                  end if;
-               end if;
-
-               D.Release;
-               if Passed
-                 and then (not Sized (A, Half, 107)
-                           or else not Next_Event (A, Focus_Event, 1, 0))
-               then
-                  Passed := Fail ("closing gave nothing back");
-               end if;
-            end;
+            Chord (Character'Pos (' '));
+            if not Sized (B, Width, Height) then
+               Passed := Fail ("Ctrl+Alt+Space didn't show one alone");
+            end if;
          end if;
 
-         --  Step 27: a button going down on the gutter between B and
-         --  the column of A and C starts a drag of that divider. Neither
-         --  side is told of the pointer; when it moves, B is 198 wide,
-         --  and A and C have what is left, at their heights.
+         if Passed then
+            Chord (Rose.Keys.Down);
+            if not Sized (C, Width, Height)
+              or else not Next_Event (C, Focus_Event, 1, 0)
+              or else not Next_Event (B, Focus_Event, 0, 0)
+            then
+               Passed := Fail ("the focused surface wasn't shown alone");
+            end if;
+         end if;
 
          if Passed then
-            Root.Inject (Pointer_Event, Half + 1, 50, 1);
-            Root.Inject (Pointer_Event, 199, 60, 1);
-            Root.Inject (Pointer_Event, 199, 60, 0);
-            if not Sized (B, 198, Height) then
-               Passed := Fail ("the drag didn't widen the left");
-            elsif not Sized (A, Width - 198 - Gutter, 107)
-              or else not Sized (C, Width - 198 - Gutter, 89)
+            Chord (Character'Pos (' '));
+            if not Sized (B, Wider, Height)
+              or else not Sized (C, Rest, Stacked)
             then
-               Passed := Fail ("the drag didn't narrow the right");
-            elsif (for some X in 198 .. 198 + Gutter - 1 =>
-                     Screen (150 * Width + X) /= Weave (X, 150))
+               Passed := Fail ("Ctrl+Alt+Space didn't go back");
+            end if;
+         end if;
+
+         --  Step 26: Ctrl+Alt+Shift+2 moves C to the second workspace;
+         --  A takes the right and the focus. Ctrl+Alt+2 shows the second
+         --  workspace, where C has the whole root, and the keys; B isn't
+         --  drawn. Ctrl+Alt+1 shows the first again, as it was drawn.
+
+         if Passed then
+            Draw (B, 0, 0, 20, 20, Drawn);
+            Chord (Character'Pos ('@'), Shifted => True);
+            if not Sized (A, Rest, Height)
+              or else not Next_Event (A, Focus_Event, 1, 0)
+              or else not Next_Event (C, Focus_Event, 0, 0)
             then
-               Passed := Fail ("the gutter didn't move with the drag");
+               Passed := Fail ("Ctrl+Alt+Shift+2 didn't move the surface");
+            end if;
+         end if;
+
+         if Passed then
+            Chord (Character'Pos ('2'));
+            Root.Inject (Key_Event, 16#79#, 0, 0);
+            if not Sized (C, Width, Height)
+              or else not Next_Event (C, Focus_Event, 1, 0)
+              or else not Next_Event (A, Focus_Event, 0, 0)
+            then
+               Passed := Fail ("Ctrl+Alt+2 didn't show the second");
+            elsif not Next_Event (C, Key_Event, 16#79#, 0) then
+               Passed := Fail ("the key didn't go to the second's surface");
+            else
+               Draw (C, 0, 0, 5, 5, Other);
+               if Screen (2 * Width + 2) /= Other then
+                  Passed := Fail ("the second's surface isn't drawn");
+               elsif Screen (10 * Width + 10) /= Weave (10, 10) then
+                  Passed := Fail ("a hidden surface is drawn");
+               end if;
+            end if;
+         end if;
+
+         if Passed then
+            Chord (Character'Pos ('1'));
+            if not Next_Event (A, Focus_Event, 1, 0)
+              or else not Next_Event (C, Focus_Event, 0, 0)
+            then
+               Passed := Fail ("Ctrl+Alt+1 didn't show the first");
+            elsif Screen (10 * Width + 10) /= Drawn then
+               Passed := Fail ("the first workspace wasn't drawn again");
+            end if;
+         end if;
+
+         --  Step 27: Ctrl+Alt+W asks A's client to close it, and A stays
+         --  until it is released; then B has the whole root and the
+         --  focus.
+
+         if Passed then
+            Chord (Character'Pos ('w'));
+            if not Next_Event (A, Close_Event, 0, 0) then
+               Passed := Fail ("Ctrl+Alt+W didn't ask to close");
+            elsif Display.Surface_Count /= 3 then
+               Passed := Fail ("Ctrl+Alt+W closed the surface");
+            end if;
+
+            A.Release;
+            A_Released := True;
+            if Passed
+              and then (not Sized (B, Width, Height)
+                        or else not Next_Event (B, Focus_Event, 1, 0))
+            then
+               Passed := Fail ("closing gave nothing back");
             end if;
          end if;
 
          C.Release;
          B.Release;
-         A.Release;
+         if not A_Released then
+            A.Release;
+         end if;
          Rose.Shared_Regions.Unmap (Root_Address);
       end;
 
       return Passed;
-   end Tiling_Test;
-
-   -----------
-   -- Weave --
-   -----------
-
-   function Weave (X, Y : Natural) return Word_32 is
-      Rows : constant array (0 .. 3) of Word_32 :=
-               (16#07#, 16#0D#, 16#0B#, 16#0E#);
-   begin
-      return (if (Rows (Y mod 4) / 2 ** (X mod 4)) mod 2 = 1
-              then Black else White);
-   end Weave;
+   end Workspaces_Test;
 
 end Tests.Display;

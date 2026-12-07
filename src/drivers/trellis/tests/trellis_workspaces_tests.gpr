@@ -1,0 +1,34 @@
+project Trellis_Workspaces_Tests is
+
+   --  The tests of trellis's workspaces, built-in layouts and key bindings
+   --  (#1474), built and run on the host with its own GNAT and run-time
+   --  system:
+   --
+   --     gprbuild -P trellis_workspaces_tests.gpr
+   --     ./build/test_trellis_workspaces
+   --
+   --  or "make test-surfaces" at the top. Trellis_Workspaces needs only
+   --  Trellis_Layout, Rose.Keys and Rose.Words.
+
+   for Source_Dirs use
+     (".", "../src", "../../../base", "../../../library/rose");
+   for Source_Files use
+     ("test_trellis_workspaces.adb",
+      "rose.ads",
+      "rose-words.ads",
+      "rose-keys.ads",
+      "trellis_layout.ads",
+      "trellis_layout.adb",
+      "trellis_workspaces.ads",
+      "trellis_workspaces.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_trellis_workspaces.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Trellis_Workspaces_Tests;
