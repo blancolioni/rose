@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-07
-- **Related:** project 54 (Display server), #1332 (the `hac` command), #1429 (HAC's growable stack), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return)
+- **Related:** project 54 (Display server), #1332 (the `hac` command), #1429 (HAC's growable stack), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 
 ## Context
@@ -130,10 +130,11 @@ The reserved chord stays Control and Alt (ADR 0022, section 5). Trellis runs the
 | `Set_Parameter (Name, Value)`, `Adjust (Name, By)` | change one of its parameters |
 | `Close` | ask the focused window's client to close it (a Close event, as now) |
 | `New_Terminal` | ask the console for a terminal, as Ctrl+Alt+Return does now |
-| `Reload` | compile every script again (section 6) |
+| `Reload` | read the settings again, the background's among them, and compile every script (section 6) |
 | `Pass` | give the key to the focused window, as if it were no chord |
 
-- **A chord the script does nothing with goes to the focused window,** as Ctrl+Alt+D goes to the console now. `Pass` says so explicitly.
+- **A chord the script does nothing with goes to the focused window.** `Pass` says so explicitly.
+- **No chord is reserved for anything but the script.** Ctrl+Alt+D, which the console takes now, is retired with the console always on the display (#1470), and is an ordinary key here.
 - **The pointer stays the core's.** A button going down over a window gives it the focus, and over a toolbar surface, as ADR 0058, section 3 says. There is no divider to drag.
 - **While the display is locked, the key script doesn't run,** and no action applies (ADR 0018, section 5).
 
@@ -192,7 +193,7 @@ end Screens.Status_Surface;
 
 A script never stops trellis, and there is always a way to reload.
 
-- **Trellis compiles every script when it starts,** and again on `Reload`.
+- **Trellis compiles every script when it starts,** and again on `Reload`. With the console always on the display (#1470), trellis starts once, so `Reload` is also when any change to its settings takes effect (ADR 0051, section 2).
 - **A script that doesn't compile keeps its last compiled code,** if there is any. Otherwise trellis uses its built-in one: a layout `full`, and a key script with the bindings of section 4. The built-ins are Ada in trellis.
 - **A layout that fails in a run** (an error, an exceeded budget, or a place that fails a check) is replaced, for that run, by the built-in `full`.
 - **A key script that fails** applies no action, and the key goes to no window.
