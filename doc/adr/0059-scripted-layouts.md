@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-07
-- **Related:** project 54 (Display server), #1332 (the `hac` command), #1429 (HAC's growable stack), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
+- **Related:** #1472 (this decision), project 54 (Display server), #1332 (the `hac` command), #1429 (HAC's growable stack), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 
 ## Context
