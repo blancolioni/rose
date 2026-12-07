@@ -49,8 +49,8 @@ package body Tests.Rights is
    -----------------
 
    function Rights_Test return Boolean is
-      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                   Tests.Registry.Launcher ("rights");
+      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                   Tests.Registry.Launcher ("rights").all;
       Endpoint : Rose.Capabilities.Capability;
       Params   : aliased Rose.Invocation.Invocation_Record;
 

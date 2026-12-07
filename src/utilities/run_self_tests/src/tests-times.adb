@@ -2,7 +2,6 @@ with Ada.Streams;
 with Ada.Text_IO;
 
 with Rose.Capabilities;
-with Rose.System_Calls.Own_Bank;
 
 with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Transactional_Writable_File;
@@ -43,9 +42,8 @@ package body Tests.Times is
    ----------------
 
    function Times_Test return Boolean is
-      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-        Rose.Interfaces.Storage.Bank.Client.From_Cap
-          (Rose.System_Calls.Own_Bank.Cap);
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+        Tests.Registry.Own_Bank_Client.all;
       Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
         Own.Create_Sub_Bank (0, 0);
       --  The directory, and every entry it launches, end with this bank.

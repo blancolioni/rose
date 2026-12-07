@@ -41,8 +41,8 @@ package body Tests.Users is
         Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability
    is
-      User_Launch : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                      Tests.Registry.Launcher ("user");
+      User_Launch : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                      renames Tests.Registry.Launcher ("user").all;
       User_Bank   : constant Rose.Capabilities.Capability :=
                       (if Bank = Rose.Capabilities.Null_Capability
                        then Rose.System_Calls.Own_Bank.Cap
@@ -86,9 +86,8 @@ package body Tests.Users is
                   (Character'Pos ('h'), Character'Pos ('e'),
                    Character'Pos ('l'), Character'Pos ('l'),
                    Character'Pos ('o'));
-      Own     : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                  Rose.Interfaces.Storage.Bank.Client.From_Cap
-                    (Rose.System_Calls.Own_Bank.Cap);
+      Own     : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                  Tests.Registry.Own_Bank_Client.all;
       User_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                     Own.Create_Sub_Bank (0, 0);
 
@@ -273,8 +272,8 @@ package body Tests.Users is
       declare
          First : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
                    User.First_Process;
-         Petal : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                   Tests.Registry.Launcher ("petal");
+         Petal : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+                   Tests.Registry.Launcher ("petal").all;
       begin
          if First.Metadata'Length = 0
            or else First.Metadata /= Petal.Metadata

@@ -5,7 +5,6 @@ with Ada.Text_IO;
 with Rose.Capabilities;
 with Rose.Core.Render_Client;
 with Rose.Lists.Typed;
-with Rose.System_Calls.Own_Bank;
 
 with Rose.Interfaces.Core.Files;
 with Rose.Interfaces.Core.Units;
@@ -77,9 +76,8 @@ package body Tests.Render is
    -----------------
 
    function Render_Test return Boolean is
-      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-        Rose.Interfaces.Storage.Bank.Client.From_Cap
-          (Rose.System_Calls.Own_Bank.Cap);
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+        Tests.Registry.Own_Bank_Client.all;
       Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
         Own.Create_Sub_Bank (0, 0);
       Result    : Boolean;
@@ -109,8 +107,8 @@ package body Tests.Render is
       Output   : Rose.Interfaces.Streams.Releasable_Writer
         .Releasable_Writer_Object'Class :=
           File.Rewrite;
-      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Tests.Registry.Launcher ("render");
+      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Tests.Registry.Launcher ("render").all;
       Endpoint : constant Rose.Capabilities.Capability :=
         Program.Launch_Command (Bank);
       Writes   : Rose.Interfaces.Streams.Releasable_Writer.Client

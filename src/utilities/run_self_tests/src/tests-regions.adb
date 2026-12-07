@@ -86,9 +86,8 @@ package body Tests.Regions is
       end if;
 
       declare
-         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                       Rose.Interfaces.Storage.Bank.Client.From_Cap
-                         (Tests.Registry.Bank);
+         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                       Tests.Registry.Bank_Client.all;
          Small     : Bank_Class :=
                        Test_Bank.Create_Sub_Bank (Page_Limit, 0);
          Region    : Region_Class :=
@@ -180,9 +179,8 @@ package body Tests.Regions is
       end if;
 
       declare
-         Test_Bank  : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                        Rose.Interfaces.Storage.Bank.Client.From_Cap
-                          (Tests.Registry.Bank);
+         Test_Bank  : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                        Tests.Registry.Bank_Client.all;
          Old_Region : Region_Class :=
                         Test_Bank.Reserve_Storage (Rose.Limits.Page_Size);
          Base       : Rose.Objects.Object_Id;
