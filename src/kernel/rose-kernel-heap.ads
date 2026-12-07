@@ -9,6 +9,10 @@ package Rose.Kernel.Heap is
    --  The heap below the bound that is not yet allocated, and the pages
    --  that Free_Page gave back.
 
+   function Contiguous_Heap return Virtual_Bytes;
+   --  The heap below the bound that is not yet allocated: the most that
+   --  Allocate can take at once without exhausting the heap.
+
    procedure Increase_Heap_Bound
      (Start  : Physical_Address;
       Amount : Physical_Bytes);
