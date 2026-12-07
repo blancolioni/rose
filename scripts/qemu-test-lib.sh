@@ -243,6 +243,33 @@ wait_for_console () {
     done
 }
 
+wait_for_prompt () {
+    # wait_for_prompt SECONDS [MARK]: wait until the last line of CONSOLE,
+    # after its first MARK lines, is petal's prompt with nothing typed
+    # after it
+    deadline=$(( $(date +%s) + $1 ))
+    while :; do
+        console_since "${2:-0}" | tail -n 1 | grep -q '^petal> *$' \
+            && return 0
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
+run_to_prompt () {
+    # run_to_prompt COMMAND SECONDS: at petal's prompt, type COMMAND, and
+    # wait until petal prompts again. Text typed while a command runs is
+    # echoed at once, but its output comes after the next prompt, on the
+    # prompt's own line, where a pattern anchored with ^ doesn't find it.
+    wait_for_prompt "$2" || return 1
+    # The prompt is the line after the last one ended; the command's
+    # echo ends it, so the next prompt comes after it.
+    prompt_line=$(( $(console_mark) + 1 ))
+    type_text "$1
+"
+    wait_for_prompt "$2" "$prompt_line"
+}
+
 answered=
 answer_install () {
     # answer_install SCREEN: answer the install's questions (#456), each
