@@ -78,9 +78,8 @@ package body Tests.Network is
          use Ada.Streams;
 
          Hosts : Rose.Interfaces.Network.Remote_Hosts.Client
-           .Remote_Hosts_Client :=
-             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
-               (Tests.Registry.Remote_Hosts);
+           .Remote_Hosts_Client renames
+             Tests.Registry.Remote_Hosts_Client.all;
       begin
          declare
             Host       : Rose.Interfaces.Network.Host.Host_Object'Class :=
@@ -186,12 +185,10 @@ package body Tests.Network is
          use Ada.Streams;
 
          Hosts : Rose.Interfaces.Network.Remote_Hosts.Client
-           .Remote_Hosts_Client :=
-             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
-               (Tests.Registry.Remote_Hosts);
-         Timer : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
-           Rose.Interfaces.Time.Timer.Client.From_Cap
-             (Tests.Registry.Timer);
+           .Remote_Hosts_Client renames
+             Tests.Registry.Remote_Hosts_Client.all;
+         Timer : Rose.Interfaces.Time.Timer.Client.Timer_Client renames
+           Tests.Registry.Timer_Client.all;
          Host  : Rose.Interfaces.Network.Host.Host_Object'Class :=
            Hosts.Get_Host (Name_Server);
 
@@ -322,9 +319,8 @@ package body Tests.Network is
       --  (#299).
 
       declare
-         Status : Rose.Interfaces.Network.Status.Client.Status_Client :=
-           Rose.Interfaces.Network.Status.Client.From_Cap
-             (Tests.Registry.Network_Status);
+         Status : Rose.Interfaces.Network.Status.Client.Status_Client renames
+           Tests.Registry.Network_Status_Client.all;
       begin
          Check ("the gateway is " & Status.Gateway,
                 Status.Gateway = Gateway);
@@ -337,9 +333,8 @@ package body Tests.Network is
 
       declare
          Hosts : Rose.Interfaces.Network.Remote_Hosts.Client
-           .Remote_Hosts_Client :=
-             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
-               (Tests.Registry.Remote_Hosts);
+           .Remote_Hosts_Client renames
+             Tests.Registry.Remote_Hosts_Client.all;
       begin
          declare
             Host : Rose.Interfaces.Network.Host.Host_Object'Class :=
@@ -574,16 +569,13 @@ package body Tests.Network is
 
       declare
          use Ada.Strings.Unbounded;
-         Root     : Rose.Interfaces.Network.Http.Client.Http_Client :=
-           Rose.Interfaces.Network.Http.Client.From_Cap
-             (Tests.Registry.Http);
+         Root     : Rose.Interfaces.Network.Http.Client.Http_Client renames
+           Tests.Registry.Http_Client.all;
          Hosts    : Rose.Interfaces.Network.Remote_Hosts.Client
-           .Remote_Hosts_Client :=
-             Rose.Interfaces.Network.Remote_Hosts.Client.From_Cap
-               (Tests.Registry.Remote_Hosts);
+           .Remote_Hosts_Client renames
+             Tests.Registry.Remote_Hosts_Client.all;
          Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client
-           := Rose.Interfaces.Network.Resolver.Client.From_Cap
-             (Tests.Registry.Resolver);
+           renames Tests.Registry.Resolver_Client.all;
          Made     : Rose.Interfaces.Files.Scheme.Scheme_Object'Class :=
            Root.Get_Scheme (Hosts, Resolver);
          Scheme   : Rose.Interfaces.Files.Scheme.Client.Scheme_Client :=
@@ -652,12 +644,10 @@ package body Tests.Network is
       --  filled run_self_tests' cap table (#1439).
 
       declare
-         Status : Rose.Interfaces.Network.Status.Client.Status_Client :=
-           Rose.Interfaces.Network.Status.Client.From_Cap
-             (Tests.Registry.Network_Status);
-         Timer  : Rose.Interfaces.Time.Timer.Client.Timer_Client :=
-           Rose.Interfaces.Time.Timer.Client.From_Cap
-             (Tests.Registry.Timer);
+         Status : Rose.Interfaces.Network.Status.Client.Status_Client renames
+           Tests.Registry.Network_Status_Client.all;
+         Timer  : Rose.Interfaces.Time.Timer.Client.Timer_Client renames
+           Tests.Registry.Timer_Client.all;
       begin
          for Attempt in 1 .. 50 loop
             exit when Status.Local_Address /= ""
@@ -740,9 +730,8 @@ package body Tests.Network is
       end if;
 
       declare
-         Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client :=
-           Rose.Interfaces.Network.Resolver.Client.From_Cap
-             (Tests.Registry.Resolver);
+         Resolver : Rose.Interfaces.Network.Resolver.Client.Resolver_Client
+           renames Tests.Registry.Resolver_Client.all;
          Gate     : constant String := Address_Of (Resolver, Gateway);
          First    : constant String := Address_Of (Resolver, "example.org");
          Again    : constant String :=

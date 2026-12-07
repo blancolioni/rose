@@ -51,9 +51,8 @@ package body Tests.Shared_Regions is
       end if;
 
       declare
-         Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                    Rose.Interfaces.Storage.Bank.Client.From_Cap
-                      (Tests.Registry.Bank);
+         Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                    Tests.Registry.Bank_Client.all;
          Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
                     Bank.Reserve_Storage (Pages * Page_Size);
          First_Address  : constant System.Address :=

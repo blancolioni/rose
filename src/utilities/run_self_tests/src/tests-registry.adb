@@ -10,6 +10,7 @@ with Rose.Core.Null_Stream_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Kind_Registry.Client;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Process_Control;
 
 package body Tests.Registry is
@@ -45,6 +46,34 @@ package body Tests.Registry is
    Http_Cap            : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
 
+   Shared_Bank     : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+   Shared_Own_Bank : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+   Own_Bank_Open   : Boolean := False;
+   Shared_Hosts    : aliased Rose.Interfaces.Network.Remote_Hosts.Client
+     .Remote_Hosts_Client;
+   Shared_Status   : aliased Rose.Interfaces.Network.Status.Client
+     .Status_Client;
+   Shared_Resolver : aliased Rose.Interfaces.Network.Resolver.Client
+     .Resolver_Client;
+   Shared_Http     : aliased Rose.Interfaces.Network.Http.Client.Http_Client;
+   Shared_Timer    : aliased Rose.Interfaces.Time.Timer.Client.Timer_Client;
+   Shared_Replacer : aliased Rose.Interfaces.Processes.Replacer.Client
+     .Replacer_Client;
+
+   Max_Launchers   : constant := 32;
+   Max_Name_Length : constant := 32;
+
+   type Launcher_Name is
+      record
+         Name   : String (1 .. Max_Name_Length);
+         Length : Natural := 0;
+      end record;
+
+   Launcher_Names : array (1 .. Max_Launchers) of Launcher_Name;
+   Launchers      : array (1 .. Max_Launchers) of aliased
+     Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+   Launcher_Count : Natural := 0;
+
    ----------
    -- Bank --
    ----------
@@ -62,6 +91,15 @@ package body Tests.Registry is
    begin
       return Bank_Cap_Sets_Cap;
    end Bank_Cap_Sets;
+
+   -----------------
+   -- Bank_Client --
+   -----------------
+
+   function Bank_Client return Bank_Reference is
+   begin
+      return Shared_Bank'Access;
+   end Bank_Client;
 
    --------------
    -- Cap_Sets --
@@ -109,8 +147,8 @@ package body Tests.Registry is
       return Rose.Capabilities.Capability
    is
       use type Rose.Capabilities.Capability;
-      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher ("directory");
+      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("directory").all;
    begin
       return Program.Launch_Command
         ((if Bank = Rose.Capabilities.Null_Capability
@@ -131,8 +169,8 @@ package body Tests.Registry is
       return Rose.Capabilities.Capability
    is
       use type Rose.Capabilities.Capability;
-      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher ("file");
+      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("file").all;
    begin
       return Program.Launch_Command
         ((if Bank = Rose.Capabilities.Null_Capability
@@ -152,6 +190,18 @@ package body Tests.Registry is
       return Http_Cap;
    end Http;
 
+   -----------------
+   -- Http_Client --
+   -----------------
+
+   function Http_Client
+     return not null access Rose.Interfaces.Network.Http.Client
+       .Http_Client
+   is
+   begin
+      return Shared_Http'Access;
+   end Http_Client;
+
    ------------
    -- Launch --
    ------------
@@ -160,8 +210,8 @@ package body Tests.Registry is
      (Name : String)
       return Rose.Capabilities.Capability
    is
-      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher (Name);
+      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher (Name).all;
       Process : Rose.Interfaces.Processes.Process_Control
         .Process_Control_Object'Class :=
         Program.Launch (Rose.System_Calls.Own_Bank.Cap);
@@ -260,12 +310,34 @@ package body Tests.Registry is
    -- Launcher --
    --------------
 
-   function Launcher
-     (Name : String)
-      return Rose.Interfaces.Processes.Launch.Launch_Object'Class
-   is
+   function Launcher (Name : String) return Launcher_Reference is
    begin
-      return Registry.Find (Name);
+      for Index in 1 .. Launcher_Count loop
+         if Launcher_Names (Index).Name (1 .. Launcher_Names (Index).Length)
+           = Name
+         then
+            return Launchers (Index)'Access;
+         end if;
+      end loop;
+
+      if Launcher_Count = Max_Launchers
+        or else Name'Length > Max_Name_Length
+      then
+         raise Constraint_Error with
+           "run_self_tests: no room to keep the launcher of " & Name;
+      end if;
+
+      declare
+         Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Registry.Find (Name);
+      begin
+         Launcher_Count := Launcher_Count + 1;
+         Launcher_Names (Launcher_Count).Name (1 .. Name'Length) := Name;
+         Launcher_Names (Launcher_Count).Length := Name'Length;
+         Launchers (Launcher_Count).Open (Found.Launch_Cap);
+      end;
+
+      return Launchers (Launcher_Count)'Access;
    end Launcher;
 
    ------------------
@@ -276,10 +348,8 @@ package body Tests.Registry is
      (Name : String)
       return Rose.Capabilities.Capability
    is
-      Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher (Name);
    begin
-      return Program.Launch_Cap;
+      return Launcher (Name).Launch_Cap;
    end Launcher_Cap;
 
    --------------------
@@ -291,6 +361,31 @@ package body Tests.Registry is
       return Network_Status_Cap;
    end Network_Status;
 
+   ---------------------------
+   -- Network_Status_Client --
+   ---------------------------
+
+   function Network_Status_Client
+     return not null access Rose.Interfaces.Network.Status.Client
+       .Status_Client
+   is
+   begin
+      return Shared_Status'Access;
+   end Network_Status_Client;
+
+   ---------------------
+   -- Own_Bank_Client --
+   ---------------------
+
+   function Own_Bank_Client return Bank_Reference is
+   begin
+      if not Own_Bank_Open then
+         Shared_Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
+         Own_Bank_Open := True;
+      end if;
+      return Shared_Own_Bank'Access;
+   end Own_Bank_Client;
+
    ------------------
    -- Remote_Hosts --
    ------------------
@@ -299,6 +394,18 @@ package body Tests.Registry is
    begin
       return Remote_Hosts_Cap;
    end Remote_Hosts;
+
+   -------------------------
+   -- Remote_Hosts_Client --
+   -------------------------
+
+   function Remote_Hosts_Client
+     return not null access Rose.Interfaces.Network.Remote_Hosts.Client
+       .Remote_Hosts_Client
+   is
+   begin
+      return Shared_Hosts'Access;
+   end Remote_Hosts_Client;
 
    --------------
    -- Replacer --
@@ -309,6 +416,18 @@ package body Tests.Registry is
       return Replacer_Cap;
    end Replacer;
 
+   ---------------------
+   -- Replacer_Client --
+   ---------------------
+
+   function Replacer_Client
+     return not null access Rose.Interfaces.Processes.Replacer.Client
+       .Replacer_Client
+   is
+   begin
+      return Shared_Replacer'Access;
+   end Replacer_Client;
+
    --------------
    -- Resolver --
    --------------
@@ -317,6 +436,18 @@ package body Tests.Registry is
    begin
       return Resolver_Cap;
    end Resolver;
+
+   ---------------------
+   -- Resolver_Client --
+   ---------------------
+
+   function Resolver_Client
+     return not null access Rose.Interfaces.Network.Resolver.Client
+       .Resolver_Client
+   is
+   begin
+      return Shared_Resolver'Access;
+   end Resolver_Client;
 
    ------------
    -- Screen --
@@ -334,6 +465,7 @@ package body Tests.Registry is
    procedure Set_Bank (Bank : Rose.Capabilities.Capability) is
    begin
       Bank_Interface_Cap := Bank;
+      Shared_Bank.Open (Bank);
    end Set_Bank;
 
    -----------------------
@@ -382,6 +514,7 @@ package body Tests.Registry is
    procedure Set_Http (Http : Rose.Capabilities.Capability) is
    begin
       Http_Cap := Http;
+      Shared_Http.Open (Http);
    end Set_Http;
 
    ------------------------
@@ -391,6 +524,7 @@ package body Tests.Registry is
    procedure Set_Network_Status (Status : Rose.Capabilities.Capability) is
    begin
       Network_Status_Cap := Status;
+      Shared_Status.Open (Status);
    end Set_Network_Status;
 
    ----------------------
@@ -400,6 +534,7 @@ package body Tests.Registry is
    procedure Set_Remote_Hosts (Hosts : Rose.Capabilities.Capability) is
    begin
       Remote_Hosts_Cap := Hosts;
+      Shared_Hosts.Open (Hosts);
    end Set_Remote_Hosts;
 
    ------------------
@@ -409,6 +544,7 @@ package body Tests.Registry is
    procedure Set_Replacer (Replacer : Rose.Capabilities.Capability) is
    begin
       Replacer_Cap := Replacer;
+      Shared_Replacer.Open (Replacer);
    end Set_Replacer;
 
    ------------------
@@ -418,6 +554,7 @@ package body Tests.Registry is
    procedure Set_Resolver (Resolver : Rose.Capabilities.Capability) is
    begin
       Resolver_Cap := Resolver;
+      Shared_Resolver.Open (Resolver);
    end Set_Resolver;
 
    ----------------
@@ -436,6 +573,7 @@ package body Tests.Registry is
    procedure Set_Timer (Timer : Rose.Capabilities.Capability) is
    begin
       Timer_Interface_Cap := Timer;
+      Shared_Timer.Open (Timer);
    end Set_Timer;
 
    ---------------------
@@ -526,8 +664,8 @@ package body Tests.Registry is
       Null_Dir : out Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
-      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher ("null_stream");
+      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("null_stream").all;
       Endpoint : constant Rose.Capabilities.Capability :=
         Program.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
    begin
@@ -558,8 +696,8 @@ package body Tests.Registry is
       return Rose.Capabilities.Capability
    is
       use type Rose.Capabilities.Capability;
-      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher ("kinds");
+      Program  : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("kinds").all;
       Endpoint : constant Rose.Capabilities.Capability :=
         Program.Launch_Command
           ((if Bank = Rose.Capabilities.Null_Capability
@@ -569,10 +707,10 @@ package body Tests.Registry is
       Control  : Rose.Capabilities.Capability;
       Table    : Rose.Interfaces.Files.Kind_Registry.Client
         .Kind_Registry_Client;
-      File     : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher ("file");
-      Records  : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-        Launcher ("records");
+      File     : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("file").all;
+      Records  : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("records").all;
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
@@ -601,5 +739,16 @@ package body Tests.Registry is
    begin
       return Timer_Interface_Cap;
    end Timer;
+
+   ------------------
+   -- Timer_Client --
+   ------------------
+
+   function Timer_Client
+     return not null access Rose.Interfaces.Time.Timer.Client.Timer_Client
+   is
+   begin
+      return Shared_Timer'Access;
+   end Timer_Client;
 
 end Tests.Registry;

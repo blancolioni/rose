@@ -596,12 +596,37 @@ package body Rose.Kernel.Processes is
       use type Rose.Capabilities.Capability;
       Cap : Rose.Capabilities.Capability;
    begin
-      Cap_Tables.Create (Entry_Of (Pid).Caps, Cap);
+      loop
+         Cap_Tables.Create (Entry_Of (Pid).Caps, Cap);
+         exit when Cap /= Rose.Capabilities.Null_Capability;
 
-      if Cap = Rose.Capabilities.Null_Capability then
-         Debug.Put (Pid);
-         Rose.Boot.Console.Put_Line (": out of capabilities");
-      end if;
+         --  Every capability in the pages there are is in use: add the
+         --  first page that isn't there, up to the quota (#1465).
+
+         declare
+            use type Cap_Tables.Capability_Page_Count;
+            Missing : Cap_Tables.Capability_Page_Count := 0;
+            Loaded  : Boolean;
+         begin
+            for Page in Cap_Tables.Capability_Page_Index loop
+               if not Cap_Tables.Has_Page (Entry_Of (Pid).Caps, Page) then
+                  Missing := Page;
+                  exit;
+               end if;
+            end loop;
+
+            if Missing = 0 then
+               Debug.Put (Pid);
+               Rose.Boot.Console.Put_Line (": out of capabilities");
+               return Rose.Capabilities.Null_Capability;
+            end if;
+
+            Load_Cap_Page (Pid, Missing, Loaded);
+            if not Loaded then
+               return Rose.Capabilities.Null_Capability;
+            end if;
+         end;
+      end loop;
 
       return Cap;
    end Create_Cap;
@@ -2094,21 +2119,40 @@ package body Rose.Kernel.Processes is
    -------------------
 
    procedure Load_Cap_Page
-     (Pid  : Process_Id;
-      Page : Cap_Tables.Capability_Page_Index)
+     (Pid     : Process_Id;
+      Page    : Cap_Tables.Capability_Page_Index;
+      Success : out Boolean)
    is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
-      if not Cap_Tables.Has_Page (P.Caps, Page) then
-         declare
-            Page_Address : constant Virtual_Page_Address :=
-                             Rose.Kernel.Heap.Allocate_Page;
-         begin
-            Cap_Tables.Set_Page
-              (P.Caps, Page,
-               System'To_Address (Virtual_Page_To_Address (Page_Address)));
-         end;
+      Success := True;
+
+      if Cap_Tables.Has_Page (P.Caps, Page) then
+         return;
       end if;
+
+      --  Allocate_Page takes a page that Free_Page gave back, or else one
+      --  from the end of the heap, and would exhaust the heap if there
+      --  were neither.
+
+      if Rose.Kernel.Heap.Available_Heap < Physical_Page_Bytes then
+         Debug.Put (Pid);
+         Rose.Boot.Console.Put_Line (": no heap for a capability page");
+         Expand_Heap (128 * 1024);
+         Success := False;
+         return;
+      end if;
+
+      declare
+         Page_Address : constant Virtual_Page_Address :=
+                          Rose.Kernel.Heap.Allocate_Page;
+      begin
+         --  The page is all zeros, so none of its capabilities is in use.
+
+         Cap_Tables.Set_Page
+           (P.Caps, Page,
+            System'To_Address (Virtual_Page_To_Address (Page_Address)));
+      end;
    end Load_Cap_Page;
 
    --------------
@@ -2802,10 +2846,6 @@ package body Rose.Kernel.Processes is
       Cap : Rose.Capabilities.Capability)
    is
    begin
-      if Cap in 1 .. Cap_Tables.Max_Capability_Index then
-         Load_Cap_Page (Pid, Cap_Tables.Page_Index (Cap));
-      end if;
-
       declare
          use Rose.Kernel.Derivations;
          use type Rose.Objects.Derivation_Id;
@@ -3639,10 +3679,6 @@ package body Rose.Kernel.Processes is
       Layout : Rose.Capabilities.Layout.Capability_Layout)
    is
    begin
-      if Cap in 1 .. Cap_Tables.Max_Capability_Index then
-         Load_Cap_Page (Pid, Cap_Tables.Page_Index (Cap));
-      end if;
-
       declare
          Old : constant Rose.Capabilities.Layout.Capability_Layout :=
                  Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
@@ -3668,10 +3704,6 @@ package body Rose.Kernel.Processes is
       Cap_Id : Rose.Objects.Capability_Identifier)
    is
    begin
-      if Cap in 1 .. Cap_Tables.Max_Capability_Index then
-         Load_Cap_Page (Pid, Cap_Tables.Page_Index (Cap));
-      end if;
-
       Cap_Tables.Set_Identifier (Entry_Of (Pid).Caps, Cap, Cap_Id);
    end Set_Cap_Id;
 

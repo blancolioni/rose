@@ -33,6 +33,19 @@ package Rose.Limits is
    --  process's entry number as a word, so the table can grow without a
    --  change to the format.
 
+   Cap_Page_Quota : constant := 64;
+   --  The pages of capabilities a process can have (#1465). A page holds
+   --  252 capabilities and their active bits (Rose.Kernel.Cap_Slots), and
+   --  the kernel takes one from its heap only when every capability in the
+   --  others is in use. Until #1465 every process had at most 16 pages of
+   --  256. This is the quota for every process for now, until a process's
+   --  bank pays for its pages (ADR 0014/0015, #1440).
+
+   Max_Process_Caps : constant := 252 * Cap_Page_Quota - 1;
+   --  The highest capability a process can have, 16,127: capability 0 is
+   --  no capability, though its slot is counted. Rose.Kernel.Cap_Tables
+   --  checks that this agrees with its pages.
+
    Max_Physical_Pages : constant := 2 ** 20 - 1;
    Max_Virtual_Pages : constant := 2 ** 20 - 1;
 
