@@ -38,6 +38,7 @@ with Trellis_Background;
 with Trellis_Cursors;
 with Trellis_Cursors.Rose;
 with Trellis_Layout;
+with Trellis_Scripts;
 with Trellis_Workspaces;
 
 package body Trellis_Server is
@@ -392,6 +393,9 @@ package body Trellis_Server is
 
    Request_Signal : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
+
+   Script_Text : String (1 .. 32 * 1024);
+   --  The text of the script that Load_Scripts is reading.
    --  The signal cap that Notify_Requests gave, which Ctrl+Alt+Return
    --  invokes (#586), or null.
 
@@ -521,10 +525,19 @@ package body Trellis_Server is
      (Code  : Rose.Words.Word_32;
       State : Rose.Words.Word_32;
       Taken : out Boolean);
-   --  If Code with State, a key from the root, is bound to one of
-   --  trellis's actions, do it, and Taken is True: the key goes to no
-   --  client. The bindings are Trellis_Workspaces.Key_Action's (ADR 0059,
-   --  section 4), each with Control and Alt.
+   --  If Code with State, a key from the root, is a chord, do what the
+   --  scripts' on-key asks for, or what the built-in bindings do if there
+   --  is none (Trellis_Scripts.On_Key, ADR 0059, section 4). Taken is
+   --  True unless the key goes on to the focused window.
+
+   procedure Load_Scripts;
+   --  Read the scripts and their settings (ADR 0059, section 7), and
+   --  load the scripts into a new machine, which replaces the one in use
+   --  if they load (Trellis_Scripts).
+
+   procedure Reload_Settings;
+   --  (reload): read the settings again, the background's among them,
+   --  load the scripts, and lay out the shown workspace.
 
    procedure Update_Focus;
    --  Send a Focus event to each window whose focus has changed since it
@@ -873,6 +886,11 @@ package body Trellis_Server is
          Pointer_X := Interfaces.Integer_32 (Root_Width / 2);
          Pointer_Y := Interfaces.Integer_32 (Root_Height / 2);
       end if;
+
+      --  The scripts, which a version that takes over loads again into a
+      --  machine of its own (ADR 0059, section 8).
+
+      Load_Scripts;
 
       for Index in Window_Index loop
          Surfaces (Index).Index := Index;
@@ -1254,13 +1272,14 @@ package body Trellis_Server is
                     (0, 0, Root_Width, Root_Height);
       Number    : constant Trellis_Workspaces.Workspace_Number :=
                     Trellis_Workspaces.Shown (Spaces);
-      Places    : constant Trellis_Workspaces.Places :=
-                    Trellis_Workspaces.Lay_Out (Spaces, Number, Root_Area);
+      Places    : Trellis_Workspaces.Places;
       Areas     : array (Window_Index) of Trellis_Layout.Rectangle;
       Placed    : array (Window_Index) of Boolean := (others => False);
       Fresh     : array (Window_Index) of Boolean := (others => False);
       --  The windows that are new, whose buffers have nothing in them.
    begin
+      Trellis_Scripts.Lay_Out (Spaces, Number, Root_Area, Places);
+
       for I in 1 .. Places.Count loop
          declare
             Index : constant Window_Index :=
@@ -1363,6 +1382,211 @@ package body Trellis_Server is
       Show_Cursor;
       Damage_Root ((0, 0, Root_Width, Root_Height));
    end Lay_Out;
+
+   ------------------
+   -- Load_Scripts --
+   ------------------
+
+   procedure Load_Scripts is
+
+      Max_Names : constant := 16;
+      Max_Name  : constant := 64;
+
+      type Leaf_Name is
+         record
+            Text : String (1 .. Max_Name);
+            Last : Natural := 0;
+         end record;
+
+      type Leaf_Names is array (1 .. Max_Names) of Leaf_Name;
+
+      Has_Scripts : Boolean := False;
+
+      procedure Found (Name : String);
+      --  Note that the branch scripts has an entry.
+
+      procedure Load_Branch (Branch : String);
+      --  Load each leaf of Branch, in order of its name.
+
+      procedure Load_Leaf (Path : String);
+      --  Read the leaf at Path, and load it as a script.
+
+      function Setting
+        (Path    : String;
+         Default : Positive)
+         return Positive;
+      --  The setting at Path, a positive number, or Default.
+
+      -----------
+      -- Found --
+      -----------
+
+      procedure Found (Name : String) is
+         pragma Unreferenced (Name);
+      begin
+         Has_Scripts := True;
+      end Found;
+
+      -----------------
+      -- Load_Branch --
+      -----------------
+
+      procedure Load_Branch (Branch : String) is
+         Names : Leaf_Names;
+         Count : Natural := 0;
+
+         procedure Take (Name : String);
+
+         ----------
+         -- Take --
+         ----------
+
+         procedure Take (Name : String) is
+            Position : Positive;
+         begin
+            if Count = Max_Names or else Name'Length > Max_Name then
+               Trellis_Scripts.Fail_Load
+                 (Branch & ": left out " & Name);
+               return;
+            end if;
+
+            --  In order of name: layers promise none.
+
+            Position := Count + 1;
+            while Position > 1
+              and then Names (Position - 1).Text
+                         (1 .. Names (Position - 1).Last) > Name
+            loop
+               Names (Position) := Names (Position - 1);
+               Position := Position - 1;
+            end loop;
+            Names (Position).Text (1 .. Name'Length) := Name;
+            Names (Position).Last := Name'Length;
+            Count := Count + 1;
+         end Take;
+
+      begin
+         Rose.Configuration.Iterate_Children
+           (Config, Branch, Take'Access);
+         for I in 1 .. Count loop
+            Load_Leaf (Branch & "/" & Names (I).Text (1 .. Names (I).Last));
+         end loop;
+      end Load_Branch;
+
+      ---------------
+      -- Load_Leaf --
+      ---------------
+
+      procedure Load_Leaf (Path : String) is
+         use Ada.Streams;
+         Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+           .Releasable_Reader_Client;
+         Buffer : Stream_Element_Array (1 .. 512);
+         Last   : Stream_Element_Offset;
+         Length : Natural := 0;
+      begin
+         Rose.Configuration.Open_Reader (Config, Path, Reader);
+         begin
+            loop
+               Reader.Read (Buffer, Last);
+               exit when Last < Buffer'First;
+               for Element of Buffer (Buffer'First .. Last) loop
+                  if Length = Script_Text'Last then
+                     raise Constraint_Error with "too long";
+                  end if;
+                  Length := Length + 1;
+                  Script_Text (Length) := Character'Val (Element);
+               end loop;
+            end loop;
+         exception
+            when others =>
+               Rose.Interfaces.Streams.Releasable_Reader.Client.Close
+                 (Reader);
+               raise;
+         end;
+         Rose.Interfaces.Streams.Releasable_Reader.Client.Close (Reader);
+         Trellis_Scripts.Load_Script (Path, Script_Text (1 .. Length));
+      exception
+         when E : others =>
+            Trellis_Scripts.Fail_Load
+              (Path & ": not read: "
+               & Ada.Exceptions.Exception_Name (E) & " "
+               & Ada.Exceptions.Exception_Message (E));
+      end Load_Leaf;
+
+      -------------
+      -- Setting --
+      -------------
+
+      function Setting
+        (Path    : String;
+         Default : Positive)
+         return Positive
+      is
+         Value : constant Interfaces.Integer_64 :=
+                   Rose.Configuration.Get_Integer
+                     (Config, Path, Interfaces.Integer_64 (Default));
+      begin
+         if Value < 1 or else Value > Interfaces.Integer_64 (Integer'Last)
+         then
+            Ada.Text_IO.Put_Line
+              ("trellis: " & Path & " takes its default: out of range");
+            return Default;
+         end if;
+         return Positive (Value);
+      exception
+         when E : others =>
+            Ada.Text_IO.Put_Line
+              ("trellis: " & Path & " takes its default: "
+               & Ada.Exceptions.Exception_Name (E));
+            return Default;
+      end Setting;
+
+   begin
+      if Rose.Configuration.Layer_Count (Config) = 0 then
+         return;
+      end if;
+
+      begin
+         Trellis_Scripts.Set_Layout_Names
+           (Rose.Configuration.Get_String (Config, "layouts", ""));
+      exception
+         when E : others =>
+            Ada.Text_IO.Put_Line
+              ("trellis: layouts takes its default: "
+               & Ada.Exceptions.Exception_Name (E));
+            Trellis_Scripts.Set_Layout_Names ("");
+      end;
+
+      --  Without scripts, trellis has the built-in layouts and keys, and
+      --  no machine.
+
+      Rose.Configuration.Iterate_Children (Config, "scripts", Found'Access);
+      if not Has_Scripts then
+         return;
+      end if;
+
+      Trellis_Scripts.Set_Budget
+        (Setting ("scripts/budget", Trellis_Scripts.Default_Budget));
+      Trellis_Scripts.Start_Load
+        (Spaces, Setting ("scripts/heap", Trellis_Scripts.Default_Heap));
+
+      Load_Branch ("scripts/library");
+      Load_Branch ("scripts/layouts");
+      if Rose.Configuration.Has (Config, "scripts/keys") then
+         Load_Leaf ("scripts/keys");
+      end if;
+
+      declare
+         Loaded : Boolean;
+      begin
+         Trellis_Scripts.Finish_Load
+           (Spaces, (0, 0, Root_Width, Root_Height), Loaded);
+         if Loaded then
+            Ada.Text_IO.Put_Line ("trellis: scripts loaded");
+         end if;
+      end;
+   end Load_Scripts;
 
    ----------------
    -- Map_Buffer --
@@ -2014,6 +2238,18 @@ package body Trellis_Server is
       Update_Focus;
    end Release;
 
+   ---------------------
+   -- Reload_Settings --
+   ---------------------
+
+   procedure Reload_Settings is
+   begin
+      Compose_Background;
+      Load_Scripts;
+      Lay_Out;
+      Update_Focus;
+   end Reload_Settings;
+
    ------------------
    -- Resource_Cap --
    ------------------
@@ -2234,57 +2470,77 @@ package body Trellis_Server is
       State : Rose.Words.Word_32;
       Taken : out Boolean)
    is
-      Item : constant Trellis_Workspaces.Action :=
-               Trellis_Workspaces.Key_Action (Code, State);
+      Result  : Trellis_Scripts.Key_Result;
+      Changed : Boolean := False;
+      Again   : Boolean := False;
    begin
-      Taken := True;
+      Trellis_Scripts.On_Key (Spaces, Code, State, Result);
 
-      case Item.Kind is
-         when Trellis_Workspaces.No_Action | Trellis_Workspaces.Pass =>
+      --  A key that on-key asks nothing of, or asks to pass, goes to the
+      --  focused surface, as does any key without Control and Alt.
 
-            --  Any other key with Control and Alt, Ctrl+Alt+D among them,
-            --  goes to the focused surface.
+      Taken := not Result.Pass;
 
-            Taken := False;
+      --  The actions all take effect, in order, once on-key has returned
+      --  (ADR 0059, section 2).
 
-         when Trellis_Workspaces.New_Terminal =>
+      for I in 1 .. Result.Count loop
+         declare
+            Item : Trellis_Workspaces.Action renames Result.Actions (I);
+         begin
+            case Item.Kind is
+               when Trellis_Workspaces.No_Action | Trellis_Workspaces.Pass =>
+                  null;
 
-            --  Trellis only says that a new window is wanted: whoever
-            --  gave it the signal cap opens it (#586).
+               when Trellis_Workspaces.New_Terminal =>
 
-            if Request_Signal /= Rose.Capabilities.Null_Capability then
-               declare
-                  Params : aliased Rose.Invocation.Invocation_Record;
-               begin
-                  Rose.System_Calls.Initialize_Send (Params, Request_Signal);
-                  Rose.System_Calls.Invoke_Capability (Params);
-               end;
-            end if;
+                  --  Trellis only says that a new window is wanted:
+                  --  whoever gave it the signal cap opens it (#586).
 
-         when Trellis_Workspaces.Close =>
+                  if Request_Signal /= Rose.Capabilities.Null_Capability
+                  then
+                     declare
+                        Params : aliased Rose.Invocation.Invocation_Record;
+                     begin
+                        Rose.System_Calls.Initialize_Send
+                          (Params, Request_Signal);
+                        Rose.System_Calls.Invoke_Capability (Params);
+                     end;
+                  end if;
 
-            --  The focused surface's client is asked to release it; the
-            --  window stays until it does.
+               when Trellis_Workspaces.Close =>
 
-            if Focused /= 0 then
-               Rose.Surface_Events.Add
-                 (Windows (Focused).Queue, Rose.Surface_Events.Close_Event);
-               Event_Queued (Focused);
-            end if;
+                  --  The focused surface's client is asked to release it;
+                  --  the window stays until it does.
 
-         when Trellis_Workspaces.Reload =>
+                  if Focused /= 0 then
+                     Rose.Surface_Events.Add
+                       (Windows (Focused).Queue,
+                        Rose.Surface_Events.Close_Event);
+                     Event_Queued (Focused);
+                  end if;
 
-            --  There is nothing to read again until trellis has scripts
-            --  (ADR 0059, #1475).
+               when Trellis_Workspaces.Reload =>
 
-            null;
+                  --  After the other actions: a reload makes a new
+                  --  machine, and this one is the one that asked.
 
-         when others =>
-            Trellis_Workspaces.Apply
-              (Spaces, Item, Trellis_Workspaces.Built_In_Layouts);
-            Lay_Out;
-            Update_Focus;
-      end case;
+                  Again := True;
+
+               when others =>
+                  Trellis_Workspaces.Apply
+                    (Spaces, Item, Trellis_Scripts.Layouts);
+                  Changed := True;
+            end case;
+         end;
+      end loop;
+
+      if Again then
+         Reload_Settings;
+      elsif Changed then
+         Lay_Out;
+         Update_Focus;
+      end if;
    end Take_Chord;
 
    ------------
