@@ -14,4 +14,11 @@ interface Users.User : Common.Named is
    --  it is always petal. Raises Invocation_Error if the user server has
    --  none, as one that took over from a version before #525 hasn't.
 
+   function Observer_Token return Word_64;
+   --  The Observer_Token of the user's bank, which observe gives an
+   --  observer of every session of the user's for (ADR 0054, section 2;
+   --  #1446). Holding the User is being the user (ADR 0003), so it sees
+   --  nothing that its holder couldn't end. A restore makes the token
+   --  name nothing, and a new call gives the one that names it then.
+
 end Users.User;

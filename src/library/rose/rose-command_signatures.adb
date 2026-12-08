@@ -282,6 +282,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Session_Observer_Service"
                            then Session_Observer_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "User_Observer_Service"
+                           then User_Observer_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Window_Service"
                            then Window_Service_Cap
                            elsif Key = "cap"

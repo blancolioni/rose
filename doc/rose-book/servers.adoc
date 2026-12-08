@@ -515,7 +515,7 @@ A saved state carries no caps, so only a directory without entries can be restor
 
 Serves one user: the user's name, the user's home directory, a bank for each session (ADR 0003, ADR 0014), and the program the user starts with (#525).
 
-Provides:: `User`, whose `Name` is the user's name, whose `Home_Directory` is a `Writable_Directory`, whose `New_Session` returns a sub-bank of the user's bank, and whose `First_Process` is the `Launch` of the user's first program; and `Replaceable` (ADR 0032), which only `auth` holds.
+Provides:: `User`, whose `Name` is the user's name, whose `Home_Directory` is a `Writable_Directory`, whose `New_Session` returns a sub-bank of the user's bank, whose `First_Process` is the `Launch` of the user's first program, and whose `Observer_Token` is the user's bank's token, which `observe` gives an observer of every session for (#1446); and `Replaceable` (ADR 0032), which only `auth` holds.
 Requests:: nothing: it is a command, `Rose.Core.User`, with the roles `Create_Endpoint` and `Cap_Set_Service`.
 Used by:: `auth`, which launches it for each user it creates, with the command's generated client; and the shell, which `init` gives the first user.
 

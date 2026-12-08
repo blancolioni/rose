@@ -183,6 +183,11 @@ Whoever holds a bank can already end everything under it, so seeing it grants no
 
 Petal gives each command with the role `Session_Observer_Service` a new observer of petal's own bank.
 So `ps` lists the session: petal, and the commands it runs.
+A terminal window's session is below the console session's bank, so at the console that includes the windows' processes.
+A window's own session holds only its own.
+
+`ps -u` lists every session of the user's, through the role `User_Observer_Service` (#1446).
+Petal doesn't hold the user's bank, which the `user` server keeps, so it asks the session's `User` for the bank's token, and `observe` for an observer of it.
 
 ----
 petal> ps
