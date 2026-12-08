@@ -3013,6 +3013,22 @@ package body Petal.Command_Launch is
                      Fail
                        ("petal has no package library to give the command");
                   end if;
+               when Library_Role_Cap =>
+
+                  --  A library role gives another package's directory in
+                  --  the library, as Package_Library gives the command's
+                  --  own: read-only, or the null directory if the package
+                  --  has nothing there (ADR 0062, section 3).
+
+                  Caps (Role.Cap_Index + 1) :=
+                    Petal.Session.Package_Library
+                      (Value (Item, Role.Library));
+                  if Caps (Role.Cap_Index + 1)
+                    = Rose.Capabilities.Null_Capability
+                  then
+                     Fail ("petal has no library to give the command for "
+                           & Value (Item, Role.Library));
+                  end if;
                when Current_Directory_Cap | Current_Fixed_Directory_Cap
                   | Current_Writable_Directory_Cap
                =>

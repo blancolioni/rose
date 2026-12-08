@@ -451,7 +451,6 @@ Ada.Text_IO.Open (Base, Ada.Text_IO.In_File,
 * *A library role's directory can't be changed,* and has no overlay: a user's own version of a file, in one package's state, doesn't change what another package's commands read.
   A program that wants overrides points the library elsewhere, through the library's own setting, as the `leander` command does with `//state`.
 * *A program can replace the name* with `Rose.Paths.Add_Name ("library", ...)`, which hides the library roles as well.
-* *Petal doesn't bind library roles yet* (#1521).
 
 == Reading Settings
 

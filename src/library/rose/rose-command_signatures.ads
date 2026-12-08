@@ -121,7 +121,8 @@ package Rose.Command_Signatures is
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
       Status_Service_Cap, Resolver_Service_Cap, Http_Service_Cap,
       System_Statistics_Service_Cap, Session_Observer_Service_Cap,
-      Window_Service_Cap, Surface_Service_Cap, Other_Role_Cap);
+      Window_Service_Cap, Surface_Service_Cap, Library_Role_Cap,
+      Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
    --  makes below its own for each command (ADR 0025, #517), the screen
@@ -149,7 +150,8 @@ package Rose.Command_Signatures is
    --  role's view, for the three current-directory roles (ADR 0045,
    --  section 2), the package's directory in home/package-state for the
    --  Package_State role (ADR 0040) and in the library for the
-   --  Package_Library role (ADR 0060), or a role the shell does not
+   --  Package_Library role (ADR 0060), another package's directory in the
+   --  library for a library role (ADR 0062), or a role the shell does not
    --  supply.
 
    type Role_Cap_Record is
@@ -165,6 +167,11 @@ package Rose.Command_Signatures is
          --  The command takes the categorised role as optional: petal asks
          --  for it only under a sudo that covers its category, and gives
          --  the null cap otherwise (ADR 0021, section 3).
+         Library   : Slice;
+         --  For a Library_Role_Cap, the package whose directory in the
+         --  library the role gives, as Language.Raven (ADR 0062). The
+         --  metadata gives it, as "library <role> <package>", after the
+         --  member's cap line.
       end record;
 
    type Role_Cap_Array is array (1 .. Max_Role_Caps) of Role_Cap_Record;

@@ -1046,6 +1046,11 @@ The role needs a category of its own, since a public role is always given.
 It can't inherit other roles either, since those would still be given or asked for as usual.
 `optional` is a contextual word: it marks the role only when another name follows it, and it is an error in a role's own list.
 The metadata has an `optional` line after the role's `category` line.
+* *A role can give a package's directory in the library* (ADR 0062), as `role Language.Raven_Library : Files.Directory with Library => "Language.Raven";`, so that a library linked into another package's command can read the files installed with it.
+  The aspect names the package, and the launcher gives its directory, `library/language-raven`, read-only, or the null directory if the package has nothing there.
+  A library role is one member of type `Files.Directory`, since the library is read-only; it has no category, since the library is public; and it inherits no other roles.
+  The metadata has a `library` line after the member's `cap` line, and the generated main gives the cap to the run-time system with `Rose.Command_Line.Launch.Use_Library` instead of `Use_Role`, so that `Rose.Paths` names it `//library/language-raven` (see <<Files Installed with a Library>>).
+  `--help` lists the command's library roles under "Library files".
 * *A role is not an interface.* An interface provides its parents' operations; a command receives its roles' caps.
 
 The system caps are roles as well: `Create_Endpoint`, `Rescind_Cap` and `Create_Cap_Set`, each with an IDL interface type (ADR 0002, section 1).

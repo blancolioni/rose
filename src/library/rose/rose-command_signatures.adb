@@ -359,6 +359,37 @@ package body Rose.Command_Signatures is
                      end if;
                   end loop;
                end;
+            elsif Key = "library" then
+               --  "library <role> <package>", after the member's cap line:
+               --  a library role (ADR 0062), which petal binds to the
+               --  package's directory in the library. The role is named as
+               --  in a category line.
+
+               for I in Field.First .. Field.Last loop
+                  if Result.Text (I) = ' ' then
+                     declare
+                        Start : Positive := Field.First;
+                     begin
+                        for J in Field.First .. I - 1 loop
+                           if Result.Text (J) = '.' then
+                              Start := J + 1;
+                           end if;
+                        end loop;
+
+                        for Role of
+                          Result.Role_Caps (1 .. Result.Role_Cap_Count)
+                        loop
+                           if Result.Text (Role.Name.First .. Role.Name.Last)
+                             = Result.Text (Start .. I - 1)
+                           then
+                              Role.Kind := Library_Role_Cap;
+                              Role.Library := (I + 1, Field.Last);
+                           end if;
+                        end loop;
+                     end;
+                     exit;
+                  end if;
+               end loop;
             elsif Key = "argument" then
                if Result.Argument_Count < Max_Arguments then
                   Result.Argument_Count := Result.Argument_Count + 1;
