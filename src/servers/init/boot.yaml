@@ -166,6 +166,8 @@ stages:
         # identifier has to be the oid of the module given the cap.
         checkpoint_heap: {endpoint: Processes.Heap.Heap_Interface,
                           identifier: 15}
+        restore_heap: {endpoint: Processes.Heap.Heap_Interface,
+                       identifier: 9}
 
     - launch: timer
       oid: 13
@@ -327,6 +329,7 @@ stages:
         - restore_derivations
         - exit
         - mem_processes_ended
+        - restore_heap
         - {cap: install_media_fs, when: install}
         - {cap: log_reset, when: install}
         - {cap: mbr, when: install}
