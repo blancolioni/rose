@@ -1,3 +1,4 @@
+with System.Address_To_Access_Conversions;
 with System.Storage_Elements;
 
 with Rose.Checkpoints;
@@ -13,10 +14,12 @@ with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Checkpoints.Storage_Checkpoint.Client;
 
 with Restore.Entries;
+with Restore.Heap;
 
 package body Restore.Checkpoints is
 
    package Entries renames Standard.Restore.Entries;
+   package Heap renames Standard.Restore.Heap;
    --  The procedure Restore hides the package of the same name here.
 
    use System.Storage_Elements;
@@ -62,16 +65,14 @@ package body Restore.Checkpoints is
      with Import, Address => Process_Pages'Address;
    --  A process record page and its cap pages, for the kernel.
 
-   Max_Processes : constant := Rose.Limits.Max_Processes;
-
    type Restored_Process is
       record
-         Oid     : Rose.Words.Word_64 := 0;
-         Process : Rose.Capabilities.Capability := 0;
-         Mem_Pid : Rose.Words.Word_32 := 0;
-         Name    : String (1 .. 16) := (others => ' ');
-         Buffer_First : Rose.Words.Word := 0;
-         Buffer_Count : Natural := 0;
+         Oid     : Rose.Words.Word_64;
+         Process : Rose.Capabilities.Capability;
+         Mem_Pid : Rose.Words.Word_32;
+         Name    : String (1 .. 16);
+         Buffer_First : Rose.Words.Word;
+         Buffer_Count : Natural;
       end record;
    --  Process is the restored process's Kernel_Process interface, and
    --  Name its name in the checkpoint. Buffer_First and Buffer_Count are
@@ -82,8 +83,17 @@ package body Restore.Checkpoints is
    --  More pages than any buffer the kernel maps into a server, so that
    --  a bad record can't ask for millions of them.
 
-   Restored       : array (1 .. Max_Processes) of Restored_Process;
+   type Restored_Array is
+     array (1 .. Rose.Checkpoints.Max_Saved_Processes) of Restored_Process;
+
+   package Restored_Pointers is
+     new System.Address_To_Access_Conversions (Restored_Array);
+
+   Restored       : Restored_Pointers.Object_Pointer;
    Restored_Count : Natural := 0;
+   --  The processes restored so far. Restored is in the heap, with room
+   --  for the processes in the checkpoint's kernel tables and no more
+   --  (#1467).
 
    function Find_Restored (Oid : Rose.Words.Word_64) return Natural;
    --  The index in Restored of the process Oid, or zero.
@@ -94,9 +104,19 @@ package body Restore.Checkpoints is
          Oid     : Rose.Words.Word_64;
       end record;
 
-   Entry_Processes : array (1 .. Max_Processes) of Entry_Process;
+   type Entry_Array is
+     array (1 .. Rose.Checkpoints.Max_Saved_Processes) of Entry_Process;
+
+   package Entry_Pointers is
+     new System.Address_To_Access_Conversions (Entry_Array);
+
+   Entry_Processes     : Entry_Pointers.Object_Pointer;
    Entry_Process_Count : Natural := 0;
    --  The memory server's processes in the entry being read.
+   --  Entry_Processes is in the heap after Restored, from Entry_Mark, and
+   --  each entry's table replaces the one before (#1467).
+
+   Entry_Mark : Heap.Mark;
 
    type Page_Source is
       record
@@ -316,13 +336,32 @@ package body Restore.Checkpoints is
       end if;
 
       --  Which object each of the memory server's ids meant in this
-      --  entry.
+      --  entry: one page each after the header page.
+
+      declare
+         Count    : constant Natural := Natural'Max (Layout.Mem_Pages, 1) - 1;
+         Table    : System.Address;
+         Reserved : Boolean;
+      begin
+         if Count > Rose.Checkpoints.Max_Saved_Processes then
+            Fail ("an entry has too many of the memory server's processes");
+            return;
+         end if;
+
+         Heap.Release (Entry_Mark);
+         Heap.Reserve
+           (Count * (Entry_Array'Component_Size / System.Storage_Unit),
+            Table, Reserved);
+         if not Reserved then
+            Fail ("no room in the heap for an entry's processes");
+            return;
+         end if;
+         Entry_Processes := Entry_Pointers.To_Pointer (Table);
+      end;
 
       Entry_Process_Count := 0;
       for I in 1 .. Layout.Mem_Pages - 1 loop
-         if not Read (Reader, Location, Layout.Mem_First + I)
-           or else Entry_Process_Count = Max_Processes
-         then
+         if not Read (Reader, Location, Layout.Mem_First + I) then
             return;
          end if;
          Entry_Process_Count := Entry_Process_Count + 1;
@@ -642,6 +681,33 @@ package body Restore.Checkpoints is
       Next_Object_Id := Rose.Objects.Object_Id (Kernel_Header.Next_Object_Id);
       Record_Pages := Natural (Kernel_Header.Record_Page_Count);
       Record_Count := Natural (Kernel_Header.Record_Count);
+
+      --  The table of restored processes is in the heap, with room for
+      --  the checkpoint's processes, and each entry's table of the memory
+      --  server's processes goes after it (#1467).
+
+      if Process_Count > Rose.Checkpoints.Max_Saved_Processes then
+         Fail ("the checkpoint has too many processes");
+         return;
+      end if;
+
+      Heap.Release_All;
+
+      declare
+         Table    : System.Address;
+         Reserved : Boolean;
+      begin
+         Heap.Reserve
+           (Process_Count
+            * (Restored_Array'Component_Size / System.Storage_Unit),
+            Table, Reserved);
+         if not Reserved then
+            Fail ("no room in the heap for the checkpoint's processes");
+            return;
+         end if;
+         Restored := Restored_Pointers.To_Pointer (Table);
+         Entry_Mark := Heap.Current;
+      end;
 
       --  The regions first: the memory server's segments use them.
 

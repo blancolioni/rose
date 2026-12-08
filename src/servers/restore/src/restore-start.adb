@@ -8,6 +8,7 @@ with Rose.System_Calls.Server;
 
 with Restore.Checkpoint_Log;
 with Restore.Checkpoints;
+with Restore.Heap;
 
 package body Restore.Start is
 
@@ -148,6 +149,8 @@ package body Restore.Start is
       Next (Restore_Derivations_Cap);
       Next (Exit_Cap);
       Next (Processes_Ended_Cap);
+      Next (Heap_Cap);
+      Restore.Heap.Initialize (Heap_Cap);
    end Get_Caps;
 
    ----------

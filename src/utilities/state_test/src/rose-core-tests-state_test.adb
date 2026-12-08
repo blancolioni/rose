@@ -1,6 +1,9 @@
+with Ada.Calendar;
 with Ada.Directories;
 with Ada.IO_Exceptions;
 with Ada.Text_IO;
+
+with Rose.Paths;
 
 procedure Rose.Core.Tests.State_Test
   (Package_State   : in out
@@ -12,9 +15,10 @@ is
 
    --  The run-time system reaches both roles itself, as //state and
    --  //cache (ADR 0060). The command declares them so that petal gives
-   --  them, and uses nothing else.
+   --  them, and uses nothing else, apart from Library_Part's use of
+   --  Package_Library.
 
-   pragma Unreferenced (Package_State, Package_Library);
+   pragma Unreferenced (Package_State);
 
    package Dirs renames Ada.Directories;
 
@@ -60,6 +64,22 @@ is
 
    procedure Expect_Error (Item : Change);
    --  Fail unless the change Item raises Use_Error.
+
+   Library_Root : constant String := "//library/rose-core-tests";
+   --  The package's directory, as a library role gives it (ADR 0062).
+
+   type Library_Change is
+     (Create_File, Append_File, Delete_File, Create_Directory,
+      Root_Modified);
+
+   procedure Expect_Library_Error (Item : Library_Change);
+   --  Fail unless the change Item, under //library, raises Use_Error.
+
+   procedure Library_Part;
+   --  Read the package's library files through //library/rose-core-tests,
+   --  list //library, and check that nothing there can be changed. Petal
+   --  doesn't bind library roles yet (#1521), so this gives the run-time
+   --  system the Package_Library role's directory as one.
 
    procedure First_Part;
    --  Read, override and restore the library's files, and fill the
@@ -180,6 +200,42 @@ is
          end if;
    end Expect_Error;
 
+   --------------------------
+   -- Expect_Library_Error --
+   --------------------------
+
+   procedure Expect_Library_Error (Item : Library_Change) is
+      File : Ada.Text_IO.File_Type;
+   begin
+      case Item is
+         when Create_File =>
+            Ada.Text_IO.Create
+              (File, Ada.Text_IO.Out_File, Library_Root & "/New.txt");
+            Ada.Text_IO.Close (File);
+         when Append_File =>
+            Ada.Text_IO.Open
+              (File, Ada.Text_IO.Append_File, Library_Root & "/Notes.txt");
+            Ada.Text_IO.Close (File);
+         when Delete_File =>
+            Dirs.Delete_File (Library_Root & "/Notes.txt");
+         when Create_Directory =>
+            Dirs.Create_Directory (Library_Root & "/fresh");
+         when Root_Modified =>
+            declare
+               Unused : constant Ada.Calendar.Time :=
+                 Dirs.Modification_Time ("//library");
+            begin
+               null;
+            end;
+      end case;
+      Fail (Library_Change'Image (Item) & " was not refused");
+   exception
+      when Ada.IO_Exceptions.Use_Error =>
+         if Ada.Text_IO.Is_Open (File) then
+            Ada.Text_IO.Close (File);
+         end if;
+   end Expect_Library_Error;
+
    ----------
    -- Fail --
    ----------
@@ -292,7 +348,69 @@ is
       Write_File (Entry_Path, "cached");
       Check_Line (Entry_Path, "cached");
       Check_Line ("//state/cache/images/entry.txt", "cached");
+
+      Library_Part;
    end First_Part;
+
+   ------------------
+   -- Library_Part --
+   ------------------
+
+   procedure Library_Part is
+   begin
+      Rose.Paths.Use_Library
+        ("Rose.Core.Tests", Package_Library.Directory_Cap);
+
+      --  The library's files, without the package state over them.
+
+      Check_Line (Library_Root & "/modules/Greeting.txt", "library greeting");
+      Check_Line (Library_Root & "/modules/deep/Inner.txt", "library inner");
+      Check (Dirs.Kind (Library_Root) = Dirs.Directory,
+             "Kind (" & Library_Root & ")");
+      Check (Count_Entries (Library_Root & "/modules") = 2,
+             Library_Root & "/modules doesn't list Greeting.txt and deep");
+
+      --  Without the names role, //library lists the library roles'
+      --  packages, and nothing else.
+
+      Check (Dirs.Exists ("//library"), "//library doesn't exist");
+      Check (Dirs.Kind ("//library") = Dirs.Directory, "Kind (//library)");
+      Check (Count_Entries ("//library") = 1,
+             "//library doesn't list one package");
+      Check (Dirs.Exists (Library_Root), Library_Root & " is not listed");
+
+      --  A package that has no library role isn't there.
+
+      Check (not Dirs.Exists ("//library/nonesuch"),
+             "//library/nonesuch exists");
+      declare
+         File : Ada.Text_IO.File_Type;
+      begin
+         Ada.Text_IO.Open
+           (File, Ada.Text_IO.In_File, "//library/nonesuch/Notes.txt");
+         Ada.Text_IO.Close (File);
+         Fail ("//library/nonesuch/Notes.txt was opened");
+      exception
+         when Ada.IO_Exceptions.Name_Error =>
+            null;
+      end;
+
+      --  Nothing in the library can be changed.
+
+      for Item in Library_Change loop
+         Expect_Library_Error (Item);
+      end loop;
+
+      --  Relative names follow the default directory, under //library
+      --  too. This comes last: the command has no current directory to
+      --  go back to.
+
+      Dirs.Set_Directory ("//library");
+      Check_Line ("rose-core-tests/Notes.txt", "library notes");
+      Dirs.Set_Directory ("rose-core-tests/modules");
+      Check_Line ("Greeting.txt", "library greeting");
+      Check_Line ("../Notes.txt", "library notes");
+   end Library_Part;
 
    -----------------
    -- Second_Part --

@@ -627,6 +627,13 @@ package body Rose.Paths.Directories is
       --  Give Receiver the entries of Item, apart from those that Above,
       --  if there is one, has too.
 
+      procedure List_Library
+        (Name : String;
+         Item : not null access Rose.Interfaces.Files.Directory
+                  .Directory_Object'Class);
+      --  Give Receiver the library role's directory Item, as the entry
+      --  Name of //library.
+
       ------------------
       -- List_Entries --
       ------------------
@@ -666,8 +673,36 @@ package body Rose.Paths.Directories is
          end loop;
       end List_Entries;
 
+      ------------------
+      -- List_Library --
+      ------------------
+
+      procedure List_Library
+        (Name : String;
+         Item : not null access Rose.Interfaces.Files.Directory
+                  .Directory_Object'Class)
+      is
+      begin
+         if Receiver.Want (Name, Named.Directory) then
+            Receiver.Add
+              (Name     => Name,
+               Kind     => Named.Directory,
+               Size     => 0,
+               Modified => Named.Time_Stamp (Item.Modified));
+         end if;
+      end List_Library;
+
    begin
       Find_Directory (Directory, Where);
+
+      --  //library alone, without the names role, holds the library
+      --  roles' directories, and nothing else (ADR 0062, section 4).
+
+      if Is_Library_Root (Where) then
+         Iterate_Libraries (List_Library'Access);
+         Release (Where);
+         return;
+      end if;
 
       --  Under //state, a directory lists the entries of both layers,
       --  each name once, with the package state's where both have it

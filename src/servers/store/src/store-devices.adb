@@ -293,7 +293,7 @@ package body Store.Devices is
    --  The index of the dependent whose caps carry Id, which may not be in
    --  use, or zero if Id is no dependent's.
 
-   Ended_Queue : array (1 .. Rose.Limits.Max_Processes)
+   Ended_Queue : array (1 .. Rose.Checkpoints.Max_Saved_Ended)
      of Rose.Objects.Object_Id :=
                    (others => 0);
    Ended_Count : Natural := 0;
@@ -304,7 +304,8 @@ package body Store.Devices is
    --  queues one.  The queue is saved with the store's tables: the
    --  kernel's and mem's tables still have the processes, because mem
    --  ends none during a checkpoint, and a restore has mem end them
-   --  before any process runs (#1174).
+   --  before any process runs (#1174). It has as many as the saved
+   --  table has room for (#1467).
 
    procedure Destroy_Bank_Tree
      (Bank   : Natural;
