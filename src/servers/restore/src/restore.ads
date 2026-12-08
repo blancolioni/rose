@@ -34,6 +34,9 @@ package Restore is
    --  Mem's Processes_Ended: the restored store may have processes
    --  queued to end, and mem ends them before any process runs (#1174).
 
+   Heap_Cap            : Rose.Capabilities.Capability;
+   --  Mem's Heap interface for the restore server (Restore.Heap, #1467).
+
    --  Only restore-install has these (Restore.Install_Driver).
    Install_Media_Cap   : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;

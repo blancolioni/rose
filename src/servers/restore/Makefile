@@ -80,6 +80,7 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/ada_rts.o \
 	$(BUILDDIR)/restore-checkpoint_log.o \
 	$(BUILDDIR)/restore-entries.o \
+	$(BUILDDIR)/restore-heap.o \
 	$(BUILDDIR)/restore-start.o \
 	$(BUILDDIR)/restore.o \
 	$(BUILDDIR)/rose.o \
@@ -88,6 +89,8 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-checkpoints.o \
 	$(BUILDDIR)/rose-console_io.o \
 	$(BUILDDIR)/rose-interfaces.o \
+	$(BUILDDIR)/rose-interfaces-processes-heap.o \
+	$(BUILDDIR)/rose-interfaces-processes-heap-client.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer-client.o \
 	$(BUILDDIR)/rose-invocation.o \
