@@ -1,0 +1,9 @@
+--  Raven's Scheme libraries, (scheme base) and the rest, as installed in
+--  library/language-raven (ADR 0062). A command that links Raven
+--  declares this role: petal binds it to that directory, read-only, and
+--  the run-time system names it //library/language-raven, where Rose's
+--  Raven.Paths finds the libraries when the host gives New_VM no
+--  Library_Path.
+
+role Language.Raven_Library : Files.Directory
+  with Library => "Language.Raven";

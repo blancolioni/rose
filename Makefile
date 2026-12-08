@@ -24,8 +24,15 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The state test's files are in its package's directory, rose-core-tests
 # (ADR 0060), copied from the test's source directory.
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
+# Raven's Scheme libraries are in the directory of the package
+# Language.Raven, language-raven, which the library role
+# Language.Raven_Library binds (ADR 0062, #1524), copied from the raven
+# submodule's share/raven/libraries.
+RAVEN_LIBRARY=scheme/base.scm scheme/cxr.scm scheme/inexact.scm \
+    scheme/lazy.scm scheme/write.scm raven/base.scm raven/base-impl.scm
 LIBRARY_GENERATED=display/settings/background/image \
-    $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY))
+    $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
+    $(addprefix language-raven/,$(RAVEN_LIBRARY))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -382,6 +389,11 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 	python3 ./scripts/png-to-qoi.py $< $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(GENERATED_LIBRARY_DIR)/language-raven/%: \
+    src/library/raven/raven/share/raven/libraries/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
