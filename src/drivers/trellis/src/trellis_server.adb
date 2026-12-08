@@ -11,7 +11,6 @@ with Rose.Configuration;
 with Rose.Drawing;
 with Rose.Images.QOI;
 with Rose.Invocation;
-with Rose.Keys;
 with Rose.Objects;
 with Rose.Server;
 with Rose.Shared_Regions;
@@ -39,6 +38,7 @@ with Trellis_Background;
 with Trellis_Cursors;
 with Trellis_Cursors.Rose;
 with Trellis_Layout;
+with Trellis_Workspaces;
 
 package body Trellis_Server is
 
@@ -47,7 +47,6 @@ package body Trellis_Server is
    use type Rose.Capabilities.Capability;
    use type Interfaces.Integer_32;
    use type Interfaces.Integer_64;
-   use type Trellis_Layout.Split_Kind;
 
    package Display_Server renames Rose.Interfaces.Screens.Display.Server;
    package Lock_Server renames Rose.Interfaces.Screens.Display_Lock.Server;
@@ -242,6 +241,11 @@ package body Trellis_Server is
          Has_Focus     : Boolean := False;
          --  What its client was last told with a Focus event: whether
          --  its surface has the keyboard (#584).
+         Visible       : Boolean := False;
+         --  Whether the shown workspace's layout places it (#1474). One
+         --  that it doesn't place keeps its area and its buffer, but
+         --  isn't drawn, has no pointer events, and its damage is
+         --  ignored, until it is placed again.
       end record;
 
    Context     : aliased Rose.Server.Server_Context;
@@ -289,7 +293,7 @@ package body Trellis_Server is
    --  The identifiers of the objects in the version that this one took
    --  over from, if it did.
 
-   Format : constant Rose.Words.Word_32 := 5;
+   Format : constant Rose.Words.Word_32 := 6;
    --  The version of trellis's part of the state (ADR 0032):
    --
    --    the Display's identifier
@@ -297,19 +301,24 @@ package body Trellis_Server is
    --      the identifiers of its surface and of its events
    --      its area, its Resized flag, its cursor, whether its client
    --      chose the cursor (from format 2), whether it was told that it
-   --      has the focus (from format 3), and its queue of events
+   --      has the focus (from format 3), whether the layout places it
+   --      (from format 6), and its queue of events
    --    whether trellis draws the cursor, the pointer's place, the
    --    buttons that are down, and the window with the grab (from
    --    format 2)
    --    the focused window, and whether the root has the focus (from
    --    format 3)
    --    the layout's tree, the split that a chord chose for the next
-   --    window, and whether one did (from format 4)
+   --    window, and whether one did (formats 4 and 5 only)
+   --    the workspaces, and the one that was shown before the display
+   --    locked (from format 6)
    --    the Display_Lock's identifier, the lock surface's window, and
    --    whether the display is locked (from format 5)
    --
-   --  Before format 4 there were at most two windows, side by side: a
-   --  version that takes over from one lays them out so, in a tree.
+   --  Before format 6, the windows were the tiles of a tree (#585), or
+   --  before format 4, at most two side by side: a version that takes over
+   --  from one puts them all on the first workspace, in the order of their
+   --  indices, keeps the focus, and lays them out again.
    --  A version takes over from format 1 as well, with the pointer in the
    --  middle of the root and no grab, and from formats 1 and 2 with the
    --  first window focused, as those versions gave it the keys. The
@@ -363,37 +372,31 @@ package body Trellis_Server is
    --  background is the weave. It is on the heap, and composed again when
    --  the root has a new size, and by a version that takes over.
 
-   Layout : Trellis_Layout.Tree;
-   --  Where the windows go: the leaves of a tree of splits (#585).
+   Spaces : Trellis_Workspaces.Display;
+   --  Where the windows are (#1474): nine workspaces, one of them shown,
+   --  each with its windows in order, the master first, one of them
+   --  focused, and a layout.
 
-   Next_Split   : Trellis_Layout.Split_Kind := Trellis_Layout.Side_By_Side;
-   Split_Chosen : Boolean := False;
-   --  The split that a chord chose for the next window, if one did. It
-   --  is used once; without it, a new window splits the focused one's
-   --  longer side.
+   Before_Lock : Trellis_Workspaces.Workspace_Number := 1;
+   --  The workspace that was shown when the display locked, which is shown
+   --  again when it unlocks. While it is locked, the lock surface's
+   --  workspace is shown.
 
-   Dragging : Trellis_Layout.Node_Count := 0;
-   --  The split whose divider a button went down on, while any button is
-   --  still down, or 0 (#585). The drag is trellis's: no window is told
-   --  of the pointer during it.
-
-   Drag_Offset : Natural := 0;
-   --  How far into the gutter the button went down, so that the gutter
-   --  keeps its place under the pointer.
-
-   Drag_Pending : Boolean := False;
-   --  The pointer has moved in a drag, and the divider is to follow it
-   --  once the root's events have been read.
+   Relay_Out : Boolean := False;
+   --  This version took over from one whose windows were the tiles of a
+   --  tree (before format 6), and lays them out again when it starts.
 
    Request_Signal : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
    --  The signal cap that Notify_Requests gave, which Ctrl+Alt+Return
    --  invokes (#586), or null.
 
-   Focused : Object_Index := 0;
-   --  The window that has the keyboard, or 0 if there is none (#584). A
-   --  new window takes the focus, as does one that a button goes down
-   --  over. When the focused window goes, the first one left takes it.
+   function Focused return Object_Index
+   is (Trellis_Workspaces.Focused (Spaces));
+   --  The window that has the keyboard, or 0 if there is none (#584): the
+   --  shown workspace's focused window. A new window takes the focus, as
+   --  does one that a button goes down over. When the focused window
+   --  goes, the next on its workspace takes it, or else the one before.
 
    Lock_Window : Object_Index := 0;
    --  The window of the lock surface, which Create_Lock_Surface gave, or
@@ -403,11 +406,13 @@ package body Trellis_Server is
    --  True from a restore, if there is a lock surface, until the console
    --  unlocks the display. While it is, the lock surface is the only
    --  window shown, and it has the keys and the pointer, whatever has the
-   --  focus. Trellis's chords do nothing, and no divider can be dragged.
+   --  focus. Trellis's key bindings do nothing.
 
    function Shown (Index : Window_Index) return Boolean
-   is (not Locked or else Index = Lock_Window);
-   --  True if window Index is drawn, and can have the pointer.
+   is (Windows (Index).Visible
+       and then (not Locked or else Index = Lock_Window));
+   --  True if window Index is drawn, and can have the pointer: the layout
+   --  places it, and the display isn't locked, or it is the lock surface.
 
    function Key_Window return Object_Index
    is (if Locked then Lock_Window else Focused);
@@ -512,10 +517,10 @@ package body Trellis_Server is
      (Code  : Rose.Words.Word_32;
       State : Rose.Words.Word_32;
       Taken : out Boolean);
-   --  If Code with State, a key from the root, is one of trellis's
-   --  chords, act on it, and Taken is True: the key goes to no client.
-   --  Trellis's chords are Control and Alt with an arrow, H, V, W, [ or
-   --  ] (#585).
+   --  If Code with State, a key from the root, is bound to one of
+   --  trellis's actions, do it, and Taken is True: the key goes to no
+   --  client. The bindings are Trellis_Workspaces.Key_Action's (ADR 0059,
+   --  section 4), each with Control and Alt.
 
    procedure Update_Focus;
    --  Send a Focus event to each window whose focus has changed since it
@@ -891,6 +896,14 @@ package body Trellis_Server is
                  (Context, Readers (Index)'Access, Reader_Ids (Index));
             end if;
          end loop;
+
+         --  The windows of a version before format 6 are where its tree
+         --  put them: they go where the first workspace's layout puts
+         --  them.
+
+         if Relay_Out then
+            Lay_Out;
+         end if;
       else
          declare
             Own  : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
@@ -1233,18 +1246,46 @@ package body Trellis_Server is
    -------------
 
    procedure Lay_Out is
-      Areas : constant Trellis_Layout.Window_Areas :=
-                Trellis_Layout.Areas (Layout, Root_Width, Root_Height);
-      Fresh : array (Window_Index) of Boolean := (others => False);
+      Root_Area : constant Trellis_Layout.Rectangle :=
+                    (0, 0, Root_Width, Root_Height);
+      Number    : constant Trellis_Workspaces.Workspace_Number :=
+                    Trellis_Workspaces.Shown (Spaces);
+      Places    : constant Trellis_Workspaces.Places :=
+                    Trellis_Workspaces.Lay_Out (Spaces, Number, Root_Area);
+      Areas     : array (Window_Index) of Trellis_Layout.Rectangle;
+      Placed    : array (Window_Index) of Boolean := (others => False);
+      Fresh     : array (Window_Index) of Boolean := (others => False);
       --  The windows that are new, whose buffers have nothing in them.
    begin
+      for I in 1 .. Places.Count loop
+         declare
+            Index : constant Window_Index :=
+                      Trellis_Workspaces.Window_At
+                        (Spaces, Number, Places.Items (I).Window);
+         begin
+            Areas (Index) := Places.Items (I).Area;
+            Placed (Index) := True;
+         end;
+      end loop;
+
       for Index in Window_Index loop
          declare
             W : Window renames Windows (Index);
          begin
-            if W.Used then
+            W.Visible := W.Used and then Placed (Index);
+
+            --  A window that the layout doesn't place keeps its area and
+            --  its buffer, and has no Size event; unless it is new, when
+            --  its buffer is the root's size until it is placed.
+
+            if W.Used
+              and then (Placed (Index)
+                        or else Trellis_Layout.Is_Empty (W.Area))
+            then
                declare
-                  Area : constant Trellis_Layout.Rectangle := Areas (Index);
+                  Area : constant Trellis_Layout.Rectangle :=
+                           (if Placed (Index) then Areas (Index)
+                            else Root_Area);
                   New_Size : constant Boolean :=
                                Area.Width /= W.Area.Width
                                or else Area.Height /= W.Area.Height;
@@ -1291,7 +1332,7 @@ package body Trellis_Server is
       --  buffer, then the cursor. A window that is waiting for its client
       --  shows the background, as does a new one until its first damage,
       --  and every window but the lock surface while the display is
-      --  locked.
+      --  locked. One that the layout doesn't place isn't drawn.
 
       Cursor_Shown := False;
       Draw_Background ((0, 0, Root_Width, Root_Height));
@@ -1453,51 +1494,25 @@ package body Trellis_Server is
       for Index in Window_Index loop
          if not Windows (Index).Used then
             declare
-               W        : Window renames Windows (Index);
-               Inserted : Boolean;
+               W : Window renames Windows (Index);
             begin
 
-               --  The new window splits the focused one's tile, the way
-               --  a chord chose, or else along its longer side. A split
-               --  that would leave a tile too small is refused.
-
-               Trellis_Layout.Insert
-                 (Layout     => Layout,
-                  Window     => Index,
-                  Beside     => Focused,
-                  Split      =>
-                    (if Split_Chosen then Next_Split
-                     elsif Focused /= 0
-                     then Trellis_Layout.Longer_Split
-                       (Windows (Focused).Area)
-                     else Trellis_Layout.Side_By_Side),
-                  Width      => Root_Width,
-                  Height     => Root_Height,
-                  Check_Size => True,
-                  Inserted   => Inserted);
-               if not Inserted then
-                  raise Rose.Interfaces.Objects.Invocation_Error
-                    with "no room for another surface";
-               end if;
-               Split_Chosen := False;
-
-               --  The new window has no area yet, so Lay_Out gives it a
-               --  buffer with no Size event, and moves the others.
+               --  The new window goes on the shown workspace, in front of
+               --  the focused one, and takes the focus: the client asked
+               --  for the surface to use it. It has no area yet, so
+               --  Lay_Out gives it a buffer with no Size event, and moves
+               --  the others.
 
                W := (Used   => True,
                      Area   => (others => 0),
                      Signal => Rose.Capabilities.Null_Capability,
                      Cursor => Rose.Interfaces.Screens.Surface.Arrow,
                      others => <>);
+               Trellis_Workspaces.Add (Spaces, Index);
                Lay_Out;
 
                Surface_Server.Attach (Context, Surfaces (Index)'Access);
                Reader_Server.Attach (Context, Readers (Index)'Access);
-
-               --  The client asked for the surface to use it, so it
-               --  takes the keyboard.
-
-               Focused := Index;
                Update_Focus;
 
                return Index;
@@ -1558,36 +1573,14 @@ package body Trellis_Server is
       if Pointer_Buttons = 0 and then Buttons /= 0 then
          Grab := Window_At (X, Y);
          if Grab /= 0 and then Grab /= Focused then
-            Focused := Grab;
+            Trellis_Workspaces.Set_Focus (Spaces, Grab);
             Update_Focus;
-         end if;
-
-         --  A button going down on a gutter starts a drag of its divider.
-
-         if Grab = 0 and then not Locked and then X >= 0 and then Y >= 0
-         then
-            Dragging :=
-              Trellis_Layout.Divider_At
-                (Layout, Root_Width, Root_Height, Natural (X), Natural (Y));
-            if Dragging /= 0 then
-               Drag_Offset :=
-                 (if Layout.Nodes (Dragging).Split
-                    = Trellis_Layout.Side_By_Side
-                  then Natural (X) else Natural (Y))
-                 - Trellis_Layout.Divider_Start
-                     (Layout, Dragging, Root_Width, Root_Height);
-            end if;
          end if;
       end if;
 
       Pointer_X := X;
       Pointer_Y := Y;
       Pointer_Buttons := Buttons;
-
-      if Dragging /= 0 then
-         Drag_Pending := True;
-         return;
-      end if;
 
       Target := (if Grab /= 0 then Grab else Window_At (X, Y));
       if Target /= 0 then
@@ -1623,7 +1616,6 @@ package body Trellis_Server is
       Resized : Boolean := False;
       Moved   : Boolean := False;
       Focus   : Boolean := False;
-      Relaid  : Boolean := False;
    begin
       loop
          Root_Events.Read (Buffer, Last);
@@ -1707,34 +1699,8 @@ package body Trellis_Server is
       --  The cursor is drawn once for all the events: Lay_Out draws it,
       --  after a new size.
 
-      --  A drag moves its divider to the pointer's last place, and ends
-      --  when the buttons are up.
-
-      if Drag_Pending then
-         declare
-            Along : constant Interfaces.Integer_32 :=
-                      (if Layout.Nodes (Dragging).Split
-                         = Trellis_Layout.Side_By_Side
-                       then Pointer_X else Pointer_Y)
-                      - Interfaces.Integer_32 (Drag_Offset);
-            Divider_Moved : Boolean;
-         begin
-            Trellis_Layout.Move_Divider
-              (Layout, Dragging,
-               Natural (Interfaces.Integer_32'Max (0, Along)),
-               Root_Width, Root_Height, Divider_Moved);
-            Relaid := Divider_Moved;
-         end;
-         Drag_Pending := False;
-         if Pointer_Buttons = 0 then
-            Dragging := 0;
-         end if;
-      end if;
-
       if Resized then
          Map_Root;
-         Lay_Out;
-      elsif Relaid then
          Lay_Out;
       elsif Moved then
          Move_Cursor;
@@ -1792,7 +1758,8 @@ package body Trellis_Server is
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
       Named  : Rose.Replacement.Named_Caps)
    is
-      Version : Rose.Words.Word_32;
+      Version   : Rose.Words.Word_32;
+      Old_Focus : Object_Index := 0;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
       if Version not in 1 .. Format then
@@ -1835,6 +1802,9 @@ package body Trellis_Server is
                if Version >= 3 then
                   Boolean'Read (Stream, W.Has_Focus);
                end if;
+               if Version >= 6 then
+                  Boolean'Read (Stream, W.Visible);
+               end if;
                Rose.Surface_Events.Event_Queue'Read (Stream, W.Queue);
                W.Current :=
                  (Region        => Named.Cap (Prefix & "Region"),
@@ -1870,37 +1840,49 @@ package body Trellis_Server is
       --  as focused and as having been told.
 
       if Version >= 3 then
-         Object_Index'Read (Stream, Focused);
+         Object_Index'Read (Stream, Old_Focus);
          Boolean'Read (Stream, Root_Focused);
       else
-         Focused := 0;
          for Index in Window_Index loop
             if Windows (Index).Used then
-               Focused := Index;
+               Old_Focus := Index;
                Windows (Index).Has_Focus := True;
                exit;
             end if;
          end loop;
       end if;
 
-      if Version >= 4 then
-         Trellis_Layout.Tree'Read (Stream, Layout);
-         Trellis_Layout.Split_Kind'Read (Stream, Next_Split);
-         Boolean'Read (Stream, Split_Chosen);
-      else
+      --  The tree of formats 4 and 5 is read, and goes: the windows go
+      --  on the first workspace, master first, and the focus stays.
+
+      if Version in 4 .. 5 then
          declare
-            Previous : Object_Index := 0;
-            Inserted : Boolean;
+            Tree   : Trellis_Layout.Tree;
+            Split  : Trellis_Layout.Split_Kind;
+            Chosen : Boolean;
+            pragma Warnings (Off, Tree);
+            pragma Warnings (Off, Split);
+            pragma Warnings (Off, Chosen);
          begin
-            for Index in Window_Index loop
-               if Windows (Index).Used then
-                  Trellis_Layout.Insert
-                    (Layout, Index, Previous, Trellis_Layout.Side_By_Side,
-                     0, 0, False, Inserted);
-                  Previous := Index;
-               end if;
-            end loop;
+            Trellis_Layout.Tree'Read (Stream, Tree);
+            Trellis_Layout.Split_Kind'Read (Stream, Split);
+            Boolean'Read (Stream, Chosen);
          end;
+      end if;
+
+      if Version >= 6 then
+         Trellis_Workspaces.Display'Read (Stream, Spaces);
+         Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
+      else
+         for Index in reverse Window_Index loop
+            if Windows (Index).Used then
+               Trellis_Workspaces.Add (Spaces, Index);
+            end if;
+         end loop;
+         if Old_Focus /= 0 and then Windows (Old_Focus).Used then
+            Trellis_Workspaces.Set_Focus (Spaces, Old_Focus);
+         end if;
+         Relay_Out := True;
       end if;
 
       if Version >= 5 then
@@ -1969,27 +1951,17 @@ package body Trellis_Server is
       Free (W.Old);
       Forget_Signal (W.Signal);
       W := (others => <>);
-      Trellis_Layout.Remove (Layout, Window_Of (Item.Index));
-      Dragging := 0;
-      Drag_Pending := False;
+      Trellis_Workspaces.Remove (Spaces, Window_Of (Item.Index));
 
-      --  Without its lock surface, the display no longer locks.
+      --  Without its lock surface, the display no longer locks, and the
+      --  workspace that was shown before it locked is shown again.
 
       if Lock_Window = Window_Of (Item.Index) then
          Lock_Window := 0;
-         Locked := False;
-      end if;
-
-      --  The focus goes to the first window left, if there is one.
-
-      if Focused = Window_Of (Item.Index) then
-         Focused := 0;
-         for Index in Window_Index loop
-            if Windows (Index).Used then
-               Focused := Index;
-               exit;
-            end if;
-         end loop;
+         if Locked then
+            Locked := False;
+            Trellis_Workspaces.View (Spaces, Before_Lock);
+         end if;
       end if;
 
       Lay_Out;
@@ -2036,17 +2008,22 @@ package body Trellis_Server is
    begin
 
       --  With a lock surface, the display locks at every restore, before
-      --  it gives out any key (ADR 0018, section 5, #507). A grab or a
-      --  drag from before the checkpoint ends: its buttons are long up.
+      --  it gives out any key (ADR 0018, section 5, #507), and shows the
+      --  lock surface's workspace until it unlocks (#1474). A grab from
+      --  before the checkpoint ends: its buttons are long up.
 
       if Lock_Window = 0 then
          return;
       end if;
 
+      if not Locked then
+         Before_Lock := Trellis_Workspaces.Shown (Spaces);
+         Trellis_Workspaces.View
+           (Spaces, Trellis_Workspaces.Workspace_Of (Spaces, Lock_Window));
+      end if;
+
       Locked := True;
       Grab := 0;
-      Dragging := 0;
-      Drag_Pending := False;
       Lay_Out;
       Update_Focus;
    end Restored;
@@ -2211,110 +2188,57 @@ package body Trellis_Server is
       State : Rose.Words.Word_32;
       Taken : out Boolean)
    is
-      use Rose.Keys;
-
-      Shifted : constant Boolean := (State and Shift) /= 0;
-
-      function Is_Letter (Letter : Character) return Boolean
-      is (Code = Character'Pos (Letter)
-          or else Code = Character'Pos (Letter) - 32
-          or else Code = Character'Pos (Letter) mod 32);
-      --  True if Code is Letter, in either case, or as Control makes it.
-
-      function Is_Key (Key : Character) return Boolean
-      is (Code = Character'Pos (Key));
-
-      procedure Move (Toward : Trellis_Layout.Heading);
-      --  Give the focus to the window next to the focused one, toward
-      --  Toward, or, if Shift is held, swap the two windows.
-
-      ----------
-      -- Move --
-      ----------
-
-      procedure Move (Toward : Trellis_Layout.Heading) is
-         Other : Object_Index;
-      begin
-         if Focused = 0 then
-            return;
-         end if;
-
-         Other :=
-           Trellis_Layout.Neighbour
-             (Trellis_Layout.Areas (Layout, Root_Width, Root_Height),
-              Focused, Toward);
-         if Other = 0 then
-            return;
-         elsif Shifted then
-            Trellis_Layout.Swap (Layout, Focused, Other);
-            Lay_Out;
-         else
-            Focused := Other;
-            Update_Focus;
-         end if;
-      end Move;
-
+      Item : constant Trellis_Workspaces.Action :=
+               Trellis_Workspaces.Key_Action (Code, State);
    begin
-      Taken := (State and Control) /= 0 and then (State and Alt) /= 0;
-      if not Taken then
-         return;
-      end if;
+      Taken := True;
 
-      if Code = Rose.Keys.Left then
-         Move (Trellis_Layout.Left);
-      elsif Code = Rose.Keys.Right then
-         Move (Trellis_Layout.Right);
-      elsif Code = Up then
-         Move (Trellis_Layout.Up);
-      elsif Code = Down then
-         Move (Trellis_Layout.Down);
-      elsif Code = 10 or else Code = 13 then
+      case Item.Kind is
+         when Trellis_Workspaces.No_Action | Trellis_Workspaces.Pass =>
 
-         --  Ctrl+Alt+Return asks for a new window. Trellis only says so:
-         --  whoever gave it the signal cap opens the window (#586).
+            --  Any other key with Control and Alt, Ctrl+Alt+D among them,
+            --  goes to the focused surface.
 
-         if Request_Signal /= Rose.Capabilities.Null_Capability then
-            declare
-               Params : aliased Rose.Invocation.Invocation_Record;
-            begin
-               Rose.System_Calls.Initialize_Send (Params, Request_Signal);
-               Rose.System_Calls.Invoke_Capability (Params);
-            end;
-         end if;
-      elsif Is_Letter ('h') then
-         Next_Split := Trellis_Layout.Side_By_Side;
-         Split_Chosen := True;
-      elsif Is_Letter ('v') then
-         Next_Split := Trellis_Layout.Above_And_Below;
-         Split_Chosen := True;
-      elsif Is_Letter ('w') then
+            Taken := False;
 
-         --  The focused surface's client is asked to release it; the
-         --  tile stays until it does.
+         when Trellis_Workspaces.New_Terminal =>
 
-         if Focused /= 0 then
-            Rose.Surface_Events.Add
-              (Windows (Focused).Queue, Rose.Surface_Events.Close_Event);
-            Event_Queued (Focused);
-         end if;
-      elsif Is_Key ('[') or else Is_Key ('{')
-        or else Is_Key (']') or else Is_Key ('}')
-      then
-         if Focused /= 0 then
-            Trellis_Layout.Resize
-              (Layout, Focused,
-               Grow   => Is_Key (']') or else Is_Key ('}'),
-               Width  => Root_Width,
-               Height => Root_Height);
+            --  Trellis only says that a new window is wanted: whoever
+            --  gave it the signal cap opens it (#586).
+
+            if Request_Signal /= Rose.Capabilities.Null_Capability then
+               declare
+                  Params : aliased Rose.Invocation.Invocation_Record;
+               begin
+                  Rose.System_Calls.Initialize_Send (Params, Request_Signal);
+                  Rose.System_Calls.Invoke_Capability (Params);
+               end;
+            end if;
+
+         when Trellis_Workspaces.Close =>
+
+            --  The focused surface's client is asked to release it; the
+            --  window stays until it does.
+
+            if Focused /= 0 then
+               Rose.Surface_Events.Add
+                 (Windows (Focused).Queue, Rose.Surface_Events.Close_Event);
+               Event_Queued (Focused);
+            end if;
+
+         when Trellis_Workspaces.Reload =>
+
+            --  There is nothing to read again until trellis has scripts
+            --  (ADR 0059, #1475).
+
+            null;
+
+         when others =>
+            Trellis_Workspaces.Apply
+              (Spaces, Item, Trellis_Workspaces.Built_In_Layouts);
             Lay_Out;
-         end if;
-      else
-
-         --  Any other key with Control and Alt, Ctrl+Alt+D among them,
-         --  goes to the focused surface.
-
-         Taken := False;
-      end if;
+            Update_Focus;
+      end case;
    end Take_Chord;
 
    ------------
@@ -2329,6 +2253,7 @@ package body Trellis_Server is
       end if;
 
       Locked := False;
+      Trellis_Workspaces.View (Spaces, Before_Lock);
       Lay_Out;
       Update_Focus;
    end Unlock;
@@ -2483,6 +2408,7 @@ package body Trellis_Server is
                  (Stream, W.Cursor);
                Boolean'Write (Stream, W.Chosen);
                Boolean'Write (Stream, W.Has_Focus);
+               Boolean'Write (Stream, W.Visible);
                Rose.Surface_Events.Event_Queue'Write (Stream, W.Queue);
                Add (Prefix & "Region", W.Current.Region);
                Add (Prefix & "Access", W.Current.Region_Access);
@@ -2500,9 +2426,8 @@ package body Trellis_Server is
       Object_Index'Write (Stream, Grab);
       Object_Index'Write (Stream, Focused);
       Boolean'Write (Stream, Root_Focused);
-      Trellis_Layout.Tree'Write (Stream, Layout);
-      Trellis_Layout.Split_Kind'Write (Stream, Next_Split);
-      Boolean'Write (Stream, Split_Chosen);
+      Trellis_Workspaces.Display'Write (Stream, Spaces);
+      Trellis_Workspaces.Workspace_Number'Write (Stream, Before_Lock);
       Rose.Objects.Capability_Identifier'Write
         (Stream, Lock_Server.Identifier_Of (Context, The_Lock'Access));
       Object_Index'Write (Stream, Lock_Window);

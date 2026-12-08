@@ -11,18 +11,26 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           root is told of it. Where no window is, the root shows a
           stippled black and white weave.
 
-          Its surfaces tile the root, with a stippled gutter between
-          them (#585): a new surface splits the focused one in two,
-          along its longer side. Control and Alt with an arrow move the
-          focus to the next surface that way, and with Shift as well
-          swap the two; with H or V they choose to split the focused
-          surface side by side, or one above the other, for the next
-          new surface; with [ or ] they narrow or widen it; and with W
-          they ask its client to close it; and with Return they ask
-          for a new window, which whoever gave Notify_Requests a signal
-          cap opens (#586). These keys go to no client.
-          A gutter can be dragged with the pointer, to move the divider
-          between the surfaces on either side.
+          Its surfaces are on nine workspaces, as xmonad has them (ADR
+          0059, #1474), and one workspace is shown. Each has its
+          surfaces in order, one of them focused, and a layout: tall,
+          where the first, the master, is on the left and the others
+          share the right, one above the other, or full, where the
+          focused surface has the whole root. Tiles have a stippled
+          gutter between them. A new surface goes on the shown
+          workspace, in front of the focused one. A surface that the
+          layout doesn't place isn't drawn, and keeps its size.
+
+          Control and Alt with Down or Up move the focus to the next or
+          the one before, and with Shift as well swap the focused
+          surface with it; with Space they change the layout; with [ or
+          ] they narrow or widen the master; with 1 to 9 they show that
+          workspace, and with Shift as well move the focused surface to
+          it; with W they ask its client to close it; and with Return
+          they ask for a new window, which whoever gave Notify_Requests
+          a signal cap opens (#586), or with Shift as well swap the
+          focused surface with the master. These keys go to no client;
+          any other with Control and Alt goes to the focused surface.
 
           It takes its input from the root's events: keys go to the
           focused surface, and to no other (#584). A new surface takes
@@ -41,9 +49,10 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           A display with a lock surface, which Display_Lock's
           Create_Lock_Surface gives, locks at every restore (ADR 0018,
           #507), before it gives out any key: it shows only the lock
-          surface, and gives it every key and the pointer, whatever has
-          the focus, until Display_Lock's Unlock. Its chords do nothing
-          while it is locked.
+          surface, on its workspace, and gives it every key and the
+          pointer, whatever has the focus, until Display_Lock's Unlock,
+          which shows the workspace that was shown before. Its key
+          bindings do nothing while it is locked.
 
           The background is drawn from the Settings tree, if it is
           given one (ADR 0051, #705): the colour in the leaf

@@ -249,7 +249,8 @@ test-aragain:
 	        zork1.commands | diff -u zork1.expected -
 
 # The tests of the surfaces' event queue, of the display server's
-# layout (#583), and of where it draws a background image (#705), built
+# layout (#583) and workspaces (#1474), and of where it draws a
+# background image (#705), built
 # and run on the host, in a few seconds.  CI runs them.
 test-surfaces:
 	cd src/library/surface_events_tests \
@@ -258,6 +259,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_layout_tests.gpr \
 	    && ./build/test_trellis_layout
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -P trellis_workspaces_tests.gpr \
+	    && ./build/test_trellis_workspaces
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background

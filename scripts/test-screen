@@ -287,9 +287,21 @@ face=$(face_pixels)
 [ "${face:-0}" -ge 1000 ] \
     || fail "dial's face isn't on the screen (${face:-no} pixels)"
 
+# Dial's window is the master, on the left, and the console is on the
+# right (#1474), where its text isn't on the grid of cells that
+# fb-text.py reads. Ctrl+Shift+Alt+Return makes the console the master
+# again, and Ctrl+Alt+Down gives dial the focus back.
+monitor "sendkey ctrl-alt-down"
+sleep 1
+monitor "sendkey ctrl-shift-alt-ret"
+sleep 1
+monitor "sendkey ctrl-alt-down"
+sleep 2
+
 # Trellis keeps no caps for buffers it has freed (#1408). Each Ctrl+Alt+[
-# or ] resizes dial's window and the console's, so trellis reserves a new
-# buffer for each and frees the old ones. Trellis once kept a few dozen
+# or ] changes the master's share of the width (#1474), which resizes
+# dial's window and the console's, so trellis reserves a new buffer for
+# each and frees the old ones. Trellis once kept a few dozen
 # caps for each buffer, and forty of these took it past the caps that
 # restore can read back.
 echo "Resizing the windows on the display server"
@@ -376,7 +388,11 @@ sleep 2
 
 # A terminal in a window (#586). Ctrl+Alt+Return on the display server
 # opens a window beside the console, with a session of the user signed in,
-# and the window has the keys. Its text isn't on the screen's grid of
+# and the window has the keys. It is the master, in front of the console
+# (#1474), so Ctrl+Alt+Up goes round to the console, which
+# Ctrl+Shift+Alt+Return makes the master again, on the left, where its
+# text can be read; Ctrl+Alt+Down then goes back to the window, after it.
+# The window's text isn't on the screen's grid of
 # cells, so the test has the window's petal make a file, which the console
 # lists afterwards. Leaving the display server is refused while the window
 # is open. Ctrl+D ends the window's petal, which closes the window. The
@@ -393,14 +409,16 @@ type_text "touch made-in-a-win""dow
 sleep 5
 
 echo "Leaving the display server with the window open"
-monitor "sendkey ctrl-alt-left"
+monitor "sendkey ctrl-alt-up"
+sleep 1
+monitor "sendkey ctrl-shift-alt-ret"
 sleep 1
 monitor "sendkey ctrl-alt-d"
 wait_for "other windows are open" 20 \
     || fail "the console left the display server with a window open"
 
 echo "Closing the window by ending its session"
-monitor "sendkey ctrl-alt-right"
+monitor "sendkey ctrl-alt-down"
 sleep 1
 monitor "sendkey ctrl-d"
 sleep 5
@@ -479,7 +497,6 @@ sleep 5
 face=$(face_pixels)
 [ "${face:-0}" -ge 1000 ] \
     || fail "the second dial's face isn't on the screen (${face:-no} pixels)"
-monitor "sendkey ctrl-alt-left"
 monitor "sendkey ctrl-alt-up"
 sleep 1
 type_text "cancel dial
@@ -627,22 +644,26 @@ wait_for_console "^window: open\$" 30 "$mark" \
 sleep 5
 
 echo "Leaving the display server with the script's windows open"
-# Each new window split the focused one's tile, so the console is still
-# the leftmost.
-for _ in 1 2 3; do
-    monitor "sendkey ctrl-alt-left"
-done
+# Each new window went in front of the focused one, the one before it, as
+# the master (#1474), so the console is the last: Ctrl+Alt+Up from the
+# master goes round to it, and Ctrl+Shift+Alt+Return makes it the master,
+# on the left, where its text can be read.
+monitor "sendkey ctrl-alt-up"
+sleep 1
+monitor "sendkey ctrl-shift-alt-ret"
 sleep 1
 monitor "sendkey ctrl-alt-d"
 wait_for "other windows are open" 20 \
     || fail "the console left the display server with the script's windows open"
 
-# When the focused window goes, the console, the first window, takes the
-# focus, so each close starts from it and moves right.
+# When the focused window goes, the window after it takes the focus, or
+# else the one before. Ctrl+Alt+Down goes from the console, the master, to
+# the second window, and each close then leaves the focus on the window
+# after the console, until the last close gives it back to the console.
 echo "Closing the start script's windows"
+monitor "sendkey ctrl-alt-down"
+sleep 1
 for _ in 1 2 3 4; do
-    monitor "sendkey ctrl-alt-right"
-    sleep 1
     monitor "sendkey ctrl-alt-w"
     sleep 5
 done
@@ -653,10 +674,7 @@ wait_for "clock: completed" 30 \
     || fail "the start script's petal didn't report clock"
 
 echo "Leaving the display server after the start script"
-for _ in 1 2 3; do
-    monitor "sendkey ctrl-alt-left"
-done
-sleep 1
+# The console is the only window left, and has the focus.
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: off\$" 30 "$mark" \
