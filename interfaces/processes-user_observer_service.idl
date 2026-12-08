@@ -1,0 +1,6 @@
+--  An observer of the processes of every session of the user that runs
+--  the command: everything under the user's bank (ADR 0054, section 2;
+--  #1446). Public: a user can always see their own processes. Petal makes
+--  one for each command that has the role, from the Observer_Token that
+--  the session's User gives, and releases it when the command ends.
+role Processes.User_Observer_Service : Processes.Observer;

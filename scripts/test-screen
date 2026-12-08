@@ -408,6 +408,18 @@ type_text "touch made-in-a-win""dow
 "
 sleep 5
 
+# The window's session is a second session of the user's (#1446). Its ps
+# sees its own session, and with -u every session of the user's, from the
+# user's bank: the console's petal as well as its own. The window's text
+# isn't on the screen's grid, so its petal writes the lists to files,
+# which the console reads afterwards.
+type_text "ps | cat > ps-ses""sion
+"
+sleep 10
+type_text "ps -u | cat > ps-u""ser
+"
+sleep 10
+
 echo "Leaving the display server with the window open"
 monitor "sendkey ctrl-alt-up"
 sleep 1
@@ -540,6 +552,39 @@ type_text "list
 "
 wait_for "made-in-a-window" 20 \
     || fail "the window's session didn't make its file"
+
+# count_petals FILE: clear the screen, cat FILE at the console, and set
+# petals to the number of petal records in it. The console is on the
+# screen again, so its text is read from there; a record's name is near
+# its start, so a wrapped line doesn't split it.
+count_petals () {
+    type_text "clear
+"
+    sleep 2
+    type_text "cat $1
+"
+    type_text "echo end-""$1
+"
+    wait_for "^end-$1" 30 || fail "cat $1 didn't finish"
+    petals=$(screen | grep -o '"name": *"petal"' | wc -l)
+}
+
+echo "Comparing the window's session and user observers"
+count_petals ps-session
+[ "$petals" -eq 1 ] \
+    || fail "the window's ps saw $petals petals, not its own only"
+count_petals ps-user
+[ "$petals" -ge 2 ] \
+    || fail "the window's ps -u saw $petals petals, not the console's too"
+
+# The restore below looks for on-console on the session's screen, which
+# the clears above took away.
+type_text "clear
+"
+sleep 2
+type_text "echo on-con""sole
+"
+wait_for "^on-console" 20 || fail "the console didn't come back after ps"
 
 echo "Waiting for a checkpoint, then stopping the machine"
 wait_for_checkpoint 180 || fail "no checkpoint after the windows closed"
