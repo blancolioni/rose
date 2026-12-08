@@ -1,0 +1,67 @@
+with "../rts/user/rose_rts.gpr";
+
+--  HAC, the HAC Ada Compiler (#1332), as a library for the programs built
+--  with the userland run-time system (#1473): the hac command, and trellis
+--  for its scripts (ADR 0059).
+--
+--  Its sources are the git submodule src/utilities/hac/hac, chosen as
+--  src/utilities/hac/hac.gpr chooses them for the host: HAT.Non_Standard
+--  is the Rose body, and hac_multi, which needs Ada tasking, is left out.
+--  So are HAC's other main programs, hac and hac_mini, since a library
+--  compiles every source it has. Show_MIT_License stays: HAC_Pkg calls
+--  it. HAC's sources use no Rose units, so only the run-time system's
+--  units come from another project.
+--
+--  The top-level Makefile's hac-library target builds this before the
+--  programs that use it, with ROSE_HAC_LIBRARY_BUILT=false. The programs
+--  see it as already built, so that programs built in parallel don't each
+--  try to build it, as with user_library.gpr.
+--
+--  HAC's sources are compiled as upstream compiles them, without Rose's
+--  style checks. The configuration pragmas are the programs', since the
+--  binder checks restrictions across the whole program.
+
+library project HAC_Library is
+
+   HAC_Dir   := "../src/utilities/hac/hac/src";
+   Build_Dir := "../build/i686/user/hac";
+
+   for Languages use ("Ada");
+   for Source_Dirs use
+     (HAC_Dir,
+      HAC_Dir & "/apps",
+      HAC_Dir & "/compile",
+      HAC_Dir & "/compile/emit",
+      HAC_Dir & "/execute",
+      HAC_Dir & "/manage");
+
+   for Excluded_Source_Files use
+     ("hat-non_standard.adb",
+      "hat-non_standard_oawin64.adb",
+      "hac.adb",
+      "hac_mini.adb",
+      "hac_multi.adb");
+
+   for Object_Dir use Build_Dir & "/obj";
+   for Library_Dir use Build_Dir & "/lib";
+   for Library_Name use "hac";
+   for Library_Kind use "static";
+   for Externally_Built use external ("ROSE_HAC_LIBRARY_BUILT", "true");
+
+   package Naming is
+      for Body ("HAT.Non_Standard") use "hat-non_standard_rose.adb";
+   end Naming;
+
+   package Builder is
+      for Global_Configuration_Pragmas use "user-pragmas.config";
+      for Default_Switches ("ada") use
+        ("-s", "-g", "-C", "--RTS=../rts/user/build/i686-rose");
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-m32", "-fno-strict-aliasing", "-nostdlib", "-gnatws",
+         "-O2");
+   end Compiler;
+
+end HAC_Library;

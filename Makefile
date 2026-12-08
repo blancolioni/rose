@@ -59,7 +59,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library hac-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -197,7 +197,7 @@ host-commands:
 
 # HAC, the HAC Ada Compiler (#1332), built for the host from the git
 # submodule src/utilities/hac/hac with src/utilities/hac/hac.gpr, which
-# chooses the same sources as the hac command for Rose will. test-host
+# chooses the same sources as projects/hac_library.gpr does for Rose. test-host
 # runs HAC's own tests with it (scripts/test-hac). An existing checkout
 # gets the submodule with "git submodule update --init".
 host-hac:
@@ -421,6 +421,8 @@ $(BOOT_MODULES): config interfaces version $(KERNEL_RTS_LIB) $(ROSE)
 $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
+hac: hac-library
+hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
 boot: kernel
 exports stripped: programs
@@ -486,6 +488,19 @@ leander-library:
 	        "src/library/leander: run git submodule update --init"; exit 1; }
 	gprbuild -p -j0 -P src/library/leander/leander.gpr \
 	    -XROSE_LEANDER_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# HAC, the HAC Ada Compiler, as a library for the programs built with the
+# userland run-time system (#1473), projects/hac_library.gpr: the hac
+# command, and trellis for its scripts (ADR 0059). Its sources are the git
+# submodule src/utilities/hac/hac. As with user-library, the programs see
+# the library as already built, so it is built here, before any of them.
+
+hac-library:
+	@test -f src/utilities/hac/hac/src/hat.ads || { \
+	    echo "hac-library: no HAC sources in src/utilities/hac/hac:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -p -j0 -P projects/hac_library.gpr \
+	    -XROSE_HAC_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 config:
 	mkdir -p $(BUILDDIR)
