@@ -17,6 +17,7 @@ with Rose.Interfaces.Processes.Kernel_Process.Client;
 with Mem.Calls;
 
 with Mem.Log_Index;
+with Mem.Own_Pages;
 with Mem.Page_Cache;
 with Mem.Page_Log;
 with Mem.Page_Table;
@@ -98,12 +99,13 @@ package body Mem.Processes is
    subtype Kernel_Process_Client is
      Rose.Interfaces.Processes.Kernel_Process.Client.Kernel_Process_Client;
 
-   Launch_Reserve : constant := Rose.Limits.Max_Processes + 64;
+   function Launch_Reserve return Natural;
    --  Mem refuses a launch when it can create fewer caps than this. Each
    --  call to mem needs a reply cap in its table, and a process it can't
-   --  reply to faults: the reserve leaves one for each process that may
-   --  be waiting on mem, and room for the caps of one more launch, about
-   --  30 (#1131).
+   --  reply to faults: the reserve leaves one for each process that is
+   --  running, and so may be waiting on mem, and 64 more, for the caps of
+   --  one more launch, about 30 (#1131). It was the limit on processes and
+   --  64 until #1466.
 
    function Free_Caps return Natural;
    --  How many caps mem can still create, from the kernel. Natural'Last
@@ -138,10 +140,20 @@ package body Mem.Processes is
          Bank_Cap      : Rose.Capabilities.Capability := 0;
          Faults        : Fault_Count_Array;
          Transient     : Boolean := False;
+         Held          : Boolean := False;
+         Held_Object   : Rose.Objects.Object_Id := 0;
+         Held_Virtual  : Rose.Words.Word := 0;
+         Held_Physical : Rose.Words.Word := 0;
+         Held_Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type :=
+                           Rose.Interfaces.Processes.Memory.Read;
       end record;
    --  A Transient process is never saved (#524).
    --  Bank_Cap is the cap for the process's own bank (#750), which mem
    --  asks the store for when it is first needed, and keeps.
+   --  Held is True if the process's fault is held until mem's part of a
+   --  checkpoint is done (Hold_Fault), and the rest is the fault. It was
+   --  in a table of Mem.Server's, with room for as many faults as the
+   --  limit on processes, until #1466.
 
    No_Process : constant Memory_Process_Record :=
                   (State        => Available,
@@ -154,13 +166,56 @@ package body Mem.Processes is
    --  an aggregate, which would be built on mem's one-page stack (#974,
    --  #1004).
 
-   subtype Real_Process_Id is
-     Process_Id range 1 .. Rose.Limits.Mem_Process_Entries;
+   subtype Real_Process_Id is Process_Id range 1 .. Process_Id'Last;
 
    type Memory_Process_Table is
-     array (Real_Process_Id) of aliased Memory_Process_Record;
+     array (Process_Id) of aliased Memory_Process_Record;
 
-   Process_Table : Memory_Process_Table;
+   Process_Table_Base : constant := 16#2000_0000#;
+   --  The table has room here for every process id, and mem maps pages
+   --  of its own for the entries, a chunk at a time, as processes are
+   --  added (Add_Entries). Until #1466 it had an entry for each process
+   --  the kernel could run, in mem's image.
+   --
+   --  Entry 0 is never a process, but has a page, so that a process id
+   --  that isn't one, which Entry_Of makes 0, is read from and written to
+   --  a page that mem has, as it was before the table grew: an entry
+   --  past the pages would fault mem itself.
+
+   Process_Table : Memory_Process_Table
+     with Import, Address => System'To_Address (Process_Table_Base);
+
+   Table_Pages : Mem.Own_Pages.Own_Table :=
+                   (Base   => System'To_Address (Process_Table_Base),
+                    Mapped => 0);
+
+   Chunk_Entries : constant := 64;
+   --  The table grows by this many entries at a time, about 41 pages.
+
+   Entry_Bytes : constant Natural :=
+                   Memory_Process_Table'Component_Size
+                   / System.Storage_Unit;
+
+   Last_Entry : Process_Id := 0;
+   --  The table has entries 0 .. Last_Entry once it has a chunk, and mem
+   --  reads and writes no others. Each is No_Process until a process
+   --  takes it.
+
+   function Has_Entry (Process : Process_Id) return Boolean
+   is (Process in 1 .. Last_Entry);
+
+   function Entry_Of (Process : Process_Id) return Process_Id
+   is (if Has_Entry (Process) then Process else 0);
+   --  Where Process's entry is: entry 0, which no process has, if it has
+   --  none.
+
+   procedure Add_Entries
+     (Last    : Process_Id;
+      Success : out Boolean);
+   --  Make room in the table, and in the log index, for processes 1 to
+   --  Last, a chunk at a time. Success is False if mem has no memory for
+   --  them. It writes nothing to the console, since it is called for a
+   --  launch (#915).
 
    Process_Banks : Rose.Interfaces.Storage.Process_Banks.Client
      .Process_Banks_Client;
@@ -233,6 +288,48 @@ package body Mem.Processes is
    --  True, also remove them from the process's page table, which isn't
    --  needed when the process is gone.
 
+   -----------------
+   -- Add_Entries --
+   -----------------
+
+   procedure Add_Entries
+     (Last    : Process_Id;
+      Success : out Boolean)
+   is
+      Chunk_Last : constant Natural :=
+                     Natural'Min
+                       ((Natural (Last) + Chunk_Entries - 1)
+                        / Chunk_Entries * Chunk_Entries,
+                        Natural (Process_Id'Last));
+      First_New  : constant Natural :=
+                     (if Last_Entry = 0 then 0
+                      else Natural (Last_Entry) + 1);
+   begin
+      Success := True;
+      if Last <= Last_Entry then
+         return;
+      end if;
+
+      --  Entry 0 has its place in the first chunk.
+
+      Mem.Own_Pages.Extend
+        (Table_Pages, (Chunk_Last + 1) * Entry_Bytes, Success);
+
+      if Success then
+         Mem.Log_Index.Add_Entries (Process_Id (Chunk_Last), Success);
+      end if;
+
+      if not Success then
+         return;
+      end if;
+
+      for Pid in First_New .. Chunk_Last loop
+         Process_Table (Process_Id (Pid)) := No_Process;
+      end loop;
+
+      Last_Entry := Process_Id (Chunk_Last);
+   end Add_Entries;
+
    -------------------------------
    -- Add_Nonpersistent_Segment --
    -------------------------------
@@ -247,7 +344,7 @@ package body Mem.Processes is
       Resizable      : Boolean;
       Success        : out Boolean)
    is
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       Success := False;
 
@@ -307,14 +404,14 @@ package body Mem.Processes is
       Success := False;
 
       if not Is_Valid_Process_Id (Pid)
-        or else Process_Table (Pid).Num_Segments = Max_Segments
+        or else Process_Table (Entry_Of (Pid)).Num_Segments = Max_Segments
       then
          Rose.Console_IO.Put_Line ("mem: restore segment: bad request");
          Rose.Server.Fail;
          return;
       end if;
 
-      if Overlaps (Process_Table (Pid),
+      if Overlaps (Process_Table (Entry_Of (Pid)),
                    Rose.Addresses.Virtual_Page_Address (Base),
                    Rose.Addresses.Virtual_Page_Address (Limit))
       then
@@ -326,7 +423,7 @@ package body Mem.Processes is
       end if;
 
       declare
-         P : Memory_Process_Record renames Process_Table (Pid);
+         P : Memory_Process_Record renames Process_Table (Entry_Of (Pid));
       begin
          P.Num_Segments := P.Num_Segments + 1;
          P.Segments (P.Num_Segments) :=
@@ -371,7 +468,7 @@ package body Mem.Processes is
       Shared        : Boolean := False)
    is
       use type Rose.Objects.Object_Id;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
       Region_Base : Rose.Objects.Page_Object_Id;
       Region_Bound : Rose.Objects.Page_Object_Id;
       New_Segment  : Segment_Record;
@@ -506,7 +603,8 @@ package body Mem.Processes is
       Kind    : Fault_Kind;
       Ticks   : Natural)
    is
-      Count : Fault_Count renames Process_Table (Process).Faults (Kind);
+      Count : Fault_Count renames
+                Process_Table (Entry_Of (Process)).Faults (Kind);
    begin
       Count.Count := Count.Count + 1;
       Count.Ticks := Count.Ticks + Ticks;
@@ -533,7 +631,7 @@ package body Mem.Processes is
       Message : String)
    is
       use Rose.Interfaces.Processes.Kernel_Process.Client;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       Rose.Console_IO.Put_Line (Message);
       Rose.Trace.Event ("mem: fault, process", Natural (Process));
@@ -552,9 +650,9 @@ package body Mem.Processes is
       use type Rose.Objects.Object_Id;
    begin
       if Oid /= 0 then
-         for Pid in Process_Table'Range loop
-            if Process_Table (Pid).State /= Available
-              and then Process_Table (Pid).Oid = Oid
+         for Pid in 1 .. Last_Entry loop
+            if Process_Table (Entry_Of (Pid)).State /= Available
+              and then Process_Table (Entry_Of (Pid)).Oid = Oid
             then
                return Pid;
             end if;
@@ -573,8 +671,8 @@ package body Mem.Processes is
    is
       use type Rose.Objects.Capability_Identifier;
    begin
-      for Pid in Process_Table'Range loop
-         if Process_Table (Pid).State /= Available
+      for Pid in 1 .. Last_Entry loop
+         if Process_Table (Entry_Of (Pid)).State /= Available
            and then Identifier_Of (Process_Table (Pid).Oid) = Identifier
          then
             return Pid;
@@ -621,7 +719,7 @@ package body Mem.Processes is
       end if;
 
       declare
-         P : Memory_Process_Record renames Process_Table (Process);
+         P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
       begin
          if P.Bank_Cap = 0 and then Have_Banks then
             P.Bank_Cap :=
@@ -642,7 +740,7 @@ package body Mem.Processes is
       return Rose.Capabilities.Capability
    is
       use type Rose.Capabilities.Capability;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       if P.Control_Cap = 0 then
          P.Control_Cap :=
@@ -666,7 +764,7 @@ package body Mem.Processes is
       return Rose.Capabilities.Capability
    is
    begin
-      return Process_Table (Process).Heap;
+      return Process_Table (Entry_Of (Process)).Heap;
    end Get_Heap_Cap;
 
    -------------------
@@ -692,7 +790,7 @@ package body Mem.Processes is
    is
       use Rose.Addresses;
       use type Rose.Objects.Object_Id;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments loop
          if Virtual_Page >= Segment.Base
@@ -733,7 +831,7 @@ package body Mem.Processes is
      (Process : Process_Id)
      return Rose.Addresses.Virtual_Page_Address
    is
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments loop
          if Segment.Flags (Extensible) then
@@ -753,7 +851,7 @@ package body Mem.Processes is
    is
       use type Rose.Objects.Object_Id;
    begin
-      for I in Process_Table'Range loop
+      for I in 1 .. Last_Entry loop
          if Process_Table (I).State = Active
            and then Process_Table (I).Oid = Process
          then
@@ -779,7 +877,7 @@ package body Mem.Processes is
    is
       use Rose.Addresses;
       use type Rose.Objects.Object_Id;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments loop
          if Virtual_Page >= Segment.Base
@@ -840,7 +938,7 @@ package body Mem.Processes is
    is
       use Rose.Objects;
       use type Rose.Addresses.Virtual_Page_Address;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments loop
          if Page >= Segment.Region_Base
@@ -867,6 +965,39 @@ package body Mem.Processes is
       end if;
    end Hand_Over_Banks;
 
+   ----------------
+   -- Hold_Fault --
+   ----------------
+
+   procedure Hold_Fault
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type)
+   is
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
+   begin
+      P.Held := True;
+      P.Held_Object := Object;
+      P.Held_Virtual := Virtual;
+      P.Held_Physical := Physical;
+      P.Held_Action := Action;
+   end Hold_Fault;
+
+   ----------------
+   -- Initialize --
+   ----------------
+
+   procedure Initialize is
+      Success : Boolean;
+   begin
+      Add_Entries (Last_Boot_Pid, Success);
+      if not Success then
+         Rose.Console_IO.Put_Line ("mem: no memory for the process table");
+      end if;
+   end Initialize;
+
    ---------------------
    -- Initialize_Page --
    ---------------------
@@ -878,7 +1009,7 @@ package body Mem.Processes is
       From_Log      : out Boolean)
    is
       use Rose.Addresses;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
       Base : constant System.Address := Long_Buffer'Address;
       X    : constant Virtual_Address := To_Virtual_Address (Base);
       Y    : constant Virtual_Address :=
@@ -992,9 +1123,9 @@ package body Mem.Processes is
 
    function Is_Launched (Process : Process_Id) return Boolean is
    begin
-      return Process in Real_Process_Id
+      return Has_Entry (Process)
         and then Process > Last_Boot_Pid
-        and then Process_Table (Process).State /= Available;
+        and then Process_Table (Entry_Of (Process)).State /= Available;
    end Is_Launched;
 
    -------------------------
@@ -1006,8 +1137,8 @@ package body Mem.Processes is
       return Boolean
    is
    begin
-      return Process in Real_Process_Id
-        and then Process_Table (Process).State = Active;
+      return Has_Entry (Process)
+        and then Process_Table (Entry_Of (Process)).State = Active;
    end Is_Valid_Process_Id;
 
    -----------------------------
@@ -1038,10 +1169,10 @@ package body Mem.Processes is
       --  persistent; the processes with a persistent segment are the ones
       --  the kernel marks as persistent, except the transient ones
       --  (#524).
-      for Pid in Process_Table'Range loop
-         if Process_Table (Pid).State /= Available
-           and then not Process_Table (Pid).Transient
-           and then Is_Persistent (Process_Table (Pid))
+      for Pid in 1 .. Last_Entry loop
+         if Process_Table (Entry_Of (Pid)).State /= Available
+           and then not Process_Table (Entry_Of (Pid)).Transient
+           and then Is_Persistent (Process_Table (Entry_Of (Pid)))
          then
             Process (Pid);
          end if;
@@ -1125,7 +1256,7 @@ package body Mem.Processes is
 
    procedure Kill_Process (Process : Process_Id) is
       use Rose.Interfaces.Processes.Kernel_Process.Client;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
 
       procedure Delete (Cap : Rose.Capabilities.Capability)
         renames Rose.System_Calls.Delete_Cap;
@@ -1188,6 +1319,30 @@ package body Mem.Processes is
       P.State := Available;
    end Kill_Process;
 
+   ------------------
+   -- Last_Process --
+   ------------------
+
+   function Last_Process return Process_Id is
+   begin
+      return Last_Entry;
+   end Last_Process;
+
+   --------------------
+   -- Launch_Reserve --
+   --------------------
+
+   function Launch_Reserve return Natural is
+      Running : Natural := 0;
+   begin
+      for Pid in 1 .. Last_Entry loop
+         if Process_Table (Pid).State /= Available then
+            Running := Running + 1;
+         end if;
+      end loop;
+      return Running + 64;
+   end Launch_Reserve;
+
    ---------------
    -- Load_Page --
    ---------------
@@ -1245,7 +1400,7 @@ package body Mem.Processes is
          From_Log      => From_Log);
 
       Mem.Virtual_Map.Map
-        (Process       => Process_Table (Pid).Oid,
+        (Process       => Process_Table (Entry_Of (Pid)).Oid,
          Virtual_Page  => V_Page,
          Physical_Page => Phys_Page,
          Readable      => Readable,
@@ -1280,7 +1435,7 @@ package body Mem.Processes is
       -------------
 
       procedure Give_Up is
-         P : Memory_Process_Record renames Process_Table (Pid);
+         P : Memory_Process_Record renames Process_Table (Entry_Of (Pid));
       begin
          if P.Bank_Cap /= 0 then
             End_Bank (P.Oid);
@@ -1299,7 +1454,7 @@ package body Mem.Processes is
          return 0;
       end if;
 
-      Process_Table (Pid).Transient := Transient;
+      Process_Table (Entry_Of (Pid)).Transient := Transient;
 
       --  The process's own bank, a sub-bank of the one it is launched
       --  against (ADR 0015).  The store records that it is the process's,
@@ -1307,12 +1462,12 @@ package body Mem.Processes is
 
       if Have_Banks and then Bank_Cap /= 0 then
          Rose.Interfaces.Storage.Bank.Client.Open (Launch, Bank_Cap);
-         Process_Table (Pid).Bank_Cap :=
+         Process_Table (Entry_Of (Pid)).Bank_Cap :=
            Interface_Cap_Of
              (Rose.Interfaces.Storage.Process_Banks.Client.Create_Process_Bank
                 (Process_Banks,
                  Parent  => Rose.Interfaces.Storage.Bank.Client.Index (Launch),
-                 Process   => Process_Table (Pid).Oid,
+                 Process   => Process_Table (Entry_Of (Pid)).Oid,
                  Transient => Transient));
          Rose.Interfaces.Storage.Bank.Client.Close (Launch);
       else
@@ -1331,7 +1486,7 @@ package body Mem.Processes is
          return 0;
       end if;
 
-      Process_Table (Pid).Interface_Cap := Cap;
+      Process_Table (Entry_Of (Pid)).Interface_Cap := Cap;
       return Cap;
    end New_Process;
 
@@ -1433,12 +1588,12 @@ package body Mem.Processes is
       return Rose.Capabilities.Capability
    is
    begin
-      if not Have_Banks or else Process not in Real_Process_Id then
+      if not Have_Banks or else not Has_Entry (Process) then
          return 0;
       end if;
       return Interface_Cap_Of
         (Rose.Interfaces.Storage.Process_Banks.Client.Parent_Bank
-           (Process_Banks, Process_Table (Process).Oid));
+           (Process_Banks, Process_Table (Entry_Of (Process)).Oid));
    end Parent_Bank;
 
    ------------------------
@@ -1448,7 +1603,7 @@ package body Mem.Processes is
    function Process_Identifier
      (Process : Process_Id)
       return Rose.Objects.Capability_Identifier
-   is (Identifier_Of (Process_Table (Process).Oid));
+   is (Identifier_Of (Process_Table (Entry_Of (Process)).Oid));
 
    -----------------------
    -- Process_Object_Id --
@@ -1459,12 +1614,12 @@ package body Mem.Processes is
       return Rose.Objects.Object_Id
    is
    begin
-      if Process not in Real_Process_Id
-        or else Process_Table (Process).State = Available
+      if not Has_Entry (Process)
+        or else Process_Table (Entry_Of (Process)).State = Available
       then
          return Rose.Objects.Null_Object_Id;
       else
-         return Process_Table (Process).Oid;
+         return Process_Table (Entry_Of (Process)).Oid;
       end if;
    end Process_Object_Id;
 
@@ -1477,7 +1632,7 @@ package body Mem.Processes is
       return Rose.Capabilities.Capability
    is
    begin
-      return Process_Table (Process).Server;
+      return Process_Table (Entry_Of (Process)).Server;
    end Published_Interface_Cap;
 
    -----------------
@@ -1491,7 +1646,7 @@ package body Mem.Processes is
    is
       use Rose.Addresses;
       use Rose.Objects;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments loop
          if Virtual_Page >= Segment.Base
@@ -1518,14 +1673,15 @@ package body Mem.Processes is
       First  : constant Real_Process_Id :=
                  (if Boot_Module then Real_Process_Id'First
                   else Last_Boot_Pid + 1);
-      Last   : constant Real_Process_Id :=
-                 (if Boot_Module then Last_Boot_Pid
-                  else Real_Process_Id'Last);
-      Next_Pid : Real_Process_Id :=
+      Last   : constant Process_Id :=
+                 (if Boot_Module then Last_Boot_Pid else Last_Entry);
+      --  The entries that the table has now: a launched process that
+      --  finds them all taken adds one past them (Add_Entries).
+      Next_Pid : Process_Id :=
                    (if Boot_Module then Next_Boot_Pid
                     else Next_Launched_Pid);
       use type Rose.Capabilities.Capability;
-      Start  : constant Process_Id := Next_Pid;
+      Start  : Process_Id;
       Client : Rose.Interfaces.Processes.Kernel_Process.Client
         .Kernel_Process_Client;
    begin
@@ -1538,6 +1694,16 @@ package body Mem.Processes is
          return 0;
       end if;
 
+      --  The table has no entries if mem had no memory for them when it
+      --  started (Initialize), which said so.
+
+      if not Has_Entry (Last_Boot_Pid) then
+         Rose.System_Calls.Delete_Cap (Process_Cap);
+         return 0;
+      end if;
+
+      Start := Next_Pid;
+
       while Process_Table (Next_Pid).State /= Available loop
          if Next_Pid = Last then
             Next_Pid := First;
@@ -1545,12 +1711,28 @@ package body Mem.Processes is
             Next_Pid := Next_Pid + 1;
          end if;
          if Next_Pid = Start then
-            --  Out of processes. The caller fails the launch.  Mem never
-            --  writes to the console while it serves a launch: the
-            --  console may be waiting on mem, for a page or for a
-            --  checkpoint, and the system would stop (#915).
-            Rose.System_Calls.Delete_Cap (Process_Cap);
-            return 0;
+
+            --  Every entry is taken. A launched process takes a new one,
+            --  if mem has memory for it. If not, the caller fails the
+            --  launch. Mem never writes to the console while it serves a
+            --  launch: the console may be waiting on mem, for a page or
+            --  for a checkpoint, and the system would stop (#915).
+
+            declare
+               Grown : Boolean := False;
+            begin
+               if not Boot_Module and then Last < Process_Id'Last then
+                  Add_Entries (Last + 1, Grown);
+               end if;
+
+               if not Grown then
+                  Rose.System_Calls.Delete_Cap (Process_Cap);
+                  return 0;
+               end if;
+            end;
+
+            Next_Pid := Last + 1;
+            exit;
          end if;
       end loop;
 
@@ -1613,7 +1795,7 @@ package body Mem.Processes is
    -----------------------------
 
    procedure Release_Shared_Segments (Process : Process_Id) is
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments (1 .. P.Num_Segments) loop
          if Segment.Flags (Shared) then
@@ -1631,7 +1813,7 @@ package body Mem.Processes is
       Virtual_Base : Rose.Addresses.Virtual_Page_Address)
    is
       use type Rose.Addresses.Virtual_Page_Address;
-      P     : Memory_Process_Record renames Process_Table (Process);
+      P     : Memory_Process_Record renames Process_Table (Entry_Of (Process));
       Empty : Segment_Record;
    begin
       for I in 1 .. P.Num_Segments loop
@@ -1662,7 +1844,7 @@ package body Mem.Processes is
    is
       use type Rose.Addresses.Virtual_Page_Address;
       use type Rose.Words.Word;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
 
       procedure Put_Range
         (From, To : Rose.Addresses.Virtual_Page_Address);
@@ -1794,7 +1976,8 @@ package body Mem.Processes is
       if Is_Valid_Process_Id (Process) then
          declare
             use Rose.Addresses;
-            P : Memory_Process_Record renames Process_Table (Process);
+            P : Memory_Process_Record renames
+                  Process_Table (Entry_Of (Process));
          begin
             for Segment of P.Segments loop
                if Segment.Flags (Extensible)
@@ -1873,7 +2056,7 @@ package body Mem.Processes is
       end if;
 
       Mem.Virtual_Map.Map
-        (Process       => Process_Table (Pid).Oid,
+        (Process       => Process_Table (Entry_Of (Pid)).Oid,
          Virtual_Page  => V_Page,
          Physical_Page => Phys_Page,
          Readable      => Readable,
@@ -1910,13 +2093,27 @@ package body Mem.Processes is
       Index_Directory : Rose.Words.Word)
    is
       pragma Unreferenced (Id);
-      Pid    : constant Process_Id := Process_Id (Mem_Pid);
+      Pid    : constant Process_Id :=
+                 (if Mem_Pid in 1 .. Natural (Process_Id'Last)
+                  then Process_Id (Mem_Pid) else 0);
       Client : Rose.Interfaces.Processes.Kernel_Process.Client
         .Kernel_Process_Client;
+      Room   : Boolean := False;
    begin
-      if Pid not in Real_Process_Id
-        or else Process_Table (Pid).State /= Available
-      then
+      --  The checkpoint keeps each process's entry, which can be past the
+      --  ones the table has so far.
+
+      if Pid /= 0 then
+         Add_Entries (Pid, Room);
+      end if;
+
+      if not Room then
+         Rose.Console_IO.Put_Line
+           ("mem: restore process: no room for its entry");
+         return;
+      end if;
+
+      if Process_Table (Entry_Of (Pid)).State /= Available then
          Rose.Console_IO.Put_Line ("mem: restore process: slot in use");
          return;
       end if;
@@ -1928,7 +2125,7 @@ package body Mem.Processes is
       --  same way as when it was created.
 
       declare
-         P   : Memory_Process_Record renames Process_Table (Pid);
+         P   : Memory_Process_Record renames Process_Table (Entry_Of (Pid));
          Oid : constant Rose.Objects.Object_Id :=
                  Rose.Interfaces.Processes.Kernel_Process.Client
                    .Get_Object_Id (Client);
@@ -1987,10 +2184,11 @@ package body Mem.Processes is
       end if;
 
       if Is_Valid_Process_Id (Pid)
-        and then Process_Table (Pid).Num_Segments > 0
+        and then Process_Table (Entry_Of (Pid)).Num_Segments > 0
       then
          declare
-            P            : Memory_Process_Record renames Process_Table (Pid);
+            P            : Memory_Process_Record renames
+                             Process_Table (Entry_Of (Pid));
             Segment      : Segment_Record renames P.Segments (P.Num_Segments);
             Region_Base  : Rose.Objects.Object_Id;
             Region_Bound : Rose.Objects.Object_Id;
@@ -2064,7 +2262,7 @@ package body Mem.Processes is
    procedure Resume_Process
      (Process         : Process_Id)
    is
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       Rose.Interfaces.Processes.Kernel_Process.Client.Resume (P.Process);
    end Resume_Process;
@@ -2078,7 +2276,7 @@ package body Mem.Processes is
       Item    : in out Rose.Checkpoints.Mem_Process_Record)
    is
       use Rose.Words;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       Item.Magic := Rose.Checkpoints.Mem_Process_Magic;
       Item.Oid := Word_64 (P.Oid);
@@ -2150,7 +2348,7 @@ package body Mem.Processes is
       Cap     : Rose.Capabilities.Capability)
    is
    begin
-      Process_Table (Process).Server := Cap;
+      Process_Table (Entry_Of (Process)).Server := Cap;
    end Set_Published_Interface_Cap;
 
    -----------------
@@ -2164,7 +2362,7 @@ package body Mem.Processes is
    is
       use Rose.Addresses;
       use Rose.Objects;
-      P : Memory_Process_Record renames Process_Table (Process);
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
    begin
       for Segment of P.Segments (1 .. P.Num_Segments) loop
          if Virtual_Page >= Segment.Base
@@ -2195,8 +2393,8 @@ package body Mem.Processes is
    ------------------
 
    procedure Swap_Records (Old, New_Version : Process_Id) is
-      A : Memory_Process_Record renames Process_Table (Old);
-      B : Memory_Process_Record renames Process_Table (New_Version);
+      A : Memory_Process_Record renames Process_Table (Entry_Of (Old));
+      B : Memory_Process_Record renames Process_Table (Entry_Of (New_Version));
       Oid           : constant Rose.Objects.Object_Id := A.Oid;
       Process       : constant Kernel_Process_Client := A.Process;
       Heap          : constant Rose.Capabilities.Capability := A.Heap;
@@ -2233,6 +2431,32 @@ package body Mem.Processes is
       return Rose.Interfaces.Storage.Process_Banks.Client
         .Take_Ended (Process_Banks);
    end Take_Ended;
+
+   ---------------------
+   -- Take_Held_Fault --
+   ---------------------
+
+   procedure Take_Held_Fault
+     (Process  : Process_Id;
+      Found    : out Boolean;
+      Object   : out Rose.Objects.Object_Id;
+      Virtual  : out Rose.Words.Word;
+      Physical : out Rose.Words.Word;
+      Action   : out Rose.Interfaces.Processes.Memory.Page_Access_Type)
+   is
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
+   begin
+      --  The fault of a process that has gone since is dropped.
+
+      Found := Has_Entry (Process)
+        and then P.Held
+        and then P.State /= Available;
+      Object := P.Held_Object;
+      Virtual := P.Held_Virtual;
+      Physical := P.Held_Physical;
+      Action := P.Held_Action;
+      P.Held := False;
+   end Take_Held_Fault;
 
    -------------------------
    -- Unmap_Segment_Pages --

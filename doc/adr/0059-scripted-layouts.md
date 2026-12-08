@@ -99,7 +99,7 @@ procedure Tall is
 
    Gutter : constant Integer := 4;
    Master : constant Integer :=
-     (Area_Width - Gutter) * Parameter ("ratio", 55) / 100;
+     (Area_Width - Gutter) * Parameter ("ratio", 50) / 100;
    Each   : Integer;
 begin
    if Count = 1 then
@@ -194,7 +194,7 @@ end Screens.Status_Surface;
 A script never stops trellis, and there is always a way to reload.
 
 - **Trellis compiles every script when it starts,** and again on `Reload`. With the console always on the display (#1470), trellis starts once, so `Reload` is also when any change to its settings takes effect (ADR 0051, section 2).
-- **A script that doesn't compile keeps its last compiled code,** if there is any. Otherwise trellis uses its built-in one: a layout `full`, and a key script with the bindings of section 4. The built-ins are Ada in trellis.
+- **A script that doesn't compile keeps its last compiled code,** if there is any. Otherwise trellis uses its built-in one: the layouts `tall` and `full`, and a key script with the bindings of section 4. The built-ins are Ada in trellis.
 - **A layout that fails in a run** (an error, an exceeded budget, or a place that fails a check) is replaced, for that run, by the built-in `full`.
 - **A key script that fails** applies no action, and the key goes to no window.
 - **Every error is reported twice:** as a line on trellis's standard output, and as the status text, until the next run of the status script that succeeds after a `Reload`. A user without a bar sees the error the next time they add one.
@@ -207,8 +207,8 @@ Scripts are leaves of the `Settings` tree that trellis already takes (ADR 0051, 
 |---|---|---|
 | `scripts/keys` | the key script | the built-in key script |
 | `scripts/status` | the status script | no status text |
-| `scripts/layouts/NAME` | the layout NAME | no such layout, except the built-in `full` |
-| `layouts` | the layouts' names, in `Next_Layout`'s order | `full` |
+| `scripts/layouts/NAME` | the layout NAME | no such layout, except the built-in `tall` and `full` |
+| `layouts` | the layouts' names, in `Next_Layout`'s order | `tall full` |
 | `scripts/budget` | instructions a run may take | 1,000,000 |
 
 - **The installed scripts go in `//library/display/settings`** (ADR 0051, section 4): `keys`, `status`, and the layouts `tall`, `wide`, `full` and `grid`, with `layouts` set to `tall wide full grid`.
@@ -252,8 +252,8 @@ Scripts are leaves of the `Settings` tree that trellis already takes (ADR 0051, 
 ## Implementation
 
 1. HAC as a library, without the `hac` command's main program, that trellis can link.
-2. The core in `Trellis_Layout`: workspaces, their lists, the actions, and the checks on a layout's places, with host tests in `make test-surfaces`. The built-in `full` and key script. The tree goes.
+2. The core in `Trellis_Workspaces`: workspaces, their lists, the actions, and the checks on a layout's places, with host tests in `make test-surfaces`. The built-in `tall`, `full` and key script, the handover format, the book's display chapter and the tests, for them. The tree goes.
 3. Scripts in trellis: compiling from the settings, the imported names, the budget, the errors, and the installed scripts with their host tests.
 4. `Screens.Status_Surface` and the Status event, in trellis.
 5. A `bar` command: the status text, its tags, and clicks.
-6. The handover format, the book's display chapter, and test-screen: a layout change, and a bar showing a workspace.
+6. The handover format, the book's display chapter, and test-screen, for scripts and the bar: a layout change, and a bar showing a workspace.

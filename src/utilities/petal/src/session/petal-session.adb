@@ -224,6 +224,14 @@ package body Petal.Session is
    --  The library (ADR 0050): the entry of the system directory, and
    --  petal's name for it.
 
+   Null_Directory_Name : constant String := "null-directory";
+   --  The null directory (ADR 0040, section 5), in the system directory.
+
+   function Package_Directory (Package_Name : String) return String;
+   --  The name of a package's directory in package-state and in the
+   --  library: Package_Name in lower case, with "-" for "." (ADR 0040,
+   --  section 2).
+
    --  The special files that are in use: a reader for an argument, or the
    --  output of a redirection. A special file isn't a version, so its
    --  output is never committed.
@@ -1400,6 +1408,114 @@ package body Petal.Session is
       end if;
    end Open_Reader;
 
+   -----------------------
+   -- Package_Directory --
+   -----------------------
+
+   function Package_Directory (Package_Name : String) return String is
+      Result : String (1 .. Package_Name'Length);
+   begin
+      for I in Package_Name'Range loop
+         declare
+            Ch : constant Character := Package_Name (I);
+         begin
+            Result (I - Package_Name'First + 1) :=
+              (if Ch = '.' then '-'
+               elsif Ch in 'A' .. 'Z'
+               then Character'Val (Character'Pos (Ch) + 32)
+               else Ch);
+         end;
+      end loop;
+      return Result;
+   end Package_Directory;
+
+   ---------------------
+   -- Package_Library --
+   ---------------------
+
+   function Package_Library
+     (Package_Name : String)
+      return Rose.Capabilities.Capability
+   is
+      function Read_Only_Child
+        (Parent : Directory_Access;
+         Name   : String)
+         return Rose.Capabilities.Capability;
+      --  The directory Name in Parent, through its Directory interface,
+      --  or the null cap if Parent has no directory called Name.
+
+      ---------------------
+      -- Read_Only_Child --
+      ---------------------
+
+      function Read_Only_Child
+        (Parent : Directory_Access;
+         Name   : String)
+         return Rose.Capabilities.Capability
+      is
+         Index : Natural;
+      begin
+         if Parent = null or else Name = "" then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         Index := Entry_Index (Parent, Name);
+         if Index = 0
+           or else Entry_Kind (Parent, Index)
+             /= Rose.Interfaces.Files.Directory.Directory
+         then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         --  The library is read-only all the way down (ADR 0050, section
+         --  3), so the role's Directory view gives nothing away.
+
+         if Parent.Writable then
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Parent.Writable_Client.Get_Directory (Index);
+            begin
+               return Child.Directory_Cap;
+            end;
+         else
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Parent.Fixed_Client.Get_Directory (Index);
+            begin
+               return Child.Directory_Cap;
+            end;
+         end if;
+      exception
+         when Invocation_Error =>
+            return Rose.Capabilities.Null_Capability;
+      end Read_Only_Child;
+
+      Cap : Rose.Capabilities.Capability;
+
+   begin
+      if Found_Count = Max_Found_Files then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      --  A package with nothing in the library gets the null directory,
+      --  never the null cap (ADR 0060, section 1).
+
+      Cap := Read_Only_Child
+        (Find_Directory (Library_Name), Package_Directory (Package_Name));
+      if Cap = Rose.Capabilities.Null_Capability then
+         Cap := Read_Only_Child
+           (Find_Directory (System_Name), Null_Directory_Name);
+      end if;
+
+      if Cap /= Rose.Capabilities.Null_Capability then
+         Found_Count := Found_Count + 1;
+         Found_Files (Found_Count) := Cap;
+      end if;
+      return Cap;
+   end Package_Library;
+
    -------------------
    -- Package_State --
    -------------------
@@ -1409,7 +1525,7 @@ package body Petal.Session is
       return Rose.Capabilities.Capability
    is
       Home      : constant Directory_Access := Find_Directory (Home_Name);
-      Directory : String (1 .. Package_Name'Length);
+      Directory : constant String := Package_Directory (Package_Name);
    begin
       if Home = null or else not Home.Writable
         or else Package_Name'Length = 0
@@ -1417,18 +1533,6 @@ package body Petal.Session is
       then
          return Rose.Capabilities.Null_Capability;
       end if;
-
-      for I in Package_Name'Range loop
-         declare
-            Ch : constant Character := Package_Name (I);
-         begin
-            Directory (I - Package_Name'First + 1) :=
-              (if Ch = '.' then '-'
-               elsif Ch in 'A' .. 'Z'
-               then Character'Val (Character'Pos (Ch) + 32)
-               else Ch);
-         end;
-      end loop;
 
       --  Create_Directory gives the directory that is there already, so
       --  the first launch makes both, and later ones find them. Making a

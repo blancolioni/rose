@@ -458,6 +458,21 @@ package body Rose.Paths.Text_Files is
    begin
       Result := Streams.Failed;
 
+      --  Under //state, a file that is only in the library is written
+      --  anew in the package state; appending to it would mean copying
+      --  it, so the library's read-only view refuses that (ADR 0060,
+      --  section 3).
+
+      if Mode /= Streams.Append_File then
+         begin
+            Prepare_Write (Where);
+         exception
+            when Use_Error =>
+               Result := Streams.Not_Allowed;
+               return;
+         end;
+      end if;
+
       --  Writing needs a Fixed_Directory, or a wider view; a missing
       --  right is Use_Error (ADR 0045, section 5).
 

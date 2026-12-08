@@ -21,7 +21,11 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
 # converted to QOI (ADR 0051, sections 3 and 4).
-LIBRARY_GENERATED=display/settings/background/image
+# The state test's files are in its package's directory, rose-core-tests
+# (ADR 0060), copied from the test's source directory.
+STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
+LIBRARY_GENERATED=display/settings/background/image \
+    $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -55,7 +59,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library hac-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -193,7 +197,7 @@ host-commands:
 
 # HAC, the HAC Ada Compiler (#1332), built for the host from the git
 # submodule src/utilities/hac/hac with src/utilities/hac/hac.gpr, which
-# chooses the same sources as the hac command for Rose will. test-host
+# chooses the same sources as projects/hac_library.gpr does for Rose. test-host
 # runs HAC's own tests with it (scripts/test-hac). An existing checkout
 # gets the submodule with "git submodule update --init".
 host-hac:
@@ -245,7 +249,8 @@ test-aragain:
 	        zork1.commands | diff -u zork1.expected -
 
 # The tests of the surfaces' event queue, of the display server's
-# layout (#583), and of where it draws a background image (#705), built
+# layout (#583) and workspaces (#1474), and of where it draws a
+# background image (#705), built
 # and run on the host, in a few seconds.  CI runs them.
 test-surfaces:
 	cd src/library/surface_events_tests \
@@ -254,6 +259,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_layout_tests.gpr \
 	    && ./build/test_trellis_layout
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -P trellis_workspaces_tests.gpr \
+	    && ./build/test_trellis_workspaces
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background
@@ -361,6 +369,10 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 	mkdir -p $(dir $@)
 	python3 ./scripts/png-to-qoi.py $< $@
 
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
 exports:
 	sh ./scripts/export-elf-trace
 
@@ -409,6 +421,8 @@ $(BOOT_MODULES): config interfaces version $(KERNEL_RTS_LIB) $(ROSE)
 $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
+hac: hac-library
+hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
 boot: kernel
 exports stripped: programs
@@ -474,6 +488,19 @@ leander-library:
 	        "src/library/leander: run git submodule update --init"; exit 1; }
 	gprbuild -p -j0 -P src/library/leander/leander.gpr \
 	    -XROSE_LEANDER_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# HAC, the HAC Ada Compiler, as a library for the programs built with the
+# userland run-time system (#1473), projects/hac_library.gpr: the hac
+# command, and trellis for its scripts (ADR 0059). Its sources are the git
+# submodule src/utilities/hac/hac. As with user-library, the programs see
+# the library as already built, so it is built here, before any of them.
+
+hac-library:
+	@test -f src/utilities/hac/hac/src/hat.ads || { \
+	    echo "hac-library: no HAC sources in src/utilities/hac/hac:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -p -j0 -P projects/hac_library.gpr \
+	    -XROSE_HAC_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 config:
 	mkdir -p $(BUILDDIR)

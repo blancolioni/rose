@@ -2,6 +2,7 @@ with System;
 
 with Rose.Capabilities;
 with Rose.Capabilities.Layout;
+with Rose.Limits;
 with Rose.Objects;
 with Rose.Words;
 
@@ -20,10 +21,12 @@ is
 
    --  The capabilities of one process (ADR 0023).  A capability is a
    --  number from 1 to Max_Capability_Index, and is active from Create to
-   --  Delete.  Its layout is held in a page: the pages of a table are
-   --  allocated by whoever has the table, as it needs them, with Set_Page,
-   --  and a layout is read and written in its page, with nothing between,
-   --  through Rose.Kernel.Cap_Slots.
+   --  Delete.  Its layout, and whether it is active, are held in a page:
+   --  the pages of a table are allocated by whoever has the table, as it
+   --  needs them, with Set_Page, and are read and written in the page,
+   --  with nothing between, through Rose.Kernel.Cap_Slots.  Only a number
+   --  whose page has been set can be active, so a table takes pages only
+   --  for the capabilities it holds (#1465).
    --
    --  There is no output, and nothing here knows of a process.  Reporting
    --  that a table is full, and allocating a page, are done by
@@ -31,8 +34,8 @@ is
    --  id.
    --
    --  What is proved of it is in the contracts, and in the invariant of the
-   --  table: Last_Cap is at most Max_Capability_Index, a capability that is
-   --  active is at most Last_Cap, and no two pages are the same page.
+   --  table: Last_Cap is at most Max_Capability_Index, and no two pages
+   --  are the same page.
 
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Rescinded_Count;
@@ -44,12 +47,18 @@ is
 
    subtype Capability_Page is Rose.Kernel.Cap_Slots.Capability_Page;
 
-   Max_Capability_Pages : constant := 16;
+   Max_Capability_Pages : constant := Rose.Limits.Cap_Page_Quota;
+   --  The pages a process's table can have: the quota for now, until a
+   --  process's bank pays for them (ADR 0014/0015, #1440).
 
    Max_Capability_Index : constant :=
                             Capabilities_Per_Page * Max_Capability_Pages - 1;
    --  The numbers 0 to this are the ones that have a slot, and 0 has none
    --  of its own (it is no capability).
+
+   pragma Compile_Time_Error
+     (Max_Capability_Index /= Rose.Limits.Max_Process_Caps,
+      "Rose.Limits.Max_Process_Caps does not match the capability pages");
 
    subtype Capability_Number is
      Rose.Capabilities.Capability range 1 .. Max_Capability_Index;
@@ -80,13 +89,6 @@ is
       return Rose.Capabilities.Capability;
    --  The highest number that has been in use.
 
-   function Is_Active
-     (Table : Cap_Table;
-      Cap   : Rose.Capabilities.Capability)
-      return Boolean;
-   --  Cap is in use.  This is False for 0, and for a number that is
-   --  greater than Max_Capability_Index.
-
    function Has_Page
      (Table : Cap_Table;
       Page  : Capability_Page_Index)
@@ -104,6 +106,25 @@ is
       return Boolean;
    --  There is a place for the layout of Cap, which is when it has a number
    --  and its page has been set.
+
+   function Is_Active_In
+     (Table  : Cap_Table;
+      Cap    : Rose.Capabilities.Capability;
+      Memory : Rose.Kernel.Cap_Slots.Memory_Image)
+      return Boolean
+   with Ghost;
+   --  Whether Cap is in use, in a memory: it has a slot, and its bit is
+   --  set.
+
+   function Is_Active
+     (Table : Cap_Table;
+      Cap   : Rose.Capabilities.Capability)
+      return Boolean
+   with Global => (Input => Rose.Kernel.Cap_Slots.Slot_Memory),
+        Post   => Is_Active'Result
+                  = Is_Active_In (Table, Cap, Rose.Kernel.Cap_Slots.Image);
+   --  Cap is in use.  This is False for 0, for a number that is greater
+   --  than Max_Capability_Index, and for one whose page is not set.
 
    function Layout_In
      (Table  : Cap_Table;
@@ -184,19 +205,26 @@ is
      (Table   : in out Cap_Table;
       Page    : Capability_Page_Index;
       Address : System.Address)
-   with Pre  => Address /= System.Null_Address
-                and then not Has_Page (Table, Page)
-                and then (for all P in Capability_Page_Index =>
-                            Page_Address (Table, P) /= Address),
-        Post => Page_Address (Table, Page) = Address
-                and then (for all P in Capability_Page_Index =>
-                            (if P /= Page
-                             then Page_Address (Table, P)
-                                  = Page_Address (Table'Old, P)))
-                and then Last_Cap (Table) = Last_Cap (Table'Old)
-                and then (for all C in Capability_Number =>
-                            Is_Active (Table, C)
-                            = Is_Active (Table'Old, C));
+   with Global => (Proof_In => Cap_Slots.Slot_Memory),
+        Pre    => Address /= System.Null_Address
+                  and then not Has_Page (Table, Page)
+                  and then (for all P in Capability_Page_Index =>
+                              Page_Address (Table, P) /= Address)
+                  and then (for all S in Cap_Slots.Slot_Index =>
+                              not Cap_Slots.Active_Value
+                                    (Cap_Slots.Image, Address, S)),
+        Post   => Page_Address (Table, Page) = Address
+                  and then (for all P in Capability_Page_Index =>
+                              (if P /= Page
+                               then Page_Address (Table, P)
+                                    = Page_Address (Table'Old, P)))
+                  and then Last_Cap (Table) = Last_Cap (Table'Old)
+                  and then (for all C in Capability_Number =>
+                              Is_Active_In (Table, C, Cap_Slots.Image)
+                              = Is_Active_In
+                                  (Table'Old, C, Cap_Slots.Image));
+   --  Give the table a page, in which no capability is in use: a page of
+   --  zeros, as the kernel heap gives.  No capability comes into use.
 
    function Layout
      (Table : Cap_Table;
@@ -212,117 +240,126 @@ is
      (Table  : Cap_Table;
       Cap    : Rose.Capabilities.Capability;
       Layout : Rose.Capabilities.Layout.Capability_Layout)
-   with Post => Layout_In (Table, Cap, Rose.Kernel.Cap_Slots.Image)
-                         = (if Is_Active (Table, Cap)
-                              and then Has_Slot (Table, Cap)
-                            then Layout
-                            else Layout_In
-                                   (Table, Cap,
-                                    Rose.Kernel.Cap_Slots.Image'Old))
+   with Post => Layout_In (Table, Cap, Cap_Slots.Image)
+                  = (if Is_Active_In (Table, Cap, Cap_Slots.Image'Old)
+                     then Layout
+                     else Layout_In (Table, Cap, Cap_Slots.Image'Old))
                 and then (for all C in Capability_Number =>
                             (if C /= Cap
-                             then Layout_In
-                                    (Table, C, Rose.Kernel.Cap_Slots.Image)
+                             then Layout_In (Table, C, Cap_Slots.Image)
                                   = Layout_In
-                                      (Table, C,
-                                       Rose.Kernel.Cap_Slots.Image'Old)));
+                                      (Table, C, Cap_Slots.Image'Old))
+                            and then Is_Active_In (Table, C, Cap_Slots.Image)
+                                     = Is_Active_In
+                                         (Table, C, Cap_Slots.Image'Old));
    --  Set the layout of Cap.  It does nothing if Cap is not in use, so a
-   --  number that is not a capability is never written, or if there is no
-   --  page for it, which the caller has to allocate first.  No other
-   --  capability changes.
+   --  number that is not a capability is never written.  No other
+   --  capability changes, and none comes into use or goes out of it.
 
    procedure Rescind
      (Table : Cap_Table;
       Cap   : Rose.Capabilities.Capability)
-   with Post => (if Is_Active (Table, Cap) and then Has_Slot (Table, Cap)
-                   then Layout_In (Table, Cap, Rose.Kernel.Cap_Slots.Image)
-                        = Rescinded
-                            (Layout_In
-                               (Table, Cap,
-                                Rose.Kernel.Cap_Slots.Image'Old)))
-                and then (if not Is_Active (Table, Cap)
-                          then Layout_In
-                                 (Table, Cap, Rose.Kernel.Cap_Slots.Image)
-                               = Layout_In
-                                   (Table, Cap,
-                                    Rose.Kernel.Cap_Slots.Image'Old))
+   with Post => Layout_In (Table, Cap, Cap_Slots.Image)
+                  = (if Is_Active_In (Table, Cap, Cap_Slots.Image'Old)
+                     then Rescinded
+                            (Layout_In (Table, Cap, Cap_Slots.Image'Old))
+                     else Layout_In (Table, Cap, Cap_Slots.Image'Old))
                 and then (for all C in Capability_Number =>
                             (if C /= Cap
-                             then Layout_In
-                                    (Table, C, Rose.Kernel.Cap_Slots.Image)
+                             then Layout_In (Table, C, Cap_Slots.Image)
                                   = Layout_In
-                                      (Table, C,
-                                       Rose.Kernel.Cap_Slots.Image'Old)));
+                                      (Table, C, Cap_Slots.Image'Old))
+                            and then Is_Active_In (Table, C, Cap_Slots.Image)
+                                     = Is_Active_In
+                                         (Table, C, Cap_Slots.Image'Old));
    --  Add one to the rescinded count of Cap, which makes every capability
    --  that was checked against it as it was invalid.  It does nothing if
-   --  Cap is not in use, or there is no page for it.
+   --  Cap is not in use.
 
    procedure Set_Identifier
      (Table      : Cap_Table;
       Cap        : Rose.Capabilities.Capability;
       Identifier : Rose.Objects.Capability_Identifier)
-   with Post => (if Is_Active (Table, Cap) and then Has_Slot (Table, Cap)
-                   then Layout_In (Table, Cap, Rose.Kernel.Cap_Slots.Image)
-                        = With_Identifier
-                            (Layout_In
-                               (Table, Cap,
-                                Rose.Kernel.Cap_Slots.Image'Old),
-                             Identifier))
-                and then (if not Is_Active (Table, Cap)
-                          then Layout_In
-                                 (Table, Cap, Rose.Kernel.Cap_Slots.Image)
-                               = Layout_In
-                                   (Table, Cap,
-                                    Rose.Kernel.Cap_Slots.Image'Old))
+   with Post => Layout_In (Table, Cap, Cap_Slots.Image)
+                  = (if Is_Active_In (Table, Cap, Cap_Slots.Image'Old)
+                     then With_Identifier
+                            (Layout_In (Table, Cap, Cap_Slots.Image'Old),
+                             Identifier)
+                     else Layout_In (Table, Cap, Cap_Slots.Image'Old))
                 and then (for all C in Capability_Number =>
                             (if C /= Cap
-                             then Layout_In
-                                    (Table, C, Rose.Kernel.Cap_Slots.Image)
+                             then Layout_In (Table, C, Cap_Slots.Image)
                                   = Layout_In
-                                      (Table, C,
-                                       Rose.Kernel.Cap_Slots.Image'Old)));
-   --  Give Cap another identifier.  It does nothing if Cap is not in use,
-   --  or there is no page for it.
+                                      (Table, C, Cap_Slots.Image'Old))
+                            and then Is_Active_In (Table, C, Cap_Slots.Image)
+                                     = Is_Active_In
+                                         (Table, C, Cap_Slots.Image'Old));
+   --  Give Cap another identifier.  It does nothing if Cap is not in use.
 
    procedure Create
      (Table : in out Cap_Table;
       Cap   : out Rose.Capabilities.Capability)
    with Post => Last_Cap (Table) >= Last_Cap (Table'Old)
+                and then (for all P in Capability_Page_Index =>
+                            Page_Address (Table, P)
+                            = Page_Address (Table'Old, P))
+                and then (for all C in Capability_Number =>
+                            Layout_In (Table, C, Cap_Slots.Image)
+                            = Layout_In (Table'Old, C, Cap_Slots.Image'Old))
                 and then
                   (if Cap /= 0
                    then Cap in Capability_Number
-                        and then not Is_Active (Table'Old, Cap)
-                        and then Is_Active (Table, Cap)
+                        and then Cap <= Last_Cap (Table)
+                        and then Has_Slot (Table, Cap)
+                        and then not Is_Active_In
+                                       (Table'Old, Cap, Cap_Slots.Image'Old)
+                        and then Is_Active_In (Table, Cap, Cap_Slots.Image)
                         and then (for all C in 1 .. Cap - 1 =>
-                                    Is_Active (Table'Old, C))
+                                    (if Has_Slot (Table'Old, C)
+                                     then Is_Active_In
+                                            (Table'Old, C,
+                                             Cap_Slots.Image'Old)))
                         and then (for all C in Capability_Number =>
                                     (if C /= Cap
-                                     then Is_Active (Table, C)
-                                          = Is_Active (Table'Old, C)))
+                                     then Is_Active_In
+                                            (Table, C, Cap_Slots.Image)
+                                          = Is_Active_In
+                                              (Table'Old, C,
+                                               Cap_Slots.Image'Old)))
                    else (for all C in Capability_Number =>
-                           Is_Active (Table'Old, C)
-                           and then Is_Active (Table, C)));
-   --  The lowest number that is not in use, which is now in use, or 0 if
-   --  there is none.  Its layout is whatever it was: Delete empties it.
+                           (if Has_Slot (Table'Old, C)
+                            then Is_Active_In
+                                   (Table'Old, C, Cap_Slots.Image'Old))
+                           and then Is_Active_In (Table, C, Cap_Slots.Image)
+                                    = Is_Active_In
+                                        (Table'Old, C,
+                                         Cap_Slots.Image'Old)));
+   --  The lowest number that has a slot and is not in use, which is now in
+   --  use, or 0 if there is none: then every capability with a slot is in
+   --  use, and the caller can set another page.  Its layout is whatever it
+   --  was: Delete empties it.
 
    procedure Delete
      (Table : in out Cap_Table;
       Cap   : Rose.Capabilities.Capability)
-   with Post => not Is_Active (Table, Cap)
+   with Post => not Is_Active_In (Table, Cap, Cap_Slots.Image)
                 and then Last_Cap (Table) = Last_Cap (Table'Old)
-                and then Layout_In (Table, Cap, Rose.Kernel.Cap_Slots.Image)
-                         = (if Is_Active (Table'Old, Cap)
+                and then (for all P in Capability_Page_Index =>
+                            Page_Address (Table, P)
+                            = Page_Address (Table'Old, P))
+                and then Layout_In (Table, Cap, Cap_Slots.Image)
+                         = (if Is_Active_In
+                                 (Table'Old, Cap, Cap_Slots.Image'Old)
                             then Rose.Capabilities.Layout.Empty_Capability
                             else Layout_In
-                                   (Table'Old, Cap,
-                                    Cap_Slots.Image'Old))
+                                   (Table'Old, Cap, Cap_Slots.Image'Old))
                 and then (for all C in Capability_Number =>
                             (if C /= Cap
-                             then Is_Active (Table, C)
-                                  = Is_Active (Table'Old, C)
+                             then Is_Active_In (Table, C, Cap_Slots.Image)
+                                  = Is_Active_In
+                                      (Table'Old, C, Cap_Slots.Image'Old)
                                   and then Layout_In
-                                             (Table, C,
-                                              Rose.Kernel.Cap_Slots.Image)
+                                             (Table, C, Cap_Slots.Image)
                                            = Layout_In
                                                (Table'Old, C,
                                                 Cap_Slots.Image'Old)));
@@ -332,39 +369,43 @@ is
    procedure Set_Last_Cap
      (Table : in out Cap_Table;
       Last  : Rose.Capabilities.Capability)
-   with Pre  => Last in Last_Cap (Table) .. Max_Capability_Index,
-        Post => Last_Cap (Table) = Last
-                and then (for all C in Capability_Number =>
-                            Is_Active (Table, C)
-                            = Is_Active (Table'Old, C));
+   with Global => (Proof_In => Cap_Slots.Slot_Memory),
+        Pre    => Last in Last_Cap (Table) .. Max_Capability_Index,
+        Post   => Last_Cap (Table) = Last
+                  and then (for all P in Capability_Page_Index =>
+                              Page_Address (Table, P)
+                              = Page_Address (Table'Old, P))
+                  and then (for all C in Capability_Number =>
+                              Is_Active_In (Table, C, Cap_Slots.Image)
+                              = Is_Active_In
+                                  (Table'Old, C, Cap_Slots.Image));
    --  For a restore, which puts the capabilities back at their numbers.
 
    procedure Activate
-     (Table : in out Cap_Table;
+     (Table : Cap_Table;
       Cap   : Rose.Capabilities.Capability)
-   with Pre  => Cap in 1 .. Last_Cap (Table),
-        Post => Is_Active (Table, Cap)
-                and then Last_Cap (Table) = Last_Cap (Table'Old)
+   with Pre  => Cap in 1 .. Last_Cap (Table)
+                and then Has_Slot (Table, Cap),
+        Post => Is_Active_In (Table, Cap, Cap_Slots.Image)
                 and then (for all C in Capability_Number =>
-                            (if C /= Cap
-                             then Is_Active (Table, C)
-                                  = Is_Active (Table'Old, C)));
-   --  Put Cap in use, with the layout that it has.  Set_Last_Cap comes
-   --  first.
+                            Layout_In (Table, C, Cap_Slots.Image)
+                            = Layout_In (Table, C, Cap_Slots.Image'Old)
+                            and then
+                              (if C /= Cap
+                               then Is_Active_In (Table, C, Cap_Slots.Image)
+                                    = Is_Active_In
+                                        (Table, C, Cap_Slots.Image'Old)));
+   --  Put Cap in use, with the layout that it has.  Set_Last_Cap, and
+   --  Set_Page for its page, come first.
 
 private
 
    type Capability_Page_Array is
      array (Capability_Page_Index) of System.Address;
 
-   type Cap_Present_Array is
-     array (Capability_Number) of Boolean
-     with Pack, Size => Max_Capability_Index;
-
    type Cap_Table is
       record
          Last_Cap  : Rose.Capabilities.Capability := 0;
-         Is_Active : Cap_Present_Array := (others => False);
          Cap_Pages : Capability_Page_Array :=
                        (others => System.Null_Address);
       end record
@@ -372,8 +413,6 @@ private
 
    function Consistent (Table : Cap_Table) return Boolean
    is (Table.Last_Cap <= Max_Capability_Index
-       and then (for all C in Capability_Number =>
-                   (if Table.Is_Active (C) then C <= Table.Last_Cap))
        and then (for all P in Capability_Page_Index =>
                    (for all Q in Capability_Page_Index =>
                       (if P /= Q
@@ -384,12 +423,6 @@ private
      (Table : Cap_Table)
       return Rose.Capabilities.Capability
    is (Table.Last_Cap);
-
-   function Is_Active
-     (Table : Cap_Table;
-      Cap   : Rose.Capabilities.Capability)
-      return Boolean
-   is (Cap in Capability_Number and then Table.Is_Active (Cap));
 
    function Has_Page
      (Table : Cap_Table;
@@ -409,6 +442,17 @@ private
       return Boolean
    is (Cap in Capability_Number
        and then Has_Page (Table, Page_Index (Cap)));
+
+   function Is_Active_In
+     (Table  : Cap_Table;
+      Cap    : Rose.Capabilities.Capability;
+      Memory : Rose.Kernel.Cap_Slots.Memory_Image)
+      return Boolean
+   is (Has_Slot (Table, Cap)
+       and then Rose.Kernel.Cap_Slots.Active_Value
+                  (Memory,
+                   Page_Address (Table, Page_Index (Cap)),
+                   Slot_Of (Cap)));
 
    function Layout_In
      (Table  : Cap_Table;

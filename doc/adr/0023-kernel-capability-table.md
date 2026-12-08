@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-02
+- **Amended by:** #1465, where a page holds 252 capabilities, its active bits are in the last 64 bytes of the page, not in the table, and a process has up to `Rose.Limits.Cap_Page_Quota` pages, 64 for now, so up to 16,127 capabilities. A page is allocated only when every capability on the pages that exist is in use, and not when a capability past them is named (what each process has, and P5)
 - **Related:** [ADR 0001](0001-capability-revocation.md) (revocation), #286 (the table, in SPARK), #116 (per-grant revocation), #277 (proving Rose with gnatprove), #281 (`Rose.Invocation` and `Rose.Capabilities.Layout`, proved)
 
 ## Context

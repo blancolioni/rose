@@ -9,8 +9,9 @@
 --  own command line, HAC_Pkg, offers it.
 --
 --  It builds hac for the host, which "make test-host" tests with HAC's
---  own tests (scripts/test-hac). The hac command for Rose is built by
---  hac_rose.gpr, which must choose the same sources.
+--  own tests (scripts/test-hac). HAC for Rose is the library
+--  projects/hac_library.gpr (#1473), which must choose the same sources,
+--  less HAC's main programs.
 
 project HAC is
 

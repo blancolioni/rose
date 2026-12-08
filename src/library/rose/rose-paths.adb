@@ -47,6 +47,16 @@ package body Rose.Paths is
    Granted_Name : constant String := ".";
    --  The table's name for the current directory (ADR 0056, section 1).
 
+   State_Top   : aliased Handle;
+   State_Lower : aliased Handle;
+   --  The Package_State and Package_Library roles' directories, the two
+   --  layers of //state, if the program has them (ADR 0060).
+
+   State_Name : constant String := "state";
+   Cache_Name : constant String := "cache";
+   --  The names of the package state over the library, and of the cache
+   --  in the package state (ADR 0060, sections 3 and 4).
+
    Default : Unbounded_String := To_Unbounded_String ("//" & Granted_Name);
    --  The default directory's full name (ADR 0056, section 2).
 
@@ -63,7 +73,42 @@ package body Rose.Paths is
       Found   : out Boolean);
    --  Move Where into its directory's entry Segment, if that is a
    --  directory, with the same view. Found is False, and Where is
-   --  unchanged, if it isn't.
+   --  unchanged, if it isn't. Under //state, both layers move.
+
+   procedure Enter_Layers
+     (Where   : in out Location;
+      Segment : String;
+      Found   : out Boolean);
+   --  Enter for a path under //state: Segment is a directory if either
+   --  layer has one called that, unless the package state has a file
+   --  called that, which hides the library's (ADR 0060, section 3).
+
+   procedure Settle (Where : in out Location);
+   --  Make Current the layer of a path under //state that has the entry
+   --  it ends with: the package state, if it has it, or else the library,
+   --  if that has it, or else the package state, if it has the path's
+   --  directory. Current is the library otherwise.
+
+   procedure Look
+     (Item         : not null Handle_Access;
+      Segment      : String;
+      Index        : out Natural;
+      Is_Directory : out Boolean);
+   --  The index of the entry Segment in Item, or 0, and whether it is a
+   --  directory. A failed call is no entry.
+
+   procedure Descend
+     (Item  : in out Handle_Access;
+      Own   : not null Handle_Access;
+      Index : Positive;
+      Done  : out Boolean);
+   --  Move Item into its directory at Index, which is opened in Own with
+   --  Item's view. Done is False, and Item is unchanged, if the
+   --  directory can't be had.
+
+   function Synced (Where : Location) return Boolean
+   is (Where.Top /= null and then Length (Where.Pending) = 0);
+   --  The package state has the directory of a path under //state.
 
    function Same (Left, Right : String) return Boolean;
    --  Left and Right are the same, in any case: role names are not case
@@ -252,6 +297,37 @@ package body Rose.Paths is
       return To_String (Default);
    end Default_Directory;
 
+   -------------
+   -- Descend --
+   -------------
+
+   procedure Descend
+     (Item  : in out Handle_Access;
+      Own   : not null Handle_Access;
+      Index : Positive;
+      Done  : out Boolean)
+   is
+      Kind : constant View := Item.Kind;
+      Cap  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+   begin
+      begin
+         Cap := Child_Cap (Item, Index);
+      exception
+         when Invocation_Error =>
+            Cap := Rose.Capabilities.Null_Capability;
+      end;
+
+      Done := Cap /= Rose.Capabilities.Null_Capability;
+
+      if Done then
+         if Item = Own then
+            Close (Own.all);
+         end if;
+         Open (Own.all, Kind, Cap);
+         Item := Own;
+      end if;
+   end Descend;
 
    ---------------
    -- Directory --
@@ -284,34 +360,95 @@ package body Rose.Paths is
       Segment : String;
       Found   : out Boolean)
    is
-      Index : Natural;
-      Cap   : Rose.Capabilities.Capability :=
-        Rose.Capabilities.Null_Capability;
-      Kind  : constant View := Where.Current.Kind;
+      Index        : Natural;
+      Is_Directory : Boolean;
    begin
-      begin
-         Index := Object (Where.Current).Find_Entry (Segment);
-         if Index /= 0
-           and then Object (Where.Current).Entry_File_Kind (Index)
-             = Rose.Interfaces.Files.Directory.Directory
-         then
-            Cap := Child_Cap (Where.Current, Index);
-         end if;
-      exception
-         when Invocation_Error =>
-            Cap := Rose.Capabilities.Null_Capability;
-      end;
+      Found := False;
 
-      Found := Cap /= Rose.Capabilities.Null_Capability;
+      if Where.Overlay then
+         Enter_Layers (Where, Segment, Found);
+         return;
+      end if;
 
-      if Found then
-         if Where.Current = Where.Own'Unchecked_Access then
-            Close (Where.Own);
-         end if;
-         Open (Where.Own, Kind, Cap);
-         Where.Current := Where.Own'Unchecked_Access;
+      Look (Where.Current, Segment, Index, Is_Directory);
+      if Is_Directory then
+         Descend (Where.Current, Where.Own'Unchecked_Access, Index, Found);
       end if;
    end Enter;
+
+   ------------------
+   -- Enter_Layers --
+   ------------------
+
+   procedure Enter_Layers
+     (Where   : in out Location;
+      Segment : String;
+      Found   : out Boolean)
+   is
+      Top_Index, Lower_Index               : Natural := 0;
+      Top_Is_Directory, Lower_Is_Directory : Boolean := False;
+
+      procedure Drop_Lower;
+      --  The library has no directory here: the path goes on in the
+      --  package state alone.
+
+      ----------------
+      -- Drop_Lower --
+      ----------------
+
+      procedure Drop_Lower is
+      begin
+         if Where.Lower = Where.Lower_Own'Unchecked_Access then
+            Close (Where.Lower_Own);
+         end if;
+         Where.Lower := null;
+      end Drop_Lower;
+
+   begin
+      Found := False;
+
+      if Synced (Where) then
+         Look (Where.Top, Segment, Top_Index, Top_Is_Directory);
+      end if;
+
+      if Where.Lower /= null then
+         Look (Where.Lower, Segment, Lower_Index, Lower_Is_Directory);
+      end if;
+
+      if Top_Is_Directory then
+         Descend (Where.Top, Where.Own'Unchecked_Access, Top_Index, Found);
+         if Found then
+            if Lower_Is_Directory then
+               declare
+                  Done : Boolean;
+               begin
+                  Descend (Where.Lower, Where.Lower_Own'Unchecked_Access,
+                           Lower_Index, Done);
+                  if not Done then
+                     Drop_Lower;
+                  end if;
+               end;
+            else
+               Drop_Lower;
+            end if;
+         end if;
+
+      elsif Top_Index = 0 and then Lower_Is_Directory then
+
+         --  Only the library has the directory. It is made in the
+         --  package state when something is written below it.
+
+         Descend (Where.Lower, Where.Lower_Own'Unchecked_Access,
+                  Lower_Index, Found);
+         if Found and then Where.Top /= null then
+            Append (Where.Pending, Segment & "/");
+         end if;
+      end if;
+
+      --  A file in the package state hides a library directory of the
+      --  same name, so Found stays False.
+
+   end Enter_Layers;
 
    ----------------
    -- Entry_Name --
@@ -372,6 +509,53 @@ package body Rose.Paths is
                Start := Current_Directory'Access;
             elsif Name_Maps.Has_Element (Position) then
                Start := Name_Maps.Element (Position);
+            elsif Name = State_Name
+              and then (State_Top.Is_Open or else State_Lower.Is_Open)
+            then
+
+               --  The package state over the library (ADR 0060, section
+               --  3). Either layer can be missing.
+
+               Where.Overlay := True;
+               if State_Top.Is_Open then
+                  Where.Top := State_Top'Access;
+               end if;
+               if State_Lower.Is_Open then
+                  Where.Lower := State_Lower'Access;
+               end if;
+               Start := (if Where.Top /= null then Where.Top
+                         else Where.Lower);
+            elsif Name = Cache_Name and then State_Top.Is_Open then
+
+               --  The cache in the package state, made the first time it
+               --  is named (ADR 0060, section 4). Create_Directory gives
+               --  the directory that is there already. The null
+               --  directory refuses it: there is no cache.
+
+               declare
+                  Cap : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+               begin
+                  declare
+                     Cache : Rose.Interfaces.Files.Writable_Directory
+                       .Writable_Directory_Object'Class :=
+                         State_Top.Writable_Client.Create_Directory
+                           (Cache_Name);
+                  begin
+                     Cap := Cache.Writable_Directory_Cap;
+                  end;
+                  if Cap /= Rose.Capabilities.Null_Capability then
+                     Open (Where.Own, Writable, Cap);
+                     Start := Where.Own'Unchecked_Access;
+                  end if;
+               exception
+                  when Invocation_Error =>
+                     null;
+               end;
+
+               if Start = null then
+                  Refuse ("there is no cache");
+               end if;
             elsif Have_Names then
                declare
                   Cap : Rose.Capabilities.Capability :=
@@ -434,6 +618,8 @@ package body Rose.Paths is
          end;
       end;
 
+      Settle (Where);
+
    exception
       when Name_Error =>
          Release (Where);
@@ -455,6 +641,7 @@ package body Rose.Paths is
          Enter (Where, To_String (Where.Name), Found);
          Where.Name := Null_Unbounded_String;
          Where.Has_Name := False;
+         Settle (Where);
       end if;
 
       if not Found then
@@ -645,6 +832,49 @@ package body Rose.Paths is
       Rose.Paths.Directories.Install;
    end Install_Providers;
 
+   ----------
+   -- Look --
+   ----------
+
+   procedure Look
+     (Item         : not null Handle_Access;
+      Segment      : String;
+      Index        : out Natural;
+      Is_Directory : out Boolean)
+   is
+   begin
+      Index := 0;
+      Is_Directory := False;
+      Index := Object (Item).Find_Entry (Segment);
+      if Index /= 0 then
+         Is_Directory :=
+           Object (Item).Entry_File_Kind (Index)
+             = Rose.Interfaces.Files.Directory.Directory;
+      end if;
+   exception
+      when Invocation_Error =>
+         Index := 0;
+         Is_Directory := False;
+   end Look;
+
+   ------------------
+   -- Merged_Lower --
+   ------------------
+
+   function Merged_Lower
+     (Where : in out Location)
+      return access Rose.Interfaces.Files.Directory.Directory_Object'Class
+   is
+   begin
+      if Where.Overlay
+        and then Where.Lower /= null
+        and then Where.Current /= Where.Lower
+      then
+         return Object (Where.Lower);
+      else
+         return null;
+      end if;
+   end Merged_Lower;
 
    ------------
    -- Object --
@@ -688,6 +918,100 @@ package body Rose.Paths is
       Item.Is_Open := True;
    end Open;
 
+   -------------------
+   -- Prepare_Write --
+   -------------------
+
+   procedure Prepare_Write (Where : in out Location) is
+
+      procedure Make (Segment : String);
+      --  Make the directory Segment in Top, and move Top into it.
+
+      ----------
+      -- Make --
+      ----------
+
+      procedure Make (Segment : String) is
+         Cap : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+      begin
+         if Where.Top.Kind = Writable then
+            begin
+               declare
+                  Made : Rose.Interfaces.Files.Writable_Directory
+                    .Writable_Directory_Object'Class :=
+                      Where.Top.Writable_Client.Create_Directory (Segment);
+               begin
+                  Cap := Made.Writable_Directory_Cap;
+               end;
+            exception
+               when Invocation_Error =>
+                  Cap := Rose.Capabilities.Null_Capability;
+            end;
+         end if;
+
+         if Cap = Rose.Capabilities.Null_Capability then
+            raise Use_Error
+              with "//" & State_Name & ": '" & Segment
+              & "' can't be made in the package state";
+         end if;
+
+         if Where.Top = Where.Own'Unchecked_Access then
+            Close (Where.Own);
+         end if;
+         Open (Where.Own, Writable, Cap);
+         Where.Top := Where.Own'Unchecked_Access;
+      end Make;
+
+   begin
+      if not Where.Overlay
+        or else Where.Top = null
+        or else Where.Current = Where.Top
+      then
+         return;
+      end if;
+
+      --  A library directory or special file can't be replaced by a file:
+      --  the caller refuses it in the library's read-only view.
+
+      if Where.Lower /= null then
+         declare
+            Index : Natural := 0;
+         begin
+            begin
+               Index :=
+                 Object (Where.Lower).Find_Entry (To_String (Where.Name));
+               if Index /= 0
+                 and then Object (Where.Lower).Entry_File_Kind (Index)
+                   /= Rose.Interfaces.Files.Directory.Ordinary_File
+               then
+                  return;
+               end if;
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+         end;
+      end if;
+
+      --  Make each directory that only the library has, top down.
+
+      declare
+         Path  : constant String := To_String (Where.Pending);
+         First : Positive := Path'First;
+      begin
+         for I in Path'Range loop
+            if Path (I) = '/' then
+               Make (Path (First .. I - 1));
+               First := I + 1;
+            end if;
+         end loop;
+      end;
+
+      Where.Pending := Null_Unbounded_String;
+      Where.Current := Where.Top;
+   end Prepare_Write;
+
    -------------
    -- Release --
    -------------
@@ -695,9 +1019,14 @@ package body Rose.Paths is
    procedure Release (Where : in out Location) is
    begin
       Close (Where.Own);
+      Close (Where.Lower_Own);
       Where.Current := null;
       Where.Name := Ada.Strings.Unbounded.Null_Unbounded_String;
       Where.Has_Name := False;
+      Where.Overlay := False;
+      Where.Top := null;
+      Where.Lower := null;
+      Where.Pending := Ada.Strings.Unbounded.Null_Unbounded_String;
    end Release;
 
    -----------------
@@ -752,6 +1081,42 @@ package body Rose.Paths is
       Default := To_Unbounded_String (Full);
    end Set_Default_Directory;
 
+   ------------
+   -- Settle --
+   ------------
+
+   procedure Settle (Where : in out Location) is
+   begin
+      if not Where.Overlay then
+         return;
+      end if;
+
+      if Where.Has_Name then
+         declare
+            Name         : constant String := To_String (Where.Name);
+            Index        : Natural := 0;
+            Is_Directory : Boolean;
+         begin
+            if Synced (Where) then
+               Look (Where.Top, Name, Index, Is_Directory);
+               if Index /= 0 then
+                  Where.Current := Where.Top;
+                  return;
+               end if;
+            end if;
+
+            if Where.Lower /= null then
+               Look (Where.Lower, Name, Index, Is_Directory);
+               if Index /= 0 then
+                  Where.Current := Where.Lower;
+                  return;
+               end if;
+            end if;
+         end;
+      end if;
+
+      Where.Current := (if Synced (Where) then Where.Top else Where.Lower);
+   end Settle;
 
    --------------
    -- Use_Role --
@@ -781,6 +1146,12 @@ package body Rose.Paths is
       elsif Same (Name, "Files.Named_Directories") then
          Rose.Interfaces.Files.Directory_Names.Client.Open (Names, Cap);
          Have_Names := True;
+      elsif Same (Name, "Files.Package_State") then
+         Forget (State_Top);
+         Open (State_Top, Writable, Cap);
+      elsif Same (Name, "Files.Package_Library") then
+         Forget (State_Lower);
+         Open (State_Lower, Read_Only, Cap);
       else
          return;
       end if;

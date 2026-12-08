@@ -80,7 +80,7 @@ Amended by #593. The shared header pages also list the pages that were written b
 What the segment limit costs, from GNAT's representation of `mem-processes.adb` (`-gnatR2`):
 
 - **A segment record is 76 bytes**, 32 of them the open `Region` client. The rest of a process record is 100 bytes.
-- **The process table is static,** sized for `Max_Processes` (64), whatever is in use. Today it is 44 KiB, within the memory server's 396 KiB of static data. *Since #873 and #913 it has `Rose.Limits.Mem_Process_Entries` entries, 24 for boot modules and 80 for launched processes: 104 of 2,532 bytes, about 257 KiB, which the kernel's `Boot_Module_Pages` allows for. Since #1437, 96 for launched processes: 120 entries, about 297 KiB.*
+- **The process table is static,** sized for `Max_Processes` (64), whatever is in use. Today it is 44 KiB, within the memory server's 396 KiB of static data. *Since #873 and #913 it has `Rose.Limits.Mem_Process_Entries` entries, 24 for boot modules and 80 for launched processes: 104 of 2,532 bytes, about 257 KiB, which the kernel's `Boot_Module_Pages` allows for. Since #1437, 96 for launched processes: 120 entries, about 297 KiB. Since #1466 it is outside the memory server's image, at a fixed address, and grows by 64 entries at a time as processes are added.*
 - **A saved process record is one page** while it has at most 101 segments: 32 bytes of header and 40 bytes for each segment.
 - **A fault scans the process's segments that are in use,** not the maximum, so it doesn't get slower as the limit rises.
 
