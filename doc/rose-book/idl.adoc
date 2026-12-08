@@ -942,11 +942,13 @@ procedure Rose.Core.Echo
 
 [source,ebnf]
 ----
-command_decl  ::= 'command' qualified_name [ ':' role_list ]
+command_decl  ::= 'command' qualified_name [ ':' command_roles ]
                   'with' aspect { ',' aspect }
                   'is' { argument_decl } 'end' qualified_name ';'
 
 qualified_name ::= Name '.' Name { '.' Name }
+command_roles ::= command_role { ',' command_role }
+command_role  ::= [ 'optional' ] Name
 role_list     ::= Name { ',' Name }
 
 role_decl     ::= 'role' Name ':' Name ';'
@@ -1026,6 +1028,24 @@ end Standard_IO;
   Only `Standard_Input`, `Standard_Output` and `Standard_Error` can, each with its own record, and a role that names none is text.
   The command is passed that stream as a parameter, a `Cursor` or `Writer` of the `Rose.Lists.Typed` instance in the generated package `<Command>_Streams`. The main starts a cursor before it calls the command, and flushes a `Writer` when the command returns.
   The metadata names the record after the stream, so that petal can check where it goes before the command runs.
+* *A role can have a category* (ADR 0021), as `role Time.Clock_Admin_Service : Time.Clock_Admin with Category => "time";`.
+  A categorised role gives authority that not every user has. Petal doesn't hold it, but asks the rights broker for it.
+  The metadata has a `category` line for it, so that petal can refuse a command before it runs (see <<sudo>>).
+* *A command can take a categorised role as optional,* by writing `optional` before it in its list (blancolioni/idle#168):
++
+[source,ada]
+----
+command Rose.Core.Ps
+  : Streams.Standard_Output (Core.Processes.Process_Info),
+    Time.Clock_Service, Processes.Session_Observer_Service,
+    optional Processes.System_Observer_Service
+----
++
+Petal asks for an optional role only under a `sudo` that covers its category, and otherwise gives a null cap, which the command checks for.
+The role needs a category of its own, since a public role is always given.
+It can't inherit other roles either, since those would still be given or asked for as usual.
+`optional` is a contextual word: it marks the role only when another name follows it, and it is an error in a role's own list.
+The metadata has an `optional` line after the role's `category` line.
 * *A role is not an interface.* An interface provides its parents' operations; a command receives its roles' caps.
 
 The system caps are roles as well: `Create_Endpoint`, `Rescind_Cap` and `Create_Cap_Set`, each with an IDL interface type (ADR 0002, section 1).
