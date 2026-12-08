@@ -257,6 +257,9 @@ Petal gives each role from what it holds itself:
 | `Package_Library`
 | The directory `//library/PACKAGE`, read-only, which holds the files installed with the command's package, or the null directory if there are none (ADR 0060). PACKAGE is named as for `Package_State`. The program reads the two together as `//state` (see <<Package State and the Library>>).
 
+| A library role, such as `Language.Raven_Library`
+| The directory `//library/PACKAGE` of the package that the role's `Library` aspect names, read-only, or the null directory if that package has nothing in the library (ADR 0062). The program reads it as `//library/PACKAGE` (see <<Files Installed with a Library>>).
+
 | `Remote_Hosts_Service`, `Status_Service`, `Resolver_Service`, `HTTP_Service`
 | The network's interfaces, `dns`'s and `http`'s, or null if there is no network (#1188, #1382).
 

@@ -6,6 +6,28 @@ package body Rose.Command_Signatures.Help is
 
    procedure Put_Help (Item : Signature) is
       Name : constant String := Value (Item, Item.Name);
+
+      function Directory_Name (Package_Name : String) return String;
+      --  The name of the package's directory in the library: lower case,
+      --  with "-" for "." (ADR 0040, section 2).
+
+      --------------------
+      -- Directory_Name --
+      --------------------
+
+      function Directory_Name (Package_Name : String) return String is
+         Result : String := Package_Name;
+      begin
+         for Ch of Result loop
+            if Ch = '.' then
+               Ch := '-';
+            elsif Ch in 'A' .. 'Z' then
+               Ch := Character'Val (Character'Pos (Ch) + 32);
+            end if;
+         end loop;
+         return Result;
+      end Directory_Name;
+
    begin
       Put ("Usage: " & Name);
       if (for some I in 1 .. Item.Argument_Count =>
@@ -73,6 +95,27 @@ package body Rose.Command_Signatures.Help is
       end loop;
       Put_Line ("      --help     display this help and exit");
       Put_Line ("      --version  output version information and exit");
+
+      --  The library roles (ADR 0062): the packages whose installed files
+      --  the command reads, and the name it reads them by. The command's
+      --  own package roles aren't listed yet (#1529).
+
+      if (for some Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) =>
+            Role.Kind = Library_Role_Cap)
+      then
+         Put_Line ("");
+         Put_Line ("Library files:");
+         for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
+            if Role.Kind = Library_Role_Cap then
+               declare
+                  Package_Name : constant String := Value (Item, Role.Library);
+               begin
+                  Put_Line ("  " & Package_Name & "  //library/"
+                            & Directory_Name (Package_Name));
+               end;
+            end if;
+         end loop;
+      end if;
 
       if Item.Description.Last >= Item.Description.First then
          Put_Line ("");

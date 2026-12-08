@@ -378,6 +378,38 @@ begin
    Check ("reparsed: old cap gone",
           Rose.Command_Signatures.Cap_Name (Signature, 1) = "");
 
+   --  A library role (ADR 0062): its library line, after its cap line,
+   --  names the role with its group and gives the package. A role with no
+   --  library line keeps its own kind.
+
+   declare
+      use Rose.Command_Signatures;
+      LF : constant Character := Character'Val (10);
+   begin
+      Parse
+        ("cap Tests_Library Files.Directory 0" & LF
+         & "member Core.Tests_Library 0" & LF
+         & "library Core.Tests_Library Rose.Core.Tests" & LF
+         & "cap Package_Library Files.Directory 1" & LF
+         & "member Files.Package_Library 1" & LF
+         & "cap Other_Directory Files.Directory 2" & LF
+         & "member Core.Other_Directory 2" & LF,
+         Signature);
+      Check ("library: role count", Signature.Role_Cap_Count = 3);
+      Check ("library: kind",
+             Signature.Role_Caps (1).Kind = Library_Role_Cap);
+      Check ("library: package",
+             Value (Signature, Signature.Role_Caps (1).Library)
+             = "Rose.Core.Tests");
+      Check ("library: cap index", Signature.Role_Caps (1).Cap_Index = 0);
+      Check ("library: own package library",
+             Signature.Role_Caps (2).Kind = Package_Library_Cap);
+      Check ("library: other role",
+             Signature.Role_Caps (3).Kind = Other_Role_Cap);
+      Check ("library: other role has no package",
+             Value (Signature, Signature.Role_Caps (3).Library) = "");
+   end;
+
    if Failures > 0 then
       Ada.Text_IO.Put_Line (Natural'Image (Failures) & " failed");
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

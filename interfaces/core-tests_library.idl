@@ -1,0 +1,8 @@
+--  The files that the package Rose.Core.Tests installs in the library, as
+--  a library role gives them (ADR 0062): petal binds it to
+--  library/rose-core-tests, read-only, and the run-time system names it
+--  //library/rose-core-tests. The boot test's state_test reads them
+--  through it.
+
+role Core.Tests_Library : Files.Directory
+  with Library => "Rose.Core.Tests";

@@ -3,22 +3,22 @@ with Ada.Directories;
 with Ada.IO_Exceptions;
 with Ada.Text_IO;
 
-with Rose.Paths;
-
 procedure Rose.Core.Tests.State_Test
   (Package_State   : in out
      Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
    Package_Library : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class;
+   Tests_Library   : in out
+     Rose.Interfaces.Files.Directory.Directory_Object'Class;
    Part            : String)
 is
 
-   --  The run-time system reaches both roles itself, as //state and
-   --  //cache (ADR 0060). The command declares them so that petal gives
-   --  them, and uses nothing else, apart from Library_Part's use of
-   --  Package_Library.
+   --  The run-time system reaches the roles itself, as //state and
+   --  //cache (ADR 0060), and as //library/rose-core-tests (ADR 0062).
+   --  The command declares them so that petal gives them, and uses
+   --  nothing else.
 
-   pragma Unreferenced (Package_State);
+   pragma Unreferenced (Package_State, Package_Library, Tests_Library);
 
    package Dirs renames Ada.Directories;
 
@@ -77,9 +77,8 @@ is
 
    procedure Library_Part;
    --  Read the package's library files through //library/rose-core-tests,
-   --  list //library, and check that nothing there can be changed. Petal
-   --  doesn't bind library roles yet (#1521), so this gives the run-time
-   --  system the Package_Library role's directory as one.
+   --  which the library role Core.Tests_Library gives, list //library,
+   --  and check that nothing there can be changed.
 
    procedure First_Part;
    --  Read, override and restore the library's files, and fill the
@@ -358,8 +357,6 @@ is
 
    procedure Library_Part is
    begin
-      Rose.Paths.Use_Library
-        ("Rose.Core.Tests", Package_Library.Directory_Cap);
 
       --  The library's files, without the package state over them.
 
