@@ -1,0 +1,50 @@
+--  Raven's own tests, built for the host with the same sources that
+--  raven.gpr builds for Rose: the minimal body of Raven.Paths, and Rose's
+--  Raven_Config (#1510). "make host-raven" builds it, and test-host runs
+--  it (scripts/test-raven).
+--
+--  The harness, raven/raven_tests, is an Alire crate. Two of the things
+--  it uses come from Alire, so Rose has its own, in host/:
+--
+--  * Raven_Tests_Config, which Alire generates.
+--
+--  * Resources, the generic from the resources crate that finds a crate's
+--    share directory from where the executable is.
+--
+--  The harness finds the scheme library and its test suite relative to
+--  its executable, so the executable is written where the crate puts it,
+--  in raven/raven_tests/bin, which raven's .gitignore ignores. The
+--  objects are under build/host.
+
+project Raven_Tests is
+
+   for Languages use ("Ada");
+   for Source_Dirs use
+     ("src",
+      "host",
+      "raven/src",
+      "raven/src/host/minimal",
+      "raven/raven_tests/src");
+   for Object_Dir use "../../../build/host/raven/obj";
+   for Exec_Dir use "raven/raven_tests/bin";
+   for Main use ("raven_tests.adb");
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   --  raven.adc, as for the library: no class-wide preconditions, which
+   --  GCC 16.2.1 checks wrongly.
+
+   package Compiler is
+      for Local_Configuration_Pragmas use "raven.adc";
+      for Default_Switches ("ada") use
+        ("-g", "-O2", "-gnat2022", "-gnatW8", "-gnata", "-gnatVa",
+         "-gnatws");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end Raven_Tests;
