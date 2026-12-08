@@ -218,6 +218,10 @@ package Rose.Server is
       Endpoint   : Rose.Objects.Endpoint_Id;
       Identifier : Rose.Objects.Capability_Identifier;
       Cap        : Rose.Capabilities.Capability);
+   --  Keep Cap, the cap of Endpoint for Identifier in Instance, until the
+   --  object is removed. A userland server is restored with its caps, so
+   --  it keeps them, unlike a boot server (#1532). If the heap is full,
+   --  Cap is deleted and Storage_Error propagates, and the request fails.
 
    procedure Remove_Instance
      (Instance   : in out Server_Instance;

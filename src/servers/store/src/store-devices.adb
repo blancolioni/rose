@@ -9,12 +9,9 @@ with Rose.Trace;
 with Rose.System_Calls.Server;
 
 with Rose.Interfaces.Storage.Bank;
-with Rose.Interfaces.Storage.Bank.Server;
 with Rose.Interfaces.Storage.Dependent;
-with Rose.Interfaces.Storage.Dependent.Server;
 with Rose.Interfaces.Storage.Block_Array.Client;
 with Rose.Interfaces.Storage.Region;
-with Rose.Interfaces.Storage.Region.Server;
 with Rose.Interfaces.Streams.Reader;
 
 with Store.Device_Pages;
@@ -1126,9 +1123,6 @@ package body Store.Devices is
       for Index in Doomed'Range loop
          if Doomed (Index) then
             Delete_Cap (Banks (Index).Access_Cap);
-
-            Rose.Interfaces.Storage.Bank.Server.Remove_Instance
-              (Bank_Id (Index));
             Banks (Index) := (others => <>);
             Bank_Tokens (Index) := 0;
 
@@ -1310,8 +1304,6 @@ package body Store.Devices is
    begin
       Delete_Cap (Item.Signal);
       Delete_Cap (Item.Access_Cap);
-      Rose.Interfaces.Storage.Dependent.Server.Remove_Instance
-        (Dependent_Id (Index));
       Item := (others => <>);
    end Free_Dependent;
 
@@ -2222,11 +2214,9 @@ package body Store.Devices is
          Region := (others => <>);
       end;
 
-      --  The caps that the server made for the region's interfaces go,
-      --  and the slot's next region has another identifier, so the caps
-      --  that clients still hold don't reach it (#967).
+      --  The slot's next region has another identifier, so the caps that
+      --  clients still hold don't reach it (#967).
 
-      Rose.Interfaces.Storage.Region.Server.Remove_Instance (Id);
       Next_Generation (Region_Generations (Index));
    end Release;
 

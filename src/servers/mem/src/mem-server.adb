@@ -322,10 +322,6 @@ package body Mem.Server is
    --  physical page that holds Store_Page, reading it from the region if
    --  no process has it (ADR 0025).
 
-   procedure Remove_Instances (Id : Rose.Objects.Capability_Identifier);
-   --  Delete the caps that the servers made for process Id, which is
-   --  gone, so that its entries in their instance tables are free.
-
    procedure Protection_Fault
      (Process : Rose.Objects.Object_Id;
       Address : Rose.Addresses.Virtual_Page_Address;
@@ -618,13 +614,7 @@ package body Mem.Server is
       --  The old version, in its own slot, ends with its own bank, which
       --  now holds only its own storage.
 
-      declare
-         Old_Identifier : constant Rose.Objects.Capability_Identifier :=
-           Mem.Processes.Process_Identifier (R.Old_Pid);
-      begin
-         End_Process (R.Old_Pid, Bank_Gone => False);
-         Remove_Instances (Old_Identifier);
-      end;
+      End_Process (R.Old_Pid, Bank_Gone => False);
 
       R.Committed := True;
       return True;
@@ -819,7 +809,6 @@ package body Mem.Server is
       if Pid /= 0 then
          End_Process (Pid, Bank_Gone => False);
       end if;
-      Remove_Instances (Id);
    end Destroy;
 
    -----------------
@@ -841,13 +830,7 @@ package body Mem.Server is
             exit when Oid = 0;
             Pid := Mem.Processes.Find_By_Oid (Oid);
             if Pid /= 0 then
-               declare
-                  Identifier : constant Rose.Objects.Capability_Identifier :=
-                                 Mem.Processes.Process_Identifier (Pid);
-               begin
-                  End_Process (Pid, Bank_Gone => True);
-                  Remove_Instances (Identifier);
-               end;
+               End_Process (Pid, Bank_Gone => True);
             end if;
          end;
       end loop;
@@ -914,7 +897,6 @@ package body Mem.Server is
       if Pid /= 0 then
          End_Process (Pid, Bank_Gone => False);
       end if;
-      Remove_Instances (Id);
    end Exit_Process;
 
    ------------------
@@ -1566,14 +1548,7 @@ package body Mem.Server is
                  Mem.Processes.Get_Process_Id (R.New_Oid);
             begin
                if New_Pid /= 0 then
-                  declare
-                     New_Identifier : constant
-                       Rose.Objects.Capability_Identifier :=
-                         Mem.Processes.Process_Identifier (New_Pid);
-                  begin
-                     End_Process (New_Pid, Bank_Gone => False);
-                     Remove_Instances (New_Identifier);
-                  end;
+                  End_Process (New_Pid, Bank_Gone => False);
                end if;
             end;
          end if;
@@ -1586,18 +1561,6 @@ package body Mem.Server is
 
       End_Replacement;
    end Release_Replacement;
-
-   ----------------------
-   -- Remove_Instances --
-   ----------------------
-
-   procedure Remove_Instances (Id : Rose.Objects.Capability_Identifier) is
-   begin
-      Rose.Interfaces.Processes.Process.Server.Remove_Instance (Id);
-      Rose.Interfaces.Processes.Process_Control.Server.Remove_Instance (Id);
-      Rose.Interfaces.Processes.Heap.Server.Remove_Instance (Id);
-      Rose.Interfaces.Caps.Receiver.Server.Remove_Instance (Id);
-   end Remove_Instances;
 
    --------------------
    -- Remove_Segment --

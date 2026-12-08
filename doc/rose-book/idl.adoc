@@ -362,14 +362,15 @@ Each resource is an _instance_ of the interface, and is identified by a `Capabil
 * *Instanced* (`+Instanced => True+`).
   No method capabilities are created up front.
   Instead, for each resource the server creates an interface capability carrying that resource's identifier, with `Rose.Server.Create_Endpoint (X_Interface, Identifier)`, and hands it out.
-  When a client opens it, the generated interface handler creates one capability for each method, carrying the same identifier, the first time that identifier is seen.
-  It caches them in the package's `Rose.Server.Server_Instance` table and returns them.
+  When a client opens it, the generated interface handler creates one capability for each method, carrying the same identifier, and returns them.
   Every call then reaches its handler with `Id` set to the resource's identifier, which the handler uses to find the resource.
 
 For example, the timer server attaches `Timeout` and `Cap` as instanced interfaces, so each timer it creates has its own `On_Timeout` and `Destroy` capabilities, and `Destroy_Timer (Id)` knows which timer to remove.
 The caps, isofs, mem and store servers use instanced interfaces in the same way.
 
-The instance table holds up to 1024 (endpoint, identifier) pairs for each interface (`Rose.Server.Max_Endpoint_Instances`).
+A boot server keeps those capabilities only until its reply has gone, and makes them again if the client asks again (#1532).
+The client's copies don't depend on the server's, and a boot server starts afresh after a restore, so it has no table of them to fill.
+A userland server keeps them, in a map in its heap, until the resource is removed (`Rose.Server.Remove_Instance`), since it is restored with its capabilities.
 
 The ATA server follows the same pattern for its drives, using the drive index as the identifier, but creates each drive's capabilities by hand, with endpoint ids from `Rose.Devices.Block` instead of the generated `Storage.Block_Array` server package.
 
