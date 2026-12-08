@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and AMENDMENT, where a takeover makes a new machine in place of handing the old one over (sections 8 and 10)
+- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over (sections 8 and 10)
 - **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM, not planned), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 
@@ -12,7 +12,7 @@ Leander, a Haskell compiler, is the preferred engine: xmonad is configured in Ha
 
 The core (#1474) is unchanged by this amendment, and HAC stays a library (#1473) for the `hac` command. HAC and Leander are under Alternatives considered.
 
-Amended by AMENDMENT. Trellis first handed its machine over at a takeover, written to a stream by Raven (blancolioni/raven#210). It now makes a new machine and loads the scripts again, and a script keeps what must survive through trellis (section 8). Handing the machine over is under Alternatives considered.
+Amended by PR #1516. Trellis first handed its machine over at a takeover, written to a stream by Raven (blancolioni/raven#210). It now makes a new machine and loads the scripts again, and a script keeps what must survive through trellis (section 8). Handing the machine over is under Alternatives considered.
 
 ## Context
 
