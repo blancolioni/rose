@@ -37,9 +37,11 @@ library project Raven is
 
    --  Raven is compiled as upstream compiles it, as Ada 2022 with UTF-8
    --  sources, assertions, contracts and validity checks, but without its
-   --  style checks, which are upstream's concern.
+   --  style checks, which are upstream's concern. raven.adc leaves out
+   --  the class-wide preconditions, which GCC 16.2.1 checks wrongly.
 
    package Compiler is
+      for Local_Configuration_Pragmas use "raven.adc";
       for Default_Switches ("ada") use
         ("-g", "-m32", "-fno-strict-aliasing", "-nostdlib", "-gnat2022",
          "-gnatW8", "-gnata", "-gnatVa", "-gnatws", "-O2");

@@ -33,7 +33,11 @@ project Raven_Tests is
       for Default_Switches ("ada") use ("-s");
    end Builder;
 
+   --  raven.adc, as for the library: no class-wide preconditions, which
+   --  GCC 16.2.1 checks wrongly.
+
    package Compiler is
+      for Local_Configuration_Pragmas use "raven.adc";
       for Default_Switches ("ada") use
         ("-g", "-O2", "-gnat2022", "-gnatW8", "-gnata", "-gnatVa",
          "-gnatws");
