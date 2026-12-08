@@ -9,6 +9,9 @@ with Rose.System_Calls;
 with Rose.Interfaces.Users.Auth.Client;
 with Rose.Interfaces.Users.Auth_Admin.Client;
 with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Processes.Observing.Client;
+with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Storage.Store.Client;
 with Rose.Interfaces.Users.Rights.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Users.Rights_Admin.Client;
@@ -969,6 +972,8 @@ package body Init.Users is
       Create_Endpoint : Rose.Capabilities.Capability;
       Console         : Rose.Capabilities.Capability;
       Clock_Admin     : Rose.Capabilities.Capability;
+      Storage         : Rose.Capabilities.Capability;
+      Observing       : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability)
    is
@@ -978,6 +983,62 @@ package body Init.Users is
       Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Endpoint   : Rose.Capabilities.Capability;
       Params     : aliased Rose.Invocation.Invocation_Record;
+      Observer   : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+
+      function Root_Observer return Rose.Capabilities.Capability;
+      --  An observer of the root bank, which sees every process, or the
+      --  null cap if observe or the store doesn't give one.
+
+      -------------------
+      -- Root_Observer --
+      -------------------
+
+      function Root_Observer return Rose.Capabilities.Capability is
+         package Banks renames Rose.Interfaces.Storage.Bank.Client;
+         package Stores renames Rose.Interfaces.Storage.Store.Client;
+         package Ways renames Rose.Interfaces.Processes.Observing.Client;
+         Store     : Stores.Store_Client;
+         Way       : Ways.Observing_Client;
+         Root_Bank : Banks.Bank_Client;
+         Token     : Rose.Words.Word_64;
+         Call      : aliased Rose.Invocation.Invocation_Record;
+         Result    : Rose.Capabilities.Capability :=
+                       Rose.Capabilities.Null_Capability;
+      begin
+         if Storage = Rose.Capabilities.Null_Capability
+           or else Observing = Rose.Capabilities.Null_Capability
+         then
+            return Result;
+         end if;
+
+         --  Init keeps Storage and Observing, so it deletes only the caps
+         --  that opening their clients made.
+
+         Stores.Open (Store, Storage);
+         Root_Bank := Stores.Get_Root_Bank (Store);
+         Token := Banks.Observer_Token (Root_Bank);
+         Banks.Close (Root_Bank);
+         Rose.System_Calls.Delete_Cap
+           (Stores.Get_Add_Backing_Store_Cap (Store));
+         Rose.System_Calls.Delete_Cap (Stores.Get_Get_Root_Bank_Cap (Store));
+
+         --  The observer's client would make a cap for each of its
+         --  endpoints, which the broker makes for itself, so init asks
+         --  for the interface alone.
+
+         Ways.Open (Way, Observing);
+         Rose.System_Calls.Initialize_Send (Call, Ways.Get_Observe_Cap (Way));
+         Rose.System_Calls.Send_Word (Call, Token);
+         Rose.System_Calls.Receive_Caps (Call, 1);
+         Rose.System_Calls.Invoke_Capability (Call);
+         if not Call.Control.Flags (Rose.Invocation.Error) then
+            Result := Rose.Invocation.Sent_Cap (Call, 0);
+         end if;
+         Rose.System_Calls.Delete_Cap (Ways.Get_Observe_Cap (Way));
+         return Result;
+      end Root_Observer;
+
    begin
       Rights := Rose.Capabilities.Null_Capability;
       Admin := Rose.Capabilities.Null_Capability;
@@ -1007,10 +1068,19 @@ package body Init.Users is
         (Params, "Streams.Standard_Output", Console);
       Rose.Launch_Calls.Send_Cap
         (Params, "Time.Clock_Admin_Service", Clock_Admin);
+      Observer := Root_Observer;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Processes.System_Observer_Service", Observer);
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
+
+      --  The launch sent the broker its own copy of the observer.
+
+      if Observer /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Observer);
+      end if;
 
       if Params.Control.Flags (Rose.Invocation.Error)
         or else not Params.Control.Flags (Rose.Invocation.Send_Words)

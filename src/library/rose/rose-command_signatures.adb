@@ -336,6 +336,29 @@ package body Rose.Command_Signatures is
                      exit;
                   end if;
                end loop;
+            elsif Key = "optional" then
+               --  "optional <role>", after the role's category line: a
+               --  categorised role that the command can run without. The
+               --  role is named as in a category line.
+
+               declare
+                  Start : Positive := Field.First;
+               begin
+                  for J in Field.First .. Field.Last loop
+                     if Result.Text (J) = '.' then
+                        Start := J + 1;
+                     end if;
+                  end loop;
+
+                  for Role of Result.Role_Caps (1 .. Result.Role_Cap_Count)
+                  loop
+                     if Result.Text (Role.Name.First .. Role.Name.Last)
+                       = Result.Text (Start .. Field.Last)
+                     then
+                        Role.Optional := True;
+                     end if;
+                  end loop;
+               end;
             elsif Key = "argument" then
                if Result.Argument_Count < Max_Arguments then
                   Result.Argument_Count := Result.Argument_Count + 1;

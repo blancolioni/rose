@@ -1,5 +1,6 @@
 command Rose.Core.Rights
-  : Caps.Create_Endpoint, Streams.Standard_Output, Time.Clock_Admin_Service
+  : Caps.Create_Endpoint, Streams.Standard_Output, Time.Clock_Admin_Service,
+    Processes.System_Observer_Service
   with Summary     => "Serve the rights broker.",
        Description => """
           Rights is the rights broker (ADR 0021). It holds the caps that

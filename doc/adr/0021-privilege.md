@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-30
-- **Amended by:** #549, where the grants are proxies and not derived caps, a server of the kernel target can't fail a call by raising, and `*` covers every category (sections 3 and 4); and a change to `sudo`, which now names the categories that it grants, and warns when one isn't needed (sections 2 and 7)
+- **Amended by:** #549, where the grants are proxies and not derived caps, a server of the kernel target can't fail a call by raising, and `*` covers every category (sections 3 and 4); and a change to `sudo`, which now names the categories that it grants, and warns when one isn't needed (sections 2 and 7); and #198 (2026-12-08), where a command can take a categorised role as optional, which answers the question of `date -s` (sections 1, 2, 3 and 7, and the open questions)
 - **Related:** [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands and roles), [ADR 0003](0003-directories-files-and-users.md) (users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (argument modes), [ADR 0018](0018-credentials-after-restore.md) (credentials after a restore), [ADR 0020](0020-clock.md) (the clock), #494 (the clock), #455 (auth), #457 (login), #458 (petal), blancolioni/idle#63 (`Boolean` in operations)
 
 ## Context
@@ -41,6 +41,7 @@ role Clock_Admin_Service : Clock_Admin with Category => "time";
 - **The IDL compiler records it** in the command's metadata, as a `category` line for the role next to its `cap` line, so that petal, `--help` and anything else that reads a signature can see it before launch.
 - **The compiler doesn't know what a category means.** It checks the syntax. What a category allows is the policy's business (section 4).
 - **A command that inherits a role inherits its category.** A command with two categorised roles has both.
+- **A command can take a categorised role as optional** (amended, #198), written `optional Role` in its list of roles. The compiler writes an `optional` line for it after its `category` line. Petal asks for an optional role only under a `sudo` that names a category covering it, and otherwise gives the command the null cap, which the command checks for. So `ps` takes the system observer as optional: `sudo observe ps` lists every process, and a plain `ps` lists its own session's (ADR 0054). Only a role with a category of its own can be optional, since a public role is always given. A role that inherits others can't be either, since those would still be given or asked for as usual.
 
 The metadata is for early refusal and for help text. It isn't what grants anything: the broker has its own table of roles and categories, built from the roles it was declared with (section 3), and petal's say-so about a category means nothing to it.
 
@@ -48,10 +49,10 @@ The metadata is for early refusal and for help text. It isn't what grants anythi
 
 Petal binds a public role from the caps it holds, as now. For a categorised role it asks the broker, and binds what it is given.
 
-- **Without `sudo`,** petal asks for a role with `Elevate` false. The broker grants it only if the user's policy for the category is `granted` (section 4). Otherwise petal refuses, before launching the command: `date: needs elevation (time)`.
+- **Without `sudo`,** petal asks for a role with `Elevate` false. The broker grants it only if the user's policy for the category is `granted` (section 4). Otherwise petal refuses, before launching the command: `date: needs elevation (time)`. An optional role isn't asked for at all, even under a policy of `granted`: it is the null cap (section 1).
 - **`sudo CATEGORIES COMMAND ARGUMENTS` is a petal built-in,** and the user says what is granted. `CATEGORIES` is one word: a category, or several separated by commas (`network`, or `network,time`). A category covers the ones below it, so `network` covers `network.dns`. Petal finds `COMMAND` as usual and launches it exactly as it would, but asks the broker with `Elevate` true for each categorised role that a named category covers. There is no form without the categories.
 - **Petal checks a `sudo` against the command,** before it launches it, because the command's categories are in its metadata (section 1):
-  - a categorised role that no named category covers is refused: `ifconfig: needs elevation (time)`;
+  - a categorised role that no named category covers is refused: `ifconfig: needs elevation (time)`. An optional one is the null cap instead;
   - a named category that covers none of the command's roles is a warning, and the command still runs: `petal: warning: ifconfig does not need time`;
   - a command with no categorised role at all is a warning too: `petal: warning: date needs no elevation`.
 
@@ -65,7 +66,7 @@ Petal binds a public role from the caps it holds, as now. For a categorised role
 
 A new persistent server, **rights**, holds the caps that grant authority and decides who gets them.
 
-- **It is a command, launched by init like `auth`.** It declares the categorised roles that it holds: `Clock_Admin_Service`, and later one for each privileged cap. Init is the only process that has the originals, from the installer and the kernel, so privileged caps go from their source to init to the broker, and no further.
+- **It is a command, launched by init like `auth`.** It declares the categorised roles that it holds: `Clock_Admin_Service`, `System_Observer_Service` (ADR 0054, amended, #198), and later one for each privileged cap. Init is the only process that has the originals, from the installer and the kernel, so privileged caps go from their source to init to the broker, and no further.
 - **Its roles are its declaration.** Each role's interface and category are in the IDL, where petal reads them. The metadata that holds them is a section of the executable that isn't loaded into the process, so the broker has its own table of roles and categories in its code. The broker's table is the one that decides, and petal's reading is only for early refusal and help.
 - **Persistent,** so that its policy and its table of grants are in each checkpoint, and the caps that other persistent processes hold to it stay valid.
 
@@ -142,7 +143,7 @@ The broker writes a line to the log for every request, with the user, the role, 
 
 - **A role `Clock_Admin_Service : Clock_Admin` with `Category => "time"`** (`interfaces/clock_admin_service.idl`).
 - **A command that declares it sets the clock** with `Set_Realtime`, and is run as `sudo time COMMAND TIME`. Without `sudo` petal says `COMMAND: needs elevation (time)`, and under `sudo network` it says the same.
-- **`date -s` is the natural form,** and it raises a question. A command's roles are fixed by its declaration, and plain `date` must not need elevation, so the signature has to say that the role goes with `-s`, and petal has to bind it only when `-s` is given (see the open questions).
+- **`date -s` is the natural form.** A command's roles are fixed by its declaration, and plain `date` must not need elevation. An optional role (section 1; amended, #198) answers this. `date` can take `Clock_Admin_Service` as optional. Then `sudo time date -s TIME` sets the clock, a plain `date` needs no elevation, and `date -s` without `sudo` finds the null cap and says that it can't set the clock.
 - **A separate command doesn't have the question.** A command that only sets the time, such as `set_date`, can declare the role outright. It is the first step if the signature change isn't ready, and `date -s` can replace it later.
 
 ## Consequences
@@ -172,7 +173,7 @@ The broker writes a line to the log for every request, with the user, the role, 
 ## Open questions
 
 - **Re-authentication.** The broker should be able to ask `Auth` to check the user's password before a grant, through a prompt that petal can't answer for the user. Probably through the console, like the lock in ADR 0018. A time after which `sudo` asks again, as sudo does, is a policy on top. The prompt can say what is granted, from the categories that `sudo` named: "Password to grant network to ifconfig".
-- **Which arguments want which roles.** `date -s` needs `Clock_Admin_Service`, and `date` doesn't. A role belongs to a command, so either it is bound for every launch of `date` (and a plain `date` would need elevation, which is wrong) or the signature says that a role goes with an argument. The second looks right, and is a change to the IDL's metadata.
+- **Which arguments want which roles.** Answered by optional roles (section 1; amended, #198). The user's `sudo` says when the role is wanted, and the command checks that it has it for the argument that needs it. A signature that tied a role to an argument would let petal refuse `date -s` without `sudo` before the launch, rather than `date` refusing it after. That is left for later.
 - **How a category is named and registered.** A free name risks two spellings of one thing. A list in a file that the IDL compiler checks would prevent it.
 - **Pipelines.** `sudo` applies to one command. How `sudo network a | b` reads, and whether `b` can inherit it, is not decided. The proposal is that it applies to `a` only.
 - **Where the log goes.** The kernel log, a file in a system directory, or the console, and how it is kept from growing without bound.
@@ -187,4 +188,5 @@ The broker writes a line to the log for every request, with the user, the role, 
 - Petal: ask the broker for a categorised role, refuse a launch that lacks it, and the `sudo CATEGORIES COMMAND` built-in, with its refusals and warnings.
 - A command that sets the time, with the role `Clock_Admin_Service`, and a boot test that sets the time, reads it, and reads it again after a restore (the RTC write, which nothing covers yet).
 - A password check before a grant, when the console can prompt (ADR 0018, #507).
+- Optional roles: `optional` in idle (blancolioni/idle#168), and in petal and `ps` (#198).
 - A section in the Rose Book.
