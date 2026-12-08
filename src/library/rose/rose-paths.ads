@@ -21,9 +21,16 @@ package Rose.Paths is
    --                  roles (ADR 0056, section 1);
    --    //name/path   starts from the directory called name: the
    --                  program's own table of names first (Add_Name), then
-   --                  //state and //cache, and then the
-   --                  Files.Named_Directories role, if the program has
-   --                  it;
+   --                  //library/<package>, //state and //cache, and then
+   --                  the Files.Named_Directories role, if the program
+   --                  has it;
+   --    //library/<package>/path
+   --                  starts from a library role's directory (ADR 0062,
+   --                  section 4), the package's directory in the library,
+   --                  read-only. Any other //library/... path goes to the
+   --                  names role. Without that role, //library alone
+   --                  lists the library roles' packages, and can't be
+   --                  used in any other way;
    --    //state/path  is the package's state over its library (ADR 0060,
    --                  section 3), if the program has the
    --                  Files.Package_State or Files.Package_Library role:
@@ -80,6 +87,17 @@ package Rose.Paths is
    --  names, and a null Cap, are ignored. The cap stays the caller's: it
    --  is never deleted here. Rose.Command_Line.Launch.Use_Role calls
    --  this for each role member of a command.
+
+   procedure Use_Library
+     (Package_Name : String;
+      Cap          : Rose.Capabilities.Capability);
+   --  Keep Cap, the directory of a library role (ADR 0062), as
+   --  //library/<package>: Package_Name in lower case, with "-" for ".",
+   --  as Language.Raven gives //library/language-raven. It is read-only.
+   --  Given again for the same package, the new cap replaces the old. A
+   --  null Cap is ignored. The cap stays the caller's: it is never
+   --  deleted here. Rose.Command_Line.Launch.Use_Library calls this for
+   --  each library role of a command.
 
    function Has_Current_Directory return Boolean;
 
@@ -171,7 +189,9 @@ package Rose.Paths is
      (Where : in out Location)
       return not null access Rose.Interfaces.Files.Directory
                 .Directory_Object'Class;
-   --  The directory that holds the entry, or that the path names.
+   --  The directory that holds the entry, or that the path names. Raises
+   --  Use_Error for //library alone without the names role, which has no
+   --  directory of its own (ADR 0062, section 4).
 
    function Fixed_Directory
      (Where : in out Location)
@@ -227,7 +247,23 @@ private
          --  The path's directory in the library, the library itself, or
          --  Lower_Own; null if the library has none. Current is Top or
          --  Lower.
+
+         Library_Root : Boolean := False;
+         --  The path is //library alone, without the names role: the
+         --  library roles' packages, with no directory of their own
+         --  (ADR 0062, section 4). Current is null.
       end record;
+
+   function Is_Library_Root (Where : Location) return Boolean
+   is (Where.Library_Root);
+
+   procedure Iterate_Libraries
+     (Process : not null access procedure
+        (Name      : String;
+         Directory : not null access Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class));
+   --  Call Process for each library role's directory, by its name in
+   --  //library, in order of name.
 
    function Merged_Lower
      (Where : in out Location)

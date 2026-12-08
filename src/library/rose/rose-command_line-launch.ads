@@ -212,6 +212,17 @@ package Rose.Command_Line.Launch is
    --  name for Ada.Text_IO. The cap stays the command's: the command's
    --  own client of it is unchanged.
 
+   procedure Use_Library
+     (Call         : Launch_Call;
+      Package_Name : String;
+      Cap_Index    : Natural);
+   --  Give the run-time system a library role (ADR 0062): the directory
+   --  of the package Package_Name in the library, whose cap is cap
+   --  Cap_Index of Call. The main that the IDL compiler generates calls
+   --  this, and not Use_Role, for each member of a role with the Library
+   --  aspect. Rose.Paths names it //library/<package>. The cap stays the
+   --  command's.
+
    procedure Boolean_Result
      (Call  : in out Launch_Call;
       Word  : Positive;
