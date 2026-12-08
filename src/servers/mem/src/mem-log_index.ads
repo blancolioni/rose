@@ -12,6 +12,13 @@ package Mem.Log_Index is
    --  pages read from the log (section 3). A checkpoint writes new copies
    --  of the leaves that changed, and of the directories that name them.
 
+   procedure Add_Entries
+     (Last    : Process_Id;
+      Success : out Boolean);
+   --  Make room for processes 1 to Last, which have nothing in the log
+   --  to begin with (#1466). Success is False if mem has no memory for
+   --  them; the room it has is kept.
+
    procedure Forget (Process : Process_Id);
    --  Process's slot has a new process, which has nothing in the log.
 

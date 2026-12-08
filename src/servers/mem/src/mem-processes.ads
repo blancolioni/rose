@@ -6,6 +6,7 @@ with Rose.Checkpoints;
 with Rose.Objects;
 with Rose.Words;
 
+with Rose.Interfaces.Processes.Memory;
 
 package Mem.Processes is
 
@@ -241,6 +242,35 @@ package Mem.Processes is
       Ticks   : Natural);
    --  Count a fault of Process that took Ticks to handle. The counts are
    --  reported as trace events when the process is gone (#195).
+
+   procedure Initialize;
+   --  Give the table its first chunk of entries, which the boot modules
+   --  take, before any process is added (#1466).
+
+   function Last_Process return Process_Id;
+   --  The highest process id that the table has room for. Every process
+   --  is from 1 to it, and the table grows as processes are added, so
+   --  it isn't sized from the limit on processes (#1466).
+
+   procedure Hold_Fault
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type);
+   --  Keep the fault of Process, Object to the kernel, to handle again
+   --  when mem's part of the next checkpoint is done (Mem.Server). A
+   --  process has one fault at a time, so its entry holds it (#1466).
+
+   procedure Take_Held_Fault
+     (Process  : Process_Id;
+      Found    : out Boolean;
+      Object   : out Rose.Objects.Object_Id;
+      Virtual  : out Rose.Words.Word;
+      Physical : out Rose.Words.Word;
+      Action   : out Rose.Interfaces.Processes.Memory.Page_Access_Type);
+   --  If Process has a held fault, Found is True, and the fault is no
+   --  longer held.
 
    function Store_Read_Count return Natural;
    --  The number of pages read from a region since boot, for the status

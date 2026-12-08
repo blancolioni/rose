@@ -66,23 +66,24 @@ package body Mem.Server is
    Checkpoint_Requested : Boolean := False;
    --  mem has asked for a checkpoint, and it hasn't happened yet.
 
-   type Held_Fault is
-      record
-         Object   : Rose.Objects.Object_Id;
-         Virtual  : Rose.Words.Word;
-         Physical : Rose.Words.Word;
-         Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
-      end record;
-
-   Held_Faults : array (1 .. Rose.Limits.Max_Processes) of Held_Fault;
    Held_Count  : Natural := 0;
-   --  Faults that found no page, with a checkpoint on the way that will
-   --  let mem free pages again, and faults that came while mem wrote a
-   --  checkpoint and that it doesn't serve then (#1336). A process has
-   --  one fault at a time. They are handled again when mem's part of the
+   --  How many faults are held: faults that found no page, with a
+   --  checkpoint on the way that will let mem free pages again, and
+   --  faults that came while mem wrote a checkpoint and that it doesn't
+   --  serve then (#1336). A process has one fault at a time, and its
+   --  entry holds it (Mem.Processes.Hold_Fault), so there is always room
+   --  for one (#1466). They are handled again when mem's part of the
    --  checkpoint is done (ADR 0028, section 6; #974), with the frame that
    --  the kernel reported, so that a mapped page is not taken for one
    --  that is absent.
+
+   procedure Hold_Fault
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type);
+   --  Hold the fault of Process, and count it.
 
    procedure Ask_For_Checkpoint;
    --  If mem needs a checkpoint, to empty its table of changes or to
@@ -687,6 +688,7 @@ package body Mem.Server is
       Mem.Calls.Load_Memory_Map;
       Mem.Page_Table.Initialize;
       Mem.Shared_Pages.Initialize;
+      Mem.Processes.Initialize;
 
       --  Before any checkpoint, which can start as soon as processes run
       --  (ADR 0030, section 6).
@@ -1005,8 +1007,7 @@ package body Mem.Server is
         and then (not Absent
                   or else Mem.Processes.Shared_Page (Pid, Virtual_Page) /= 0)
       then
-         Held_Count := Held_Count + 1;
-         Held_Faults (Held_Count) := (Object, Virtual, Physical, Action);
+         Hold_Fault (Pid, Object, Virtual, Physical, Action);
          return;
       end if;
 
@@ -1060,7 +1061,6 @@ package body Mem.Server is
             if not Have_Page
               and then May_Wait
               and then Request_Checkpoint_Cap /= 0
-              and then Held_Count < Held_Faults'Last
               and then
                 (Checkpoint_Requested
                  or else Mem.Change_Table.Count > 0
@@ -1071,9 +1071,7 @@ package body Mem.Server is
                --  the table of changes, so pages can be freed again. The
                --  process waits for it (ADR 0028, section 6).
 
-               Held_Count := Held_Count + 1;
-               Held_Faults (Held_Count) :=
-                 (Object, Virtual, Physical, Action);
+               Hold_Fault (Pid, Object, Virtual, Physical, Action);
 
             elsif not Have_Page then
                Mem.Processes.Fault_Process (Pid, "out of memory");
@@ -1182,11 +1180,9 @@ package body Mem.Server is
                            if not Room
                              and then May_Wait
                              and then Request_Checkpoint_Cap /= 0
-                             and then Held_Count < Held_Faults'Last
                            then
-                              Held_Count := Held_Count + 1;
-                              Held_Faults (Held_Count) :=
-                                (Object, Virtual, Physical, Action);
+                              Hold_Fault
+                                (Pid, Object, Virtual, Physical, Action);
                            else
                               --  page should be made writable, and
                               --  dirty flag should be set (since this
@@ -1224,6 +1220,22 @@ package body Mem.Server is
 
       return Mem.Processes.Get_Heap_Cap (Pid);
    end Heap_Interface;
+
+   ----------------
+   -- Hold_Fault --
+   ----------------
+
+   procedure Hold_Fault
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type)
+   is
+   begin
+      Mem.Processes.Hold_Fault (Process, Object, Virtual, Physical, Action);
+      Held_Count := Held_Count + 1;
+   end Hold_Fault;
 
    ---------------------
    -- Kernel_Activity --
@@ -1693,12 +1705,28 @@ package body Mem.Server is
    begin
       --  A fault that still finds no page fails its process now, rather
       --  than wait for another checkpoint, so nothing is added to the
-      --  held faults while they are handled.
+      --  held faults while they are handled. They are handled in the
+      --  order of the processes' entries, not the order they came in.
 
-      for Fault of Held_Faults (1 .. Held_Count) loop
-         Handle_Fault
-           (Fault.Object, Fault.Virtual, Fault.Physical, Fault.Action,
-            May_Wait => False);
+      if Held_Count = 0 then
+         return;
+      end if;
+
+      for Pid in 1 .. Mem.Processes.Last_Process loop
+         declare
+            Found    : Boolean;
+            Object   : Rose.Objects.Object_Id;
+            Virtual  : Rose.Words.Word;
+            Physical : Rose.Words.Word;
+            Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+         begin
+            Mem.Processes.Take_Held_Fault
+              (Pid, Found, Object, Virtual, Physical, Action);
+            if Found then
+               Handle_Fault
+                 (Object, Virtual, Physical, Action, May_Wait => False);
+            end if;
+         end;
       end loop;
       Held_Count := 0;
    end Replay_Held_Faults;
@@ -1732,11 +1760,10 @@ package body Mem.Server is
       use type Rose.Words.Word;
    begin
 
-      --  One held fault for each process at most, and a fault that isn't
-      --  served now is held, so one is taken only while there is room to
-      --  hold it. The rest wait, as before, until mem next receives.
+      --  A fault that isn't served now is held, and its process's entry
+      --  has room for it, since a process has one fault at a time.
 
-      while Held_Count < Held_Faults'Last loop
+      loop
          declare
             Found    : Boolean;
             Object   : Rose.Objects.Object_Id;

@@ -15,23 +15,22 @@ package Rose.Limits is
    --  running out (#1131, before #1152), and a system short of physical
    --  memory hangs instead of refusing a launch (#1161). At 64 MB, Rose's
    --  minimum since #1345, 128 slots filled and the next launch was
-   --  refused cleanly; 96 keeps clear of both. The kernel's and mem's
-   --  process tables are reserved at boot: 96 takes about 0.3 MB more
-   --  than 80.
+   --  refused cleanly; 96 keeps clear of both. Since #1464 and #1466 the
+   --  kernel's and mem's process tables grow as processes are added, and
+   --  aren't sized from this.
 
    Mem_Boot_Entries : constant := 24;
    --  The memory server's table keeps entries 1 to Mem_Boot_Entries for
    --  boot modules, and gives launched processes the rest, so that a boot
    --  module never takes the entry of a process that a restore brings
    --  back (#873). The install media boots about 19 modules.
-
-   Mem_Process_Entries : constant := Mem_Boot_Entries + Max_Processes;
-   --  The memory server's table of processes, which it numbers by entry
-   --  (Mem.Processes). With Max_Processes entries for launched processes,
-   --  it always has room for every process the kernel can run, so only
-   --  the kernel's limit is reached (#1090). A checkpoint keeps each
-   --  process's entry number as a word, so the table can grow without a
-   --  change to the format.
+   --
+   --  The table grows, a chunk of entries at a time, as mem has more
+   --  processes (Mem.Processes, #1466), so mem has room for every process
+   --  the kernel can run while it has memory for their entries, and the
+   --  kernel's limit is reached first (#1090). Until #1466 it had
+   --  Mem_Boot_Entries + Max_Processes entries. A checkpoint keeps each
+   --  process's entry number as a word, so the format didn't change.
 
    Cap_Page_Quota : constant := 64;
    --  The pages of capabilities a process can have (#1465). A page holds
