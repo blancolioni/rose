@@ -20,6 +20,7 @@ package Session_Run is
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
+      Observe  : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Startup  : String;
       Interactive : Boolean);

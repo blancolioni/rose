@@ -28,6 +28,8 @@ procedure Rose.Core.Petal
    System_Statistics_Service : in out
      Rose.Interfaces.Processes.System_Statistics
      .System_Statistics_Object'Class;
+   Observing_Service : in out
+     Rose.Interfaces.Processes.Observing.Observing_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -41,8 +43,10 @@ begin
    --  network's Remote_Hosts and Status (#1188), and looks names up with
    --  dns's Resolver (#300). It makes its http scheme with http's
    --  Network.HTTP (#1382). It gives observe's System_Statistics to
-   --  the commands with the System_Statistics_Service role (#198), and
-   --  the console's
+   --  the commands with the System_Statistics_Service role (#198), gets
+   --  an observer of its own bank from observe's Observing for each
+   --  command with the Session_Observer_Service role, and gives the
+   --  console's
    --  Window_Opener to the commands with the Window_Service role, such as
    --  terminal (#1270); it is null if the console has no display server.
 
@@ -58,6 +62,7 @@ begin
       Resolver => Resolver_Service.Resolver_Cap,
       Http     => Http_Service.Http_Cap,
       Stats    => System_Statistics_Service.System_Statistics_Cap,
+      Observe  => Observing_Service.Observing_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Rights   => Rights_Service.Rights_Cap);
 

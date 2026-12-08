@@ -75,6 +75,8 @@
 16#3EE4_5241_3DE7_5141#  rose.interfaces.common.tree.get_leaf(in positive) return interface rose.interfaces.streams.readable
 16#7563_E444_2617_D2E6#  interface rose.interfaces.core.files
 16#714E_68F0_35E0_EF9D#  record rose.interfaces.core.files.file_info
+16#5C15_44D6_5082_9F79#  interface rose.interfaces.core.processes
+16#9932_2619_9893_F3FA#  record rose.interfaces.core.processes.process_info
 16#C6BF_0713_6433_B55B#  interface rose.interfaces.core.statistics
 16#BB85_7923_DE31_68BA#  record rose.interfaces.core.statistics.totals
 16#E245_8E22_1EC7_813F#  interface rose.interfaces.core.units
@@ -312,6 +314,7 @@
 16#4761_030D_0A43_D47E#  rose.interfaces.screens.session_console.set_resolver(in interface rose.interfaces.network.resolver)
 16#3023_2CD1_B3B8_8B62#  rose.interfaces.screens.session_console.set_http(in interface rose.interfaces.network.http)
 16#EB52_1AE6_1F99_E1AE#  rose.interfaces.screens.session_console.set_statistics(in interface rose.interfaces.processes.system_statistics)
+16#37A9_3ABE_03DA_F5C3#  rose.interfaces.screens.session_console.set_observing(in interface rose.interfaces.processes.observing)
 16#D529_56C7_CED0_F9BD#  rose.interfaces.screens.session_console.end_session
 16#0B03_739B_B543_2CB2#  rose.interfaces.screens.session_console.window_opener return interface rose.interfaces.screens.window_opener
 16#F050_F533_7C31_348C#  rose.interfaces.screens.session_console.start_session
