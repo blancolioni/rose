@@ -2,8 +2,8 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over (sections 8 and 10)
-- **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM, not planned), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
+- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over, and trellis needs no clock role (sections 8, 9 and 10)
+- **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM, not planned), blancolioni/raven#212 (the clock only when timing), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 
 Amended by #1508. This ADR first made the scripts HAC programs. HAC isn't suitable in its current form. Measured on Rose, it keeps about 5.4 MB of compiler tables for each compiled program (#1480), and allocates a 2.4 MB stack for each run (#1429). Trellis would hold a compiled program for each script and run one on every event.
@@ -12,7 +12,7 @@ Leander, a Haskell compiler, is the preferred engine: xmonad is configured in Ha
 
 The core (#1474) is unchanged by this amendment, and HAC stays a library (#1473) for the `hac` command. HAC and Leander are under Alternatives considered.
 
-Amended by PR #1516. Trellis first handed its machine over at a takeover, written to a stream by Raven (blancolioni/raven#210). It now makes a new machine and loads the scripts again, and a script keeps what must survive through trellis (section 8). Handing the machine over is under Alternatives considered.
+Amended by PR #1516. Trellis first handed its machine over at a takeover, written to a stream by Raven (blancolioni/raven#210). It now makes a new machine and loads the scripts again, and a script keeps what must survive through trellis (section 8). Handing the machine over is under Alternatives considered. Raven now reads the clock only when its host asks it to time collections (blancolioni/raven#212), so trellis needs no clock role (section 9).
 
 ## Context
 
@@ -256,7 +256,7 @@ and reads these settings:
 
 ### 9. What trellis is given
 
-- **A `Clock_Service` role.** Raven times its collections with `Ada.Calendar`, which needs an opened clock on Rose (#1455). The console passes the clock cap it already holds. If Raven makes that timing optional, the role can go.
+- **No role for Raven.** Raven reads `Ada.Calendar.Clock` only to time its collections, and only after its host turns timing on (blancolioni/raven#212). Trellis leaves timing off, so it needs no `Clock_Service` role, which would need an opened clock on Rose (#1455).
 
 ### 10. A later engine
 
@@ -308,7 +308,7 @@ Raven is the engine until Leander is ready (#1505). Switching then replaces the 
 1. Raven for the userland run-time system: a library project, as `projects/hac_library.gpr` is for HAC (#1473), which trellis and the `scheme` command (#1037) both use. It waits for blancolioni/raven#208.
 2. In Raven: a limit on a call (blancolioni/raven#209).
 3. Done (#1474): the core in `Trellis_Workspaces`, with the built-in `tall`, `full` and key bindings, handover format 6, the lock's workspace, host tests, the book's display chapter, and the self test and test-screen for them. The tree went.
-4. Scripts in trellis: the machine, the procedures of sections 2 to 4, loading from the settings, the budget, the errors and the trial of layouts, the `Clock_Service` role, and the installed scripts with their host tests. (#1475)
+4. Scripts in trellis: the machine, the procedures of sections 2 to 4, loading from the settings, the budget, the errors and the trial of layouts, and the installed scripts with their host tests. (#1475)
 5. `Screens.Status_Surface`, the Status event and the action parser, in trellis, with `status-text`. (#1476)
 6. A `bar` command: the status text, its tags, and clicks. (#1477)
 7. Handover format 7, with the values scripts keep through `trellis-set!`, and a new machine at a takeover; the book's display chapter; and test-screen: a layout change, and a bar showing a workspace. (#1478)
