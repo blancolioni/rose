@@ -1,0 +1,13 @@
+--  Configuration pragmas for Raven (#1510), for both the library for Rose
+--  (raven.gpr) and Raven's tests on the host (raven_tests.gpr).
+--
+--  GCC 16.2.1 checks a class-wide precondition wrongly when the operation
+--  comes from an interface that is not the first parent of the one the
+--  call dispatches through: the check calls the first parent's primitive
+--  in place of the function the precondition names. Raven.Target has
+--  Raven.Stacks and Raven.Pairs among its parents, and both have Pre'Class
+--  conditions, so Raven's tests fail with Assertion_Error on GCC 16.2.1,
+--  where GNAT 16.1.0 passes them. Until GCC is fixed, class-wide
+--  preconditions are not checked; every other assertion still is.
+
+pragma Assertion_Policy (Pre'Class => Ignore);

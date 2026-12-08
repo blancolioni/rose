@@ -2,8 +2,8 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section)
-- **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
+- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over, and trellis needs no clock role (sections 8, 9 and 10)
+- **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM, not planned), blancolioni/raven#212 (the clock only when timing), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 
 Amended by #1508. This ADR first made the scripts HAC programs. HAC isn't suitable in its current form. Measured on Rose, it keeps about 5.4 MB of compiler tables for each compiled program (#1480), and allocates a 2.4 MB stack for each run (#1429). Trellis would hold a compiled program for each script and run one on every event.
@@ -11,6 +11,8 @@ Amended by #1508. This ADR first made the scripts HAC programs. HAC isn't suitab
 Leander, a Haskell compiler, is the preferred engine: xmonad is configured in Haskell. It won't be ready for a while (#1505). Until it is, the scripts are Scheme, run by Raven, which runs every script in one machine of half a megabyte and lets trellis call a script's procedures directly. Nothing outside the machine depends on Scheme, so trellis can switch to Leander later (section 10).
 
 The core (#1474) is unchanged by this amendment, and HAC stays a library (#1473) for the `hac` command. HAC and Leander are under Alternatives considered.
+
+Amended by PR #1516. Trellis first handed its machine over at a takeover, written to a stream by Raven (blancolioni/raven#210). It now makes a new machine and loads the scripts again, and a script keeps what must survive through trellis (section 8). Handing the machine over is under Alternatives considered. Raven now reads the clock only when its host asks it to time collections (blancolioni/raven#212), so trellis needs no clock role (section 9).
 
 ## Context
 
@@ -247,13 +249,14 @@ and reads these settings:
 
 - **A checkpoint saves the machine** with trellis's other memory, and a restore brings it back, with every definition and every value a script kept. Nothing is loaded after a restore.
 - **The handover stream carries the workspaces** in format 6 (#1474): each one's list of windows, focus, layout and parameters, which is shown, and the one to show at the unlock.
-- **The machine is handed over too, when it can be.** Raven gains a way to write a machine to an Ada stream and read it back in another process (blancolioni/raven#210), with a format number of its own. Foreign procedures are written as their names, and the new trellis binds its own under those names. The old trellis writes its machine after its own state, in format 7. The new one reads it if it knows Raven's format, and otherwise makes a new machine from its settings, as at a start.
-- **Raven doesn't implement `Replaceable`.** That interface is Rose's, and Raven is a library for any Ada program. Trellis implements `Replaceable`, as it does now, and uses Raven's stream for its machine. The `scheme` command (#1037) can do the same.
+- **The machine isn't handed over.** The new trellis makes a new machine and loads the scripts from its settings, as at a start. So a takeover runs the new build's Raven, its Scheme library, and the scripts as they are now.
+- **What a script wants kept goes through trellis.** `(trellis-set! name value)` keeps a value under a symbol, and `(trellis-get name default)` reads it back, or `default` if there is none. The old trellis writes these values after the workspaces, in format 7, and the new one reads them before it loads the scripts. A value is a number, string, symbol or boolean, or a list of them, and `trellis-set!` of anything else is an error (section 6). Everything else a script defined starts again, from its text.
+- **Raven doesn't implement `Replaceable`.** That interface is Rose's, and Raven is a library for any Ada program. Trellis implements `Replaceable`, as it does now. The `scheme` command (#1037) replays its session in a new machine.
 - **A trellis that takes over from an older format** puts every window on workspace 1, in the order of the old windows, with the first layout.
 
 ### 9. What trellis is given
 
-- **A `Clock_Service` role.** Raven times its collections with `Ada.Calendar`, which needs an opened clock on Rose (#1455). The console passes the clock cap it already holds. If Raven makes that timing optional, the role can go.
+- **No role for Raven.** Raven reads `Ada.Calendar.Clock` only to time its collections, and only after its host turns timing on (blancolioni/raven#212). Trellis leaves timing off, so it needs no `Clock_Service` role, which would need an opened clock on Rose (#1455).
 
 ### 10. A later engine
 
@@ -263,7 +266,7 @@ Raven is the engine until Leander is ready (#1505). Switching then replaces the 
 - **The boundary is the engine's procedures and actions,** named in sections 2 to 5, and the values they exchange: numbers, symbols, strings and lists. Leander gives a script the same procedures and actions, and trellis's Ada around them stays.
 - **Scripts are leaves of `scripts`** (section 7), named by their role, not by their language. A switch installs new scripts in `//library/display/settings`, and a user's own Scheme scripts stop loading, which is reported as any failed load is (section 6).
 - **`Status_Surface` and the action parser don't change** (section 5), so bars don't notice a switch.
-- **A machine handed over in a format the new trellis doesn't know** is dropped, and a new machine is made from the settings (section 8), so a switch needs no conversion.
+- **No machine is handed over** (section 8), so a switch needs no conversion. The values kept through trellis are numbers, strings, symbols, booleans and lists, which a Leander script can read too.
 
 ## Consequences
 
@@ -277,13 +280,15 @@ Raven is the engine until Leander is ready (#1505). Switching then replaces the 
 - **The bar can show no window's title,** because surfaces have none (Open questions).
 - **The tile chords from #585 changed** to the bindings in section 4 with #1474, and the book's display chapter with them.
 - **A switch to Leander replaces the scripts,** a user's own among them (section 10). The core, the bars and the settings' layout stay.
-- **Raven gains two features that the `scheme` command also wants:** a limit on a call, for a REPL that loops, and saving a machine, for a REPL that is replaced.
+- **Raven gains a limit on a call,** which the `scheme` command also wants, for a REPL that loops.
+- **A script's own definitions start again at a takeover.** Only what it keeps with `trellis-set!` survives one. A checkpoint and a restore keep everything (section 8).
 
 ## Alternatives considered
 
 - **Layouts in Ada, as now.** Each change needs a build and a takeover, and a user can't make one.
 - **HAC, which this ADR first chose,** isn't suitable in its current form. Scripts would be Ada, checked before they run, and would read like the rest of the system. But HAC runs a whole main program for each event, can't call a script's procedures, and passes only scalars and strings. Measured on Rose, it keeps about 5.4 MB of compiler tables for each compiled program (#1480) and allocates a 2.4 MB stack for each run (#1429): about 32 MB for the installed scripts, and twice that during a reload. Fixing both needs two changes to HAC, each touching hundreds of places. Raven needs neither.
 - **Leander now,** the preferred engine: a Haskell 2010 compiler with Skit, its combinator machine (#1481, built for Rose by #1482). Scripts would be in xmonad's own language, with types checked before they run. It isn't ready, so it is the engine to switch to later (section 10), not the first. But xmonad's configuration uses multi-parameter classes, existential types and `Typeable`, which Haskell 2010 lacks, so layouts would be records of closures and messages a closed type (#1505). Leander needs more of the language (list comprehensions, sections, `where` on alternatives, Haskell's layout rule, standard modules), Skit needs a limit on an evaluation (blancolioni/skit#47), and the host needs every failure returned to it (blancolioni/leander#194). Skit takes its terms in blocks of 16 MiB (#1485), where Raven's whole heap is half a megabyte.
+- **Handing the machine over at a takeover,** which this ADR first chose: Raven would write a machine to an Ada stream and read it back in another process (blancolioni/raven#210). Every value a script kept would survive without its help. But the stream would carry the old build's Scheme library and scripts into the new trellis, which is usually what a takeover is meant to replace. It would also need a format tied to Raven's heap and tables, renumbered at each change to them. The values a script keeps through trellis cover what the scripts need.
 - **Scripts in a separate process.** A runaway script couldn't freeze the display, but every layout would be a round trip, and the process would need a cap on trellis that trellis must also serve. The instruction budget gives most of the safety, in one process.
 - **Trellis draws the bar** from a script, as dwm and awesome do. Trellis would need text drawing and a timer, and the bar's widgets would be trellis's. A separate bar keeps drawing in clients, where ADR 0022 put it.
 - **Evaluating a bar's requests as Scheme.** A click could send any expression. Any client with a surface could then run code in trellis's machine, so a request is one of section 4's actions, read by a fixed parser.
@@ -301,9 +306,9 @@ Raven is the engine until Leander is ready (#1505). Switching then replaces the 
 ## Implementation
 
 1. Raven for the userland run-time system: a library project, as `projects/hac_library.gpr` is for HAC (#1473), which trellis and the `scheme` command (#1037) both use. It waits for blancolioni/raven#208.
-2. In Raven: a limit on a call (blancolioni/raven#209), and writing and reading a machine (blancolioni/raven#210).
+2. In Raven: a limit on a call (blancolioni/raven#209).
 3. Done (#1474): the core in `Trellis_Workspaces`, with the built-in `tall`, `full` and key bindings, handover format 6, the lock's workspace, host tests, the book's display chapter, and the self test and test-screen for them. The tree went.
-4. Scripts in trellis: the machine, the procedures of sections 2 to 4, loading from the settings, the budget, the errors and the trial of layouts, the `Clock_Service` role, and the installed scripts with their host tests. (#1475)
+4. Scripts in trellis: the machine, the procedures of sections 2 to 4, loading from the settings, the budget, the errors and the trial of layouts, and the installed scripts with their host tests. (#1475)
 5. `Screens.Status_Surface`, the Status event and the action parser, in trellis, with `status-text`. (#1476)
 6. A `bar` command: the status text, its tags, and clicks. (#1477)
-7. Handover format 7, with the machine; the book's display chapter; and test-screen: a layout change, and a bar showing a workspace. (#1478)
+7. Handover format 7, with the values scripts keep through `trellis-set!`, and a new machine at a takeover; the book's display chapter; and test-screen: a layout change, and a bar showing a workspace. (#1478)

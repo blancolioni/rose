@@ -577,3 +577,18 @@ s-string.ads
 s-string.adb
 s-ststop.ads
 s-ststop.adb
+
+# Units that Raven (#1510) uses: Ada.Numerics.Big_Numbers.Big_Integers and
+# Big_Reals, for Scheme's exact numbers, with System.Generic_Bignums and
+# System.Shared_Bignums, which Big_Integers is built on; and
+# System.Img_WChar, for the Image of Wide_Wide_Character, which a hashed
+# map keyed by Wide_Wide_Character uses.
+a-nbnbin.ads
+a-nbnbin.adb
+a-nbnbre.ads
+a-nbnbre.adb
+s-genbig.ads
+s-genbig.adb
+s-shabig.ads
+s-imgwch.ads
+s-imgwch.adb

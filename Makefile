@@ -46,7 +46,8 @@ endif
 
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library exports stripped bootdisk iso finished
 
-programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library
+programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
+    raven-library
 
 all:
 	$(MAKE) idl
@@ -59,7 +60,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library hac-library host-commands host-hac test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -206,9 +207,20 @@ host-hac:
 	        "run git submodule update --init"; exit 1; }
 	gprbuild -q -p -P src/utilities/hac/hac.gpr
 
-test-host: host-commands host-hac
+# Raven's own tests (#1510), built for the host from the git submodule
+# src/library/raven/raven with src/library/raven/raven_tests.gpr, which
+# takes the same sources as src/library/raven/raven.gpr does for Rose.
+# test-host runs them (scripts/test-raven).
+host-raven:
+	@test -f src/library/raven/raven/src/raven.ads || { \
+	    echo "host-raven: no Raven sources in src/library/raven/raven:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -q -p -j0 -P src/library/raven/raven_tests.gpr
+
+test-host: host-commands host-hac host-raven
 	sh ./scripts/test-host
 	python3 ./scripts/test-hac
+	sh ./scripts/test-raven
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -421,6 +433,7 @@ $(BOOT_MODULES): config interfaces version $(KERNEL_RTS_LIB) $(ROSE)
 $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
+raven-library: $(USER_RTS_LIB)
 hac: hac-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
@@ -488,6 +501,18 @@ leander-library:
 	        "src/library/leander: run git submodule update --init"; exit 1; }
 	gprbuild -p -j0 -P src/library/leander/leander.gpr \
 	    -XROSE_LEANDER_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# Raven, the Scheme machine, as a library for the programs that use it
+# (#1510): src/library/raven/raven.gpr, from the git submodule
+# src/library/raven/raven. As with the user library, the programs see it
+# as already built, so it is built here.
+
+raven-library:
+	@test -f src/library/raven/raven/src/raven.ads || { \
+	    echo "raven-library: no Raven sources in src/library/raven/raven:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -p -j0 -P src/library/raven/raven.gpr \
+	    -XROSE_RAVEN_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 # HAC, the HAC Ada Compiler, as a library for the programs built with the
 # userland run-time system (#1473), projects/hac_library.gpr: the hac

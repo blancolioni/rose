@@ -1,0 +1,37 @@
+#!/bin/sh
+# Raven's own tests (#1510), with the harness built for the host from the
+# submodule src/library/raven/raven by src/library/raven/raven_tests.gpr,
+# with the sources that the Raven library for Rose is built from. "make
+# test-host" builds it (make host-raven) and runs this.
+#
+# The harness prints a line with PASS or FAIL for each check, and exits
+# with 1 if any failed. It finds the scheme library and its test suite
+# relative to its own path, so it is run by its full path.
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+TESTS=$HERE/../src/library/raven/raven/raven_tests/bin/raven_tests
+
+if [ ! -x "$TESTS" ]; then
+  echo "test-raven: raven_tests isn't built for the host (make host-raven)"
+  exit 2
+fi
+
+mkdir -p "${ROSE_TEST_DIR:-$HOME/scratch}"
+LOG=$(mktemp "${ROSE_TEST_DIR:-$HOME/scratch}/rose-raven.XXXXXX") || exit 2
+
+"$TESTS" > "$LOG" 2>&1
+status=$?
+passed=$(grep -c PASS "$LOG")
+failed=$(grep -c FAIL "$LOG")
+
+if [ $status -eq 0 ] && [ "$failed" -eq 0 ] && [ "$passed" -gt 0 ]; then
+  echo "PASS raven: $passed checks"
+  rm -f "$LOG"
+  exit 0
+fi
+
+grep FAIL "$LOG"
+tail -5 "$LOG"
+echo "FAIL raven: $passed passed, $failed failed, exit status $status;" \
+    "the whole log is $LOG"
+exit 1
