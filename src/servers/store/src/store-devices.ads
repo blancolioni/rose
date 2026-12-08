@@ -224,4 +224,33 @@ package Store.Devices is
       Writes  : out Rose.Words.Word_64);
    --  Store_Observer.Get_Store_Usage (ADR 0054).
 
+   function Observer_Token
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Words.Word_64;
+   --  Bank Id's Observer_Token (ADR 0054, section 1): made from random
+   --  bytes the first time it is asked for, and kept in memory only, so
+   --  the store forgets it when the bank goes and when it starts again
+   --  at a restore. Zero, which names no bank, if bank Id has gone.
+
+   procedure Find_Token
+     (Id    : Rose.Objects.Capability_Identifier;
+      Token : Rose.Words.Word_64;
+      Bank  : out Rose.Words.Word;
+      Root  : out Boolean);
+   --  Store_Observer.Find_Token (ADR 0054).
+
+   function Next_Owner
+     (Id    : Rose.Objects.Capability_Identifier;
+      Scope : Rose.Words.Word;
+      After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id;
+   --  Store_Observer.Next_Owner (ADR 0054).
+
+   function In_Scope
+     (Id      : Rose.Objects.Capability_Identifier;
+      Process : Rose.Objects.Object_Id;
+      Scope   : Rose.Words.Word)
+      return Boolean;
+   --  Store_Observer.In_Scope (ADR 0054).
+
 end Store.Devices;

@@ -1089,7 +1089,7 @@ package body Mem.Processes is
       package Client renames Rose.Interfaces.Storage.Bank.Client;
 
       pragma Compile_Time_Error
-        (Rose.Interfaces.Storage.Bank.Subprogram_Count /= 6,
+        (Rose.Interfaces.Storage.Bank.Subprogram_Count /= 7,
          "Bank has another operation: delete its cap below too");
 
       procedure Delete (Cap : Rose.Capabilities.Capability);
@@ -1113,6 +1113,7 @@ package body Mem.Processes is
       Delete (Client.Get_Get_Usage_Cap (Bank));
       Delete (Client.Get_Destroy_Cap (Bank));
       Delete (Client.Get_Index_Cap (Bank));
+      Delete (Client.Get_Observer_Token_Cap (Bank));
       return Client.Get_Interface_Cap (Bank);
    end Interface_Cap_Of;
 

@@ -98,6 +98,24 @@ package Init.Self_Tests is
    --  banks. It reports each check on Standard_Output, and is True if
    --  they all passed.
 
+   function Observer_Test
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Storage         : Rose.Capabilities.Capability;
+      Observing       : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Scope (ADR 0054, section 1). Launch a swap_probe, found through
+   --  Find_Cap, in a test bank, and make another test bank that holds
+   --  nothing. Ask each bank, and Storage's root bank, for its
+   --  Observer_Token, and Observing, the observe server's, for an
+   --  observer for each. Check that the test bank's observer lists the
+   --  probe and nothing else, and is refused a process outside its
+   --  scope; that the empty bank's lists nothing; that the root's starts
+   --  at idle and lists more; and that a released observer, a made-up
+   --  token and the token of a destroyed bank are refused. It reports
+   --  each check on Standard_Output, and is True if they all passed.
+
    function Statistics_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Statistics      : Rose.Capabilities.Capability)

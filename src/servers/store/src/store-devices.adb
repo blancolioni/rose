@@ -3,6 +3,7 @@ with Rose.Limits;
 
 with Rose.Console_IO;
 with Rose.Invocation;
+with Rose.Random;
 with Rose.Server;
 with Rose.Trace;
 with Rose.System_Calls.Server;
@@ -238,6 +239,14 @@ package body Store.Devices is
      array (1 .. Max_Banks) of Bank_Record;
 
    Banks : Bank_Array;
+
+   type Bank_Token_Array is
+     array (1 .. Max_Banks) of Rose.Words.Word_64;
+
+   Bank_Tokens : Bank_Token_Array := (others => 0);
+   --  Each bank's Observer_Token (ADR 0054, section 1), or zero if it has
+   --  none yet. They are not saved in a checkpoint, so a restore starts
+   --  with none, and a token from before it names no bank.
 
    Max_Dependents : constant := 512;
    --  Exec registers every process that it launches (#875), as well as
@@ -1120,6 +1129,7 @@ package body Store.Devices is
             Rose.Interfaces.Storage.Bank.Server.Remove_Instance
               (Bank_Id (Index));
             Banks (Index) := (others => <>);
+            Bank_Tokens (Index) := 0;
 
             --  The slot's next bank has another identifier, so the caps
             --  that clients still hold don't reach it (#967).
@@ -1177,6 +1187,34 @@ package body Store.Devices is
       Rose.Console_IO.New_Line;
       return Rose.Capabilities.Null_Capability;
    end Find_Region;
+
+   ----------------
+   -- Find_Token --
+   ----------------
+
+   procedure Find_Token
+     (Id    : Rose.Objects.Capability_Identifier;
+      Token : Rose.Words.Word_64;
+      Bank  : out Rose.Words.Word;
+      Root  : out Boolean)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Bank := 0;
+      Root := False;
+
+      if Token = 0 then
+         return;
+      end if;
+
+      for Index in Banks'Range loop
+         if Banks (Index).In_Use and then Bank_Tokens (Index) = Token then
+            Bank := Rose.Words.Word (Bank_Id (Index));
+            Root := Banks (Index).Parent = 0;
+            return;
+         end if;
+      end loop;
+   end Find_Token;
 
    -------------------------
    -- Finish_Bank_Restore --
@@ -1559,6 +1597,36 @@ package body Store.Devices is
       Banks (New_Bank).Regions := Banks (New_Bank).Regions + Regions;
    end Hand_Over;
 
+   --------------
+   -- In_Scope --
+   --------------
+
+   function In_Scope
+     (Id      : Rose.Objects.Capability_Identifier;
+      Process : Rose.Objects.Object_Id;
+      Scope   : Rose.Words.Word)
+      return Boolean
+   is
+      pragma Unreferenced (Id);
+      Scope_Index : constant Natural :=
+                      Bank_Slot (Rose.Objects.Capability_Identifier (Scope));
+   begin
+      if Process = 0
+        or else Scope_Index = 0
+        or else not Banks (Scope_Index).In_Use
+      then
+         return False;
+      end if;
+
+      for Index in Banks'Range loop
+         if Banks (Index).In_Use and then Banks (Index).Owner = Process then
+            return Is_Within (Index, Scope_Index);
+         end if;
+      end loop;
+
+      return False;
+   end In_Scope;
+
    ---------------
    -- Is_Within --
    ---------------
@@ -1629,6 +1697,75 @@ package body Store.Devices is
          Generation := Generation + 1;
       end if;
    end Next_Generation;
+
+   ----------------
+   -- Next_Owner --
+   ----------------
+
+   function Next_Owner
+     (Id    : Rose.Objects.Capability_Identifier;
+      Scope : Rose.Words.Word;
+      After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id
+   is
+      pragma Unreferenced (Id);
+      Scope_Index : constant Natural :=
+                      Bank_Slot (Rose.Objects.Capability_Identifier (Scope));
+      Least       : Rose.Objects.Object_Id := 0;
+   begin
+      if Scope_Index = 0 or else not Banks (Scope_Index).In_Use then
+         return 0;
+      end if;
+
+      for Index in Banks'Range loop
+         declare
+            Owner : constant Rose.Objects.Object_Id := Banks (Index).Owner;
+         begin
+            if Banks (Index).In_Use
+              and then Owner > After
+              and then (Least = 0 or else Owner < Least)
+              and then Is_Within (Index, Scope_Index)
+            then
+               Least := Owner;
+            end if;
+         end;
+      end loop;
+
+      return Least;
+   end Next_Owner;
+
+   --------------------
+   -- Observer_Token --
+   --------------------
+
+   function Observer_Token
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Words.Word_64
+   is
+      use System.Storage_Elements;
+      Index : constant Natural := Bank_Slot (Id);
+   begin
+      if Index = 0 or else not Banks (Index).In_Use then
+         return 0;
+      end if;
+
+      --  Zero names no bank, so a token is never zero.
+
+      while Bank_Tokens (Index) = 0 loop
+         declare
+            Bytes : Storage_Array (1 .. 8);
+            Token : Rose.Words.Word_64 := 0;
+         begin
+            Rose.Random.Fill (Bytes);
+            for Byte of Bytes loop
+               Token := Token * 256 + Rose.Words.Word_64 (Byte);
+            end loop;
+            Bank_Tokens (Index) := Token;
+         end;
+      end loop;
+
+      return Bank_Tokens (Index);
+   end Observer_Token;
 
    ---------------
    -- Owns_Bank --

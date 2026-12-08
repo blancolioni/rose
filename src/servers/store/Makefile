@@ -40,6 +40,7 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-streams-writer-client.o \
 	$(BUILDDIR)/rose-server.o \
 	$(BUILDDIR)/rose-trace.o \
+	$(BUILDDIR)/rose-random.o \
 	$(BUILDDIR)/rose-system_calls.o \
 	$(BUILDDIR)/rose-system_calls-server.o \
 	$(BUILDDIR)/rose-system_calls-client.o \

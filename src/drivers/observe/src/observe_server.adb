@@ -1,22 +1,31 @@
 with Rose.Invocation;
 with Rose.Limits;
+with Rose.Objects;
 with Rose.Process_Readings;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
 
 with Rose.Interfaces.Processes.Memory_Observer.Client;
+with Rose.Interfaces.Processes.Observer.Client;
+with Rose.Interfaces.Processes.Observer.Server;
+with Rose.Interfaces.Processes.Observing.Server;
 with Rose.Interfaces.Processes.System_Statistics.Server;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 
 package body Observe_Server is
 
+   use type Rose.Objects.Object_Id;
    use type Rose.Words.Word;
    use type Rose.Words.Word_8;
    use type Rose.Words.Word_64;
 
    package Root_Server renames
      Rose.Interfaces.Processes.System_Statistics.Server;
+   package Observer_Server renames
+     Rose.Interfaces.Processes.Observer.Server;
+   package Observing_Server renames
+     Rose.Interfaces.Processes.Observing.Server;
    package Memory renames Rose.Interfaces.Processes.Memory_Observer.Client;
    package Storage renames Rose.Interfaces.Storage.Store_Observer.Client;
 
@@ -31,8 +40,34 @@ package body Observe_Server is
      with Alignment => Rose.Limits.Page_Size;
    --  The page that the kernel writes a part of its table into.
 
+   Most_Pages : constant Natural :=
+                  Rose.Limits.Max_Processes / Readings_Buffer'Length + 1;
+   --  The table never needs more pages than this, which bounds a walk of
+   --  it if the kernel keeps saying there is more.
+
    Idle_Oid : constant Rose.Words.Word_64 := 1;
    --  The kernel's idle process, whose CPU ticks are the idle ticks.
+
+   procedure Read_Page
+     (Next  : in out Rose.Words.Word;
+      Count : out Natural;
+      Ticks : out Rose.Words.Word_64;
+      Ok    : out Boolean);
+   --  Read the kernel's process table from entry Next into
+   --  Readings_Buffer, which then has Count readings. Next becomes the
+   --  entry to read from next, or 0 after the last. Ticks is the clock's
+   --  count. Ok is False, and Count 0, if the kernel refused.
+
+   procedure Find_Reading
+     (Process : Rose.Objects.Object_Id;
+      Reading : out Rose.Process_Readings.Process_Reading;
+      Found   : out Boolean);
+   --  Process's reading, and Found True, if it is in the kernel's table.
+
+   function Next_In_Table
+     (After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id;
+   --  The least object id above After in the kernel's table, or 0.
 
    type Table_Summary is
       record
@@ -85,6 +120,139 @@ package body Observe_Server is
 
    The_Statistics : aliased Statistics_Object;
 
+   --  An observer of the processes whose own banks are bank Scope or
+   --  below it (ADR 0054, section 1), or of every process in the
+   --  kernel's table if Scope is the root bank, which processes with no
+   --  bank are below too. Observing.Observe hands out a free one, and
+   --  Release frees it again, which ends every cap to it.
+
+   type Observer_Object is
+     limited new Observer_Server.Observer_Interface with
+      record
+         In_Use : Boolean := False;
+         Scope  : Rose.Words.Word := 0;
+         Root   : Boolean := False;
+      end record;
+
+   overriding function Observer_Cap
+     (Item : in out Observer_Object)
+      return Rose.Capabilities.Capability
+   is (Observer_Server.Cap_Of (Context, Item));
+
+   overriding function Resource_Cap
+     (Item : in out Observer_Object)
+      return Rose.Capabilities.Capability
+   is (Observer_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Processes.Observer.Resource_Interface));
+
+   overriding procedure Release (Item : in out Observer_Object);
+
+   overriding function Next_Process
+     (Item  : in out Observer_Object;
+      After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id;
+
+   overriding function Process_Name
+     (Item    : in out Observer_Object;
+      Process : Rose.Objects.Object_Id)
+      return String;
+
+   overriding procedure Get_State
+     (Item     : in out Observer_Object;
+      Process  : Rose.Objects.Object_Id;
+      State    : out Rose.Words.Word;
+      Priority : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Faults   : out Rose.Words.Word);
+
+   overriding procedure Get_Times
+     (Item      : in out Observer_Object;
+      Process   : Rose.Objects.Object_Id;
+      Cpu_Ticks : out Rose.Words.Word_64;
+      Age_Ticks : out Rose.Words.Word_64);
+
+   overriding procedure Get_Messages
+     (Item        : in out Observer_Object;
+      Process     : Rose.Objects.Object_Id;
+      Invocations : out Rose.Words.Word_64;
+      Received    : out Rose.Words.Word_64);
+
+   overriding procedure Get_Pages
+     (Item     : in out Observer_Object;
+      Process  : Rose.Objects.Object_Id;
+      Resident : out Rose.Words.Word_64;
+      Reserved : out Rose.Words.Word_64);
+
+   overriding procedure Get_Banks
+     (Item        : in out Observer_Object;
+      Process     : Rose.Objects.Object_Id;
+      Bank        : out Rose.Words.Word;
+      Parent_Bank : out Rose.Words.Word);
+
+   function Checked_Reading
+     (Item    : Observer_Object'Class;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Process_Readings.Process_Reading;
+   --  Process's reading. Raise if Item has been released, or Process
+   --  isn't in its scope or in the kernel's table: the same error for
+   --  both, so that an observer can't tell a process outside its scope
+   --  from one that doesn't exist.
+
+   Max_Observers : constant := 32;
+
+   type Observer_Array is
+     array (1 .. Max_Observers) of aliased Observer_Object;
+
+   Observers : Observer_Array;
+
+   --  The way in, which anyone may hold: it gives an observer only for a
+   --  bank's Observer_Token.
+
+   type Observing_Object is
+     limited new Observing_Server.Observing_Interface with null record;
+
+   overriding function Observing_Cap
+     (Item : in out Observing_Object)
+      return Rose.Capabilities.Capability
+   is (Observing_Server.Cap_Of (Context, Item));
+
+   overriding function Observe
+     (Item  : in out Observing_Object;
+      Token : Rose.Words.Word_64)
+      return Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+
+   The_Observing : aliased Observing_Object;
+
+   ---------------------
+   -- Checked_Reading --
+   ---------------------
+
+   function Checked_Reading
+     (Item    : Observer_Object'Class;
+      Process : Rose.Objects.Object_Id)
+      return Rose.Process_Readings.Process_Reading
+   is
+      Reading : Rose.Process_Readings.Process_Reading;
+      Found   : Boolean := False;
+   begin
+      if not Item.In_Use then
+         raise Constraint_Error with "observe: the observer was released";
+      end if;
+
+      if Item.Root
+        or else Storage.In_Scope (Store_Client, Process, Item.Scope)
+      then
+         Find_Reading (Process, Reading, Found);
+      end if;
+
+      if not Found then
+         raise Constraint_Error with "observe: no such process";
+      end if;
+
+      return Reading;
+   end Checked_Reading;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -93,15 +261,76 @@ package body Observe_Server is
      (Process_Readings : Rose.Capabilities.Capability;
       Memory_Observer  : Rose.Capabilities.Capability;
       Store_Observer   : Rose.Capabilities.Capability;
-      Statistics       : out Rose.Capabilities.Capability)
+      Statistics       : out Rose.Capabilities.Capability;
+      Observing        : out Rose.Capabilities.Capability)
    is
    begin
       Readings_Cap := Process_Readings;
       Memory.Open (Mem_Client, Memory_Observer);
       Storage.Open (Store_Client, Store_Observer);
       Root_Server.Attach (Context, The_Statistics'Access);
+      Observing_Server.Attach (Context, The_Observing'Access);
       Statistics := The_Statistics.System_Statistics_Cap;
+      Observing := The_Observing.Observing_Cap;
    end Create_Server;
+
+   ------------------
+   -- Find_Reading --
+   ------------------
+
+   procedure Find_Reading
+     (Process : Rose.Objects.Object_Id;
+      Reading : out Rose.Process_Readings.Process_Reading;
+      Found   : out Boolean)
+   is
+      Next  : Rose.Words.Word := 0;
+      Pages : Natural := 0;
+      Count : Natural;
+      Ticks : Rose.Words.Word_64;
+      Ok    : Boolean;
+   begin
+      Found := False;
+      Reading := Readings_Buffer (1);
+
+      if Process = 0 then
+         return;
+      end if;
+
+      loop
+         Pages := Pages + 1;
+         Read_Page (Next, Count, Ticks, Ok);
+         exit when not Ok;
+
+         for I in 1 .. Count loop
+            if Readings_Buffer (I).Oid = Rose.Words.Word_64 (Process) then
+               Reading := Readings_Buffer (I);
+               Found := True;
+               return;
+            end if;
+         end loop;
+
+         exit when Next = 0 or else Pages >= Most_Pages;
+      end loop;
+   end Find_Reading;
+
+   ---------------
+   -- Get_Banks --
+   ---------------
+
+   overriding procedure Get_Banks
+     (Item        : in out Observer_Object;
+      Process     : Rose.Objects.Object_Id;
+      Bank        : out Rose.Words.Word;
+      Parent_Bank : out Rose.Words.Word)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+      pragma Unreferenced (Reading);
+      Pages   : Rose.Words.Word_64;
+   begin
+      Storage.Get_Process_Bank
+        (Store_Client, Process, Bank, Parent_Bank, Pages);
+   end Get_Banks;
 
    ----------------
    -- Get_Memory --
@@ -118,6 +347,44 @@ package body Observe_Server is
       Memory.Get_Physical_Memory
         (Mem_Client, Total_Pages, Free_Pages, Dirty_Pages);
    end Get_Memory;
+
+   ------------------
+   -- Get_Messages --
+   ------------------
+
+   overriding procedure Get_Messages
+     (Item        : in out Observer_Object;
+      Process     : Rose.Objects.Object_Id;
+      Invocations : out Rose.Words.Word_64;
+      Received    : out Rose.Words.Word_64)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+   begin
+      Invocations := Reading.Invocations;
+      Received := Reading.Received;
+   end Get_Messages;
+
+   ---------------
+   -- Get_Pages --
+   ---------------
+
+   overriding procedure Get_Pages
+     (Item     : in out Observer_Object;
+      Process  : Rose.Objects.Object_Id;
+      Resident : out Rose.Words.Word_64;
+      Reserved : out Rose.Words.Word_64)
+   is
+      Reading     : constant Rose.Process_Readings.Process_Reading :=
+                      Checked_Reading (Item, Process);
+      pragma Unreferenced (Reading);
+      Bank        : Rose.Words.Word;
+      Parent_Bank : Rose.Words.Word;
+   begin
+      Resident := Memory.Resident_Pages (Mem_Client, Process);
+      Storage.Get_Process_Bank
+        (Store_Client, Process, Bank, Parent_Bank, Reserved);
+   end Get_Pages;
 
    -------------------
    -- Get_Processes --
@@ -136,6 +403,27 @@ package body Observe_Server is
       Ready := Summary.Ready;
       Limit := Rose.Limits.Max_Processes;
    end Get_Processes;
+
+   ---------------
+   -- Get_State --
+   ---------------
+
+   overriding procedure Get_State
+     (Item     : in out Observer_Object;
+      Process  : Rose.Objects.Object_Id;
+      State    : out Rose.Words.Word;
+      Priority : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Faults   : out Rose.Words.Word)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+   begin
+      State := Rose.Words.Word (Reading.State);
+      Priority := Rose.Words.Word (Reading.Priority);
+      Flags := Rose.Words.Word (Reading.Flags);
+      Faults := Rose.Words.Word (Reading.Faults);
+   end Get_State;
 
    -----------------
    -- Get_Storage --
@@ -183,6 +471,189 @@ package body Observe_Server is
       Idle_Ticks := Summary.Idle_Ticks;
    end Get_Times;
 
+   ---------------
+   -- Get_Times --
+   ---------------
+
+   overriding procedure Get_Times
+     (Item      : in out Observer_Object;
+      Process   : Rose.Objects.Object_Id;
+      Cpu_Ticks : out Rose.Words.Word_64;
+      Age_Ticks : out Rose.Words.Word_64)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+   begin
+      Cpu_Ticks := Reading.CPU_Ticks;
+      Age_Ticks := Reading.Age_Ticks;
+   end Get_Times;
+
+   -------------------
+   -- Next_In_Table --
+   -------------------
+
+   function Next_In_Table
+     (After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id
+   is
+      Next  : Rose.Words.Word := 0;
+      Pages : Natural := 0;
+      Count : Natural;
+      Ticks : Rose.Words.Word_64;
+      Ok    : Boolean;
+      Least : Rose.Words.Word_64 := 0;
+   begin
+      loop
+         Pages := Pages + 1;
+         Read_Page (Next, Count, Ticks, Ok);
+         exit when not Ok;
+
+         for I in 1 .. Count loop
+            declare
+               Oid : constant Rose.Words.Word_64 := Readings_Buffer (I).Oid;
+            begin
+               if Oid > Rose.Words.Word_64 (After)
+                 and then (Least = 0 or else Oid < Least)
+               then
+                  Least := Oid;
+               end if;
+            end;
+         end loop;
+
+         exit when Next = 0 or else Pages >= Most_Pages;
+      end loop;
+
+      return Rose.Objects.Object_Id (Least);
+   end Next_In_Table;
+
+   ------------------
+   -- Next_Process --
+   ------------------
+
+   overriding function Next_Process
+     (Item  : in out Observer_Object;
+      After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id
+   is
+      Max_Owners : constant := 1024;
+      --  More than the store has banks, which bounds the walk.
+      Candidate  : Rose.Objects.Object_Id := After;
+      Reading    : Rose.Process_Readings.Process_Reading;
+      Found      : Boolean;
+   begin
+      if not Item.In_Use then
+         raise Constraint_Error with "observe: the observer was released";
+      end if;
+
+      if Item.Root then
+         return Next_In_Table (After);
+      end if;
+
+      --  A bank's owner may have ended, and mem not yet have told the
+      --  store, so skip an owner that the kernel's table doesn't have.
+
+      for Owner in 1 .. Max_Owners loop
+         Candidate := Storage.Next_Owner (Store_Client, Item.Scope, Candidate);
+         exit when Candidate = 0;
+         Find_Reading (Candidate, Reading, Found);
+         if Found then
+            return Candidate;
+         end if;
+      end loop;
+
+      return 0;
+   end Next_Process;
+
+   -------------
+   -- Observe --
+   -------------
+
+   overriding function Observe
+     (Item  : in out Observing_Object;
+      Token : Rose.Words.Word_64)
+      return Rose.Interfaces.Processes.Observer.Observer_Object'Class
+   is
+      pragma Unreferenced (Item);
+      Bank : Rose.Words.Word;
+      Root : Boolean;
+   begin
+      Storage.Find_Token (Store_Client, Token, Bank, Root);
+      if Bank = 0 then
+         raise Constraint_Error with "observe: the token names no bank";
+      end if;
+
+      for Index in Observers'Range loop
+         if not Observers (Index).In_Use then
+            Observers (Index).In_Use := True;
+            Observers (Index).Scope := Bank;
+            Observers (Index).Root := Root;
+            Observer_Server.Attach (Context, Observers (Index)'Access);
+            return Rose.Interfaces.Processes.Observer.Client.From_Cap
+              (Observer_Server.Cap_Of (Context, Observers (Index)));
+         end if;
+      end loop;
+
+      raise Constraint_Error with "observe: no room for another observer";
+   end Observe;
+
+   ------------------
+   -- Process_Name --
+   ------------------
+
+   overriding function Process_Name
+     (Item    : in out Observer_Object;
+      Process : Rose.Objects.Object_Id)
+      return String
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+      Name    : constant String := Reading.Name;
+      Last    : Natural := Name'Last;
+   begin
+      while Last >= Name'First
+        and then (Name (Last) = ' ' or else Name (Last) = Character'Val (0))
+      loop
+         Last := Last - 1;
+      end loop;
+
+      return Name (Name'First .. Last);
+   end Process_Name;
+
+   ---------------
+   -- Read_Page --
+   ---------------
+
+   procedure Read_Page
+     (Next  : in out Rose.Words.Word;
+      Count : out Natural;
+      Ticks : out Rose.Words.Word_64;
+      Ok    : out Boolean)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Readings_Cap);
+      Rose.System_Calls.Send_Word (Params, Next);
+      Rose.System_Calls.Send_Buffer
+        (Params, Rose.Limits.Page_Size, Readings_Buffer'Address,
+         Writable => True);
+      Rose.System_Calls.Receive_Words (Params, 4);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      Ok := not Params.Control.Flags (Rose.Invocation.Error);
+      if not Ok then
+         Next := 0;
+         Count := 0;
+         Ticks := 0;
+         return;
+      end if;
+
+      Count := Natural'Min (Natural (Params.Data (0)),
+                            Readings_Buffer'Length);
+      Next := Params.Data (1);
+      Ticks := Rose.Words.Word_64 (Params.Data (2))
+        + 2 ** 32 * Rose.Words.Word_64 (Params.Data (3));
+   end Read_Page;
+
    ----------------
    -- Read_Table --
    ----------------
@@ -191,56 +662,53 @@ package body Observe_Server is
       Summary : Table_Summary;
       Next    : Rose.Words.Word := 0;
       Pages   : Natural := 0;
-      Most    : constant Natural :=
-                  Rose.Limits.Max_Processes / Readings_Buffer'Length + 1;
-      --  The table never needs more pages than this, which bounds the
-      --  loop if the kernel keeps saying there is more.
+      Count   : Natural;
+      Ticks   : Rose.Words.Word_64;
+      Ok      : Boolean;
    begin
       loop
          Pages := Pages + 1;
-         declare
-            Params : aliased Rose.Invocation.Invocation_Record;
-            Count  : Natural;
-         begin
-            Rose.System_Calls.Initialize_Send (Params, Readings_Cap);
-            Rose.System_Calls.Send_Word (Params, Next);
-            Rose.System_Calls.Send_Buffer
-              (Params, Rose.Limits.Page_Size, Readings_Buffer'Address,
-               Writable => True);
-            Rose.System_Calls.Receive_Words (Params, 4);
-            Rose.System_Calls.Invoke_Capability (Params);
+         Read_Page (Next, Count, Ticks, Ok);
+         exit when not Ok;
 
-            exit when Params.Control.Flags (Rose.Invocation.Error);
+         Summary.Ticks := Ticks;
 
-            Count := Natural'Min (Natural (Params.Data (0)),
-                                  Readings_Buffer'Length);
-            Next := Params.Data (1);
-            Summary.Ticks := Rose.Words.Word_64 (Params.Data (2))
-              + 2 ** 32 * Rose.Words.Word_64 (Params.Data (3));
+         for I in 1 .. Count loop
+            declare
+               Reading : Rose.Process_Readings.Process_Reading renames
+                           Readings_Buffer (I);
+            begin
+               Summary.Count := Summary.Count + 1;
+               if Reading.State = Rose.Process_Readings.Ready
+                 or else Reading.State = Rose.Process_Readings.Running
+               then
+                  Summary.Ready := Summary.Ready + 1;
+               end if;
+               if Reading.Oid = Idle_Oid then
+                  Summary.Idle_Ticks := Reading.CPU_Ticks;
+               end if;
+            end;
+         end loop;
 
-            for I in 1 .. Count loop
-               declare
-                  Reading : Rose.Process_Readings.Process_Reading renames
-                              Readings_Buffer (I);
-               begin
-                  Summary.Count := Summary.Count + 1;
-                  if Reading.State = Rose.Process_Readings.Ready
-                    or else Reading.State = Rose.Process_Readings.Running
-                  then
-                     Summary.Ready := Summary.Ready + 1;
-                  end if;
-                  if Reading.Oid = Idle_Oid then
-                     Summary.Idle_Ticks := Reading.CPU_Ticks;
-                  end if;
-               end;
-            end loop;
-         end;
-
-         exit when Next = 0 or else Pages >= Most;
+         exit when Next = 0 or else Pages >= Most_Pages;
       end loop;
 
       return Summary;
    end Read_Table;
+
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Observer_Object) is
+   begin
+      if Item.In_Use then
+         Observer_Server.Detach (Context, Item'Unchecked_Access);
+         Item.In_Use := False;
+         Item.Scope := 0;
+         Item.Root := False;
+      end if;
+   end Release;
 
    ------------------
    -- Start_Server --

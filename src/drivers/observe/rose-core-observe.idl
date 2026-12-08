@@ -1,5 +1,5 @@
 command Rose.Core.Observe
-  : Caps.Create_Endpoint, Processes.Process_Readings,
+  : Caps.Create_Endpoint, Caps.Rescind_Cap, Processes.Process_Readings,
     Processes.Memory_Observer_Service, Storage.Store_Observer_Service
   with Summary     => "Serve what the system is doing.",
        Description => """
@@ -10,10 +10,15 @@ command Rose.Core.Observe
           the store, which nothing else holds. It keeps no copies: each
           answer is read from them when it is asked for.
           It serves the whole system's totals, Statistics, which init
-          gives out for the public System_Statistics_Service role.
+          gives out for the public System_Statistics_Service role, and
+          Observing, which gives an observer of the processes in a bank's
+          scope for the bank's Observer_Token. It rescinds the caps to an
+          observer when the observer is released.
           """,
        Server      => Observe_Server.Start_Server
 is
    Statistics : out Processes.System_Statistics
      with Help => "the whole system's totals";
+   Observing : out Processes.Observing
+     with Help => "observers of the processes in a bank's scope";
 end Rose.Core.Observe;
