@@ -355,6 +355,27 @@ Its URL parsing, `Http.URLs` in `src/drivers/http/src`, needs nothing from Rose,
 
 On a test install, QEMU runs `scripts/http-fixture.sh` for each connection to `10.0.2.100` port 80, and the `Network http test` of `run_self_tests` reads `/hello.txt`, which has a `Content-Length`, and `/big`, which ends when the connection closes, and checks that a 404, a refused connection and bad URLs fail.
 
+[#observe]
+=== `observe`
+
+Serves what the system is doing (ADR 0054, #198): the whole system's totals, and observers of the processes in a bank's scope.
+
+Provides:: `System_Statistics`, whose operations give the totals that `stats` writes; and `Observing`, whose `Observe` gives a `Processes.Observer` for a bank's `Observer_Token`.
+Requests:: `Create_Endpoint`, `Rescind_Cap`, `Process_Readings`, `Memory_Observer_Service` and `Store_Observer_Service`, as roles of its command declaration.
+Used by:: `init`, which launches it on a first boot with the kernel's `Process_Readings` cap and the read-only interfaces of `mem` and `store`, which nothing else holds.
+Init gives `System_Statistics` and `Observing` to `supervisor`, which passes them to each session, and gives `rights` an observer of the root bank.
+Petal gives observers to `ps`, and the totals to `stats` (see <<observing>>).
+
+* *It keeps no copies.* Each answer is read from the kernel, `mem` or the store when it is asked for.
+* *A bank's token names the bank to the store.* The store says which bank a token names, and which processes are in its scope.
+  The store keeps the tokens in memory only, so a restore or the bank's end makes a token name nothing.
+  Petal asks its bank for the token again when `observe` refuses it.
+* *An observer is a `Common.Resource`.* Releasing it rescinds every cap to it, and `observe` serves at most 32 at once.
+  Petal makes one for each command with the role, and releases it when the command ends, so that a command can't release another command's observer.
+* *An observer walks the processes with `Next_Process`,* in order of object id, and gives each process's fields in a few small calls, since an operation carries at most eight words.
+  It refuses a process that has ended, as it does one that doesn't exist.
+* *It is persistent,* so the observers that it serves survive a restore.
+
 === `clock`
 
 Serves the system's time (ADR 0020, #494).
@@ -575,23 +596,24 @@ Used by:: `init`, which launches it on a first boot and creates the first user, 
 The rights broker (ADR 0021, #549): it holds the caps that grant authority, and gives one out only if its policy allows the user who asks.
 
 Provides:: `Rights`, whose `Request` asks for the authority of a role and `Finish` ends a grant; and `Rights_Admin`, whose `Allow` sets the policy.
-Requests:: `Create_Endpoint`, `Standard_Output` and the privileged roles that it holds (`Clock_Admin_Service`, so far), as roles of its command declaration.
-Used by:: `init`, which launches it on a first boot, with the clock's `Clock_Admin` interface as the role `Clock_Admin_Service`, and gives the first user a policy of `elevate` for every category (#550). `petal` will ask it for a command's privileged roles (#551).
+Requests:: `Create_Endpoint`, `Standard_Output` and the privileged roles that it holds (`Clock_Admin_Service` and `System_Observer_Service`, so far), as roles of its command declaration.
+Used by:: `init`, which launches it on a first boot and gives the first user a policy of `elevate` for every category (#550). Its roles are the clock's `Clock_Admin` interface, and an observer of the store's root bank, from `observe` (#198). `petal` asks it for a command's privileged roles (see <<sudo>>).
 
-* *Init keeps no privileged cap.* It deletes its copies of `Clock_Admin` once the broker has it, and of `Rights_Admin` once the first user's policy is set.
+* *Init keeps no privileged cap.* It deletes its copies of `Clock_Admin` and the root bank's observer once the broker has them, and of `Rights_Admin` once the first user's policy is set.
   Before that it checks the policy, through the first user's `User` cap: an ordinary request for the clock's admin role is refused, and one under `sudo` is granted (`rights: policy checked` on the console).
 * *A policy is a mode for a user and a category:* `none` (the default), `elevate`, which is for a launch under `sudo`, and `granted`, for any launch.
   A policy for a category covers the categories below it (`hardware` covers `hardware.ports`), `*` covers all of them, and the most specific policy wins.
 * *The user is who the `User` cap says.* The broker asks the cap its name.
   A cap can't be forged, and holding it is being that user.
 * *A grant is a proxy that the broker serves.* There is no operation yet to derive a revocable cap from an arbitrary one, so the cap that `Request` returns is the broker's own endpoint for the role's interface, which forwards each call to the cap that it holds.
-  `Finish` marks the grant revoked, and a call through a revoked grant answers 0 and does nothing.
+  `Finish` marks the grant revoked, and a call through a revoked grant fails.
   Grants are never numbered again, so a copy of a revoked grant stays dead.
-* *Failures are results, not exceptions.* A server of the kernel target has no exception handler, so an exception in an operation ends the server.
-  `Request` returns no cap, `Allow` returns 0, and a revoked proxy answers 0.
+  Releasing a grant of the system observer ends that grant, as `Finish` does, and not the observer that the broker holds.
+* *A refusal is a result.* `Request` returns no cap, and `Allow` returns 0.
 * *Only the user that a grant was made to can end it.*
 * *A restore revokes every grant,* because elevation comes from an authentication, and a restore ends authentication (ADR 0018).
-* *It writes a line to standard output for every request,* with the user, the role, its category, whether it was under `sudo`, and whether it was granted.
+* *It writes a line to standard output for every request,* with the user, the role, its category, whether it was under `sudo`, and whether it was granted:
+  `rights: alice asked for System_Observer_Service (observe) with sudo: granted`.
 * *The policy and the grants are in the process's memory,* so they persist with it.
 
 === `window-terminal`
