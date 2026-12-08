@@ -6,6 +6,7 @@ with Rose.Limits;
 
 with Mem.Calls;
 with Mem.Change_Table;
+with Mem.Own_Pages;
 with Mem.Page_Log;
 with Mem.Page_Table;
 with Mem.Physical_Map;
@@ -18,17 +19,47 @@ package body Mem.Log_Index is
    use type Rose.Addresses.Virtual_Page_Address;
    use type Rose.Checkpoints.Header_Page_Flags;
 
-   subtype Real_Process_Id is
-     Process_Id range 1 .. Rose.Limits.Mem_Process_Entries;
+   subtype Real_Process_Id is Process_Id range 1 .. Process_Id'Last;
 
    type Directory_Array is array (Real_Process_Id) of Word_32;
 
-   Directories     : Directory_Array := (others => 0);
+   Directories_Base     : constant := 16#1400_0000#;
+   New_Directories_Base : constant := 16#1410_0000#;
+   --  Each has room for every process id, 256 KB, after the tables of
+   --  shared pages (Mem.Shared_Pages), which end at 16#1330_0000#. mem
+   --  maps pages for them as processes are added (Add_Entries), so they
+   --  aren't sized from the limit on processes (#1466).
+
+   Directories     : Directory_Array
+     with Import, Address => System'To_Address (Directories_Base);
    --  The log page of each process's index directory in the last
    --  committed checkpoint, or 0.
 
-   New_Directories : Directory_Array := (others => 0);
+   New_Directories : Directory_Array
+     with Import, Address => System'To_Address (New_Directories_Base);
    --  The same, for the checkpoint being written.
+
+   Directories_Table     : Mem.Own_Pages.Own_Table :=
+                             (Base   =>
+                                System'To_Address (Directories_Base),
+                              Mapped => 0);
+   New_Directories_Table : Mem.Own_Pages.Own_Table :=
+                             (Base   =>
+                                System'To_Address (New_Directories_Base),
+                              Mapped => 0);
+
+   Last_Entry : Process_Id := 0;
+   --  Directories and New_Directories have pages for 1 .. Last_Entry, and
+   --  mem reads and writes no others.
+
+   function Has_Entry (Process : Process_Id) return Boolean
+   is (Process in 1 .. Last_Entry);
+
+   procedure Copy_Directories (Commit : Boolean);
+   --  If Commit, copy New_Directories to Directories, and otherwise
+   --  Directories to New_Directories: only the entries that have pages,
+   --  and entry by entry, since the arrays are as large as the address
+   --  range they have.
 
    Entries_Per_Page : constant := Rose.Checkpoints.Index_Entries_Per_Page;
 
@@ -159,6 +190,34 @@ package body Mem.Log_Index is
    --  Slot has just been used.
 
    -----------------
+   -- Add_Entries --
+   -----------------
+
+   procedure Add_Entries
+     (Last    : Process_Id;
+      Success : out Boolean)
+   is
+      Bytes : constant Natural := Natural (Last) * 4 + 4;
+      --  Entry 0 isn't used, but has its place.
+   begin
+      Success := True;
+      if Last <= Last_Entry then
+         return;
+      end if;
+
+      Mem.Own_Pages.Extend (Directories_Table, Bytes, Success);
+      if Success then
+         Mem.Own_Pages.Extend (New_Directories_Table, Bytes, Success);
+      end if;
+
+      --  The new pages are zeros, and a 0 entry has nothing in the log.
+
+      if Success then
+         Last_Entry := Last;
+      end if;
+   end Add_Entries;
+
+   -----------------
    -- Add_Pending --
    -----------------
 
@@ -193,6 +252,21 @@ package body Mem.Log_Index is
       Touch (Slot);
    end Add_Pending;
 
+   ----------------------
+   -- Copy_Directories --
+   ----------------------
+
+   procedure Copy_Directories (Commit : Boolean) is
+   begin
+      for Process in 1 .. Last_Entry loop
+         if Commit then
+            Directories (Process) := New_Directories (Process);
+         else
+            New_Directories (Process) := Directories (Process);
+         end if;
+      end loop;
+   end Copy_Directories;
+
    ---------------
    -- Copy_Page --
    ---------------
@@ -214,7 +288,7 @@ package body Mem.Log_Index is
    procedure End_Checkpoint (Committed : Boolean) is
    begin
       if Committed then
-         Directories := New_Directories;
+         Copy_Directories (Commit => True);
          Rewrite_Count := 0;
 
          --  The index names every page that the table of changes did
@@ -222,7 +296,7 @@ package body Mem.Log_Index is
 
          Mem.Change_Table.Clear;
       else
-         New_Directories := Directories;
+         Copy_Directories (Commit => False);
       end if;
 
       for Item of Cache loop
@@ -354,7 +428,7 @@ package body Mem.Log_Index is
       --  Is_Available also opens the Page_Log client, which nothing
       --  else has done yet on a boot that restores a checkpoint.
 
-      if Process not in Real_Process_Id
+      if not Has_Entry (Process)
         or else Directories (Process) = 0
         or else not Mem.Page_Log.Is_Available
       then
@@ -394,7 +468,7 @@ package body Mem.Log_Index is
 
    procedure Forget (Process : Process_Id) is
    begin
-      if Process in Real_Process_Id then
+      if Has_Entry (Process) then
          Directories (Process) := 0;
          New_Directories (Process) := 0;
       end if;
@@ -455,7 +529,7 @@ package body Mem.Log_Index is
       return Boolean
    is
    begin
-      if Process not in Real_Process_Id
+      if not Has_Entry (Process)
         or else Directories (Process) = 0
         or else Log_Page = 0
       then
@@ -638,7 +712,7 @@ package body Mem.Log_Index is
    begin
       Success := True;
 
-      if Process not in Real_Process_Id
+      if not Has_Entry (Process)
         or else Directories (Process) = 0
       then
          return;
@@ -690,7 +764,7 @@ package body Mem.Log_Index is
       return Rose.Words.Word_32
    is
    begin
-      if Process in Real_Process_Id then
+      if Has_Entry (Process) then
          return New_Directories (Process);
       else
          return 0;
@@ -706,7 +780,7 @@ package body Mem.Log_Index is
       Directory : Rose.Words.Word_32)
    is
    begin
-      if Process in Real_Process_Id then
+      if Has_Entry (Process) then
          Directories (Process) := Directory;
          New_Directories (Process) := Directory;
       end if;
@@ -800,7 +874,7 @@ package body Mem.Log_Index is
       --  The process whose directory is in Directory.
 
    begin
-      New_Directories := Directories;
+      Copy_Directories (Commit => False);
       Success := True;
 
       if Key = No_Key then
@@ -830,7 +904,7 @@ package body Mem.Log_Index is
 
       Key := Next_Key (Before_First);
       while Success and then Key /= No_Key loop
-         if Process_Of (Key) not in Real_Process_Id then
+         if not Has_Entry (Process_Of (Key)) then
             Rose.Console_IO.Put_Line ("mem: index: bad process id");
             Success := False;
             return;
