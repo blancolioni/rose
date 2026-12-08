@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-02
-- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2)
+- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2); #198, step D3 (2026-12-08): a command takes the system observer as an optional role (section 2)
 - **Related:** #1341 (this decision), #198 (`ps` and `stats`), #1266 (inspecting another process's caps), #1038 (`caps`), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0048](0048-records-and-views.md) (records), [ADR 0049](0049-text-renderings.md) (text renderings)
 
 ## Context
@@ -46,6 +46,7 @@ role Processes.Observing_Service : Processes.Observing;
 
 - **Petal gives the session and user observers** from the banks it already holds (#517): it asks each bank for its token, and `observe` for an observer of it. They're public: a user can always see their own processes.
 - **The system observer is categorised,** and comes from the rights broker (ADR 0021): `sudo observe ps`. Seeing every user's processes, and how the system's servers are arranged, is an administrator's authority. Init gives the broker an observer of the root bank, which the broker hands out through a forwarding object it can revoke, as it does for the clock.
+- **A command takes the system observer as optional** (amended, #198; ADR 0021, section 1). It also takes the session observer, and uses the system observer if it was given one. So a plain `ps` lists its own session, and `sudo observe ps` lists every process, with one command and no flag. Releasing a grant of the system observer ends the grant, as the command's end does, and not the broker's observer.
 - **The roles carry the observer itself** (amended, #198), not the bank's authority: a command needs one cap, and the broker can revoke it.
 - **Petal reaches `observe` through `Processes.Observing_Service`** (amended, #198), which init gives the supervisor, and the supervisor passes down to each session, as it does the statistics. It is public, since `Observe` gives nothing without a bank's token.
 - **Each command gets its own observer** (amended, #198). Petal asks `observe` for one when it launches a command with the role, and releases it when the command ends. An observer is a `Common.Resource`, so a command given a shared one could release it for every command after it, and a command that has ended keeps nothing. Petal keeps its bank's token, and asks the bank again if `observe` refuses it, as it does after a restore.

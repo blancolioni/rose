@@ -1,15 +1,18 @@
 command Rose.Core.Ps
   : Streams.Standard_Output (Core.Processes.Process_Info),
-    Time.Clock_Service, Processes.Session_Observer_Service
-  with Summary     => "Write the processes of the session.",
+    Time.Clock_Service, Processes.Session_Observer_Service,
+    optional Processes.System_Observer_Service
+  with Summary     => "Write the processes of the session, or all of them.",
        Description => """
           Ps writes a Core.Processes.Process_Info record for each process
-          that its observer sees: petal, and the commands it runs. Each
+          that its observer sees: petal, and the commands it runs, or,
+          under "sudo observe", every process in the system. Each
           gives the process's name and state, the time it has run, the
           calls it has made and the messages it has been sent, its page
           faults, the memory mapped for it and the storage reserved for
           it, and its banks. The observer is the observe server's, of
-          petal's own bank (ADR 0054, sections 1 and 3), and each field is
+          petal's own bank, or of the root bank, which the rights broker
+          grants (ADR 0054, sections 1 to 3), and each field is
           read from the kernel, the memory server and the store when ps
           asks for it. A process that ends while ps reads it is left out.
           At the console, the records are shown as a table.

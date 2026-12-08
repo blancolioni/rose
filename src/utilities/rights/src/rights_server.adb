@@ -1,12 +1,15 @@
 with Ada.Text_IO;
 
+with Rose.Objects;
 with Rose.Server;
 with Rose.Words;
 
+with Rose.Interfaces.Objects;
+with Rose.Interfaces.Processes.Observer.Client;
+with Rose.Interfaces.Processes.Observer.Server;
+with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Time.Clock_Admin.Client;
 with Rose.Interfaces.Time.Clock_Admin.Server;
-with Rose.Interfaces.Objects;
-with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Users.Rights.Server;
 with Rose.Interfaces.Users.Rights_Admin.Server;
 with Rose.Interfaces.Users.User;
@@ -15,21 +18,33 @@ with Rights_Policy;
 
 package body Rights_Server is
 
+   use type Rose.Capabilities.Capability;
    use type Rose.Words.Word;
 
    package Clock_Admin_Server renames Rose.Interfaces.Time.Clock_Admin.Server;
+   package Observer_Server renames Rose.Interfaces.Processes.Observer.Server;
 
    --  The roles that the broker holds are the ones that it declares
    --  (rose-core-rights.idl), each with the proxy that a grant of it is,
    --  and a category (ADR 0021, section 1). The category is in the
-   --  role's declaration (interfaces/clock_admin_service.idl), where
-   --  petal reads it from the command's metadata. That metadata is a
-   --  section of the executable that isn't loaded into the process, so
-   --  the broker has its own copy, here. The broker's copy is the one
-   --  that decides.
+   --  role's declaration (interfaces/time-clock_admin_service.idl and
+   --  interfaces/processes-system_observer_service.idl), where petal
+   --  reads it from the command's metadata. That metadata is a section of
+   --  the executable that isn't loaded into the process, so the broker
+   --  has its own copy, here. The broker's copy is the one that decides.
 
-   Clock_Role     : constant String := "Clock_Admin_Service";
-   Clock_Category : constant String := "time";
+   type Role_Kind is (No_Role, Clock_Role, Observer_Role);
+
+   function Role_Of (Name : String) return Role_Kind
+   is (if Name = "Clock_Admin_Service" then Clock_Role
+       elsif Name = "System_Observer_Service" then Observer_Role
+       else No_Role);
+
+   function Category_Of (Role : Role_Kind) return String
+   is (case Role is
+          when No_Role       => "",
+          when Clock_Role    => "time",
+          when Observer_Role => "observe");
 
    --  The broker serves Rights, and takes the restore notice, through one
    --  object, and Rights_Admin through another.
@@ -81,10 +96,11 @@ package body Rights_Server is
    --  serves and forwards to the cap that it holds. A server can't take
    --  back the caps of one object yet (#769), so the broker revokes a
    --  grant by failing its calls. Each grant is a new object, which is
-   --  never attached again, so a copy of a revoked grant stays dead.
+   --  never attached again, so a copy of a revoked grant stays dead. The
+   --  table keeps who each grant was made to, and the proxy its number,
+   --  and a proxy works only while the grant of its number is live.
 
-   type Grant_Object is
-     new Clock_Admin_Server.Clock_Admin_Interface with
+   type Grant_Record is
       record
          Live      : Boolean := False;
          Number    : Rose.Words.Word := 0;
@@ -92,47 +108,123 @@ package body Rights_Server is
          User_Last : Natural := 0;
       end record;
 
-   overriding function Clock_Cap
-     (Item : in out Grant_Object)
-      return Rose.Capabilities.Capability;
-
-   overriding function Clock_Admin_Cap
-     (Item : in out Grant_Object)
-      return Rose.Capabilities.Capability;
-
-   overriding function Monotonic
-     (Item : in out Grant_Object)
-      return Rose.Words.Word_64;
-
-   overriding function Realtime
-     (Item : in out Grant_Object)
-      return Rose.Words.Word_64;
-
-   overriding function Realtime_Is_Trusted
-     (Item : in out Grant_Object)
-      return Boolean;
-
-   overriding procedure Set_Realtime
-     (Item        : in out Grant_Object;
-      Nanoseconds : Rose.Words.Word_64);
-
-   procedure Check (Item : Grant_Object'Class);
-   --  Fail the call if Item has been revoked.
-
-   type Grant_Access is access all Grant_Object;
-
    Max_Grants : constant := 64;
    --  The most grants that are live at once.
 
-   Grants      : array (1 .. Max_Grants) of Grant_Access;
+   Grants      : array (1 .. Max_Grants) of Grant_Record;
    Next_Number : Rose.Words.Word := 1;
    --  The number of the next grant, which the requester is given, to
    --  finish it with.
 
-   Context    : Rose.Server.Server_Context;
-   The_Broker : aliased Broker_Object;
-   The_Admin  : aliased Admin_Object;
-   Real_Clock : Rose.Interfaces.Time.Clock_Admin.Client.Clock_Admin_Client;
+   procedure Check (Number : Rose.Words.Word);
+   --  Fail the call if the grant Number has been revoked.
+
+   --  A grant of Clock_Admin_Service.
+
+   type Clock_Grant is
+     new Clock_Admin_Server.Clock_Admin_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Clock_Cap
+     (Item : in out Clock_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Clock_Admin_Cap
+     (Item : in out Clock_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Monotonic
+     (Item : in out Clock_Grant)
+      return Rose.Words.Word_64;
+
+   overriding function Realtime
+     (Item : in out Clock_Grant)
+      return Rose.Words.Word_64;
+
+   overriding function Realtime_Is_Trusted
+     (Item : in out Clock_Grant)
+      return Boolean;
+
+   overriding procedure Set_Realtime
+     (Item        : in out Clock_Grant;
+      Nanoseconds : Rose.Words.Word_64);
+
+   type Clock_Grant_Access is access all Clock_Grant;
+
+   --  A grant of System_Observer_Service (ADR 0054, section 2). Release
+   --  ends the grant, as Finish does, and not the observer that the
+   --  broker holds.
+
+   type Observer_Grant is
+     new Observer_Server.Observer_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Resource_Cap
+     (Item : in out Observer_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Observer_Cap
+     (Item : in out Observer_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Release (Item : in out Observer_Grant);
+
+   overriding function Next_Process
+     (Item  : in out Observer_Grant;
+      After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id;
+
+   overriding function Process_Name
+     (Item    : in out Observer_Grant;
+      Process : Rose.Objects.Object_Id)
+      return String;
+
+   overriding procedure Get_State
+     (Item     : in out Observer_Grant;
+      Process  : Rose.Objects.Object_Id;
+      State    : out Rose.Words.Word;
+      Priority : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Faults   : out Rose.Words.Word);
+
+   overriding procedure Get_Times
+     (Item      : in out Observer_Grant;
+      Process   : Rose.Objects.Object_Id;
+      CPU_Ticks : out Rose.Words.Word_64;
+      Age_Ticks : out Rose.Words.Word_64);
+
+   overriding procedure Get_Messages
+     (Item        : in out Observer_Grant;
+      Process     : Rose.Objects.Object_Id;
+      Invocations : out Rose.Words.Word_64;
+      Received    : out Rose.Words.Word_64);
+
+   overriding procedure Get_Pages
+     (Item     : in out Observer_Grant;
+      Process  : Rose.Objects.Object_Id;
+      Resident : out Rose.Words.Word_64;
+      Reserved : out Rose.Words.Word_64);
+
+   overriding procedure Get_Banks
+     (Item        : in out Observer_Grant;
+      Process     : Rose.Objects.Object_Id;
+      Bank        : out Rose.Words.Word;
+      Parent_Bank : out Rose.Words.Word);
+
+   type Observer_Grant_Access is access all Observer_Grant;
+
+   Context       : Rose.Server.Server_Context;
+   The_Broker    : aliased Broker_Object;
+   The_Admin     : aliased Admin_Object;
+   Real_Clock    : Rose.Interfaces.Time.Clock_Admin.Client.Clock_Admin_Client;
+   Real_Observer : Rose.Interfaces.Processes.Observer.Client.Observer_Client;
+   Have_Observer : Boolean := False;
+   --  The observer of the root bank, which init gives the broker, or none
+   --  if observe isn't running.
 
    function Find_Grant (Number : Rose.Words.Word) return Natural;
    --  The index in Grants of the live grant Number, or 0.
@@ -203,9 +295,9 @@ package body Rights_Server is
    -- Check --
    -----------
 
-   procedure Check (Item : Grant_Object'Class) is
+   procedure Check (Number : Rose.Words.Word) is
    begin
-      if not Item.Live then
+      if Find_Grant (Number) = 0 then
          raise Constraint_Error with "rights: the grant was revoked";
       end if;
    end Check;
@@ -215,7 +307,7 @@ package body Rights_Server is
    ---------------------
 
    overriding function Clock_Admin_Cap
-     (Item : in out Grant_Object)
+     (Item : in out Clock_Grant)
       return Rose.Capabilities.Capability
    is (Clock_Admin_Server.Cap_Of (Context, Item));
 
@@ -224,7 +316,7 @@ package body Rights_Server is
    ---------------
 
    overriding function Clock_Cap
-     (Item : in out Grant_Object)
+     (Item : in out Clock_Grant)
       return Rose.Capabilities.Capability
    is (Clock_Admin_Server.Cap_Of
          (Context, Item, Rose.Interfaces.Time.Clock_Admin.Clock_Interface));
@@ -233,9 +325,17 @@ package body Rights_Server is
    -- Create_Server --
    -------------------
 
-   procedure Create_Server (Clock_Admin : Rose.Capabilities.Capability) is
+   procedure Create_Server
+     (Clock_Admin : Rose.Capabilities.Capability;
+      Observer    : Rose.Capabilities.Capability)
+   is
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
+      if Observer /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Processes.Observer.Client.Open
+           (Real_Observer, Observer);
+         Have_Observer := True;
+      end if;
       Rose.Interfaces.Users.Rights.Server.Publish (Context, The_Broker'Access);
       Rose.Interfaces.Users.Rights_Admin.Server
         .Attach (Context, The_Admin'Access);
@@ -250,8 +350,7 @@ package body Rights_Server is
    function Find_Grant (Number : Rose.Words.Word) return Natural is
    begin
       for Index in Grants'Range loop
-         if Grants (Index) /= null
-           and then Grants (Index).Live
+         if Grants (Index).Live
            and then Grants (Index).Number = Number
          then
             return Index;
@@ -290,6 +389,83 @@ package body Rights_Server is
       end if;
    end Finish;
 
+   ---------------
+   -- Get_Banks --
+   ---------------
+
+   overriding procedure Get_Banks
+     (Item        : in out Observer_Grant;
+      Process     : Rose.Objects.Object_Id;
+      Bank        : out Rose.Words.Word;
+      Parent_Bank : out Rose.Words.Word)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_Banks (Process, Bank, Parent_Bank);
+   end Get_Banks;
+
+   ------------------
+   -- Get_Messages --
+   ------------------
+
+   overriding procedure Get_Messages
+     (Item        : in out Observer_Grant;
+      Process     : Rose.Objects.Object_Id;
+      Invocations : out Rose.Words.Word_64;
+      Received    : out Rose.Words.Word_64)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_Messages (Process, Invocations, Received);
+   end Get_Messages;
+
+   ---------------
+   -- Get_Pages --
+   ---------------
+
+   overriding procedure Get_Pages
+     (Item     : in out Observer_Grant;
+      Process  : Rose.Objects.Object_Id;
+      Resident : out Rose.Words.Word_64;
+      Reserved : out Rose.Words.Word_64)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_Pages (Process, Resident, Reserved);
+   end Get_Pages;
+
+   ---------------
+   -- Get_State --
+   ---------------
+
+   overriding procedure Get_State
+     (Item     : in out Observer_Grant;
+      Process  : Rose.Objects.Object_Id;
+      State    : out Rose.Words.Word;
+      Priority : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Faults   : out Rose.Words.Word)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_State (Process, State, Priority, Flags, Faults);
+   end Get_State;
+
+   ---------------
+   -- Get_Times --
+   ---------------
+
+   overriding procedure Get_Times
+     (Item      : in out Observer_Grant;
+      Process   : Rose.Objects.Object_Id;
+      CPU_Ticks : out Rose.Words.Word_64;
+      Age_Ticks : out Rose.Words.Word_64)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_Times (Process, CPU_Ticks, Age_Ticks);
+   end Get_Times;
+
    -------------------
    -- Get_User_Name --
    -------------------
@@ -323,24 +499,61 @@ package body Rights_Server is
    ---------------
 
    overriding function Monotonic
-     (Item : in out Grant_Object)
+     (Item : in out Clock_Grant)
       return Rose.Words.Word_64
    is
    begin
-      Check (Item);
+      Check (Item.Number);
       return Real_Clock.Monotonic;
    end Monotonic;
+
+   ------------------
+   -- Next_Process --
+   ------------------
+
+   overriding function Next_Process
+     (Item  : in out Observer_Grant;
+      After : Rose.Objects.Object_Id)
+      return Rose.Objects.Object_Id
+   is
+   begin
+      Check (Item.Number);
+      return Real_Observer.Next_Process (After);
+   end Next_Process;
+
+   ------------------
+   -- Observer_Cap --
+   ------------------
+
+   overriding function Observer_Cap
+     (Item : in out Observer_Grant)
+      return Rose.Capabilities.Capability
+   is (Observer_Server.Cap_Of (Context, Item));
+
+   ------------------
+   -- Process_Name --
+   ------------------
+
+   overriding function Process_Name
+     (Item    : in out Observer_Grant;
+      Process : Rose.Objects.Object_Id)
+      return String
+   is
+   begin
+      Check (Item.Number);
+      return Real_Observer.Process_Name (Process);
+   end Process_Name;
 
    --------------
    -- Realtime --
    --------------
 
    overriding function Realtime
-     (Item : in out Grant_Object)
+     (Item : in out Clock_Grant)
       return Rose.Words.Word_64
    is
    begin
-      Check (Item);
+      Check (Item.Number);
       return Real_Clock.Realtime;
    end Realtime;
 
@@ -349,13 +562,24 @@ package body Rights_Server is
    -------------------------
 
    overriding function Realtime_Is_Trusted
-     (Item : in out Grant_Object)
+     (Item : in out Clock_Grant)
       return Boolean
    is
    begin
-      Check (Item);
+      Check (Item.Number);
       return Real_Clock.Realtime_Is_Trusted;
    end Realtime_Is_Trusted;
+
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Observer_Grant) is
+      Index : constant Natural := Find_Grant (Item.Number);
+   begin
+      Check (Item.Number);
+      Revoke (Index);
+   end Release;
 
    -------------
    -- Request --
@@ -374,13 +598,19 @@ package body Rights_Server is
       --  Role_Name is the request's buffer, so copy it before this
       --  process makes an invocation of its own.
 
-      Role    : constant String (1 .. Role_Name'Length) := Role_Name;
-      Name    : String (1 .. Rights_Policy.Max_User_Length);
-      Last    : Natural;
-      Asked   : constant Boolean := Elevate /= 0;
-      Known   : constant Boolean := Role = Clock_Role;
-      Allowed : Boolean := False;
-      Slot    : Natural := 0;
+      Role     : constant String (1 .. Role_Name'Length) := Role_Name;
+      Kind     : constant Role_Kind := Role_Of (Role);
+      Category : constant String := Category_Of (Kind);
+      Name     : String (1 .. Rights_Policy.Max_User_Length);
+      Last     : Natural;
+      Asked    : constant Boolean := Elevate /= 0;
+      Held     : constant Boolean :=
+                   Kind = Clock_Role
+                   or else (Kind = Observer_Role and then Have_Observer);
+      --  The broker holds the role's cap: the observer only if observe
+      --  is running.
+      Allowed  : Boolean := False;
+      Slot     : Natural := 0;
 
       procedure Report (Outcome : String);
       --  Write a line for the request on standard output (ADR 0021,
@@ -399,8 +629,8 @@ package body Rights_Server is
             Ada.Text_IO.Put ("(unknown user)");
          end if;
          Ada.Text_IO.Put (" asked for " & Role);
-         if Known then
-            Ada.Text_IO.Put (" (" & Clock_Category & ")");
+         if Kind /= No_Role then
+            Ada.Text_IO.Put (" (" & Category & ")");
          end if;
          if Asked then
             Ada.Text_IO.Put (" with sudo");
@@ -415,8 +645,8 @@ package body Rights_Server is
 
       Get_User_Name (User, Name, Last);
 
-      if Known and then Last > 0 then
-         case Rights_Policy.Lookup (Name (1 .. Last), Clock_Category) is
+      if Held and then Last > 0 then
+         case Rights_Policy.Lookup (Name (1 .. Last), Category) is
             when Rights_Policy.None     => Allowed := False;
             when Rights_Policy.Elevate  => Allowed := Asked;
             when Rights_Policy.Granted  => Allowed := True;
@@ -429,7 +659,7 @@ package body Rights_Server is
       end if;
 
       for Index in Grants'Range loop
-         if Grants (Index) = null or else not Grants (Index).Live then
+         if not Grants (Index).Live then
             Slot := Index;
             exit;
          end if;
@@ -440,24 +670,53 @@ package body Rights_Server is
          return;
       end if;
 
-      --  A new object for every grant: the revoked one in this slot, if
-      --  there was one, stays attached, and keeps failing its calls.
-
       Grants (Slot) :=
-        new Grant_Object'
-          (Live      => True,
-           Number    => Next_Number,
-           User      => (others => ' '),
-           User_Last => Last);
+        (Live      => True,
+         Number    => Next_Number,
+         User      => (others => ' '),
+         User_Last => Last);
       Grants (Slot).User (1 .. Last) := Name (1 .. Last);
-      Clock_Admin_Server.Attach (Context, Grants (Slot));
+
+      --  A new proxy for every grant: a revoked one stays attached, and
+      --  keeps failing its calls.
+
+      case Kind is
+         when Clock_Role =>
+            declare
+               Proxy : constant Clock_Grant_Access :=
+                         new Clock_Grant'(Number => Next_Number);
+            begin
+               Clock_Admin_Server.Attach (Context, Proxy);
+               Granted := Clock_Admin_Server.Cap_Of (Context, Proxy.all);
+            end;
+         when Observer_Role =>
+            declare
+               Proxy : constant Observer_Grant_Access :=
+                         new Observer_Grant'(Number => Next_Number);
+            begin
+               Observer_Server.Attach (Context, Proxy);
+               Granted := Observer_Server.Cap_Of (Context, Proxy.all);
+            end;
+         when No_Role =>
+            null;
+      end case;
 
       Grant := Next_Number;
-      Granted := Clock_Admin_Server.Cap_Of (Context, Grants (Slot).all);
       Next_Number := Next_Number + 1;
 
       Report ("granted");
    end Request;
+
+   ------------------
+   -- Resource_Cap --
+   ------------------
+
+   overriding function Resource_Cap
+     (Item : in out Observer_Grant)
+      return Rose.Capabilities.Capability
+   is (Observer_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Processes.Observer.Resource_Interface));
 
    --------------------
    -- Restorable_Cap --
@@ -480,7 +739,7 @@ package body Rights_Server is
       --  authentication (ADR 0018), so it ends every grant.
 
       for Index in Grants'Range loop
-         if Grants (Index) /= null and then Grants (Index).Live then
+         if Grants (Index).Live then
             Revoke (Index);
          end if;
       end loop;
@@ -527,11 +786,11 @@ package body Rights_Server is
    ------------------
 
    overriding procedure Set_Realtime
-     (Item        : in out Grant_Object;
+     (Item        : in out Clock_Grant;
       Nanoseconds : Rose.Words.Word_64)
    is
    begin
-      Check (Item);
+      Check (Item.Number);
       Real_Clock.Set_Realtime (Nanoseconds);
    end Set_Realtime;
 

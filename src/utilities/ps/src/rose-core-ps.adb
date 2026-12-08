@@ -1,5 +1,6 @@
 with Ada.Strings.Unbounded;
 
+with Rose.Capabilities;
 with Rose.Objects;
 with Rose.Words;
 
@@ -13,8 +14,11 @@ procedure Rose.Core.Ps
    Clock_Service            : in out
      Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Session_Observer_Service : in out
+     Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+   System_Observer_Service  : in out
      Rose.Interfaces.Processes.Observer.Observer_Object'Class)
 is
+   use type Rose.Capabilities.Capability;
    use type Rose.Objects.Object_Id;
    use type Rose.Words.Word;
    use type Rose.Words.Word_64;
@@ -49,29 +53,64 @@ is
    --  The kernel's State, with the reason for a blocked process from its
    --  Flags.
 
-   procedure Put (Process : Rose.Objects.Object_Id);
+   procedure List
+     (Observer : in out
+        Rose.Interfaces.Processes.Observer.Observer_Object'Class);
+   --  Write a record for each process that Observer sees.
+
+   procedure Put
+     (Observer : in out
+        Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+      Process  : Rose.Objects.Object_Id);
    --  Write Process's record. Raises Invocation_Error if it has ended.
+
+   ----------
+   -- List --
+   ----------
+
+   procedure List
+     (Observer : in out
+        Rose.Interfaces.Processes.Observer.Observer_Object'Class)
+   is
+      Process : Rose.Objects.Object_Id := Observer.Next_Process (0);
+   begin
+      while Process /= 0 loop
+
+         --  A process that ends while ps reads it is left out: the
+         --  observer refuses it as it does one that doesn't exist, and
+         --  the next is still the one after its object id.
+
+         begin
+            Put (Observer, Process);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+         Process := Observer.Next_Process (Process);
+      end loop;
+   end List;
 
    ---------
    -- Put --
    ---------
 
-   procedure Put (Process : Rose.Objects.Object_Id) is
-      Name : constant String :=
-               Session_Observer_Service.Process_Name (Process);
+   procedure Put
+     (Observer : in out
+        Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+      Process  : Rose.Objects.Object_Id)
+   is
+      Name : constant String := Observer.Process_Name (Process);
       State, Priority, Flags, Faults : Rose.Words.Word;
       CPU_Ticks, Age_Ticks           : Rose.Words.Word_64;
       Invocations, Received          : Rose.Words.Word_64;
       Resident, Reserved             : Rose.Words.Word_64;
       Bank, Parent_Bank              : Rose.Words.Word;
    begin
-      Session_Observer_Service.Get_State
-        (Process, State, Priority, Flags, Faults);
-      Session_Observer_Service.Get_Times (Process, CPU_Ticks, Age_Ticks);
-      Session_Observer_Service.Get_Messages
-        (Process, Invocations, Received);
-      Session_Observer_Service.Get_Pages (Process, Resident, Reserved);
-      Session_Observer_Service.Get_Banks (Process, Bank, Parent_Bank);
+      Observer.Get_State (Process, State, Priority, Flags, Faults);
+      Observer.Get_Times (Process, CPU_Ticks, Age_Ticks);
+      Observer.Get_Messages (Process, Invocations, Received);
+      Observer.Get_Pages (Process, Resident, Reserved);
+      Observer.Get_Banks (Process, Bank, Parent_Bank);
 
       Standard_Output.Put
         (Processes.Process_Info'
@@ -133,22 +172,16 @@ is
       end case;
    end State_Of;
 
-   Process : Rose.Objects.Object_Id :=
-               Session_Observer_Service.Next_Process (0);
-
 begin
-   while Process /= 0 loop
 
-      --  A process that ends while ps reads it is left out: the observer
-      --  refuses it as it does one that doesn't exist, and the next is
-      --  still the one after its object id.
+   --  The system observer is optional: petal gives it only under "sudo
+   --  observe", and the null cap otherwise (ADR 0021, section 3).
 
-      begin
-         Put (Process);
-      exception
-         when Rose.Interfaces.Objects.Invocation_Error =>
-            null;
-      end;
-      Process := Session_Observer_Service.Next_Process (Process);
-   end loop;
+   if System_Observer_Service.Observer_Cap
+     /= Rose.Capabilities.Null_Capability
+   then
+      List (System_Observer_Service);
+   else
+      List (Session_Observer_Service);
+   end if;
 end Rose.Core.Ps;
