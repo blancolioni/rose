@@ -10,3 +10,7 @@
 	path = src/library/leander/skit
 	url = https://github.com/blancolioni/skit.git
 	branch = main
+[submodule "src/library/raven/raven"]
+	path = src/library/raven/raven
+	url = https://github.com/blancolioni/raven.git
+	branch = main

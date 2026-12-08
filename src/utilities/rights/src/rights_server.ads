@@ -7,9 +7,13 @@ package Rights_Server is
    --  asks. The policy and the grants are in the process's memory, so
    --  they persist with it.
 
-   procedure Create_Server (Clock_Admin : Rose.Capabilities.Capability);
+   procedure Create_Server
+     (Clock_Admin : Rose.Capabilities.Capability;
+      Observer    : Rose.Capabilities.Capability);
    --  Serve Rights and Rights_Admin. Clock_Admin is the cap of the clock's
-   --  admin interface, which the role Clock_Admin_Service grants.
+   --  admin interface, which the role Clock_Admin_Service grants, and
+   --  Observer an observer of the root bank, which the role
+   --  System_Observer_Service grants, or the null cap if there is none.
 
    function Rights_Cap return Rose.Capabilities.Capability;
    function Admin_Cap return Rose.Capabilities.Capability;

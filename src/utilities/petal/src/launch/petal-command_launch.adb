@@ -3088,7 +3088,19 @@ package body Petal.Command_Launch is
                   Caps (Role.Cap_Index + 1) :=
                     Rose.Capabilities.Null_Capability;
                when Other_Role_Cap =>
-                  if Is_Categorised (Role) then
+
+                  --  An optional role is asked for only if sudo named its
+                  --  category, and is otherwise the null cap, which the
+                  --  command checks for (ADR 0021, section 3).
+
+                  if Is_Categorised (Role)
+                    and then Role.Optional
+                    and then not Petal.Privileges.Covered
+                                   (Sudo, Value (Item, Role.Category))
+                  then
+                     Caps (Role.Cap_Index + 1) :=
+                       Rose.Capabilities.Null_Capability;
+                  elsif Is_Categorised (Role) then
                      Request_Role (Role, Caps (Role.Cap_Index + 1));
                   else
                      Fail ("petal cannot supply role "

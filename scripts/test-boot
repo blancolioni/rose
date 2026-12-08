@@ -410,9 +410,33 @@ wait_for_console '"name": *"ps"' 30 "$mark" \
     || { console_since "$mark"; fail "ps did not list itself"; }
 console_since "$mark" | grep -q '"name": *"petal"' \
     || { console_since "$mark"; fail "ps did not list petal"; }
+if console_since "$mark" | grep -q '"name": *"idle"'; then
+    console_since "$mark"
+    fail "ps listed idle, which isn't in the session"
+fi
 if console_since "$mark" | grep -q "^petal: "; then
     console_since "$mark"
     fail "petal reported an error running ps"
+fi
+
+# Under sudo observe, ps lists every process (ADR 0054, section 2): it
+# takes the system observer as an optional role (ADR 0021, section 3),
+# which the rights broker grants the first user, whose policy is elevate.
+# The kernel's idle process is the first that the root bank's observer
+# sees.
+echo "Listing every process"
+mark=$(console_mark)
+type_text "sudo observe ps | cat
+"
+# The root bank's observer lists idle first and ps near the end, so the
+# list is complete once ps is in it.
+wait_for_console '"name": *"ps"' 30 "$mark" \
+    || { console_since "$mark"; fail "sudo observe ps did not list itself"; }
+console_since "$mark" | grep -q '"name": *"idle"' \
+    || { console_since "$mark"; fail "sudo observe ps did not list idle"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    console_since "$mark"
+    fail "petal reported an error running sudo observe ps"
 fi
 
 # The display's default settings (ADR 0051, section 4; #705), which

@@ -161,6 +161,10 @@ package Rose.Command_Signatures is
          --  The role's category (ADR 0021), empty if it has none. The
          --  authority of a categorised role comes from the rights
          --  broker, and not from petal.
+         Optional  : Boolean := False;
+         --  The command takes the categorised role as optional: petal asks
+         --  for it only under a sudo that covers its category, and gives
+         --  the null cap otherwise (ADR 0021, section 3).
       end record;
 
    type Role_Cap_Array is array (1 .. Max_Role_Caps) of Role_Cap_Record;

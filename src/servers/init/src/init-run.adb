@@ -1224,14 +1224,16 @@ package body Init.Run is
       end if;
 
       --  The rights broker, which holds the clock's Clock_Admin interface
-      --  and decides who may have it (ADR 0021). Init hands the interface
-      --  over, and keeps no copy of it.
+      --  and an observer of every process, and decides who may have them
+      --  (ADR 0021, ADR 0054). Init hands them over, and keeps no copy.
 
       Init.Users.Start_Rights
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Console         => Console_Stream_Cap,
          Clock_Admin     => Clock_Admin_Cap,
+         Storage         => Storage_Cap,
+         Observing       => Observing_Cap,
          Rights          => Rights_Cap,
          Admin           => Rights_Admin_Cap);
       if Rights_Cap = Null_Capability

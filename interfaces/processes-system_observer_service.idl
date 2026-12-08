@@ -1,0 +1,7 @@
+--  An observer of every process in the system: the root bank's (ADR 0054,
+--  section 2). In the category observe: the rights broker holds it, and
+--  gives a grant of it, which Release ends. A command such as ps takes it
+--  as optional, so that "sudo observe ps" sees every process, and a plain
+--  ps sees its own session's.
+role Processes.System_Observer_Service : Processes.Observer
+  with Category => "observe";
