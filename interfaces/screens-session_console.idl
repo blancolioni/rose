@@ -49,6 +49,12 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  commands with the System_Statistics_Service role (ADR 0054,
    --  section 6; #198). It may be null, when observe isn't running.
 
+   procedure Set_Observing (Observing : interface Processes.Observing);
+   --  observe's Observing, which a window's petal gets an observer of its
+   --  own bank from, for each command with the Session_Observer_Service
+   --  role (ADR 0054, section 2; #198). It may be null, when observe
+   --  isn't running.
+
    procedure End_Session;
    --  The session has ended. No more windows open, and those that are
    --  open are released: their sessions end with the session's bank, and
@@ -63,7 +69,7 @@ interface Screens.Session_Console : Screens.Surface_Console is
    procedure Start_Session;
    --  The console has every cap of the session: the supervisor calls
    --  this after Set_Session, Set_Services, Set_Network, Set_Resolver,
-   --  Set_Http and Set_Statistics.
+   --  Set_Http, Set_Statistics and Set_Observing.
    --  If the console is on the display server, it runs the user's
    --  display start script, home/package-state/display/start (ADR 0051,
    --  section 6; #1327). Otherwise the script runs when Ctrl+Alt+D moves

@@ -16,6 +16,8 @@ with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Service;
 with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Processes.Observer.Client;
+with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
@@ -106,6 +108,22 @@ package body Petal.Command_Launch is
      Rose.Capabilities.Null_Capability;
    --  observe's System_Statistics, for the System_Statistics_Service role
    --  (ADR 0054, section 6; #198), or null if observe isn't running.
+
+   Observing_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  observe's Observing, which gives petal an observer of its own bank
+   --  for each command with the Session_Observer_Service role (ADR 0054,
+   --  section 2; #198), or null if observe isn't running.
+
+   Observing : Rose.Interfaces.Processes.Observing.Client.Observing_Client;
+   --  A client of Observing_Cap, if there is one. It is never closed: the
+   --  cap is the session's.
+
+   Observer_Token : Rose.Words.Word_64 := 0;
+   Have_Token     : Boolean := False;
+   --  Petal's own bank's Observer_Token, which petal asks for the first
+   --  time a command has the Session_Observer_Service role. A restore
+   --  makes it name nothing, and then petal asks again.
 
    Windows_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -268,6 +286,14 @@ package body Petal.Command_Launch is
          --  session's limits apply. Petal destroys it when the command
          --  ends, which releases what the command reserved from it
          --  (#517).
+         Observer      : Rose.Interfaces.Processes.Observer.Client
+           .Observer_Client;
+         Have_Observer : Boolean := False;
+         --  The observer of petal's own bank for the command's
+         --  Session_Observer_Service role. Each command gets its own,
+         --  which petal releases when the command ends, so that no
+         --  command can release another's, and none keeps one once it
+         --  has ended (ADR 0054, section 2).
       end record;
 
    Held : array (0 .. Max_Stages) of aliased Held_Resources;
@@ -562,6 +588,11 @@ package body Petal.Command_Launch is
    --  finished, so that it revokes them, and delete petal's copies of
    --  their caps.
 
+   procedure Release_Observer_Of (H : in out Held_Resources);
+   --  Release the observer in H, if the command was given one, and delete
+   --  petal's caps to it. The command may have released it already,
+   --  which makes the release fail.
+
    procedure Release_Surface_Of (H : in out Held_Resources);
    --  Release the surface in H, if the command was given one, and delete
    --  petal's caps to it. The command may have released it already,
@@ -687,6 +718,7 @@ package body Petal.Command_Launch is
       Release_Grants_Of (Job.Held);
       Release_Bank_Of (Job.Held);
       Release_Surface_Of (Job.Held);
+      Release_Observer_Of (Job.Held);
 
       Jobs.Delete (Job.Identifier);
       Free (Job);
@@ -795,6 +827,9 @@ package body Petal.Command_Launch is
       Command_Bank    : Rose.Interfaces.Storage.Bank.Client.Bank_Client
         renames H.Bank;
       Have_Bank       : Boolean renames H.Have_Bank;
+      Command_Observer : Rose.Interfaces.Processes.Observer.Client
+        .Observer_Client renames H.Observer;
+      Have_Observer   : Boolean renames H.Have_Observer;
 
       Gave_Console : Boolean := False;
       --  The command has the Console role.
@@ -847,6 +882,11 @@ package body Petal.Command_Launch is
       --  Make Command_Bank, and return its cap, or the null cap if petal
       --  has no bank, or can't make one below it.
 
+      function New_Command_Observer return Rose.Capabilities.Capability;
+      --  Ask observe for Command_Observer, an observer of petal's own bank,
+      --  and return its cap. Fail if petal has no Observing or no bank,
+      --  or observe gives no observer.
+
       function New_Command_Surface return Rose.Capabilities.Capability;
       --  Ask the console for Command_Surface, and return its cap, or the
       --  null cap if the console has no display server. Fail if the
@@ -855,6 +895,10 @@ package body Petal.Command_Launch is
       procedure Release_Command_Bank;
       --  Destroy Command_Bank, if the command was given one, and delete
       --  petal's caps to it.
+
+      procedure Release_Command_Observer;
+      --  Release Command_Observer, if the command was given one, and
+      --  delete petal's caps to it.
 
       procedure Release_Command_Surface;
       --  Release Command_Surface, if the command was given one, and
@@ -1346,6 +1390,77 @@ package body Petal.Command_Launch is
             return Rose.Capabilities.Null_Capability;
       end New_Command_Bank;
 
+      --------------------------
+      -- New_Command_Observer --
+      --------------------------
+
+      function New_Command_Observer return Rose.Capabilities.Capability is
+
+         function Observe return Boolean;
+         --  Open Command_Observer with observe's observer for
+         --  Observer_Token, or return False if observe refuses: the token
+         --  names no bank since a restore, or observe has no room.
+
+         -------------
+         -- Observe --
+         -------------
+
+         function Observe return Boolean is
+         begin
+            declare
+               Found : Rose.Interfaces.Processes.Observer
+                 .Observer_Object'Class :=
+                   Observing.Observe (Observer_Token);
+            begin
+               Rose.Interfaces.Processes.Observer.Client.Open
+                 (Command_Observer, Found.Observer_Cap);
+            end;
+            return True;
+         exception
+            when Invocation_Error =>
+               return False;
+         end Observe;
+
+         Opened : Boolean := False;
+
+      begin
+         if Observing_Cap = Rose.Capabilities.Null_Capability
+           or else Rose.System_Calls.Own_Bank.Cap
+             = Rose.Capabilities.Null_Capability
+         then
+            Fail ("petal has no observer to give the command");
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         if not Own_Bank_Open then
+            Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
+            Own_Bank_Open := True;
+         end if;
+
+         if Have_Token then
+            Opened := Observe;
+         end if;
+
+         if not Opened then
+            Observer_Token := Own_Bank.Observer_Token;
+            Have_Token := True;
+            Opened := Observe;
+         end if;
+
+         if not Opened then
+            Fail ("observe gave petal no observer for the command");
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         Have_Observer := True;
+         return Rose.Interfaces.Processes.Observer.Client.Get_Interface_Cap
+           (Command_Observer);
+      exception
+         when Invocation_Error =>
+            Fail ("petal's bank gave no token to observe it with");
+            return Rose.Capabilities.Null_Capability;
+      end New_Command_Observer;
+
       -------------------------
       -- New_Command_Surface --
       -------------------------
@@ -1454,6 +1569,15 @@ package body Petal.Command_Launch is
       begin
          Release_Bank_Of (H);
       end Release_Command_Bank;
+
+      ------------------------------
+      -- Release_Command_Observer --
+      ------------------------------
+
+      procedure Release_Command_Observer is
+      begin
+         Release_Observer_Of (H);
+      end Release_Command_Observer;
 
       -----------------------------
       -- Release_Command_Surface --
@@ -2290,6 +2414,7 @@ package body Petal.Command_Launch is
          End_Render;
          Release_Network;
          Release_Command_Surface;
+         Release_Command_Observer;
          return;
       end if;
 
@@ -2650,6 +2775,7 @@ package body Petal.Command_Launch is
                Release_Command_Bank;
                Release_Network;
                Release_Command_Surface;
+               Release_Command_Observer;
             end Undo;
 
          begin
@@ -2942,6 +3068,8 @@ package body Petal.Command_Launch is
                      Fail ("petal has no statistics to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Stats_Cap;
+               when Session_Observer_Service_Cap =>
+                  Caps (Role.Cap_Index + 1) := New_Command_Observer;
                when Window_Service_Cap =>
 
                   --  Null when the console has no display server, which
@@ -3009,6 +3137,7 @@ package body Petal.Command_Launch is
             Release_Command_Bank;
             Release_Network;
             Release_Command_Surface;
+            Release_Command_Observer;
             return;
          end if;
 
@@ -3049,6 +3178,7 @@ package body Petal.Command_Launch is
             Release_Command_Bank;
             Release_Network;
             Release_Command_Surface;
+            Release_Command_Observer;
             return;
          end if;
 
@@ -3067,6 +3197,7 @@ package body Petal.Command_Launch is
                   Release_Command_Bank;
                   Release_Network;
                   Release_Command_Surface;
+                  Release_Command_Observer;
                   return;
                end if;
             end;
@@ -3098,6 +3229,7 @@ package body Petal.Command_Launch is
             Release_Command_Bank;
             Release_Network;
             Release_Command_Surface;
+            Release_Command_Observer;
             return;
          end if;
 
@@ -3111,6 +3243,7 @@ package body Petal.Command_Launch is
          Release_Command_Bank;
          Release_Network;
          Release_Command_Surface;
+         Release_Command_Observer;
       end;
    end Launch;
 
@@ -3274,6 +3407,30 @@ package body Petal.Command_Launch is
       end loop;
       H.Grant_Count := 0;
    end Release_Grants_Of;
+
+   -------------------------
+   -- Release_Observer_Of --
+   -------------------------
+
+   procedure Release_Observer_Of (H : in out Held_Resources) is
+   begin
+      if not H.Have_Observer then
+         return;
+      end if;
+
+      begin
+         H.Observer.Release;
+      exception
+         when Invocation_Error =>
+            null;
+      end;
+
+      --  Forget, not Close, which would release it again (see
+      --  Release_Surface_Of).
+
+      Rose.Interfaces.Processes.Observer.Client.Forget (H.Observer);
+      H.Have_Observer := False;
+   end Release_Observer_Of;
 
    ------------------------
    -- Release_Surface_Of --
@@ -3948,6 +4105,7 @@ package body Petal.Command_Launch is
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
+      Observe  : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Rights   : Rose.Capabilities.Capability)
    is
@@ -4003,6 +4161,11 @@ package body Petal.Command_Launch is
       end if;
 
       Stats_Cap := Stats;
+      Observing_Cap := Observe;
+      if Observing_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Processes.Observing.Client.Open
+           (Observing, Observing_Cap);
+      end if;
       Windows_Cap := Windows;
       if Windows_Cap /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Screens.Surface_Opener.Client.Open

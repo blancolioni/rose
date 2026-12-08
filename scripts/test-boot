@@ -398,6 +398,23 @@ if console_since "$mark" | grep -q "^petal: "; then
     fail "petal reported an error running stats"
 fi
 
+# ps writes a record for each process of the session (ADR 0054, section
+# 3; #198), from an observer of petal's own bank, which petal can get only
+# if the Observing role reached it. Through cat they come out in canonical
+# form, one JSON object each, and petal and ps itself must be among them.
+echo "Listing the session's processes"
+mark=$(console_mark)
+type_text "ps | cat
+"
+wait_for_console '"name": *"ps"' 30 "$mark" \
+    || { console_since "$mark"; fail "ps did not list itself"; }
+console_since "$mark" | grep -q '"name": *"petal"' \
+    || { console_since "$mark"; fail "ps did not list petal"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    console_since "$mark"
+    fail "petal reported an error running ps"
+fi
+
 # The display's default settings (ADR 0051, section 4; #705), which
 # everyone can read: the colour, the placement, and the image, which is
 # GRUB's splash as QOI, 1,410,675 bytes.

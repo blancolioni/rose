@@ -3,6 +3,20 @@ rose.interfaces.core.files.file_info 2 kind rose.interfaces.files.directory.file
 rose.interfaces.core.files.file_info 3 size rose.interfaces.core.units.bytes
 rose.interfaces.core.files.file_info 4 created rose.interfaces.core.units.time := 0
 rose.interfaces.core.files.file_info 5 modified rose.interfaces.core.units.time := 0
+rose.interfaces.core.processes.process_info 1 process word_64
+rose.interfaces.core.processes.process_info 2 name string
+rose.interfaces.core.processes.process_info 3 state rose.interfaces.core.processes.process_state
+rose.interfaces.core.processes.process_info 4 priority natural
+rose.interfaces.core.processes.process_info 5 cpu_time rose.interfaces.core.units.duration
+rose.interfaces.core.processes.process_info 6 invocations word_64
+rose.interfaces.core.processes.process_info 7 received word_64
+rose.interfaces.core.processes.process_info 8 faults word_64
+rose.interfaces.core.processes.process_info 9 resident rose.interfaces.core.units.bytes
+rose.interfaces.core.processes.process_info 10 reserved rose.interfaces.core.units.bytes
+rose.interfaces.core.processes.process_info 11 bank natural
+rose.interfaces.core.processes.process_info 12 parent_bank natural
+rose.interfaces.core.processes.process_info 13 started rose.interfaces.core.units.time
+rose.interfaces.core.processes.process_info 14 persistent boolean
 rose.interfaces.core.statistics.totals 1 up rose.interfaces.core.units.duration
 rose.interfaces.core.statistics.totals 2 idle rose.interfaces.core.units.duration
 rose.interfaces.core.statistics.totals 3 processes natural
