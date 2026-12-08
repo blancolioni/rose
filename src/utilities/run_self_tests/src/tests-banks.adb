@@ -73,9 +73,8 @@ package body Tests.Banks is
         (Context, Dependent_Bit, On_Dependent_Bit'Access);
 
       declare
-         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                       Rose.Interfaces.Storage.Bank.Client.From_Cap
-                         (Tests.Registry.Bank);
+         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                       Tests.Registry.Bank_Client.all;
          Doomed    : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
          Kept      : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
          First     : Dependent_Class := Doomed.Add_Dependent (New_Signal);
@@ -256,9 +255,8 @@ package body Tests.Banks is
       end if;
 
       declare
-         Top : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                 Rose.Interfaces.Storage.Bank.Client.From_Cap
-                   (Tests.Registry.Bank);
+         Top : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                 Tests.Registry.Bank_Client.all;
       begin
          Top.Get_Usage (Top_Pages, Top_Regions, Page_Limit, Region_Limit);
 
@@ -420,9 +418,8 @@ package body Tests.Banks is
       end if;
 
       declare
-         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                       Rose.Interfaces.Storage.Bank.Client.From_Cap
-                         (Tests.Registry.Bank);
+         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                       Tests.Registry.Bank_Client.all;
          Sub       : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
          First     : Dependent_Class := Sub.Add_Dependent (New_Signal);
          Second    : Dependent_Class := Sub.Add_Dependent (New_Signal);
@@ -548,9 +545,8 @@ package body Tests.Banks is
       end if;
 
       declare
-         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                       Rose.Interfaces.Storage.Bank.Client.From_Cap
-                         (Tests.Registry.Bank);
+         Test_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                       Tests.Registry.Bank_Client.all;
          Old_Bank  : Bank_Class := Test_Bank.Create_Sub_Bank (0, 0);
          Old_Index : constant Rose.Words.Word := Old_Bank.Index;
       begin

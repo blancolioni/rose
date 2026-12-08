@@ -21,7 +21,11 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
 # converted to QOI (ADR 0051, sections 3 and 4).
-LIBRARY_GENERATED=display/settings/background/image
+# The state test's files are in its package's directory, rose-core-tests
+# (ADR 0060), copied from the test's source directory.
+STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
+LIBRARY_GENERATED=display/settings/background/image \
+    $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -245,7 +249,8 @@ test-aragain:
 	        zork1.commands | diff -u zork1.expected -
 
 # The tests of the surfaces' event queue, of the display server's
-# layout (#583), and of where it draws a background image (#705), built
+# layout (#583) and workspaces (#1474), and of where it draws a
+# background image (#705), built
 # and run on the host, in a few seconds.  CI runs them.
 test-surfaces:
 	cd src/library/surface_events_tests \
@@ -254,6 +259,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_layout_tests.gpr \
 	    && ./build/test_trellis_layout
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -P trellis_workspaces_tests.gpr \
+	    && ./build/test_trellis_workspaces
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background
@@ -360,6 +368,10 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
     boot/iso/images/rose-splash.png scripts/png-to-qoi.py
 	mkdir -p $(dir $@)
 	python3 ./scripts/png-to-qoi.py $< $@
+
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
 
 exports:
 	sh ./scripts/export-elf-trace

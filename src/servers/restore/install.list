@@ -18,7 +18,9 @@
 # is copy, which copies the file at the path NAME below
 # /rose/install/library to the same path in //library, read-only. Its
 # only flag is test_only, for a file that only a test install copies. The
-# update boot leaves the library as it is.
+# update boot leaves the library as it is. A package's files are in
+# library/<package>, which has no directory called cache (ADR 0060,
+# section 2).
 #
 # restore-install refuses a line it can't read, and says why on the
 # console. scripts/check-install-list checks this file against the
@@ -166,6 +168,7 @@ hold_pages         bin      save    test_only
 hold_transient     bin      save    test_only
 text_file_test     bin      save    test_only
 directories_test   bin      save    test_only
+state_test         bin      save    test_only
 
 # The test server of the Replaceable interface, which run_self_tests
 # launches (#865).
@@ -214,3 +217,11 @@ samples/hac/greet.adb       library  copy    test_only
 samples/hac/greetings.ads   library  copy    test_only
 samples/hac/greetings.adb   library  copy    test_only
 samples/hac/round_trip.adb  library  copy    test_only
+
+# The library directory of the package Rose.Core.Tests, which state_test
+# reads through //state (ADR 0060). A package's files are in
+# library/<package>, named as its package state is.
+
+rose-core-tests/Notes.txt                library  copy  test_only
+rose-core-tests/modules/Greeting.txt     library  copy  test_only
+rose-core-tests/modules/deep/Inner.txt   library  copy  test_only

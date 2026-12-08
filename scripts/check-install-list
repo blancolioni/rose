@@ -12,7 +12,9 @@ argument.
 Each line must be one that restore-install reads, and the list must name
 each program the build installs, once, in its category (DRIVERS in
 drivers, UTILITIES in bin), and each file of LIBRARY, once, in library
-with the action copy (ADR 0050), and nothing else. Restore refuses a bad line
+with the action copy (ADR 0050), and nothing else. A library file can't
+be in a directory cache in a package's directory, library/<package>/cache,
+which is reserved for package state (ADR 0060). Restore refuses a bad line
 at install time and goes on; this finds it when Rose is built.
 
 Run from the top of the tree, by "make check-install-list". It prints
@@ -74,6 +76,10 @@ def main():
                 problem(number,
                         f"{name}: a path's parts can't be empty or "
                         f"start with .")
+            if len(parts) > 1 and parts[1] == "cache":
+                problem(number,
+                        f"{name}: a package's library directory has no "
+                        f"cache (ADR 0060, section 2)")
             if action != "copy":
                 problem(number, "a library file's action is copy")
             if line_flags not in ([], ["test_only"]):

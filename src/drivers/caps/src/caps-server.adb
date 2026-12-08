@@ -1,6 +1,7 @@
 with Ada.Containers.Vectors;
 
 with Rose.Capabilities;
+with Rose.Limits;
 with Rose.Server;
 with Rose.System_Calls;
 
@@ -16,10 +17,11 @@ package body Caps.Server is
    use type Rose.Capabilities.Capability;
 
    --  Every cap in every set is a cap in this process's table, which holds
-   --  at most 4095 (Rose.Kernel.Cap_Tables). That is the limit on what the
-   --  sets hold together; a set has no limit of its own (#825).
+   --  at most Rose.Limits.Max_Process_Caps (Rose.Kernel.Cap_Tables; 4095
+   --  until #1465). That is the limit on what the sets hold together; a
+   --  set has no limit of its own (#825).
 
-   Table_Size   : constant := 4095;
+   Table_Size   : constant := Rose.Limits.Max_Process_Caps;
 
    Reserve      : constant := 128;
    --  Kept for the server's own caps, and the reply caps of the calls that

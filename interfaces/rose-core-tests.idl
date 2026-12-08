@@ -1,0 +1,8 @@
+--  Commands that the boot test runs, which need a package of their own,
+--  such as for the files they install in the library (ADR 0060). The
+--  other aspects come from Rose.Core.
+
+package Rose.Core.Tests
+  with Title => "Rose tests"
+is
+end Rose.Core.Tests;

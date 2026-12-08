@@ -2877,6 +2877,16 @@ package body Petal.Command_Launch is
                   then
                      Fail ("petal has no package state to give the command");
                   end if;
+               when Package_Library_Cap =>
+                  Caps (Role.Cap_Index + 1) :=
+                    Petal.Session.Package_Library
+                      (Value (Item, Item.Package_Name));
+                  if Caps (Role.Cap_Index + 1)
+                    = Rose.Capabilities.Null_Capability
+                  then
+                     Fail
+                       ("petal has no package library to give the command");
+                  end if;
                when Current_Directory_Cap | Current_Fixed_Directory_Cap
                   | Current_Writable_Directory_Cap
                =>
