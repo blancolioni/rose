@@ -266,8 +266,14 @@ Petal gives each role from what it holds itself:
 | `Surface_Service`
 | A window of the command's own, which petal asks the console for before the command runs, and releases when the command ends, so no tile is left behind (#1330).
 
+| `Session_Observer_Service`
+| A new observer of petal's own bank, from `observe`, which sees petal and its commands. Petal releases it when the command ends (see <<observing>>).
+
+| `System_Statistics_Service`
+| The whole system's totals, from `observe` (see <<observing>>).
+
 | A role with a category
-| A grant from the rights broker, if the user may have it (see <<sudo>>).
+| A grant from the rights broker, if the user may have it. For an optional role without a `sudo` that covers it, a null capability (see <<sudo>>).
 |===
 
 A role that petal doesn't know, and that has no category, can't be given, and the command doesn't run.
@@ -296,7 +302,25 @@ petal: set_date: needs elevation (time)
 ----
 
 A category covers the categories below it (`hardware` covers `hardware.ports`), and `*` covers them all.
-`sudo` with a category that the command doesn't need runs the command, with a warning.
+`sudo` with a category that the command doesn't need runs the command, with a warning:
+
+----
+petal> sudo time ps
+petal: warning: ps does not need time
+----
+
+A command can take a categorised role as _optional_ (see <<roles>>).
+Petal asks for an optional role only when `sudo` names a category that covers it.
+Otherwise it gives the command a null capability, without asking the broker, and the command checks for it.
+`ps` takes the system observer, in the category `observe`, in this way.
+A plain `ps` lists the session, and under `sudo observe` it lists every process (see <<observing>>):
+
+----
+petal> sudo observe ps
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+----
+
+An optional role isn't asked for without `sudo`, even when the user's policy for its category is `granted`.
 
 A grant is a proxy that the broker serves, not the capability itself.
 When the command ends, petal ends each grant, and the proxy answers nothing from then on, so a command can't keep authority it was lent.

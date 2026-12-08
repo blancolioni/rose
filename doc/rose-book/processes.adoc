@@ -173,6 +173,96 @@ Ending or killing the job revokes the membrane, which takes away everything the 
 
 Processes and their capabilities survive a restore, so anything granted to a long-running job stays granted until it is revoked.
 
+[#observing]
+== Observing Processes
+
+What a process can see of others comes from the banks it holds (ADR 0054, #198).
+A bank gives a token, from `Storage.Bank.Observer_Token`, and the `observe` server turns the token into a `Processes.Observer` (see <<observe>>).
+That observer sees the processes in the bank and its sub-banks, and nothing else.
+Whoever holds a bank can already end everything under it, so seeing it grants nothing new.
+
+Petal gives each command with the role `Session_Observer_Service` a new observer of petal's own bank.
+So `ps` lists the session: petal, and the commands it runs.
+
+----
+petal> ps
+process  name    state    priority  cpu_time  invocations  received  faults  resident  reserved     bank  parent_bank  started              persistent
+    576  petal   calling        15     50 ms          885         5     324   732 KiB    36 KiB   655444       786515  2026-12-08 12:05:29  true
+    966  render  blocked        15     20 ms           20         2     173   600 KiB    12 KiB  1376341      1376309  2026-12-08 12:07:59  true
+    967  ps      calling        15     10 ms           30         1     126   412 KiB    12 KiB  1179734       655444  2026-12-08 12:07:59  true
+----
+
+Seeing every process is an administrator's authority.
+`ps` also takes the system observer, which the rights broker holds, as an optional role in the category `observe` (see <<sudo>>).
+Under `sudo observe` it is given that observer, which sees everything under the store's root bank, and it lists every process:
+
+----
+petal> sudo observe ps
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+process  name          state    priority  cpu_time  invocations  received  faults  resident  reserved     bank  parent_bank  started              persistent
+      1  idle          ready          16     132 s            0         0       0       0 B       0 B        0            0  2026-12-08 12:04:59  false
+      3  console       blocked        12     20 ms         1136        91       0       0 B       0 B        0            0  2026-12-08 12:04:59  false
+      4  mem           blocked         2      21 s      1191237      9801       0       0 B       0 B        0            0  2026-12-08 12:04:59  false
+      7  store         blocked         5     6.5 s       470442    115763     512   1.0 MiB       0 B        0            0  2026-12-08 12:04:59  false
+    256  exec          blocked        15     2.4 s       117452      1446     843   380 KiB   8.0 KiB        3            2  2026-12-08 12:01:33  true
+    290  observe       blocked        15    140 ms         4038      1041     441   388 KiB    12 KiB       49            2  2026-12-08 12:03:10  true
+    508  rights        calling        15    100 ms         2897       946     389   388 KiB    12 KiB   917573            2  2026-12-08 12:04:23  true
+    576  petal         calling        15     50 ms          991         5     343   732 KiB    36 KiB   655444       786515  2026-12-08 12:05:29  true
+    973  ps            calling        15     20 ms          507         1     127   416 KiB    12 KiB  1310806       655444  2026-12-08 12:08:14  true
+----
+
+(The full list has about seventy rows. This shows a few of them.)
+
+Each row is a `Core.Processes.Process_Info` record.
+The observer reads each field when `ps` asks for it, from the kernel, `mem` or the store, so the list is never a copy that has gone stale.
+
+[cols="1,4",options="header"]
+|===
+| Field | What it is
+
+| `process` | The process's object id.
+| `name` | The name of its program.
+| `state` | `starting`, `ready`, `running`, `blocked`, `interrupted`, `faulted` or `killed`. A blocked process that is waiting to receive, waiting in a call or waiting for a page is `receiving`, `calling` or `paging`.
+| `priority` | The kernel's priority for it.
+| `cpu_time` | The time it has run, in whole ticks of 10 ms.
+| `invocations`, `received` | The calls it has made, and the messages sent to it. Replies aren't counted.
+| `faults` | Its page faults.
+| `resident` | The memory mapped for it now, from `mem`.
+| `reserved` | The storage reserved for it, from the store.
+| `bank`, `parent_bank` | The store's numbers for its bank and that bank's parent. A boot server isn't in a bank, so its numbers are 0.
+| `started` | When it was created. A boot server starts again at every boot. A persistent process keeps the time it was first started, through each restore.
+| `persistent` | Whether it is in the checkpoints.
+|===
+
+A process that ends while `ps` reads it is left out.
+At the console the records are a table, through `render` (see <<Typed Streams>>).
+Through `cat` they are in canonical form, one JSON object each, with times in nanoseconds and sizes in bytes.
+This also shows the pipeline's own processes, `pipe` and `stage`:
+
+----
+petal> ps | cat
+{"process":576,"name":"petal","state":"calling","priority":15,"cpu_time":50000000,"invocations":1069,"received":5,"faults":348,"resident":749568,"reserved":57344,"bank":655444,"parent_bank":786515,"started":1796731529492929500,"persistent":true}
+{"process":975,"name":"pipe","state":"blocked","priority":15,"cpu_time":0,"invocations":28,"received":3,"faults":175,"resident":622592,"reserved":8192,"bank":1572949,"parent_bank":1769525,"started":1796731702052929500,"persistent":true}
+...
+----
+
+`stats` writes the whole system's totals, a `Core.Statistics.Totals` record, through the public role `System_Statistics_Service`.
+They are totals only, with no process names and no counts for each process, so anyone can have them.
+
+----
+petal> stats
+   up   idle  processes  ready  process_limit  memory  free_memory  dirty_memory   stored  regions     read  written
+187 s  124 s         71      1             96  60 MiB       23 MiB       404 KiB  131 MiB      226  248 MiB  7.6 MiB
+----
+
+Each field is read at the time:
+
+* `up` and `idle` are the time since this boot, and the part of it when no process ran.
+* `processes` is how many processes there are, `ready` how many are ready to run or running, and `process_limit` the most there can be.
+* `memory` is the physical memory that `mem` manages. `free_memory` is how much of it is free, and `dirty_memory` how much has been written since the last checkpoint.
+* `stored` is what has been reserved from the store's root bank, in `regions` regions.
+* `read` and `written` are what has gone to and from the backing stores since this boot.
+
 == Example
 
 Consider the following command at the Petal prompt:
