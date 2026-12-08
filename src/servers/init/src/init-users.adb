@@ -1043,6 +1043,7 @@ package body Init.Users is
       Resolver        : Rose.Capabilities.Capability;
       Http            : Rose.Capabilities.Capability;
       Statistics      : Rose.Capabilities.Capability;
+      Observing       : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
       Sessions        : Rose.Capabilities.Capability;
       Lock            : Rose.Capabilities.Capability;
@@ -1091,6 +1092,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Network.HTTP_Service");
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Processes.System_Statistics_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Observing_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
@@ -1110,6 +1112,7 @@ package body Init.Users is
           Resolver,
           Http,
           Statistics,
+          Observing,
           Auth,
           Sessions,
           Lock));
