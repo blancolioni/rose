@@ -822,9 +822,14 @@ package body Rose.Server is
 
    exception
       when Storage_Error =>
-         --  The heap is full: as with a full table in a boot module, the
-         --  caps of the new object are null. A server cannot do more.
-         null;
+
+         --  The heap is full. The cap is deleted, and the request fails:
+         --  the generated handler replies Exception_Raised, rather than
+         --  sending a null cap that the client only finds when it uses
+         --  it (#1532).
+
+         Rose.System_Calls.Delete_Cap (Cap);
+         raise;
    end Set_Instance_Cap;
 
    ----------------------
