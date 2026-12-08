@@ -1,0 +1,62 @@
+--  What may be seen of the processes in one bank's scope: those whose own
+--  banks are that bank or below it (ADR 0054, sections 1 and 3). The
+--  observe server serves it, and makes one for each Observing.Observe.
+--  Each answer is read from the kernel, mem and the store when it is
+--  asked for, so it is as fresh as the call that gets it. A process is
+--  named by its object id.
+--
+--  Every operation but Next_Process fails if Process isn't in the scope,
+--  or has ended. Once the observer is released, every operation fails.
+
+interface Processes.Observer : Common.Resource is
+
+   function Next_Process
+     (After : Object_Id)
+      return Object_Id;
+   --  The least object id above After of a process in the scope, or 0 if
+   --  there is none. Next_Process (0) is the first.
+
+   function Process_Name
+     (Process : Object_Id)
+      return String;
+
+   procedure Get_State
+     (Process  : Object_Id;
+      State    : out Word;
+      Priority : out Word;
+      Flags    : out Word;
+      Faults   : out Word);
+   --  State is the kernel's: 1 starting, 2 ready, 3 running, 4 blocked,
+   --  5 interrupted, 6 faulted and 7 killed. Flags are 1 if the process
+   --  is saved in a checkpoint, 2 for a boot module, 4 if it waits to
+   --  receive, 8 if it waits for the reply to a call, and 16 if it waits
+   --  for a page (Rose.Process_Readings). Faults are its page faults.
+
+   procedure Get_Times
+     (Process   : Object_Id;
+      CPU_Ticks : out Word_64;
+      Age_Ticks : out Word_64);
+   --  The clock's ticks charged to the process while it ran, and those
+   --  since it was created, across restores. A tick is 10 ms.
+
+   procedure Get_Messages
+     (Process     : Object_Id;
+      Invocations : out Word_64;
+      Received    : out Word_64);
+   --  The calls and sends it has made, and the messages delivered to it.
+
+   procedure Get_Pages
+     (Process  : Object_Id;
+      Resident : out Word_64;
+      Reserved : out Word_64);
+   --  The pages mapped for it now, and the pages reserved from its bank
+   --  and the banks below it.
+
+   procedure Get_Banks
+     (Process     : Object_Id;
+      Bank        : out Word;
+      Parent_Bank : out Word);
+   --  Its own bank, and the bank it was launched against, each as
+   --  Bank.Index gives it, or 0 for none.
+
+end Processes.Observer;

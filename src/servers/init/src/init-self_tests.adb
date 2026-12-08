@@ -10,6 +10,9 @@ with Rose.Init_Capabilities;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
+with Rose.Interfaces.Processes.Observer.Client;
+with Rose.Interfaces.Processes.Observing.Client;
+with Rose.Interfaces.Storage.Store.Client;
 with Rose.Limits;
 with Rose.Process_Readings;
 with Rose.Interfaces.Devices.Pci_Bus.Client;
@@ -935,6 +938,208 @@ package body Init.Self_Tests is
 
       return Passed;
    end Observer_Sources_Test;
+
+   -------------------
+   -- Observer_Test --
+   -------------------
+
+   function Observer_Test
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Storage         : Rose.Capabilities.Capability;
+      Observing       : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Objects.Object_Id;
+      use type Rose.Words.Word_64;
+      package Banks renames Rose.Interfaces.Storage.Bank.Client;
+      package Views renames Rose.Interfaces.Processes.Observer.Client;
+      package Ways renames Rose.Interfaces.Processes.Observing.Client;
+      package Stores renames Rose.Interfaces.Storage.Store.Client;
+
+      Idle_Oid : constant Rose.Objects.Object_Id := 1;
+      --  The kernel's idle process, which has no bank.
+
+      Launch_Cap     : constant Rose.Capabilities.Capability :=
+                         Init.Calls.Find_In_Map (Find_Cap, "swap_probe");
+      Probe_Bank_Cap : constant Rose.Capabilities.Capability :=
+                         Init.Grants.Bank
+                           (Probe_Page_Limit, Probe_Region_Limit);
+      Empty_Bank_Cap : constant Rose.Capabilities.Capability :=
+                         Init.Grants.Bank
+                           (Probe_Page_Limit, Probe_Region_Limit);
+
+      Passed     : Boolean := True;
+      Way        : Ways.Observing_Client;
+      Store      : Stores.Store_Client;
+      Probe_Bank : Banks.Bank_Client;
+      Empty_Bank : Banks.Bank_Client;
+      Root_Bank  : Banks.Bank_Client;
+      Probe      : Rose.Capabilities.Capability;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Count (View : Views.Observer_Client) return Natural;
+      --  The processes that View lists, up to the process limit.
+
+      function Refused (Token : Rose.Words.Word_64) return Boolean;
+      --  Observing refuses an observer for Token.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "observer test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+      -----------
+      -- Count --
+      -----------
+
+      function Count (View : Views.Observer_Client) return Natural is
+         Result  : Natural := 0;
+         Process : Rose.Objects.Object_Id := 0;
+      begin
+         loop
+            Process := Views.Next_Process (View, Process);
+            exit when Process = 0
+              or else Views.Has_Error
+              or else Result >= Rose.Limits.Max_Processes;
+            Result := Result + 1;
+         end loop;
+         return Result;
+      end Count;
+
+      -------------
+      -- Refused --
+      -------------
+
+      function Refused (Token : Rose.Words.Word_64) return Boolean is
+         View   : Views.Observer_Client := Ways.Observe (Way, Token);
+         Result : constant Boolean := Ways.Has_Error;
+      begin
+         Views.Close (View);
+         return Result;
+      end Refused;
+
+   begin
+      Check ("observe gives Observing, and there are test banks",
+             Observing /= Rose.Capabilities.Null_Capability
+             and then Storage /= Rose.Capabilities.Null_Capability
+             and then Launch_Cap /= Rose.Capabilities.Null_Capability
+             and then Probe_Bank_Cap /= Rose.Capabilities.Null_Capability
+             and then Empty_Bank_Cap /= Rose.Capabilities.Null_Capability);
+
+      if not Passed then
+         return False;
+      end if;
+
+      Ways.Open (Way, Observing);
+      Stores.Open (Store, Storage);
+      Banks.Open (Probe_Bank, Probe_Bank_Cap);
+      Banks.Open (Empty_Bank, Empty_Bank_Cap);
+      Root_Bank := Stores.Get_Root_Bank (Store);
+
+      Probe := Launch_Probe (Launch_Cap, Probe_Bank_Cap, Create_Endpoint, 1,
+                             Rose.Capabilities.Null_Capability);
+      Check ("launch a probe in a test bank",
+             Probe /= Rose.Capabilities.Null_Capability);
+
+      declare
+         Probe_Token : constant Rose.Words.Word_64 :=
+                         Banks.Observer_Token (Probe_Bank);
+         Empty_Token : constant Rose.Words.Word_64 :=
+                         Banks.Observer_Token (Empty_Bank);
+         Root_Token  : constant Rose.Words.Word_64 :=
+                         Banks.Observer_Token (Root_Bank);
+         Root_View   : Views.Observer_Client;
+         Probe_View  : Views.Observer_Client;
+         Empty_View  : Views.Observer_Client;
+         First       : Rose.Objects.Object_Id;
+      begin
+         Check ("a bank has a token", Probe_Token /= 0);
+         Check ("a bank's token stays the same",
+                Banks.Observer_Token (Probe_Bank) = Probe_Token);
+         Check ("each bank has its own token",
+                Probe_Token /= Empty_Token
+                and then Probe_Token /= Root_Token
+                and then Empty_Token /= Root_Token);
+
+         Root_View := Ways.Observe (Way, Root_Token);
+         Check ("the root bank's token gives an observer",
+                not Ways.Has_Error);
+         Check ("the root's observer starts at idle",
+                Views.Next_Process (Root_View, 0) = Idle_Oid);
+         Check ("the root's observer sees more than idle",
+                Count (Root_View) > 3);
+
+         Probe_View := Ways.Observe (Way, Probe_Token);
+         Check ("a test bank's token gives an observer",
+                not Ways.Has_Error);
+         First := Views.Next_Process (Probe_View, 0);
+         Check ("the test bank's observer sees the probe",
+                First /= 0 and then not Views.Has_Error);
+         Check ("and nothing else", Count (Probe_View) = 1);
+
+         declare
+            Name : String (1 .. 16);
+            Last : Natural;
+         begin
+            Views.Process_Name (Probe_View, First, Name, Last);
+            Check ("the probe has a name",
+                   not Views.Has_Error and then Last >= Name'First);
+         end;
+
+         declare
+            State, Priority, Flags, Faults : Rose.Words.Word;
+         begin
+            Views.Get_State
+              (Probe_View, First, State, Priority, Flags, Faults);
+            Check ("the probe has a state",
+                   not Views.Has_Error and then State in 1 .. 7);
+            Views.Get_State
+              (Probe_View, Idle_Oid, State, Priority, Flags, Faults);
+            Check ("idle, outside the scope, is refused", Views.Has_Error);
+         end;
+
+         Empty_View := Ways.Observe (Way, Empty_Token);
+         Check ("the empty bank's observer sees nothing",
+                not Ways.Has_Error
+                and then Views.Next_Process (Empty_View, 0) = 0
+                and then not Views.Has_Error);
+
+         Views.Release (Probe_View);
+         First := Views.Next_Process (Probe_View, 0);
+         Check ("a released observer is refused", Views.Has_Error);
+
+         Check ("a made-up token is refused", Refused (Probe_Token + 1));
+
+         Banks.Destroy (Empty_Bank);
+         Check ("a destroyed bank's token is refused", Refused (Empty_Token));
+
+         --  Close releases an observer, and then deletes init's caps.
+
+         Views.Close (Probe_View);
+         Views.Close (Empty_View);
+         Views.Close (Root_View);
+      end;
+
+      --  Ending the bank ends the probe.
+
+      Banks.Destroy (Probe_Bank);
+      Banks.Close (Probe_Bank);
+      Banks.Close (Empty_Bank);
+      return Passed;
+   end Observer_Test;
 
    -------------------
    -- Page_Out_Test --

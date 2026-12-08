@@ -889,7 +889,8 @@ package body Init.Users is
       Create_Endpoint : Rose.Capabilities.Capability;
       Mem_Observer    : Rose.Capabilities.Capability;
       Store_Observer  : Rose.Capabilities.Capability;
-      Statistics      : out Rose.Capabilities.Capability)
+      Statistics      : out Rose.Capabilities.Capability;
+      Observing       : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
       Observe_Launch : constant Rose.Capabilities.Capability :=
@@ -899,6 +900,7 @@ package body Init.Users is
       Params         : aliased Rose.Invocation.Invocation_Record;
    begin
       Statistics := Rose.Capabilities.Null_Capability;
+      Observing := Rose.Capabilities.Null_Capability;
 
       if Observe_Launch = Rose.Capabilities.Null_Capability
         or else Mem_Observer = Rose.Capabilities.Null_Capability
@@ -917,24 +919,33 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/drivers/observe/rose-core-observe.idl
-      --  declares them, each named (ADR 0052): Create_Endpoint, the
+      --  declares them, each named (ADR 0052): Create_Endpoint,
+      --  Rescind_Cap, which ends the caps to a released observer, the
       --  kernel's Process_Readings, and the observer interfaces of mem
-      --  and the store; and its result Statistics.
+      --  and the store; and its results Statistics and Observing.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Create_Endpoint", Create_Endpoint);
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Processes.Process_Readings",
-         Rose.Init_Capabilities.Process_Readings_Cap);
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Processes.Memory_Observer_Service", Mem_Observer);
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Storage.Store_Observer_Service", Store_Observer);
+      --  Five caps are more than one invocation carries, so Send_Caps
+      --  sends them, as many as it takes.
+
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Rescind_Cap");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Process_Readings");
+      Rose.Launch_Calls.Add_Name
+        (Cap_Entry, "Processes.Memory_Observer_Service");
+      Rose.Launch_Calls.Add_Name
+        (Cap_Entry, "Storage.Store_Observer_Service");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Rose.Init_Capabilities.Rescind_Cap,
+          Rose.Init_Capabilities.Process_Readings_Cap,
+          Mem_Observer,
+          Store_Observer));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 2);
       Rose.System_Calls.Invoke_Capability (Params);
 
       if Params.Control.Flags (Rose.Invocation.Error)
@@ -946,6 +957,7 @@ package body Init.Users is
       end if;
 
       Statistics := Params.Caps (0);
+      Observing := Params.Caps (1);
    end Start_Observe;
 
    ------------------

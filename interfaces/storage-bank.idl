@@ -44,4 +44,13 @@ interface Storage.Bank is
    --  The bank's index in the storage server's table, which names it
    --  to Process_Banks (#750). Knowing it grants nothing.
 
+   function Observer_Token return Word_64;
+   --  A word that names the bank to the observe server, which gives for
+   --  it a Processes.Observer of the processes whose banks are this bank
+   --  or below it (ADR 0054, section 1). Whoever holds the bank can end
+   --  those processes already, so seeing them grants nothing new. The
+   --  token is random, and stays the same until the bank is destroyed or
+   --  the store starts again at a restore; after that it names no bank.
+   --  Hand it on only to what may observe the bank.
+
 end Storage.Bank;
