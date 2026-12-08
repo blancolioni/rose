@@ -310,7 +310,7 @@ The body opens `Name` with `Ada.Text_IO` and nothing else; the run-time system h
 * *A relative path starts from the default directory,* which is `//.` until `Ada.Directories.Set_Directory` moves it.
   `notes` and `src/notes` are files in it or below it, and `.` is skipped.
 * *`//name/path` starts from a directory in the run-time system's table of names.*
-  Besides `.`, the table starts empty, apart from `//state` and `//cache` for a command with package state or a package library (see <<Package State and the Library>>).
+  Besides `.`, the table starts empty, apart from `//state` and `//cache` for a command with package state or a package library (see <<Package State and the Library>>), and `//library/PACKAGE` for each library role it has (see <<Files Installed with a Library>>).
   A program adds a directory it holds, such as a `Directory` argument, with `Rose.Paths.Add_Name`, under a name of its own choosing.
   A command with the role `Files.Named_Directories` can also ask for a name that isn't in the table, as a read-only `Directory`.
 * *Some paths raise `Name_Error`:* a path that starts with one `/`, because the program has no root; `..` that would climb above `//.` or above a `//name`; an empty name between two `/`; a name that isn't in the table; and a `:` before the first `/`.
@@ -422,6 +422,36 @@ Ada.Directories.Create_Path ("//cache/images");
 * *A name can mean a different file from one run to the next.*
   A cache entry kept under a name in `//state` has to record the file's size and time, or its contents, as well.
 * *A program can replace either name* with `Rose.Paths.Add_Name`, as any name in the table.
+
+=== Files Installed with a Library
+
+A library such as Raven or Leander reads files that were installed with it, such as `(scheme base)` or the Prelude, whichever command it is linked into.
+The library declares a role for them, which names the package whose directory in the library it gives (ADR 0062):
+
+[source,ada]
+----
+role Language.Raven_Library : Files.Directory
+  with Library => "Language.Raven";
+----
+
+A command that links the library declares the role, and the launcher gives the package's directory in the library, `library/language-raven`, read-only, or the null directory if the package has nothing there.
+The generated main gives it to the run-time system with `Rose.Command_Line.Launch.Use_Library`, which names it `//library/language-raven`:
+
+[source,ada]
+----
+Ada.Text_IO.Open (Base, Ada.Text_IO.In_File,
+                  "//library/language-raven/scheme/base.sld");
+----
+
+* *The name is the same in every program.*
+  A program that has `Files.Named_Directories` reads the same file through the whole library, and any other `//library/...` path goes to that role as before.
+* *Without the names role, `//library` alone lists the library roles' packages,* and nothing else.
+  It has no directory of its own: `Ada.Directories.Modification_Time` of it, and every change below it, raise `Use_Error`.
+  A path under a package that has no library role raises `Name_Error`.
+* *A library role's directory can't be changed,* and has no overlay: a user's own version of a file, in one package's state, doesn't change what another package's commands read.
+  A program that wants overrides points the library elsewhere, through the library's own setting, as the `leander` command does with `//state`.
+* *A program can replace the name* with `Rose.Paths.Add_Name ("library", ...)`, which hides the library roles as well.
+* *Petal doesn't bind library roles yet* (#1521).
 
 == Reading Settings
 

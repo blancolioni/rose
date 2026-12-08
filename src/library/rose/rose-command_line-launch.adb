@@ -860,6 +860,19 @@ package body Rose.Command_Line.Launch is
       Call.Results_Length := First + Size;
    end String_Result;
 
+   -----------------
+   -- Use_Library --
+   -----------------
+
+   procedure Use_Library
+     (Call         : Launch_Call;
+      Package_Name : String;
+      Cap_Index    : Natural)
+   is
+   begin
+      Rose.Paths.Use_Library (Package_Name, Cap_Argument (Call, Cap_Index));
+   end Use_Library;
+
    --------------
    -- Use_Role --
    --------------

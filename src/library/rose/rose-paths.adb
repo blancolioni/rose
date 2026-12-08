@@ -1,4 +1,5 @@
 with Ada.Containers.Indefinite_Hashed_Maps;
+with Ada.Containers.Indefinite_Ordered_Maps;
 with Ada.Strings.Hash;
 with Ada.Unchecked_Deallocation;
 
@@ -56,6 +57,21 @@ package body Rose.Paths is
    Cache_Name : constant String := "cache";
    --  The names of the package state over the library, and of the cache
    --  in the package state (ADR 0060, sections 3 and 4).
+
+   package Library_Maps is
+     new Ada.Containers.Indefinite_Ordered_Maps
+       (Key_Type     => String,
+        Element_Type => Handle_Access);
+
+   Libraries : Library_Maps.Map;
+   --  The directories of the library roles (ADR 0062), by the package's
+   --  directory name, as language-raven. Each is on the heap, as the
+   --  table's are, and is read-only. Ordered, so that //library lists
+   --  them by name.
+
+   Library_Name : constant String := "library";
+   --  The name under which each library role is //library/<package>
+   --  (ADR 0062, section 4).
 
    Default : Unbounded_String := To_Unbounded_String ("//" & Granted_Name);
    --  The default directory's full name (ADR 0056, section 2).
@@ -142,6 +158,19 @@ package body Rose.Paths is
 
    procedure Check_Name (Name : String);
    --  Raise Name_Error unless Name can be in the table.
+
+   function Package_Directory (Package_Name : String) return String;
+   --  The name of a package's directory in the library: Package_Name in
+   --  lower case, with "-" for "." (ADR 0040, section 2).
+
+   procedure Find_Library
+     (Full      : String;
+      Root_Last : Natural;
+      Item      : out Handle_Access;
+      Last      : out Natural);
+   --  For the full name Full, whose //name ends at Root_Last, the library
+   --  role's directory that its next segment names, or null. Last is
+   --  where that segment ends, or 0 if Full has none.
 
    --------------
    -- Add_Name --
@@ -339,6 +368,11 @@ package body Rose.Paths is
                 .Directory_Object'Class
    is
    begin
+      if Where.Library_Root then
+         raise Use_Error
+           with "//" & Library_Name & " has no directory of its own: it"
+           & " can only be listed";
+      end if;
       return Object (Where.Current);
    end Directory;
 
@@ -348,6 +382,9 @@ package body Rose.Paths is
 
    function Directory_View (Where : Location) return View is
    begin
+      if Where.Library_Root then
+         return Read_Only;
+      end if;
       return Where.Current.Kind;
    end Directory_View;
 
@@ -501,7 +538,17 @@ package body Rose.Paths is
          declare
             Name     : constant String := Full (Full'First + 2 .. Root_Last);
             Position : constant Name_Maps.Cursor := Table.Find (Name);
+            Library  : Handle_Access;
+            Package_Last : Natural := 0;
+            --  A library role's directory, and the end of the segment
+            --  after //library that names its package.
          begin
+            if Name = Library_Name
+              and then not Name_Maps.Has_Element (Position)
+            then
+               Find_Library (Full, Root_Last, Library, Package_Last);
+            end if;
+
             if Name = Granted_Name then
                if not Current_Directory.Is_Open then
                   Refuse ("there is no current directory");
@@ -509,6 +556,29 @@ package body Rose.Paths is
                Start := Current_Directory'Access;
             elsif Name_Maps.Has_Element (Position) then
                Start := Name_Maps.Element (Position);
+            elsif Library /= null then
+
+               --  //library/<package> is a library role's directory (ADR
+               --  0062, section 4), and the walk goes on below it. A path
+               --  that ends there names the directory itself.
+
+               Start := Library;
+               Root_Last := Package_Last;
+            elsif Name = Library_Name
+              and then not Libraries.Is_Empty
+              and then not Have_Names
+            then
+
+               --  Without the names role, //library holds only the library
+               --  roles' packages. Alone, it can be listed, but it has no
+               --  directory of its own.
+
+               if Package_Last = 0 then
+                  Where.Library_Root := True;
+               else
+                  Refuse ("there is no directory named //" & Library_Name
+                          & "/" & Full (Root_Last + 2 .. Package_Last));
+               end if;
             elsif Name = State_Name
               and then (State_Top.Is_Open or else State_Lower.Is_Open)
             then
@@ -578,7 +648,7 @@ package body Rose.Paths is
                end;
             end if;
 
-            if Start = null then
+            if Start = null and then not Where.Library_Root then
                Refuse ("there is no directory named //" & Name);
             end if;
          end;
@@ -649,6 +719,39 @@ package body Rose.Paths is
          raise Name_Error with "'" & Path & "' is not a directory";
       end if;
    end Find_Directory;
+
+   ------------------
+   -- Find_Library --
+   ------------------
+
+   procedure Find_Library
+     (Full      : String;
+      Root_Last : Natural;
+      Item      : out Handle_Access;
+      Last      : out Natural)
+   is
+      First    : constant Positive := Root_Last + 2;
+      Position : Library_Maps.Cursor;
+   begin
+      Item := null;
+      Last := 0;
+
+      if First > Full'Last then
+         return;
+      end if;
+
+      --  Full has no empty segment, so the next one has a character.
+
+      Last := First;
+      while Last < Full'Last and then Full (Last + 1) /= '/' loop
+         Last := Last + 1;
+      end loop;
+
+      Position := Libraries.Find (Full (First .. Last));
+      if Library_Maps.Has_Element (Position) then
+         Item := Library_Maps.Element (Position);
+      end if;
+   end Find_Library;
 
    ---------------------
    -- Fixed_Directory --
@@ -832,6 +935,23 @@ package body Rose.Paths is
       Rose.Paths.Directories.Install;
    end Install_Providers;
 
+   -----------------------
+   -- Iterate_Libraries --
+   -----------------------
+
+   procedure Iterate_Libraries
+     (Process : not null access procedure
+        (Name      : String;
+         Directory : not null access Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class))
+   is
+   begin
+      for Position in Libraries.Iterate loop
+         Process (Library_Maps.Key (Position),
+                  Object (Library_Maps.Element (Position)));
+      end loop;
+   end Iterate_Libraries;
+
    ----------
    -- Look --
    ----------
@@ -917,6 +1037,27 @@ package body Rose.Paths is
       end case;
       Item.Is_Open := True;
    end Open;
+
+   -----------------------
+   -- Package_Directory --
+   -----------------------
+
+   function Package_Directory (Package_Name : String) return String is
+      Result : String (1 .. Package_Name'Length);
+   begin
+      for I in Package_Name'Range loop
+         declare
+            Ch : constant Character := Package_Name (I);
+         begin
+            Result (I - Package_Name'First + 1) :=
+              (if Ch = '.' then '-'
+               elsif Ch in 'A' .. 'Z'
+               then Character'Val (Character'Pos (Ch) + 32)
+               else Ch);
+         end;
+      end loop;
+      return Result;
+   end Package_Directory;
 
    -------------------
    -- Prepare_Write --
@@ -1027,6 +1168,7 @@ package body Rose.Paths is
       Where.Top := null;
       Where.Lower := null;
       Where.Pending := Ada.Strings.Unbounded.Null_Unbounded_String;
+      Where.Library_Root := False;
    end Release;
 
    -----------------
@@ -1117,6 +1259,37 @@ package body Rose.Paths is
 
       Where.Current := (if Synced (Where) then Where.Top else Where.Lower);
    end Settle;
+
+   -----------------
+   -- Use_Library --
+   -----------------
+
+   procedure Use_Library
+     (Package_Name : String;
+      Cap          : Rose.Capabilities.Capability)
+   is
+      Key      : constant String := Package_Directory (Package_Name);
+      Position : constant Library_Maps.Cursor := Libraries.Find (Key);
+      Item     : Handle_Access;
+   begin
+      if Cap = Rose.Capabilities.Null_Capability or else Key = "" then
+         return;
+      end if;
+
+      --  The cap is the command's, as a role's is: it is never closed
+      --  here. The library is read-only (ADR 0050, section 3).
+
+      if Library_Maps.Has_Element (Position) then
+         Item := Library_Maps.Element (Position);
+         Forget (Item.all);
+      else
+         Item := new Handle;
+         Libraries.Insert (Key, Item);
+      end if;
+
+      Open (Item.all, Read_Only, Cap);
+      Install_Providers;
+   end Use_Library;
 
    --------------
    -- Use_Role --
