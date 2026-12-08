@@ -15,8 +15,11 @@ procedure Rose.Core.Ps
      Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Session_Observer_Service : in out
      Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+   User_Observer_Service    : in out
+     Rose.Interfaces.Processes.Observer.Observer_Object'Class;
    System_Observer_Service  : in out
-     Rose.Interfaces.Processes.Observer.Observer_Object'Class)
+     Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+   User                     : Boolean := False)
 is
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Object_Id;
@@ -175,12 +178,17 @@ is
 begin
 
    --  The system observer is optional: petal gives it only under "sudo
-   --  observe", and the null cap otherwise (ADR 0021, section 3).
+   --  observe", and the null cap otherwise (ADR 0021, section 3). It sees
+   --  everything, the user's sees every session of the user's, and the
+   --  session's, which is the default, sees petal and its commands (ADR
+   --  0054, section 2).
 
    if System_Observer_Service.Observer_Cap
      /= Rose.Capabilities.Null_Capability
    then
       List (System_Observer_Service);
+   elsif User then
+      List (User_Observer_Service);
    else
       List (Session_Observer_Service);
    end if;

@@ -60,6 +60,10 @@ package body User_Server is
      (Item : in out User_Object)
       return Launch_Class;
 
+   overriding function Observer_Token
+     (Item : in out User_Object)
+      return Rose.Words.Word_64;
+
    Context    : aliased Rose.Server.Server_Context;
    The_User   : aliased User_Object;
    User_Name  : String (1 .. Max_Name_Length);
@@ -179,6 +183,25 @@ package body User_Server is
    begin
       return User_Bank.Create_Sub_Bank (0, 0);
    end New_Session;
+
+   --------------------
+   -- Observer_Token --
+   --------------------
+
+   overriding function Observer_Token
+     (Item : in out User_Object)
+      return Rose.Words.Word_64
+   is
+      pragma Unreferenced (Item);
+      User_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                    Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
+   begin
+
+      --  The store's, asked each time: a restore gives the bank a new
+      --  one (ADR 0054, section 1).
+
+      return User_Bank.Observer_Token;
+   end Observer_Token;
 
    ----------------
    -- Read_State --
