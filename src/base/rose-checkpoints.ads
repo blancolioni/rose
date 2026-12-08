@@ -52,6 +52,13 @@ package Rose.Checkpoints is
    --  layout: 0.4.0 wrote version 13, and 0.4.1 refuses its checkpoints
    --  (ADR 0031, section 8; #1138).
 
+   Max_Saved_Processes : constant := 2 ** 16 - 1;
+   --  The most processes a checkpoint can have: the memory server
+   --  numbers its processes with 16 bits (Mem.Process_Id), and every
+   --  process in the kernel's tables is one of its. A restore sizes its
+   --  tables from this, and not from Rose.Limits.Max_Processes, so that
+   --  a checkpoint doesn't depend on the limit (#1467).
+
    Max_Saved_Interrupts : constant := 32;
 
    type Saved_Interrupt is
@@ -377,9 +384,15 @@ package Rose.Checkpoints is
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 
+   Max_Saved_Ended : constant := (Rose.Limits.Page_Size - 56) / 8;
+   --  505: as many as fill the store's header page after its other
+   --  fields. Until #1467 there were Max_Processes of them, 96 at the
+   --  last, and the rest of the page was reserved and zero, so a table
+   --  written then reads the same.
+
    type Store_Ended_Processes is
-     array (1 .. Rose.Limits.Max_Processes) of Rose.Words.Word_64
-     with Pack, Size => Rose.Limits.Max_Processes * 64;
+     array (1 .. Max_Saved_Ended) of Rose.Words.Word_64
+     with Pack, Size => Max_Saved_Ended * 64;
    --  The processes that the store has queued for mem to end, because
    --  their banks were destroyed, and that mem hadn't ended when the
    --  store saved its tables (#1174). A restore ends them before any
@@ -403,10 +416,6 @@ package Rose.Checkpoints is
          --  as one with none.
          Tree_Root        : Rose.Words.Word_64 := 0;
          Ended            : Store_Ended_Processes := (others => 0);
-         Reserved         : System.Storage_Elements.Storage_Array
-                              (1 .. Rose.Limits.Page_Size - 56
-                                      - 8 * Rose.Limits.Max_Processes) :=
-                                (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 

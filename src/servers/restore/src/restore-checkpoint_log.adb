@@ -1,3 +1,4 @@
+with System.Address_To_Access_Conversions;
 with System.Storage_Elements;
 
 with Rose.Checkpoints;
@@ -9,6 +10,7 @@ with Rose.System_Calls;
 with Rose.Interfaces.Checkpoints.Log_Reader.Client;
 
 with Restore.Entries;
+with Restore.Heap;
 
 package body Restore.Checkpoint_Log is
 
@@ -35,7 +37,6 @@ package body Restore.Checkpoint_Log is
    Region_Table : Rose.Checkpoints.Region_Page
      with Import, Address => Page'Address;
 
-   Max_Processes : constant := Rose.Limits.Max_Processes;
    Max_Regions   : constant := Rose.Checkpoints.Max_Store_Slots;
 
    type Region_Range is
@@ -68,14 +69,37 @@ package body Restore.Checkpoint_Log is
    is (for some I in 1 .. Region_Count =>
          Regions (I).Base = Base and then Regions (I).Bound = Bound);
 
-   Kernel_Oids      : array (1 .. Max_Processes) of Rose.Words.Word_64;
+   type Oid_Array is
+     array (1 .. Rose.Checkpoints.Max_Saved_Processes) of Rose.Words.Word_64;
+   type Pid_Array is
+     array (1 .. Rose.Checkpoints.Max_Saved_Processes) of Rose.Words.Word_32;
+
+   package Oid_Pointers is
+     new System.Address_To_Access_Conversions (Oid_Array);
+   package Pid_Pointers is
+     new System.Address_To_Access_Conversions (Pid_Array);
+
+   Kernel_Oids      : Oid_Pointers.Object_Pointer;
    Kernel_Oid_Count : Natural := 0;
    --  The object ids of the processes in the current entry's kernel
    --  tables.
 
-   Mem_Pids      : array (1 .. Max_Processes) of Rose.Words.Word_32;
+   Mem_Pids      : Pid_Pointers.Object_Pointer;
    Mem_Pid_Count : Natural := 0;
    --  The memory server's process ids in the current entry.
+   --
+   --  Both are in the heap, with room for the processes that the entry's
+   --  tables say they have, which Find_Checkpoint gives back after each
+   --  entry (#1467). Only their first Kernel_Oid_Count and Mem_Pid_Count
+   --  are used.
+
+   function Reserve_Table
+     (Location : Rose.Words.Word_64;
+      Bytes    : Natural)
+      return System.Address;
+   --  Reserve Bytes in the heap for one of the entry at Location's
+   --  tables, or report that there is no room and return a null
+   --  address.
 
    function Is_Kernel_Process (Oid : Rose.Words.Word_64) return Boolean
    is (for some I in 1 .. Kernel_Oid_Count => Kernel_Oids (I) = Oid);
@@ -453,10 +477,22 @@ package body Restore.Checkpoint_Log is
          return False;
       end if;
 
-      if Process_Count > Max_Processes then
+      if Process_Count > Rose.Checkpoints.Max_Saved_Processes then
          Report_Bad_Entry (Location, "too many processes");
          return False;
       end if;
+
+      declare
+         use type System.Address;
+         Table : constant System.Address :=
+                   Reserve_Table
+                     (Location, Process_Count * Oid_Array'Component_Size / 8);
+      begin
+         if Table = System.Null_Address then
+            return False;
+         end if;
+         Kernel_Oids := Oid_Pointers.To_Pointer (Table);
+      end;
 
       for I in 1 .. Process_Count loop
          if Index > First + Kernel_Pages - 1 then
@@ -551,12 +587,24 @@ package body Restore.Checkpoint_Log is
       --  process that the kernel saved must be in mem's tables.
 
       if Process_Count < Kernel_Oid_Count
-        or else Process_Count > Mem_Pids'Length
+        or else Process_Count > Rose.Checkpoints.Max_Saved_Processes
       then
          Report_Bad_Entry
            (Location, "memory and kernel tables have different processes");
          return False;
       end if;
+
+      declare
+         use type System.Address;
+         Table : constant System.Address :=
+                   Reserve_Table
+                     (Location, Process_Count * Pid_Array'Component_Size / 8);
+      begin
+         if Table = System.Null_Address then
+            return False;
+         end if;
+         Mem_Pids := Pid_Pointers.To_Pointer (Table);
+      end;
 
       for I in 1 .. Process_Count loop
          Read_Page (Reader, Location, First + I, Page);
@@ -754,13 +802,24 @@ package body Restore.Checkpoint_Log is
          if Location = First then
             Restorable := True;
          end if;
-         if Check_Entry (Reader, Location) then
-            if Restorable then
-               Latest := Location;
+         declare
+            Mark : constant Restore.Heap.Mark := Restore.Heap.Current;
+            Good : constant Boolean := Check_Entry (Reader, Location);
+         begin
+
+            --  The entry's tables of processes are no use once it has
+            --  been checked.
+
+            Restore.Heap.Release (Mark);
+
+            if Good then
+               if Restorable then
+                  Latest := Location;
+               end if;
+            else
+               Bad := Bad + 1;
             end if;
-         else
-            Bad := Bad + 1;
-         end if;
+         end;
          Last := Location;
          Location := Next_Entry (Reader, Location);
       end loop;
@@ -974,5 +1033,28 @@ package body Restore.Checkpoint_Log is
             Report_Bad_Entry (Location, "header pages run past the entry");
       end case;
    end Report_Layout;
+
+   -------------------
+   -- Reserve_Table --
+   -------------------
+
+   function Reserve_Table
+     (Location : Rose.Words.Word_64;
+      Bytes    : Natural)
+      return System.Address
+   is
+      Address : System.Address;
+      Success : Boolean;
+   begin
+      Restore.Heap.Reserve (Bytes, Address, Success);
+      if not Success then
+         Rose.Console_IO.Put ("restore: log: entry at ");
+         Rose.Console_IO.Put (Natural (Location));
+         Rose.Console_IO.Put_Line
+           (": no room in the heap for its tables of processes");
+         return System.Null_Address;
+      end if;
+      return Address;
+   end Reserve_Table;
 
 end Restore.Checkpoint_Log;
