@@ -11,6 +11,7 @@ with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
 with Rose.Interfaces.Network.Http.Client;
+with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
 with Rose.Interfaces.Network.Remote_Hosts.Client;
 with Rose.Interfaces.Network.Resolver.Client;
@@ -61,6 +62,7 @@ package body Supervisor_Loop is
    Resolver_Interface_Cap : Rose.Capabilities.Capability := 0;
    Http_Interface_Cap   : Rose.Capabilities.Capability := 0;
    Stats_Interface_Cap  : Rose.Capabilities.Capability := 0;
+   Observe_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -147,6 +149,7 @@ package body Supervisor_Loop is
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
+      Observe  : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -169,6 +172,7 @@ package body Supervisor_Loop is
       Resolver_Interface_Cap := Resolver;
       Http_Interface_Cap := Http;
       Stats_Interface_Cap := Stats;
+      Observe_Interface_Cap := Observe;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -237,6 +241,10 @@ package body Supervisor_Loop is
            .System_Statistics_Client :=
              Rose.Interfaces.Processes.System_Statistics.Client.From_Cap
                (Stats_Interface_Cap);
+         Observing : Rose.Interfaces.Processes.Observing.Client
+           .Observing_Client :=
+             Rose.Interfaces.Processes.Observing.Client.From_Cap
+               (Observe_Interface_Cap);
       begin
          Console.Set_Session (User, Commands, Windows, Rescind);
          Console.Set_Services (Clock, Timer, Rights, System);
@@ -244,6 +252,7 @@ package body Supervisor_Loop is
          Console.Set_Resolver (Names);
          Console.Set_Http (Web);
          Console.Set_Statistics (Totals);
+         Console.Set_Observing (Observing);
 
          declare
             Opener : constant Rose.Interfaces.Screens.Window_Opener
@@ -401,6 +410,7 @@ package body Supervisor_Loop is
                Resolver_Service     => Resolver_Interface_Cap,
                Http_Service         => Http_Interface_Cap,
                System_Statistics_Service => Stats_Interface_Cap,
+               Observing_Service => Observe_Interface_Cap,
                Window_Service       => Opener_Cap,
                User                 => User_Cap);
          exception

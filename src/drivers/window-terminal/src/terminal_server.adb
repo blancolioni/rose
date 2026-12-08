@@ -184,6 +184,7 @@ package body Terminal_Server is
       Resolver : Rose.Capabilities.Capability;
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
+      Observe  : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability)
    is
    begin
@@ -233,6 +234,7 @@ package body Terminal_Server is
             Resolver_Service => Resolver,
             Http_Service     => Http,
             System_Statistics_Service => Stats,
+            Observing_Service => Observe,
             Window_Service   => Windows,
             User             => User,
             Window           => The_Window.Resource_Cap);

@@ -1,0 +1,44 @@
+--  The record that ps writes, one for each process an observer sees (ADR
+--  0054, section 3; #198), in the units that a reader wants rather than
+--  in ticks and pages. Within a series it only gains fields, at its end,
+--  each with a default (ADR 0048, section 4).
+
+interface Core.Processes is
+
+   type Process_State is
+     (Starting, Ready, Running, Receiving, Calling, Paging, Blocked,
+      Interrupted, Faulted, Killed);
+   --  The kernel's state, with a blocked process's reason: Receiving
+   --  waits for a call, Calling for the reply to one, and Paging for a
+   --  page. Blocked is any other wait.
+
+   type Process_Info is record
+      Process     : Word_64;
+      Name        : String;
+      State       : Process_State;
+      Priority    : Natural;
+      CPU_Time    : Core.Units.Duration;
+      Invocations : Word_64;
+      Received    : Word_64;
+      Faults      : Word_64;
+      Resident    : Core.Units.Bytes;
+      Reserved    : Core.Units.Bytes;
+      Bank        : Natural;
+      Parent_Bank : Natural;
+      Started     : Core.Units.Time;
+      Persistent  : Boolean;
+   end record;
+   --  Process is the process's object id, and Name its name. CPU_Time is
+   --  the clock's ticks charged to it while it ran, at 10 ms a tick, and
+   --  Invocations and Received the calls and sends it has made and the
+   --  messages delivered to it, all across restores. Faults are its page
+   --  faults. Resident is the memory mapped for it now, and Reserved the
+   --  storage reserved from its bank and the banks below it. Bank is its
+   --  own bank and Parent_Bank the one it was launched against, as
+   --  Bank.Index gives them, or 0 for none. Started is the time now less
+   --  the ticks since the process was created: those count only while
+   --  the system runs, so a process from before a restore seems to have
+   --  started later than it did. Persistent is false for a process that
+   --  isn't saved in a checkpoint (#524).
+
+end Core.Processes;

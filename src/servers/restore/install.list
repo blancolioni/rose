@@ -143,6 +143,7 @@ date               bin      save
 set_date           bin      save
 uptime             bin      save
 stats              bin      save
+ps                 bin      save
 ping               bin      save
 dial               bin      save
 user               bin      save

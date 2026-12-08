@@ -1,0 +1,5 @@
+--  The way into the observe server's process lists (ADR 0054, sections 2
+--  and 6). Public: it gives an observer only for a bank's Observer_Token,
+--  which only whoever holds the bank can get. Init gives it to the
+--  supervisor, which passes it down to petal.
+role Processes.Observing_Service : Processes.Observing;

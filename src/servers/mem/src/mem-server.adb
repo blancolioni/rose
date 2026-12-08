@@ -1468,6 +1468,14 @@ package body Mem.Server is
       --  mem lays out a boot module's segments itself, so one that is
       --  left out is a bug in mem, and there is no caller to fail.
 
+      Boot_Heap_Bound : constant Rose.Addresses.Virtual_Page_Address :=
+                          Rose.Addresses.Virtual_Page_Address
+                            (16#4000_0000# / Rose.Limits.Page_Size);
+      --  Where a launched program's heap starts (Elf.Loader.Heap_Base):
+      --  a boot module's heap can have the address space from the end
+      --  of its data up to here, far below its stack (#1511). Until
+      --  #1511 it ended where it started, and couldn't grow.
+
    begin
       Mem.Processes.Add_Nonpersistent_Segment
         (Process       => Pid,
@@ -1499,10 +1507,16 @@ package body Mem.Server is
          Resizable     => False,
          Success       => Added);
       All_Added := All_Added and then Added;
+
+      --  The heap starts empty at the end of the data, and grows when the
+      --  module asks through its heap cap, which init copies from mem's
+      --  Heap interface with the module's object id as the identifier
+      --  (#1511). It can grow up to Boot_Heap_Bound.
+
       Mem.Processes.Add_Nonpersistent_Segment
         (Process       => Pid,
          Virtual_Base  => A (Data_Bound),
-         Virtual_Bound => A (Data_Bound),
+         Virtual_Bound => Boot_Heap_Bound,
          Readable      => True,
          Writable      => True,
          Executable    => False,

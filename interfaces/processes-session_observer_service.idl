@@ -1,0 +1,5 @@
+--  An observer of the processes of the session that runs the command:
+--  petal and its commands (ADR 0054, section 2). Public: a user can always
+--  see their own processes. Petal makes one for each command that has the
+--  role, and releases it when the command ends.
+role Processes.Session_Observer_Service : Processes.Observer;
