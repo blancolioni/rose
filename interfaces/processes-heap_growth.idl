@@ -1,9 +1,11 @@
---  Growth of a boot module's heap by signal, for a server that the memory
---  server calls, and that so must never wait on it, by a call or by a
---  page fault: the memory server may be waiting for it at the time
---  (#1534). The module grows its heap through this, not through
---  Processes.Heap, and never touches a page that it hasn't been told is
---  mapped.
+--  Growth of a boot module's heap with every new page mapped at once, for
+--  a server that must never fault on its heap. Signal_Growth is for a
+--  server that the memory server calls, and that so must never wait on
+--  it, by a call or by a page fault: the memory server may be waiting for
+--  it at the time (#1534). Map_Heap is a call, for one that may wait on
+--  the memory server, but not on a fault (#1161). The module grows its
+--  heap through this, not through Processes.Heap, and never touches a
+--  page that it hasn't been told is mapped.
 
 interface Processes.Heap_Growth is
 
@@ -20,5 +22,16 @@ interface Processes.Heap_Growth is
    --  server has seen it asks for one step, not two: the caller waits for
    --  Grown or Refused before it asks again. Fails if the caller has
    --  asked before, or Step is more than the memory server maps at once.
+
+   function Map_Heap (New_Bound : Word) return Word;
+   --  Grow the heap to New_Bound, a page number, and map every new page
+   --  now, writable and zeroed, so that the caller never faults on
+   --  them. For a server that the memory server doesn't wait on, and
+   --  that can't fault on its heap where the memory server might hold
+   --  the fault: the checkpoint server, whose held fault would wait for
+   --  the checkpoint that it is taking (#1161). The heap grows a few
+   --  pages at a time, and stops at the first that can't be mapped, or
+   --  at the heap's limit. The result is the bound that it reached,
+   --  which is the old bound if no page could be mapped.
 
 end Processes.Heap_Growth;

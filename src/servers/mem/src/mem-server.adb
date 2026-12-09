@@ -94,6 +94,13 @@ package body Mem.Server is
       return Rose.Capabilities.Capability;
    --  Heap_Growth.Signal_Growth.
 
+   function Map_Heap
+     (Id        : Rose.Objects.Capability_Identifier;
+      New_Bound : Rose.Words.Word)
+      return Rose.Words.Word;
+   --  Heap_Growth.Map_Heap: grow the heap Max_Grow_Pages at a time with
+   --  Grow_Heap_Now, until it reaches New_Bound or a step is refused.
+
    procedure On_Signal
      (Id   : Rose.Objects.Capability_Identifier;
       Bits : Rose.Words.Word_32);
@@ -815,12 +822,14 @@ package body Mem.Server is
          Resident_Pages      => Mem.Processes.Resident_Pages'Access,
          Get_Physical_Memory => Mem.Processes.Get_Physical_Memory'Access);
 
-      --  Attached last, for the same reason (#1534). Only the store has
-      --  Heap_Growth, and the signals come from the kernel.
+      --  Attached last, for the same reason (#1534). Only the store and
+      --  the checkpoint server have Heap_Growth, and the signals come
+      --  from the kernel.
 
       Rose.Interfaces.Processes.Heap_Growth.Server.Attach_Interface
         (Server_Context => Server,
          Signal_Growth  => Signal_Growth'Access,
+         Map_Heap       => Map_Heap'Access,
          Instanced      => True);
 
       Rose.Interfaces.Processes.Signalled.Server.Attach_Interface
@@ -1341,6 +1350,45 @@ package body Mem.Server is
       Mem.Cleaning.Clean;
       Ask_For_Checkpoint;
    end Log_Committed;
+
+   --------------
+   -- Map_Heap --
+   --------------
+
+   function Map_Heap
+     (Id        : Rose.Objects.Capability_Identifier;
+      New_Bound : Rose.Words.Word)
+      return Rose.Words.Word
+   is
+      use type Rose.Words.Word;
+      Pid   : constant Process_Id := Mem.Processes.Find_Process (Id);
+      Bound : Rose.Words.Word;
+   begin
+      if Pid = 0 then
+         Rose.Server.Fail;
+         return 0;
+      end if;
+
+      Bound :=
+        Rose.Words.Word (Mem.Processes.Get_Process_Heap_Bound (Pid));
+
+      while Bound < New_Bound loop
+         declare
+            Step  : constant Natural :=
+                      Natural
+                        (Rose.Words.Word'Min
+                           (New_Bound - Bound,
+                            Mem.Processes.Max_Grow_Pages));
+            Grown : Boolean;
+         begin
+            Mem.Processes.Grow_Heap_Now (Pid, Step, Grown);
+            exit when not Grown;
+            Bound := Bound + Rose.Words.Word (Step);
+         end;
+      end loop;
+
+      return Bound;
+   end Map_Heap;
 
    -----------------
    -- New_Process --

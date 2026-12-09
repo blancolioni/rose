@@ -166,6 +166,11 @@ stages:
         # identifier has to be the oid of the module given the cap.
         checkpoint_heap: {endpoint: Processes.Heap.Heap_Interface,
                           identifier: 15}
+        # The checkpoint server maps its heap at once, so that it never
+        # faults on its tables while mem holds faults for a checkpoint
+        # (#1161).
+        checkpoint_heap_growth: {endpoint: Processes.Heap_Growth.Heap_Growth_Interface,
+                                 identifier: 15}
         restore_heap: {endpoint: Processes.Heap.Heap_Interface,
                        identifier: 9}
         # The store's heap, which grows by signal, since the store must
@@ -366,6 +371,6 @@ stages:
       caps: [console_interface, timer, enter_checkpoint, leave_checkpoint,
              memory_checkpoint, append_to_log, store_checkpoint,
              checkpoint_hold, log_last_entry, create_signal,
-             checkpoint_heap]
+             checkpoint_heap, checkpoint_heap_growth]
       exports:
         checkpointer: Checkpoints.Checkpointer.Take_Checkpoint_Endpoint

@@ -14,6 +14,7 @@ with Rose.Interfaces.Processes.Signalled.Server;
 
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Processes.Heap.Client;
+with Rose.Interfaces.Processes.Heap_Growth.Client;
 with Rose.Interfaces.Time.Timer.Client;
 
 package body Checkpoint.Server is
@@ -39,28 +40,39 @@ package body Checkpoint.Server is
    Last_Entry_Cap        : Rose.Capabilities.Capability;
 
    Heap       : Rose.Interfaces.Processes.Heap.Client.Heap_Client;
+   Growth     : Rose.Interfaces.Processes.Heap_Growth.Client
+                  .Heap_Growth_Client;
    Table_Page : Rose.Words.Word := 0;
    --  The kernel writes the snapshot of its tables into the server's
    --  heap when the checkpoint starts, from its first page, Table_Page.
-   --  The heap has Ready_Pages, which the memory server maps when they
-   --  are first touched, and grows when the kernel says that its tables
-   --  need more (#1511). Until #1511 they were in .bss, which had room
-   --  for five pages for each process up to Max_Processes.
+   --  The heap has Ready_Pages, which the memory server maps as soon as
+   --  the heap grows (Heap_Growth.Map_Heap), so that the server never
+   --  faults on them (#1161). A fault could wait for a checkpoint: with
+   --  no free page, the memory server holds it until one, and this
+   --  server is the one that would take it. Until #1511 the tables were
+   --  in .bss, which had room for five pages for each process up to
+   --  Max_Processes.
 
    function Table_Address (Page : Positive) return System.Address;
    --  The address of page Page of the kernel's tables.
 
    function Grow_Tables (Pages : Natural) return Boolean;
-   --  Grow the heap to at least Pages pages for the kernel's tables, and
-   --  set Ready_Pages. False if the memory server didn't grow it.
+   --  Grow the heap to at least Pages pages for the kernel's tables,
+   --  mapped, and set Ready_Pages to the pages that it has. False if the
+   --  memory server couldn't map them all.
 
    First_Ready_Pages : constant := 64;
    --  The pages offered at the first checkpoint: about 18 processes'
    --  tables take 40 pages.
 
    Grow_Slack : constant := 16;
-   --  The pages added beyond what the kernel says it needs, so that a
-   --  few more processes don't make it ask again.
+   --  The pages added beyond what the kernel says it needs, besides a
+   --  quarter, so that a few more processes don't make it ask again.
+
+   function With_Margin (Pages : Natural) return Natural
+   is (Pages + Pages / 4 + Grow_Slack);
+   --  The pages to grow to for tables of Pages pages, so that more
+   --  processes don't make the kernel ask again soon.
 
    Max_Enter_Attempts : constant := 100;
    --  How many times Enter_Checkpoint waits for the memory server to be
@@ -189,6 +201,20 @@ package body Checkpoint.Server is
          --  for the next receive (#1073).
 
          Result := not Wait_For_Commit or else Last_Entry /= Committed;
+
+         --  Now, while the pages that the checkpoint saved are clean and
+         --  can be dropped, the tables grow for more processes, so that
+         --  they need not grow at the next checkpoint, when memory may be
+         --  full of changed pages (#1161). If they can't, the next
+         --  checkpoint tries again.
+
+         declare
+            Grown : constant Boolean :=
+                      Grow_Tables (With_Margin (Page_Count))
+              with Unreferenced;
+         begin
+            null;
+         end;
       else
          Rose.Console_IO.Put_Line
            ("checkpoint: kernel tables not saved; skipping checkpoint");
@@ -230,6 +256,8 @@ package body Checkpoint.Server is
       --  The heap starts empty, where the kernel's tables go (#1511).
 
       Rose.Interfaces.Processes.Heap.Client.Open (Heap, Get_Cap (11));
+      Rose.Interfaces.Processes.Heap_Growth.Client.Open
+        (Growth, Get_Cap (12));
       Table_Page := Rose.Interfaces.Processes.Heap.Client.Current_Bound (Heap);
       if not Grow_Tables (First_Ready_Pages) then
          Rose.Console_IO.Put_Line
@@ -278,8 +306,6 @@ package body Checkpoint.Server is
          Length : constant System.Storage_Elements.Storage_Count :=
                     System.Storage_Elements.Storage_Count
                       (Ready_Pages * Rose.Limits.Page_Size);
-         Tables : System.Storage_Elements.Storage_Array (1 .. Length)
-           with Import, Address => Table_Address (1);
       begin
          --  The kernel waits until the memory server is in none of its
          --  operations, and then says to ask again (#1174). Each wait
@@ -288,14 +314,13 @@ package body Checkpoint.Server is
          for Attempt in 1 .. Max_Enter_Attempts loop
 
             --  The kernel writes into the heap directly, so every page
-            --  that it is offered must be mapped and writable first.
-
-            Tables := (others => 0);
+            --  that it is offered must be mapped and writable first:
+            --  Map_Heap mapped them when the heap grew (#1161).
 
             Rose.System_Calls.Initialize_Send
               (Params, Enter_Checkpoint_Cap);
             Rose.System_Calls.Send_Buffer
-              (Params, Length, Tables'Address, True);
+              (Params, Length, Table_Address (1), True);
             Params.Control.Flags (Rose.Invocation.Recv_Words) := True;
             Params.Control.Last_Recv_Word := 0;
             Rose.System_Calls.Invoke_Capability (Params);
@@ -327,17 +352,18 @@ package body Checkpoint.Server is
       end if;
 
       --  The kernel says how many pages its tables need, and the heap
-      --  can grow for them once: before checkpoint mode, the memory
-      --  server maps the new pages when they are touched (#913, #1511).
+      --  can grow for them once, before checkpoint mode. The memory
+      --  server maps the new pages, or says that it can't, and then
+      --  there is no checkpoint this time (#913, #1511, #1161).
 
       if Page_Count <= Ready_Pages then
          Page_Count := 0;
          return False;
       end if;
 
-      if not Grow_Tables (Page_Count + Grow_Slack) then
+      if not Grow_Tables (With_Margin (Page_Count)) then
          Rose.Console_IO.Put ("checkpoint: the heap can't grow to ");
-         Rose.Console_IO.Put (Page_Count + Grow_Slack);
+         Rose.Console_IO.Put (With_Margin (Page_Count));
          Rose.Console_IO.Put_Line (" pages for the kernel's tables");
          Page_Count := 0;
          return False;
@@ -378,25 +404,27 @@ package body Checkpoint.Server is
    -----------------
 
    function Grow_Tables (Pages : Natural) return Boolean is
-      use Rose.Interfaces.Processes.Heap.Client;
+      use Rose.Interfaces.Processes.Heap_Growth.Client;
       use type Rose.Words.Word;
       New_Bound : constant Rose.Words.Word :=
                     Table_Page + Rose.Words.Word (Pages);
+      Bound     : Rose.Words.Word;
    begin
       if Pages <= Ready_Pages then
          return True;
       end if;
 
-      --  The memory server leaves the bound where it was if it can't
-      --  move it, past the heap's limit.
+      --  The memory server maps pages until it reaches New_Bound, or
+      --  one can't be mapped, and says where it stopped. The pages that
+      --  it mapped are kept, for the next try.
 
-      Request_New_Bound (Heap, New_Bound);
-      if Has_Error or else Current_Bound (Heap) /= New_Bound then
+      Bound := Map_Heap (Growth, New_Bound);
+      if Has_Error or else Bound <= Table_Page then
          return False;
       end if;
 
-      Ready_Pages := Pages;
-      return True;
+      Ready_Pages := Natural'Max (Ready_Pages, Natural (Bound - Table_Page));
+      return Bound >= New_Bound;
    end Grow_Tables;
 
    ----------------
