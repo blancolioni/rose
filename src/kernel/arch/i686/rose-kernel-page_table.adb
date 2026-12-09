@@ -737,6 +737,25 @@ package body Rose.Kernel.Page_Table is
       end;
    end Mapped_Physical_Page;
 
+   ----------------------
+   -- Needs_Page_Table --
+   ----------------------
+
+   function Needs_Page_Table
+     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Boolean
+   is
+      Directory : Page_Table_Array;
+      pragma Import (Ada, Directory);
+      for Directory'Address use
+        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+   begin
+      --  As Map_Page decides.
+
+      return Directory (Page_Entry_Index (Virtual_Page / 1024)).PFA = 0;
+   end Needs_Page_Table;
+
    ----------------------------
    -- Page_Table_Block_Start --
    ----------------------------

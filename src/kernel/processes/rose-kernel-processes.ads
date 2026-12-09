@@ -414,6 +414,15 @@ package Rose.Kernel.Processes is
       Managed       : Boolean := False;
       Write_Tracked : Boolean := False);
 
+   function Can_Map_Page
+     (Pid          : Process_Id;
+      Virtual_Page : Rose.Addresses.Virtual_Page_Address)
+      return Boolean;
+   --  False if mapping Virtual_Page into Pid needs a new page table, and
+   --  the kernel's heap has less than it keeps for its own needs: the
+   --  kernel then asks mem for more heap. Mem's mappings are checked so,
+   --  and refused rather than panic when the heap is exhausted (#1540).
+
    procedure Unmap_Page
      (Pid           : Process_Id;
       Virtual_Page  : Rose.Addresses.Virtual_Page_Address);

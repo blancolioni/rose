@@ -285,6 +285,42 @@ package body Rose.Kernel.Processes is
       Next_Object_Id := Next_Object_Id + 1;
    end Assign_Object_Id;
 
+   ------------------
+   -- Can_Map_Page --
+   ------------------
+
+   function Can_Map_Page
+     (Pid          : Process_Id;
+      Virtual_Page : Rose.Addresses.Virtual_Page_Address)
+      return Boolean
+   is
+      Map_Heap_Reserve : constant := 32 * 1024;
+      --  The heap that a page table for mem's mapping may not take. It
+      --  is kept for what the kernel allocates without a check: the
+      --  pages of a process that New_Process allowed, and the page
+      --  tables of shared buffers and windows. New_Process keeps more,
+      --  so that a launch is refused before a mapping is (#1540).
+
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if not Rose.Kernel.Page_Table.Needs_Page_Table
+        (Rose.Kernel.Heap.Get_Virtual_Page
+           (Physical_Address_To_Page (P.Directory_Page)),
+         Virtual_Page)
+      then
+         return True;
+      end if;
+
+      if Rose.Kernel.Heap.Available_Heap
+        >= Map_Heap_Reserve + Physical_Page_Bytes
+      then
+         return True;
+      end if;
+
+      Expand_Heap (128 * 1024);
+      return False;
+   end Can_Map_Page;
+
    ------------------------
    -- Can_Send_To_Memory --
    ------------------------

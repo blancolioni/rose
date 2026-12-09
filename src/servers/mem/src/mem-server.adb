@@ -126,6 +126,19 @@ package body Mem.Server is
       Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type);
    --  Hold the fault of Process, and count it.
 
+   procedure Wait_For_Kernel_Heap
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait : Boolean);
+   --  The kernel refused to map a page for the fault of Process, because
+   --  it has too little heap for a page table (#1540). It has asked mem
+   --  for more, which mem can give from the pages that a checkpoint
+   --  makes clean, so the fault is held for the next checkpoint, as when
+   --  mem has no free page. A fault that can't wait fails its process.
+
    procedure Ask_For_Checkpoint;
    --  If mem needs a checkpoint, to empty its table of changes or to
    --  page out again, or for its held faults, and hasn't asked for one,
@@ -358,10 +371,16 @@ package body Mem.Server is
       Readable      : Boolean;
       Writable      : Boolean;
       Executable    : Boolean;
-      Start         : Natural);
+      Start         : Natural;
+      Virtual       : Rose.Words.Word;
+      Physical      : Rose.Words.Word;
+      Action        : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait      : Boolean);
    --  A fault on a page of a shared segment that isn't mapped: map the
    --  physical page that holds Store_Page, reading it from the region if
-   --  no process has it (ADR 0025).
+   --  no process has it (ADR 0025). Virtual, Physical, Action and
+   --  May_Wait are the fault's, for holding it if the kernel refuses the
+   --  page (#1540).
 
    procedure Protection_Fault
      (Process : Rose.Objects.Object_Id;
@@ -1060,7 +1079,11 @@ package body Mem.Server is
             Readable     => Readable,
             Writable     => Writable,
             Executable   => Executable,
-            Start        => Start);
+            Start        => Start,
+            Virtual      => Virtual,
+            Physical     => Physical,
+            Action       => Action,
+            May_Wait     => May_Wait);
       elsif Absent then
          declare
             Shared     : constant Boolean := Persistent and then not Writable;
@@ -1077,6 +1100,7 @@ package body Mem.Server is
             Have_Page  : Boolean;
             Page       : Rose.Addresses.Physical_Page_Address;
             From_Log   : Boolean;
+            Mapped     : Boolean;
          begin
             if Cached /= 0 then
                Mem.Virtual_Map.Map
@@ -1086,7 +1110,13 @@ package body Mem.Server is
                   Readable      => Readable,
                   Writable      => Writable,
                   Executable    => Executable,
-                  Persistent    => Persistent);
+                  Persistent    => Persistent,
+                  Success       => Mapped);
+               if not Mapped then
+                  Wait_For_Kernel_Heap
+                    (Pid, Object, Virtual, Physical, Action, May_Wait);
+                  return;
+               end if;
                Mem.Page_Cache.Acquire (Cached);
                Mem.Processes.Resume_Process (Pid);
                Mem.Processes.Count_Fault
@@ -1128,7 +1158,19 @@ package body Mem.Server is
                   Readable      => Readable,
                   Writable      => Writable,
                   Executable    => Executable,
-                  Persistent    => Persistent);
+                  Persistent    => Persistent,
+                  Success       => Mapped);
+
+               --  Filling the frame changed nothing in mem's tables, so
+               --  a refused page is freed, and read again when the fault
+               --  is replayed (#1540).
+
+               if not Mapped then
+                  Mem.Physical_Map.Deallocate_Page (Page);
+                  Wait_For_Kernel_Heap
+                    (Pid, Object, Virtual, Physical, Action, May_Wait);
+                  return;
+               end if;
 
                if Store_Page /= 0 then
                   Mem.Page_Cache.Add (Store_Page, Page);
@@ -1935,13 +1977,18 @@ package body Mem.Server is
       Readable      : Boolean;
       Writable      : Boolean;
       Executable    : Boolean;
-      Start         : Natural)
+      Start         : Natural;
+      Virtual       : Rose.Words.Word;
+      Physical      : Rose.Words.Word;
+      Action        : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait      : Boolean)
    is
       use type Rose.Addresses.Physical_Page_Address;
       Found     : constant Rose.Addresses.Physical_Page_Address :=
                     Mem.Shared_Pages.Find (Store_Page);
       Page      : Rose.Addresses.Physical_Page_Address;
       Have_Page : Boolean;
+      Mapped    : Boolean;
       Added     : Boolean;
       From_Log  : Boolean;
       pragma Warnings (Off, From_Log);
@@ -1979,7 +2026,29 @@ package body Mem.Server is
          Readable      => Readable,
          Writable      => Writable,
          Executable    => Executable,
-         Persistent    => True);
+         Persistent    => True,
+         Success       => Mapped);
+
+      --  The kernel refused the page (#1540): the mapping counted above
+      --  is given back, and a page that only it held is freed, as when a
+      --  process that mapped it ends.
+
+      if not Mapped then
+         declare
+            Last     : Boolean;
+            Modified : Boolean;
+            --  Not looked at: nothing wrote the page through this
+            --  mapping, which was never made.
+         begin
+            Mem.Shared_Pages.Release (Page, Last, Modified);
+            if Last then
+               Mem.Physical_Map.Deallocate_Page (Page);
+            end if;
+         end;
+         Wait_For_Kernel_Heap
+           (Pid, Object, Virtual, Physical, Action, May_Wait);
+         return;
+      end if;
 
       Mem.Processes.Resume_Process (Pid);
       Mem.Processes.Count_Fault
@@ -2081,5 +2150,27 @@ package body Mem.Server is
       Start := Rose.Words.Word (Taken_Start);
       Amount := Rose.Words.Word (Taken_Amount);
    end Take_Physical_Memory;
+
+   --------------------------
+   -- Wait_For_Kernel_Heap --
+   --------------------------
+
+   procedure Wait_For_Kernel_Heap
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait : Boolean)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if May_Wait and then Request_Checkpoint_Cap /= 0 then
+         Hold_Fault (Process, Object, Virtual, Physical, Action);
+      else
+         Mem.Processes.Fault_Process
+           (Process, "no kernel heap for a page table");
+      end if;
+   end Wait_For_Kernel_Heap;
 
 end Mem.Server;

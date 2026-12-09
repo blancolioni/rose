@@ -440,6 +440,45 @@ package body Mem.Virtual_Map is
          Persistent => Persistent);
    end Map;
 
+   procedure Map (Process       : Rose.Objects.Object_Id;
+                  Physical_Page : Rose.Addresses.Physical_Page_Address;
+                  Virtual_Page  : Rose.Addresses.Virtual_Page_Address;
+                  Readable      : Boolean;
+                  Writable      : Boolean;
+                  Executable    : Boolean;
+                  Persistent    : Boolean;
+                  Success       : out Boolean)
+   is
+      Refused : Boolean;
+   begin
+      Keep_Entries;
+
+      Mem.Calls.Map
+        (Process       => Process,
+         Physical      => Physical_Page,
+         Virtual       => Virtual_Page,
+         Readable      => Readable,
+         Writeable     => False,
+         Executable    => Executable,
+         Write_Tracked => Writable and then Persistent,
+         Refused       => Refused);
+
+      Success := not Refused;
+      if Refused then
+         return;
+      end if;
+
+      Mem.Page_Table.Insert
+        (Process    => Mem.Processes.Get_Process_Id (Process),
+         Physical   => Physical_Page,
+         Virtual    => Virtual_Page,
+         Mapped     => True,
+         Readable   => True,
+         Writable   => False,
+         Executable => Executable,
+         Persistent => Persistent);
+   end Map;
+
    -------------
    -- Reclaim --
    -------------
