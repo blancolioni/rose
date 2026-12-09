@@ -36,13 +36,16 @@ package Rose.Kernel.Processes is
       return Rose.Objects.Object_Id;
 
    function New_Process
-     (Name      : String;
-      Transient : Boolean := False)
+     (Name       : String;
+      Transient  : Boolean;
+      Would_Wait : out Boolean)
      return Process_Id;
    --  A Transient process is never saved in a checkpoint (#524): its
    --  entry doesn't have the Persistent flag, as a boot module's doesn't.
    --  Null_Process_Id if the process table is full, or if the kernel's
-   --  heap is too low for another process (#1286).
+   --  heap is too low for another process (#1286). Would_Wait is True if
+   --  the heap is low but mem has been asked for more and hasn't said
+   --  that it has none: the launch can be tried again (#1546).
 
    procedure Start_Process
      (Process : Process_Id;
@@ -422,6 +425,8 @@ package Rose.Kernel.Processes is
    --  the kernel's heap has less than it keeps for its own needs: the
    --  kernel then asks mem for more heap. Mem's mappings are checked so,
    --  and refused rather than panic when the heap is exhausted (#1540).
+   --  A page table that the heap keeps for Pid (Tables_Owed) needs only
+   --  a free page (#1546).
 
    procedure Unmap_Page
      (Pid           : Process_Id;
@@ -871,6 +876,10 @@ private
          --  server in its call in progress, which the server maps in its
          --  shared slots until it replies. Unmap_Page refuses to unmap
          --  these pages (#972).
+         Tables_Owed       : Natural := 0;
+         --  The page tables that the heap keeps for the process, from
+         --  Page_Tables_Per_Process when it is made, less those it has
+         --  taken since (#1546).
          Shared_Pages      : Shared_Page_Array;
          Saved_Stack_Value : Rose.Words.Word_32;
          Command_Endpoint  : Rose.Objects.Endpoint_Index := 0;

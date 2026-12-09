@@ -132,6 +132,20 @@ package body Rose.Kernel.Processes is
    --  mem had nothing for the last request; asking again before a
    --  checkpoint ends would only flood it (#1051).
    Heap_Request_Amount  : Rose.Addresses.Physical_Bytes := 0;
+
+   Page_Tables_Per_Process : constant := 4;
+   --  The page tables that a process takes from the heap once mem maps
+   --  its pages: one each for its code and data, its stack, the top of
+   --  its address space, and its heap. None exists when it is made. In
+   --  the self tests, 71 of 80 processes had 3 or 4 (#1546).
+
+   Owed_Tables : Natural := 0;
+   --  The page tables that the heap keeps for the processes there are:
+   --  the sum of their Tables_Owed.
+
+   function Unowed_Heap return Rose.Addresses.Physical_Bytes;
+   --  The heap less the page tables that it keeps (Owed_Tables).
+
    Last_Fault_Pid       : Process_Id := Null_Process_Id;
    --  Page faults and requests for heap memory go to mem only while it
    --  waits to receive. If it waits for the reply to a call, they would
@@ -310,6 +324,21 @@ package body Rose.Kernel.Processes is
       then
          return True;
       end if;
+
+      --  Map_Page takes the table from those that are owed.
+
+      if P.Tables_Owed > 0
+        and then Rose.Kernel.Heap.Available_Heap >= Physical_Page_Bytes
+      then
+         return True;
+      end if;
+
+      --  A table beyond those owed may take heap that is kept for other
+      --  processes' tables. Launches are refused while the heap less
+      --  those is low (New_Process), so mappings are refused after
+      --  launches, as they should be. Measured against that, a process
+      --  with many tables was refused after a restore, when every
+      --  restored process is owed its tables again (#1546).
 
       if Rose.Kernel.Heap.Available_Heap
         >= Map_Heap_Reserve + Physical_Page_Bytes
@@ -777,6 +806,13 @@ package body Rose.Kernel.Processes is
       Proc.Faults := 0;
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
+
+      --  Its page tables come later, as mem maps its pages, and the heap
+      --  keeps them for it until then (#1546). A restored process takes
+      --  them again too.
+
+      Proc.Tables_Owed := Page_Tables_Per_Process;
+      Owed_Tables := Owed_Tables + Page_Tables_Per_Process;
 
       Assign_Object_Id (Pid);
       Proc.Priority := Process_Priority'Last - 1;
@@ -2207,10 +2243,20 @@ package body Rose.Kernel.Processes is
       Write_Tracked : Boolean := False)
    is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Directory : constant Virtual_Page_Address :=
+                    Rose.Kernel.Heap.Get_Virtual_Page
+                      (Physical_Address_To_Page (P.Directory_Page));
    begin
+      if P.Tables_Owed > 0
+        and then Rose.Kernel.Page_Table.Needs_Page_Table
+          (Directory, Virtual_Page)
+      then
+         P.Tables_Owed := P.Tables_Owed - 1;
+         Owed_Tables := Owed_Tables - 1;
+      end if;
+
       Rose.Kernel.Page_Table.Map_Page
-        (Rose.Kernel.Heap.Get_Virtual_Page
-           (Physical_Address_To_Page (P.Directory_Page)),
+        (Directory,
          Virtual_Page   => Virtual_Page,
          Physical_Page  => Physical_Page,
          Readable       => Readable,
@@ -2318,8 +2364,9 @@ package body Rose.Kernel.Processes is
    -----------------
 
    function New_Process
-     (Name      : String;
-      Transient : Boolean := False)
+     (Name       : String;
+      Transient  : Boolean;
+      Would_Wait : out Boolean)
      return Process_Id
    is
       Pid : Process_Id;
@@ -2328,14 +2375,29 @@ package body Rose.Kernel.Processes is
       --  A new process takes heap pages at once, and more as it runs, for
       --  page tables and capabilities. Below this, it is refused, and the
       --  heap is left to the processes there are, rather than panic when
-      --  mem can only add a few pages at a time (#1286).
+      --  mem can only add a few pages at a time (#1286). The page tables
+      --  that the heap keeps, for the processes there are and for this
+      --  one, don't count (#1546).
 
    begin
+      Would_Wait := False;
 
-      if Rose.Kernel.Heap.Available_Heap < Process_Heap_Reserve then
-         Rose.Boot.Console.Put_Line
-           ("kernel: too little heap for a new process");
+      --  Mem adds to the heap a little at a time, when asked, so a
+      --  launch can find it low just before mem adds more. Only when mem
+      --  has said that it has nothing is the launch refused; until then,
+      --  the launcher tries again (#1546).
+
+      if Unowed_Heap
+        < Process_Heap_Reserve
+          + Page_Tables_Per_Process * Physical_Page_Bytes
+      then
          Expand_Heap (128 * 1024);
+         if Heap_Refused then
+            Rose.Boot.Console.Put_Line
+              ("kernel: too little heap for a new process");
+         else
+            Would_Wait := True;
+         end if;
          return Null_Process_Id;
       end if;
 
@@ -2745,6 +2807,8 @@ package body Rose.Kernel.Processes is
       P   : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Me  : constant Kernel_Process_Access := P'Access;
    begin
+      Owed_Tables := Owed_Tables - P.Tables_Owed;
+
       Rose.Kernel.Processes.Queue.Remove_Process (Pid);
       Handover_Of (Pid).all := (others => <>);
 
@@ -4591,6 +4655,20 @@ package body Rose.Kernel.Processes is
              (Physical_Address_To_Page (P.Directory_Page)),
          Virtual_Page   => Virtual_Page);
    end Unmap_Page;
+
+   -----------------
+   -- Unowed_Heap --
+   -----------------
+
+   function Unowed_Heap return Rose.Addresses.Physical_Bytes is
+      Available : constant Rose.Addresses.Physical_Bytes :=
+                    Rose.Kernel.Heap.Available_Heap;
+      Owed      : constant Rose.Addresses.Physical_Bytes :=
+                    Rose.Addresses.Physical_Bytes (Owed_Tables)
+                    * Physical_Page_Bytes;
+   begin
+      return (if Available > Owed then Available - Owed else 0);
+   end Unowed_Heap;
 
    --------------
    -- Use_Tick --
