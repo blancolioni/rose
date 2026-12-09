@@ -26,6 +26,10 @@ OBJECTS= \
 	$(BUILDDIR)/rose-console_io.o \
 	$(BUILDDIR)/rose-interfaces.o \
 	$(BUILDDIR)/rose-interfaces-processes-heap-server.o \
+	$(BUILDDIR)/rose-interfaces-processes-heap_growth.o \
+	$(BUILDDIR)/rose-interfaces-processes-heap_growth-server.o \
+	$(BUILDDIR)/rose-interfaces-processes-signalled.o \
+	$(BUILDDIR)/rose-interfaces-processes-signalled-server.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory-server.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory_observer.o \

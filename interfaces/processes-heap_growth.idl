@@ -1,0 +1,24 @@
+--  Growth of a boot module's heap by signal, for a server that the memory
+--  server calls, and that so must never wait on it, by a call or by a
+--  page fault: the memory server may be waiting for it at the time
+--  (#1534). The module grows its heap through this, not through
+--  Processes.Heap, and never touches a page that it hasn't been told is
+--  mapped.
+
+interface Processes.Heap_Growth is
+
+   function Signal_Growth
+     (Step    : Word;
+      Grown   : Capability;
+      Refused : Capability)
+      return Capability;
+   --  The result is a signal cap. Each time the caller raises it, the
+   --  memory server grows the heap by Step pages, and maps them all at
+   --  once. Then it raises Grown, or Refused if the heap would pass its
+   --  limit or there aren't Step pages to map, and the bound is where it
+   --  was. A signal is a bit, so raising it again before the memory
+   --  server has seen it asks for one step, not two: the caller waits for
+   --  Grown or Refused before it asks again. Fails if the caller has
+   --  asked before, or Step is more than the memory server maps at once.
+
+end Processes.Heap_Growth;

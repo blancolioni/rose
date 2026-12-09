@@ -953,6 +953,106 @@ package body Mem.Processes is
       return 0;
    end Get_Virtual_Address;
 
+   -------------------
+   -- Grow_Heap_Now --
+   -------------------
+
+   procedure Grow_Heap_Now
+     (Process : Process_Id;
+      Pages   : Natural;
+      Success : out Boolean)
+   is
+      use Rose.Addresses;
+      Frames : array (1 .. Max_Grow_Pages) of Physical_Page_Address;
+   begin
+      Success := False;
+
+      if not Is_Valid_Process_Id (Process)
+        or else Pages not in 1 .. Max_Grow_Pages
+      then
+         return;
+      end if;
+
+      declare
+         P : Memory_Process_Record renames
+               Process_Table (Entry_Of (Process));
+      begin
+         for Segment of P.Segments loop
+            if Segment.Flags (Extensible)
+              and then not Segment.Flags (Persistent)
+            then
+               declare
+                  Old_Bound : constant Virtual_Page_Address :=
+                                Segment.Bound;
+                  New_Bound : constant Virtual_Page_Address :=
+                                Old_Bound + Virtual_Page_Address (Pages);
+                  Have      : Boolean;
+               begin
+                  if New_Bound > Segment.Limit then
+                     return;
+                  end if;
+
+                  --  Every frame first, so that a heap that can't have
+                  --  them all is left as it was.
+
+                  for I in 1 .. Pages loop
+                     Mem.Virtual_Map.Allocate_Page (Frames (I), Have);
+                     if not Have then
+                        for J in 1 .. I - 1 loop
+                           Mem.Physical_Map.Deallocate_Page (Frames (J));
+                        end loop;
+                        return;
+                     end if;
+                  end loop;
+
+                  --  The new pages are in the segment before they are
+                  --  filled, as a fault's would be.
+
+                  Segment.Bound := New_Bound;
+
+                  for I in 1 .. Pages loop
+                     declare
+                        Page     : constant Virtual_Page_Address :=
+                                     Old_Bound + Virtual_Page_Address (I - 1);
+                        From_Log : Boolean;
+                     begin
+                        Initialize_Page
+                          (Process       => Process,
+                           Physical_Page => Frames (I),
+                           Virtual_Page  => Page,
+                           From_Log      => From_Log);
+                        Mem.Virtual_Map.Map
+                          (Process       => P.Oid,
+                           Physical_Page => Frames (I),
+                           Virtual_Page  => Page,
+                           Readable      => Segment.Flags (Read),
+                           Writable      => Segment.Flags (Write),
+                           Executable    => False,
+                           Persistent    => False);
+
+                        --  Map leaves a page read-only until its first
+                        --  write, which would fault to mem, and the
+                        --  grower may write it while mem waits for it.
+                        --  A non-persistent page has nothing to track,
+                        --  so it is writable now, as the store's bss is
+                        --  once Store.Server.Map_Bss has written it
+                        --  (#914, #1534).
+
+                        if Segment.Flags (Write) then
+                           Mem.Page_Table.Set_Writable
+                             (Mem.Page_Table.Find (Process, Page));
+                        end if;
+                     end;
+                  end loop;
+
+                  Success := True;
+                  return;
+               end;
+            end if;
+         end loop;
+      end;
+   end Grow_Heap_Now;
+
    ---------------------
    -- Hand_Over_Banks --
    ---------------------

@@ -1,3 +1,5 @@
+with System.Address_To_Access_Conversions;
+
 with Rose.Checkpoints;
 with Rose.Limits;
 
@@ -13,8 +15,12 @@ with Rose.Interfaces.Storage.Dependent;
 with Rose.Interfaces.Storage.Block_Array.Client;
 with Rose.Interfaces.Storage.Region;
 with Rose.Interfaces.Streams.Reader;
+with Rose.Interfaces.Checkpoints.Storage_Checkpoint;
+with Rose.Interfaces.Processes.Heap.Client;
+with Rose.Interfaces.Processes.Heap_Growth.Client;
 
 with Store.Device_Pages;
+with Store.Server;
 with Store.Page_Bitmaps;
 with Store.Page_Trees;
 
@@ -26,10 +32,6 @@ package body Store.Devices is
    use type Rose.Words.Word_64;
 
    Max_Backing_Stores  : constant := 16;
-   Max_Regions         : constant := Rose.Checkpoints.Max_Store_Slots;
-   Max_Banks           : constant := Rose.Checkpoints.Max_Store_Slots;
-   --  A bank for each process (ADR 0015, #750), user and session (#450).
-   --  A slot fits in the low byte of a cap's identifier (#967).
    Max_Open_Streams    : constant := 10;
 
    Root_Bank : constant := 1;
@@ -171,23 +173,9 @@ package body Store.Devices is
    --  root region keeps.  Bank is the bank that the region
    --  is charged to, which is its parent's for a subregion.
 
-   type Region_Array is
-     array (1 .. Max_Regions) of Region_Record;
-
-   Regions      : Region_Array;
    Region_Count : Natural := 0;
    --  The highest region index used. A released region's index is used
    --  again, with the next generation.
-
-   Region_Generations : Rose.Checkpoints.Store_Generations :=
-                          (others => 0);
-   Bank_Generations   : Rose.Checkpoints.Store_Generations :=
-                          (others => 0);
-   --  The generation of each region and bank slot (#967).  A cap to a
-   --  region or bank carries its slot and the slot's generation as its
-   --  identifier, so a cap to one that has gone doesn't reach the next
-   --  one in the slot.  A slot whose generation is Retired_Generation is
-   --  never used again.
 
    function Region_Id
      (Index : Positive)
@@ -232,18 +220,117 @@ package body Store.Devices is
    --  from the bank and the banks below it: its pages are the blocks that
    --  have space on a device, and a subregion counts as a region.
 
-   type Bank_Array is
-     array (1 .. Max_Banks) of Bank_Record;
+   --  The regions and banks are in slots (#1534). Slot I holds region I,
+   --  bank I, and what goes with them:
+   --
+   --  * the generation of each (#967). A cap to a region or bank carries
+   --    its slot and the slot's generation as its identifier, so a cap
+   --    to one that has gone doesn't reach the next one in the slot. A
+   --    slot whose generation is Retired_Generation is never used again;
+   --  * the bank's Observer_Token (ADR 0054, section 1), or zero if it
+   --    has none yet. They are not saved in a checkpoint, so a restore
+   --    starts with none, and a token from before it names no bank;
+   --  * whether Destroy_Bank_Tree is destroying the bank.
+   --
+   --  The first Fixed_Slots are in the bss. The rest are in chunks of
+   --  Chunk_Slots, in the heap, which grows a chunk at a time. Mem calls
+   --  the store, and waits for it, so the store never calls mem for a
+   --  chunk, and never touches a page of the heap that mem hasn't mapped:
+   --  it raises a signal, and mem maps the chunk's pages, then raises one
+   --  back (Processes.Heap_Growth). Until then the store carries on with
+   --  the slots it has. A chunk's pages are fresh, so every slot in it
+   --  starts as zeros, which is a slot not in use, of generation zero.
 
-   Banks : Bank_Array;
+   type Slot_Record is
+      record
+         Region            : aliased Region_Record;
+         Bank              : aliased Bank_Record;
+         Bank_Token        : Rose.Words.Word_64 := 0;
+         Region_Generation : Rose.Words.Word_16 := 0;
+         Bank_Generation   : Rose.Words.Word_16 := 0;
+         Doomed            : Boolean := False;
+      end record;
 
-   type Bank_Token_Array is
-     array (1 .. Max_Banks) of Rose.Words.Word_64;
+   Fixed_Slots : constant := 256;
+   Chunk_Slots : constant := 64;
+   Chunk_Pages : constant := 2;
+   Max_Chunks  : constant :=
+                   (Rose.Checkpoints.Max_Store_Slots - Fixed_Slots)
+                   / Chunk_Slots;
+   Max_Slots   : constant := Fixed_Slots + Max_Chunks * Chunk_Slots;
+   --  65,472: a slot fits in the low 16 bits of a cap's identifier
+   --  (#1444).
 
-   Bank_Tokens : Bank_Token_Array := (others => 0);
-   --  Each bank's Observer_Token (ADR 0054, section 1), or zero if it has
-   --  none yet. They are not saved in a checkpoint, so a restore starts
-   --  with none, and a token from before it names no bank.
+   type Slot_Chunk is array (1 .. Chunk_Slots) of aliased Slot_Record;
+
+   pragma Compile_Time_Error
+     (Slot_Chunk'Size > Chunk_Pages * Rose.Limits.Page_Size * 8,
+      "a chunk of slots doesn't fit its pages");
+
+   package Chunk_Addresses is
+     new System.Address_To_Access_Conversions (Slot_Chunk);
+
+   subtype Chunk_Access is Chunk_Addresses.Object_Pointer;
+
+   function To_Chunk (Address : System.Address) return Chunk_Access
+     renames Chunk_Addresses.To_Pointer;
+
+   Fixed_Part  : array (1 .. Fixed_Slots) of aliased Slot_Record;
+   Chunks      : array (1 .. Max_Chunks) of Chunk_Access;
+   Chunk_Count : Natural := 0;
+
+   function Slot_Capacity return Natural
+   is (Fixed_Slots + Chunk_Count * Chunk_Slots);
+   --  The slots that the store has: 1 .. Slot_Capacity.
+
+   function Slot (Index : Positive) return not null access Slot_Record
+   is (if Index <= Fixed_Slots
+       then Fixed_Part (Index)'Access
+       else Chunks ((Index - Fixed_Slots - 1) / Chunk_Slots + 1)
+                  ((Index - Fixed_Slots - 1) mod Chunk_Slots + 1)'Access)
+     with Inline;
+   --  Index is in 1 .. Slot_Capacity.
+
+   function Regions (Index : Positive) return not null access Region_Record
+   is (Slot (Index).Region'Access)
+     with Inline;
+
+   function Banks (Index : Positive) return not null access Bank_Record
+   is (Slot (Index).Bank'Access)
+     with Inline;
+
+   function Max_Regions return Natural renames Slot_Capacity;
+   function Max_Banks return Natural renames Slot_Capacity;
+
+   Heap_Base    : System.Address := System.Null_Address;
+   --  Where the heap, and so the first chunk, starts.
+   Growth_Cap   : Rose.Capabilities.Capability := 0;
+   --  Mem's signal, which grows the heap by a chunk.
+   Growth_Asked : Boolean := False;
+   --  Growth_Cap has been raised, and mem hasn't answered yet.
+   Grow_Refused : Boolean := False;
+   --  Mem couldn't grow the heap the last time it was asked.
+   Needed_Slots : Natural := 0;
+   --  The slots that a blocked restore request waits for.
+
+   Grown_Bit   : constant := 8;
+   Refused_Bit : constant := 9;
+   --  The store's signals, which mem raises when it has grown the heap,
+   --  or couldn't.
+
+   procedure Ask_To_Grow;
+   --  Raise Growth_Cap, unless it is raised already, or the store has
+   --  all the chunks it can.
+
+   procedure Check_Room (Index : Positive);
+   --  Index has just been taken. Ask for another chunk if it is in the
+   --  last one.
+
+   function Wait_For_Slots (Needed : Natural) return Boolean;
+   --  A restore request needs Needed slots. If the store has them, or
+   --  mem has refused it more, True. Otherwise ask for a chunk, block
+   --  the request, which runs again when the slots come (On_Signal), and
+   --  False.
 
    Max_Dependents : constant := 512;
    --  Exec registers every process that it launches (#875), as well as
@@ -330,9 +417,20 @@ package body Store.Devices is
      with Import, Address => Table_Page'Address;
    Bank_Table   : Rose.Checkpoints.Bank_Page
      with Import, Address => Table_Page'Address;
-   Generation_Table : Rose.Checkpoints.Store_Generation_Page
+   Generation_Table : Rose.Checkpoints.Generation_Page
      with Import, Address => Table_Page'Address;
    --  The page in which Checkpoint builds the region table.
+
+   Pending_Page  : System.Storage_Elements.Storage_Array
+                     (1 .. Rose.Limits.Page_Size);
+   Pending_Table : Boolean := False;
+   --  A table page whose restore waits for more slots (Wait_For_Slots),
+   --  which is kept here, since the request's buffer isn't kept with it.
+
+   Restore_Version      : Natural := 0;
+   Restore_Gen_Pages    : Natural := 0;
+   --  While a restore gives the tables back: the tables' version, and
+   --  their pages of each kind's generations (version 9), or zero.
 
    Restore_Region_Count : Natural := 0;
    Restore_Last_Region  : Natural := 0;
@@ -348,6 +446,19 @@ package body Store.Devices is
    procedure Restore_Banks (Page : System.Storage_Elements.Storage_Array);
    --  Recreate the banks in a table page of them, each with the index
    --  that the caps for it carry.
+
+   procedure Restore_Page
+     (Index : Positive;
+      Page  : System.Storage_Elements.Storage_Array);
+   --  Restore_Table_Page, once the store has the slots that Page needs.
+
+   function Slots_For_Page
+     (Index : Positive;
+      Page  : System.Storage_Elements.Storage_Array)
+      return Natural;
+   --  The slots that the store must have to restore table page Index: the
+   --  last slot that it names a bank in, or that it gives a generation
+   --  to, or zero.
 
    procedure Finish_Bank_Restore;
    --  After the last bank: put a region whose bank wasn't restored, or a
@@ -522,7 +633,7 @@ package body Store.Devices is
    is
       Bank : constant Natural := Bank_Slot (Id);
    begin
-      if Bank not in Banks'Range or else not Banks (Bank).In_Use then
+      if Bank not in 1 .. Max_Banks or else not Banks (Bank).In_Use then
          Delete_Cap (Signal);
          return 0;
       end if;
@@ -564,6 +675,28 @@ package body Store.Devices is
          Bound => This.First + Device_Page (This.Count));
    end Add_Space;
 
+   -----------------
+   -- Ask_To_Grow --
+   -----------------
+
+   procedure Ask_To_Grow is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Growth_Asked
+        or else Growth_Cap = Rose.Capabilities.Null_Capability
+        or else Chunk_Count = Max_Chunks
+      then
+         return;
+      end if;
+
+      --  A signal never waits, so mem can be waiting for the store.
+
+      Growth_Asked := True;
+      Rose.System_Calls.Initialize_Send (Params, Growth_Cap);
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Ask_To_Grow;
+
    -------------
    -- Bank_Id --
    -------------
@@ -576,7 +709,7 @@ package body Store.Devices is
    begin
       return Rose.Objects.Capability_Identifier (Index)
         + Rose.Checkpoints.Store_Generation_Unit
-          * Rose.Objects.Capability_Identifier (Bank_Generations (Index));
+          * Rose.Objects.Capability_Identifier (Slot (Index).Bank_Generation);
    end Bank_Id;
 
    ----------------
@@ -609,7 +742,7 @@ package body Store.Devices is
    begin
       if Index in 1 .. Max_Banks
         and then Id / Rose.Checkpoints.Store_Generation_Unit
-          = Rose.Objects.Capability_Identifier (Bank_Generations (Index))
+          = Rose.Objects.Capability_Identifier (Slot (Index).Bank_Generation)
       then
          return Index;
       else
@@ -636,6 +769,17 @@ package body Store.Devices is
    end Charge;
 
    ----------------
+   -- Check_Room --
+   ----------------
+
+   procedure Check_Room (Index : Positive) is
+   begin
+      if Index > Slot_Capacity - Chunk_Slots then
+         Ask_To_Grow;
+      end if;
+   end Check_Room;
+
+   ----------------
    -- Checkpoint --
    ----------------
 
@@ -646,10 +790,14 @@ package body Store.Devices is
       pragma Unreferenced (Id);
       use Rose.Checkpoints;
       Count       : Natural := 0;
-      Slot        : Natural := 0;
+      Region_Item : Natural := 0;
       Bank_Count  : Natural := 0;
       Bank_Pages  : Natural;
-      Bank_Slot   : Natural := 0;
+      Bank_Item   : Natural := 0;
+      Gen_Pages   : constant Natural :=
+                      (Slot_Capacity + Generations_Per_Page - 1)
+                      / Generations_Per_Page;
+      --  The pages of each kind's generations: enough for every slot.
       Root        : Device_Page;
       Height      : Positive;
       Written     : Boolean;
@@ -694,16 +842,24 @@ package body Store.Devices is
             & "this checkpoint can't be restored");
       end if;
 
-      for Region of Regions (1 .. Region_Count) loop
-         if Region.In_Use then
-            Count := Count + 1;
-         end if;
+      for Region_Index in 1 .. Region_Count loop
+         declare
+            Region : Region_Record renames Regions (Region_Index).all;
+         begin
+            if Region.In_Use then
+               Count := Count + 1;
+            end if;
+         end;
       end loop;
 
-      for Bank of Banks loop
-         if Bank.In_Use then
-            Bank_Count := Bank_Count + 1;
-         end if;
+      for Bank_Index in 1 .. Max_Banks loop
+         declare
+            Bank : Bank_Record renames Banks (Bank_Index).all;
+         begin
+            if Bank.In_Use then
+               Bank_Count := Bank_Count + 1;
+            end if;
+         end;
       end loop;
 
       Bank_Pages := (Bank_Count + Banks_Per_Page - 1) / Banks_Per_Page;
@@ -714,7 +870,7 @@ package body Store.Devices is
       Table_Header.Next_Page := Rose.Words.Word_64 (Next_Page);
       Table_Header.Page_Count :=
         Rose.Words.Word_32
-          (Store_Header_Pages
+          (1 + 2 * Gen_Pages
            + (Count + Regions_Per_Page - 1) / Regions_Per_Page
            + Bank_Pages);
       Table_Header.Region_Count := Rose.Words.Word_32 (Count);
@@ -730,17 +886,33 @@ package body Store.Devices is
       end loop;
       Append;
 
-      Generation_Table.Region_Generations := Region_Generations;
-      Generation_Table.Bank_Generations := Bank_Generations;
-      Append;
+      --  The generations of every slot: the regions', then the banks'.
+
+      for Kind in 1 .. 2 loop
+         for Page in 1 .. Gen_Pages loop
+            for I in 1 .. Generations_Per_Page loop
+               declare
+                  Index : constant Natural :=
+                            (Page - 1) * Generations_Per_Page + I;
+               begin
+                  exit when Index > Slot_Capacity;
+                  Generation_Table (I) :=
+                    (if Kind = 1
+                     then Slot (Index).Region_Generation
+                     else Slot (Index).Bank_Generation);
+               end;
+            end loop;
+            Append;
+         end loop;
+      end loop;
 
       for Index in 1 .. Region_Count loop
          declare
-            Region : Region_Record renames Regions (Index);
+            Region : Region_Record renames Regions (Index).all;
          begin
             if Region.In_Use then
-               Slot := Slot + 1;
-               Region_Table.Regions (Slot) :=
+               Region_Item := Region_Item + 1;
+               Region_Table.Regions (Region_Item) :=
                  Saved_Region'
                    (Index  => Rose.Words.Word_32 (Index),
                     Root   => Rose.Words.Word_32 (Region.Root),
@@ -748,24 +920,24 @@ package body Store.Devices is
                     Bound  => Rose.Words.Word_64 (Region.Bound),
                     Pages  => Rose.Words.Word_32 (Region.Mapped_Pages),
                     Bank   => Rose.Words.Word_32 (Region.Bank));
-               if Slot = Regions_Per_Page then
+               if Region_Item = Regions_Per_Page then
                   Append;
-                  Slot := 0;
+                  Region_Item := 0;
                end if;
             end if;
          end;
       end loop;
 
-      if Slot > 0 then
+      if Region_Item > 0 then
          Append;
       end if;
 
       --  Then the banks.
 
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          if Banks (Index).In_Use then
-            Bank_Slot := Bank_Slot + 1;
-            Bank_Table.Banks (Bank_Slot) :=
+            Bank_Item := Bank_Item + 1;
+            Bank_Table.Banks (Bank_Item) :=
               Saved_Bank'
                 (Index        => Rose.Words.Word_32 (Index),
                  Parent       => Rose.Words.Word_32 (Banks (Index).Parent),
@@ -777,14 +949,14 @@ package body Store.Devices is
                    (if Banks (Index).Transient
                     then Rose.Checkpoints.Bank_Transient else 0),
                  Reserved     => 0);
-            if Bank_Slot = Banks_Per_Page then
+            if Bank_Item = Banks_Per_Page then
                Append;
-               Bank_Slot := 0;
+               Bank_Item := 0;
             end if;
          end if;
       end loop;
 
-      if Bank_Slot > 0 then
+      if Bank_Item > 0 then
          Append;
       end if;
 
@@ -823,12 +995,16 @@ package body Store.Devices is
                 (Rose.Objects.Capability_Identifier (Parent), 0, 0);
    begin
       if Cap /= 0 then
-         for Bank of Banks loop
-            if Bank.In_Use and then Bank.Access_Cap = Cap then
-               Bank.Owner := Process;
-               Bank.Transient := Transient;
-               exit;
-            end if;
+         for Bank_Index in 1 .. Max_Banks loop
+            declare
+               Bank : Bank_Record renames Banks (Bank_Index).all;
+            begin
+               if Bank.In_Use and then Bank.Access_Cap = Cap then
+                  Bank.Owner := Process;
+                  Bank.Transient := Transient;
+                  exit;
+               end if;
+            end;
          end loop;
       end if;
       return Cap;
@@ -841,7 +1017,7 @@ package body Store.Devices is
    procedure Create_Root_Bank is
    begin
       if not Banks (Root_Bank).In_Use then
-         Banks (Root_Bank) :=
+         Banks (Root_Bank).all :=
            (In_Use     => True,
             Access_Cap =>
               Rose.System_Calls.Server.Create_Endpoint
@@ -870,10 +1046,10 @@ package body Store.Devices is
 
       for Index in Root_Bank + 1 .. Max_Banks loop
          if not Banks (Index).In_Use
-           and then Bank_Generations (Index)
+           and then Slot (Index).Bank_Generation
              < Rose.Checkpoints.Retired_Generation
          then
-            Banks (Index) :=
+            Banks (Index).all :=
               (In_Use       => True,
                Parent       => Parent,
                Access_Cap   =>
@@ -884,11 +1060,15 @@ package body Store.Devices is
                Page_Limit   => Page_Limit,
                Region_Limit => Region_Limit,
                others       => <>);
+            Check_Room (Index);
             return Banks (Index).Access_Cap;
          end if;
       end loop;
 
-      Rose.Console_IO.Put_Line ("store: out of banks");
+      Ask_To_Grow;
+      Rose.Console_IO.Put ("store: out of banks (");
+      Rose.Console_IO.Put (Natural'(Max_Banks));
+      Rose.Console_IO.Put_Line (" slots)");
       return 0;
    end Create_Sub_Bank;
 
@@ -907,7 +1087,7 @@ package body Store.Devices is
       use Rose.Objects;
       Parent_Index : constant Natural := Region_Slot (Id);
       Parent       : Region_Record renames
-                       Regions (Natural'Max (Parent_Index, 1));
+                       Regions (Natural'Max (Parent_Index, 1)).all;
       --  Only used once Parent_Index is known to be a region.
    begin
 
@@ -989,7 +1169,7 @@ package body Store.Devices is
          end if;
 
          declare
-            Child : Region_Record renames Regions (Index);
+            Child : Region_Record renames Regions (Index).all;
          begin
             Child := (Parent with delta
                         Base => Base, Bound => Bound,
@@ -1039,10 +1219,6 @@ package body Store.Devices is
    -- Destroy_Bank_Tree --
    -----------------------
 
-   Doomed : array (1 .. Max_Banks) of Boolean := (others => False);
-   --  Destroy_Bank_Tree's banks to destroy, which it sets for every bank
-   --  each time. It is here, not on the stack, since there are 1023
-   --  (#1444).
 
    procedure Destroy_Bank_Tree
      (Bank   : Natural;
@@ -1059,15 +1235,15 @@ package body Store.Devices is
       --  Decide which banks go first: a bank's parent link is gone once
       --  the bank is.
 
-      for Index in Doomed'Range loop
-         Doomed (Index) :=
+      for Index in 1 .. Max_Banks loop
+         Slot (Index).Doomed :=
            Banks (Index).In_Use and then Is_Within (Index, Bank);
       end loop;
 
       for Index in 1 .. Region_Count loop
          if Regions (Index).In_Use
-           and then Regions (Index).Bank in Doomed'Range
-           and then Doomed (Regions (Index).Bank)
+           and then Regions (Index).Bank in 1 .. Max_Banks
+           and then Slot (Regions (Index).Bank).Doomed
          then
             Release (Region_Id (Index));
          end if;
@@ -1084,8 +1260,8 @@ package body Store.Devices is
          begin
             if Item.In_Use
               and then not Item.Destroyed
-              and then Item.Bank in Doomed'Range
-              and then Doomed (Item.Bank)
+              and then Item.Bank in 1 .. Max_Banks
+              and then Slot (Item.Bank).Doomed
             then
                Item.Destroyed := True;
                Rose.System_Calls.Initialize_Send (Params, Item.Signal);
@@ -1103,8 +1279,8 @@ package body Store.Devices is
       --  A process whose own bank is going ends too (ADR 0015).  Mem ends
       --  it, when it is told.
 
-      for Index in Doomed'Range loop
-         if Doomed (Index)
+      for Index in 1 .. Max_Banks loop
+         if Slot (Index).Doomed
            and then Banks (Index).Owner /= 0
            and then Banks (Index).Owner /= Ending
          then
@@ -1120,16 +1296,16 @@ package body Store.Devices is
 
       Ring_Ended;
 
-      for Index in Doomed'Range loop
-         if Doomed (Index) then
+      for Index in 1 .. Max_Banks loop
+         if Slot (Index).Doomed then
             Delete_Cap (Banks (Index).Access_Cap);
-            Banks (Index) := (others => <>);
-            Bank_Tokens (Index) := 0;
+            Banks (Index).all := (others => <>);
+            Slot (Index).Bank_Token := 0;
 
             --  The slot's next bank has another identifier, so the caps
             --  that clients still hold don't reach it (#967).
 
-            Next_Generation (Bank_Generations (Index));
+            Next_Generation (Slot (Index).Bank_Generation);
          end if;
       end loop;
    end Destroy_Bank_Tree;
@@ -1148,7 +1324,7 @@ package body Store.Devices is
          return;
       end if;
 
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          if Banks (Index).In_Use and then Banks (Index).Owner = Process then
             Destroy_Bank_Tree (Index, Ending => Process);
             return;
@@ -1168,13 +1344,17 @@ package body Store.Devices is
    is
       pragma Unreferenced (Id);
    begin
-      for Region of Regions (1 .. Region_Count) loop
-         if Region.In_Use
-           and then Region.Base = Base
-           and then Region.Bound = Bound
-         then
-            return Region.Access_Cap;
-         end if;
+      for Region_Index in 1 .. Region_Count loop
+         declare
+            Region : Region_Record renames Regions (Region_Index).all;
+         begin
+            if Region.In_Use
+              and then Region.Base = Base
+              and then Region.Bound = Bound
+            then
+               return Region.Access_Cap;
+            end if;
+         end;
       end loop;
 
       Rose.Console_IO.Put ("storage: no region for pages ");
@@ -1202,8 +1382,8 @@ package body Store.Devices is
          return;
       end if;
 
-      for Index in Banks'Range loop
-         if Banks (Index).In_Use and then Bank_Tokens (Index) = Token then
+      for Index in 1 .. Max_Banks loop
+         if Banks (Index).In_Use and then Slot (Index).Bank_Token = Token then
             Bank := Rose.Words.Word (Bank_Id (Index));
             Root := Banks (Index).Parent = 0;
             return;
@@ -1218,10 +1398,10 @@ package body Store.Devices is
    procedure Finish_Bank_Restore is
       Bank_Total : Natural := 0;
    begin
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          if Banks (Index).In_Use
            and then Index /= Root_Bank
-           and then (Banks (Index).Parent not in Banks'Range
+           and then (Banks (Index).Parent not in 1 .. Max_Banks
                      or else not Banks (Banks (Index).Parent).In_Use
                      or else Banks (Index).Parent = Index)
          then
@@ -1235,20 +1415,24 @@ package body Store.Devices is
          end if;
       end loop;
 
-      for Bank of Banks loop
-         Bank.Pages := 0;
-         Bank.Regions := 0;
-         if Bank.In_Use then
-            Bank_Total := Bank_Total + 1;
-         end if;
+      for Bank_Index in 1 .. Max_Banks loop
+         declare
+            Bank : Bank_Record renames Banks (Bank_Index).all;
+         begin
+            Bank.Pages := 0;
+            Bank.Regions := 0;
+            if Bank.In_Use then
+               Bank_Total := Bank_Total + 1;
+            end if;
+         end;
       end loop;
 
       for Index in 1 .. Region_Count loop
          declare
-            Region : Region_Record renames Regions (Index);
+            Region : Region_Record renames Regions (Index).all;
          begin
             if Region.In_Use then
-               if Region.Bank not in Banks'Range
+               if Region.Bank not in 1 .. Max_Banks
                  or else not Banks (Region.Bank).In_Use
                then
                   Rose.Console_IO.Put ("storage: restore: region ");
@@ -1282,7 +1466,7 @@ package body Store.Devices is
       declare
          Destroyed : Natural := 0;
       begin
-         for Index in Banks'Range loop
+         for Index in 1 .. Max_Banks loop
             if Banks (Index).In_Use and then Banks (Index).Transient then
                Destroy_Bank_Tree (Index, Ending => Banks (Index).Owner);
                Destroyed := Destroyed + 1;
@@ -1332,7 +1516,7 @@ package body Store.Devices is
       end if;
 
       declare
-         Region   : Region_Record renames Regions (Region_Index);
+         Region   : Region_Record renames Regions (Region_Index).all;
          Location : Device_Page;
          Success  : Boolean;
       begin
@@ -1376,11 +1560,11 @@ package body Store.Devices is
          return;
       end if;
 
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          if Banks (Index).In_Use and then Banks (Index).Owner = Process then
             Bank := Rose.Words.Word (Bank_Id (Index));
             Pages := Banks (Index).Pages;
-            if Banks (Index).Parent in Banks'Range
+            if Banks (Index).Parent in 1 .. Max_Banks
               and then Banks (Banks (Index).Parent).In_Use
             then
                Parent_Bank :=
@@ -1450,12 +1634,16 @@ package body Store.Devices is
       Reads := 0;
       Writes := 0;
 
-      for Bank of Banks loop
-         if Bank.In_Use and then Bank.Parent = 0 then
-            Pages := Bank.Pages;
-            Regions := Rose.Words.Word_64 (Bank.Regions);
-            exit;
-         end if;
+      for Bank_Index in 1 .. Max_Banks loop
+         declare
+            Bank : Bank_Record renames Banks (Bank_Index).all;
+         begin
+            if Bank.In_Use and then Bank.Parent = 0 then
+               Pages := Bank.Pages;
+               Regions := Rose.Words.Word_64 (Bank.Regions);
+               exit;
+            end if;
+         end;
       end loop;
 
       for Index in 1 .. Backing_Store_Count loop
@@ -1532,7 +1720,7 @@ package body Store.Devices is
          return;
       end if;
 
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          if Banks (Index).In_Use then
             if Banks (Index).Owner = Old_Process then
                Old_Bank := Index;
@@ -1554,15 +1742,19 @@ package body Store.Devices is
       --  only the two banks' totals, since every bank above them is above
       --  both, so only the new bank's own limits can be broken.
 
-      for Bank of Banks loop
-         if Bank.In_Use and then Bank.Parent = Old_Bank then
-            Pages := Pages + Bank.Pages;
-            Regions := Regions + Bank.Regions;
-         end if;
+      for Bank_Index in 1 .. Max_Banks loop
+         declare
+            Bank : Bank_Record renames Banks (Bank_Index).all;
+         begin
+            if Bank.In_Use and then Bank.Parent = Old_Bank then
+               Pages := Pages + Bank.Pages;
+               Regions := Regions + Bank.Regions;
+            end if;
+         end;
       end loop;
 
       declare
-         Target : Bank_Record renames Banks (New_Bank);
+         Target : Bank_Record renames Banks (New_Bank).all;
       begin
          if (Target.Page_Limit /= 0
              and then Target.Pages + Pages > Target.Page_Limit)
@@ -1578,10 +1770,14 @@ package body Store.Devices is
       Banks (Old_Bank).Owner := New_Process;
       Banks (New_Bank).Owner := Old_Process;
 
-      for Bank of Banks loop
-         if Bank.In_Use and then Bank.Parent = Old_Bank then
-            Bank.Parent := New_Bank;
-         end if;
+      for Bank_Index in 1 .. Max_Banks loop
+         declare
+            Bank : Bank_Record renames Banks (Bank_Index).all;
+         begin
+            if Bank.In_Use and then Bank.Parent = Old_Bank then
+               Bank.Parent := New_Bank;
+            end if;
+         end;
       end loop;
 
       Banks (Old_Bank).Pages := Banks (Old_Bank).Pages - Pages;
@@ -1611,7 +1807,7 @@ package body Store.Devices is
          return False;
       end if;
 
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          if Banks (Index).In_Use and then Banks (Index).Owner = Process then
             return Is_Within (Index, Scope_Index);
          end if;
@@ -1668,15 +1864,17 @@ package body Store.Devices is
    begin
       for Index in 1 .. Max_Regions loop
          if not Regions (Index).In_Use
-           and then Region_Generations (Index)
+           and then Slot (Index).Region_Generation
              < Rose.Checkpoints.Retired_Generation
          then
             Regions (Index).In_Use := True;
             Region_Count := Natural'Max (Region_Count, Index);
+            Check_Room (Index);
             return Index;
          end if;
       end loop;
 
+      Ask_To_Grow;
       return 0;
    end New_Region;
 
@@ -1710,7 +1908,7 @@ package body Store.Devices is
          return 0;
       end if;
 
-      for Index in Banks'Range loop
+      for Index in 1 .. Max_Banks loop
          declare
             Owner : constant Rose.Objects.Object_Id := Banks (Index).Owner;
          begin
@@ -1744,7 +1942,7 @@ package body Store.Devices is
 
       --  Zero names no bank, so a token is never zero.
 
-      while Bank_Tokens (Index) = 0 loop
+      while Slot (Index).Bank_Token = 0 loop
          declare
             Bytes : Storage_Array (1 .. 8);
             Token : Rose.Words.Word_64 := 0;
@@ -1753,12 +1951,62 @@ package body Store.Devices is
             for Byte of Bytes loop
                Token := Token * 256 + Rose.Words.Word_64 (Byte);
             end loop;
-            Bank_Tokens (Index) := Token;
+            Slot (Index).Bank_Token := Token;
          end;
       end loop;
 
-      return Bank_Tokens (Index);
+      return Slot (Index).Bank_Token;
    end Observer_Token;
+
+   ---------------
+   -- On_Signal --
+   ---------------
+
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32)
+   is
+      pragma Unreferenced (Id);
+      use System.Storage_Elements;
+      use Rose.Interfaces.Checkpoints.Storage_Checkpoint;
+   begin
+      if (Bits and 2 ** Grown_Bit) /= 0 and then Growth_Asked then
+         Growth_Asked := False;
+         Grow_Refused := False;
+         if Chunk_Count < Max_Chunks then
+            Chunk_Count := Chunk_Count + 1;
+            Chunks (Chunk_Count) :=
+              To_Chunk (Heap_Base
+                        + Storage_Offset ((Chunk_Count - 1) * Chunk_Pages
+                                          * Rose.Limits.Page_Size));
+         end if;
+      end if;
+
+      if (Bits and 2 ** Refused_Bit) /= 0 and then Growth_Asked then
+         Growth_Asked := False;
+         Grow_Refused := True;
+         Rose.Console_IO.Put ("store: the heap can't grow; slots: ");
+         Rose.Console_IO.Put (Slot_Capacity);
+         Rose.Console_IO.New_Line;
+      end if;
+
+      --  A restore request that waits for slots runs again once they are
+      --  all here, or mem can't give them, so that it never waits again
+      --  (Wait_For_Slots). Only one waits, since the restore server sends
+      --  the next only when it returns.
+
+      if Needed_Slots > 0 then
+         if Needed_Slots > Slot_Capacity and then not Grow_Refused then
+            Ask_To_Grow;
+         else
+            Needed_Slots := 0;
+            Rose.Server.Unblock_Endpoint
+              (Store.Server.Server_Context, Restore_Region_Endpoint);
+            Rose.Server.Unblock_Endpoint
+              (Store.Server.Server_Context, Restore_Table_Page_Endpoint);
+         end if;
+      end if;
+   end On_Signal;
 
    ---------------
    -- Owns_Bank --
@@ -1811,15 +2059,19 @@ package body Store.Devices is
       pragma Unreferenced (Id);
    begin
       if Process /= 0 then
-         for Bank of Banks loop
-            if Bank.In_Use and then Bank.Owner = Process then
-               if Bank.Parent in Banks'Range
-                 and then Banks (Bank.Parent).In_Use
-               then
-                  return Banks (Bank.Parent).Access_Cap;
+         for Bank_Index in 1 .. Max_Banks loop
+            declare
+               Bank : Bank_Record renames Banks (Bank_Index).all;
+            begin
+               if Bank.In_Use and then Bank.Owner = Process then
+                  if Bank.Parent in 1 .. Max_Banks
+                    and then Banks (Bank.Parent).In_Use
+                  then
+                     return Banks (Bank.Parent).Access_Cap;
+                  end if;
+                  return 0;
                end if;
-               return 0;
-            end if;
+            end;
          end loop;
       end if;
       return 0;
@@ -1837,10 +2089,14 @@ package body Store.Devices is
       pragma Unreferenced (Id);
    begin
       if Process /= 0 then
-         for Bank of Banks loop
-            if Bank.In_Use and then Bank.Owner = Process then
-               return Bank.Access_Cap;
-            end if;
+         for Bank_Index in 1 .. Max_Banks loop
+            declare
+               Bank : Bank_Record renames Banks (Bank_Index).all;
+            begin
+               if Bank.In_Use and then Bank.Owner = Process then
+                  return Bank.Access_Cap;
+               end if;
+            end;
          end loop;
       end if;
       return 0;
@@ -1898,8 +2154,8 @@ package body Store.Devices is
       end if;
 
       declare
-         Region   : Region_Record renames Regions (Region_Index);
-         Root     : Region_Record renames Regions (Region.Root);
+         Region   : Region_Record renames Regions (Region_Index).all;
+         Root     : Region_Record renames Regions (Region.Root).all;
          Key      : constant Tree.Key_Type := Key_Of (Page);
          Words    : constant Page_Words
            with Import, Address => Data'Address;
@@ -2075,22 +2331,24 @@ package body Store.Devices is
          Stream_Rec  : Region_Stream_Record renames
                          Region_Streams (Stream_Id);
          Region  : Region_Record renames
-                         Regions (Index);
+                         Regions (Index).all;
       begin
-         Stream_Rec :=
-           Region_Stream_Record'
-             (Open           => True,
-              Cap            => Current_Cap,
-              Region         => Id,
-              Current_Page   => Region.Base,
-              Stream_Length  =>
-                System.Storage_Elements.Storage_Count
-                  (Region.Bound - Region.Base)
-                    * Rose.Limits.Page_Size,
-              Current_Offset => 0,
-              Buffer_Offset  => 0,
-              Current_Buffer => (others => 0),
-              Buffer_Length  => 0);
+
+         --  Field by field: an aggregate is built on the stack first, and
+         --  its buffer is a page (#1534).
+
+         Stream_Rec.Open := True;
+         Stream_Rec.Cap := Current_Cap;
+         Stream_Rec.Region := Id;
+         Stream_Rec.Current_Page := Region.Base;
+         Stream_Rec.Stream_Length :=
+           System.Storage_Elements.Storage_Count
+             (Region.Bound - Region.Base)
+               * Rose.Limits.Page_Size;
+         Stream_Rec.Current_Offset := 0;
+         Stream_Rec.Buffer_Offset := 0;
+         Stream_Rec.Current_Buffer := (others => 0);
+         Stream_Rec.Buffer_Length := 0;
          if Stream_Rec.Cap = 0 then
             Stream_Rec.Cap :=
               Rose.System_Calls.Server.Create_Endpoint
@@ -2130,7 +2388,8 @@ package body Store.Devices is
    begin
       return Rose.Objects.Capability_Identifier (Index)
         + Rose.Checkpoints.Store_Generation_Unit
-          * Rose.Objects.Capability_Identifier (Region_Generations (Index));
+          * Rose.Objects.Capability_Identifier
+              (Slot (Index).Region_Generation);
    end Region_Id;
 
    -----------------
@@ -2147,7 +2406,7 @@ package body Store.Devices is
    begin
       if Index in 1 .. Max_Regions
         and then Id / Rose.Checkpoints.Store_Generation_Unit
-          = Rose.Objects.Capability_Identifier (Region_Generations (Index))
+          = Rose.Objects.Capability_Identifier (Slot (Index).Region_Generation)
       then
          return Index;
       else
@@ -2171,7 +2430,7 @@ package body Store.Devices is
       end if;
 
       declare
-         Region : Region_Record renames Regions (Index);
+         Region : Region_Record renames Regions (Index).all;
          Freed  : Rose.Words.Word_64 := 0;
       begin
          Rose.Trace.Event
@@ -2217,7 +2476,7 @@ package body Store.Devices is
       --  The slot's next region has another identifier, so the caps that
       --  clients still hold don't reach it (#967).
 
-      Next_Generation (Region_Generations (Index));
+      Next_Generation (Slot (Index).Region_Generation);
    end Release;
 
    -----------------------
@@ -2277,7 +2536,7 @@ package body Store.Devices is
       declare
          use Rose.Objects;
          Reserved : Region_Record renames
-                      Regions (Region_Index);
+                      Regions (Region_Index).all;
          Base     : constant Object_Id := Next_Page;
          Cap      : constant Rose.Capabilities.Capability :=
               Rose.System_Calls.Server.Create_Endpoint
@@ -2340,7 +2599,7 @@ package body Store.Devices is
             Saved : Saved_Bank renames Table.Banks (I);
             Index : constant Natural := Natural (Saved.Index);
          begin
-            if Index not in Banks'Range
+            if Index not in 1 .. Max_Banks
               or else (Index /= Root_Bank and then Banks (Index).In_Use)
             then
                Rose.Console_IO.Put ("storage: restore: bank ");
@@ -2355,7 +2614,7 @@ package body Store.Devices is
                Banks (Root_Bank).Region_Limit :=
                  Rose.Words.Word (Saved.Region_Limit);
             else
-               Banks (Index) :=
+               Banks (Index).all :=
                  (In_Use       => True,
                   Parent       => Natural (Saved.Parent),
                   Access_Cap   =>
@@ -2376,6 +2635,211 @@ package body Store.Devices is
       Restore_Banks_Left := Restore_Banks_Left - Last;
    end Restore_Banks;
 
+   ------------------
+   -- Restore_Page --
+   ------------------
+
+   procedure Restore_Page
+     (Index : Positive;
+      Page  : System.Storage_Elements.Storage_Array)
+   is
+      use Rose.Checkpoints;
+      use type Rose.Capabilities.Capability;
+      Last_Gen_Page : constant Natural :=
+                        (if Restore_Version = 8 then 2
+                         else 1 + 2 * Restore_Gen_Pages);
+      --  The last page of generations. The regions come after it.
+   begin
+      if Index = 1 then
+         declare
+            Header    : Store_Table_Header
+              with Import, Address => Page'Address;
+            Gen_Pages : constant Natural :=
+                          (if Header.Version in 8 .. 9
+                             and then Header.Page_Count < 2 ** 20
+                             and then Header.Region_Count < 2 ** 20
+                             and then Header.Bank_Page_Count < 2 ** 20
+                           then Store_Generation_Pages
+                             (Version         => Header.Version,
+                              Page_Count      => Header.Page_Count,
+                              Region_Count    => Header.Region_Count,
+                              Bank_Page_Count => Header.Bank_Page_Count)
+                           else 0);
+            --  Both kinds' pages of generations.
+            Max_Gen_Pages : constant :=
+                              (Max_Slots + Generations_Per_Page - 1)
+                              / Generations_Per_Page;
+         begin
+            Restore_Version := 0;
+            Restore_Gen_Pages := 0;
+            Restore_Region_Count := 0;
+            Restore_Last_Region := 0;
+            Restore_Regions_Left := 0;
+            Restore_First_Bank := 0;
+            Restore_Last_Bank := 0;
+            Restore_Banks_Left := 0;
+
+            if Header.Magic = Store_Table_Magic
+              and then Header.Version in Oldest_Store_Table_Version
+                                       .. Store_Table_Version
+              and then Header.Region_Count <= Max_Slots
+              and then Header.Bank_Count in 1 .. Max_Slots
+              and then (if Header.Version = 8 then Gen_Pages = 1
+                        else Gen_Pages mod 2 = 0
+                          and then Gen_Pages / 2 in 1 .. Max_Gen_Pages)
+              and then Header.Tree_Height in 1 .. Tree.Max_Height
+              and then Header.Image_Copy <= 1
+              and then Header.Tree_Root < Max_Store_Pages
+            then
+               Next_Page :=
+                 Rose.Objects.Object_Id'Max
+                   (Next_Page, Rose.Objects.Object_Id (Header.Next_Page));
+               Restore_Version := Natural (Header.Version);
+               Restore_Gen_Pages :=
+                 (if Restore_Version = 8 then 0 else Gen_Pages / 2);
+               Restore_Region_Count := Natural (Header.Region_Count);
+               Restore_Last_Region :=
+                 1 + Gen_Pages
+                 + (Restore_Region_Count + Regions_Per_Page - 1)
+                 / Regions_Per_Page;
+               Restore_Regions_Left := Restore_Region_Count;
+               Restore_First_Bank := Restore_Last_Region + 1;
+               Restore_Last_Bank :=
+                 Restore_Last_Region + Natural (Header.Bank_Page_Count);
+               Restore_Banks_Left := Natural (Header.Bank_Count);
+
+               --  The processes queued to end when the checkpoint was
+               --  taken are queued again. Mem ends them when the restore
+               --  server asks it to, before any process runs (#1174).
+
+               Ended_Count :=
+                 Natural'Min (Natural (Header.Ended_Count),
+                              Ended_Queue'Last);
+               for Index in 1 .. Ended_Count loop
+                  Ended_Queue (Index) :=
+                    Rose.Objects.Object_Id (Header.Ended (Index));
+               end loop;
+               if Ended_Count > 0 then
+                  Rose.Console_IO.Put
+                    ("storage: restore: processes to end: ");
+                  Rose.Console_IO.Put (Ended_Count);
+                  Rose.Console_IO.New_Line;
+               end if;
+
+               Restore_Space
+                 (Root   => Device_Page (Header.Tree_Root),
+                  Height => Positive (Header.Tree_Height),
+                  Copy   => Space.Copy_Index (Header.Image_Copy));
+            elsif Header.Magic = Store_Table_Magic
+              and then Header.Version not in Oldest_Store_Table_Version
+                                           .. Store_Table_Version
+            then
+               Rose.Console_IO.Put
+                 ("storage: restore: the tables are version ");
+               Rose.Console_IO.Put (Natural (Header.Version));
+               Rose.Console_IO.Put (", and this store reads versions ");
+               Rose.Console_IO.Put (Natural'(Oldest_Store_Table_Version));
+               Rose.Console_IO.Put (" to ");
+               Rose.Console_IO.Put (Natural'(Store_Table_Version));
+               Rose.Console_IO.New_Line;
+            else
+               Rose.Console_IO.Put_Line
+                 ("storage: restore: the table header is not one I read");
+            end if;
+         end;
+
+      elsif Restore_Version /= 0 and then Index <= Last_Gen_Page then
+         if Restore_Version = 8 then
+            declare
+               Table : Version_8_Generation_Page
+                 with Import, Address => Page'Address;
+            begin
+               for I in 1 .. Natural'Min (Version_8_Slots, Slot_Capacity)
+               loop
+                  Slot (I).Region_Generation := Table.Region_Generations (I);
+                  Slot (I).Bank_Generation := Table.Bank_Generations (I);
+               end loop;
+            end;
+         else
+            declare
+               Table     : Generation_Page
+                 with Import, Address => Page'Address;
+               Kind_Page : constant Positive := Index - 1;
+               Of_Banks  : constant Boolean :=
+                             Kind_Page > Restore_Gen_Pages;
+               First     : constant Natural :=
+                             ((if Of_Banks
+                               then Kind_Page - Restore_Gen_Pages
+                               else Kind_Page) - 1)
+                             * Generations_Per_Page;
+            begin
+               for I in 1 .. Generations_Per_Page loop
+                  exit when First + I > Slot_Capacity;
+                  if Of_Banks then
+                     Slot (First + I).Bank_Generation := Table (I);
+                  else
+                     Slot (First + I).Region_Generation := Table (I);
+                  end if;
+               end loop;
+            end;
+         end if;
+
+         --  Restore_Region recreated the regions before the tables came,
+         --  and now their slots' generations are known (#967).
+
+         if Index = Last_Gen_Page then
+            for Region in 1 .. Region_Count loop
+               if Regions (Region).In_Use
+                 and then Regions (Region).Access_Cap
+                   = Rose.Capabilities.Null_Capability
+               then
+                  Regions (Region).Access_Cap :=
+                    Rose.System_Calls.Server.Create_Endpoint
+                      (Create_Endpoint_Cap,
+                       Rose.Interfaces.Storage.Region.Region_Interface,
+                       Region_Id (Region));
+               end if;
+            end loop;
+         end if;
+
+      elsif Index in Last_Gen_Page + 1 .. Restore_Last_Region then
+
+         --  The regions are recreated already: set each one's bank, and
+         --  the pages of it that have space, which charge the bank.
+
+         declare
+            Table : Region_Page
+              with Import, Address => Page'Address;
+            Last  : constant Natural :=
+                      Natural'Min (Restore_Regions_Left, Regions_Per_Page);
+         begin
+            for I in 1 .. Last loop
+               declare
+                  Saved  : Saved_Region renames Table.Regions (I);
+               begin
+                  if Saved.Index in 1 .. Rose.Words.Word_32 (Region_Count)
+                    and then Regions (Natural (Saved.Index)).In_Use
+                  then
+                     Regions (Natural (Saved.Index)).Bank :=
+                       Natural (Saved.Bank);
+                     Regions (Natural (Saved.Index)).Mapped_Pages :=
+                       Natural (Saved.Pages);
+                  end if;
+               end;
+            end loop;
+
+            Restore_Regions_Left := Restore_Regions_Left - Last;
+         end;
+
+      elsif Index in Restore_First_Bank .. Restore_Last_Bank then
+         Restore_Banks (Page);
+
+         if Index = Restore_Last_Bank then
+            Finish_Bank_Restore;
+         end if;
+      end if;
+   end Restore_Page;
+
    --------------------
    -- Restore_Region --
    --------------------
@@ -2391,7 +2855,13 @@ package body Store.Devices is
    begin
       Create_Root_Bank;
 
-      if Index not in Regions'Range or else Regions (Index).In_Use then
+      if Index in Max_Regions + 1 .. Max_Slots
+        and then not Wait_For_Slots (Index)
+      then
+         return;
+      end if;
+
+      if Index not in 1 .. Max_Regions or else Regions (Index).In_Use then
          Rose.Console_IO.Put ("storage: restore: region ");
          Rose.Console_IO.Put (Index);
          Rose.Console_IO.Put_Line (" is not free");
@@ -2401,13 +2871,14 @@ package body Store.Devices is
       --  The region's cap is made when the table's header comes, with the
       --  slot's generation (Restore_Table_Page).
 
-      Regions (Index) :=
+      Regions (Index).all :=
         Region_Record'
           (In_Use         => True,
            Base           => Base,
            Bound          => Bound,
            Access_Cap     => Rose.Capabilities.Null_Capability,
-           Root           => (if Root in Regions'Range then Root else Index),
+           Root           =>
+             (if Root in 1 .. Max_Slots then Root else Index),
            Mapped_Pages   => 0,
            Reads          => 0,
            Zero_Reads     => 0,
@@ -2473,148 +2944,32 @@ package body Store.Devices is
       Page  : System.Storage_Elements.Storage_Array)
    is
       pragma Unreferenced (Id);
-      use Rose.Checkpoints;
-      use type Rose.Capabilities.Capability;
    begin
-      if Page'Length /= Rose.Limits.Page_Size then
+
+      --  A request that waited for slots runs again with the page that it
+      --  had (Wait_For_Slots): the restore server sends the next one only
+      --  when this one returns.
+
+      if Pending_Table then
+         Pending_Table := False;
+         if Index > 0 then
+            Restore_Page (Index, Pending_Page);
+         end if;
+         return;
+      end if;
+
+      if Index = 0 or else Page'Length /= Rose.Limits.Page_Size then
          Rose.Console_IO.Put ("storage: restore: table page ");
          Rose.Console_IO.Put (Index);
          Rose.Console_IO.Put_Line (" is not a page");
          return;
       end if;
 
-      if Index = 1 then
-         declare
-            Header : Store_Table_Header
-              with Import, Address => Page'Address;
-         begin
-            Restore_Region_Count := 0;
-            Restore_Last_Region := 0;
-            Restore_Regions_Left := 0;
-            Restore_First_Bank := 0;
-            Restore_Last_Bank := 0;
-            Restore_Banks_Left := 0;
-
-            if Header.Magic = Store_Table_Magic
-              and then Header.Version = Store_Table_Version
-              and then Natural (Header.Region_Count) <= Max_Regions
-              and then Natural (Header.Bank_Count) in 1 .. Max_Banks
-              and then Header.Tree_Height in 1 .. Tree.Max_Height
-              and then Header.Image_Copy <= 1
-              and then Header.Tree_Root < Max_Store_Pages
-            then
-               Next_Page :=
-                 Rose.Objects.Object_Id'Max
-                   (Next_Page, Rose.Objects.Object_Id (Header.Next_Page));
-               Restore_Region_Count := Natural (Header.Region_Count);
-               Restore_Last_Region :=
-                 Store_Header_Pages
-                 + (Restore_Region_Count + Regions_Per_Page - 1)
-                 / Regions_Per_Page;
-               Restore_Regions_Left := Restore_Region_Count;
-               Restore_First_Bank := Restore_Last_Region + 1;
-               Restore_Last_Bank :=
-                 Restore_Last_Region + Natural (Header.Bank_Page_Count);
-               Restore_Banks_Left := Natural (Header.Bank_Count);
-
-               --  The processes queued to end when the checkpoint was
-               --  taken are queued again. Mem ends them when the restore
-               --  server asks it to, before any process runs (#1174).
-
-               Ended_Count :=
-                 Natural'Min (Natural (Header.Ended_Count),
-                              Ended_Queue'Last);
-               for Index in 1 .. Ended_Count loop
-                  Ended_Queue (Index) :=
-                    Rose.Objects.Object_Id (Header.Ended (Index));
-               end loop;
-               if Ended_Count > 0 then
-                  Rose.Console_IO.Put
-                    ("storage: restore: processes to end: ");
-                  Rose.Console_IO.Put (Ended_Count);
-                  Rose.Console_IO.New_Line;
-               end if;
-
-               Restore_Space
-                 (Root   => Device_Page (Header.Tree_Root),
-                  Height => Positive (Header.Tree_Height),
-                  Copy   => Space.Copy_Index (Header.Image_Copy));
-            elsif Header.Magic = Store_Table_Magic
-              and then Header.Version /= Store_Table_Version
-            then
-               Rose.Console_IO.Put
-                 ("storage: restore: the tables are version ");
-               Rose.Console_IO.Put (Natural (Header.Version));
-               Rose.Console_IO.Put (", and this store reads version ");
-               Rose.Console_IO.Put (Natural'(Store_Table_Version));
-               Rose.Console_IO.New_Line;
-            else
-               Rose.Console_IO.Put_Line
-                 ("storage: restore: the table header is not one I read");
-            end if;
-         end;
-
-      elsif Index = Store_Header_Pages then
-         declare
-            Table : Store_Generation_Page
-              with Import, Address => Page'Address;
-         begin
-            if Restore_Last_Region >= Store_Header_Pages then
-               Region_Generations := Table.Region_Generations;
-               Bank_Generations := Table.Bank_Generations;
-            end if;
-         end;
-
-         --  Restore_Region recreated the regions before the tables came,
-         --  and now their slots' generations are known (#967).
-
-         for Region in 1 .. Region_Count loop
-            if Regions (Region).In_Use
-              and then Regions (Region).Access_Cap
-                = Rose.Capabilities.Null_Capability
-            then
-               Regions (Region).Access_Cap :=
-                 Rose.System_Calls.Server.Create_Endpoint
-                   (Create_Endpoint_Cap,
-                    Rose.Interfaces.Storage.Region.Region_Interface,
-                    Region_Id (Region));
-            end if;
-         end loop;
-
-      elsif Index in Store_Header_Pages + 1 .. Restore_Last_Region then
-
-         --  The regions are recreated already: set each one's bank, and
-         --  the pages of it that have space, which charge the bank.
-
-         declare
-            Table : Region_Page
-              with Import, Address => Page'Address;
-            Last  : constant Natural :=
-                      Natural'Min (Restore_Regions_Left, Regions_Per_Page);
-         begin
-            for I in 1 .. Last loop
-               declare
-                  Saved  : Saved_Region renames Table.Regions (I);
-                  Region : constant Natural := Natural (Saved.Index);
-               begin
-                  if Region in 1 .. Region_Count
-                    and then Regions (Region).In_Use
-                  then
-                     Regions (Region).Bank := Natural (Saved.Bank);
-                     Regions (Region).Mapped_Pages := Natural (Saved.Pages);
-                  end if;
-               end;
-            end loop;
-
-            Restore_Regions_Left := Restore_Regions_Left - Last;
-         end;
-
-      elsif Index in Restore_First_Bank .. Restore_Last_Bank then
-         Restore_Banks (Page);
-
-         if Index = Restore_Last_Bank then
-            Finish_Bank_Restore;
-         end if;
+      if Wait_For_Slots (Slots_For_Page (Index, Page)) then
+         Restore_Page (Index, Page);
+      else
+         Pending_Page := Page;
+         Pending_Table := True;
       end if;
    end Restore_Table_Page;
 
@@ -2648,6 +3003,126 @@ package body Store.Devices is
       Ended_Cap := Ended;
       Ring_Ended;
    end Set_Ended;
+
+   --------------------
+   -- Slots_For_Page --
+   --------------------
+
+   function Slots_For_Page
+     (Index : Positive;
+      Page  : System.Storage_Elements.Storage_Array)
+      return Natural
+   is
+      use Rose.Checkpoints;
+      Last_Gen_Page : constant Natural :=
+                        (if Restore_Version = 8 then 2
+                         else 1 + 2 * Restore_Gen_Pages);
+   begin
+      if Index = 1 or else Restore_Version = 0 then
+         return 0;
+
+      elsif Index <= Last_Gen_Page and then Restore_Version = 8 then
+         declare
+            Table : Version_8_Generation_Page
+              with Import, Address => Page'Address;
+         begin
+            for I in reverse 1 .. Version_8_Slots loop
+               if Table.Region_Generations (I) /= 0
+                 or else Table.Bank_Generations (I) /= 0
+               then
+                  return I;
+               end if;
+            end loop;
+         end;
+
+      elsif Index <= Last_Gen_Page then
+
+         --  A slot of generation zero is what a new slot is, so only the
+         --  last slot with another generation needs to be here.
+
+         declare
+            Table     : Generation_Page
+              with Import, Address => Page'Address;
+            Kind_Page : constant Positive := Index - 1;
+            First     : constant Natural :=
+                          ((if Kind_Page > Restore_Gen_Pages
+                            then Kind_Page - Restore_Gen_Pages
+                            else Kind_Page) - 1)
+                          * Generations_Per_Page;
+         begin
+            for I in reverse 1 .. Generations_Per_Page loop
+               if Table (I) /= 0 then
+                  return Natural'Min (First + I, Max_Slots);
+               end if;
+            end loop;
+         end;
+
+      elsif Index in Restore_First_Bank .. Restore_Last_Bank then
+         declare
+            Table  : Bank_Page
+              with Import, Address => Page'Address;
+            Needed : Natural := 0;
+         begin
+            for I in 1 .. Natural'Min (Restore_Banks_Left, Banks_Per_Page)
+            loop
+               if Table.Banks (I).Index <= Max_Slots then
+                  Needed :=
+                    Natural'Max (Needed, Natural (Table.Banks (I).Index));
+               end if;
+            end loop;
+            return Needed;
+         end;
+      end if;
+
+      return 0;
+   end Slots_For_Page;
+
+   ------------------
+   -- Start_Growth --
+   ------------------
+
+   procedure Start_Growth
+     (Heap        : Rose.Capabilities.Capability;
+      Heap_Growth : Rose.Capabilities.Capability)
+   is
+      use System.Storage_Elements;
+      use type Rose.Capabilities.Capability;
+      Heap_Client   : Rose.Interfaces.Processes.Heap.Client.Heap_Client;
+      Growth_Client : Rose.Interfaces.Processes.Heap_Growth.Client
+                        .Heap_Growth_Client;
+      Bound         : Rose.Words.Word;
+      Grown         : Rose.Capabilities.Capability;
+      Refused       : Rose.Capabilities.Capability;
+   begin
+      Rose.Interfaces.Processes.Heap.Client.Open (Heap_Client, Heap);
+      Bound := Rose.Interfaces.Processes.Heap.Client.Current_Bound
+                 (Heap_Client);
+
+      Grown := Rose.System_Calls.Create_Signal_Cap (Grown_Bit);
+      Refused := Rose.System_Calls.Create_Signal_Cap (Refused_Bit);
+
+      if Bound /= 0
+        and then Grown /= Rose.Capabilities.Null_Capability
+        and then Refused /= Rose.Capabilities.Null_Capability
+      then
+         Heap_Base :=
+           To_Address (Integer_Address (Bound) * Rose.Limits.Page_Size);
+         Rose.Interfaces.Processes.Heap_Growth.Client.Open
+           (Growth_Client, Heap_Growth);
+         Growth_Cap :=
+           Rose.Interfaces.Processes.Heap_Growth.Client.Signal_Growth
+             (Growth_Client, Chunk_Pages, Grown, Refused);
+      end if;
+
+      if Growth_Cap = Rose.Capabilities.Null_Capability then
+         Rose.Console_IO.Put ("store: the heap can't grow; slots: ");
+         Rose.Console_IO.Put (Slot_Capacity);
+         Rose.Console_IO.New_Line;
+      end if;
+
+      Delete_Cap (Heap);
+      Delete_Cap (Heap_Growth);
+   end Start_Growth;
 
    --------------
    -- Store_Of --
@@ -2720,6 +3195,34 @@ package body Store.Devices is
       end loop;
    end Uncharge;
 
+   --------------------
+   -- Wait_For_Slots --
+   --------------------
+
+   function Wait_For_Slots (Needed : Natural) return Boolean is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Needed <= Slot_Capacity then
+         return True;
+      elsif Needed > Max_Slots
+        or else Grow_Refused
+        or else Growth_Cap = Rose.Capabilities.Null_Capability
+      then
+         Rose.Console_IO.Put ("storage: restore: no room for slot ");
+         Rose.Console_IO.Put (Needed);
+         Rose.Console_IO.New_Line;
+         return True;
+      end if;
+
+      --  Mem may be waiting for the store, so the store doesn't wait for
+      --  mem: the request waits, and On_Signal runs it again.
+
+      Needed_Slots := Needed;
+      Ask_To_Grow;
+      Rose.Server.Block_Current_Request (Store.Server.Server_Context);
+      return False;
+   end Wait_For_Slots;
+
    -------------------
    -- Within_Limits --
    -------------------
@@ -2734,7 +3237,7 @@ package body Store.Devices is
    begin
       while Index in 1 .. Max_Banks loop
          declare
-            This : Bank_Record renames Banks (Index);
+            This : Bank_Record renames Banks (Index).all;
          begin
             if (This.Page_Limit /= 0
                 and then This.Pages + Pages > This.Page_Limit)

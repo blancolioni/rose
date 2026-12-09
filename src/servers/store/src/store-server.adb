@@ -14,6 +14,7 @@ with Rose.Interfaces.Storage.Region.Server;
 with Rose.Interfaces.Storage.Store_Observer.Server;
 with Rose.Interfaces.Checkpoints.Storage_Checkpoint.Server;
 with Rose.Interfaces.Streams.Reader.Server;
+with Rose.Interfaces.Processes.Signalled.Server;
 
 with Store.Devices;
 
@@ -32,25 +33,38 @@ package body Store.Server is
           (Get_Cap_From_Set, (1 => Rose.Words.Word (Index))));
    begin
 
-      Rose.System_Calls.Use_Capabilities
-        (Create_Endpoint => Create_Endpoint_Cap);
-
       Console_Cap := Get_Cap (1);
       Rose.Trace.Set_Trace_Cap (Get_Cap (2));
       Kernel_Log_Cap := Get_Cap (3);
 
-      --  Nothing reads the cap set again (#826).
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Create_Signal   => Get_Cap (4));
 
-      Rose.System_Calls.Delete_Cap (Get_Cap_From_Set);
+      declare
+         Heap        : constant Rose.Capabilities.Capability := Get_Cap (5);
+         Heap_Growth : constant Rose.Capabilities.Capability := Get_Cap (6);
+      begin
+
+         --  Nothing reads the cap set again (#826).
+
+         Rose.System_Calls.Delete_Cap (Get_Cap_From_Set);
+
+         Rose.Console_IO.Open_Kernel_Log (Kernel_Log_Cap);
+
+         --  The store's slots grow in its heap, by signal (#1534). Mem has
+         --  no cap to the store yet, so the store can call it here.
+
+         Store.Devices.Start_Growth (Heap, Heap_Growth);
+      end;
 
       --  The store writes to the kernel's log, never the console. It
       --  serves mem, which writes pages back to regions; the console
       --  calls its driver, a launched process, and if one of the driver's
       --  pages is out, the driver faults to mem, which is waiting on the
       --  store: a deadlock (#1212, as #997 was for mem). The kernel's log
-      --  is serial, and needs no other process.
-
-      Rose.Console_IO.Open_Kernel_Log (Kernel_Log_Cap);
+      --  is serial, and needs no other process. It is opened above, before
+      --  Start_Growth, which can say that the heap can't grow.
 
       Rose.Interfaces.Storage.Store.Server.Create_Server
         (Server_Context    => Server_Context,
@@ -124,6 +138,13 @@ package body Store.Server is
          Find_Token       => Store.Devices.Find_Token'Access,
          Next_Owner       => Store.Devices.Next_Owner'Access,
          In_Scope         => Store.Devices.In_Scope'Access);
+
+      --  After every other, for the same reason: mem raises the store's
+      --  signals when it has grown the heap, or couldn't (#1534).
+
+      Rose.Interfaces.Processes.Signalled.Server.Attach_Interface
+        (Server_Context => Server_Context,
+         Signal         => Store.Devices.On_Signal'Access);
    end Create_Server;
 
    -------------

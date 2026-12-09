@@ -342,47 +342,66 @@ package Rose.Checkpoints is
    --  #1444).  Releasing a region, or destroying a bank, moves its slot
    --  to the next generation, so the caps to it don't reach the next
    --  region or bank in the slot.  A slot that reaches Retired_Generation
-   --  is never used again (ADR 0010, section 3).  The page after the
-   --  header has the generation of every slot, used or not, so that a
-   --  restore doesn't make old caps work again; the regions start after
-   --  it (Store_Header_Pages).  The tables' index of a region or bank is
+   --  is never used again (ADR 0010, section 3).  The pages after the
+   --  header have the generation of every slot that the store has, used
+   --  or not, so that a restore doesn't make old caps work again; the
+   --  regions start after them.  The tables' index of a region or bank is
    --  its slot.
+   --
+   --  The store's slots grow, Generations_Per_Page at a time in the
+   --  table (#1534): its generation pages are K pages of the regions'
+   --  slots' generations, then K of the banks', where K is half the pages
+   --  that the header's Page_Count leaves after its own page, the regions
+   --  and the banks (Store_Generation_Pages).
    --
    --  Version 3 replaced the space of each region and its fresh pages
    --  with the map, version 4 added the banks, version 5 replaced the
    --  map with the tree on the backing stores, version 6 added the
-   --  generations, and version 8 moved them to a page of their own, of
-   --  16 bits each, for 1023 slots (#1444).  A version of 0 is a table
-   --  whose tree couldn't be written, which can't be restored.
+   --  generations, version 8 moved them to a page of their own, of 16
+   --  bits each, for 1023 slots (#1444; Version_8_Generation_Page), and
+   --  version 9 to as many pages as the slots need (#1534). A store reads
+   --  version 8 too.  A version of 0 is a table whose tree couldn't be
+   --  written, which can't be restored.
 
    Store_Table_Magic   : constant := 16#5354_4F52_4554_4231#;
-   Store_Table_Version : constant := 8;
+   Store_Table_Version : constant := 9;
+   Oldest_Store_Table_Version : constant := 8;
 
-   Max_Store_Slots       : constant := 1023;
+   Max_Store_Slots       : constant := 2 ** 16 - 1;
    Store_Generation_Unit : constant := 2 ** 16;
    Retired_Generation    : constant := 2 ** 15 - 1;
-   --  Every region's and bank's identifier is below 2 ** 31: the store's
-   --  dependents have the identifiers from there, and a call to Release,
-   --  which regions and dependents share, is given to the one that owns
-   --  its identifier (#1220).
+   --  A slot is below Store_Generation_Unit, so that the slot and the
+   --  generation share an identifier. Every region's and bank's
+   --  identifier is below 2 ** 31: the store's dependents have the
+   --  identifiers from there, and a call to Release, which regions and
+   --  dependents share, is given to the one that owns its identifier
+   --  (#1220).
 
-   Store_Header_Pages : constant := 2;
-   --  The header and the generations: the regions start after them.
+   Generations_Per_Page : constant := Rose.Limits.Page_Size / 2;
 
-   type Store_Generations is
-     array (1 .. Max_Store_Slots) of Rose.Words.Word_16
-     with Pack, Size => Max_Store_Slots * 16;
+   type Generation_Page is
+     array (1 .. Generations_Per_Page) of Rose.Words.Word_16
+     with Pack, Size => Rose.Limits.Page_Size * 8;
+   --  Page J of the regions' or banks' generations holds those of slots
+   --  (J - 1) * Generations_Per_Page + 1 .. J * Generations_Per_Page.
 
-   type Store_Generation_Page is
+   Version_8_Slots : constant := 1023;
+
+   type Version_8_Generations is
+     array (1 .. Version_8_Slots) of Rose.Words.Word_16
+     with Pack, Size => Version_8_Slots * 16;
+
+   type Version_8_Generation_Page is
       record
-         Region_Generations : Store_Generations := (others => 0);
-         Bank_Generations   : Store_Generations := (others => 0);
+         Region_Generations : Version_8_Generations := (others => 0);
+         Bank_Generations   : Version_8_Generations := (others => 0);
          Reserved           : System.Storage_Elements.Storage_Array
                                 (1 .. Rose.Limits.Page_Size
-                                        - 4 * Max_Store_Slots) :=
+                                        - 4 * Version_8_Slots) :=
                                   (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
+   --  Version 8's one page of generations, for slots 1 .. 1023.
 
    Max_Saved_Ended : constant := (Rose.Limits.Page_Size - 56) / 8;
    --  505: as many as fill the store's header page after its other
@@ -474,6 +493,31 @@ package Rose.Checkpoints is
                         (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
+
+   function Store_Region_Pages
+     (Region_Count : Rose.Words.Word_32)
+      return Natural
+   is ((Natural (Region_Count) + Regions_Per_Page - 1) / Regions_Per_Page);
+   --  The pages that a store table's regions take.
+
+   function Store_Generation_Pages
+     (Version         : Rose.Words.Word_32;
+      Page_Count      : Rose.Words.Word_32;
+      Region_Count    : Rose.Words.Word_32;
+      Bank_Page_Count : Rose.Words.Word_32)
+      return Natural
+   is (if Natural (Version) = 8 then 1
+       elsif Natural (Page_Count)
+         > 1 + Store_Region_Pages (Region_Count)
+             + Natural (Bank_Page_Count)
+       then Natural (Page_Count) - 1
+         - Store_Region_Pages (Region_Count)
+         - Natural (Bank_Page_Count)
+       else 0);
+   --  The pages of generations in a store table whose header says these:
+   --  one for version 8, else the pages between the header and the
+   --  regions, which is twice the pages of either kind's. The regions
+   --  start after the header and these.
 
    --  The memory server's tables come after its pages and index pages: a
    --  header page, then a record page for each of its active processes,

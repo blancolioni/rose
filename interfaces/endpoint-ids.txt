@@ -206,6 +206,8 @@
 16#7F9B_F7DF_57D0_313D#  interface rose.interfaces.processes.heap
 16#BF6F_403E_B61F_E95C#  rose.interfaces.processes.heap.current_bound return word
 16#620F_1859_1E1A_E309#  rose.interfaces.processes.heap.request_new_bound(in word)
+16#C243_CF76_70EF_8AFE#  interface rose.interfaces.processes.heap_growth
+16#47D8_B86E_B944_D1DF#  rose.interfaces.processes.heap_growth.signal_growth(in word; in capability; in capability) return capability
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault

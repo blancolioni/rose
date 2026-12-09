@@ -85,10 +85,11 @@ SHARED_PAGE_SAVED = 1
 SHARED_PAGE_RELEASED = 2
 
 STORE_TABLE_MAGIC = 0x53544F5245544231
-STORE_TABLE_VERSION = 8
-MAX_STORE_SLOTS = 1023          # Rose.Checkpoints.Max_Store_Slots (#1444)
+STORE_TABLE_VERSION = 9
+OLDEST_STORE_TABLE_VERSION = 8
+VERSION_8_SLOTS = 1023          # Rose.Checkpoints.Version_8_Slots (#1444)
+GENERATIONS_PER_PAGE = PAGE_SIZE // 2
 RETIRED_GENERATION = 2 ** 15 - 1  # Rose.Checkpoints.Retired_Generation
-STORE_HEADER_PAGES = 2          # Rose.Checkpoints.Store_Header_Pages
 MAX_PROCESSES = 96              # Rose.Limits.Max_Processes
 REGIONS_PER_PAGE = PAGE_SIZE // 32
 BANKS_PER_PAGE = PAGE_SIZE // 32
@@ -397,9 +398,17 @@ def check_store_tables(log, first, last, verbose):
     version, page_count, region_count, tree_height, image_copy, \
         bank_count, bank_pages, _ = struct.unpack_from("<IIIIIIII", page, 16)
     tree_root = u64(page, 48)
-    if version != STORE_TABLE_VERSION:
+    if not OLDEST_STORE_TABLE_VERSION <= version <= STORE_TABLE_VERSION:
         return False, "storage tables version %d" % version, 0, regions
     region_pages = (region_count + REGIONS_PER_PAGE - 1) // REGIONS_PER_PAGE
+    # The pages of generations after the header: one in version 8, and in
+    # version 9 the rest, half for the regions' slots and half for the
+    # banks' (Rose.Checkpoints.Store_Generation_Pages, #1534).
+    if version == 8:
+        gen_pages = 1
+    else:
+        gen_pages = max(page_count - 1 - region_pages - bank_pages, 0)
+    header_pages = 1 + gen_pages
     if not 1 <= tree_height <= MAX_TREE_HEIGHT \
             or image_copy > 1 \
             or not 0 < tree_root < MAX_STORE_PAGES:
@@ -409,7 +418,9 @@ def check_store_tables(log, first, last, verbose):
     if bank_count == 0 \
             or bank_pages != (bank_count + BANKS_PER_PAGE - 1) \
             // BANKS_PER_PAGE \
-            or page_count != STORE_HEADER_PAGES + region_pages \
+            or gen_pages == 0 \
+            or (version != 8 and gen_pages % 2 != 0) \
+            or page_count != header_pages + region_pages \
             + bank_pages \
             or first + page_count - 1 > last:
         return False, ("storage tables: %d pages for %d regions and %d "
@@ -417,12 +428,22 @@ def check_store_tables(log, first, last, verbose):
                        % (page_count, region_count, bank_count,
                           bank_pages)), 0, regions
 
-    # Each slot's generation (#967), on the page after the header (#1444),
-    # which no region or bank in the tables can have retired.
-    generations = struct.unpack_from("<%dH" % (2 * MAX_STORE_SLOTS),
-                                     log.page(first + 1))
-    region_generations = generations[:MAX_STORE_SLOTS]
-    bank_generations = generations[MAX_STORE_SLOTS:]
+    # Each slot's generation (#967), on the pages after the header (#1444,
+    # #1534), which no region or bank in the tables can have retired.
+    if version == 8:
+        generations = struct.unpack_from("<%dH" % (2 * VERSION_8_SLOTS),
+                                         log.page(first + 1))
+        region_generations = generations[:VERSION_8_SLOTS]
+        bank_generations = generations[VERSION_8_SLOTS:]
+    else:
+        generations = ()
+        for i in range(gen_pages):
+            generations += struct.unpack_from(
+                "<%dH" % GENERATIONS_PER_PAGE, log.page(first + 1 + i))
+        half = len(generations) // 2
+        region_generations = generations[:half]
+        bank_generations = generations[half:]
+    slots = len(region_generations)
     retired = sum(1 for g in region_generations + bank_generations
                   if g >= RETIRED_GENERATION)
 
@@ -430,12 +451,12 @@ def check_store_tables(log, first, last, verbose):
     # in the table, and the root bank, 1, has none.
     banks = {}
     for i in range(bank_count):
-        record = log.page(first + STORE_HEADER_PAGES + region_pages
+        record = log.page(first + header_pages + region_pages
                           + i // BANKS_PER_PAGE)
         index, parent, page_limit, region_limit, _, flags, _ = \
             struct.unpack_from("<IIQIIII", record,
                                (i % BANKS_PER_PAGE) * 32)
-        if index == 0 or index in banks or index > MAX_STORE_SLOTS:
+        if index == 0 or index in banks or index > slots:
             return False, ("storage bank %d of %d: index %d"
                            % (i + 1, bank_count, index)), 0, regions
         if bank_generations[index - 1] >= RETIRED_GENERATION:
@@ -457,12 +478,12 @@ def check_store_tables(log, first, last, verbose):
     roots = {}
     mapped = 0
     for i in range(region_count):
-        record = log.page(first + STORE_HEADER_PAGES
+        record = log.page(first + header_pages
                           + i // REGIONS_PER_PAGE)
         index, root, base, bound, pages, bank = \
             struct.unpack_from("<IIQQII", record,
                                (i % REGIONS_PER_PAGE) * 32)
-        if index == 0 or index in indices or index > MAX_STORE_SLOTS \
+        if index == 0 or index in indices or index > slots \
                 or bound < base or bound > next_page:
             return False, ("storage region %d of %d: index %d, pages "
                            "%x..%x, next page %x"
