@@ -35,7 +35,7 @@ package Mem.Page_Table is
    --  Size the table from mem's physical pages, at twice as many and at
    --  least Rose.Limits.Min_Mapped_Pages, and map it into mem from pages
    --  of its own (#998). Mem calls it once it has its memory map, before
-   --  it tracks any page.
+   --  it tracks any page. The table grows later (Ensure_Entries).
 
    procedure Set_Writable (Position : Cursor);
    --  Has_Element (Position) must be True.
@@ -136,6 +136,13 @@ package Mem.Page_Table is
 
    function Free_Entries return Natural;
    --  How many more pages Insert can track (#591).
+
+   function Ensure_Entries (Count : Natural) return Boolean;
+   --  True if Insert can track Count more pages. If fewer entries are
+   --  free, the table grows first, by a quarter or by what Count needs,
+   --  while mem keeps Rose.Limits.Reserve_High_Pages free after it. It
+   --  writes nothing to the console: it is on the path of a page fault
+   --  (#1544).
 
 private
 

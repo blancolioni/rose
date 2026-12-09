@@ -530,6 +530,17 @@ package Rose.Kernel.Processes is
    --  mem had no memory for the kernel's heap: ask it for none until the
    --  next checkpoint ends, when more pages are clean (#1051).
 
+   procedure Wait_For_Heap (Caller : Process_Id);
+   --  Caller's launch needs more heap, which the kernel has asked mem
+   --  for (New_Process). Caller waits until mem answers, and its call
+   --  then fails with Request_Would_Block, and it asks again. Retrying at
+   --  once instead starved the lower priority processes that mem was
+   --  waiting on, so mem never received the request (#1544).
+
+   procedure Heap_Answered;
+   --  mem answered the kernel's request for heap, with memory or with
+   --  none: the processes that wait for it (Wait_For_Heap) go on.
+
    procedure Report_Current_Process;
 
    procedure Set_Process_Handlers
@@ -880,6 +891,10 @@ private
          --  The page tables that the heap keeps for the process, from
          --  Page_Tables_Per_Process when it is made, less those it has
          --  taken since (#1546).
+         Heap_Waiting      : Boolean := False;
+         --  The process's launch waits for mem to answer the kernel's
+         --  request for heap (Wait_For_Heap, #1544). Not saved: only boot
+         --  modules launch processes.
          Shared_Pages      : Shared_Page_Array;
          Saved_Stack_Value : Rose.Words.Word_32;
          Command_Endpoint  : Rose.Objects.Endpoint_Index := 0;
