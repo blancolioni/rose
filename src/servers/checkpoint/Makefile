@@ -23,6 +23,8 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-storage_checkpoint.o \
 	$(BUILDDIR)/rose-interfaces-processes-heap.o \
 	$(BUILDDIR)/rose-interfaces-processes-heap-client.o \
+	$(BUILDDIR)/rose-interfaces-processes-heap_growth.o \
+	$(BUILDDIR)/rose-interfaces-processes-heap_growth-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-signalled.o \
 	$(BUILDDIR)/rose-interfaces-processes-signalled-server.o \
 	$(BUILDDIR)/rose-server.o \

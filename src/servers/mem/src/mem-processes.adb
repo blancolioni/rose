@@ -973,6 +973,17 @@ package body Mem.Processes is
          return;
       end if;
 
+      --  Every new page must be tracked, or Find below has nothing for
+      --  it. With this much room, Map doesn't free entries first, and
+      --  Insert can't find the table full and leave the page out, which
+      --  happens when no page could be freed (#1161).
+
+      if Mem.Page_Table.Free_Entries
+        < Pages + Rose.Limits.Reserve_Low_Pages
+      then
+         return;
+      end if;
+
       declare
          P : Memory_Process_Record renames
                Process_Table (Entry_Of (Process));
@@ -1038,10 +1049,16 @@ package body Mem.Processes is
                         --  once Store.Server.Map_Bss has written it
                         --  (#914, #1534).
 
-                        if Segment.Flags (Write) then
-                           Mem.Page_Table.Set_Writable
-                             (Mem.Page_Table.Find (Process, Page));
-                        end if;
+                        declare
+                           Position : constant Mem.Page_Table.Cursor :=
+                                        Mem.Page_Table.Find (Process, Page);
+                        begin
+                           if Segment.Flags (Write)
+                             and then Mem.Page_Table.Has_Element (Position)
+                           then
+                              Mem.Page_Table.Set_Writable (Position);
+                           end if;
+                        end;
                      end;
                   end loop;
 
