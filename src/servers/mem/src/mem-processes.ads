@@ -303,8 +303,9 @@ package Mem.Processes is
    --  persistent, by Pages pages, and map them now, so that the process
    --  never faults on them: the store, which mem calls, mustn't wait on
    --  mem (#1534). Success is False, and the heap is as it was, if Pages
-   --  is not in 1 .. Max_Grow_Pages, the heap would pass its limit, or
-   --  there aren't Pages physical pages for it.
+   --  is not in 1 .. Max_Grow_Pages, the heap would pass its limit,
+   --  there aren't Pages physical pages for it, or the table of mapped
+   --  pages hasn't room to track them as well as its reserve (#1161).
 
    procedure Iterate_Saved_Processes
      (Process : not null access procedure (Pid : Process_Id));
