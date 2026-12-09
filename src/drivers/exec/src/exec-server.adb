@@ -18,7 +18,7 @@ with Rose.Interfaces.Processes.Process_Control.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Processes.Starting_Process.Client;
 with Rose.Interfaces.Storage.Bank;
-with Rose.Interfaces.Streams.Reader;
+with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Writer;
 
 with Exec.Library;
@@ -174,6 +174,14 @@ package body Exec.Server is
    --  The caps in the cap set Set_Cap, at most Max_Install_Caps, or none
    --  if it is null; and delete exec's cap to the set.
 
+   procedure Close_Executable
+     (Executable : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class);
+   --  Delete the caps of the Reader that Install or Update was given,
+   --  once the image has been read: its own and the method caps that
+   --  reading loaded. The generated handler deletes them only when the
+   --  call fails, so without this every install and update left two
+   --  caps in exec (#1536).
+
    Last_Result : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
 
@@ -191,6 +199,20 @@ package body Exec.Server is
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
+
+   ----------------------
+   -- Close_Executable --
+   ----------------------
+
+   procedure Close_Executable
+     (Executable : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class)
+   is
+      use Rose.Interfaces.Streams.Reader.Client;
+   begin
+      if Executable in Reader_Client then
+         Close (Reader_Client (Executable));
+      end if;
+   end Close_Executable;
 
    -------------------
    -- Create_Server --
@@ -247,6 +269,7 @@ package body Exec.Server is
         Exec.Library.Install
           (Executable, Name, Read_Cap_Set (Install_Caps));
    begin
+      Close_Executable (Executable);
       return Launch_Of (Id);
    end Install;
 
@@ -663,6 +686,7 @@ package body Exec.Server is
         Exec.Library.Update
           (Executable, Name, Read_Cap_Set (Install_Caps), Changed);
    begin
+      Close_Executable (Executable);
       if Changed then
          Exec.Output.Put_Line ("exec: new version of " & Name);
       end if;
