@@ -1777,6 +1777,31 @@ package body Rose.Kernel.Processes is
       return Mem_Process /= 0;
    end Have_Process_Handlers;
 
+   -------------------
+   -- Heap_Answered --
+   -------------------
+
+   procedure Heap_Answered is
+   begin
+      for Pid in 1 .. Last_Pid loop
+         declare
+            W : Kernel_Process_Entry renames Entry_Of (Pid).all;
+         begin
+            if W.Heap_Waiting then
+               W.Heap_Waiting := False;
+               W.Current_Params.Control.Flags :=
+                 (Rose.Invocation.Error => True,
+                  Rose.Invocation.Reply => True,
+                  others                => False);
+               W.Current_Params.Control.Last_Sent_Word := 0;
+               W.Current_Params.Control.Error :=
+                 Rose.Invocation.Request_Would_Block;
+               Set_Current_State (Pid, Ready);
+            end if;
+         end;
+      end loop;
+   end Heap_Answered;
+
    ----------------
    -- Hold_Calls --
    ----------------
@@ -4693,6 +4718,16 @@ package body Rose.Kernel.Processes is
          end if;
       end if;
    end Use_Tick;
+
+   -------------------
+   -- Wait_For_Heap --
+   -------------------
+
+   procedure Wait_For_Heap (Caller : Process_Id) is
+   begin
+      Entry_Of (Caller).Heap_Waiting := True;
+      Set_Current_State (Caller, Blocked);
+   end Wait_For_Heap;
 
    ---------------------
    -- Wait_For_Memory --

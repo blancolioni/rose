@@ -329,6 +329,15 @@ package body Mem.Virtual_Map is
          return;
       end if;
 
+      --  The table grows while mem has pages to spare. Dropping pages
+      --  instead, when most entries are pages that other processes map
+      --  too, drops pages that their processes fault on again at once,
+      --  and each fault drops another (#1544).
+
+      if Mem.Page_Table.Ensure_Entries (Rose.Limits.Reserve_High_Pages) then
+         return;
+      end if;
+
       while Mem.Page_Table.Free_Entries < Rose.Limits.Reserve_High_Pages
       loop
          Drop_Clean_Page (Page, Freed);

@@ -976,10 +976,11 @@ package body Mem.Processes is
       --  Every new page must be tracked, or Find below has nothing for
       --  it. With this much room, Map doesn't free entries first, and
       --  Insert can't find the table full and leave the page out, which
-      --  happens when no page could be freed (#1161).
+      --  happens when no page could be freed (#1161). The table grows
+      --  for them if it can (#1544).
 
-      if Mem.Page_Table.Free_Entries
-        < Pages + Rose.Limits.Reserve_Low_Pages
+      if not Mem.Page_Table.Ensure_Entries
+        (Pages + Rose.Limits.Reserve_Low_Pages)
       then
          return;
       end if;
@@ -1829,6 +1830,9 @@ package body Mem.Processes is
                    (if Boot_Module then Next_Boot_Pid
                     else Next_Launched_Pid);
       use type Rose.Capabilities.Capability;
+      Launch_Entries : constant := 64;
+      --  The table of mapped pages keeps this many entries, and its
+      --  reserve, for a new process (#1544).
       Start  : Process_Id;
       Client : Rose.Interfaces.Processes.Kernel_Process.Client
         .Kernel_Process_Client;
@@ -1838,6 +1842,19 @@ package body Mem.Processes is
       --  fails the launch, and nothing is written (#1131, #915).
 
       if not Boot_Module and then Free_Caps < Launch_Reserve then
+         Rose.System_Calls.Delete_Cap (Process_Cap);
+         return 0;
+      end if;
+
+      --  Nor while the table of mapped pages has too little room for a
+      --  new process's pages and can't grow: the processes there are
+      --  would lose pages to it that they fault on again (#1544). In the
+      --  process limit test, processes had about 50 entries each.
+
+      if not Boot_Module
+        and then not Mem.Page_Table.Ensure_Entries
+          (Rose.Limits.Reserve_High_Pages + Launch_Entries)
+      then
          Rose.System_Calls.Delete_Cap (Process_Cap);
          return 0;
       end if;

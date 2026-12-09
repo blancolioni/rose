@@ -206,10 +206,10 @@ package body Elf.Server is
       Params : aliased Rose.Invocation.Invocation_Record;
 
    begin
-      --  The kernel says Request_Would_Block when its heap is low and it
-      --  has asked mem for more, which mem, with a higher priority than
-      --  elf, adds before elf runs again. The process is refused only
-      --  when mem has none (#1546).
+      --  When its heap is low, the kernel asks mem for more, and holds
+      --  the call until mem answers; then it says Request_Would_Block,
+      --  and elf asks again, once for each answer of mem's. The process
+      --  is refused only when mem has none (#1546, #1544).
 
       loop
          Rose.System_Calls.Initialize_Send (Params, Create_Process_Cap);

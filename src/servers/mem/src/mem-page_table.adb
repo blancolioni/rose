@@ -1,4 +1,4 @@
-with System.Storage_Elements;
+with System;
 
 with Rose.Console_IO;
 with Rose.Limits;
@@ -6,6 +6,7 @@ with Rose.Trace;
 with Rose.Words;
 
 with Mem.Calls;
+with Mem.Own_Pages;
 with Mem.Page_Cache;
 with Mem.Physical_Map;
 with Mem.Processes;
@@ -17,7 +18,9 @@ package body Mem.Page_Table is
    --  mapped into mem at these addresses, from mem's own pages (#998).
    --  Each part has room for the largest table, and only the pages that
    --  this one needs are mapped: Max_Entries is twice the pages of a
-   --  32-bit physical address space.
+   --  32-bit physical address space. A page that many processes map,
+   --  such as a page of code, has an entry for each of them, so the table
+   --  grows as it fills (Ensure_Entries, #1544).
 
    Max_Entries : constant := 2 * 2 ** 20;
    Max_Bucket_Bits : constant := 20;
@@ -70,9 +73,34 @@ package body Mem.Page_Table is
    --  The first entry of each bucket: Find looks only at the entries of
    --  one bucket, not at the whole table.
 
+   Mapped_Table : Mem.Own_Pages.Own_Table :=
+                    (Base => System'To_Address (Mapped_Base), Mapped => 0);
+   Next_Table   : Mem.Own_Pages.Own_Table :=
+                    (Base => System'To_Address (Next_Base), Mapped => 0);
+   Dirty_Table  : Mem.Own_Pages.Own_Table :=
+                    (Base => System'To_Address (Dirty_Base), Mapped => 0);
+   Bucket_Table : Mem.Own_Pages.Own_Table :=
+                    (Base => System'To_Address (Bucket_Base), Mapped => 0);
+   --  The pages of each part that are mapped.
+
+   Grow_Step : constant := 4096;
+   --  The fewest entries that the table grows by: 16 pages, one each 512
+   --  entries for Mapped_Pages and one each 1,024 for Next_Page and for
+   --  Dirty_Pages.
+
    Table_Last       : Cursor := 0;
-   --  The entries that the table has room for: Initialize maps them.
+   --  The entries that the table has room for: Initialize maps them, and
+   --  Grow maps more.
    Bucket_Bits      : Natural := 0;
+
+   procedure Grow (Count : Natural);
+   --  Map more entries, so that Count are free, if mem has pages to
+   --  spare, and more buckets if each now has more than two entries. It
+   --  writes nothing to the console: it is on the path of a page fault.
+
+   procedure Rehash;
+   --  Put every entry that is in use into its bucket, for Bucket_Bits.
+   --  Free entries keep their list.
 
    Mapped_Page_Last : Cursor := 0;
    Free_Count       : Natural := 0;
@@ -240,6 +268,18 @@ package body Mem.Page_Table is
       Dirty_Page_Last := Kept;
    end Drop_Deleted_Dirty_Pages;
 
+   --------------------
+   -- Ensure_Entries --
+   --------------------
+
+   function Ensure_Entries (Count : Natural) return Boolean is
+   begin
+      if Free_Entries < Count then
+         Grow (Count);
+      end if;
+      return Free_Entries >= Count;
+   end Ensure_Entries;
+
    ----------
    -- Find --
    ----------
@@ -276,6 +316,110 @@ package body Mem.Page_Table is
       return Natural (Table_Last - Mapped_Page_Last) + Free_Count;
    end Free_Entries;
 
+   ----------
+   -- Grow --
+   ----------
+
+   procedure Grow (Count : Natural) is
+
+      Page_Size : constant := Rose.Limits.Page_Size;
+
+      function Pages_For
+        (Table : Mem.Own_Pages.Own_Table;
+         Bytes : Natural)
+         return Natural
+      is ((if Bytes > Table.Mapped
+           then (Bytes - Table.Mapped + Page_Size - 1) / Page_Size
+           else 0));
+      --  The pages that Table needs for Bytes.
+
+      function Pages_For_Entries (Entries : Natural) return Natural
+      is (Pages_For (Mapped_Table, Entries * 8)
+          + Pages_For (Next_Table, Entries * 4)
+          + Pages_For (Dirty_Table, Entries * 4));
+
+      function Can_Spare (Pages : Natural) return Boolean
+      is (Natural (Mem.Physical_Map.Available_Pages)
+          >= Pages + Rose.Limits.Reserve_High_Pages);
+      --  Mem keeps Reserve_High_Pages free for the pages of processes,
+      --  as Keep_Reserve does.
+
+      Short   : constant Natural := Count - Natural'Min (Count, Free_Entries);
+      Current : constant Natural := Natural (Table_Last);
+      Wanted  : Natural :=
+                  Natural'Min
+                    (Max_Entries,
+                     Current
+                     + Natural'Max (Short,
+                                    Natural'Max (Grow_Step, Current / 4)));
+      Success : Boolean := True;
+   begin
+      if Short = 0 or else Wanted <= Current then
+         return;
+      end if;
+
+      --  A quarter more, or else only what Count needs, rounded up to a
+      --  page of Next_Page.
+
+      if not Can_Spare (Pages_For_Entries (Wanted)) then
+         Wanted := Natural'Min
+           (Max_Entries,
+            Current + (Short + 1023) / 1024 * 1024);
+         if not Can_Spare (Pages_For_Entries (Wanted)) then
+            return;
+         end if;
+      end if;
+
+      Mem.Own_Pages.Extend (Mapped_Table, Wanted * 8, Success);
+      if Success then
+         Mem.Own_Pages.Extend (Next_Table, Wanted * 4, Success);
+      end if;
+      if Success then
+         Mem.Own_Pages.Extend (Dirty_Table, Wanted * 4, Success);
+      end if;
+
+      --  If mem ran out part way, the entries that every part has room
+      --  for are still used.
+
+      Table_Last :=
+        Cursor'Max
+          (Table_Last,
+           Cursor
+             (Natural'Min
+                (Wanted,
+                 Natural'Min
+                   (Mapped_Table.Mapped / 8,
+                    Natural'Min (Next_Table.Mapped / 4,
+                                 Dirty_Table.Mapped / 4)))));
+
+      --  More buckets once each has more than two entries, as Initialize
+      --  sizes them. Without the pages, the buckets stay as they are, and
+      --  only grow longer.
+
+      if Natural (Table_Last) / 2 > 2 ** Bucket_Bits
+        and then Bucket_Bits < Max_Bucket_Bits
+      then
+         declare
+            New_Bits : Natural := Bucket_Bits;
+         begin
+            while 2 ** New_Bits < Natural (Table_Last) / 2
+              and then New_Bits < Max_Bucket_Bits
+            loop
+               New_Bits := New_Bits + 1;
+            end loop;
+
+            if Can_Spare (Pages_For (Bucket_Table, 2 ** New_Bits * 4)) then
+               Mem.Own_Pages.Extend
+                 (Bucket_Table, 2 ** New_Bits * 4, Success);
+               if Success then
+                  Bucket_Bits := New_Bits;
+                  Rehash;
+               end if;
+            end if;
+         end;
+      end if;
+   end Grow;
+
    ----------------
    -- Initialize --
    ----------------
@@ -291,34 +435,22 @@ package body Mem.Page_Table is
                                    2 * Physical));
       Success  : Boolean := True;
 
-      procedure Map_Pages
-        (Base  : System.Address;
-         Bytes : Natural);
-      --  Map pages of mem's own from Base, enough for Bytes.
+      procedure Map (Table : in out Mem.Own_Pages.Own_Table;
+                     Bytes : Natural);
+      --  Map pages of mem's own for Table, enough for Bytes.
 
-      ---------------
-      -- Map_Pages --
-      ---------------
+      ---------
+      -- Map --
+      ---------
 
-      procedure Map_Pages
-        (Base  : System.Address;
-         Bytes : Natural)
+      procedure Map (Table : in out Mem.Own_Pages.Own_Table;
+                     Bytes : Natural)
       is
-         use System.Storage_Elements;
-         Page  : Rose.Addresses.Physical_Page_Address;
       begin
-         for I in 0 .. (Bytes + Rose.Limits.Page_Size - 1)
-           / Rose.Limits.Page_Size - 1
-         loop
-            exit when not Success;
-            Mem.Physical_Map.Allocate_Page (Page, Success);
-            if Success then
-               Mem.Calls.Load_Page
-                 (Page,
-                  Base + Storage_Offset (I * Rose.Limits.Page_Size));
-            end if;
-         end loop;
-      end Map_Pages;
+         if Success then
+            Mem.Own_Pages.Extend (Table, Bytes, Success);
+         end if;
+      end Map;
 
    begin
       Bucket_Bits := 12;
@@ -328,19 +460,18 @@ package body Mem.Page_Table is
          Bucket_Bits := Bucket_Bits + 1;
       end loop;
 
-      Map_Pages (Mapped_Pages'Address, Entries * 8);
-      Map_Pages (Next_Page'Address, Entries * 4);
-      Map_Pages (Dirty_Pages'Address, Entries * 4);
-      Map_Pages (Buckets'Address, 2 ** Bucket_Bits * 4);
+      --  Own_Pages fills the pages with zeros, so every bucket starts out
+      --  empty.
+
+      Map (Mapped_Table, Entries * 8);
+      Map (Next_Table, Entries * 4);
+      Map (Dirty_Table, Entries * 4);
+      Map (Bucket_Table, 2 ** Bucket_Bits * 4);
 
       if not Success then
          Rose.Console_IO.Put_Line ("mem: no memory for the page table");
          return;
       end if;
-
-      for Bucket of Buckets (0 .. 2 ** Bucket_Bits - 1) loop
-         Bucket := 0;
-      end loop;
 
       Table_Last := Cursor (Entries);
 
@@ -532,6 +663,33 @@ package body Mem.Page_Table is
    begin
       return Mapped_Pages (Position).Process;
    end Process;
+
+   ------------
+   -- Rehash --
+   ------------
+
+   procedure Rehash is
+   begin
+      for Bucket of Buckets (0 .. 2 ** Bucket_Bits - 1) loop
+         Bucket := 0;
+      end loop;
+
+      for Position in 1 .. Mapped_Page_Last loop
+         declare
+            Page : Mapped_Page_Record renames Mapped_Pages (Position);
+         begin
+            if Page.Process /= 0 then
+               declare
+                  Bucket : constant Natural :=
+                             Bucket_Of (Page.Process, Page.Virt);
+               begin
+                  Next_Page (Position) := Buckets (Bucket);
+                  Buckets (Bucket) := Position;
+               end;
+            end if;
+         end;
+      end loop;
+   end Rehash;
 
    -------------------
    -- Release_Entry --
