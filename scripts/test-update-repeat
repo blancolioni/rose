@@ -27,12 +27,10 @@
 #      image it frees, have to be the same at the last even-numbered
 #      update as at the second: one version of each program, and what
 #      the restored processes run. So do exec's caps in the checkpoint
-#      that each of those updates restarts into, less four for each
-#      new version installed in between: the Launch object of the
-#      version it replaces stays, with its interface cap and a cap for
-#      each of its three methods (#1537). exec leaked two caps a
-#      program at each update (#1536), and restore reads at most 1428
-#      caps a process (#1409);
+#      that each of those updates restarts into: exec leaked two caps a
+#      program at each update (#1536), and four for each new version's
+#      Launch object (#1537), and restore reads at most 1428 caps a
+#      process (#1409);
 #   4. runs check-log.py on the disk, which has to find the log
 #      consistent.
 #
@@ -93,7 +91,6 @@ FIRST=
 LAST=
 FIRST_CAPS=
 LAST_CAPS=
-NEW_VERSIONS=0
 update=1
 while [ $update -le "$COUNT" ]; do
     if [ $((update % 2)) -eq 1 ]; then
@@ -117,11 +114,6 @@ while [ $update -le "$COUNT" ]; do
         "$WORK/console-update-$update"
     grep -q "^exec: can't follow" "$WORK/console-update-$update" \
         && { echo "FAIL: exec couldn't follow a process"; exit 1; }
-
-    if [ -n "$FIRST_CAPS" ]; then
-        NEW_VERSIONS=$((NEW_VERSIONS + $(grep -c "^exec: new version of" \
-                                             "$WORK/console-update-$update")))
-    fi
 
     if [ $update -ge 2 ]; then
         PAGES=$(in_use "$WORK/console-update-$update")
@@ -148,11 +140,9 @@ done
     exit 1
 }
 
-ALLOWED_CAPS=$((FIRST_CAPS + 4 * NEW_VERSIONS))
-[ "$LAST_CAPS" -le "$ALLOWED_CAPS" ] || {
+[ "$LAST_CAPS" -le "$FIRST_CAPS" ] || {
     echo "FAIL: exec holds $LAST_CAPS caps at the last even-numbered" \
-         "update, and held $FIRST_CAPS at the second, with" \
-         "$NEW_VERSIONS new versions in between"
+         "update, and held $FIRST_CAPS at the second"
     exit 1
 }
 

@@ -148,6 +148,9 @@ package body Exec.Library is
    procedure Close_Bank (Process : in out Process_Record);
    --  Delete the caps of Process's bank.
 
+   procedure Delete_Caps (Caps : Rose.Capabilities.Capability_Array);
+   --  Delete each cap of Caps that isn't null.
+
    procedure Free_Unused;
    --  Free each retired version that no process runs, and that isn't
    --  pinned.
@@ -357,6 +360,20 @@ package body Exec.Library is
       end if;
    end Close_Bank;
 
+   -----------------
+   -- Delete_Caps --
+   -----------------
+
+   procedure Delete_Caps (Caps : Rose.Capabilities.Capability_Array) is
+      use type Rose.Capabilities.Capability;
+   begin
+      for Cap of Caps loop
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end loop;
+   end Delete_Caps;
+
    -------------------
    -- Find_Metadata --
    -------------------
@@ -500,6 +517,13 @@ package body Exec.Library is
          Item.Image := Rose.Capabilities.Null_Capability;
          Item.Image_Access := Rose.Capabilities.Null_Capability;
       end if;
+
+      --  Nothing launches it again: a launch through its caps launches
+      --  the newest version, with that version's install caps. So its
+      --  own install caps go too (#1538).
+
+      Delete_Caps (Item.Caps);
+      Item.Caps := (others => Rose.Capabilities.Null_Capability);
 
       Zero_Pages (Item.ELF_Base, Item.ELF_Bound);
       Add_Free_Range (Item.ELF_Base, Item.ELF_Bound);
@@ -678,6 +702,10 @@ package body Exec.Library is
    begin
       Write_Image (ELF_Image, Name, Caps, 0, Item, Same, Success);
       if not Success then
+
+         --  Not installed, so nothing keeps its install caps (#1538).
+
+         Delete_Caps (Caps);
          return 0;
       end if;
 
@@ -902,6 +930,26 @@ package body Exec.Library is
       Free_Unused;
    end Register_Again;
 
+   --------------
+   -- Replaced --
+   --------------
+
+   function Replaced
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Objects.Capability_Identifier
+   is
+      use type Rose.Objects.Capability_Identifier;
+   begin
+      if Id /= 0 then
+         for Index in 1 .. Installed_Programs.Last_Index loop
+            if Installed_Programs (Index).Successor = Id then
+               return Rose.Objects.Capability_Identifier (Index);
+            end if;
+         end loop;
+      end if;
+      return 0;
+   end Replaced;
+
    --------------------
    -- Set_Region --
    --------------------
@@ -972,6 +1020,10 @@ package body Exec.Library is
 
       Write_Image (ELF_Image, Name, Caps, Old, Item, Same, Success);
       if not Success then
+
+         --  Not installed, so nothing keeps its install caps (#1538).
+
+         Delete_Caps (Caps);
          return 0;
       end if;
 
