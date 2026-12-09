@@ -202,13 +202,25 @@ package body Elf.Server is
       Initial_Cap  : out Rose.Capabilities.Capability;
       Endpoint_Cap : out Rose.Capabilities.Capability)
    is
+      use type Rose.Invocation.Invocation_Error;
       Params : aliased Rose.Invocation.Invocation_Record;
 
    begin
-      Rose.System_Calls.Initialize_Send (Params, Create_Process_Cap);
-      Encode_Name (Params, Name, Flags => Boolean'Pos (Transient));
-      Rose.System_Calls.Receive_Caps (Params, 4);
-      Rose.System_Calls.Invoke_Capability (Params);
+      --  The kernel says Request_Would_Block when its heap is low and it
+      --  has asked mem for more, which mem, with a higher priority than
+      --  elf, adds before elf runs again. The process is refused only
+      --  when mem has none (#1546).
+
+      loop
+         Rose.System_Calls.Initialize_Send (Params, Create_Process_Cap);
+         Encode_Name (Params, Name, Flags => Boolean'Pos (Transient));
+         Rose.System_Calls.Receive_Caps (Params, 4);
+         Rose.System_Calls.Invoke_Capability (Params);
+         exit when not Params.Control.Flags (Rose.Invocation.Error)
+           or else Params.Control.Error
+             /= Rose.Invocation.Request_Would_Block;
+      end loop;
+
       if not Params.Control.Flags (Rose.Invocation.Error) then
          Process := Params.Caps (0);
          Start_Cap := Params.Caps (1);
