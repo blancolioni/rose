@@ -719,12 +719,21 @@ package body Restore.Checkpoints is
       declare
          Region_Count : constant Natural :=
                           Natural (Store_Header.Region_Count);
+         Gen_Pages    : constant Natural :=
+                          Rose.Checkpoints.Store_Generation_Pages
+                            (Version         => Store_Header.Version,
+                             Page_Count      => Store_Header.Page_Count,
+                             Region_Count    => Store_Header.Region_Count,
+                             Bank_Page_Count =>
+                               Store_Header.Bank_Page_Count);
+         --  The pages of generations between the header and the regions
+         --  (#1534), which Read_Entry checked.
       begin
          for I in 1 .. Region_Count loop
             if (I - 1) mod Rose.Checkpoints.Regions_Per_Page = 0
               and then not Read
                 (Reader, Checkpoint,
-                 Base + Kernel_Pages + 1 + Rose.Checkpoints.Store_Header_Pages
+                 Base + Kernel_Pages + 1 + 1 + Gen_Pages
                  + (I - 1) / Rose.Checkpoints.Regions_Per_Page)
             then
                Fail ("cannot read the storage tables");

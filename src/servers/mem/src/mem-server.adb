@@ -10,7 +10,9 @@ with Rose.Console_IO;
 with Rose.Trace;
 
 with Rose.Interfaces.Processes.Heap.Server;
+with Rose.Interfaces.Processes.Heap_Growth.Server;
 with Rose.Interfaces.Processes.Memory.Server;
+with Rose.Interfaces.Processes.Signalled.Server;
 with Rose.Interfaces.Processes.Memory_Observer.Server;
 with Rose.Interfaces.Checkpoints.Memory_Restore.Server;
 
@@ -65,6 +67,38 @@ package body Mem.Server is
 
    Checkpoint_Requested : Boolean := False;
    --  mem has asked for a checkpoint, and it hasn't happened yet.
+
+   --  Heaps that grow by signal (Processes.Heap_Growth, #1534): the
+   --  store's, whose server mem calls, so that it must never wait on mem.
+   --  Each has a signal bit of mem's own, from First_Growth_Bit.
+
+   First_Growth_Bit : constant := 8;
+   Max_Growers      : constant := 4;
+
+   type Grower_Record is
+      record
+         Process : Process_Id := 0;
+         Step    : Natural := 0;
+         Grown   : Rose.Capabilities.Capability := 0;
+         Refused : Rose.Capabilities.Capability := 0;
+      end record;
+
+   Growers      : array (1 .. Max_Growers) of Grower_Record;
+   Grower_Count : Natural := 0;
+
+   function Signal_Growth
+     (Id      : Rose.Objects.Capability_Identifier;
+      Step    : Rose.Words.Word;
+      Grown   : Rose.Capabilities.Capability;
+      Refused : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  Heap_Growth.Signal_Growth.
+
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32);
+   --  Signalled.Signal: grow the heap of each grower whose bit is set,
+   --  and raise its Grown or Refused.
 
    Held_Count  : Natural := 0;
    --  How many faults are held: faults that found no page, with a
@@ -650,7 +684,8 @@ package body Mem.Server is
    begin
 
       Rose.System_Calls.Use_Capabilities
-        (Create_Endpoint => Create_Endpoint_Cap);
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Create_Signal   => Get_Cap (16));
       Rose.Trace.Set_Trace_Cap (Get_Cap (5));
 
       Console_Cap      := Get_Cap (1);
@@ -779,6 +814,18 @@ package body Mem.Server is
         (Server_Context      => Server,
          Resident_Pages      => Mem.Processes.Resident_Pages'Access,
          Get_Physical_Memory => Mem.Processes.Get_Physical_Memory'Access);
+
+      --  Attached last, for the same reason (#1534). Only the store has
+      --  Heap_Growth, and the signals come from the kernel.
+
+      Rose.Interfaces.Processes.Heap_Growth.Server.Attach_Interface
+        (Server_Context => Server,
+         Signal_Growth  => Signal_Growth'Access,
+         Instanced      => True);
+
+      Rose.Interfaces.Processes.Signalled.Server.Attach_Interface
+        (Server_Context => Server,
+         Signal         => On_Signal'Access);
    end Create_Server;
 
    ----------------------
@@ -1310,6 +1357,37 @@ package body Mem.Server is
    begin
       return Mem.Processes.New_Process (Process, Bank, Transient);
    end New_Process;
+
+   ---------------
+   -- On_Signal --
+   ---------------
+
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32)
+   is
+      pragma Unreferenced (Id);
+      use type Rose.Words.Word_32;
+   begin
+      for Index in 1 .. Grower_Count loop
+         if (Bits and 2 ** (First_Growth_Bit + Index - 1)) /= 0 then
+            declare
+               Item   : Grower_Record renames Growers (Index);
+               Grown  : Boolean;
+               Params : aliased Rose.Invocation.Invocation_Record;
+            begin
+
+               --  The grower isn't waiting on mem, so mem can page out
+               --  here to find the frames, though that calls the store.
+
+               Mem.Processes.Grow_Heap_Now (Item.Process, Item.Step, Grown);
+               Rose.System_Calls.Initialize_Send
+                 (Params, (if Grown then Item.Grown else Item.Refused));
+               Rose.System_Calls.Invoke_Capability (Params);
+            end;
+         end if;
+      end loop;
+   end On_Signal;
 
    ----------------
    -- Page_Fault --
@@ -1862,6 +1940,53 @@ package body Mem.Server is
           else Mem.Processes.Region_Fault),
          Rose.Trace.Ticks - Start);
    end Shared_Page_Fault;
+
+   -------------------
+   -- Signal_Growth --
+   -------------------
+
+   function Signal_Growth
+     (Id      : Rose.Objects.Capability_Identifier;
+      Step    : Rose.Words.Word;
+      Grown   : Rose.Capabilities.Capability;
+      Refused : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      Pid    : constant Process_Id := Mem.Processes.Find_Process (Id);
+      Signal : Rose.Capabilities.Capability;
+   begin
+      if Pid = 0
+        or else Grower_Count = Max_Growers
+        or else Step not in 1 .. Mem.Processes.Max_Grow_Pages
+        or else (for some Item of Growers (1 .. Grower_Count) =>
+                   Item.Process = Pid)
+      then
+         Rose.System_Calls.Delete_Cap (Grown);
+         Rose.System_Calls.Delete_Cap (Refused);
+         Rose.Server.Fail;
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Signal :=
+        Rose.System_Calls.Create_Signal_Cap
+          (First_Growth_Bit + Grower_Count);
+
+      if Signal = Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Grown);
+         Rose.System_Calls.Delete_Cap (Refused);
+         Rose.Server.Fail;
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Grower_Count := Grower_Count + 1;
+      Growers (Grower_Count) :=
+        (Process => Pid,
+         Step    => Natural (Step),
+         Grown   => Grown,
+         Refused => Refused);
+      return Signal;
+   end Signal_Growth;
 
    ------------------
    -- Start_Server --

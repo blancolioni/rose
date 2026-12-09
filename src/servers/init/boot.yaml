@@ -144,7 +144,7 @@ stages:
       caps: [console_interface, region_count, get_region, page_on, trace,
              hold_calls, release_calls, swap_processes, process_state,
              kernel_log, free_caps, add_copy_frames, copy_saved_page,
-             end_page_copies, next_pending_fault]
+             end_page_copies, next_pending_fault, create_signal]
       exports:
         mem: Processes.Memory.Memory_Interface
         memory_checkpoint: Processes.Memory.Checkpoint_Endpoint
@@ -168,6 +168,12 @@ stages:
                           identifier: 15}
         restore_heap: {endpoint: Processes.Heap.Heap_Interface,
                        identifier: 9}
+        # The store's heap, which grows by signal, since the store must
+        # never wait on mem (#1534).
+        store_heap: {endpoint: Processes.Heap.Heap_Interface,
+                     identifier: 7}
+        store_heap_growth: {endpoint: Processes.Heap_Growth.Heap_Growth_Interface,
+                            identifier: 7}
 
     - launch: timer
       oid: 13
@@ -226,7 +232,8 @@ stages:
       priority: device_driver
       # kernel_log: the store writes to the kernel's log, not the console,
       # since it serves mem (#1212).
-      caps: [console_interface, trace, kernel_log]
+      caps: [console_interface, trace, kernel_log, create_signal,
+             store_heap, store_heap_growth]
       exports:
         storage: Storage.Store.Store_Interface
         add_storage: Storage.Store.Add_Backing_Store_Endpoint
