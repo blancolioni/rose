@@ -304,8 +304,10 @@ package Mem.Processes is
    --  never faults on them: the store, which mem calls, mustn't wait on
    --  mem (#1534). Success is False, and the heap is as it was, if Pages
    --  is not in 1 .. Max_Grow_Pages, the heap would pass its limit,
-   --  there aren't Pages physical pages for it, or the table of mapped
-   --  pages hasn't room to track them as well as its reserve (#1161).
+   --  there aren't Pages physical pages for it, the table of mapped pages
+   --  hasn't room to track them as well as its reserve (#1161), or the
+   --  kernel refuses a page because it has too little heap for a page
+   --  table (#1540).
 
    procedure Iterate_Saved_Processes
      (Process : not null access procedure (Pid : Process_Id));

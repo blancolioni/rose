@@ -1026,6 +1026,7 @@ package body Mem.Processes is
                         Page     : constant Virtual_Page_Address :=
                                      Old_Bound + Virtual_Page_Address (I - 1);
                         From_Log : Boolean;
+                        Mapped   : Boolean;
                      begin
                         Initialize_Page
                           (Process       => Process,
@@ -1039,7 +1040,37 @@ package body Mem.Processes is
                            Readable      => Segment.Flags (Read),
                            Writable      => Segment.Flags (Write),
                            Executable    => False,
-                           Persistent    => False);
+                           Persistent    => False,
+                           Success       => Mapped);
+
+                        --  The kernel had too little heap for a page
+                        --  table (#1540). The heap is left as it was:
+                        --  the pages mapped so far are taken back, and
+                        --  every frame freed.
+
+                        if not Mapped then
+                           for J in 1 .. I - 1 loop
+                              declare
+                                 Done : constant Virtual_Page_Address :=
+                                          Old_Bound
+                                          + Virtual_Page_Address (J - 1);
+                                 Position : constant Mem.Page_Table.Cursor :=
+                                              Mem.Page_Table.Find
+                                                (Process, Done);
+                              begin
+                                 Mem.Calls.Unmap (P.Oid, Done);
+                                 if Mem.Page_Table.Has_Element (Position)
+                                 then
+                                    Mem.Page_Table.Delete (Position);
+                                 end if;
+                              end;
+                           end loop;
+                           for J in 1 .. Pages loop
+                              Mem.Physical_Map.Deallocate_Page (Frames (J));
+                           end loop;
+                           Segment.Bound := Old_Bound;
+                           return;
+                        end if;
 
                         --  Map leaves a page read-only until its first
                         --  write, which would fault to mem, and the

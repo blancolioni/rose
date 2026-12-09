@@ -21,6 +21,21 @@ private package Mem.Calls is
    --  kernel makes it writable itself, and gives the page to mem at
    --  End_Page_Copies (ADR 0030, section 3).
 
+   procedure Map
+     (Process       : Rose.Objects.Object_Id;
+      Physical      : Rose.Addresses.Physical_Page_Address;
+      Virtual       : Rose.Addresses.Virtual_Page_Address;
+      Readable      : Boolean;
+      Writeable     : Boolean;
+      Executable    : Boolean;
+      Write_Tracked : Boolean;
+      Refused       : out Boolean);
+   --  As Map, but Refused is True if the kernel didn't map the page
+   --  because it needed a page table and had too little heap for one. It
+   --  has asked mem for more, and the page can be mapped again later
+   --  (#1540). The other Map says nothing of a refusal: only a page that
+   --  isn't mapped yet can need a new page table.
+
    procedure Unmap
      (Process    : Rose.Objects.Object_Id;
       Virtual    : Rose.Addresses.Virtual_Page_Address);
