@@ -1,3 +1,5 @@
+with Ada.Streams;
+
 with Rose.Words;
 
 with Trellis_Layout;
@@ -146,6 +148,31 @@ package Trellis_Workspaces with Pure is
      (D         : in out Display;
       Workspace : Workspace_Number);
    --  Show Workspace.
+
+   procedure Write_Display
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : Display);
+   --  Write D as trellis's handover state has it from format 7 (#1479):
+   --  for each workspace, the number of its windows and their indices,
+   --  its focus, its layout, and the number of its parameters and their
+   --  keys and values; then the shown workspace. Only the windows there
+   --  are are written, so the format doesn't change with Max_Windows.
+
+   procedure Read_Display
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : out Display);
+   --  Read what Write_Display wrote.
+
+   procedure Read_Display_6
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : out Display);
+   --  Read a Display as format 6 wrote it, with its default 'Write, when
+   --  each workspace's list had Trellis_Layout.Old_Max_Windows slots and
+   --  every parameter slot was written.
+   --
+   --  Both raise Constraint_Error if a count, window, focus, name or
+   --  workspace is out of range, or a window is on two workspaces or
+   --  twice on one.
 
    -------------
    -- Actions --
