@@ -19,6 +19,11 @@ with "../../../rts/user/rose_rts.gpr";
 --    uses and which parses the command line with wl_lib. A Rose command
 --    gets its arguments from petal.
 --
+--  * Leander.Tests and its children, Leander's self tests, which only
+--    Leander.Driver runs. Leander.Tests.Images sets a file's time with
+--    GNAT.OS_Lib, which the userland run-time system doesn't have. #1487
+--    brings back the tests that suit Rose.
+--
 --  So neither the resources crate nor wl_lib is needed, and nor are the
 --  configuration packages that Alire generates, which only the resources
 --  instance uses.
@@ -40,7 +45,45 @@ library project Leander is
      ("leander-resources.ads",
       "leander-driver.adb",
       "leander-command_line.ads",
-      "leander-command_line.adb");
+      "leander-command_line.adb",
+      "leander-tests.ads",
+      "leander-tests.adb",
+      "leander-tests-diagnostics.ads",
+      "leander-tests-diagnostics.adb",
+      "leander-tests-escapes.ads",
+      "leander-tests-escapes.adb",
+      "leander-tests-evaluation.ads",
+      "leander-tests-evaluation.adb",
+      "leander-tests-expressions.ads",
+      "leander-tests-expressions.adb",
+      "leander-tests-failures.ads",
+      "leander-tests-failures.adb",
+      "leander-tests-images.ads",
+      "leander-tests-images.adb",
+      "leander-tests-inference.ads",
+      "leander-tests-inference.adb",
+      "leander-tests-integration.ads",
+      "leander-tests-integration.adb",
+      "leander-tests-kinds.ads",
+      "leander-tests-kinds.adb",
+      "leander-tests-lexer.ads",
+      "leander-tests-lexer.adb",
+      "leander-tests-modules.ads",
+      "leander-tests-modules.adb",
+      "leander-tests-prelude.ads",
+      "leander-tests-prelude.adb",
+      "leander-tests-reload.ads",
+      "leander-tests-reload.adb",
+      "leander-tests-schemes.ads",
+      "leander-tests-schemes.adb",
+      "leander-tests-tycons.ads",
+      "leander-tests-tycons.adb",
+      "leander-tests-type_classes.ads",
+      "leander-tests-type_classes.adb",
+      "leander-tests-types.ads",
+      "leander-tests-types.adb",
+      "leander-tests-tyvars.ads",
+      "leander-tests-tyvars.adb");
    for Object_Dir use Build_Dir & "/obj";
    for Library_Dir use Build_Dir & "/lib";
    for Library_Name use "leander";
