@@ -75,6 +75,11 @@ grep -q "hold_transient: holding its marker" "$CONSOLE" \
 # has, and makes it read-only, or says that it can't.
 grep -q "restore: copying: stories/zork1.z3: done" "$CONSOLE" \
     || fail "restore did not copy stories/zork1.z3 to the library"
+
+# Leander's Prelude, in the library directory of its package (#1483).
+grep -q "restore: copying: language-leander/modules/Prelude.hs: done" \
+    "$CONSOLE" \
+    || fail "restore did not copy Leander's Prelude to the library"
 if grep -q "init: cannot copy\|init: unable to create the library" \
     "$CONSOLE"; then
     grep "init: cannot copy\|init: unable to create the library" "$CONSOLE"
