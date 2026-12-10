@@ -16,6 +16,12 @@ package Rose.Kernel.Heap is
    procedure Increase_Heap_Bound
      (Start  : Physical_Address;
       Amount : Physical_Bytes);
+   --  Add the memory from Start to the heap, as a new region. The kernel
+   --  panics if Regions_Full.
+
+   function Regions_Full return Boolean;
+   --  True if the heap can take no more regions, so the kernel must not
+   --  ask mem for more memory (#1468).
 
    --  Allocate Count bytes, which are all zeroed.
    function Allocate

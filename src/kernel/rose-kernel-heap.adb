@@ -34,11 +34,16 @@ package body Rose.Kernel.Heap is
       end record
    with Pack, Size => 64;
 
-   Max_Heap_Regions : constant := 4096 * 8 / 64;
+   Heap_Region_Pages : constant := 4;
+   --  Mem adds a few pages at a time when it has little free, and each
+   --  addition is a region, so the table fills long before memory runs
+   --  out (#1468).
+
+   Max_Heap_Regions : constant := Heap_Region_Pages * 4096 * 8 / 64;
    type Heap_Region_Index is mod Max_Heap_Regions;
 
    type Heap_Region_Array is array (Heap_Region_Index) of Heap_Region_Record
-     with Pack, Size => 4096 * 8;
+     with Pack, Size => Heap_Region_Pages * 4096 * 8;
 
    Heap_Regions        : Heap_Region_Array;
 
@@ -478,5 +483,14 @@ package body Rose.Kernel.Heap is
          Next_IPC_Buffer := Next_IPC_Buffer + 1;
       end return;
    end Push_IPC_Page;
+
+   ------------------
+   -- Regions_Full --
+   ------------------
+
+   function Regions_Full return Boolean is
+   begin
+      return Next_Region = Heap_Region_Index'Last;
+   end Regions_Full;
 
 end Rose.Kernel.Heap;

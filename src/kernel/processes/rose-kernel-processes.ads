@@ -525,6 +525,8 @@ package Rose.Kernel.Processes is
      (Amount : Rose.Addresses.Physical_Bytes);
    --  Ask mem for Amount more of the kernel's heap, unless a request is
    --  already pending, or mem has refused one since the last checkpoint.
+   --  If the heap has no room for another region, the request is refused
+   --  at once, as if mem had nothing (#1468).
 
    procedure Refuse_Heap_Requests;
    --  mem had no memory for the kernel's heap: ask it for none until the

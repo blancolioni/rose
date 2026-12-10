@@ -212,11 +212,20 @@ press () {
 # The wait_for functions look once a second, and give up when SECONDS
 # have passed since they started, however long each look takes.
 
+check_panic () {
+    # check_panic: fail at once if the kernel has panicked, rather than
+    # wait out a timeout for what can no longer come (#1468)
+    panic=$(grep -a -m 1 "kernel panic" "$WORK/serial" 2> /dev/null) \
+        || return 0
+    fail "$(printf '%s' "$panic" | tr -d '\r')"
+}
+
 wait_for () {
     # wait_for TEXT SECONDS: wait until TEXT is on the screen
     deadline=$(( $(date +%s) + $2 ))
     while :; do
         screen | grep -q -- "$1" && return 0
+        check_panic
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 1
     done
@@ -227,6 +236,7 @@ wait_for_serial () {
     deadline=$(( $(date +%s) + $2 ))
     while :; do
         grep -q -- "$1" "$WORK/serial" 2> /dev/null && return 0
+        check_panic
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 1
     done
@@ -242,6 +252,7 @@ wait_for_checkpoint () {
     while :; do
         left=$(grep -a -c "Leaving checkpoint" "$WORK/serial")
         [ "$left" -gt "$entered" ] && return 0
+        check_panic
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 1
     done
@@ -258,6 +269,7 @@ wait_for_checkpoint_start () {
     while :; do
         now=$(grep -a -c "Entering checkpoint" "$WORK/serial")
         [ "$now" -gt "$entered" ] && return 0
+        check_panic
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 0.2
     done
@@ -294,6 +306,7 @@ wait_for_console () {
     deadline=$(( $(date +%s) + $2 ))
     while :; do
         console_since "${3:-0}" | grep -q -- "$1" && return 0
+        check_panic
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 1
     done
@@ -307,6 +320,7 @@ wait_for_prompt () {
     while :; do
         console_since "${2:-0}" | tail -n 1 | grep -q '^petal> *$' \
             && return 0
+        check_panic
         [ "$(date +%s)" -lt "$deadline" ] || return 1
         sleep 1
     done
@@ -543,6 +557,7 @@ wait_for_install () {
         answer_install "$WORK/install-now.txt"
         grep -q -- "kernel: restarting" "$WORK/serial" 2> /dev/null \
             && return 0
+        check_panic
         sleep 1
         waited=$((waited + 1))
     done

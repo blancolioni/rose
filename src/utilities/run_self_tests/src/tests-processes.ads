@@ -3,10 +3,12 @@ package Tests.Processes is
    function End_Process_Test return Boolean;
 
    function Process_Limit_Test return Boolean;
-   --  Launch probes until a launch fails, as it has to once the system
-   --  is out of processes, then end them all, and check that a launch
-   --  works again (#915). Scripts/test-boot checks that no probe is left
-   --  starting at the next checkpoint, which a failed launch did before.
+   --  Launch more probes than the old limit of 96 processes allowed, and
+   --  check that none is refused (#1468), then end them all, and check
+   --  that a launch works again. Until #1468 the probes went on until a
+   --  launch failed, and scripts/test-boot still checks that no probe is
+   --  left starting at the next checkpoint, as a failed launch left one
+   --  before #915.
 
    function Bank_End_Test return Boolean;
    --  A destroyed bank ends its processes (ADR 0015, #750): launch a file
