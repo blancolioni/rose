@@ -1246,6 +1246,17 @@ package body Rose.Kernel.Processes is
          return;
       end if;
 
+      --  More memory would be a region that the heap has no room for:
+      --  the kernel refuses as if mem had nothing, and a launch is
+      --  refused rather than the kernel panic (#1468).
+
+      if Rose.Kernel.Heap.Regions_Full then
+         Rose.Boot.Console.Put_Line ("kernel: heap has no room for a region");
+         Heap_Refused := True;
+         Heap_Answered;
+         return;
+      end if;
+
       Heap_Request_Amount := Amount;
       if Can_Send_To_Memory then
          Send_Heap_Request;
