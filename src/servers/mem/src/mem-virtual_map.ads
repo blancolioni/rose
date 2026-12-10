@@ -85,6 +85,20 @@ package Mem.Virtual_Map is
                   Executable    : Boolean;
                   Persistent    : Boolean);
 
+   procedure Map (Process       : Rose.Objects.Object_Id;
+                  Physical_Page : Rose.Addresses.Physical_Page_Address;
+                  Virtual_Page  : Rose.Addresses.Virtual_Page_Address;
+                  Readable      : Boolean;
+                  Writable      : Boolean;
+                  Executable    : Boolean;
+                  Persistent    : Boolean;
+                  Success       : out Boolean);
+   --  As Map, but Success is False if the kernel refused the page because
+   --  it has too little heap for a page table, and then the page is not in
+   --  mem's table either: the caller still has the frame, and the process
+   --  faults on the page again when it is next touched (#1540). The other
+   --  Map is for pages being restored, when the kernel has heap to spare.
+
    procedure Remove_All
      (Process : Rose.Objects.Capability_Identifier);
 

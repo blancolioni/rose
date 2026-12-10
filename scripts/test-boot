@@ -949,10 +949,10 @@ wait_for_checkpoint 180 \
     || fail "no checkpoint after the second session"
 stop_qemu
 
-# The self tests end every probe that they launch, including in the
-# process limit test, where the last launch fails. A failed launch used
+# The self tests end every probe that they launch. A failed launch used
 # to leave its process in the kernel's table, never started (#915), so
-# the last checkpoint must not list a probe.
+# the last checkpoint must not list a probe. Until #1468 the process
+# limit test launched until a launch failed; now no launch there fails.
 probes=$(awk '/Entering checkpoint/ { n = 0 }
               /process_probe\[S\]: disable write pages/ { n++ }
               END { print n + 0 }' "$WORK/serial")

@@ -18,7 +18,7 @@ with Rose.Interfaces.Processes.Process_Control.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Processes.Starting_Process.Client;
 with Rose.Interfaces.Storage.Bank;
-with Rose.Interfaces.Streams.Reader;
+with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Writer;
 
 with Exec.Library;
@@ -97,7 +97,8 @@ package body Exec.Server is
      new Rose.Interfaces.Processes.Launch.Server.Launch_Interface with
       record
          Id : Rose.Objects.Capability_Identifier := 0;
-         --  The program's number in Exec.Library.
+         --  The program's number in Exec.Library: the first version of
+         --  it that a Launch was asked for. It launches the newest.
       end record;
 
    overriding function Launch_Cap
@@ -123,13 +124,17 @@ package body Exec.Server is
 
    Programs : Program_Vectors.Vector;
    --  The object of each program, by its number in Exec.Library, so
-   --  that Update can give the installed version's Launch again.
+   --  that Update can give the installed version's Launch again. All
+   --  the versions of a program share one object.
 
    function Launch_Of
      (Id : Rose.Objects.Capability_Identifier)
       return Launch_Class;
-   --  The Launch interface of program Id, whose object is made the first
-   --  time; or a null cap if Id is 0.
+   --  The Launch interface of program Id; or a null cap if Id is 0. A
+   --  new version shares the object of the version it replaced, whose
+   --  caps launch it already (#902), so an update makes no new object,
+   --  and no new caps, for a program (#1537). Otherwise the object is
+   --  made the first time.
 
    function Newest
      (Id : Rose.Objects.Capability_Identifier)
@@ -174,6 +179,14 @@ package body Exec.Server is
    --  The caps in the cap set Set_Cap, at most Max_Install_Caps, or none
    --  if it is null; and delete exec's cap to the set.
 
+   procedure Close_Executable
+     (Executable : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class);
+   --  Delete the caps of the Reader that Install or Update was given,
+   --  once the image has been read: its own and the method caps that
+   --  reading loaded. The generated handler deletes them only when the
+   --  call fails, so without this every install and update left two
+   --  caps in exec (#1536).
+
    Last_Result : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
 
@@ -191,6 +204,20 @@ package body Exec.Server is
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
+
+   ----------------------
+   -- Close_Executable --
+   ----------------------
+
+   procedure Close_Executable
+     (Executable : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class)
+   is
+      use Rose.Interfaces.Streams.Reader.Client;
+   begin
+      if Executable in Reader_Client then
+         Close (Reader_Client (Executable));
+      end if;
+   end Close_Executable;
 
    -------------------
    -- Create_Server --
@@ -247,6 +274,7 @@ package body Exec.Server is
         Exec.Library.Install
           (Executable, Name, Read_Cap_Set (Install_Caps));
    begin
+      Close_Executable (Executable);
       return Launch_Of (Id);
    end Install;
 
@@ -407,11 +435,24 @@ package body Exec.Server is
 
       if Programs (Positive (Id)) = null then
          declare
-            Program : constant Program_Access :=
-                        new Program_Object'(Id => Id);
+            Old : constant Rose.Objects.Capability_Identifier :=
+              Exec.Library.Replaced (Id);
          begin
-            Rose.Interfaces.Processes.Launch.Server.Attach (Context, Program);
-            Programs (Positive (Id)) := Program;
+            if Old /= 0
+              and then Positive (Old) <= Programs.Last_Index
+              and then Programs (Positive (Old)) /= null
+            then
+               Programs (Positive (Id)) := Programs (Positive (Old));
+            else
+               declare
+                  Program : constant Program_Access :=
+                    new Program_Object'(Id => Id);
+               begin
+                  Rose.Interfaces.Processes.Launch.Server.Attach
+                    (Context, Program);
+                  Programs (Positive (Id)) := Program;
+               end;
+            end if;
          end;
       end if;
 
@@ -663,6 +704,7 @@ package body Exec.Server is
         Exec.Library.Update
           (Executable, Name, Read_Cap_Set (Install_Caps), Changed);
    begin
+      Close_Executable (Executable);
       if Changed then
          Exec.Output.Put_Line ("exec: new version of " & Name);
       end if;

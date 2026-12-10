@@ -196,6 +196,19 @@ package body Rose.Kernel.Capabilities.Page_Table is
       --  section 1).
 
    begin
+      --  A new page table comes from the kernel's heap. If too little is
+      --  left, the page isn't mapped, and mem is told to try again: the
+      --  kernel has asked it for more heap (#1540).
+
+      if not Rose.Kernel.Processes.Can_Map_Page (Pid, Virtual_Page) then
+         Rose.Kernel.Processes.Return_Error
+           (Params, Rose.Invocation.Request_Would_Block);
+         Rose.Kernel.Processes.Set_Current_State
+           (Rose.Kernel.Processes.Current_Process_Id,
+            Rose.Kernel.Processes.Ready);
+         return;
+      end if;
+
       if Fill then
          Rose.Kernel.Checkpoint_Copies.Mark_Fresh (Physical_Page);
       end if;

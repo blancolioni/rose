@@ -54,6 +54,15 @@ package Rose.Server is
    --  Error. The caller's client sees it as Has_Error, or as
    --  Invocation_Error in the userland RTS (#945).
 
+   --  An instanced interface's caps, one for each endpoint and object,
+   --  are made when a client asks for them, and only for the reply that
+   --  sends them: the server deletes its copies once the reply has gone,
+   --  and makes them again if it is asked again (#1532). A client's copy
+   --  doesn't depend on the server's, and a boot server starts afresh
+   --  after a restore, so it never needed to keep them. Until #1532 the
+   --  server kept every one in a pool of 4096, which stopped launches at
+   --  about 160 processes.
+
    type Server_Instance is limited private;
 
    function Has_Instance
@@ -61,24 +70,33 @@ package Rose.Server is
       Endpoint   : Rose.Objects.Endpoint_Id;
       Identifier : Rose.Objects.Capability_Identifier)
       return Boolean;
+   --  True if a handler running now has set the cap of Endpoint for
+   --  Identifier in Instance.
 
    procedure Set_Instance_Cap
      (Instance   : in out Server_Instance;
       Endpoint   : Rose.Objects.Endpoint_Id;
       Identifier : Rose.Objects.Capability_Identifier;
       Cap        : Rose.Capabilities.Capability);
+   --  Keep Cap, the cap of Endpoint for Identifier in Instance, until the
+   --  reply to the request being handled has gone, and then delete it.
+   --  If the server is keeping as many as it can, it deletes Cap now,
+   --  and the request fails (Fail).
 
    procedure Remove_Instance
      (Instance   : in out Server_Instance;
       Identifier : Rose.Objects.Capability_Identifier);
-   --  Delete the caps of the endpoints for Identifier in Instance, and
-   --  forget them: the object Identifier is gone.
+   --  The object Identifier is gone. The server keeps no caps for it
+   --  after a reply, so there is nothing to do; the generated server
+   --  packages call it.
 
    function Get_Instance_Cap
      (Instance   : Server_Instance;
       Endpoint   : Rose.Objects.Endpoint_Id;
       Identifier : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Capability;
+   --  The cap that Set_Instance_Cap set for Endpoint and Identifier in
+   --  Instance while a handler running now ran, or the null cap.
 
    function Create_Endpoint
      (Endpoint_Id  : Rose.Objects.Endpoint_Id;
@@ -101,14 +119,11 @@ private
    --  As many as the kernel registers for a process (#1198): a smaller
    --  table would refuse a registration that the kernel accepted, and
    --  its handler would go missing.
-   Max_Endpoint_Instances : constant := 4096;
-   --  An instanced server has a cap for each endpoint and object, which
-   --  it keeps in one pool for all its interfaces (the body's Pool), so
-   --  this bounds how many it can serve: mem uses eight for each process,
-   --  and the store's regions take one for each endpoint that is asked
-   --  for. When the pool is full, the caps of new objects are null.
-   --  Each interface used to have a table of 1024, which the store's
-   --  regions filled (#1090).
+   Max_Request_Caps : constant := 16;
+   --  The instance caps that the server keeps until their replies have
+   --  gone (the body's Request_Caps). A reply sends at most four, and a
+   --  handler that unblocks another request runs that one's handler
+   --  inside its own, so this allows four handlers inside each other.
 
    type Endpoint_Record is
       record
@@ -135,7 +150,7 @@ private
       record
          Tag : Boolean := False;
       end record;
-   --  An instanced interface's entries are in the server's pool, marked
+   --  The caps that an instanced interface's handlers set are marked
    --  with its Server_Instance's address. The record only gives it one:
    --  the generated server packages declare their instance at library
    --  level, so the address doesn't change.

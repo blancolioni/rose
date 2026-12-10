@@ -39,6 +39,12 @@ package Exec.Library is
    --  version's pages are kept while its processes run, and its launch
    --  caps launch the newest version. 0 if there is no program Id.
 
+   function Replaced
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Objects.Capability_Identifier;
+   --  The version that program Id replaced when Update installed it, or
+   --  0 if it replaced none.
+
    function Image_Region
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Capability;
@@ -61,7 +67,8 @@ package Exec.Library is
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Capability_Array;
    --  The caps that program Id was installed with, which every process
-   --  of it starts with.
+   --  of it starts with. A version's caps are deleted once it is freed,
+   --  since nothing launches it then (#1538).
 
    procedure Get_Metadata
      (Id     : Rose.Objects.Capability_Identifier;

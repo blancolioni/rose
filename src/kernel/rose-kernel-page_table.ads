@@ -76,6 +76,14 @@ package Rose.Kernel.Page_Table is
    --  The frame that Virtual_Page is mapped to, or 0 if it is not present
    --  (#768).
 
+   function Needs_Page_Table
+     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Boolean;
+   --  True if Map_Page would take a page of the kernel's heap for a new
+   --  page table to map Virtual_Page: none of the pages in its 4 MB has
+   --  been mapped yet (#1540).
+
    procedure Map_Kernel_Page
      (Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
       Physical_Page  : Rose.Addresses.Physical_Page_Address;

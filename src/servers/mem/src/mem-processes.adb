@@ -953,6 +953,155 @@ package body Mem.Processes is
       return 0;
    end Get_Virtual_Address;
 
+   -------------------
+   -- Grow_Heap_Now --
+   -------------------
+
+   procedure Grow_Heap_Now
+     (Process : Process_Id;
+      Pages   : Natural;
+      Success : out Boolean)
+   is
+      use Rose.Addresses;
+      Frames : array (1 .. Max_Grow_Pages) of Physical_Page_Address;
+   begin
+      Success := False;
+
+      if not Is_Valid_Process_Id (Process)
+        or else Pages not in 1 .. Max_Grow_Pages
+      then
+         return;
+      end if;
+
+      --  Every new page must be tracked, or Find below has nothing for
+      --  it. With this much room, Map doesn't free entries first, and
+      --  Insert can't find the table full and leave the page out, which
+      --  happens when no page could be freed (#1161). The table grows
+      --  for them if it can (#1544).
+
+      if not Mem.Page_Table.Ensure_Entries
+        (Pages + Rose.Limits.Reserve_Low_Pages)
+      then
+         return;
+      end if;
+
+      declare
+         P : Memory_Process_Record renames
+               Process_Table (Entry_Of (Process));
+      begin
+         for Segment of P.Segments loop
+            if Segment.Flags (Extensible)
+              and then not Segment.Flags (Persistent)
+            then
+               declare
+                  Old_Bound : constant Virtual_Page_Address :=
+                                Segment.Bound;
+                  New_Bound : constant Virtual_Page_Address :=
+                                Old_Bound + Virtual_Page_Address (Pages);
+                  Have      : Boolean;
+               begin
+                  if New_Bound > Segment.Limit then
+                     return;
+                  end if;
+
+                  --  Every frame first, so that a heap that can't have
+                  --  them all is left as it was.
+
+                  for I in 1 .. Pages loop
+                     Mem.Virtual_Map.Allocate_Page (Frames (I), Have);
+                     if not Have then
+                        for J in 1 .. I - 1 loop
+                           Mem.Physical_Map.Deallocate_Page (Frames (J));
+                        end loop;
+                        return;
+                     end if;
+                  end loop;
+
+                  --  The new pages are in the segment before they are
+                  --  filled, as a fault's would be.
+
+                  Segment.Bound := New_Bound;
+
+                  for I in 1 .. Pages loop
+                     declare
+                        Page     : constant Virtual_Page_Address :=
+                                     Old_Bound + Virtual_Page_Address (I - 1);
+                        From_Log : Boolean;
+                        Mapped   : Boolean;
+                     begin
+                        Initialize_Page
+                          (Process       => Process,
+                           Physical_Page => Frames (I),
+                           Virtual_Page  => Page,
+                           From_Log      => From_Log);
+                        Mem.Virtual_Map.Map
+                          (Process       => P.Oid,
+                           Physical_Page => Frames (I),
+                           Virtual_Page  => Page,
+                           Readable      => Segment.Flags (Read),
+                           Writable      => Segment.Flags (Write),
+                           Executable    => False,
+                           Persistent    => False,
+                           Success       => Mapped);
+
+                        --  The kernel had too little heap for a page
+                        --  table (#1540). The heap is left as it was:
+                        --  the pages mapped so far are taken back, and
+                        --  every frame freed.
+
+                        if not Mapped then
+                           for J in 1 .. I - 1 loop
+                              declare
+                                 Done : constant Virtual_Page_Address :=
+                                          Old_Bound
+                                          + Virtual_Page_Address (J - 1);
+                                 Position : constant Mem.Page_Table.Cursor :=
+                                              Mem.Page_Table.Find
+                                                (Process, Done);
+                              begin
+                                 Mem.Calls.Unmap (P.Oid, Done);
+                                 if Mem.Page_Table.Has_Element (Position)
+                                 then
+                                    Mem.Page_Table.Delete (Position);
+                                 end if;
+                              end;
+                           end loop;
+                           for J in 1 .. Pages loop
+                              Mem.Physical_Map.Deallocate_Page (Frames (J));
+                           end loop;
+                           Segment.Bound := Old_Bound;
+                           return;
+                        end if;
+
+                        --  Map leaves a page read-only until its first
+                        --  write, which would fault to mem, and the
+                        --  grower may write it while mem waits for it.
+                        --  A non-persistent page has nothing to track,
+                        --  so it is writable now, as the store's bss is
+                        --  once Store.Server.Map_Bss has written it
+                        --  (#914, #1534).
+
+                        declare
+                           Position : constant Mem.Page_Table.Cursor :=
+                                        Mem.Page_Table.Find (Process, Page);
+                        begin
+                           if Segment.Flags (Write)
+                             and then Mem.Page_Table.Has_Element (Position)
+                           then
+                              Mem.Page_Table.Set_Writable (Position);
+                           end if;
+                        end;
+                     end;
+                  end loop;
+
+                  Success := True;
+                  return;
+               end;
+            end if;
+         end loop;
+      end;
+   end Grow_Heap_Now;
+
    ---------------------
    -- Hand_Over_Banks --
    ---------------------
@@ -1681,6 +1830,9 @@ package body Mem.Processes is
                    (if Boot_Module then Next_Boot_Pid
                     else Next_Launched_Pid);
       use type Rose.Capabilities.Capability;
+      Launch_Entries : constant := 64;
+      --  The table of mapped pages keeps this many entries, and its
+      --  reserve, for a new process (#1544).
       Start  : Process_Id;
       Client : Rose.Interfaces.Processes.Kernel_Process.Client
         .Kernel_Process_Client;
@@ -1690,6 +1842,19 @@ package body Mem.Processes is
       --  fails the launch, and nothing is written (#1131, #915).
 
       if not Boot_Module and then Free_Caps < Launch_Reserve then
+         Rose.System_Calls.Delete_Cap (Process_Cap);
+         return 0;
+      end if;
+
+      --  Nor while the table of mapped pages has too little room for a
+      --  new process's pages and can't grow: the processes there are
+      --  would lose pages to it that they fault on again (#1544). In the
+      --  process limit test, processes had about 50 entries each.
+
+      if not Boot_Module
+        and then not Mem.Page_Table.Ensure_Entries
+          (Rose.Limits.Reserve_High_Pages + Launch_Entries)
+      then
          Rose.System_Calls.Delete_Cap (Process_Cap);
          return 0;
       end if;

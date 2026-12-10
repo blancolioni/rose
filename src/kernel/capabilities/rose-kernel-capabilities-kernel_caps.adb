@@ -226,11 +226,23 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
 
                declare
                   use Rose.Kernel.Processes;
-                  Pid : constant Process_Id :=
-                            New_Process
-                              (Name (1 .. Name_Last),
-                               Transient => Flags mod 2 = 1);
+                  Would_Wait : Boolean;
+                  Pid        : constant Process_Id :=
+                                 New_Process
+                                   (Name (1 .. Name_Last),
+                                    Transient  => Flags mod 2 = 1,
+                                    Would_Wait => Would_Wait);
                begin
+                  --  The heap is low, and mem has been asked for more:
+                  --  the launcher waits for mem's answer, and then asks
+                  --  again (#1546, #1544).
+
+                  if Pid = Null_Process_Id and then Would_Wait then
+                     Rose.Kernel.Processes.Wait_For_Heap
+                       (Rose.Kernel.Processes.Current_Process_Id);
+                     return;
+                  end if;
+
                   if Pid = Null_Process_Id then
                      Rose.Boot.Console.Put_Line ("kernel: out of processes");
                      Return_Error (Params,
@@ -305,6 +317,11 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                  (Start  => Physical_Address (Params.Data (0)),
                   Amount => Physical_Bytes (Params.Data (1)));
             end if;
+
+            --  A launch that waited for the heap asks again: for a
+            --  process, or to be refused (#1544).
+
+            Rose.Kernel.Processes.Heap_Answered;
 
          when Set_Timeout_Endpoint =>
             if not Params.Control.Flags (Rose.Invocation.Send_Words)

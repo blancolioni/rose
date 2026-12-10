@@ -315,13 +315,33 @@ package body Mem.Calls is
       Executable    : Boolean;
       Write_Tracked : Boolean := False)
    is
+      Refused : Boolean;
+      --  Not looked at: see the spec.
+   begin
+      Map (Process, Physical, Virtual, Readable, Writeable, Executable,
+           Write_Tracked, Refused);
+   end Map;
+
+   procedure Map
+     (Process       : Rose.Objects.Object_Id;
+      Physical      : Rose.Addresses.Physical_Page_Address;
+      Virtual       : Rose.Addresses.Virtual_Page_Address;
+      Readable      : Boolean;
+      Writeable     : Boolean;
+      Executable    : Boolean;
+      Write_Tracked : Boolean;
+      Refused       : out Boolean)
+   is
       use type Rose.Capabilities.Capability;
+      use type Rose.Invocation.Invocation_Error;
       use Rose.Words;
 
       Cap : constant Rose.Capabilities.Capability :=
               Mem.Physical_Map.Region_Map_Page_Cap (Physical);
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
+      Refused := False;
+
       if Cap = Rose.Capabilities.Null_Capability then
          Rose.Console_IO.Put
            ("mem: cannot find map capability for physical page ");
@@ -355,9 +375,17 @@ package body Mem.Calls is
 
          Rose.System_Calls.Invoke_Capability (Params);
 
+         --  A refusal is said nowhere: this is the path of a page fault,
+         --  and the console's driver may be waiting on mem (#973).
+
          if Params.Control.Flags (Rose.Invocation.Error) then
-            Rose.Console_IO.Put_Line
-              ("error mapping process page");
+            if Params.Control.Error = Rose.Invocation.Request_Would_Block
+            then
+               Refused := True;
+            else
+               Rose.Console_IO.Put_Line
+                 ("error mapping process page");
+            end if;
          end if;
 
       end if;

@@ -21,7 +21,8 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     caps-cap_set caps-releasable_cap_set screens-terminal \
     devices-event_source devices-event_listener devices-pci_bus \
     devices-pci_device commands-lookup \
-    commands-map processes-heap caps-receiver common-named \
+    commands-map processes-heap processes-heap_growth caps-receiver \
+    common-named \
     processes-kernel_process checkpoints-kernel_log \
     checkpoints-log_reader checkpoints-page_log commands-command_endpoint \
     processes-restorable processes-signalled streams-output_redirect \

@@ -10,7 +10,9 @@ with Rose.Console_IO;
 with Rose.Trace;
 
 with Rose.Interfaces.Processes.Heap.Server;
+with Rose.Interfaces.Processes.Heap_Growth.Server;
 with Rose.Interfaces.Processes.Memory.Server;
+with Rose.Interfaces.Processes.Signalled.Server;
 with Rose.Interfaces.Processes.Memory_Observer.Server;
 with Rose.Interfaces.Checkpoints.Memory_Restore.Server;
 
@@ -66,6 +68,45 @@ package body Mem.Server is
    Checkpoint_Requested : Boolean := False;
    --  mem has asked for a checkpoint, and it hasn't happened yet.
 
+   --  Heaps that grow by signal (Processes.Heap_Growth, #1534): the
+   --  store's, whose server mem calls, so that it must never wait on mem.
+   --  Each has a signal bit of mem's own, from First_Growth_Bit.
+
+   First_Growth_Bit : constant := 8;
+   Max_Growers      : constant := 4;
+
+   type Grower_Record is
+      record
+         Process : Process_Id := 0;
+         Step    : Natural := 0;
+         Grown   : Rose.Capabilities.Capability := 0;
+         Refused : Rose.Capabilities.Capability := 0;
+      end record;
+
+   Growers      : array (1 .. Max_Growers) of Grower_Record;
+   Grower_Count : Natural := 0;
+
+   function Signal_Growth
+     (Id      : Rose.Objects.Capability_Identifier;
+      Step    : Rose.Words.Word;
+      Grown   : Rose.Capabilities.Capability;
+      Refused : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  Heap_Growth.Signal_Growth.
+
+   function Map_Heap
+     (Id        : Rose.Objects.Capability_Identifier;
+      New_Bound : Rose.Words.Word)
+      return Rose.Words.Word;
+   --  Heap_Growth.Map_Heap: grow the heap Max_Grow_Pages at a time with
+   --  Grow_Heap_Now, until it reaches New_Bound or a step is refused.
+
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32);
+   --  Signalled.Signal: grow the heap of each grower whose bit is set,
+   --  and raise its Grown or Refused.
+
    Held_Count  : Natural := 0;
    --  How many faults are held: faults that found no page, with a
    --  checkpoint on the way that will let mem free pages again, and
@@ -84,6 +125,19 @@ package body Mem.Server is
       Physical : Rose.Words.Word;
       Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type);
    --  Hold the fault of Process, and count it.
+
+   procedure Wait_For_Kernel_Heap
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait : Boolean);
+   --  The kernel refused to map a page for the fault of Process, because
+   --  it has too little heap for a page table (#1540). It has asked mem
+   --  for more, which mem can give from the pages that a checkpoint
+   --  makes clean, so the fault is held for the next checkpoint, as when
+   --  mem has no free page. A fault that can't wait fails its process.
 
    procedure Ask_For_Checkpoint;
    --  If mem needs a checkpoint, to empty its table of changes or to
@@ -317,14 +371,16 @@ package body Mem.Server is
       Readable      : Boolean;
       Writable      : Boolean;
       Executable    : Boolean;
-      Start         : Natural);
+      Start         : Natural;
+      Virtual       : Rose.Words.Word;
+      Physical      : Rose.Words.Word;
+      Action        : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait      : Boolean);
    --  A fault on a page of a shared segment that isn't mapped: map the
    --  physical page that holds Store_Page, reading it from the region if
-   --  no process has it (ADR 0025).
-
-   procedure Remove_Instances (Id : Rose.Objects.Capability_Identifier);
-   --  Delete the caps that the servers made for process Id, which is
-   --  gone, so that its entries in their instance tables are free.
+   --  no process has it (ADR 0025). Virtual, Physical, Action and
+   --  May_Wait are the fault's, for holding it if the kernel refuses the
+   --  page (#1540).
 
    procedure Protection_Fault
      (Process : Rose.Objects.Object_Id;
@@ -618,13 +674,7 @@ package body Mem.Server is
       --  The old version, in its own slot, ends with its own bank, which
       --  now holds only its own storage.
 
-      declare
-         Old_Identifier : constant Rose.Objects.Capability_Identifier :=
-           Mem.Processes.Process_Identifier (R.Old_Pid);
-      begin
-         End_Process (R.Old_Pid, Bank_Gone => False);
-         Remove_Instances (Old_Identifier);
-      end;
+      End_Process (R.Old_Pid, Bank_Gone => False);
 
       R.Committed := True;
       return True;
@@ -660,7 +710,8 @@ package body Mem.Server is
    begin
 
       Rose.System_Calls.Use_Capabilities
-        (Create_Endpoint => Create_Endpoint_Cap);
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Create_Signal   => Get_Cap (16));
       Rose.Trace.Set_Trace_Cap (Get_Cap (5));
 
       Console_Cap      := Get_Cap (1);
@@ -789,6 +840,20 @@ package body Mem.Server is
         (Server_Context      => Server,
          Resident_Pages      => Mem.Processes.Resident_Pages'Access,
          Get_Physical_Memory => Mem.Processes.Get_Physical_Memory'Access);
+
+      --  Attached last, for the same reason (#1534). Only the store and
+      --  the checkpoint server have Heap_Growth, and the signals come
+      --  from the kernel.
+
+      Rose.Interfaces.Processes.Heap_Growth.Server.Attach_Interface
+        (Server_Context => Server,
+         Signal_Growth  => Signal_Growth'Access,
+         Map_Heap       => Map_Heap'Access,
+         Instanced      => True);
+
+      Rose.Interfaces.Processes.Signalled.Server.Attach_Interface
+        (Server_Context => Server,
+         Signal         => On_Signal'Access);
    end Create_Server;
 
    ----------------------
@@ -819,7 +884,6 @@ package body Mem.Server is
       if Pid /= 0 then
          End_Process (Pid, Bank_Gone => False);
       end if;
-      Remove_Instances (Id);
    end Destroy;
 
    -----------------
@@ -841,13 +905,7 @@ package body Mem.Server is
             exit when Oid = 0;
             Pid := Mem.Processes.Find_By_Oid (Oid);
             if Pid /= 0 then
-               declare
-                  Identifier : constant Rose.Objects.Capability_Identifier :=
-                                 Mem.Processes.Process_Identifier (Pid);
-               begin
-                  End_Process (Pid, Bank_Gone => True);
-                  Remove_Instances (Identifier);
-               end;
+               End_Process (Pid, Bank_Gone => True);
             end if;
          end;
       end loop;
@@ -914,7 +972,6 @@ package body Mem.Server is
       if Pid /= 0 then
          End_Process (Pid, Bank_Gone => False);
       end if;
-      Remove_Instances (Id);
    end Exit_Process;
 
    ------------------
@@ -1022,7 +1079,11 @@ package body Mem.Server is
             Readable     => Readable,
             Writable     => Writable,
             Executable   => Executable,
-            Start        => Start);
+            Start        => Start,
+            Virtual      => Virtual,
+            Physical     => Physical,
+            Action       => Action,
+            May_Wait     => May_Wait);
       elsif Absent then
          declare
             Shared     : constant Boolean := Persistent and then not Writable;
@@ -1039,6 +1100,7 @@ package body Mem.Server is
             Have_Page  : Boolean;
             Page       : Rose.Addresses.Physical_Page_Address;
             From_Log   : Boolean;
+            Mapped     : Boolean;
          begin
             if Cached /= 0 then
                Mem.Virtual_Map.Map
@@ -1048,7 +1110,13 @@ package body Mem.Server is
                   Readable      => Readable,
                   Writable      => Writable,
                   Executable    => Executable,
-                  Persistent    => Persistent);
+                  Persistent    => Persistent,
+                  Success       => Mapped);
+               if not Mapped then
+                  Wait_For_Kernel_Heap
+                    (Pid, Object, Virtual, Physical, Action, May_Wait);
+                  return;
+               end if;
                Mem.Page_Cache.Acquire (Cached);
                Mem.Processes.Resume_Process (Pid);
                Mem.Processes.Count_Fault
@@ -1090,7 +1158,19 @@ package body Mem.Server is
                   Readable      => Readable,
                   Writable      => Writable,
                   Executable    => Executable,
-                  Persistent    => Persistent);
+                  Persistent    => Persistent,
+                  Success       => Mapped);
+
+               --  Filling the frame changed nothing in mem's tables, so
+               --  a refused page is freed, and read again when the fault
+               --  is replayed (#1540).
+
+               if not Mapped then
+                  Mem.Physical_Map.Deallocate_Page (Page);
+                  Wait_For_Kernel_Heap
+                    (Pid, Object, Virtual, Physical, Action, May_Wait);
+                  return;
+               end if;
 
                if Store_Page /= 0 then
                   Mem.Page_Cache.Add (Store_Page, Page);
@@ -1313,6 +1393,45 @@ package body Mem.Server is
       Ask_For_Checkpoint;
    end Log_Committed;
 
+   --------------
+   -- Map_Heap --
+   --------------
+
+   function Map_Heap
+     (Id        : Rose.Objects.Capability_Identifier;
+      New_Bound : Rose.Words.Word)
+      return Rose.Words.Word
+   is
+      use type Rose.Words.Word;
+      Pid   : constant Process_Id := Mem.Processes.Find_Process (Id);
+      Bound : Rose.Words.Word;
+   begin
+      if Pid = 0 then
+         Rose.Server.Fail;
+         return 0;
+      end if;
+
+      Bound :=
+        Rose.Words.Word (Mem.Processes.Get_Process_Heap_Bound (Pid));
+
+      while Bound < New_Bound loop
+         declare
+            Step  : constant Natural :=
+                      Natural
+                        (Rose.Words.Word'Min
+                           (New_Bound - Bound,
+                            Mem.Processes.Max_Grow_Pages));
+            Grown : Boolean;
+         begin
+            Mem.Processes.Grow_Heap_Now (Pid, Step, Grown);
+            exit when not Grown;
+            Bound := Bound + Rose.Words.Word (Step);
+         end;
+      end loop;
+
+      return Bound;
+   end Map_Heap;
+
    -----------------
    -- New_Process --
    -----------------
@@ -1328,6 +1447,37 @@ package body Mem.Server is
    begin
       return Mem.Processes.New_Process (Process, Bank, Transient);
    end New_Process;
+
+   ---------------
+   -- On_Signal --
+   ---------------
+
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32)
+   is
+      pragma Unreferenced (Id);
+      use type Rose.Words.Word_32;
+   begin
+      for Index in 1 .. Grower_Count loop
+         if (Bits and 2 ** (First_Growth_Bit + Index - 1)) /= 0 then
+            declare
+               Item   : Grower_Record renames Growers (Index);
+               Grown  : Boolean;
+               Params : aliased Rose.Invocation.Invocation_Record;
+            begin
+
+               --  The grower isn't waiting on mem, so mem can page out
+               --  here to find the frames, though that calls the store.
+
+               Mem.Processes.Grow_Heap_Now (Item.Process, Item.Step, Grown);
+               Rose.System_Calls.Initialize_Send
+                 (Params, (if Grown then Item.Grown else Item.Refused));
+               Rose.System_Calls.Invoke_Capability (Params);
+            end;
+         end if;
+      end loop;
+   end On_Signal;
 
    ----------------
    -- Page_Fault --
@@ -1566,14 +1716,7 @@ package body Mem.Server is
                  Mem.Processes.Get_Process_Id (R.New_Oid);
             begin
                if New_Pid /= 0 then
-                  declare
-                     New_Identifier : constant
-                       Rose.Objects.Capability_Identifier :=
-                         Mem.Processes.Process_Identifier (New_Pid);
-                  begin
-                     End_Process (New_Pid, Bank_Gone => False);
-                     Remove_Instances (New_Identifier);
-                  end;
+                  End_Process (New_Pid, Bank_Gone => False);
                end if;
             end;
          end if;
@@ -1586,18 +1729,6 @@ package body Mem.Server is
 
       End_Replacement;
    end Release_Replacement;
-
-   ----------------------
-   -- Remove_Instances --
-   ----------------------
-
-   procedure Remove_Instances (Id : Rose.Objects.Capability_Identifier) is
-   begin
-      Rose.Interfaces.Processes.Process.Server.Remove_Instance (Id);
-      Rose.Interfaces.Processes.Process_Control.Server.Remove_Instance (Id);
-      Rose.Interfaces.Processes.Heap.Server.Remove_Instance (Id);
-      Rose.Interfaces.Caps.Receiver.Server.Remove_Instance (Id);
-   end Remove_Instances;
 
    --------------------
    -- Remove_Segment --
@@ -1846,13 +1977,18 @@ package body Mem.Server is
       Readable      : Boolean;
       Writable      : Boolean;
       Executable    : Boolean;
-      Start         : Natural)
+      Start         : Natural;
+      Virtual       : Rose.Words.Word;
+      Physical      : Rose.Words.Word;
+      Action        : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait      : Boolean)
    is
       use type Rose.Addresses.Physical_Page_Address;
       Found     : constant Rose.Addresses.Physical_Page_Address :=
                     Mem.Shared_Pages.Find (Store_Page);
       Page      : Rose.Addresses.Physical_Page_Address;
       Have_Page : Boolean;
+      Mapped    : Boolean;
       Added     : Boolean;
       From_Log  : Boolean;
       pragma Warnings (Off, From_Log);
@@ -1890,7 +2026,29 @@ package body Mem.Server is
          Readable      => Readable,
          Writable      => Writable,
          Executable    => Executable,
-         Persistent    => True);
+         Persistent    => True,
+         Success       => Mapped);
+
+      --  The kernel refused the page (#1540): the mapping counted above
+      --  is given back, and a page that only it held is freed, as when a
+      --  process that mapped it ends.
+
+      if not Mapped then
+         declare
+            Last     : Boolean;
+            Modified : Boolean;
+            --  Not looked at: nothing wrote the page through this
+            --  mapping, which was never made.
+         begin
+            Mem.Shared_Pages.Release (Page, Last, Modified);
+            if Last then
+               Mem.Physical_Map.Deallocate_Page (Page);
+            end if;
+         end;
+         Wait_For_Kernel_Heap
+           (Pid, Object, Virtual, Physical, Action, May_Wait);
+         return;
+      end if;
 
       Mem.Processes.Resume_Process (Pid);
       Mem.Processes.Count_Fault
@@ -1899,6 +2057,53 @@ package body Mem.Server is
           else Mem.Processes.Region_Fault),
          Rose.Trace.Ticks - Start);
    end Shared_Page_Fault;
+
+   -------------------
+   -- Signal_Growth --
+   -------------------
+
+   function Signal_Growth
+     (Id      : Rose.Objects.Capability_Identifier;
+      Step    : Rose.Words.Word;
+      Grown   : Rose.Capabilities.Capability;
+      Refused : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      Pid    : constant Process_Id := Mem.Processes.Find_Process (Id);
+      Signal : Rose.Capabilities.Capability;
+   begin
+      if Pid = 0
+        or else Grower_Count = Max_Growers
+        or else Step not in 1 .. Mem.Processes.Max_Grow_Pages
+        or else (for some Item of Growers (1 .. Grower_Count) =>
+                   Item.Process = Pid)
+      then
+         Rose.System_Calls.Delete_Cap (Grown);
+         Rose.System_Calls.Delete_Cap (Refused);
+         Rose.Server.Fail;
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Signal :=
+        Rose.System_Calls.Create_Signal_Cap
+          (First_Growth_Bit + Grower_Count);
+
+      if Signal = Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Grown);
+         Rose.System_Calls.Delete_Cap (Refused);
+         Rose.Server.Fail;
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Grower_Count := Grower_Count + 1;
+      Growers (Grower_Count) :=
+        (Process => Pid,
+         Step    => Natural (Step),
+         Grown   => Grown,
+         Refused => Refused);
+      return Signal;
+   end Signal_Growth;
 
    ------------------
    -- Start_Server --
@@ -1945,5 +2150,27 @@ package body Mem.Server is
       Start := Rose.Words.Word (Taken_Start);
       Amount := Rose.Words.Word (Taken_Amount);
    end Take_Physical_Memory;
+
+   --------------------------
+   -- Wait_For_Kernel_Heap --
+   --------------------------
+
+   procedure Wait_For_Kernel_Heap
+     (Process  : Process_Id;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+      May_Wait : Boolean)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if May_Wait and then Request_Checkpoint_Cap /= 0 then
+         Hold_Fault (Process, Object, Virtual, Physical, Action);
+      else
+         Mem.Processes.Fault_Process
+           (Process, "no kernel heap for a page table");
+      end if;
+   end Wait_For_Kernel_Heap;
 
 end Mem.Server;

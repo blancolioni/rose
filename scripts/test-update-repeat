@@ -26,7 +26,11 @@
 #      The pages that exec's images use, which it reports with each
 #      image it frees, have to be the same at the last even-numbered
 #      update as at the second: one version of each program, and what
-#      the restored processes run;
+#      the restored processes run. So do exec's caps in the checkpoint
+#      that each of those updates restarts into: exec leaked two caps a
+#      program at each update (#1536), and four for each new version's
+#      Launch object (#1537), and restore reads at most 1428 caps a
+#      process (#1409);
 #   4. runs check-log.py on the disk, which has to find the log
 #      consistent.
 #
@@ -60,6 +64,14 @@ in_use () {
         "$1" | tail -1
 }
 
+# exec_caps: the caps that exec holds in the last checkpoint on the disk,
+# as check-log.py -v lists them
+exec_caps () {
+    python3 "$HERE/check-log.py" -v "$DISK" 2> /dev/null \
+        | sed -n 's/^ *process [0-9]* exec  *[a-z]*  *\([0-9]*\) caps.*/\1/p' \
+        | tail -1
+}
+
 install_rose "$ISO_A"
 cp "$CONSOLE" "$WORK/console-install"
 grep "^exec: freed" "$WORK/console-install"
@@ -77,6 +89,8 @@ stop_qemu
 
 FIRST=
 LAST=
+FIRST_CAPS=
+LAST_CAPS=
 update=1
 while [ $update -le "$COUNT" ]; do
     if [ $((update % 2)) -eq 1 ]; then
@@ -109,6 +123,12 @@ while [ $update -le "$COUNT" ]; do
         if [ $((update % 2)) -eq 0 ]; then
             [ -n "$FIRST" ] || FIRST=$PAGES
             LAST=$PAGES
+            CAPS=$(exec_caps)
+            [ -n "$CAPS" ] \
+                || { echo "FAIL: no caps for exec in the log"; exit 1; }
+            echo "Update $update: exec holds $CAPS caps"
+            [ -n "$FIRST_CAPS" ] || FIRST_CAPS=$CAPS
+            LAST_CAPS=$CAPS
         fi
     fi
     update=$((update + 1))
@@ -117,6 +137,12 @@ done
 [ "$LAST" -eq "$FIRST" ] || {
     echo "FAIL: exec's images use $LAST pages at the last even-numbered" \
          "update, and used $FIRST at the second"
+    exit 1
+}
+
+[ "$LAST_CAPS" -le "$FIRST_CAPS" ] || {
+    echo "FAIL: exec holds $LAST_CAPS caps at the last even-numbered" \
+         "update, and held $FIRST_CAPS at the second"
     exit 1
 }
 

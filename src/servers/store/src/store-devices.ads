@@ -253,4 +253,19 @@ package Store.Devices is
       return Boolean;
    --  Store_Observer.In_Scope (ADR 0054).
 
+   procedure Start_Growth
+     (Heap        : Rose.Capabilities.Capability;
+      Heap_Growth : Rose.Capabilities.Capability);
+   --  Find where the heap starts through Heap, a cap to mem's
+   --  Processes.Heap, and ask mem through Heap_Growth, its
+   --  Processes.Heap_Growth, for the signal that grows the heap by a
+   --  chunk of slots (#1534). Only at start-up, while mem has no cap to
+   --  the store, so that calling mem can't deadlock them. Both caps are
+   --  deleted.
+
+   procedure On_Signal
+     (Id   : Rose.Objects.Capability_Identifier;
+      Bits : Rose.Words.Word_32);
+   --  Processes.Signalled: mem has grown the heap, or couldn't.
+
 end Store.Devices;

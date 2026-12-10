@@ -222,8 +222,10 @@ package body Tests.Processes is
       package Control renames
         Rose.Interfaces.Processes.Process_Control.Client;
 
-      Max_Probes : constant := 300;
-      --  More than the system can run, at 96 processes (#1437).
+      Max_Probes : constant := 200;
+      --  More than the system could run until #1468, at 96 processes, and
+      --  few enough to fit in Rose's least memory, 64 MB. More would not
+      --  be refused, but would thrash (#1552).
 
       Probes     : array (1 .. Max_Probes) of Control.Process_Control_Client;
       Count      : Natural := 0;
@@ -271,8 +273,8 @@ package body Tests.Processes is
          Probe.Destroy;
       end loop;
 
-      if Count = Max_Probes then
-         return Fail ("never ran out of processes");
+      if Count < Max_Probes then
+         return Fail ("a launch was refused");
       end if;
 
       --  Ending them makes room again.

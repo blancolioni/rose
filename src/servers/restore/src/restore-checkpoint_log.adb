@@ -674,6 +674,8 @@ package body Restore.Checkpoint_Log is
       Count      : Natural;
       Bank_Pages : Natural;
       Bank_Count : Natural;
+      Gen_Pages  : Natural;
+      --  Both kinds' pages of generations, after the header (#1534).
    begin
       Store_Pages := 0;
       Region_Count := 0;
@@ -692,7 +694,10 @@ package body Restore.Checkpoint_Log is
          return False;
       end if;
 
-      if Store_Header.Version /= Rose.Checkpoints.Store_Table_Version then
+      if Store_Header.Version
+        not in Rose.Checkpoints.Oldest_Store_Table_Version
+             .. Rose.Checkpoints.Store_Table_Version
+      then
          Refuse_Version
            (Location, "storage tables", Store_Header.Version,
             Rose.Checkpoints.Store_Table_Version);
@@ -703,6 +708,12 @@ package body Restore.Checkpoint_Log is
       Count := Natural (Store_Header.Region_Count);
       Bank_Pages := Natural (Store_Header.Bank_Page_Count);
       Bank_Count := Natural (Store_Header.Bank_Count);
+      Gen_Pages :=
+        Rose.Checkpoints.Store_Generation_Pages
+          (Version         => Store_Header.Version,
+           Page_Count      => Store_Header.Page_Count,
+           Region_Count    => Store_Header.Region_Count,
+           Bank_Page_Count => Store_Header.Bank_Page_Count);
 
       --  The block map is a tree on the backing stores, which the store
       --  reads itself (ADR 0038); the header names its root.
@@ -716,8 +727,10 @@ package body Restore.Checkpoint_Log is
       end if;
 
       if Count > Max_Regions
+        or else Gen_Pages = 0
+        or else (Store_Header.Version /= 8 and then Gen_Pages mod 2 /= 0)
         or else Store_Pages
-          /= Rose.Checkpoints.Store_Header_Pages
+          /= 1 + Gen_Pages
              + (Count + Rose.Checkpoints.Regions_Per_Page - 1)
                / Rose.Checkpoints.Regions_Per_Page
                + Bank_Pages
@@ -735,7 +748,7 @@ package body Restore.Checkpoint_Log is
          if (I - 1) mod Rose.Checkpoints.Regions_Per_Page = 0 then
             Read_Page
               (Reader, Location,
-               First + Rose.Checkpoints.Store_Header_Pages
+               First + 1 + Gen_Pages
                + (I - 1) / Rose.Checkpoints.Regions_Per_Page, Page);
             if Has_Error then
                Report_Bad_Entry (Location, "cannot read storage tables");

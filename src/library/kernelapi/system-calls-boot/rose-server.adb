@@ -12,7 +12,7 @@ package body Rose.Server is
 
    use type System.Address;
 
-   type Pool_Entry is
+   type Request_Cap is
       record
          Owner      : System.Address;
          Endpoint   : Rose.Objects.Endpoint_Id;
@@ -20,23 +20,26 @@ package body Rose.Server is
          Capability : Rose.Capabilities.Capability;
       end record;
 
-   type Pool_Array is array (1 .. Max_Endpoint_Instances) of Pool_Entry;
-   pragma Suppress_Initialization (Pool_Array);
-   --  Entries past Pool_Count are never read, so the pool is not
-   --  initialized: under Normalize_Scalars that would write every page
-   --  of it in every server when it starts.
-
-   Pool       : Pool_Array;
-   Pool_Count : Natural := 0;
-   --  The caps of every instanced interface that this server serves, each
-   --  marked with its Server_Instance's address (#1090).
+   Request_Caps  : array (1 .. Max_Request_Caps) of Request_Cap;
+   pragma Suppress_Initialization (Request_Caps);
+   Request_Count : Natural := 0;
+   --  The instance caps that the handlers running now have set, each
+   --  marked with its Server_Instance's address, kept until their
+   --  replies have gone (#1532). A handler's are above those of the
+   --  handler that it runs inside. An entry is always set before it is
+   --  read, so Normalize_Scalars needn't fill the table at start-up.
 
    function Find
      (Instance   : Server_Instance;
       Endpoint   : Rose.Objects.Endpoint_Id;
       Identifier : Rose.Objects.Capability_Identifier)
       return Natural;
-   --  The pool entry of Instance for Endpoint and Identifier, or 0.
+   --  The index in Request_Caps of the cap of Instance for Endpoint and
+   --  Identifier, or 0.
+
+   procedure Release_Request_Caps (Mark : Natural);
+   --  Delete the caps set since Request_Count was Mark, whose reply has
+   --  gone, or whose request is blocked and will be handled again.
 
    procedure Call_Handler
      (Context : in out Server_Context;
@@ -141,10 +144,15 @@ package body Rose.Server is
       use type Rose.Objects.Endpoint_Id;
       use type Rose.Objects.Capability_Identifier;
    begin
-      for I in 1 .. Pool_Count loop
-         if Pool (I).Owner = Instance'Address
-           and then Pool (I).Endpoint = Endpoint
-           and then Pool (I).Identifier = Identifier
+      for I in reverse 1 .. Request_Count loop
+
+         --  At -O3, GCC unrolls a loop over a table this small in full,
+         --  which made every boot server's code about 5 KB bigger.
+
+         pragma Loop_Optimize (No_Unroll);
+         if Request_Caps (I).Owner = Instance'Address
+           and then Request_Caps (I).Endpoint = Endpoint
+           and then Request_Caps (I).Identifier = Identifier
          then
             return I;
          end if;
@@ -167,7 +175,7 @@ package body Rose.Server is
       if Index = 0 then
          return Rose.Capabilities.Null_Capability;
       else
-         return Pool (Index).Capability;
+         return Request_Caps (Index).Capability;
       end if;
    end Get_Instance_Cap;
 
@@ -217,6 +225,7 @@ package body Rose.Server is
    is
       use type Rose.Capabilities.Capability;
       Params : aliased Rose.Invocation.Invocation_Record;
+      Mark   : constant Natural := Request_Count;
    begin
       if Context.Receive_Cap = Rose.Capabilities.Null_Capability then
          Context.Receive_Cap :=
@@ -298,6 +307,8 @@ package body Rose.Server is
          end if;
       end;
 
+      Release_Request_Caps (Mark);
+
    end Receive_Message;
 
    ----------------------
@@ -354,6 +365,24 @@ package body Rose.Server is
            Params   => <>);
    end Register_Handler;
 
+   --------------------------
+   -- Release_Request_Caps --
+   --------------------------
+
+   procedure Release_Request_Caps (Mark : Natural) is
+      use type Rose.Capabilities.Capability;
+   begin
+      for I in Mark + 1 .. Request_Count loop
+         pragma Loop_Optimize (No_Unroll);
+         if Request_Caps (I).Capability
+           /= Rose.Capabilities.Null_Capability
+         then
+            Rose.System_Calls.Delete_Cap (Request_Caps (I).Capability);
+         end if;
+      end loop;
+      Request_Count := Natural'Min (Request_Count, Mark);
+   end Release_Request_Caps;
+
    ---------------------
    -- Remove_Instance --
    ---------------------
@@ -362,24 +391,9 @@ package body Rose.Server is
      (Instance   : in out Server_Instance;
       Identifier : Rose.Objects.Capability_Identifier)
    is
-      use type Rose.Objects.Capability_Identifier;
-      Kept : Natural := 0;
+      pragma Unreferenced (Instance, Identifier);
    begin
-      for I in 1 .. Pool_Count loop
-         declare
-            Item : constant Pool_Entry := Pool (I);
-         begin
-            if Item.Owner = Instance'Address
-              and then Item.Identifier = Identifier
-            then
-               Rose.System_Calls.Delete_Cap (Item.Capability);
-            else
-               Kept := Kept + 1;
-               Pool (Kept) := Item;
-            end if;
-         end;
-      end loop;
-      Pool_Count := Kept;
+      null;
    end Remove_Instance;
 
    ----------------------
@@ -392,16 +406,23 @@ package body Rose.Server is
       Identifier : Rose.Objects.Capability_Identifier;
       Cap        : Rose.Capabilities.Capability)
    is
+      use type Rose.Capabilities.Capability;
    begin
-      if Pool_Count < Max_Endpoint_Instances then
-         Pool_Count := Pool_Count + 1;
-         Pool (Pool_Count) :=
-           Pool_Entry'
-             (Owner      => Instance'Address,
-              Endpoint   => Endpoint,
-              Identifier => Identifier,
-              Capability => Cap);
+      if Request_Count = Max_Request_Caps then
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+         Fail;
+         return;
       end if;
+
+      Request_Count := Request_Count + 1;
+      Request_Caps (Request_Count) :=
+        Request_Cap'
+          (Owner      => Instance'Address,
+           Endpoint   => Endpoint,
+           Identifier => Identifier,
+           Capability => Cap);
    end Set_Instance_Cap;
 
    ------------------
@@ -428,6 +449,7 @@ package body Rose.Server is
       use type Rose.Capabilities.Capability;
       Handled : Boolean := False;
       Params  : aliased Rose.Invocation.Invocation_Record;
+      Mark    : constant Natural := Request_Count;
    begin
       Context.Block_Reply := False;
 
@@ -461,6 +483,8 @@ package body Rose.Server is
             Rose.System_Calls.Invoke_Capability (Params);
          end if;
       end if;
+
+      Release_Request_Caps (Mark);
 
       --  With no blocked request on Endpoint, there is nothing to do:
       --  Params holds no caller to reply to.

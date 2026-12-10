@@ -36,13 +36,16 @@ package Rose.Kernel.Processes is
       return Rose.Objects.Object_Id;
 
    function New_Process
-     (Name      : String;
-      Transient : Boolean := False)
+     (Name       : String;
+      Transient  : Boolean;
+      Would_Wait : out Boolean)
      return Process_Id;
    --  A Transient process is never saved in a checkpoint (#524): its
    --  entry doesn't have the Persistent flag, as a boot module's doesn't.
    --  Null_Process_Id if the process table is full, or if the kernel's
-   --  heap is too low for another process (#1286).
+   --  heap is too low for another process (#1286). Would_Wait is True if
+   --  the heap is low but mem has been asked for more and hasn't said
+   --  that it has none: the launch can be tried again (#1546).
 
    procedure Start_Process
      (Process : Process_Id;
@@ -414,6 +417,17 @@ package Rose.Kernel.Processes is
       Managed       : Boolean := False;
       Write_Tracked : Boolean := False);
 
+   function Can_Map_Page
+     (Pid          : Process_Id;
+      Virtual_Page : Rose.Addresses.Virtual_Page_Address)
+      return Boolean;
+   --  False if mapping Virtual_Page into Pid needs a new page table, and
+   --  the kernel's heap has less than it keeps for its own needs: the
+   --  kernel then asks mem for more heap. Mem's mappings are checked so,
+   --  and refused rather than panic when the heap is exhausted (#1540).
+   --  A page table that the heap keeps for Pid (Tables_Owed) needs only
+   --  a free page (#1546).
+
    procedure Unmap_Page
      (Pid           : Process_Id;
       Virtual_Page  : Rose.Addresses.Virtual_Page_Address);
@@ -511,10 +525,23 @@ package Rose.Kernel.Processes is
      (Amount : Rose.Addresses.Physical_Bytes);
    --  Ask mem for Amount more of the kernel's heap, unless a request is
    --  already pending, or mem has refused one since the last checkpoint.
+   --  If the heap has no room for another region, the request is refused
+   --  at once, as if mem had nothing (#1468).
 
    procedure Refuse_Heap_Requests;
    --  mem had no memory for the kernel's heap: ask it for none until the
    --  next checkpoint ends, when more pages are clean (#1051).
+
+   procedure Wait_For_Heap (Caller : Process_Id);
+   --  Caller's launch needs more heap, which the kernel has asked mem
+   --  for (New_Process). Caller waits until mem answers, and its call
+   --  then fails with Request_Would_Block, and it asks again. Retrying at
+   --  once instead starved the lower priority processes that mem was
+   --  waiting on, so mem never received the request (#1544).
+
+   procedure Heap_Answered;
+   --  mem answered the kernel's request for heap, with memory or with
+   --  none: the processes that wait for it (Wait_For_Heap) go on.
 
    procedure Report_Current_Process;
 
@@ -862,6 +889,14 @@ private
          --  server in its call in progress, which the server maps in its
          --  shared slots until it replies. Unmap_Page refuses to unmap
          --  these pages (#972).
+         Tables_Owed       : Natural := 0;
+         --  The page tables that the heap keeps for the process, from
+         --  Page_Tables_Per_Process when it is made, less those it has
+         --  taken since (#1546).
+         Heap_Waiting      : Boolean := False;
+         --  The process's launch waits for mem to answer the kernel's
+         --  request for heap (Wait_For_Heap, #1544). Not saved: only boot
+         --  modules launch processes.
          Shared_Pages      : Shared_Page_Array;
          Saved_Stack_Value : Rose.Words.Word_32;
          Command_Endpoint  : Rose.Objects.Endpoint_Index := 0;

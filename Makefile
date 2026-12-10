@@ -51,7 +51,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library exports stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library
@@ -397,6 +397,11 @@ $(GENERATED_LIBRARY_DIR)/language-raven/%: \
 	mkdir -p $(dir $@)
 	cp $< $@
 
+# The disassembly and ELF headers of the kernel and every program, in
+# logs/, for reading a crash address. Nothing in the build or the tests
+# uses them, and after a clean build every program is dumped, which takes
+# a long time, so the build leaves them out: make exports when needed.
+
 exports:
 	sh ./scripts/export-elf-trace
 
@@ -453,7 +458,7 @@ boot: kernel
 exports stripped: programs
 bootdisk: stripped
 iso: bootdisk
-finished: iso exports
+finished: iso
 
 # The generated interface packages that the kernel uses, for their
 # endpoint ids, and their groups' packages (ADR 0034). Only these are

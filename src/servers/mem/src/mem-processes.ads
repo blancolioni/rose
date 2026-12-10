@@ -292,6 +292,23 @@ package Mem.Processes is
      (Process           : Process_Id;
       New_Virtual_Bound : Rose.Addresses.Virtual_Page_Address);
 
+   Max_Grow_Pages : constant := 16;
+   --  The most pages that Grow_Heap_Now maps at once.
+
+   procedure Grow_Heap_Now
+     (Process : Process_Id;
+      Pages   : Natural;
+      Success : out Boolean);
+   --  Grow the heap of Process, a boot module, whose heap isn't
+   --  persistent, by Pages pages, and map them now, so that the process
+   --  never faults on them: the store, which mem calls, mustn't wait on
+   --  mem (#1534). Success is False, and the heap is as it was, if Pages
+   --  is not in 1 .. Max_Grow_Pages, the heap would pass its limit,
+   --  there aren't Pages physical pages for it, the table of mapped pages
+   --  hasn't room to track them as well as its reserve (#1161), or the
+   --  kernel refuses a page because it has too little heap for a page
+   --  table (#1540).
+
    procedure Iterate_Saved_Processes
      (Process : not null access procedure (Pid : Process_Id));
    --  Call Process for each process that goes into a checkpoint: every
