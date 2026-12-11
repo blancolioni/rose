@@ -111,6 +111,16 @@ package body Mem.Processes is
    --  How many caps mem can still create, from the kernel. Natural'Last
    --  if mem doesn't have the kernel's cap.
 
+   procedure Trace_Refusal
+     (Reason  : String;
+      Value   : Natural;
+      Value_2 : Natural);
+   --  Trace events for a refused launch: Reason with the two values that
+   --  the refusing check used, then the table of mapped pages and the
+   --  free physical pages. Mem can't write to the console on the launch
+   --  path (#915), so a trace event says which check refused (#1562).
+   --  An event keeps 32 characters: Reason has at most 20.
+
    procedure Keep_Used_Caps (Process : in out Kernel_Process_Client);
    --  Delete the caps of an opened Kernel_Process that mem never calls
    --  after Get_Object_Id: it keeps Destroy, Resume and Fault (#1131).
@@ -1841,9 +1851,17 @@ package body Mem.Processes is
       --  have a reply cap. Like running out of slots below, the caller
       --  fails the launch, and nothing is written (#1131, #915).
 
-      if not Boot_Module and then Free_Caps < Launch_Reserve then
-         Rose.System_Calls.Delete_Cap (Process_Cap);
-         return 0;
+      if not Boot_Module then
+         declare
+            Free    : constant Natural := Free_Caps;
+            Reserve : constant Natural := Launch_Reserve;
+         begin
+            if Free < Reserve then
+               Trace_Refusal ("mem refused caps:", Free, Reserve);
+               Rose.System_Calls.Delete_Cap (Process_Cap);
+               return 0;
+            end if;
+         end;
       end if;
 
       --  Nor while the table of mapped pages has too little room for a
@@ -1855,6 +1873,9 @@ package body Mem.Processes is
         and then not Mem.Page_Table.Ensure_Entries
           (Rose.Limits.Reserve_High_Pages + Launch_Entries)
       then
+         Trace_Refusal
+           ("mem refused table:", Mem.Page_Table.Free_Entries,
+            Rose.Limits.Reserve_High_Pages + Launch_Entries);
          Rose.System_Calls.Delete_Cap (Process_Cap);
          return 0;
       end if;
@@ -1891,6 +1912,7 @@ package body Mem.Processes is
                end if;
 
                if not Grown then
+                  Trace_Refusal ("mem refused slots:", Natural (Last), 0);
                   Rose.System_Calls.Delete_Cap (Process_Cap);
                   return 0;
                end if;
@@ -1921,6 +1943,7 @@ package body Mem.Processes is
          if Rose.Interfaces.Processes.Kernel_Process.Client.Has_Error
            or else Find_Process (Identifier_Of (Oid)) /= 0
          then
+            Trace_Refusal ("mem refused open:", Natural (Next_Pid), 0);
             Rose.Interfaces.Processes.Kernel_Process.Client.Close (Client);
             return 0;
          end if;
@@ -1938,6 +1961,7 @@ package body Mem.Processes is
                          Identifier   => Identifier_Of (Oid));
       begin
          if Heap_Cap = 0 then
+            Trace_Refusal ("mem refused heap:", Natural (Next_Pid), 0);
             Rose.Interfaces.Processes.Kernel_Process.Client.Close (Client);
             return 0;
          end if;
@@ -2622,6 +2646,26 @@ package body Mem.Processes is
       Action := P.Held_Action;
       P.Held := False;
    end Take_Held_Fault;
+
+   -------------------
+   -- Trace_Refusal --
+   -------------------
+
+   procedure Trace_Refusal
+     (Reason  : String;
+      Value   : Natural;
+      Value_2 : Natural)
+   is
+   begin
+      Rose.Trace.Event (Reason, Value, " ", Value_2);
+      Rose.Trace.Event
+        ("mem refused entries:", Mem.Page_Table.Free_Entries,
+         "/", Mem.Page_Table.Table_Size);
+      Rose.Trace.Event
+        ("mem refused pages:",
+         Natural (Mem.Physical_Map.Available_Pages),
+         " d", Mem.Page_Table.Dirty_Page_Count);
+   end Trace_Refusal;
 
    -------------------------
    -- Unmap_Segment_Pages --
