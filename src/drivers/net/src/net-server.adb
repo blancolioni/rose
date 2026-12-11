@@ -580,11 +580,12 @@ package body Net.Server is
    --  packets wait in the link's loop queue.
 
    function Random_16 return Interfaces.Unsigned_16;
-
-   function Random_32 return Interfaces.Unsigned_32;
-   --  Four bytes from Rose.Random, for DHCP's transaction identifiers.
    --  Two bytes from Rose.Random, which someone off the path shouldn't
    --  guess (#1260).
+
+   function Random_32 return Interfaces.Unsigned_32;
+   --  Four bytes from Rose.Random, for DHCP's transaction identifiers and
+   --  TCP's initial sequence numbers.
 
    function Restricted
      (Network       : IPv4_Address;
@@ -979,6 +980,15 @@ package body Net.Server is
       if Has_Card then
          Link.Start (MAC_Address (MAC and 16#FFFF_FFFF_FFFF#));
          Card.Notify (Card_Signal);
+      end if;
+
+      --  Without RDRAND, Rose.Random's values can be guessed by someone
+      --  who can estimate the timestamp counter. Until ADR 0016's service
+      --  exists, say so once (ADR 0007, section 9; #1260).
+
+      if Has_Console and then not Rose.Random.Has_Hardware then
+         Put_Line ("net: no RDRAND; ports, DNS query ids and TCP sequence"
+                   & " numbers can be guessed");
       end if;
 
       --  Echo requests carry an identifier that someone off the path
