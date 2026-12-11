@@ -57,7 +57,7 @@ The workspace's layout says where its windows go:
 
 A window is never narrower or shorter than 32 pixels: where tall's windows would be, the workspace is shown full.
 A window that the layout doesn't place, or that is on a workspace that isn't shown, isn't drawn, but it keeps its size and what it drew, and is drawn again when it is shown.
-A display has eight windows at most.
+A display has 64 windows at most (#1479).
 
 *Ctrl+Alt+Return* opens a terminal window (#586).
 Trellis only signals that a window was asked for: the console opens it, and launches `window-terminal` there with a petal session of the user signed in at the console.
@@ -65,11 +65,11 @@ Nothing opens if nobody is signed in.
 Ending the session closes its terminal windows.
 
 The `terminal` command opens one too (#1270), from the console's petal or from a window's, so a script can open several.
-It fails if the console isn't on the display, or if the session already has eight windows, and in text mode it says that the console has no display server.
+It fails if the console isn't on the display, or if the session already has 64 windows, and in text mode it says that the console has no display server.
 
 A command can have a window of its own to draw in (#1330).
 For a command with the `Screens.Surface_Service` role, petal asks the console for a surface before it runs the command, and releases it when the command ends, even if the command failed, so no window is left behind.
-The window counts towards the session's eight, and the shell waits while the command runs, as it does for any command.
+The window counts towards the session's 64, and the shell waits while the command runs, as it does for any command.
 `dial`, a clock face, is the first such command.
 
 == The Background

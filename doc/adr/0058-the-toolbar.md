@@ -15,7 +15,7 @@ What exists today:
 
 - **Surfaces are separate from what runs on them.** `Display.Create_Surface` returns a surface with nothing running on it. Whoever asked for it gives it to a program: the console launches `window-terminal` on one (#586), and petal gives one to a command with the `Screens.Surface_Service` role (#1330).
 - **Petal opens a command's surface through the session's opener.** The supervisor gives petal the console's `Window_Opener` for the `Window_Service` role. The console serves `Surface_Opener` on the same object, so petal calls `Open_Surface` on the cap it already holds.
-- **Limits:** trellis has at most 8 surfaces (`Trellis_Layout.Max_Windows`), the console's own among them, and the console gives a session at most 8 windows.
+- **Limits:** trellis has at most 64 surfaces (`Trellis_Layout.Max_Windows`), the console's own among them, and the console gives a session at most 64 windows (both were 8 before #1479).
 - **Trellis reads its settings at start** (ADR 0051, section 2), from a `Common.Tree` that the console passes at each Ctrl+Alt+D.
 - **Trellis's state survives a takeover** (ADR 0032): it writes its layout to the handover stream, with a format number, and reads every older format.
 - **Interfaces can only be extended or retired** since 0.4.1, so `Display` and `Surface_Opener` can't gain an operation.
@@ -34,7 +34,7 @@ What exists today:
 - **A toolbar surface is placed at the left or the right end,** as its requester chooses. Surfaces placed at the left are packed from the left edge rightwards, in the order they were created. Those placed at the right are packed from the right edge leftwards. A gutter of 4 pixels separates neighbours.
 - **A toolbar surface is the strip's height, and the width asked for.** If the strip hasn't room for that width, between what is already placed at each end, the request is refused. A width of 0 is refused too. A surface is never narrowed to fit.
 - **When a toolbar surface is released, the others at its end close up.** They keep their sizes, so their clients get no Size event.
-- **Toolbar surfaces count towards trellis's 8 surfaces,** as tiles do. The layout tree holds only the tiles. The toolbar is two ordered lists of windows, one for each end.
+- **Toolbar surfaces count towards trellis's 64 surfaces,** as tiles do. The layout tree holds only the tiles. The toolbar is two ordered lists of windows, one for each end.
 
 ### 3. Input
 
@@ -89,7 +89,7 @@ interface Screens.Toolbar_Opener : Screens.Surface_Opener is
 end Screens.Toolbar_Opener;
 ```
 
-- **The console serves `Toolbar_Opener` on the session's opener object,** so the cap that petal already holds for `Window_Service` is one, and the rescind at sign-out ends it with the others (#1270). A toolbar surface counts towards the session's 8 windows.
+- **The console serves `Toolbar_Opener` on the session's opener object,** so the cap that petal already holds for `Window_Service` is one, and the rescind at sign-out ends it with the others (#1270). A toolbar surface counts towards the session's 64 windows.
 - **Petal uses the descendant interface,** as it uses `Surface_Opener` now. No new role is needed.
 
 ### 7. Putting a program in the toolbar: petal's `toolbar`

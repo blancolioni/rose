@@ -1,8 +1,11 @@
 with Ada.Command_Line;
+with Ada.Streams;
 with Ada.Text_IO;
 
 with Rose.Keys;
 with Rose.Words;                 use Rose.Words;
+
+with Trellis_Layout;
 
 with Trellis_Workspaces;         use Trellis_Workspaces;
 
@@ -11,6 +14,8 @@ procedure Test_Trellis_Workspaces is
    --  The tests of trellis's workspaces, built-in layouts and key bindings
    --  (#1474), run on the host. Each check is reported, and the exit
    --  status is 1 if any failed.
+
+   use type Ada.Streams.Stream_Element_Offset;
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
@@ -30,6 +35,27 @@ procedure Test_Trellis_Workspaces is
    Chord : constant Word := Rose.Keys.Control + Rose.Keys.Alt;
    Shift : constant Word := Rose.Keys.Shift;
 
+   type Memory_Stream is new Ada.Streams.Root_Stream_Type with
+      record
+         Data  : Ada.Streams.Stream_Element_Array (1 .. 65_536);
+         Last  : Ada.Streams.Stream_Element_Offset := 0;
+         Next  : Ada.Streams.Stream_Element_Offset := 1;
+      end record;
+   --  Trellis's handover state, as the tests write it and read it back.
+
+   overriding procedure Read
+     (Stream : in out Memory_Stream;
+      Item   : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset);
+
+   overriding procedure Write
+     (Stream : in out Memory_Stream;
+      Item   : Ada.Streams.Stream_Element_Array);
+
+   procedure Check_Streams;
+   --  The workspaces in the handover state (#1479): format 7 as written,
+   --  format 6 as its default 'Write had it, and states that are refused.
+
    -----------
    -- Check --
    -----------
@@ -42,6 +68,165 @@ procedure Test_Trellis_Workspaces is
       end if;
       Ada.Text_IO.Put_Line ((if Ok then "ok:   " else "FAIL: ") & Name);
    end Check;
+
+   -------------------
+   -- Check_Streams --
+   -------------------
+
+   procedure Check_Streams is
+
+      procedure Put (S : in out Memory_Stream; Value : Integer);
+      --  An Integer, as a Natural component's default 'Write writes it.
+
+      procedure Put_Name (S : in out Memory_Stream; Text : String);
+      --  A Name, as its default 'Write writes it.
+
+      function Refused (S : in out Memory_Stream) return Boolean;
+      --  True if Read_Display of S raises Constraint_Error.
+
+      ---------
+      -- Put --
+      ---------
+
+      procedure Put (S : in out Memory_Stream; Value : Integer) is
+      begin
+         Integer'Write (S'Access, Value);
+      end Put;
+
+      --------------
+      -- Put_Name --
+      --------------
+
+      procedure Put_Name (S : in out Memory_Stream; Text : String) is
+         Padded : String (1 .. Name_Length) := (others => ' ');
+      begin
+         Padded (1 .. Text'Length) := Text;
+         String'Write (S'Access, Padded);
+         Put (S, Text'Length);
+      end Put_Name;
+
+      -------------
+      -- Refused --
+      -------------
+
+      function Refused (S : in out Memory_Stream) return Boolean is
+         R : Display;
+      begin
+         Read_Display (S'Access, R);
+         return False;
+      exception
+         when Constraint_Error =>
+            return True;
+      end Refused;
+
+      Out_D : Display;
+      In_D  : Display;
+
+   begin
+
+      --  Format 7: windows above the old limit of 8, on more than one
+      --  workspace, and a parameter.
+
+      declare
+         S : aliased Memory_Stream;
+      begin
+         Add (Out_D, 1);
+         Add (Out_D, Trellis_Layout.Max_Windows);
+         Apply (Out_D, Simple (Focus_Next), Built_In_Layouts);
+         Apply (Out_D, Key_Action (Character'Pos (']'), Chord),
+                Built_In_Layouts);
+         View (Out_D, 3);
+         Add (Out_D, 9);
+         Apply (Out_D, Simple (Next_Layout), Built_In_Layouts);
+
+         Write_Display (S'Access, Out_D);
+         Read_Display (S'Access, In_D);
+         Check ("format 7 reads back", In_D = Out_D);
+         Check ("format 7 window 64",
+                Window_At (In_D, 1, 1) = Trellis_Layout.Max_Windows
+                and then Focus (In_D, 1) = 2
+                and then Window_At (In_D, 3, 1) = 9
+                and then Shown (In_D) = 3);
+         Check ("format 7 parameter",
+                Parameter (In_D, 1, Ratio, 0) = Default_Ratio + 5);
+         Check ("format 7 layout", Layout_Of (In_D, 3) = Full);
+         Check ("format 7 read to the end", S.Next = S.Last + 1);
+      end;
+
+      --  Format 6: eight slots a workspace, then the count; eight
+      --  parameters, then the number used. Windows 2 and 1 on the first,
+      --  3 on the second, which is shown.
+
+      declare
+         S : aliased Memory_Stream;
+      begin
+         for N in Workspace_Number loop
+            for Slot in 1 .. Trellis_Layout.Old_Max_Windows loop
+               Put (S, (if N = 1 and then Slot = 1 then 2
+                        elsif N = 1 and then Slot = 2 then 1
+                        elsif N = 2 and then Slot = 1 then 3
+                        else 0));
+            end loop;
+            Put (S, (if N = 1 then 2 elsif N = 2 then 1 else 0));
+            Put (S, (if N = 1 then 2 elsif N = 2 then 1 else 0));
+            Put_Name (S, "tall");
+            for I in 1 .. 8 loop
+               Put_Name (S, (if N = 1 and then I = 1 then "ratio" else ""));
+               Put (S, (if N = 1 and then I = 1 then 70 else 0));
+            end loop;
+            Put (S, (if N = 1 then 1 else 0));
+         end loop;
+         Put (S, 2);
+
+         Read_Display_6 (S'Access, In_D);
+         Check ("format 6 first workspace", Order (In_D, 1) = "2[1]");
+         Check ("format 6 second workspace", Order (In_D, 2) = "[3]");
+         Check ("format 6 shown", Shown (In_D) = 2);
+         Check ("format 6 parameter", Parameter (In_D, 1, Ratio, 0) = 70);
+         Check ("format 6 read to the end", S.Next = S.Last + 1);
+      end;
+
+      --  Refused: a window on two workspaces, too many windows, a window
+      --  out of range, a focus past the count.
+
+      declare
+         S : aliased Memory_Stream;
+      begin
+         for N in Workspace_Number loop
+            Put (S, 1);
+            Put (S, 5);
+            Put (S, 1);
+            Put_Name (S, "tall");
+            Put (S, 0);
+         end loop;
+         Put (S, 1);
+         Check ("refuses a window twice", Refused (S));
+      end;
+
+      declare
+         S : aliased Memory_Stream;
+      begin
+         Put (S, Trellis_Layout.Max_Windows + 1);
+         Check ("refuses too many windows", Refused (S));
+      end;
+
+      declare
+         S : aliased Memory_Stream;
+      begin
+         Put (S, 1);
+         Put (S, Trellis_Layout.Max_Windows + 1);
+         Check ("refuses a window out of range", Refused (S));
+      end;
+
+      declare
+         S : aliased Memory_Stream;
+      begin
+         Put (S, 1);
+         Put (S, 4);
+         Put (S, 2);
+         Check ("refuses a focus past the count", Refused (S));
+      end;
+   end Check_Streams;
 
    -----------
    -- Order --
@@ -69,6 +254,38 @@ procedure Test_Trellis_Workspaces is
    begin
       return From (1);
    end Order;
+
+   ----------
+   -- Read --
+   ----------
+
+   overriding procedure Read
+     (Stream : in out Memory_Stream;
+      Item   : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset)
+   is
+      Count : constant Ada.Streams.Stream_Element_Offset :=
+                Ada.Streams.Stream_Element_Offset'Min
+                  (Item'Length, Stream.Last - Stream.Next + 1);
+   begin
+      Item (Item'First .. Item'First + Count - 1) :=
+        Stream.Data (Stream.Next .. Stream.Next + Count - 1);
+      Stream.Next := Stream.Next + Count;
+      Last := Item'First + Count - 1;
+   end Read;
+
+   -----------
+   -- Write --
+   -----------
+
+   overriding procedure Write
+     (Stream : in out Memory_Stream;
+      Item   : Ada.Streams.Stream_Element_Array)
+   is
+   begin
+      Stream.Data (Stream.Last + 1 .. Stream.Last + Item'Length) := Item;
+      Stream.Last := Stream.Last + Item'Length;
+   end Write;
 
    D : Display;
 
@@ -271,6 +488,10 @@ begin
           Key_Action (Character'Pos ('0'), Chord).Kind = No_Action);
    Check ("d passes", Key_Action (4, Chord).Kind = No_Action);
    Check ("left passes", Key_Action (Rose.Keys.Left, Chord).Kind = No_Action);
+
+   --  The handover state (#1479).
+
+   Check_Streams;
 
    Ada.Text_IO.Put_Line
      (Checks'Image & " checks," & Failures'Image & " failed");

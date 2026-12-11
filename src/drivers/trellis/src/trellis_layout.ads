@@ -35,7 +35,13 @@ package Trellis_Layout with Pure is
    --  Area moved right by X and down by Y, as from a surface's own
    --  pixels to the root's.
 
-   Max_Windows : constant := 8;
+   Max_Windows : constant := 64;
+   --  The most surfaces that trellis serves, on all its workspaces and
+   --  the toolbar together (#1479).
+
+   Old_Max_Windows : constant := 8;
+   --  The most before #1479. Trellis's handover state up to format 6
+   --  holds this many windows, as does the tree of formats 4 and 5.
 
    subtype Window_Count is Natural range 0 .. Max_Windows;
    subtype Window_Index is Window_Count range 1 .. Max_Windows;
@@ -57,7 +63,7 @@ package Trellis_Layout with Pure is
 
    subtype Share_Value is Natural range 0 .. Share_Scale;
 
-   Max_Nodes : constant := 2 * Max_Windows - 1;
+   Max_Nodes : constant := 2 * Old_Max_Windows - 1;
 
    subtype Node_Count is Natural range 0 .. Max_Nodes;
    subtype Node_Index is Node_Count range 1 .. Max_Nodes;

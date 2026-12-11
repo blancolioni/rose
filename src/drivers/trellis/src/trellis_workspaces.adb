@@ -44,6 +44,29 @@ package body Trellis_Workspaces is
    function Clamp (Value, Low, High : Integer) return Integer
    is (Integer'Max (Low, Integer'Min (High, Value)));
 
+   procedure Read_Number
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Low    : Integer;
+      High   : Integer;
+      Value  : out Integer);
+   --  Read an Integer, as a Natural or Integer component's default 'Write
+   --  writes it, and raise Constraint_Error if it isn't in Low .. High.
+
+   procedure Read_Name
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Name);
+   --  Read a Name as its default 'Write writes it.
+
+   procedure Read_Spaces
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : out Display;
+      Fixed  : Boolean);
+   --  Read_Display if not Fixed, else Read_Display_6.
+
+   procedure Bad_State
+     with No_Return;
+   --  Raise Constraint_Error for a state that can't be read.
+
    ---------
    -- Add --
    ---------
@@ -203,6 +226,15 @@ package body Trellis_Workspaces is
       Window : Window_Index)
       return Boolean
    is (Find (D, Window).At_Place /= 0);
+
+   ---------------
+   -- Bad_State --
+   ---------------
+
+   procedure Bad_State is
+   begin
+      raise Constraint_Error with "trellis: bad workspaces in the state";
+   end Bad_State;
 
    -----------
    -- Count --
@@ -590,6 +622,143 @@ package body Trellis_Workspaces is
 
    function Ratio return Name is (To_Name ("ratio"));
 
+   ------------------
+   -- Read_Display --
+   ------------------
+
+   procedure Read_Display
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : out Display)
+   is
+   begin
+      Read_Spaces (Stream, D, Fixed => False);
+   end Read_Display;
+
+   --------------------
+   -- Read_Display_6 --
+   --------------------
+
+   procedure Read_Display_6
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : out Display)
+   is
+   begin
+      Read_Spaces (Stream, D, Fixed => True);
+   end Read_Display_6;
+
+   ---------------
+   -- Read_Name --
+   ---------------
+
+   procedure Read_Name
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Item   : out Name)
+   is
+      Length : Integer;
+   begin
+      String'Read (Stream, Item.Text);
+      Read_Number (Stream, 0, Name_Length, Length);
+      Item.Length := Length;
+   end Read_Name;
+
+   -----------------
+   -- Read_Number --
+   -----------------
+
+   procedure Read_Number
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Low    : Integer;
+      High   : Integer;
+      Value  : out Integer)
+   is
+   begin
+      Integer'Read (Stream, Value);
+      if Value not in Low .. High then
+         Bad_State;
+      end if;
+   end Read_Number;
+
+   -----------------
+   -- Read_Spaces --
+   -----------------
+
+   procedure Read_Spaces
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : out Display;
+      Fixed  : Boolean)
+   is
+      Slots : constant := Trellis_Layout.Old_Max_Windows;
+      Seen  : array (Window_Index) of Boolean := (others => False);
+      Value : Integer;
+   begin
+      D := (others => <>);
+
+      for N in Workspace_Number loop
+         declare
+            S     : Space renames D.Spaces (N);
+            Count : Integer;
+         begin
+            if Fixed then
+
+               --  Format 6: every slot of the list, the unused ones 0,
+               --  then the count.
+
+               declare
+                  List : array (1 .. Slots) of Integer;
+               begin
+                  for P in List'Range loop
+                     Read_Number (Stream, 0, Slots, List (P));
+                  end loop;
+                  Read_Number (Stream, 0, Slots, Count);
+                  for P in 1 .. Count loop
+                     S.Windows (P) := List (P);
+                  end loop;
+               end;
+            else
+               Read_Number (Stream, 0, Trellis_Layout.Max_Windows, Count);
+               for P in 1 .. Count loop
+                  Read_Number (Stream, 1, Trellis_Layout.Max_Windows, Value);
+                  S.Windows (P) := Value;
+               end loop;
+            end if;
+
+            for P in 1 .. Count loop
+               if S.Windows (P) = 0 or else Seen (S.Windows (P)) then
+                  Bad_State;
+               end if;
+               Seen (S.Windows (P)) := True;
+            end loop;
+            S.Count := Count;
+
+            Read_Number (Stream, 0, Count, Value);
+            S.Focus := Value;
+            Read_Name (Stream, S.Layout);
+
+            if Fixed then
+
+               --  Format 6: every parameter slot, then the number used.
+
+               for I in S.Parameters'Range loop
+                  Read_Name (Stream, S.Parameters (I).Key);
+                  Integer'Read (Stream, S.Parameters (I).Value);
+               end loop;
+               Read_Number (Stream, 0, Max_Parameters, Value);
+               S.Used := Value;
+            else
+               Read_Number (Stream, 0, Max_Parameters, Value);
+               S.Used := Value;
+               for I in 1 .. S.Used loop
+                  Read_Name (Stream, S.Parameters (I).Key);
+                  Integer'Read (Stream, S.Parameters (I).Value);
+               end loop;
+            end if;
+         end;
+      end loop;
+
+      Read_Number (Stream, 1, Workspace_Count, Value);
+      D.Shown_One := Value;
+   end Read_Spaces;
+
    ------------
    -- Remove --
    ------------
@@ -679,6 +848,31 @@ package body Trellis_Workspaces is
    begin
       D.Shown_One := Workspace;
    end View;
+
+   -------------------
+   -- Write_Display --
+   -------------------
+
+   procedure Write_Display
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      D      : Display)
+   is
+   begin
+      for S of D.Spaces loop
+         Integer'Write (Stream, S.Count);
+         for P in 1 .. S.Count loop
+            Integer'Write (Stream, S.Windows (P));
+         end loop;
+         Integer'Write (Stream, S.Focus);
+         Name'Write (Stream, S.Layout);
+         Integer'Write (Stream, S.Used);
+         for I in 1 .. S.Used loop
+            Name'Write (Stream, S.Parameters (I).Key);
+            Integer'Write (Stream, S.Parameters (I).Value);
+         end loop;
+      end loop;
+      Integer'Write (Stream, D.Shown_One);
+   end Write_Display;
 
    ---------------
    -- Window_At --
