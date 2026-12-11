@@ -30,9 +30,16 @@ STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
 # submodule's share/raven/libraries.
 RAVEN_LIBRARY=scheme/base.scm scheme/cxr.scm scheme/inexact.scm \
     scheme/lazy.scm scheme/write.scm raven/base.scm raven/base-impl.scm
+# Leander's standard library is in the directory of the leander command's
+# package, Language.Leander (#1483, ADR 0060), copied from the Leander
+# submodule's share/leander/modules.
+LEANDER_MODULES_DIR=src/library/leander/leander/share/leander/modules
+LEANDER_MODULES=$(patsubst $(LEANDER_MODULES_DIR)/%,%,\
+    $(wildcard $(LEANDER_MODULES_DIR)/*.hs $(LEANDER_MODULES_DIR)/*/*.hs))
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
-    $(addprefix language-raven/,$(RAVEN_LIBRARY))
+    $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
+    $(addprefix language-leander/modules/,$(LEANDER_MODULES))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -394,6 +401,10 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
 
 $(GENERATED_LIBRARY_DIR)/language-raven/%: \
     src/library/raven/raven/share/raven/libraries/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(GENERATED_LIBRARY_DIR)/language-leander/modules/%: $(LEANDER_MODULES_DIR)/%
 	mkdir -p $(dir $@)
 	cp $< $@
 

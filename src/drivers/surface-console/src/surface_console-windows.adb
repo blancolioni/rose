@@ -58,7 +58,10 @@ package body Surface_Console.Windows is
    --  Destroy the bank that the start script last ran in, if there is
    --  one, which ends whatever it left running.
 
-   Max_Windows : constant := 8;
+   Max_Windows : constant := 64;
+   --  As trellis's Trellis_Layout.Max_Windows (#1479), which also counts
+   --  the console's own surface and the toolbar's, so trellis refuses a
+   --  surface before every slot here is full.
 
    subtype Window_Slot is Positive range 1 .. Max_Windows;
 

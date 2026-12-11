@@ -293,11 +293,13 @@ package body Trellis_Server is
    --  The identifiers of the objects in the version that this one took
    --  over from, if it did.
 
-   Format : constant Rose.Words.Word_32 := 6;
+   Format : constant Rose.Words.Word_32 := 7;
    --  The version of trellis's part of the state (ADR 0032):
    --
    --    the Display's identifier
-   --    for each window, whether it is used, and for each that is:
+   --    the number of used windows, and for each, its index (from format
+   --    7; before it, for each of Old_Max_Windows windows, whether it is
+   --    used, and for each that is):
    --      the identifiers of its surface and of its events
    --      its area, its Resized flag, its cursor, whether its client
    --      chose the cursor (from format 2), whether it was told that it
@@ -311,7 +313,9 @@ package body Trellis_Server is
    --    the layout's tree, the split that a chord chose for the next
    --    window, and whether one did (formats 4 and 5 only)
    --    the workspaces, and the one that was shown before the display
-   --    locked (from format 6)
+   --    locked (from format 6; from format 7, the workspaces as
+   --    Trellis_Workspaces.Write_Display writes them, so that the format
+   --    doesn't change with Max_Windows, #1479)
    --    the Display_Lock's identifier, the lock surface's window, and
    --    whether the display is locked (from format 5)
    --
@@ -1760,6 +1764,56 @@ package body Trellis_Server is
    is
       Version   : Rose.Words.Word_32;
       Old_Focus : Object_Index := 0;
+
+      procedure Read_Window (Index : Window_Index);
+      --  Read the state of window Index, which is used, after its Used
+      --  flag or its index.
+
+      -----------------
+      -- Read_Window --
+      -----------------
+
+      procedure Read_Window (Index : Window_Index) is
+         W      : Window renames Windows (Index);
+         Prefix : constant String := Cap_Prefix (Index);
+      begin
+         Rose.Objects.Capability_Identifier'Read
+           (Stream, Surface_Ids (Index));
+         Rose.Objects.Capability_Identifier'Read
+           (Stream, Reader_Ids (Index));
+         Trellis_Layout.Rectangle'Read (Stream, W.Area);
+         Boolean'Read (Stream, W.Resized);
+         Rose.Interfaces.Screens.Surface.Cursor_Shape'Read
+           (Stream, W.Cursor);
+         if Version >= 2 then
+            Boolean'Read (Stream, W.Chosen);
+         end if;
+         if Version >= 3 then
+            Boolean'Read (Stream, W.Has_Focus);
+         end if;
+         if Version >= 6 then
+            Boolean'Read (Stream, W.Visible);
+         end if;
+         Rose.Surface_Events.Event_Queue'Read (Stream, W.Queue);
+         W.Current :=
+           (Region        => Named.Cap (Prefix & "Region"),
+            Region_Access => Named.Cap (Prefix & "Access"),
+            Address       => System.Null_Address);
+         W.Old :=
+           (Region        => Named.Cap (Prefix & "Old_Region"),
+            Region_Access => Named.Cap (Prefix & "Old_Access"),
+            Address       => System.Null_Address);
+         W.Signal := Named.Cap (Prefix & "Signal");
+
+         if W.Current.Region = Rose.Capabilities.Null_Capability
+           or else W.Current.Region_Access
+             = Rose.Capabilities.Null_Capability
+         then
+            raise Rose.Replacement.Bad_State
+              with "trellis: a window has no buffer";
+         end if;
+      end Read_Window;
+
    begin
       Rose.Words.Word_32'Read (Stream, Version);
       if Version not in 1 .. Format then
@@ -1781,51 +1835,40 @@ package body Trellis_Server is
 
       Rose.Objects.Capability_Identifier'Read (Stream, Display_Id);
 
-      for Index in Window_Index loop
-         declare
-            W      : Window renames Windows (Index);
-            Prefix : constant String := Cap_Prefix (Index);
-         begin
-            Boolean'Read (Stream, W.Used);
-            if W.Used then
-               Rose.Objects.Capability_Identifier'Read
-                 (Stream, Surface_Ids (Index));
-               Rose.Objects.Capability_Identifier'Read
-                 (Stream, Reader_Ids (Index));
-               Trellis_Layout.Rectangle'Read (Stream, W.Area);
-               Boolean'Read (Stream, W.Resized);
-               Rose.Interfaces.Screens.Surface.Cursor_Shape'Read
-                 (Stream, W.Cursor);
-               if Version >= 2 then
-                  Boolean'Read (Stream, W.Chosen);
-               end if;
-               if Version >= 3 then
-                  Boolean'Read (Stream, W.Has_Focus);
-               end if;
-               if Version >= 6 then
-                  Boolean'Read (Stream, W.Visible);
-               end if;
-               Rose.Surface_Events.Event_Queue'Read (Stream, W.Queue);
-               W.Current :=
-                 (Region        => Named.Cap (Prefix & "Region"),
-                  Region_Access => Named.Cap (Prefix & "Access"),
-                  Address       => System.Null_Address);
-               W.Old :=
-                 (Region        => Named.Cap (Prefix & "Old_Region"),
-                  Region_Access => Named.Cap (Prefix & "Old_Access"),
-                  Address       => System.Null_Address);
-               W.Signal := Named.Cap (Prefix & "Signal");
+      --  From format 7, the number of used windows, and each one's index
+      --  and state; before it, each of the Old_Max_Windows windows' Used
+      --  flag, and the state of each that is used.
 
-               if W.Current.Region = Rose.Capabilities.Null_Capability
-                 or else W.Current.Region_Access
-                   = Rose.Capabilities.Null_Capability
+      if Version >= 7 then
+         declare
+            Count : Rose.Words.Word_32;
+            Index : Rose.Words.Word_32;
+         begin
+            Rose.Words.Word_32'Read (Stream, Count);
+            if Count > Max_Windows then
+               raise Rose.Replacement.Bad_State
+                 with "trellis: too many windows";
+            end if;
+            for I in 1 .. Count loop
+               Rose.Words.Word_32'Read (Stream, Index);
+               if Index not in 1 .. Max_Windows
+                 or else Windows (Window_Index (Index)).Used
                then
                   raise Rose.Replacement.Bad_State
-                    with "trellis: a window has no buffer";
+                    with "trellis: bad window index";
                end if;
-            end if;
+               Windows (Window_Index (Index)).Used := True;
+               Read_Window (Window_Index (Index));
+            end loop;
          end;
-      end loop;
+      else
+         for Index in 1 .. Trellis_Layout.Old_Max_Windows loop
+            Boolean'Read (Stream, Windows (Index).Used);
+            if Windows (Index).Used then
+               Read_Window (Index);
+            end if;
+         end loop;
+      end if;
 
       if Version >= 2 then
          Boolean'Read (Stream, Draws_Cursor);
@@ -1870,8 +1913,11 @@ package body Trellis_Server is
          end;
       end if;
 
-      if Version >= 6 then
-         Trellis_Workspaces.Display'Read (Stream, Spaces);
+      if Version >= 7 then
+         Trellis_Workspaces.Read_Display (Stream, Spaces);
+         Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
+      elsif Version = 6 then
+         Trellis_Workspaces.Read_Display_6 (Stream, Spaces);
          Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
       else
          for Index in reverse Window_Index loop
@@ -2387,13 +2433,24 @@ package body Trellis_Server is
       Rose.Objects.Capability_Identifier'Write
         (Stream, Display_Server.Identifier_Of (Context, The_Display'Access));
 
+      declare
+         Used : Rose.Words.Word_32 := 0;
+      begin
+         for W of Windows loop
+            if W.Used then
+               Used := Used + 1;
+            end if;
+         end loop;
+         Rose.Words.Word_32'Write (Stream, Used);
+      end;
+
       for Index in Window_Index loop
          declare
             W      : Window renames Windows (Index);
             Prefix : constant String := Cap_Prefix (Index);
          begin
-            Boolean'Write (Stream, W.Used);
             if W.Used then
+               Rose.Words.Word_32'Write (Stream, Rose.Words.Word_32 (Index));
                Rose.Objects.Capability_Identifier'Write
                  (Stream,
                   Surface_Server.Identifier_Of
@@ -2426,7 +2483,7 @@ package body Trellis_Server is
       Object_Index'Write (Stream, Grab);
       Object_Index'Write (Stream, Focused);
       Boolean'Write (Stream, Root_Focused);
-      Trellis_Workspaces.Display'Write (Stream, Spaces);
+      Trellis_Workspaces.Write_Display (Stream, Spaces);
       Trellis_Workspaces.Workspace_Number'Write (Stream, Before_Lock);
       Rose.Objects.Capability_Identifier'Write
         (Stream, Lock_Server.Identifier_Of (Context, The_Lock'Access));
