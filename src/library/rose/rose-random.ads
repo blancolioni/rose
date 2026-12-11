@@ -9,4 +9,8 @@ package Rose.Random is
 
    procedure Fill (Item : out System.Storage_Elements.Storage_Array);
 
+   function Has_Hardware return Boolean;
+   --  True if the processor has RDRAND. Without it, Fill's bytes can be
+   --  guessed by someone who can estimate the timestamp counter (#1260).
+
 end Rose.Random;
