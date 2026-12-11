@@ -36,10 +36,17 @@ RAVEN_LIBRARY=scheme/base.scm scheme/cxr.scm scheme/inexact.scm \
 LEANDER_MODULES_DIR=src/library/leander/leander/share/leander/modules
 LEANDER_MODULES=$(patsubst $(LEANDER_MODULES_DIR)/%,%,\
     $(wildcard $(LEANDER_MODULES_DIR)/*.hs $(LEANDER_MODULES_DIR)/*/*.hs))
+# Each module has its image beside it (#1560), which leander_precompile
+# writes on the build machine, so that the leander command needn't compile
+# the Prelude on its first run.
+LEANDER_IMAGES=$(LEANDER_MODULES:.hs=.skix)
+LEANDER_IMAGE_DIR=build/leander-images
+LEANDER_PRECOMPILE=build/host/leander/leander_precompile
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
-    $(addprefix language-leander/modules/,$(LEANDER_MODULES))
+    $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
+    $(addprefix language-leander/modules/,$(LEANDER_IMAGES))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -74,7 +81,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -225,6 +232,21 @@ host-hac:
 # src/library/raven/raven with src/library/raven/raven_tests.gpr, which
 # takes the same sources as src/library/raven/raven.gpr does for Rose.
 # test-host runs them (scripts/test-raven).
+# leander_precompile (#1560), which compiles Leander's modules to images
+# for the library, built for the build machine from the git submodules
+# src/library/leander/leander and skit with
+# src/library/leander/leander_host.gpr. gprbuild makes it again only if a
+# source has changed, and leaves it as it was otherwise, so the images are
+# made again only if it or a module is newer than they are.
+host-leander: $(LEANDER_PRECOMPILE)
+
+$(LEANDER_PRECOMPILE): FORCE
+	@test -f src/library/leander/leander/src/leander.ads \
+	    -a -f src/library/leander/skit/src/skit.ads || { \
+	    echo "host-leander: no Leander or Skit sources in" \
+	        "src/library/leander: run git submodule update --init"; exit 1; }
+	gprbuild -q -p -j0 -P src/library/leander/leander_host.gpr
+
 host-raven:
 	@test -f src/library/raven/raven/src/raven.ads || { \
 	    echo "host-raven: no Raven sources in src/library/raven/raven:" \
@@ -408,6 +430,26 @@ $(GENERATED_LIBRARY_DIR)/language-leander/modules/%: $(LEANDER_MODULES_DIR)/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
+# The modules' images (#1560). leander_precompile compiles a copy of the
+# modules in LEANDER_IMAGE_DIR, the Prelude first, since every other
+# module imports it, and writes each image beside its source. An image
+# records its source by name, size and contents, not by where it is, so
+# it is the image of the same file in //library on Rose.
+
+$(GENERATED_LIBRARY_DIR)/language-leander/modules/%.skix: \
+    $(LEANDER_IMAGE_DIR)/.stamp
+	mkdir -p $(dir $@)
+	cp $(LEANDER_IMAGE_DIR)/modules/$*.skix $@
+
+$(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
+    $(addprefix $(LEANDER_MODULES_DIR)/,$(LEANDER_MODULES))
+	rm -rf $(LEANDER_IMAGE_DIR)
+	mkdir -p $(LEANDER_IMAGE_DIR)
+	cp -r $(LEANDER_MODULES_DIR) $(LEANDER_IMAGE_DIR)/modules
+	$(LEANDER_PRECOMPILE) $(LEANDER_IMAGE_DIR) Prelude.hs \
+	    $(filter-out Prelude.hs,$(LEANDER_MODULES))
+	touch $@
+
 # The disassembly and ELF headers of the kernel and every program, in
 # logs/, for reading a crash address. Nothing in the build or the tests
 # uses them, and after a clean build every program is dumped, which takes
@@ -586,3 +628,4 @@ clean:
 	rm -f logs/rose-objdump.txt logs/rose-*-objdump.txt logs/rose-*-elf.txt logs/rose-*.sha1 logs/rose-iso.log
 	find src rts projects -name "b~*" -delete
 
+FORCE:
