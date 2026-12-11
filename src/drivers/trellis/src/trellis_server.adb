@@ -1,3 +1,4 @@
+with Ada.Containers.Ordered_Maps;
 with Ada.Exceptions;
 with Ada.Text_IO;
 with Ada.Unchecked_Conversion;
@@ -218,7 +219,6 @@ package body Trellis_Server is
 
    type Window is
       record
-         Used          : Boolean := False;
          Area          : Trellis_Layout.Rectangle;
          --  Where the window is on the root, which is its size.
          Current       : Buffer;
@@ -252,7 +252,20 @@ package body Trellis_Server is
    The_Display : aliased Display_Object;
    The_Lock    : aliased Lock_Object;
    Listener    : aliased Restore_Listener;
-   Windows     : array (Window_Index) of Window;
+
+   package Window_Maps is
+     new Ada.Containers.Ordered_Maps (Window_Index, Window);
+
+   Windows     : Window_Maps.Map;
+   --  The windows that are used, by index: one is added when its surface
+   --  is created, or handed over, and goes when its surface is released.
+   --  They are on the heap, so that trellis has room for Max_Windows
+   --  without holding them all (#1479): each has its queue of events.
+
+   function Used (Index : Object_Index) return Boolean
+   is (Index /= 0 and then Windows.Contains (Index));
+   --  True if window Index has a surface.
+
    Surfaces    : array (Window_Index) of aliased Window_Surface;
    Readers     : array (Window_Index) of aliased Window_Events;
 
@@ -413,7 +426,8 @@ package body Trellis_Server is
    --  focus. Trellis's key bindings do nothing.
 
    function Shown (Index : Window_Index) return Boolean
-   is (Windows (Index).Visible
+   is (Used (Index)
+       and then Windows (Index).Visible
        and then (not Locked or else Index = Lock_Window));
    --  True if window Index is drawn, and can have the pointer: the layout
    --  places it, and the display isn't locked, or it is the lock surface.
@@ -890,15 +904,18 @@ package body Trellis_Server is
          --  version goes on hearing from the root.
 
          Display_Server.Attach (Context, The_Display'Access, Display_Id);
-         for Index in Window_Index loop
-            if Windows (Index).Used then
-               Map_Buffer (Windows (Index).Current);
-               Map_Buffer (Windows (Index).Old);
+         for Position in Windows.Iterate loop
+            declare
+               Index : constant Window_Index := Window_Maps.Key (Position);
+               W     : Window renames Windows (Position);
+            begin
+               Map_Buffer (W.Current);
+               Map_Buffer (W.Old);
                Surface_Server.Attach
                  (Context, Surfaces (Index)'Access, Surface_Ids (Index));
                Reader_Server.Attach
                  (Context, Readers (Index)'Access, Reader_Ids (Index));
-            end if;
+            end;
          end loop;
 
          --  The windows of a version before format 6 are where its tree
@@ -987,25 +1004,37 @@ package body Trellis_Server is
       Width  : Rose.Words.Word;
       Height : Rose.Words.Word)
    is
-      W    : Window renames Windows (Window_Of (Item.Index));
-      Part : constant Trellis_Layout.Rectangle :=
-               Trellis_Layout.Clip
-                 (X, Y, Width, Height, W.Area.Width, W.Area.Height);
+      Part   : Trellis_Layout.Rectangle;
+      Origin : Trellis_Layout.Rectangle;
+      Source : System.Address;
    begin
-      if not W.Used
-        or else W.Resized
-        or else not Shown (Window_Of (Item.Index))
-        or else Trellis_Layout.Is_Empty (Part)
-      then
+      --  A released surface's damage is ignored.
+
+      if not Used (Item.Index) then
          return;
       end if;
+
+      declare
+         W : Window renames Windows (Item.Index);
+      begin
+         Part := Trellis_Layout.Clip
+                   (X, Y, Width, Height, W.Area.Width, W.Area.Height);
+         Origin := W.Area;
+         Source := W.Current.Address;
+         if W.Resized
+           or else not Shown (Item.Index)
+           or else Trellis_Layout.Is_Empty (Part)
+         then
+            return;
+         end if;
+      end;
 
       --  The cursor is taken off where the damage goes, and drawn again
       --  over it.
 
       declare
          Target    : constant Trellis_Layout.Rectangle :=
-                       Trellis_Layout.Offset (Part, W.Area.X, W.Area.Y);
+                       Trellis_Layout.Offset (Part, Origin.X, Origin.Y);
          Was_Shown : constant Boolean := Cursor_Shown;
          Covered   : constant Boolean :=
                        Cursor_Shown and then Overlaps (Cursor_Area, Target);
@@ -1015,7 +1044,7 @@ package body Trellis_Server is
          end if;
          Rose.Drawing.Copy
            (Source => Rose.Drawing.To_Bitmap
-                        (W.Current.Address, W.Area.Width, W.Area.Height),
+                        (Source, Origin.Width, Origin.Height),
             Area   => (Part.X, Part.Y, Part.Width, Part.Height),
             Target => Root_Bitmap,
             X      => Target.X,
@@ -1191,15 +1220,14 @@ package body Trellis_Server is
       Buttons : out Rose.Words.Word)
    is
       Index : constant Window_Index := Window_Of (Item.Index);
-      W     : Window renames Windows (Index);
    begin
-      if W.Used
+      if Used (Index)
         and then (Grab = Index
                   or else Window_At (Pointer_X, Pointer_Y) = Index)
       then
          Over := True;
-         X := Pointer_X - Interfaces.Integer_32 (W.Area.X);
-         Y := Pointer_Y - Interfaces.Integer_32 (W.Area.Y);
+         X := Pointer_X - Interfaces.Integer_32 (Windows (Index).Area.X);
+         Y := Pointer_Y - Interfaces.Integer_32 (Windows (Index).Area.Y);
          Buttons := Rose.Words.Word (Pointer_Buttons);
       else
          Over := False;
@@ -1272,19 +1300,19 @@ package body Trellis_Server is
          end;
       end loop;
 
-      for Index in Window_Index loop
+      for Position in Windows.Iterate loop
          declare
-            W : Window renames Windows (Index);
+            Index : constant Window_Index := Window_Maps.Key (Position);
+            W     : Window renames Windows (Position);
          begin
-            W.Visible := W.Used and then Placed (Index);
+            W.Visible := Placed (Index);
 
             --  A window that the layout doesn't place keeps its area and
             --  its buffer, and has no Size event; unless it is new, when
             --  its buffer is the root's size until it is placed.
 
-            if W.Used
-              and then (Placed (Index)
-                        or else Trellis_Layout.Is_Empty (W.Area))
+            if Placed (Index)
+              or else Trellis_Layout.Is_Empty (W.Area)
             then
                declare
                   Area : constant Trellis_Layout.Rectangle :=
@@ -1340,12 +1368,12 @@ package body Trellis_Server is
 
       Cursor_Shown := False;
       Draw_Background ((0, 0, Root_Width, Root_Height));
-      for Index in Window_Index loop
+      for Position in Windows.Iterate loop
          declare
-            W : Window renames Windows (Index);
+            Index : constant Window_Index := Window_Maps.Key (Position);
+            W     : Window renames Windows (Position);
          begin
-            if W.Used
-              and then Shown (Index)
+            if Shown (Index)
               and then not W.Resized
               and then not Fresh (Index)
             then
@@ -1496,31 +1524,22 @@ package body Trellis_Server is
    function New_Window return Window_Index is
    begin
       for Index in Window_Index loop
-         if not Windows (Index).Used then
-            declare
-               W : Window renames Windows (Index);
-            begin
+         if not Used (Index) then
 
-               --  The new window goes on the shown workspace, in front of
-               --  the focused one, and takes the focus: the client asked
-               --  for the surface to use it. It has no area yet, so
-               --  Lay_Out gives it a buffer with no Size event, and moves
-               --  the others.
+            --  The new window goes on the shown workspace, in front of the
+            --  focused one, and takes the focus: the client asked for the
+            --  surface to use it. It has no area yet, so Lay_Out gives it
+            --  a buffer with no Size event, and moves the others.
 
-               W := (Used   => True,
-                     Area   => (others => 0),
-                     Signal => Rose.Capabilities.Null_Capability,
-                     Cursor => Rose.Interfaces.Screens.Surface.Arrow,
-                     others => <>);
-               Trellis_Workspaces.Add (Spaces, Index);
-               Lay_Out;
+            Windows.Insert (Index, (others => <>));
+            Trellis_Workspaces.Add (Spaces, Index);
+            Lay_Out;
 
-               Surface_Server.Attach (Context, Surfaces (Index)'Access);
-               Reader_Server.Attach (Context, Readers (Index)'Access);
-               Update_Focus;
+            Surface_Server.Attach (Context, Surfaces (Index)'Access);
+            Reader_Server.Attach (Context, Readers (Index)'Access);
+            Update_Focus;
 
-               return Index;
-            end;
+            return Index;
          end if;
       end loop;
 
@@ -1852,21 +1871,26 @@ package body Trellis_Server is
             for I in 1 .. Count loop
                Rose.Words.Word_32'Read (Stream, Index);
                if Index not in 1 .. Max_Windows
-                 or else Windows (Window_Index (Index)).Used
+                 or else Used (Window_Index (Index))
                then
                   raise Rose.Replacement.Bad_State
                     with "trellis: bad window index";
                end if;
-               Windows (Window_Index (Index)).Used := True;
+               Windows.Insert (Window_Index (Index), (others => <>));
                Read_Window (Window_Index (Index));
             end loop;
          end;
       else
          for Index in 1 .. Trellis_Layout.Old_Max_Windows loop
-            Boolean'Read (Stream, Windows (Index).Used);
-            if Windows (Index).Used then
-               Read_Window (Index);
-            end if;
+            declare
+               Is_Used : Boolean;
+            begin
+               Boolean'Read (Stream, Is_Used);
+               if Is_Used then
+                  Windows.Insert (Index, (others => <>));
+                  Read_Window (Index);
+               end if;
+            end;
          end loop;
       end if;
 
@@ -1886,13 +1910,10 @@ package body Trellis_Server is
          Object_Index'Read (Stream, Old_Focus);
          Boolean'Read (Stream, Root_Focused);
       else
-         for Index in Window_Index loop
-            if Windows (Index).Used then
-               Old_Focus := Index;
-               Windows (Index).Has_Focus := True;
-               exit;
-            end if;
-         end loop;
+         if not Windows.Is_Empty then
+            Old_Focus := Windows.First_Key;
+            Windows (Old_Focus).Has_Focus := True;
+         end if;
       end if;
 
       --  The tree of formats 4 and 5 is read, and goes: the windows go
@@ -1920,12 +1941,10 @@ package body Trellis_Server is
          Trellis_Workspaces.Read_Display_6 (Stream, Spaces);
          Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
       else
-         for Index in reverse Window_Index loop
-            if Windows (Index).Used then
-               Trellis_Workspaces.Add (Spaces, Index);
-            end if;
+         for Position in reverse Windows.Iterate loop
+            Trellis_Workspaces.Add (Spaces, Window_Maps.Key (Position));
          end loop;
-         if Old_Focus /= 0 and then Windows (Old_Focus).Used then
+         if Used (Old_Focus) then
             Trellis_Workspaces.Set_Focus (Spaces, Old_Focus);
          end if;
          Relay_Out := True;
@@ -1980,24 +1999,29 @@ package body Trellis_Server is
    -------------
 
    overriding procedure Release (Item : in out Window_Surface) is
-      W : Window renames Windows (Window_Of (Item.Index));
    begin
-      if not W.Used then
+      if not Used (Item.Index) then
          return;
       end if;
 
       --  The generated handler detaches the surface. Its events go with
       --  it, and the other windows take its place.
 
-      Reader_Server.Detach (Context, Readers (Window_Of (Item.Index))'Access);
-      if Grab = Window_Of (Item.Index) then
+      Reader_Server.Detach (Context, Readers (Item.Index)'Access);
+      if Grab = Item.Index then
          Grab := 0;
       end if;
-      Free (W.Current);
-      Free (W.Old);
-      Forget_Signal (W.Signal);
-      W := (others => <>);
-      Trellis_Workspaces.Remove (Spaces, Window_Of (Item.Index));
+
+      declare
+         W : Window renames Windows (Item.Index);
+      begin
+         Free (W.Current);
+         Free (W.Old);
+         Forget_Signal (W.Signal);
+      end;
+
+      Windows.Delete (Item.Index);
+      Trellis_Workspaces.Remove (Spaces, Item.Index);
 
       --  Without its lock surface, the display no longer locks, and the
       --  workspace that was shown before it locked is shown again.
@@ -2174,7 +2198,7 @@ package body Trellis_Server is
       Cursor_Area := (others => 0);
       Index := Pointer_Window;
 
-      if Index = 0 or else not Windows (Index).Chosen then
+      if not Used (Index) or else not Windows (Index).Chosen then
          Draw (Trellis_Cursors.Rose.Image,
                Trellis_Cursors.Rose.Hot_X, Trellis_Cursors.Rose.Hot_Y);
       else
@@ -2310,13 +2334,14 @@ package body Trellis_Server is
 
    procedure Update_Focus is
    begin
-      for Index in Window_Index loop
+      for Position in Windows.Iterate loop
          declare
-            W   : Window renames Windows (Index);
-            Has : constant Boolean :=
-                    W.Used and then Root_Focused and then Key_Window = Index;
+            Index : constant Window_Index := Window_Maps.Key (Position);
+            W     : Window renames Windows (Position);
+            Has   : constant Boolean :=
+                      Root_Focused and then Key_Window = Index;
          begin
-            if W.Used and then Has /= W.Has_Focus then
+            if Has /= W.Has_Focus then
                W.Has_Focus := Has;
                Rose.Surface_Events.Add
                  (W.Queue, Rose.Surface_Events.Focus_Event,
@@ -2343,12 +2368,12 @@ package body Trellis_Server is
             < Interfaces.Integer_64 (First) + Interfaces.Integer_64 (Count));
 
    begin
-      for Index in Window_Index loop
+      for Position in Windows.Iterate loop
          declare
-            W : Window renames Windows (Index);
+            Index : constant Window_Index := Window_Maps.Key (Position);
+            W     : Window renames Windows (Position);
          begin
-            if W.Used
-              and then Shown (Index)
+            if Shown (Index)
               and then Within (X, W.Area.X, W.Area.Width)
               and then Within (Y, W.Area.Y, W.Area.Height)
             then
@@ -2364,14 +2389,8 @@ package body Trellis_Server is
    ------------------
 
    function Window_Count return Natural is
-      Count : Natural := 0;
    begin
-      for W of Windows loop
-         if W.Used then
-            Count := Count + 1;
-         end if;
-      end loop;
-      return Count;
+      return Natural (Windows.Length);
    end Window_Count;
 
    ---------------
@@ -2433,46 +2452,36 @@ package body Trellis_Server is
       Rose.Objects.Capability_Identifier'Write
         (Stream, Display_Server.Identifier_Of (Context, The_Display'Access));
 
-      declare
-         Used : Rose.Words.Word_32 := 0;
-      begin
-         for W of Windows loop
-            if W.Used then
-               Used := Used + 1;
-            end if;
-         end loop;
-         Rose.Words.Word_32'Write (Stream, Used);
-      end;
+      Rose.Words.Word_32'Write (Stream, Rose.Words.Word_32 (Windows.Length));
 
-      for Index in Window_Index loop
+      for Position in Windows.Iterate loop
          declare
-            W      : Window renames Windows (Index);
+            Index  : constant Window_Index := Window_Maps.Key (Position);
+            W      : Window renames Windows (Position);
             Prefix : constant String := Cap_Prefix (Index);
          begin
-            if W.Used then
-               Rose.Words.Word_32'Write (Stream, Rose.Words.Word_32 (Index));
-               Rose.Objects.Capability_Identifier'Write
-                 (Stream,
-                  Surface_Server.Identifier_Of
-                    (Context, Surfaces (Index)'Access));
-               Rose.Objects.Capability_Identifier'Write
-                 (Stream,
-                  Reader_Server.Identifier_Of
-                    (Context, Readers (Index)'Access));
-               Trellis_Layout.Rectangle'Write (Stream, W.Area);
-               Boolean'Write (Stream, W.Resized);
-               Rose.Interfaces.Screens.Surface.Cursor_Shape'Write
-                 (Stream, W.Cursor);
-               Boolean'Write (Stream, W.Chosen);
-               Boolean'Write (Stream, W.Has_Focus);
-               Boolean'Write (Stream, W.Visible);
-               Rose.Surface_Events.Event_Queue'Write (Stream, W.Queue);
-               Add (Prefix & "Region", W.Current.Region);
-               Add (Prefix & "Access", W.Current.Region_Access);
-               Add (Prefix & "Old_Region", W.Old.Region);
-               Add (Prefix & "Old_Access", W.Old.Region_Access);
-               Add (Prefix & "Signal", W.Signal);
-            end if;
+            Rose.Words.Word_32'Write (Stream, Rose.Words.Word_32 (Index));
+            Rose.Objects.Capability_Identifier'Write
+              (Stream,
+               Surface_Server.Identifier_Of
+                 (Context, Surfaces (Index)'Access));
+            Rose.Objects.Capability_Identifier'Write
+              (Stream,
+               Reader_Server.Identifier_Of
+                 (Context, Readers (Index)'Access));
+            Trellis_Layout.Rectangle'Write (Stream, W.Area);
+            Boolean'Write (Stream, W.Resized);
+            Rose.Interfaces.Screens.Surface.Cursor_Shape'Write
+              (Stream, W.Cursor);
+            Boolean'Write (Stream, W.Chosen);
+            Boolean'Write (Stream, W.Has_Focus);
+            Boolean'Write (Stream, W.Visible);
+            Rose.Surface_Events.Event_Queue'Write (Stream, W.Queue);
+            Add (Prefix & "Region", W.Current.Region);
+            Add (Prefix & "Access", W.Current.Region_Access);
+            Add (Prefix & "Old_Region", W.Old.Region);
+            Add (Prefix & "Old_Access", W.Old.Region_Access);
+            Add (Prefix & "Signal", W.Signal);
          end;
       end loop;
 
