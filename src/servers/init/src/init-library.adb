@@ -27,11 +27,12 @@ package body Init.Library is
 
    Completed : constant Rose.Words.Word := 0;
 
-   Max_Directories : constant := 16;
+   Max_Directories : constant := 32;
    --  The library and the directories below it. Each is a process. A
-   --  test install has 10: the library, stories, three for the display's
-   --  settings, two for the samples, and three for the state test's
-   --  package (ADR 0060).
+   --  test install has 17: the library, stories, three for the display's
+   --  settings, two for the samples, three for the state test's package
+   --  (ADR 0060), three for Raven's Scheme libraries (#1524) and four
+   --  for Leander's modules (#1483). #1504 removes the limit.
 
    type Directory_Entry is
       record
