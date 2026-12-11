@@ -207,6 +207,17 @@ display/settings/background/colour     library  copy
 display/settings/background/placement  library  copy
 display/settings/background/image      library  copy
 
+# Trellis's layouts and key bindings, as Scheme scripts (ADR 0059,
+# section 7, #1475), and the layouts that Ctrl+Alt+Space goes through.
+
+display/settings/layouts                       library  copy
+display/settings/scripts/keys                  library  copy
+display/settings/scripts/library/layouts       library  copy
+display/settings/scripts/layouts/full          library  copy
+display/settings/scripts/layouts/grid          library  copy
+display/settings/scripts/layouts/tall          library  copy
+display/settings/scripts/layouts/wide          library  copy
+
 # A list of Core.Files.File_Info, which test-boot sorts at the prompt to
 # see a table of records (#1217). make sample-lists writes it.
 

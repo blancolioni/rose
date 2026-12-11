@@ -13,24 +13,39 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
 
           Its surfaces are on nine workspaces, as xmonad has them (ADR
           0059, #1474), and one workspace is shown. Each has its
-          surfaces in order, one of them focused, and a layout: tall,
-          where the first, the master, is on the left and the others
-          share the right, one above the other, or full, where the
-          focused surface has the whole root. Tiles have a stippled
-          gutter between them. A new surface goes on the shown
-          workspace, in front of the focused one. A surface that the
-          layout doesn't place isn't drawn, and keeps its size.
+          surfaces in order, one of them focused, and a layout. A new
+          surface goes on the shown workspace, in front of the focused
+          one. A surface that the layout doesn't place isn't drawn, and
+          keeps its size.
+
+          The layouts and the key bindings are Scheme scripts in the
+          Settings tree, run by Raven in one machine (ADR 0059, #1475):
+          scripts/library, scripts/layouts and scripts/keys, loaded in
+          that order. A script registers a layout with define-layout;
+          the layouts setting names the ones that Ctrl+Alt+Space goes
+          through, and scripts/budget and scripts/heap limit a call and
+          the machine. The installed scripts have tall, where the first
+          surface, the master, is on the left and the others share the
+          right, one above the other; wide, with the master along the
+          top; full, where the focused surface has the whole root; and
+          grid. Tiles have a stippled gutter between them. A script that
+          fails to load leaves the machine loaded before, or else the
+          built-in tall and full and the bindings below; a layout that
+          fails is reported on serial, and full is used in its place.
 
           Control and Alt with Down or Up move the focus to the next or
           the one before, and with Shift as well swap the focused
           surface with it; with Space they change the layout; with [ or
           ] they narrow or widen the master; with 1 to 9 they show that
           workspace, and with Shift as well move the focused surface to
-          it; with W they ask its client to close it; and with Return
-          they ask for a new window, which whoever gave Notify_Requests
-          a signal cap opens (#586), or with Shift as well swap the
+          it; with W they ask its client to close it; with Q they read
+          the settings and load the scripts again; and with Return they
+          ask for a new window, which whoever gave Notify_Requests a
+          signal cap opens (#586), or with Shift as well swap the
           focused surface with the master. These keys go to no client;
           any other with Control and Alt goes to the focused surface.
+          Each is the installed scripts/keys's, which a user's own
+          script can change.
 
           It takes its input from the root's events: keys go to the
           focused surface, and to no other (#584). A new surface takes
@@ -65,7 +80,8 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           with no settings, the background is the weave. A leaf that
           can't be read or doesn't parse takes its default, and trellis
           writes why to serial. The background is composed once, and
-          again when the root has a new size.
+          again when the root has a new size, or the settings are read
+          again.
 
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below
@@ -81,7 +97,7 @@ is
    Root : in Screens.Surface or Screens.Screen
      with Help => "the surface it draws on: the screen, or a window";
    Settings : in Common.Tree
-     with Help => "how the display looks: its background";
+     with Help => "its background, layouts and key bindings";
    Served : out Screens.Display
      with Help => "the display, which gives each client a surface";
    Lock : out Screens.Display_Lock

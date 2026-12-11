@@ -1,6 +1,7 @@
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
+with "../../library/raven/raven.gpr";
 
 project Trellis is
 

@@ -17,6 +17,13 @@ DRIVERS=command ps2 exec file records directory null_stream kinds vga-console cl
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
     display/settings/background/colour \
     display/settings/background/placement \
+    display/settings/layouts \
+    display/settings/scripts/keys \
+    display/settings/scripts/library/layouts \
+    display/settings/scripts/layouts/full \
+    display/settings/scripts/layouts/grid \
+    display/settings/scripts/layouts/tall \
+    display/settings/scripts/layouts/wide \
     $(wildcard samples/hac/*.ad[sb])
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
@@ -306,6 +313,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
+	    && ./build/test_trellis_scripts
 
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle
@@ -492,6 +502,7 @@ $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
+trellis: raven-library
 hac: hac-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
@@ -564,8 +575,28 @@ leander-library:
 # (#1510): src/library/raven/raven.gpr, from the git submodule
 # src/library/raven/raven. As with the user library, the programs see it
 # as already built, so it is built here.
+#
+# Raven reads its scheme library, (scheme base) among it, when a VM is
+# made, and a program on Rose has no file system to read it from, so the
+# library is built into the program (#1475):
+# scripts/raven-library-to-ada.py writes it as the package
+# Raven_Library_Files, in build/raven-library, which raven.gpr compiles
+# with Raven.
 
-raven-library:
+RAVEN_SCHEME_LIBRARY := src/library/raven/raven/share/raven/libraries
+RAVEN_LIBRARY_FILES := build/raven-library/raven_library_files.ads
+
+$(RAVEN_LIBRARY_FILES): scripts/raven-library-to-ada.py \
+    $(shell find $(RAVEN_SCHEME_LIBRARY) -type f 2>/dev/null)
+	python3 scripts/raven-library-to-ada.py $(RAVEN_SCHEME_LIBRARY) \
+	    build/raven-library
+
+# Trellis's scripts are tested on the host with the same library
+# (#1475).
+
+test-surfaces: $(RAVEN_LIBRARY_FILES)
+
+raven-library: $(RAVEN_LIBRARY_FILES)
 	@test -f src/library/raven/raven/src/raven.ads || { \
 	    echo "raven-library: no Raven sources in src/library/raven/raven:" \
 	        "run git submodule update --init"; exit 1; }
