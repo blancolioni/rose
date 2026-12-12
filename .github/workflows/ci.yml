@@ -160,6 +160,9 @@ jobs:
       - name: Test lists
         run: make test-lists
 
+      - name: Test the blocks of the userland malloc
+        run: make test-heap-blocks
+
       - name: Test petal's decisions
         run: make -C src/utilities/petal test
 
