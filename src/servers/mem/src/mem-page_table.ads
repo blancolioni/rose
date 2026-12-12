@@ -137,6 +137,9 @@ package Mem.Page_Table is
    function Free_Entries return Natural;
    --  How many more pages Insert can track (#591).
 
+   function Table_Size return Natural;
+   --  How many pages the table can track now, used or free (#1562).
+
    function Ensure_Entries (Count : Natural) return Boolean;
    --  True if Insert can track Count more pages. If fewer entries are
    --  free, the table grows first, by a quarter or by what Count needs,
