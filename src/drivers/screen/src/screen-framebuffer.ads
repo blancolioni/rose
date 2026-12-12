@@ -16,11 +16,16 @@ package Screen.Framebuffer is
    function Height return Rose.Words.Word;
    --  The screen's size in pixels, or zero if Initialize failed.
 
-   procedure Restore;
-   --  After a restore, map the framebuffer again if this boot has the
-   --  one that Initialize found, at the same address and with the same
-   --  geometry and pixel format: device pages are not in a checkpoint
-   --  (ADR 0022, section 6). If it doesn't, as when the install media's
+   procedure Restore
+     (May_Resize : Boolean;
+      Resized    : out Boolean);
+   --  After a restore, map the framebuffer again if this boot has one at
+   --  the address that Initialize found: device pages are not in a
+   --  checkpoint (ADR 0022, section 6). It can be in another mode, if
+   --  May_Resize is True and the framebuffer's range has room for it
+   --  (#1587): Resized is then True if Width or Height changed, and the
+   --  caller has to replace its buffer before it calls Copy. If there is
+   --  no framebuffer the driver can use, as when the install media's
    --  update entry keeps text mode (#1092), Copy draws nothing, and the
    --  next boot that has it draws the whole screen again.
 
