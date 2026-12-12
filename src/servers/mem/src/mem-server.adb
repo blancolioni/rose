@@ -2142,6 +2142,13 @@ package body Mem.Server is
       Mem.Physical_Map.Take_Memory
         (Rose.Addresses.Physical_Bytes (Size), Taken_Start, Taken_Amount);
 
+      --  And again after: the kernel may have taken every free page,
+      --  and mem's own tables grow only from free pages. A launch that
+      --  needed a page for the process table was refused when this left
+      --  none, although mem had thousands of clean pages to drop (#1562).
+
+      Mem.Virtual_Map.Keep_Reserve;
+
       --  The kernel adds nothing to its heap for an amount of zero, and
       --  asks no more until a checkpoint has ended. Nothing is written
       --  to the console here: this can happen while mem is paging, and

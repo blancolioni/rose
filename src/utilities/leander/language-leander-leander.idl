@@ -1,0 +1,49 @@
+command Language.Leander.Leander
+  : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
+    Files.Package_State, Files.Package_Library
+  with Summary     => "Compile and run Haskell with Leander.",
+       Description => """
+          Leander compiles Haskell to SKI combinators and runs them in
+          Skit, its combinator machine (#1481). With EXPRESSION, it
+          evaluates the expression and writes its value. With MAIN, it
+          compiles the module in that file, and the modules it imports,
+          and runs its main, which has the type IO (). With neither, it
+          is a read-eval-print loop on standard input.
+
+          The Prelude and the rest of Leander's standard library are
+          found through //state, the package state of Language.Leander
+          over its library: a module in the package state takes the
+          place of the library's. The library's modules are installed
+          with their compiled images, so they are not compiled again.
+
+          A program reads and writes files by name in DIRECTORY, which is
+          the current directory if it is not given. Given a writable
+          directory, the program can write files in it; given a read-only
+          one, it can only read them. MAIN is found there too.
+
+          CORE is the size of the machine in cells, of eight bytes. With
+          REPORT, Leander times what it evaluates, and writes the
+          machine's statistics after MAIN has run; in the loop, :report
+          writes them.
+
+          Leander fails if the expression or MAIN doesn't compile, or if
+          evaluating it fails.
+          """,
+       Name        => "leander"
+is
+   Expression : String := ""
+     with Short_Name => 'e',
+          Help       => "an expression to evaluate";
+   Main : String := ""
+     with Short_Name => 'm',
+          Help       => "the file of a module whose main to run";
+   Directory : in Files.Directory or Files.Writable_Directory
+     with Short_Name => 'd',
+          Help       => "the directory the program uses, with the rights it gives";
+   Core : Natural := 262144
+     with Short_Name => 'c',
+          Help       => "the machine's size in cells";
+   Report : Boolean := False
+     with Short_Name => 'r',
+          Help       => "time evaluations, and write statistics after main";
+end Language.Leander.Leander;
