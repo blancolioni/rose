@@ -175,9 +175,19 @@ state_test         bin      save    test_only
 # launches (#865).
 
 replaceable_test   bin      save    test_only
+
+# The terminal front end's editing at the console, with an interpreter
+# of its own, which test-boot types at (#1554).
+
+line_editor_test   bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save
+
+# The terminal front end (ADR 0063, #1554), which a session launches with
+# an interpreter (#1576).
+
+prompt             bin      save
 hac                bin      save
 scheme             bin      save
 leander            bin      save

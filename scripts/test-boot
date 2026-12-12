@@ -471,6 +471,9 @@ check_keytest
 echo "Editing a file with kilo"
 check_kilo
 
+echo "Editing lines with the terminal front end"
+check_line_editor
+
 # The system directory and its null (ADR 0035), which petal names
 # //system (ADR 0044): list shows null as a special file, in the table
 # that render makes of its records (#1218); writing to it succeeds and

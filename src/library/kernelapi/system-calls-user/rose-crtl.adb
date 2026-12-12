@@ -1,4 +1,5 @@
 with Rose.Capabilities.Standard;
+with Rose.Heap_Blocks;
 with Rose.Interfaces.Processes.Heap;
 with Rose.Interfaces.Processes.Process;
 with Rose.Invocation;
@@ -11,63 +12,29 @@ package body Rose.CRTL is
    use System.Storage_Elements;
    use type System.Address;
 
-   Heap_Alignment : constant := Standard'Maximum_Alignment;
-
    --  The heap is the process's resizable heap segment, which elf adds
-   --  (#358). It holds blocks one after another, from Heap_Base up to
-   --  Heap_Top, and grows with the Heap interface's Request_New_Bound when
-   --  no free block is big enough. The first allocation gets the Heap
-   --  interface from the process's own Process interface, which a process
-   --  that exec starts has as cap 1. Adjacent free blocks are merged when
-   --  a search for a free block passes them.
-
-   type Block_Header is record
-      Size : Storage_Count;
-      --  The size of the block, its header included: a multiple of
-      --  Heap_Alignment.
-      Free : Boolean;
-   end record;
-
-   Header_Size : constant Storage_Count :=
-     (Block_Header'Max_Size_In_Storage_Elements + Heap_Alignment - 1)
-     / Heap_Alignment * Heap_Alignment;
-   --  A block's header takes whole alignment units, so the data that
-   --  follows it is aligned.
-
-   Min_Block_Size : constant Storage_Count := Header_Size + Heap_Alignment;
-   --  The smallest block: a split leaves no free block smaller than this.
+   --  (#358). Rose.Heap_Blocks keeps its blocks (#1561), and grows it with
+   --  the Heap interface's Request_New_Bound. The first allocation gets the
+   --  Heap interface from the process's own Process interface, which a
+   --  process that exec starts has as cap 1.
 
    Heap_Started      : Boolean := False;
    Have_Heap         : Boolean := False;
-   Heap_Base         : System.Address := System.Null_Address;
-   Heap_Top          : System.Address := System.Null_Address;
    Current_Bound_Cap : Rose.Capabilities.Capability := 0;
    Request_Bound_Cap : Rose.Capabilities.Capability := 0;
 
    procedure Start_Heap;
-   --  Get the caps of the Heap interface, and the heap's current top.
-   --  Have_Heap is False if there is no heap.
+   --  Get the caps of the Heap interface, and start the blocks at the
+   --  heap's current top. Have_Heap is False if there is no heap.
 
    function Current_Bound return System.Address;
    --  The top of the heap segment, from the Heap interface.
 
-   function Grow_Heap (Size : Storage_Count) return Boolean;
-   --  Grow the heap so that its last block is free and at least Size
-   --  long. False if the heap cannot grow that far.
+   function Grow_Heap (Wanted : System.Address) return System.Address;
+   --  Ask the Heap interface to move the top of the heap segment to the
+   --  page boundary at or above Wanted, and return where the top is now.
 
-   function Header (Block : System.Address) return Block_Header;
-   procedure Set_Header
-     (Block : System.Address;
-      Size  : Storage_Count;
-      Free  : Boolean);
-
-   function Merge_Free (Block : System.Address) return Storage_Count;
-   --  Block is free: merge it with the free blocks that follow it, and
-   --  return its new size.
-
-   function Block_Of (Ptr : System.Address) return System.Address
-   is (Ptr - Header_Size);
-   --  The block whose data starts at Ptr.
+   package Blocks is new Rose.Heap_Blocks (Grow => Grow_Heap);
 
    Exception_Tracebacks : Integer := 0;
    pragma Export (C, Exception_Tracebacks, "__gl_exception_tracebacks");
@@ -163,13 +130,7 @@ package body Rose.CRTL is
      (Size : System.Storage_Elements.Storage_Count)
      return System.Address
    is
-      Max_Size : constant Storage_Count :=
-        Storage_Count'Last - Header_Size - Heap_Alignment;
    begin
-      if Size = 0 or else Size > Max_Size then
-         return System.Null_Address;
-      end if;
-
       if not Heap_Started then
          Start_Heap;
       end if;
@@ -178,42 +139,7 @@ package body Rose.CRTL is
          return System.Null_Address;
       end if;
 
-      declare
-         Need : constant Storage_Count :=
-           Header_Size
-             + (Size + Heap_Alignment - 1) / Heap_Alignment * Heap_Alignment;
-      begin
-         for Attempt in 1 .. 2 loop
-            declare
-               Block : System.Address := Heap_Base;
-            begin
-               while Block < Heap_Top loop
-                  declare
-                     This : constant Block_Header := Header (Block);
-                     Block_Size : Storage_Count := This.Size;
-                  begin
-                     if This.Free then
-                        Block_Size := Merge_Free (Block);
-                        if Block_Size >= Need then
-                           if Block_Size - Need >= Min_Block_Size then
-                              Set_Header
-                                (Block + Need, Block_Size - Need, True);
-                              Block_Size := Need;
-                           end if;
-                           Set_Header (Block, Block_Size, False);
-                           return Block + Header_Size;
-                        end if;
-                     end if;
-                     Block := Block + Block_Size;
-                  end;
-               end loop;
-            end;
-
-            exit when Attempt = 2 or else not Grow_Heap (Need);
-         end loop;
-      end;
-
-      return System.Null_Address;
+      return Blocks.Allocate (Size);
    end Allocate;
 
    -------------------
@@ -242,98 +168,24 @@ package body Rose.CRTL is
      (Ptr : System.Address)
    is
    begin
-      if Ptr /= System.Null_Address then
-         Set_Header (Block_Of (Ptr), Header (Block_Of (Ptr)).Size, True);
-      end if;
+      Blocks.Deallocate (Ptr);
    end Deallocate;
 
    ---------------
    -- Grow_Heap --
    ---------------
 
-   function Grow_Heap (Size : Storage_Count) return Boolean is
-      Last  : System.Address := System.Null_Address;
-      Block : System.Address := Heap_Base;
-      Start : System.Address;
+   function Grow_Heap (Wanted : System.Address) return System.Address is
+      Page_Size : constant Integer_Address := Rose.Limits.Page_Size;
+      Params    : aliased Rose.Invocation.Invocation_Record;
    begin
-      while Block < Heap_Top loop
-         Last := Block;
-         Block := Block + Header (Block).Size;
-      end loop;
-
-      if Last /= System.Null_Address and then Header (Last).Free then
-         Start := Last;
-      else
-         Start := Heap_Top;
-      end if;
-
-      declare
-         Page_Size : constant Integer_Address := Rose.Limits.Page_Size;
-         Want      : constant Integer_Address :=
-           (To_Integer (Start) + Integer_Address (Size) + Page_Size - 1)
-           / Page_Size;
-         Params    : aliased Rose.Invocation.Invocation_Record;
-         New_Top   : System.Address;
-      begin
-         Rose.System_Calls.Initialize_Send (Params, Request_Bound_Cap);
-         Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Want));
-         Rose.System_Calls.Invoke_Capability (Params);
-
-         New_Top := Current_Bound;
-         if New_Top = System.Null_Address
-           or else New_Top < Start + Size
-         then
-            return False;
-         end if;
-
-         Set_Header (Start, New_Top - Start, True);
-         Heap_Top := New_Top;
-         return True;
-      end;
+      Rose.System_Calls.Initialize_Send (Params, Request_Bound_Cap);
+      Rose.System_Calls.Send_Word
+        (Params,
+         Rose.Words.Word ((To_Integer (Wanted) + Page_Size - 1) / Page_Size));
+      Rose.System_Calls.Invoke_Capability (Params);
+      return Current_Bound;
    end Grow_Heap;
-
-   ------------
-   -- Header --
-   ------------
-
-   function Header (Block : System.Address) return Block_Header is
-      Item : constant Block_Header
-        with Import, Address => Block;
-   begin
-      return Item;
-   end Header;
-
-   ----------------
-   -- Merge_Free --
-   ----------------
-
-   function Merge_Free (Block : System.Address) return Storage_Count is
-      Size : Storage_Count := Header (Block).Size;
-   begin
-      while Block + Size < Heap_Top
-        and then Header (Block + Size).Free
-      loop
-         Size := Size + Header (Block + Size).Size;
-      end loop;
-
-      Set_Header (Block, Size, True);
-      return Size;
-   end Merge_Free;
-
-   ----------------
-   -- Set_Header --
-   ----------------
-
-   procedure Set_Header
-     (Block : System.Address;
-      Size  : Storage_Count;
-      Free  : Boolean)
-   is
-      Item : Block_Header
-        with Import, Address => Block;
-   begin
-      Item := (Size => Size, Free => Free);
-   end Set_Header;
 
    ----------------
    -- Start_Heap --
@@ -369,9 +221,14 @@ package body Rose.CRTL is
       Request_Bound_Cap :=
         Heap_Caps (Rose.Interfaces.Processes.Heap.Request_New_Bound_Index + 1);
 
-      Heap_Base := Current_Bound;
-      Heap_Top := Heap_Base;
-      Have_Heap := Heap_Base /= System.Null_Address;
+      declare
+         Base : constant System.Address := Current_Bound;
+      begin
+         Have_Heap := Base /= System.Null_Address;
+         if Have_Heap then
+            Blocks.Start (Base);
+         end if;
+      end;
    end Start_Heap;
 
    procedure Put_Char_Stderr
@@ -388,32 +245,16 @@ package body Rose.CRTL is
       Size : System.Storage_Elements.Storage_Count)
      return System.Address
    is
-      Capacity : Storage_Count;
-      Result   : System.Address;
    begin
-      if Ptr = System.Null_Address then
-         return Allocate (Size);
+      if not Heap_Started then
+         Start_Heap;
       end if;
 
-      Capacity := Header (Block_Of (Ptr)).Size - Header_Size;
-      if Size <= Capacity then
-         return Ptr;
+      if not Have_Heap then
+         return System.Null_Address;
       end if;
 
-      Result := Allocate (Size);
-      if Result /= System.Null_Address then
-         declare
-            Source : constant Storage_Array (1 .. Capacity)
-              with Import, Address => Ptr;
-            Target : Storage_Array (1 .. Capacity)
-              with Import, Address => Result;
-         begin
-            Target := Source;
-         end;
-         Deallocate (Ptr);
-      end if;
-
-      return Result;
+      return Blocks.Reallocate (Ptr, Size);
    end Reallocate;
 
    procedure Unhandled_Terminate;

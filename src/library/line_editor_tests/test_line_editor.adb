@@ -1,0 +1,382 @@
+with Ada.Command_Line;
+with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
+with Ada.Text_IO;
+
+with Rose.Keys;
+with Rose.Line_Editors;
+
+with Line_Editor_Fakes; use Line_Editor_Fakes;
+
+procedure Test_Line_Editor is
+
+   --  The tests of the terminal front end's editing (#1554, ADR 0063), on
+   --  the host: each plays keys into Rose.Line_Editors.Run, with a fake
+   --  terminal and interpreter, and checks the lines that were run and
+   --  what was drawn.
+
+   use Ada.Strings.Unbounded;
+
+   BS  : constant Character := Character'Val (8);
+   LF  : constant Character := Character'Val (10);
+
+   Tab    : constant String := (1 => Character'Val (9));
+   Enter  : constant String := (1 => LF);
+   Back   : constant String := (1 => BS);
+   Ctrl_C : constant String := (1 => Character'Val (3));
+   Ctrl_D : constant String := (1 => Character'Val (4));
+   Ctrl_U : constant String := (1 => Character'Val (21));
+   Ctrl_W : constant String := (1 => Character'Val (23));
+
+   Failures : Natural := 0;
+   Checks   : Natural := 0;
+
+   procedure Check (Condition : Boolean; Name : String);
+
+   function Drawn (Terminal : Fake_Terminal; Text : String) return Boolean
+   is (Ada.Strings.Fixed.Index (To_String (Terminal.Output), Text) > 0);
+
+   procedure Play
+     (Terminal : in out Fake_Terminal;
+      Keys     : String);
+   --  Add the characters of Keys to the keys that the terminal plays.
+
+   procedure Play_Key
+     (Terminal  : in out Fake_Terminal;
+      Key       : Rose.Keys.Key_Code;
+      Modifiers : Rose.Keys.Modifier_Set := Rose.Keys.No_Modifiers);
+
+   procedure Ran
+     (Interpreter : Fake_Interpreter;
+      Lines       : Line_Vectors.Vector;
+      Name        : String);
+   --  Check that Interpreter ran Lines, then the empty line that Ctrl-D
+   --  sends at the end.
+
+   procedure Run
+     (Terminal    : in out Fake_Terminal;
+      Interpreter : in out Fake_Interpreter);
+
+   function Lines (Items : String) return Line_Vectors.Vector;
+   --  The lines in Items, which are separated by '|'.
+
+   -----------
+   -- Check --
+   -----------
+
+   procedure Check (Condition : Boolean; Name : String) is
+   begin
+      Checks := Checks + 1;
+      if not Condition then
+         Failures := Failures + 1;
+         Ada.Text_IO.Put_Line ("FAIL: " & Name);
+      end if;
+   end Check;
+
+   -----------
+   -- Lines --
+   -----------
+
+   function Lines (Items : String) return Line_Vectors.Vector is
+      Result : Line_Vectors.Vector;
+      Start  : Positive := Items'First;
+   begin
+      for I in Items'Range loop
+         if Items (I) = '|' then
+            Result.Append (Items (Start .. I - 1));
+            Start := I + 1;
+         end if;
+      end loop;
+      Result.Append (Items (Start .. Items'Last));
+      return Result;
+   end Lines;
+
+   ----------
+   -- Play --
+   ----------
+
+   procedure Play
+     (Terminal : in out Fake_Terminal;
+      Keys     : String)
+   is
+   begin
+      for Ch of Keys loop
+         Terminal.Keys.Append (Character'Pos (Ch));
+      end loop;
+   end Play;
+
+   --------------
+   -- Play_Key --
+   --------------
+
+   procedure Play_Key
+     (Terminal  : in out Fake_Terminal;
+      Key       : Rose.Keys.Key_Code;
+      Modifiers : Rose.Keys.Modifier_Set := Rose.Keys.No_Modifiers)
+   is
+   begin
+      Terminal.Keys.Append (Rose.Keys.Pack (Key, Modifiers));
+   end Play_Key;
+
+   ---------
+   -- Ran --
+   ---------
+
+   procedure Ran
+     (Interpreter : Fake_Interpreter;
+      Lines       : Line_Vectors.Vector;
+      Name        : String)
+   is
+      use type Line_Vectors.Vector;
+      Expected : Line_Vectors.Vector := Lines;
+   begin
+      Expected.Append ("");
+      Check (Interpreter.Executed = Expected, Name);
+      if Interpreter.Executed /= Expected then
+         for Line of Interpreter.Executed loop
+            Ada.Text_IO.Put_Line ("   ran [" & Line & "]");
+         end loop;
+      end if;
+   end Ran;
+
+   ---------
+   -- Run --
+   ---------
+
+   procedure Run
+     (Terminal    : in out Fake_Terminal;
+      Interpreter : in out Fake_Interpreter)
+   is
+   begin
+      Rose.Line_Editors.Run (Terminal, Interpreter);
+      Check (not Terminal.Read_While_Edit, "keys are read with editing off");
+      Check (Terminal.Editing and then Terminal.Echo,
+             "editing and echo are on at the end");
+   end Run;
+
+begin
+
+   --  Completion with one match: the word and its suffix.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ba" & Tab & Enter);
+      Run (T, I);
+      Ran (I, Lines ("banana "), "one match");
+      Check (I.Editing_At_Run, "line editing is on while a line runs");
+      Check (Drawn (T, "> banana " & LF & "ran banana "), "one match drawn");
+   end;
+
+   --  A directory's suffix.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ls do" & Tab & Enter);
+      Run (T, I);
+      Ran (I, Lines ("ls docs/"), "a directory's suffix");
+   end;
+
+   --  Several matches: the longest common prefix, then a list.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "a" & Tab & Enter);
+      Run (T, I);
+      Ran (I, Lines ("apple"), "several matches extend to their prefix");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "apple" & Tab & Tab & Ctrl_U & "x" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("x"), "a list doesn't change the line");
+      Check (Drawn (T, "> apple" & LF & "apple   applet" & LF & "> apple"),
+             "a second Tab lists the matches, then the line again");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "apple" & Tab & Enter);
+      Run (T, I);
+      Check (not Drawn (T, "applet"), "a first Tab doesn't list");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      T.Columns := 12;
+      Play (T, "apple" & Tab & Tab & Enter);
+      Run (T, I);
+      Check (Drawn (T, LF & "apple" & LF & "applet" & LF),
+             "a narrow screen lists one match to a row");
+   end;
+
+   --  No match: nothing happens.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "zz" & Tab & Tab & Enter);
+      Run (T, I);
+      Ran (I, Lines ("zz"), "no match");
+      Check (Drawn (T, "> zz" & LF & "ran zz"), "no match draws nothing");
+   end;
+
+   --  Editing keys.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abc" & Back & "d" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("abd"), "Backspace");
+      Check (Drawn (T, "abc" & BS & ' ' & BS & 'd'), "Backspace rubs out");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, Back & "a" & Character'Val (127) & "b" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("b"), "Delete, and Backspace on an empty line");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abc" & Ctrl_U & "x" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("x"), "Ctrl-U");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "one two  " & Ctrl_W & "three" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("one three"), "Ctrl-W");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "a");
+      Play_Key (T, Rose.Keys.Left);
+      Play_Key (T, Character'Pos ('x'), Rose.Keys.Alt);
+      Play_Key (T, Character'Pos ('y'), Rose.Keys.Control);
+      Play (T, "b" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("ab"), "named keys, Alt and Ctrl keys are ignored");
+   end;
+
+   --  Ctrl-C and Ctrl-D.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abc" & Ctrl_C & "def" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("def"), "Ctrl-C throws the line away");
+      Check (Drawn (T, "> abc^C" & LF & "> def"), "Ctrl-C drawn");
+      Check (I.Discards = 0, "Ctrl-C without a form discards nothing");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ab" & Ctrl_D & "c" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("abc"), "Ctrl-D in a line is ignored");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, Ctrl_D);
+      Run (T, I);
+      Check (Natural (I.Executed.Length) = 1
+             and then I.Executed.First_Element = "",
+             "Ctrl-D at once ends the input");
+      Check (I.Ended, "Ctrl-D calls End_Of_Input");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "quit" & Enter & "never" & Enter);
+      Run (T, I);
+      Check (Natural (I.Executed.Length) = 1
+             and then I.Executed.First_Element = "quit",
+             "Finished ends the front end");
+   end;
+
+   --  Forms over several lines.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "more" & Enter & "x" & Ctrl_C & "y" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("more|y"), "Ctrl-C in a form");
+      Check (I.Discards = 1, "Ctrl-C in a form discards it");
+      Check (Drawn (T, "> more" & LF & "... x^C" & LF & "> y"),
+             "the continuation prompt, then the prompt");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "more" & Enter & "end" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("more|end"), "a form over two lines");
+      Check (I.Discards = 0, "a finished form isn't discarded");
+   end;
+
+   --  The longest line.
+
+   declare
+      T    : Fake_Terminal;
+      I    : Fake_Interpreter;
+      Long : constant String (1 .. Rose.Line_Editors.Max_Line_Length + 5) :=
+               (others => 'x');
+   begin
+      Play (T, Long & Enter);
+      Run (T, I);
+      Check (I.Executed.First_Element'Length
+               = Rose.Line_Editors.Max_Line_Length,
+             "a line stops at the longest");
+   end;
+
+   Ada.Text_IO.Put_Line
+     (Ada.Strings.Fixed.Trim (Natural'Image (Checks - Failures),
+                              Ada.Strings.Left)
+      & " of"
+      & Natural'Image (Checks) & " checks passed");
+
+   if Failures > 0 then
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   end if;
+end Test_Line_Editor;

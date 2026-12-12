@@ -151,11 +151,17 @@ jobs:
       - name: Test where the scheme command's forms end
         run: make test-scheme-forms
 
+      - name: Test the terminal front end's line editing
+        run: make test-line-editor
+
       - name: Test the surfaces' event queue
         run: make test-surfaces
 
       - name: Test lists
         run: make test-lists
+
+      - name: Test the blocks of the userland malloc
+        run: make test-heap-blocks
 
       - name: Test petal's decisions
         run: make -C src/utilities/petal test
