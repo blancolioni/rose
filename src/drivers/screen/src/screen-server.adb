@@ -17,6 +17,7 @@ with Rose.Interfaces.Devices.Event_Listener.Server;
 with Rose.Interfaces.Devices.Input_Controller.Client;
 with Rose.Interfaces.Devices.Pointer_Listener.Server;
 with Rose.Interfaces.Storage.Region;
+with Rose.Interfaces.Storage.Region.Client;
 with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Streams.Reader.Client;
@@ -152,10 +153,24 @@ package body Screen.Server is
    Buffer_Address : System.Address := System.Null_Address;
    Buffer_Access  : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
-   --  The surface's buffer, where this driver maps it, and the
-   --  Region_Access of its region, which the holder is given. The region
-   --  is the driver's, and the holder can't release it (#403). Without a
-   --  framebuffer, the surface is 0 by 0 and has no buffer.
+   Buffer_Region  : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+   --  The surface's buffer, where this driver maps it, the Region_Access
+   --  of its region, which the holder is given, and the region, which
+   --  releases it. The region is the driver's, and the holder can't
+   --  release it (#403). Without a framebuffer, the surface is 0 by 0
+   --  and has no buffer. A checkpoint from before #1587 has no region
+   --  cap, and the buffer can't be replaced.
+
+   Old_Address    : System.Address := System.Null_Address;
+   Old_Access     : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+   Old_Region     : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+   Replaced       : Boolean := False;
+   --  After a restore in another mode, the buffer that the holder had,
+   --  which it may still be drawing in, until it asks for the new one
+   --  after the Size event (#1587), as trellis keeps a window's.
 
    Invocation_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
@@ -170,6 +185,19 @@ package body Screen.Server is
 
    procedure Redraw;
    --  Copy the whole buffer to the framebuffer.
+
+   procedure New_Buffer;
+   --  Reserve a buffer of the screen's size from the bank, and map it.
+
+   procedure Free
+     (Address       : in out System.Address;
+      Region_Access : in out Rose.Capabilities.Capability;
+      Region        : in out Rose.Capabilities.Capability);
+   --  Unmap a buffer and release its region.
+
+   procedure Replace_Buffer;
+   --  The screen has a new size: a new buffer, and the holder's kept as
+   --  the old one until it asks for the new one.
 
    procedure Event_Queued;
    --  An event has been queued: give a waiting Read it, and signal the
@@ -250,6 +278,40 @@ package body Screen.Server is
            (Server_Context, The_Events));
    end Events;
 
+   ----------
+   -- Free --
+   ----------
+
+   procedure Free
+     (Address       : in out System.Address;
+      Region_Access : in out Rose.Capabilities.Capability;
+      Region        : in out Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Address /= System.Null_Address then
+         Rose.Shared_Regions.Unmap (Address);
+         Address := System.Null_Address;
+      end if;
+
+      --  Closing the region releases it, as trellis's Free does.
+
+      if Region /= Rose.Capabilities.Null_Capability then
+         declare
+            Client : Rose.Interfaces.Storage.Region.Client.Region_Client;
+         begin
+            Rose.Interfaces.Storage.Region.Client.Open (Client, Region);
+            Rose.Interfaces.Storage.Region.Client.Close (Client);
+         end;
+         Region := Rose.Capabilities.Null_Capability;
+      end if;
+
+      if Region_Access /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Region_Access);
+         Region_Access := Rose.Capabilities.Null_Capability;
+      end if;
+   end Free;
+
    ----------------
    -- Get_Buffer --
    ----------------
@@ -260,6 +322,15 @@ package body Screen.Server is
    is
       pragma Unreferenced (Item);
    begin
+
+      --  After a new size, the holder asks for the new buffer: it has
+      --  finished with the old one.
+
+      if Replaced then
+         Free (Old_Address, Old_Access, Old_Region);
+         Replaced := False;
+      end if;
+
       return Rose.Interfaces.Storage.Region_Access.Client.From_Cap
         (Buffer_Access);
    end Get_Buffer;
@@ -455,6 +526,23 @@ package body Screen.Server is
       end if;
    end Read;
 
+   ----------------
+   -- New_Buffer --
+   ----------------
+
+   procedure New_Buffer is
+      Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
+      Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                 Bank.Reserve_Storage
+                   (Word_64 (Screen.Framebuffer.Width)
+                    * Word_64 (Screen.Framebuffer.Height) * 4);
+   begin
+      Buffer_Region := Region.Region_Cap;
+      Buffer_Access := Region.Region_Access_Cap;
+      Buffer_Address := Rose.Shared_Regions.Map (Region);
+   end New_Buffer;
+
    ------------
    -- Redraw --
    ------------
@@ -468,6 +556,31 @@ package body Screen.Server is
          Columns => Screen.Framebuffer.Width,
          Rows    => Screen.Framebuffer.Height);
    end Redraw;
+
+   --------------------
+   -- Replace_Buffer --
+   --------------------
+
+   procedure Replace_Buffer is
+   begin
+
+      --  If the holder hasn't asked for the last new buffer, it has never
+      --  seen it, and it goes; the one the holder has stays the old one.
+
+      if Replaced then
+         Free (Buffer_Address, Buffer_Access, Buffer_Region);
+      else
+         Old_Address := Buffer_Address;
+         Old_Access := Buffer_Access;
+         Old_Region := Buffer_Region;
+         Buffer_Address := System.Null_Address;
+         Buffer_Access := Rose.Capabilities.Null_Capability;
+         Buffer_Region := Rose.Capabilities.Null_Capability;
+      end if;
+
+      New_Buffer;
+      Replaced := True;
+   end Replace_Buffer;
 
    -------------
    -- Release --
@@ -509,6 +622,8 @@ package body Screen.Server is
 
    overriding procedure Restored (Item : in out Screen_Surface) is
       pragma Unreferenced (Item);
+      use type Rose.Capabilities.Capability;
+      Resized : Boolean;
    begin
       --  The buffer came back with the checkpoint (ADR 0025), and the
       --  framebuffer's pages didn't. A boot without the framebuffer, such
@@ -516,7 +631,31 @@ package body Screen.Server is
       --  the buffer, and Redraw draws nothing.
 
       if Buffer_Address /= System.Null_Address then
-         Screen.Framebuffer.Restore;
+         Screen.Framebuffer.Restore
+           (May_Resize => Buffer_Region /= Rose.Capabilities.Null_Capability,
+            Resized    => Resized);
+
+         --  A boot in another mode (#1587): a buffer of the new size, the
+         --  pointer kept on the screen, and a Size event, after which the
+         --  holder asks for the new buffer and draws it all.
+
+         if Resized then
+            Replace_Buffer;
+            Pointer_X :=
+              Interfaces.Integer_32'Min
+                (Pointer_X,
+                 Interfaces.Integer_32 (Screen.Framebuffer.Width) - 1);
+            Pointer_Y :=
+              Interfaces.Integer_32'Min
+                (Pointer_Y,
+                 Interfaces.Integer_32 (Screen.Framebuffer.Height) - 1);
+            Rose.Surface_Events.Add
+              (Queue, Rose.Surface_Events.Size_Event,
+               Word_32 (Screen.Framebuffer.Width),
+               Word_32 (Screen.Framebuffer.Height));
+            Event_Queued;
+         end if;
+
          Redraw;
       end if;
    end Restored;
@@ -559,17 +698,7 @@ package body Screen.Server is
       Screen.Framebuffer.Initialize (Have_Framebuffer);
 
       if Have_Framebuffer then
-         declare
-            Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                       Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
-            Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
-                       Bank.Reserve_Storage
-                         (Word_64 (Screen.Framebuffer.Width)
-                          * Word_64 (Screen.Framebuffer.Height) * 4);
-         begin
-            Buffer_Access := Region.Region_Access_Cap;
-            Buffer_Address := Rose.Shared_Regions.Map (Region);
-         end;
+         New_Buffer;
          Redraw;
          Pointer_X := Interfaces.Integer_32 (Screen.Framebuffer.Width / 2);
          Pointer_Y := Interfaces.Integer_32 (Screen.Framebuffer.Height / 2);

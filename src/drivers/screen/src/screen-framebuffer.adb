@@ -31,6 +31,10 @@ package body Screen.Framebuffer is
 
    Red, Green, Blue : Field := (0, 8);
 
+   Range_Pages : Word := 0;
+   --  The pages in the framebuffer's range, which the kernel gives when
+   --  it is mapped: as many as a mode can have (#1587).
+
    Native : Boolean := True;
    --  True if the framebuffer's pixels are XRGB, like the buffer's, so
    --  that a row can be copied as it is.
@@ -56,8 +60,17 @@ package body Screen.Framebuffer is
        or else Item.Shift + Item.Bits > 32);
    --  True if a colour can't be converted to
 
+   function Pages_Needed return Word
+   is ((Get_Word (8) mod 4096 + Get_Word (16) * Get_Word (24) + 4095)
+       / 4096);
+   --  The pages that the framebuffer in Tag covers
+
    procedure Map (Success : out Boolean);
-   --  Map the framebuffer, and set Success to False if the kernel refuses.
+   --  Map the pages that the framebuffer in Tag needs, and set Success to
+   --  False if the kernel refuses. Set Range_Pages.
+
+   procedure Take_Geometry;
+   --  Take the framebuffer's address, geometry and pixel format from Tag.
 
    procedure Read_Tag (Usable : out Boolean);
    --  Read this boot's framebuffer tag into Tag. Usable is False if there
@@ -154,14 +167,7 @@ package body Screen.Framebuffer is
          return;
       end if;
 
-      Red := Get_Field (32);
-      Green := Get_Field (34);
-      Blue := Get_Field (36);
-      Native := Red = (16, 8) and then Green = (8, 8) and then Blue = (0, 8);
-      Base := Get_Word (8);
-      Pitch := Get_Word (16);
-      Screen_Width := Get_Word (20);
-      Screen_Height := Get_Word (24);
+      Take_Geometry;
       Shown := True;
    end Initialize;
 
@@ -174,8 +180,15 @@ package body Screen.Framebuffer is
    begin
       Rose.System_Calls.Initialize_Send (Params, Framebuffer_Cap);
       Rose.System_Calls.Send_Word (Params, Word'(Window_Address));
+      Rose.System_Calls.Send_Word (Params, Pages_Needed);
+      Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
       Success := not Params.Control.Flags (Rose.Invocation.Error);
+      if Success
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+      then
+         Range_Pages := Params.Data (0);
+      end if;
    end Map;
 
    --------------
@@ -218,23 +231,52 @@ package body Screen.Framebuffer is
    -- Restore --
    -------------
 
-   procedure Restore is
+   procedure Restore
+     (May_Resize : Boolean;
+      Resized    : out Boolean)
+   is
       Usable : Boolean;
    begin
       Read_Tag (Usable);
+      Resized := Usable
+        and then (Get_Word (20) /= Screen_Width
+                  or else Get_Word (24) /= Screen_Height);
+
+      --  The same address, so that it is in the range, and a mode that
+      --  the range has room for. A range from before #1587 has only the
+      --  pages of the mode it was granted in.
+
       Shown := Usable
         and then Get_Word (8) = Base
-        and then Get_Word (16) = Pitch
-        and then Get_Word (20) = Screen_Width
-        and then Get_Word (24) = Screen_Height
-        and then Get_Field (32) = Red
-        and then Get_Field (34) = Green
-        and then Get_Field (36) = Blue;
+        and then Pages_Needed <= Range_Pages
+        and then (May_Resize or else not Resized);
 
       if Shown then
          Map (Shown);
       end if;
+
+      if Shown then
+         Take_Geometry;
+      else
+         Resized := False;
+      end if;
    end Restore;
+
+   -------------------
+   -- Take_Geometry --
+   -------------------
+
+   procedure Take_Geometry is
+   begin
+      Red := Get_Field (32);
+      Green := Get_Field (34);
+      Blue := Get_Field (36);
+      Native := Red = (16, 8) and then Green = (8, 8) and then Blue = (0, 8);
+      Base := Get_Word (8);
+      Pitch := Get_Word (16);
+      Screen_Width := Get_Word (20);
+      Screen_Height := Get_Word (24);
+   end Take_Geometry;
 
    -----------
    -- Width --
