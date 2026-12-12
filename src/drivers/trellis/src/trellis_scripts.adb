@@ -2,7 +2,6 @@ with Ada.Exceptions;
 with Ada.Text_IO;
 
 with Raven;
-with Raven_Library_Files;
 
 with Rose.Keys;
 
@@ -1136,18 +1135,18 @@ package body Trellis_Scripts is
    ----------------
 
    procedure Start_Load
-     (D         : Display;
-      Heap_Size : Positive := Default_Heap)
+     (D            : Display;
+      Heap_Size    : Positive := Default_Heap;
+      Library_Path : String := "")
    is
    begin
       Discard (Pending);
       State := D;
       Pending.VM :=
         Raven.New_VM
-          (IO             => IO'Access,
-           Library_Path   => Raven_Library_Files.Library_Path,
-           Heap_Size      => Heap_Size,
-           Library_Source => Raven_Library_Files.Source'Access);
+          (IO           => IO'Access,
+           Library_Path => Library_Path,
+           Heap_Size    => Heap_Size);
       Pending.Live := True;
       Bind (Pending.VM);
 

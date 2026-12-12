@@ -25,6 +25,11 @@ procedure Test_Trellis_Scripts is
    Settings : constant String := "../../../../display/settings/";
    --  The installed settings, from the tests' directory.
 
+   Raven_Libraries : constant String :=
+                       "../../../library/raven/raven/share/raven/libraries";
+   --  Raven's scheme library, from the tests' directory, which on Rose
+   --  is installed in //library/language-raven.
+
    Area : constant Trellis_Workspaces.Rectangle := (0, 0, 1024, 768);
 
    Chord : constant Word_32 := Rose.Keys.Control + Rose.Keys.Alt;
@@ -140,7 +145,7 @@ procedure Test_Trellis_Scripts is
    procedure Load_Installed (Loaded : out Boolean) is
       D : constant Display := Display_Of (0);
    begin
-      Start_Load (D);
+      Start_Load (D, Library_Path => Raven_Libraries);
       Load_Script ("scripts/library/layouts",
                    Read_File (Settings & "scripts/library/layouts"));
       for Name of Name_Array'(To_Name ("full"), To_Name ("grid"),
@@ -161,7 +166,7 @@ procedure Test_Trellis_Scripts is
    procedure Load_Text (Texts : String; Loaded : out Boolean) is
       D : constant Display := Display_Of (0);
    begin
-      Start_Load (D);
+      Start_Load (D, Library_Path => Raven_Libraries);
       Load_Script ("test", Texts);
       Finish_Load (D, Area, Loaded);
    end Load_Text;

@@ -604,28 +604,8 @@ leander-library:
 # (#1510): src/library/raven/raven.gpr, from the git submodule
 # src/library/raven/raven. As with the user library, the programs see it
 # as already built, so it is built here.
-#
-# Raven reads its scheme library, (scheme base) among it, when a VM is
-# made, and a program on Rose has no file system to read it from, so the
-# library is built into the program (#1475):
-# scripts/raven-library-to-ada.py writes it as the package
-# Raven_Library_Files, in build/raven-library, which raven.gpr compiles
-# with Raven.
 
-RAVEN_SCHEME_LIBRARY := src/library/raven/raven/share/raven/libraries
-RAVEN_LIBRARY_FILES := build/raven-library/raven_library_files.ads
-
-$(RAVEN_LIBRARY_FILES): scripts/raven-library-to-ada.py \
-    $(shell find $(RAVEN_SCHEME_LIBRARY) -type f 2>/dev/null)
-	python3 scripts/raven-library-to-ada.py $(RAVEN_SCHEME_LIBRARY) \
-	    build/raven-library
-
-# Trellis's scripts are tested on the host with the same library
-# (#1475).
-
-test-surfaces: $(RAVEN_LIBRARY_FILES)
-
-raven-library: $(RAVEN_LIBRARY_FILES)
+raven-library:
 	@test -f src/library/raven/raven/src/raven.ads || { \
 	    echo "raven-library: no Raven sources in src/library/raven/raven:" \
 	        "run git submodule update --init"; exit 1; }

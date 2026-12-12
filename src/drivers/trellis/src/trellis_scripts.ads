@@ -59,10 +59,13 @@ package Trellis_Scripts is
    --     Finish_Load (D, Area, Loaded);
 
    procedure Start_Load
-     (D         : Trellis_Workspaces.Display;
-      Heap_Size : Positive := Default_Heap);
+     (D            : Trellis_Workspaces.Display;
+      Heap_Size    : Positive := Default_Heap;
+      Library_Path : String := "");
    --  Make the new machine, with Raven's library and trellis's
-   --  procedures.
+   --  procedures. Raven reads its library from Library_Path, or if it is
+   --  empty, from where it is installed: on Rose, //library/language-raven,
+   --  which the library role Language.Raven_Library gives (ADR 0062).
 
    procedure Load_Script
      (Name : String;

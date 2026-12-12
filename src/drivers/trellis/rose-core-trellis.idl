@@ -83,9 +83,10 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           again when the root has a new size, or the settings are read
           again.
 
-          It is given Raven's library, //library/language-raven, by
-          the library role Language.Raven_Library (ADR 0062, #1523),
-          for the scripts of #1475.
+          The scripts import Raven's libraries, such as (scheme base),
+          from //library/language-raven, which the library role
+          Language.Raven_Library gives (ADR 0062, #1523). A new version
+          that takes over keeps the old version's.
 
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below
