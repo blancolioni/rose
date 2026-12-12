@@ -57,6 +57,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
+    rose-core-tests/leander/RunTests.hs \
     $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
     $(addprefix language-leander/modules/,$(LEANDER_IMAGES))
 GENERATED_LIBRARY_DIR=build/library-generated
@@ -473,6 +474,14 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/raven/test-suite.scm: \
 
 $(GENERATED_LIBRARY_DIR)/language-raven/%: \
     src/library/raven/raven/share/raven/libraries/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+# Leander's own Haskell tests, which test-boot runs with the leander
+# command (#1487).
+
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/leander/RunTests.hs: \
+    src/library/leander/leander/share/leander/tests/RunTests.hs
 	mkdir -p $(dir $@)
 	cp $< $@
 
