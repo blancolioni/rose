@@ -206,6 +206,13 @@ package body Init.Grants is
       return Rose.Capabilities.Capability
    is
       Page_Bytes : constant := 4096;
+
+      Max_Pages  : constant := 4_000;
+      --  2560 by 1600 pixels of 32 bits. The range is this big if it can
+      --  be, whatever the mode this boot has, so that a restore can take
+      --  a bigger one at the same address (#1587). The screen driver maps
+      --  only what the mode needs.
+
    begin
       if not Read_Framebuffer_Tag then
          return Rose.Capabilities.Null_Capability;
@@ -219,18 +226,32 @@ package body Init.Grants is
          First   : constant Word := Word (Address / Page_Bytes);
          Count   : constant Word_64 :=
                      (Length + Page_Bytes - 1) / Page_Bytes;
+         Wide    : constant Word_64 := Word_64'Max (Count, Max_Pages);
       begin
          if Length = Address mod Page_Bytes
            or else Word_64 (First) + Count > 2 ** 32 / Page_Bytes
-           or else not Claim (Page_Grant, Owner,
-                              First, First + Word (Count) - 1)
          then
             return Rose.Capabilities.Null_Capability;
          end if;
 
-         return Init.Calls.Call
-           (Rose.Init_Capabilities.Device_Ranges_Cap,
-            (First, Word (Count)));
+         --  The wide range, unless another owner has some of it, or it
+         --  passes 4 GB: then only this mode's pages.
+
+         if Word_64 (First) + Wide <= 2 ** 32 / Page_Bytes
+           and then Claim (Page_Grant, Owner,
+                           First, First + Word (Wide) - 1)
+         then
+            return Init.Calls.Call
+              (Rose.Init_Capabilities.Device_Ranges_Cap,
+               (First, Word (Wide)));
+         elsif Claim (Page_Grant, Owner, First, First + Word (Count) - 1)
+         then
+            return Init.Calls.Call
+              (Rose.Init_Capabilities.Device_Ranges_Cap,
+               (First, Word (Count)));
+         else
+            return Rose.Capabilities.Null_Capability;
+         end if;
       end;
    end Framebuffer;
 
