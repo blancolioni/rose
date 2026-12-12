@@ -102,6 +102,12 @@ package Tests.Registry is
 
    function Http return Rose.Capabilities.Capability;
 
+   procedure Set_Raven_Library (Library : Rose.Capabilities.Capability);
+   --  The Directory of //library/language-raven, for the library role
+   --  Language.Raven_Library (ADR 0062, #1523), or the null cap.
+
+   function Raven_Library return Rose.Capabilities.Capability;
+
    type Bank_Reference is
      not null access all Rose.Interfaces.Storage.Bank.Client.Bank_Client;
 

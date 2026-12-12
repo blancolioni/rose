@@ -3,6 +3,7 @@ with Rose.System_Calls;
 
 with Rose.Interfaces.Caps.Bank_Constructor;
 with Rose.Interfaces.Common.Tree;
+with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Screens.Screen;
 
@@ -12,12 +13,18 @@ procedure Rose.Core.Trellis
   (Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
    Cap_Set_Service : in out
      Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class;
+   Raven_Library : in out
+     Rose.Interfaces.Files.Directory.Directory_Object'Class;
    Root          : in out Rose.Interfaces.Screens.Surface.Surface_Object'Class;
    Settings      : in out Rose.Interfaces.Common.Tree.Tree_Object'Class;
    Served        : out Rose.Capabilities.Capability;
    Lock          : out Rose.Capabilities.Capability;
    Control       : out Rose.Capabilities.Capability)
 is
+   pragma Unreferenced (Raven_Library);
+   --  Raven's library, //library/language-raven, for trellis's scripts
+   --  (#1475), which come later (#1523).
+
    use type Rose.Capabilities.Capability;
 
    Is_Screen : constant Boolean :=

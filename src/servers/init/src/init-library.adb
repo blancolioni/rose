@@ -7,6 +7,7 @@ with Rose.System_Calls;
 with Rose.Words;
 
 with Rose.Interfaces.Common.Tree.Client;
+with Rose.Interfaces.Files.Fixed_Directory.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
@@ -467,6 +468,36 @@ package body Init.Library is
          "init: no display settings in the library" & Character'Val (10));
    end Give_Display_Settings;
 
+   ---------------------------
+   -- Give_System_Directory --
+   ---------------------------
+
+   procedure Give_System_Directory
+     (Surface_Console : Rose.Capabilities.Capability;
+      System          : Rose.Capabilities.Capability)
+   is
+      Directory : Rose.Interfaces.Files.Fixed_Directory.Client
+        .Fixed_Directory_Client;
+      Target    : Rose.Interfaces.Screens.Surface_Console.Client
+        .Surface_Console_Client;
+   begin
+      if Surface_Console = Rose.Capabilities.Null_Capability
+        or else System = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      --  The console gets its own copy of System. Neither client is
+      --  closed, as Give_Display_Settings explains: init keeps System for
+      --  the supervisor, and Surface_Console as well.
+
+      Rose.Interfaces.Files.Fixed_Directory.Client.Open (Directory, System);
+      Rose.Interfaces.Screens.Surface_Console.Client.Open
+        (Target, Surface_Console);
+      Rose.Interfaces.Screens.Surface_Console.Client
+        .Set_System_Directory (Target, Directory);
+   end Give_System_Directory;
+
    ----------------------
    -- Launch_Directory --
    ----------------------
@@ -569,6 +600,36 @@ package body Init.Library is
       end if;
       return Directories (Index).Served;
    end Library_Directory;
+
+   -----------------------
+   -- Package_Directory --
+   -----------------------
+
+   function Package_Directory
+     (Path : String)
+      return Rose.Capabilities.Capability
+   is
+      Directory_Ancestor : constant := 3;
+      --  Asked for its third ancestor, a Writable_Directory interface cap
+      --  gives Directory (as in Init.Users.Create_System_Directory).
+
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      for Directory of Directories (1 .. Directory_Count) loop
+         if Directory.Path (1 .. Directory.Last) = Path then
+            Rose.System_Calls.Initialize_Send (Params, Directory.Served);
+            Rose.System_Calls.Send_Word
+              (Params, Rose.Words.Word'(Directory_Ancestor));
+            Rose.System_Calls.Receive_Caps (Params, 1);
+            Rose.System_Calls.Invoke_Capability (Params);
+            if Params.Control.Flags (Rose.Invocation.Error) then
+               return Rose.Capabilities.Null_Capability;
+            end if;
+            return Params.Caps (0);
+         end if;
+      end loop;
+      return Rose.Capabilities.Null_Capability;
+   end Package_Directory;
 
    ---------------
    -- Set_Clock --

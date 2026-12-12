@@ -1,5 +1,5 @@
 command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
-  Caps.Cap_Set_Service
+  Caps.Cap_Set_Service, Language.Raven_Library
   with Summary     => "Serve a display on a surface.",
        Description => """
           Trellis is the display server (ADR 0022, #583): the lattice a
@@ -66,6 +66,10 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           can't be read or doesn't parse takes its default, and trellis
           writes why to serial. The background is composed once, and
           again when the root has a new size.
+
+          It is given Raven's library, //library/language-raven, by
+          the library role Language.Raven_Library (ADR 0062, #1523),
+          for the scripts of #1475.
 
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below
