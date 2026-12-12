@@ -180,6 +180,7 @@ keytest            bin      save
 kilo               bin      save
 hac                bin      save
 scheme             bin      save
+leander            bin      save
 aragain            bin      save
 sort               bin      save
 render             bin      save

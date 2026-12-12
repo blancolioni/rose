@@ -1,0 +1,9 @@
+--  Leander, the Haskell compiler (#1481). Its standard library is in its
+--  package's directory in the library, library/language-leander, where
+--  the leander command finds it through //state (ADR 0060, #1483). The
+--  other aspects come from Language.
+
+package Language.Leander
+  with Title => "Leander"
+is
+end Language.Leander;
