@@ -372,6 +372,23 @@ package body Screen.Server is
       Height := Screen.Framebuffer.Height;
    end Get_Size;
 
+   ----------------
+   -- New_Buffer --
+   ----------------
+
+   procedure New_Buffer is
+      Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
+      Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                 Bank.Reserve_Storage
+                   (Word_64 (Screen.Framebuffer.Width)
+                    * Word_64 (Screen.Framebuffer.Height) * 4);
+   begin
+      Buffer_Region := Region.Region_Cap;
+      Buffer_Access := Region.Region_Access_Cap;
+      Buffer_Address := Rose.Shared_Regions.Map (Region);
+   end New_Buffer;
+
    ------------
    -- Notify --
    ------------
@@ -526,23 +543,6 @@ package body Screen.Server is
       end if;
    end Read;
 
-   ----------------
-   -- New_Buffer --
-   ----------------
-
-   procedure New_Buffer is
-      Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
-      Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
-                 Bank.Reserve_Storage
-                   (Word_64 (Screen.Framebuffer.Width)
-                    * Word_64 (Screen.Framebuffer.Height) * 4);
-   begin
-      Buffer_Region := Region.Region_Cap;
-      Buffer_Access := Region.Region_Access_Cap;
-      Buffer_Address := Rose.Shared_Regions.Map (Region);
-   end New_Buffer;
-
    ------------
    -- Redraw --
    ------------
@@ -556,6 +556,19 @@ package body Screen.Server is
          Columns => Screen.Framebuffer.Width,
          Rows    => Screen.Framebuffer.Height);
    end Redraw;
+
+   -------------
+   -- Release --
+   -------------
+
+   overriding procedure Release (Item : in out Screen_Surface) is
+      pragma Unreferenced (Item);
+   begin
+      --  The screen surface is never destroyed: it is handed from one
+      --  holder to the next (ADR 0022, section 1).
+
+      null;
+   end Release;
 
    --------------------
    -- Replace_Buffer --
@@ -581,19 +594,6 @@ package body Screen.Server is
       New_Buffer;
       Replaced := True;
    end Replace_Buffer;
-
-   -------------
-   -- Release --
-   -------------
-
-   overriding procedure Release (Item : in out Screen_Surface) is
-      pragma Unreferenced (Item);
-   begin
-      --  The screen surface is never destroyed: it is handed from one
-      --  holder to the next (ADR 0022, section 1).
-
-      null;
-   end Release;
 
    ------------------
    -- Resource_Cap --
