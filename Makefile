@@ -522,6 +522,7 @@ leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
 hac: hac-library
 scheme: raven-library
+leander: leander-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
 boot: kernel
