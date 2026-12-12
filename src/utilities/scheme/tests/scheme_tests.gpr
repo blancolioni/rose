@@ -1,0 +1,21 @@
+project Scheme_Tests is
+
+   --  The tests of the scheme command's form splitting, Scheme_Forms
+   --  (#1037), built and run on the host with its own GNAT and run-time
+   --  system: "make test-scheme-forms" at the top. Scheme_Forms needs
+   --  nothing from Rose or Raven.
+
+   for Source_Dirs use (".", "../src");
+   for Source_Files use
+     ("test_scheme_forms.adb", "scheme_forms.ads", "scheme_forms.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_scheme_forms.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat2022", "-gnata", "-gnato", "-gnatwael", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Scheme_Tests;

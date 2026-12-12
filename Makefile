@@ -24,15 +24,34 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The state test's files are in its package's directory, rose-core-tests
 # (ADR 0060), copied from the test's source directory.
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
+# Raven's Scheme libraries are in the directory of the package
+# Language.Raven, language-raven, which the library role
+# Language.Raven_Library binds (ADR 0062, #1524), copied from the raven
+# submodule's share/raven/libraries.
+RAVEN_LIBRARY=scheme/base.scm scheme/cxr.scm scheme/inexact.scm \
+    scheme/lazy.scm scheme/write.scm raven/base.scm raven/base-impl.scm
+# Raven's own Scheme test suite, from the raven submodule's raven_tests,
+# is a test file of the package Rose.Core.Tests, which the boot test
+# pipes into the scheme command (#1037).
+RAVEN_TEST_SUITE=src/library/raven/raven/raven_tests/share/raven_tests/test-suite.scm
 # Leander's standard library is in the directory of the leander command's
 # package, Language.Leander (#1483, ADR 0060), copied from the Leander
 # submodule's share/leander/modules.
 LEANDER_MODULES_DIR=src/library/leander/leander/share/leander/modules
 LEANDER_MODULES=$(patsubst $(LEANDER_MODULES_DIR)/%,%,\
     $(wildcard $(LEANDER_MODULES_DIR)/*.hs $(LEANDER_MODULES_DIR)/*/*.hs))
+# Each module has its image beside it (#1560), which leander_precompile
+# writes on the build machine, so that the leander command needn't compile
+# the Prelude on its first run.
+LEANDER_IMAGES=$(LEANDER_MODULES:.hs=.skix)
+LEANDER_IMAGE_DIR=build/leander-images
+LEANDER_PRECOMPILE=build/host/leander/leander_precompile
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
-    $(addprefix language-leander/modules/,$(LEANDER_MODULES))
+    $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
+    rose-core-tests/raven/test-suite.scm \
+    $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
+    $(addprefix language-leander/modules/,$(LEANDER_IMAGES))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -67,7 +86,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -218,6 +237,21 @@ host-hac:
 # src/library/raven/raven with src/library/raven/raven_tests.gpr, which
 # takes the same sources as src/library/raven/raven.gpr does for Rose.
 # test-host runs them (scripts/test-raven).
+# leander_precompile (#1560), which compiles Leander's modules to images
+# for the library, built for the build machine from the git submodules
+# src/library/leander/leander and skit with
+# src/library/leander/leander_host.gpr. gprbuild makes it again only if a
+# source has changed, and leaves it as it was otherwise, so the images are
+# made again only if it or a module is newer than they are.
+host-leander: $(LEANDER_PRECOMPILE)
+
+$(LEANDER_PRECOMPILE): FORCE
+	@test -f src/library/leander/leander/src/leander.ads \
+	    -a -f src/library/leander/skit/src/skit.ads || { \
+	    echo "host-leander: no Leander or Skit sources in" \
+	        "src/library/leander: run git submodule update --init"; exit 1; }
+	gprbuild -q -p -j0 -P src/library/leander/leander_host.gpr
+
 host-raven:
 	@test -f src/library/raven/raven/src/raven.ads || { \
 	    echo "host-raven: no Raven sources in src/library/raven/raven:" \
@@ -266,6 +300,12 @@ test-aragain:
 	cd src/utilities/aragain/tests && gprbuild -q -P aragain_tests.gpr \
 	    && ./build/test_aragain ../../../../stories/zork1.z3 \
 	        zork1.commands | diff -u zork1.expected -
+
+# The tests of where the scheme command finds the end of each form that
+# is typed (#1037), on the host. CI runs them.
+test-scheme-forms:
+	cd src/utilities/scheme/tests && gprbuild -q -P scheme_tests.gpr \
+	    && ./build/test_scheme_forms
 
 # The tests of the surfaces' event queue, of the display server's
 # layout (#583) and workspaces (#1474), and of where it draws a
@@ -392,9 +432,39 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/raven/test-suite.scm: \
+    $(RAVEN_TEST_SUITE)
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(GENERATED_LIBRARY_DIR)/language-raven/%: \
+    src/library/raven/raven/share/raven/libraries/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
 $(GENERATED_LIBRARY_DIR)/language-leander/modules/%: $(LEANDER_MODULES_DIR)/%
 	mkdir -p $(dir $@)
 	cp $< $@
+
+# The modules' images (#1560). leander_precompile compiles a copy of the
+# modules in LEANDER_IMAGE_DIR, the Prelude first, since every other
+# module imports it, and writes each image beside its source. An image
+# records its source by name, size and contents, not by where it is, so
+# it is the image of the same file in //library on Rose.
+
+$(GENERATED_LIBRARY_DIR)/language-leander/modules/%.skix: \
+    $(LEANDER_IMAGE_DIR)/.stamp
+	mkdir -p $(dir $@)
+	cp $(LEANDER_IMAGE_DIR)/modules/$*.skix $@
+
+$(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
+    $(addprefix $(LEANDER_MODULES_DIR)/,$(LEANDER_MODULES))
+	rm -rf $(LEANDER_IMAGE_DIR)
+	mkdir -p $(LEANDER_IMAGE_DIR)
+	cp -r $(LEANDER_MODULES_DIR) $(LEANDER_IMAGE_DIR)/modules
+	$(LEANDER_PRECOMPILE) $(LEANDER_IMAGE_DIR) Prelude.hs \
+	    $(filter-out Prelude.hs,$(LEANDER_MODULES))
+	touch $@
 
 # The disassembly and ELF headers of the kernel and every program, in
 # logs/, for reading a crash address. Nothing in the build or the tests
@@ -451,6 +521,7 @@ user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
 hac: hac-library
+scheme: raven-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
 boot: kernel
@@ -574,3 +645,4 @@ clean:
 	rm -f logs/rose-objdump.txt logs/rose-*-objdump.txt logs/rose-*-elf.txt logs/rose-*.sha1 logs/rose-iso.log
 	find src rts projects -name "b~*" -delete
 
+FORCE:

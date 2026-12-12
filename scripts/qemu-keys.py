@@ -21,7 +21,17 @@ import time
 NAMES = {" ": "spc", "\n": "ret", "-": "minus", ".": "dot", ",": "comma",
          "_": "shift-minus", ":": "shift-semicolon", "/": "slash",
          ">": "shift-dot", "<": "shift-comma",
-         "|": "shift-backslash", "&": "shift-7"}
+         "|": "shift-backslash", "&": "shift-7",
+         # The rest of ASCII's symbols, on a US keyboard, for the scheme
+         # command's test (#1037), which types Scheme.
+         "(": "shift-9", ")": "shift-0", "*": "shift-8", "!": "shift-1",
+         "@": "shift-2", "#": "shift-3", "$": "shift-4", "%": "shift-5",
+         "^": "shift-6", "+": "shift-equal", "=": "equal",
+         "?": "shift-slash", ";": "semicolon", "'": "apostrophe",
+         '"': "shift-apostrophe", "`": "grave_accent",
+         "~": "shift-grave_accent", "[": "bracket_left",
+         "]": "bracket_right", "{": "shift-bracket_left",
+         "}": "shift-bracket_right", "\\": "backslash"}
 
 
 def key(character):

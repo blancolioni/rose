@@ -108,6 +108,7 @@ package Tests.Suite is
                    Tests.Screen.Test_Surface_Test'Access,
                    Tests.Display.Display_Test'Access,
                    Tests.Display.Background_Test'Access,
+                   Tests.Display.Library_Role_Test'Access,
                    Tests.Signals.Signal_Test'Access,
                    Tests.Banks.Dependent_Test'Access,
                    Tests.Banks.Reuse_Test'Access,

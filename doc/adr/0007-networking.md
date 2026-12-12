@@ -4,7 +4,7 @@
 - **Date:** 2026-10-26
 - **Revised:** 2026-11-27, to follow the ADRs written since (interface groups, signals, abilities as interfaces, privilege, petal paths, the clock, random numbers, copy before write, replacement)
 - **Related:** #290 (this decision), #1182 (0.5.0 networking), [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0006](0006-signals.md) (signals), [ADR 0016](0016-random-numbers.md) (random numbers), [ADR 0020](0020-clock.md) (clock), [ADR 0021](0021-privilege.md) (privilege), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write), [ADR 0032](0032-replacing-a-running-process.md) (replacement), [ADR 0034](0034-interface-packages.md) (interface packages), [ADR 0044](0044-petal-paths-as-uri-references.md) (petal paths), #1148 (interfaces for abilities), #291 to #301 (project 59 (Networking))
-- **Amended by:** #1187, where the interfaces met idle and Ada: `Network.Full_Access` (`access` is reserved), `Accept_Connection` (`accept` is reserved), `Release` from `Common.Resource` in place of `Close` (every generated client has a `Close` of its own), `Datagram.Notify`, and failures without a name (sections 3 to 6 and 10); and by [ADR 0057](0057-urls-name-things-to-read.md), where a command that fetches a URL takes a `Streams.Reader`, and the `Network.Service` goes to the process that makes the transfer (section 3; #1382)
+- **Amended by:** #1187, where the interfaces met idle and Ada: `Network.Full_Access` (`access` is reserved), `Accept_Connection` (`accept` is reserved), `Release` from `Common.Resource` in place of `Close` (every generated client has a `Close` of its own), `Datagram.Notify`, and failures without a name (sections 3 to 6 and 10); and by [ADR 0057](0057-urls-name-things-to-read.md), where a command that fetches a URL takes a `Streams.Reader`, and the `Network.Service` goes to the process that makes the transfer (section 3; #1382); and by #1260, where `net` and `dns` use `Rose.Random` until ADR 0016's service exists (section 9)
 
 ## Context
 
@@ -185,7 +185,9 @@ An update (ADR 0031) replaces persistent processes, so `net` and `dns` implement
 
 TCP's initial sequence numbers, ephemeral ports and DNS query identifiers must be unpredictable, or an attacker off the path can forge segments and answers.
 
-- **`net` and `dns` are each given a `Random` cap** (ADR 0016).
+- **`net` and `dns` use `Rose.Random`** (#455, #1260), until ADR 0016's service exists. It needs no cap. It reads `RDRAND` when the processor has it, and otherwise mixes the timestamp counter. Each value comes from the processor when it is asked for, so a restored `net` doesn't repeat values it gave out before the checkpoint.
+- **Without `RDRAND`, these values can be guessed** by someone who can estimate the timestamp counter. QEMU's default CPU has no `RDRAND`. `net` says so once, at start. Rose's QEMU scripts ask for `-cpu max`, which has it. The test scripts keep the default CPU, so that they run the fallback.
+- **When ADR 0016's service exists, `net` and `dns` are each given its `Random` cap,** and use it in place of `Rose.Random`.
 - **A card process is given an `Entropy_Source`,** and feeds it the arrival times of frames, as ADR 0016 (section 4) plans.
 
 ### 10. Who holds what
@@ -255,8 +257,8 @@ ADR 0044 leaves schemes for later, and network names are its example. A scheme n
 - `mem`: a way for a process to keep its working set mapped (section 7; #1189).
 - The existing issues, #291 to #301, with these changes:
   - #294: the interface is `Devices.Network_Device`, with `Notify` for a signal cap; receiving is by signal and `Receive_Frame`; the card process never calls `net`; it feeds an `Entropy_Source`.
-  - #296: `net` is `Restorable` and `Replaceable`, takes a `Random` cap, and gives init `Network.Full_Access`.
+  - #296: `net` is `Restorable` and `Replaceable`, takes its random values as section 9 says, and gives init `Network.Full_Access`.
   - #297: `ping` takes a `Network.Host` and uses `Echo`.
   - #298: datagram endpoints are connected, opened from a `Network.Service`.
-  - #300: `dns` serves `Network.Resolver`, gets its name servers from `Network.Status`, takes a `Random` cap, and keeps unexpired answers across a restore.
+  - #300: `dns` serves `Network.Resolver`, gets its name servers from `Network.Status`, takes its random values as section 9 says, and keeps unexpired answers across a restore.
   - #301: connections are `Network.Connection` caps, released with `Release`, and closed on restore and on replacement.

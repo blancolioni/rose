@@ -179,6 +179,7 @@ argv               bin      save
 keytest            bin      save
 kilo               bin      save
 hac                bin      save
+scheme             bin      save
 aragain            bin      save
 sort               bin      save
 render             bin      save
@@ -227,9 +228,27 @@ rose-core-tests/Notes.txt                library  copy  test_only
 rose-core-tests/modules/Greeting.txt     library  copy  test_only
 rose-core-tests/modules/deep/Inner.txt   library  copy  test_only
 
+# Raven's own Scheme test suite, which the boot test pipes into the
+# scheme command (#1037).
+
+rose-core-tests/raven/test-suite.scm     library  copy  test_only
+
+# Raven's Scheme libraries, in the directory of the package Language.Raven
+# (ADR 0062, #1524). A command that links Raven declares the library role
+# Language.Raven_Library and reads them from //library/language-raven.
+
+language-raven/scheme/base.scm           library  copy
+language-raven/scheme/cxr.scm            library  copy
+language-raven/scheme/inexact.scm        library  copy
+language-raven/scheme/lazy.scm           library  copy
+language-raven/scheme/write.scm          library  copy
+language-raven/raven/base.scm            library  copy
+language-raven/raven/base-impl.scm       library  copy
+
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR
-# 0060, #1483). The files are Leander's share/leander/modules.
+# 0060, #1483). The files are Leander's share/leander/modules, each with
+# its compiled image beside it (#1560).
 
 language-leander/modules/Prelude.hs        library  copy
 language-leander/modules/Control/Monad.hs  library  copy
@@ -240,3 +259,12 @@ language-leander/modules/Data/Map.hs       library  copy
 language-leander/modules/Data/Maybe.hs     library  copy
 language-leander/modules/Data/Monoid.hs    library  copy
 language-leander/modules/Data/Ratio.hs     library  copy
+language-leander/modules/Prelude.skix        library  copy
+language-leander/modules/Control/Monad.skix  library  copy
+language-leander/modules/Data/Bits.skix      library  copy
+language-leander/modules/Data/Char.skix      library  copy
+language-leander/modules/Data/List.skix      library  copy
+language-leander/modules/Data/Map.skix       library  copy
+language-leander/modules/Data/Maybe.skix     library  copy
+language-leander/modules/Data/Monoid.skix    library  copy
+language-leander/modules/Data/Ratio.skix     library  copy
