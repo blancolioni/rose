@@ -1847,6 +1847,16 @@ package body Mem.Processes is
       Client : Rose.Interfaces.Processes.Kernel_Process.Client
         .Kernel_Process_Client;
    begin
+      --  The tables below grow only from free pages (Mem.Own_Pages), and
+      --  a launch is refused if they can't, so free pages are kept for
+      --  them first, as for a page fault. A request from the kernel for
+      --  heap could leave none, and a launch then failed although mem had
+      --  clean pages to drop (#1562).
+
+      if not Boot_Module then
+         Mem.Virtual_Map.Keep_Reserve;
+      end if;
+
       --  Few caps left: refuse the launch while every caller can still
       --  have a reply cap. Like running out of slots below, the caller
       --  fails the launch, and nothing is written (#1131, #915).
