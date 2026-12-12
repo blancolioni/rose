@@ -1,0 +1,17 @@
+command Rose.Core.Prompt : Screens.Console
+  with Summary     => "Read lines at the console for an interpreter.",
+       Description => """
+          Prompt is the terminal front end (ADR 0063). It reads lines at
+          the console, with editing and completion, and gives each one to
+          INTERPRETER, which runs it: petal, a REPL, or anything else that
+          serves Commands.Interpreter. It completes when the interpreter
+          says that its session is over. Return runs the line, Backspace,
+          Ctrl-U and Ctrl-W delete, Ctrl-C throws the line away, Ctrl-D on
+          an empty line ends the input, and Tab completes the word before
+          the cursor, or lists the choices when pressed twice. A session
+          launches it with the interpreter (#1576); petal can't give one.
+          """
+is
+   Interpreter : in Commands.Interpreter
+     with Help => "the interpreter that runs each line";
+end Rose.Core.Prompt;

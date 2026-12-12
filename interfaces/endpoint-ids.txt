@@ -53,6 +53,15 @@
 16#4FC5_8F17_2AEC_7365#  rose.interfaces.checkpoints.storage_checkpoint.find_region(in object_id; in object_id) return interface rose.interfaces.storage.region
 16#E8CF_11AC_611C_6994#  interface rose.interfaces.commands.command_endpoint
 16#62F8_B9DC_F6B1_14C7#  rose.interfaces.commands.command_endpoint.launch
+16#6747_BBA9_7504_0137#  interface rose.interfaces.commands.interpreter
+16#98AE_36DC_385F_B777#  rose.interfaces.commands.interpreter.execute(in string; in interface rose.interfaces.streams.writer) return rose.interfaces.commands.interpreter.execute_result
+16#A0FE_D03D_CB73_FB59#  rose.interfaces.commands.interpreter.prompt return string
+16#D5BE_8EE4_5A5B_3932#  rose.interfaces.commands.interpreter.complete(in string; in natural) return natural
+16#9066_4A15_0D65_3B12#  rose.interfaces.commands.interpreter.completion_start return natural
+16#E32E_B706_06D2_BD42#  rose.interfaces.commands.interpreter.candidate(in positive) return string
+16#B399_55D1_EDBB_98FE#  rose.interfaces.commands.interpreter.candidate_suffix(in positive) return string
+16#EDC9_3A52_CE08_E937#  rose.interfaces.commands.interpreter.discard
+16#5A20_9864_DEEF_071F#  rose.interfaces.commands.interpreter.end_of_input
 16#4008_0844_E79C_44AE#  interface rose.interfaces.commands.lookup
 16#77CE_E810_45A0_52FC#  rose.interfaces.commands.lookup.find(in string) return interface rose.interfaces.processes.launch
 16#5DEB_C0D8_AAC9_12AD#  interface rose.interfaces.commands.map
