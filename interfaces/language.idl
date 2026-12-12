@@ -1,0 +1,18 @@
+--  Commands for programming languages, such as the leander command. Each
+--  language has a package of its own under this one, whose directory in
+--  the library holds what is installed with the language, such as its
+--  standard library (ADR 0060).
+
+package Language
+  with Title       => "Rose languages",
+       Version     => "0.1.0",
+       Copyright   => "Copyright (C) 2018-2026 Fraser Wilson",
+       Authors     => "Fraser Wilson",
+       License     => """
+          License GPLv3+: GNU GPL version 3 or later <https://gnu.org/licenses/gpl.html>.
+          This is free software: you are free to change and redistribute it.
+          There is NO WARRANTY, to the extent permitted by law.
+          """,
+       Help_Footer => "Rose languages: {command} is part of Rose."
+is
+end Language;

@@ -105,7 +105,7 @@ This is how a client that knows only a process and an endpoint id gets a capabil
 === Page Object Capabilities
 
 A page object gives access to a page of memory, or to a range of pages.
-Three endpoints are implemented: `Identity_Map_Page`, which maps the page at its own address; `Map_Device_Range`, which maps a range of device pages at an address in the device window, if none of them is RAM (#582); and `Identity_Map_Range`, which maps a range of device pages in the first megabyte at their own addresses, if none of them is RAM, for DMA (#291, see <<dma-pages>>).
+Three endpoints are implemented: `Identity_Map_Page`, which maps the page at its own address; `Map_Device_Range`, which maps a range of device pages, or as many as the caller asks for from its start, at an address in the device window, if none of them is RAM, and replies with the range's size (#582, #1587); and `Identity_Map_Range`, which maps a range of device pages in the first megabyte at their own addresses, if none of them is RAM, for DMA (#291, see <<dma-pages>>).
 
 ==== Page Object Capability Layout
 

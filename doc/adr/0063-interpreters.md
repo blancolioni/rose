@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-12
-- **Related:** #1554 (the terminal front end, which this decision rescoped), #1556 (cursor keys), #1557 (history), #791 (petal serves the interface), #1575 (script front end), #1576 (sessions), #1577 (`scheme`), #1578 (`leander`), #1579 (Ctrl-C), #1076 (`Interrupt`), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #792 (accepted descendant interfaces), #1347 (call size), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (an argument that accepts descendants, section 6), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
+- **Related:** #1554 (the terminal front end, which this decision rescoped), #1556 (cursor keys), #1557 (history), #791 (petal serves the interface), #1575 (script front end), #1576 (sessions), #1577 (`scheme`), #1578 (`leander`), #1579 (Ctrl-C), #1076 (`Interrupt`), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #1347 (call size), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
 
 ## Context
 
@@ -27,23 +27,31 @@ A program that takes lines serves `Commands.Interpreter`, and never reads the co
 
 ```
 interface Commands.Interpreter is
-   procedure Execute
-     (Line    : String;
-      Console : interface Streams.Stream or Screens.Terminal;
-      Result  : out Execute_Result);
-   --  Run one line. What the line writes, and what it reads, go to
-   --  Console. Result is Done, More (the line is part of a form that
-   --  isn't finished yet), Failed, Interrupted or Finished (the
-   --  interpreter's session is over, for example after `logout`).
+   type Execute_Result is (Done, More, Failed, Interrupted, Finished);
 
-   procedure Complete
-     (Line       : String;
-      Cursor     : Natural;
-      Start      : out Natural;
-      Candidates : out interface Streams.Reader);
-   --  The words that could replace Line (Start .. Cursor - 1), one to a
-   --  line, each followed by the text that goes after it when it is the
-   --  only match: a space, a '/', or nothing.
+   function Execute
+     (Line   : String;
+      Output : interface Streams.Writer)
+      return Execute_Result;
+   --  Run one line, and write what it prints to Output. Done, More (the
+   --  line is part of a form that isn't finished yet), Failed,
+   --  Interrupted, or Finished (the interpreter's session is over, for
+   --  example after `logout`).
+
+   function Complete
+     (Line   : String;
+      Cursor : Natural)
+      return Natural;
+   --  The number of words that could replace the word before Cursor in
+   --  Line. The interpreter keeps them until the next call of Complete.
+
+   function Completion_Start return Natural;
+   --  Where the word that the candidates replace starts in Line.
+
+   function Candidate (Index : Positive) return String;
+   function Candidate_Suffix (Index : Positive) return String;
+   --  A candidate, and the text that goes after it when it is the only
+   --  match: a space, a '/', or nothing.
 
    function Prompt return String;
    --  What to show before the next line: a continuation prompt after
@@ -60,10 +68,12 @@ interface Commands.Interpreter is
 end Commands.Interpreter;
 ```
 
-The exact IDL is fixed when it is implemented. What matters:
+What matters:
 
-- **Output goes to the console it is given, as it is written.** `Execute` doesn't collect the output and return it: a long output would wait for the end, and a call carries at most 4096 bytes (#1347).
-- **The console is a `Stream` or a `Terminal`** (#792, ADR 0012 section 6). A front end that has a terminal gives it, so that a command that needs the screen, such as `kilo`, still gets one. One that doesn't, such as a script runner or a test, gives a stream, and nothing in the interpreter asks which it got except by its type.
+- **`Execute` takes only somewhere to write.** It runs the line and collects nothing itself: the caller decides where the output goes. The terminal front end gives the console's writer; a test, a script runner or an application gives a writer of its own that keeps the text. An interpreter never needs to know which.
+- **Output goes to the writer as it is written.** `Execute` doesn't collect the output and return it: a long output would wait for the end, and a call carries at most 4096 bytes (#1347).
+- **The terminal isn't passed in.** An interpreter that needs one for its own purposes, as petal does for a command such as `kilo`, gets it when it is launched (section 4). The front end and the interpreter take turns with it: the front end doesn't read it while `Execute` runs (section 2).
+- **Completion is asked for in several small calls,** `Complete` and then `Candidate` for each one, as `Common.Tree` gives its entries, rather than as a stream of candidates that the interpreter would have to serve.
 - **Completion is a question, not a callback.** The interpreter knows its language: petal's commands, files and `[root]` names (#791), Scheme's bound symbols. It doesn't know how the candidates are shown.
 - **A form that spans lines is the interpreter's business.** It keeps the unfinished text, returns `More`, and gives a continuation prompt. The front end needs no idea of brackets or quotes.
 
@@ -86,8 +96,10 @@ A **front end** holds an interpreter and a way to reach a person or a script, an
 ### 4. Petal is an interpreter
 
 - **`Execute` runs one line,** as petal's loop body does now: parse, bind, launch, wait, report.
-- **A command with the `Screens.Console` role gets the console from `Execute`,** when it is a terminal. When it is a stream, petal refuses the command, as it refuses one that needs the console in the background (#142).
-- **Petal resets the terminal after such a command,** as it does now.
+- **Output goes to the writer given to `Execute`:** petal binds it as the command's `Standard_Output`, in place of the console's writer.
+- **A command with the `Screens.Console` role gets petal's own console,** the one petal was launched with, as now. Petal launched without one, by a script or an application, refuses such a command, as it refuses one that needs the console in the background (#142).
+- **A command that reads standard input reads petal's own `Standard_Input`,** as now.
+- **Petal resets the terminal after a command that had it,** as it does now.
 - **The startup file is still petal's own.** Petal runs `.petalrc` when it starts, before it serves `Execute`, as it does now, and a non-interactive petal (#1327) needs no front end at all.
 - **Background jobs are unchanged** (#142). Petal collects ended jobs before it answers `Prompt`, as it does before showing a prompt now.
 
@@ -118,14 +130,15 @@ ADR 0059 links Raven into trellis, and trellis calls it directly. That stays as 
 - **Ctrl-C depends on `Interrupt`** (ADR 0006, section 4), which isn't implemented yet. Until it is, a running line can't be stopped from the keyboard, as now.
 - **Each session has one more process,** the front end, and each line costs a call to the interpreter, and each Tab a call to `Complete`. Both are small next to the work of running a command.
 - **Petal's launch changes.** The supervisor and `session` launch petal as a server and wait for the front end. Petal's command IDL gains the `Commands.Interpreter` it serves.
-- **A command that reads standard input** still reads the console given to `Execute`. Typed-ahead input (ADR 0011) goes to the front end while no `Execute` is running, and to the interpreter's command while one is.
+- **A command that reads standard input** still reads the interpreter's own standard input, the console when a session started it. Typed-ahead input (ADR 0011) goes to the front end while no `Execute` is running, and to the interpreter's command while one is.
 
 ## Alternatives considered
 
 - **A line-editing library in every program,** as #1554 planned. Every interpreter links the editor, history and completion display, and stays a client blocked in `Read_Key`, so it can't be replaced. Only a terminal can drive it.
 - **Completion in the console's line discipline,** with the console calling back into the program on Tab. The console would need a cap to every program that reads from it, and would call its own clients.
 - **The interpreter calls the front end** to read a line, passing a completion cap. The front end is shared, but the interpreter is still a client blocked waiting for the user, and the front end has to call back into it for completions while the interpreter's call is open.
-- **`Execute` returns the output.** Simple for a caller that wants the text, but output would arrive only at the end, and is limited by the size of a call. A caller that wants the text gives a stream that collects it.
+- **`Execute` returns the output.** Simple for a caller that wants the text, but output would arrive only at the end, and is limited by the size of a call. A caller that wants the text gives a writer that collects it.
+- **The console passed to `Execute`,** as a `Stream` or a `Terminal`, so that petal could give a terminal to a command such as `kilo`. Every interpreter would have to take a terminal it doesn't use, and an operation can't accept descendants as a command argument can (ADR 0012, section 6). Petal already has the console from its launch.
 - **A pseudo-terminal,** as Unix does: the front end owns a terminal and the program reads it. Rose has no pseudo-terminals, and a byte stream carries no prompt, no completion and no "this form isn't finished", which the front end would have to guess from the bytes.
 - **A separate `Is_Complete` operation** for forms that span lines. The front end would ask before every `Execute`, and the interpreter would parse each form twice.
 
@@ -138,7 +151,7 @@ ADR 0059 links Raven into trellis, and trellis calls it directly. That stays as 
 
 ## Implementation
 
-1. `Commands.Interpreter` in `interfaces/`, and whatever idle needs for it (a `String` result, the `or` of section 1 on an interface's operation), with the terminal front end (#1554).
+1. `Commands.Interpreter` in `interfaces/`, with the terminal front end (#1554).
 2. The terminal front end, with line editing, Ctrl-C at the prompt, Ctrl-D and completion (#1554), then cursor keys (#1556) and history (#1557).
 3. A script front end, and a test of an interpreter through it (#1575).
 4. Petal serves `Commands.Interpreter`, with completion (#791).

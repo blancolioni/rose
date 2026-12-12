@@ -1,0 +1,77 @@
+#!/bin/sh
+# The leander command (#1486): Haskell compiled and run by Leander.
+#
+#   scripts/test-leander [ISO]
+#
+# ISO is the install image, images/rose.iso by default. The test installs
+# Rose on a new disk, boots from it, logs in, and checks that leander
+#
+#   1. evaluates an expression given with -e, and fails, with Leander's
+#      message, when evaluating one fails;
+#   2. runs the main of a module in a file that petal wrote, with
+#      --main, so finding the file in the current directory;
+#   3. as a read-eval-print loop, evaluates an expression and ends at
+#      :quit, giving petal's prompt back.
+#
+# It isn't part of "make test", or of CI. It exits with 0 if everything
+# passed, and keeps the disk image and QEMU's files if anything failed.
+
+ISO=${1:-images/rose.iso}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+command -v qemu-system-i386 > /dev/null || {
+    echo "qemu-system-i386 not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+petal_says () {
+    # petal_says COMMAND PATTERN WHAT: type COMMAND at petal's prompt,
+    # fail with WHAT unless a line that the console writes after it
+    # matches PATTERN within ten minutes, and wait for the prompt again
+    mark=$(console_mark)
+    type_text "$1
+"
+    wait_for_console "$2" 600 "$mark" \
+        || { console_since "$mark" | tail -20; fail "$3"; }
+    wait_for_prompt 120 "$mark" || fail "petal did not prompt after: $1"
+}
+
+install_rose "$ISO"
+start_qemu
+choose_last_entry
+log_in
+
+echo "Evaluating expressions"
+petal_says 'leander -e "sum [1..100]"' "^5050" \
+    "leander -e did not write 5050"
+petal_says 'leander -e "head []"' "^petal: leander: the expression failed" \
+    "an expression that fails did not fail leander"
+console_since "$mark" | grep -a -q "empty list" \
+    || fail "leander did not write why head [] failed"
+
+echo "Running a main"
+petal_says "echo module Hello where > Hello.hs" "" "echo failed"
+petal_says "echo main = print (sum [1..10]) >> Hello.hs" "" "echo failed"
+petal_says "leander --main Hello.hs" "^55" \
+    "leander --main did not write 55"
+
+echo "The read-eval-print loop"
+mark=$(console_mark)
+type_text "leander
+"
+wait_for_console "Prelude> " 600 "$mark" \
+    || { console_since "$mark" | tail; fail "leander did not prompt"; }
+mark=$(console_mark)
+type_text "map (* 2) [1, 2, 3]
+"
+wait_for_console "^\[2,4,6\]" 300 "$mark" \
+    || { console_since "$mark" | tail; fail "the loop did not evaluate"; }
+mark=$(console_mark)
+type_text ":quit
+"
+wait_for_prompt 60 "$mark" || fail "petal did not prompt after :quit"
+
+stop_qemu
+rm -rf "$WORK"
+echo "PASS"

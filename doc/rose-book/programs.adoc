@@ -320,6 +320,32 @@ square
 Raven's sources are the git submodule `src/library/raven/raven`, built as a library for the userland run-time system by `src/library/raven/raven.gpr` (#1510).
 The command is `src/utilities/scheme`; `Scheme_Forms` finds where each typed form ends, and `make test-scheme-forms` tests it on the host.
 
+[#leander]
+== Haskell on Rose: `leander`
+
+`leander` compiles and runs Haskell with Leander, which compiles Haskell to SKI combinators and runs them in Skit, its combinator machine (#1481).
+With no arguments it is a read-eval-print loop:
+
+[source]
+----
+petal> leander
+Prelude> map (* 2) [1, 2, 3]
+[2,4,6]
+Prelude> :quit
+petal> leander -e "sum [1..100]"
+5050
+----
+
+* *An expression.* `-e EXPRESSION` evaluates the expression and writes its value.
+* *A program.* `--main FILE` compiles the module in `FILE`, and the modules it imports, and runs its `main`, of type `IO ()`. Leander wants a module's file named after it: `module Hello` is in `Hello.hs`.
+* *The directory.* The program reads and writes files in the directory that `leander` is given, `-d DIRECTORY`, or in the current directory, and `FILE` is found there. As with `hac`, petal passes the widest view it holds, so under `//home` the program can write.
+* *The library.* The Prelude and the rest of Leander's library are found through `//state`, the package state of `Language.Leander` over its library (ADR 0060). They are installed with their compiled images, so they aren't compiled again; a module of the same name in the package state takes the place of the library's. The images of a program's own modules aren't kept yet (#1571).
+* *Limits and timing.* `-c CELLS` is the machine's size, of eight bytes a cell, 262,144 unless it is given. `-r` times what is evaluated, and writes the machine's statistics after `--main`; in the loop, `:report` writes them.
+* *What fails.* `leander` fails if the expression or the program doesn't compile, or if evaluating it fails; Leander writes why first.
+
+Leander's sources are the git submodule `src/library/leander/leander`, built as a library for the userland run-time system by `src/library/leander/leander.gpr` (#1482).
+The command is `src/utilities/leander`: its main calls `Leander.Run` and `Leander.Repl`, as Leander's own driver does, and `scripts/test-leander` tests it in QEMU.
+
 [#testing-on-the-host]
 == Testing on the Host
 

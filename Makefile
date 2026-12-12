@@ -533,6 +533,7 @@ raven-library: $(USER_RTS_LIB)
 trellis: raven-library
 hac: hac-library
 scheme: raven-library
+leander: leander-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
 boot: kernel
