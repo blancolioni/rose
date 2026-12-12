@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-12
-- **Related:** #1554 (line editing, which this decision changes), #1556 (cursor keys), #1557 (history), #791 (petal's tab completion), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #792 (accepted descendant interfaces), #1347 (call size), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (an argument that accepts descendants, section 6), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
+- **Related:** #1554 (the terminal front end, which this decision rescoped), #1556 (cursor keys), #1557 (history), #791 (petal serves the interface), #1575 (script front end), #1576 (sessions), #1577 (`scheme`), #1578 (`leander`), #1579 (Ctrl-C), #1076 (`Interrupt`), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #792 (accepted descendant interfaces), #1347 (call size), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (an argument that accepts descendants, section 6), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
 
 ## Context
 
@@ -138,11 +138,11 @@ ADR 0059 links Raven into trellis, and trellis calls it directly. That stays as 
 
 ## Implementation
 
-1. `Commands.Interpreter` in `interfaces/`, and whatever idle needs for it (a `String` result, the `or` of section 1 on an interface's operation).
-2. The terminal front end, with line editing, Ctrl-C, Ctrl-D and completion (#1554, rescoped), then cursor keys (#1556) and history (#1557).
-3. A script front end, and a test of an interpreter through it.
+1. `Commands.Interpreter` in `interfaces/`, and whatever idle needs for it (a `String` result, the `or` of section 1 on an interface's operation), with the terminal front end (#1554).
+2. The terminal front end, with line editing, Ctrl-C at the prompt, Ctrl-D and completion (#1554), then cursor keys (#1556) and history (#1557).
+3. A script front end, and a test of an interpreter through it (#1575).
 4. Petal serves `Commands.Interpreter`, with completion (#791).
-5. The console supervisor and `session` launch the interpreter and the front end.
-6. `scheme` serves `Commands.Interpreter` (after #1037), then `leander` (after #1486).
-7. Ctrl-C, when `Interrupt` is implemented (ADR 0006, section 4).
+5. The console supervisor and `session` launch the interpreter and the front end (#1576).
+6. `scheme` serves `Commands.Interpreter` (#1577), then `leander` (#1578, after #1486).
+7. Ctrl-C during `Execute` (#1579), when `Interrupt` is implemented (ADR 0006, section 4; #1076).
 8. The Rose Book: the Petal chapter, where it says how petal reads lines and how a session starts.

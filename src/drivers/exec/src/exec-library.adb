@@ -3,6 +3,7 @@ with Ada.Streams;
 with Ada.Unchecked_Deallocation;
 with System.Storage_Elements;
 
+with Rose.Invocation;
 with Rose.Limits;
 
 with Rose.System_Calls;
@@ -146,6 +147,20 @@ package body Exec.Library is
    --  Delete the caps of Process's registration, without ending it.
 
    procedure Close_Bank (Process : in out Process_Record);
+
+   function Operation_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Index         : Natural)
+      return Rose.Capabilities.Capability;
+   --  The cap for one operation of the object Interface_Cap names.  Exec
+   --  keeps a cap for each live process's bank and registration, so it
+   --  holds only the operations it calls (#1573): restore reads a limited
+   --  number of caps for each process.
+
+   function Bank_Operations
+     (Bank : Rose.Capabilities.Capability)
+      return Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+   --  A client of Bank with Add_Dependent and Get_Usage only.
    --  Delete the caps of Process's bank.
 
    procedure Delete_Caps (Caps : Rose.Capabilities.Capability_Array);
@@ -300,12 +315,21 @@ package body Exec.Library is
       end if;
 
       Process.Program := Id;
-      Process.Bank :=
-        new Rose.Interfaces.Storage.Bank.Client.Bank_Client'
-          (Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank));
 
       --  The process hasn't started, so its bank is there, and a failed
       --  registration means a full store: the program is pinned.
+
+      begin
+         Process.Bank :=
+           new Rose.Interfaces.Storage.Bank.Client.Bank_Client'
+             (Bank_Operations (Bank));
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Rose.System_Calls.Delete_Cap (Bank);
+            Pin (Id);
+            return;
+      end;
+      Rose.System_Calls.Delete_Cap (Bank);
 
       if Register (Process) then
          Processes.Append (Process);
@@ -333,6 +357,41 @@ package body Exec.Library is
       when Rose.Interfaces.Objects.Invocation_Error =>
          return False;
    end Bank_In_Use;
+
+   ---------------------
+   -- Bank_Operations --
+   ---------------------
+
+   function Bank_Operations
+     (Bank : Rose.Capabilities.Capability)
+      return Rose.Interfaces.Storage.Bank.Client.Bank_Client
+   is
+      use Rose.Interfaces.Storage.Bank;
+      Null_Cap      : constant Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Add_Dependent : constant Rose.Capabilities.Capability :=
+        Operation_Cap (Bank, Add_Dependent_Index);
+      Get_Usage     : Rose.Capabilities.Capability;
+   begin
+      begin
+         Get_Usage := Operation_Cap (Bank, Get_Usage_Index);
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Rose.System_Calls.Delete_Cap (Add_Dependent);
+            raise;
+      end;
+      return Result : Client.Bank_Client do
+         Client.Open_Cap_Set
+           (Client          => Result,
+            Reserve_Storage => Null_Cap,
+            Create_Sub_Bank => Null_Cap,
+            Add_Dependent   => Add_Dependent,
+            Get_Usage       => Get_Usage,
+            Destroy         => Null_Cap,
+            Index           => Null_Cap,
+            Observer_Token  => Null_Cap);
+      end return;
+   end Bank_Operations;
 
    ---------------------
    -- Check_Processes --
@@ -769,6 +828,30 @@ package body Exec.Library is
       return Current;
    end Newest;
 
+   -------------------
+   -- Operation_Cap --
+   -------------------
+
+   function Operation_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Index         : Natural)
+      return Rose.Capabilities.Capability
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
+      Rose.System_Calls.Send_Word (Params, Natural (0));
+      Rose.System_Calls.Send_Word (Params, Index);
+      Rose.System_Calls.Send_Word (Params, Natural (1));
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "exec: operation cap";
+      end if;
+      return Rose.Invocation.Sent_Cap (Params, 0);
+   end Operation_Cap;
+
    ------------
    -- Padded --
    ------------
@@ -875,13 +958,26 @@ package body Exec.Library is
            := Process.Bank.Add_Dependent (Signal_Cap);
          Cap       : constant Rose.Capabilities.Capability :=
            Dependent.Dependent_Cap;
+         use Rose.Interfaces.Storage.Dependent;
+         Release   : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         Destroyed : Rose.Capabilities.Capability;
       begin
          if Cap = Rose.Capabilities.Null_Capability then
             return False;
          end if;
-         Process.Dependent :=
-           new Rose.Interfaces.Storage.Dependent.Client.Dependent_Client'
-             (Rose.Interfaces.Storage.Dependent.Client.From_Cap (Cap));
+         begin
+            Release := Operation_Cap (Cap, Release_Index);
+            Destroyed := Operation_Cap (Cap, Destroyed_Index);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Rose.System_Calls.Delete_Cap (Release);
+               Rose.System_Calls.Delete_Cap (Cap);
+               return False;
+         end;
+         Rose.System_Calls.Delete_Cap (Cap);
+         Process.Dependent := new Client.Dependent_Client;
+         Client.Open_Cap_Set (Process.Dependent.all, Release, Destroyed);
       end;
       return True;
    exception
