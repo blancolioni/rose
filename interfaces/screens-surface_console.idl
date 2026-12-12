@@ -24,4 +24,13 @@ interface Screens.Surface_Console : Screens.Lockable_Terminal is
    --  Until then, and if it is never called, the display server has no
    --  settings, and draws its weave.
 
+   procedure Set_System_Directory
+     (System : interface Files.Fixed_Directory);
+   --  The system directory (ADR 0036), from whose library entry the
+   --  console binds the display server's library roles each time it
+   --  launches it (ADR 0062, #1523), whether or not anyone is signed in.
+   --  Init calls this once it has made the library, with
+   --  Set_Display_Settings. Until then, Ctrl+Alt+D says that there is no
+   --  system directory.
+
 end Screens.Surface_Console;

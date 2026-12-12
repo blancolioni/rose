@@ -143,6 +143,11 @@ package body Surface_Console.Server is
      (Item     : in out Console;
       Settings : in out Rose.Interfaces.Common.Tree.Tree_Object'Class);
 
+   overriding procedure Set_System_Directory
+     (Item   : in out Console;
+      System : in out
+        Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class);
+
    overriding function Surface_Console_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability;
@@ -1027,6 +1032,20 @@ package body Surface_Console.Server is
       Surface_Console.Windows.Set_Statistics
         (Statistics.System_Statistics_Cap);
    end Set_Statistics;
+
+   --------------------------
+   -- Set_System_Directory --
+   --------------------------
+
+   overriding procedure Set_System_Directory
+     (Item   : in out Console;
+      System : in out
+        Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Display.Set_System (System.Fixed_Directory_Cap);
+   end Set_System_Directory;
 
    ------------------
    -- Start_Opener --

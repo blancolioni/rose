@@ -3,7 +3,7 @@ command Rose.Core.Run_Self_Tests
     Storage.Storage_Service, Screens.Screen_Service, Caps.Create_Signal, Caps.Cap_Set_Service,
     Processes.Replace_Process, Time.Timer_Service,
     Network.Remote_Hosts_Service, Network.Status_Service,
-    Network.Resolver_Service, Network.HTTP_Service
+    Network.Resolver_Service, Network.HTTP_Service, Language.Raven_Library
   with Summary     => "Run Rose's self tests.",
        Description => """
           Run_Self_Tests runs Rose's self tests, and writes each test's
@@ -12,6 +12,9 @@ command Rose.Core.Run_Self_Tests
           A test that needs a bank, the screen, the Create_Signal cap,
           the cap set server, mem's Replacer, the timer or the
           network is skipped without it, as when it is run from petal.
+          Raven's library, which the library role Language.Raven_Library
+          gives, is passed on to trellis, as the console passes it
+          (#1523).
           """
 is
 end Rose.Core.Run_Self_Tests;

@@ -3,6 +3,8 @@ with Ada.Text_IO;
 
 with Rose.System_Calls;
 
+with Rose.Interfaces.Files.Directory;
+
 with Tests.Registry;
 with Tests.Suite;
 
@@ -25,7 +27,9 @@ procedure Rose.Core.Run_Self_Tests
      .Status_Object'Class;
    Resolver_Service : in out Rose.Interfaces.Network.Resolver
      .Resolver_Object'Class;
-   Http_Service    : in out Rose.Interfaces.Network.Http.Http_Object'Class)
+   Http_Service    : in out Rose.Interfaces.Network.Http.Http_Object'Class;
+   Raven_Library   : in out
+     Rose.Interfaces.Files.Directory.Directory_Object'Class)
 is
    Self_Tests_Failed : exception;
    --  Raised when a test fails, so that the command fails, and its
@@ -60,6 +64,7 @@ begin
    Tests.Registry.Set_Network_Status (Status_Service.Status_Cap);
    Tests.Registry.Set_Resolver (Resolver_Service.Resolver_Cap);
    Tests.Registry.Set_Http (Http_Service.Http_Cap);
+   Tests.Registry.Set_Raven_Library (Raven_Library.Directory_Cap);
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
 

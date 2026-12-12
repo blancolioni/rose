@@ -25,6 +25,13 @@ package Surface_Console.Display is
    --  them once it has made the library. Until then, the display server
    --  is given none.
 
+   procedure Set_System (System : Rose.Capabilities.Capability);
+   --  The system directory, a Fixed_Directory, from whose library entry
+   --  the display server's library roles are bound each time it is
+   --  launched (ADR 0062, #1523). Init gives it once it has made the
+   --  library. Until then, Toggle says that there is no system
+   --  directory.
+
    procedure Set_Lockable;
    --  The console's lock has been given out (#507). From then on, the
    --  console's surface on the display server is the display's lock

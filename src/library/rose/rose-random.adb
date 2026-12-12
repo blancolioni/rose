@@ -8,9 +8,6 @@ package body Rose.Random is
 
    Mixed_State : Unsigned_64 := 0;
 
-   function Has_RDRAND return Boolean;
-   --  CPUID leaf 1 sets ECX bit 30 if the processor has RDRAND.
-
    procedure Hardware_Word
      (Value   : out Unsigned_32;
       Success : out Boolean);
@@ -26,7 +23,7 @@ package body Rose.Random is
 
    procedure Fill (Item : out System.Storage_Elements.Storage_Array) is
       use System.Storage_Elements;
-      Use_Hardware : constant Boolean := Has_RDRAND;
+      Use_Hardware : constant Boolean := Has_Hardware;
    begin
       for I in Item'Range loop
          declare
@@ -66,19 +63,21 @@ package body Rose.Random is
       Success := Carry /= 0;
    end Hardware_Word;
 
-   ----------------
-   -- Has_RDRAND --
-   ----------------
+   ------------------
+   -- Has_Hardware --
+   ------------------
 
-   function Has_RDRAND return Boolean is
+   function Has_Hardware return Boolean is
       Features : Unsigned_32;
    begin
+      --  CPUID leaf 1 sets ECX bit 30 if the processor has RDRAND.
+
       Asm ("movl $1, %%eax" & ASCII.LF & ASCII.HT & "cpuid",
            Outputs  => Unsigned_32'Asm_Output ("=c", Features),
            Clobber  => "eax, ebx, edx",
            Volatile => True);
       return (Features and 2 ** 30) /= 0;
-   end Has_RDRAND;
+   end Has_Hardware;
 
    ----------------
    -- Mixed_Word --

@@ -45,6 +45,8 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Http_Cap            : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
+   Raven_Library_Cap   : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
 
    Shared_Bank     : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
    Shared_Own_Bank : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
@@ -386,6 +388,15 @@ package body Tests.Registry is
       return Shared_Own_Bank'Access;
    end Own_Bank_Client;
 
+   -------------------
+   -- Raven_Library --
+   -------------------
+
+   function Raven_Library return Rose.Capabilities.Capability is
+   begin
+      return Raven_Library_Cap;
+   end Raven_Library;
+
    ------------------
    -- Remote_Hosts --
    ------------------
@@ -526,6 +537,15 @@ package body Tests.Registry is
       Network_Status_Cap := Status;
       Shared_Status.Open (Status);
    end Set_Network_Status;
+
+   -----------------------
+   -- Set_Raven_Library --
+   -----------------------
+
+   procedure Set_Raven_Library (Library : Rose.Capabilities.Capability) is
+   begin
+      Raven_Library_Cap := Library;
+   end Set_Raven_Library;
 
    ----------------------
    -- Set_Remote_Hosts --

@@ -294,6 +294,32 @@ What HAC can't do on Rose:
 HAC's sources are the git submodule `src/utilities/hac/hac`, from the `rose` branch of the fork blancolioni/hac.
 `src/utilities/hac/hac_rose.gpr` builds them with the userland run-time system, with the command's own main, `src/utilities/hac/src/rose-core-hac.adb`, in place of HAC's.
 
+[#scheme]
+== Scheme on Rose: `scheme`
+
+`scheme` is a read-eval-print loop for R7RS-small Scheme, in Raven, a Scheme machine written in Ada (#1037).
+It reads forms, evaluates each one, and writes its value:
+
+[source]
+----
+petal> scheme
+raven-0.1.0, heap of 1048576 cells
+> (define (square x)
+.   (* x x))
+square
+> (square 12)
+144
+----
+
+* *What is defined stays.* The machine is in `scheme`'s memory, which the checkpoints keep, so a `scheme` left running survives a restart of Rose with everything defined in it: there is no image file to save. `scripts/test-scheme` shows it.
+* *Forms.* A form may take several lines, with `.` as the prompt until it ends, and a line may hold several forms. The empty list isn't written, since it is what `display` and the like give. An error is written on standard error, and the loop goes on. An end of file ends `scheme`.
+* *The libraries.* `(scheme base)`, `(scheme write)`, `(scheme cxr)`, `(scheme inexact)` and `(scheme lazy)` are imported at the start, from `//library/language-raven`, which the library role `Language.Raven_Library` gives (ADR 0062).
+* *Limits.* `-h CELLS` is the machine's size, of eight bytes a cell, half of them for what is live. `-s STEPS` stops a form that takes more of the machine's steps, 10,000,000 unless it is given, so that a loop that never ends gives the prompt back; `-s 0` is no limit.
+* *A program from a pipe.* `-q` writes no prompt and no values, only what the forms write: `cat program.scm | scheme -q`.
+
+Raven's sources are the git submodule `src/library/raven/raven`, built as a library for the userland run-time system by `src/library/raven/raven.gpr` (#1510).
+The command is `src/utilities/scheme`; `Scheme_Forms` finds where each typed form ends, and `make test-scheme-forms` tests it on the host.
+
 [#testing-on-the-host]
 == Testing on the Host
 

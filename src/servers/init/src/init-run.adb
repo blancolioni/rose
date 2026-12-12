@@ -284,6 +284,12 @@ package body Init.Run is
       -----------------------
 
       procedure Run_Install_Tests is
+         Raven_Library : constant Rose.Capabilities.Capability :=
+           Init.Library.Package_Directory ("language-raven");
+         --  The self tests' library role (ADR 0062, #1523). There is no
+         --  system directory yet, so no null directory to give if the
+         --  library has no language-raven, and the test of the role
+         --  fails then.
       begin
          --  The self tests run as a command, and init waits for them to
          --  finish before it goes on (#460).
@@ -445,10 +451,14 @@ package body Init.Run is
             Remote_Hosts    => Network_Hosts_Cap,
             Network_Status  => Network_Status_Cap,
             Resolver        => Network_Resolver_Cap,
-            Http            => Http_Cap)
+            Http            => Http_Cap,
+            Raven_Library   => Raven_Library)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);
+         end if;
+         if Raven_Library /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Raven_Library);
          end if;
 
          --  A persistent holder of a user server that init replaces, which
@@ -1276,6 +1286,14 @@ package body Init.Run is
       Init.Library.Give_Display_Settings
         (Surface_Console => Session_Console_Cap,
          Console         => Console_Stream_Cap);
+
+      --  The system directory goes to the console too, which binds
+      --  trellis's library role from its library entry at each
+      --  Ctrl+Alt+D, whether or not anyone is signed in (ADR 0062, #1523).
+
+      Init.Library.Give_System_Directory
+        (Surface_Console => Session_Console_Cap,
+         System          => System_Directory_Cap);
 
       --  The first user, with a home directory (ADR 0003), whose name and
       --  password the person installing types (#456). Init runs only on

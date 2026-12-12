@@ -1,3 +1,4 @@
+with Rose.Libraries;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
 with Rose.Words;
@@ -30,6 +31,11 @@ package body Surface_Console.Display is
    Settings_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The display's default settings, a Tree, from init once it has made
    --  the library (ADR 0051, section 4).
+
+   System_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The system directory, a Fixed_Directory, from init once it has
+   --  made the library (#1523). Trellis's library role is bound from its
+   --  library entry.
 
    Bank_Cap    : Rose.Capabilities.Capability := Null_Cap;
    --  The bank that trellis runs in, below the console's own. Destroying
@@ -125,6 +131,11 @@ package body Surface_Console.Display is
          return;
       end if;
 
+      if System_Cap = Null_Cap then
+         Say ("display: there is no system directory");
+         return;
+      end if;
+
       declare
          Own  : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
                   Rose.Interfaces.Storage.Bank.Client.From_Cap
@@ -142,18 +153,32 @@ package body Surface_Console.Display is
          Served   : Rose.Capabilities.Capability := Null_Cap;
          Lock     : Rose.Capabilities.Capability := Null_Cap;
          Control  : Rose.Capabilities.Capability := Null_Cap;
+
+         --  Trellis's library role, which the console binds as petal
+         --  would, from system's library entry (ADR 0062, #1523).
+
+         Library  : constant Rose.Capabilities.Capability :=
+                      Rose.Libraries.Library_Directory
+                        (System_Cap, "Language.Raven");
       begin
          Rose.Core.Trellis_Client.Call
            (Endpoint        => Launch.Launch_Command (Bank_Cap),
             Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
             Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
             Cap_Set_Service => Service_Cap,
+            Raven_Library   => Library,
             Root            => Surface_Cap,
             Root_Selector   => 1,
             Settings        => Settings_Cap,
             Served          => Served,
             Lock            => Lock,
             Control         => Control);
+
+         --  Trellis has its own copy of the library's cap.
+
+         if Library /= Null_Cap then
+            Rose.System_Calls.Delete_Cap (Library);
+         end if;
 
          --  Control, trellis's Replaceable interface, is for an update
          --  to replace it with, which the update boot does through
@@ -325,6 +350,15 @@ package body Surface_Console.Display is
    begin
       Settings_Cap := Settings;
    end Set_Settings;
+
+   ----------------
+   -- Set_System --
+   ----------------
+
+   procedure Set_System (System : Rose.Capabilities.Capability) is
+   begin
+      System_Cap := System;
+   end Set_System;
 
    ------------
    -- Toggle --

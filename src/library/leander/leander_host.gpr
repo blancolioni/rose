@@ -1,0 +1,90 @@
+--  leander_precompile (#1560), built for the build machine from the same
+--  Leander and Skit sources as leander.gpr builds for Rose, with Skit's
+--  Tagged_32 representation as there. It compiles Leander's standard
+--  library to images, which the install puts beside the sources in
+--  library/language-leander/modules. The top-level Makefile's
+--  host-leander target builds it.
+--
+--  Left out, as in leander.gpr: Leander's own main and command line,
+--  which need wl_lib, its instance of the resources crate, and its self
+--  tests. Leander.Resources is host/leander_resources_host.ads, whose
+--  Resource_Path the program sets.
+
+project Leander_Host is
+
+   for Languages use ("Ada");
+   for Source_Dirs use
+     ("host",
+      "leander/src",
+      "skit/src",
+      "skit/src/representation/tagged_32");
+   for Excluded_Source_Files use
+     ("leander-resources.ads",
+      "leander-driver.adb",
+      "leander-command_line.ads",
+      "leander-command_line.adb",
+      "leander-tests.ads",
+      "leander-tests.adb",
+      "leander-tests-diagnostics.ads",
+      "leander-tests-diagnostics.adb",
+      "leander-tests-escapes.ads",
+      "leander-tests-escapes.adb",
+      "leander-tests-evaluation.ads",
+      "leander-tests-evaluation.adb",
+      "leander-tests-expressions.ads",
+      "leander-tests-expressions.adb",
+      "leander-tests-failures.ads",
+      "leander-tests-failures.adb",
+      "leander-tests-images.ads",
+      "leander-tests-images.adb",
+      "leander-tests-inference.ads",
+      "leander-tests-inference.adb",
+      "leander-tests-integration.ads",
+      "leander-tests-integration.adb",
+      "leander-tests-kinds.ads",
+      "leander-tests-kinds.adb",
+      "leander-tests-lexer.ads",
+      "leander-tests-lexer.adb",
+      "leander-tests-modules.ads",
+      "leander-tests-modules.adb",
+      "leander-tests-prelude.ads",
+      "leander-tests-prelude.adb",
+      "leander-tests-reload.ads",
+      "leander-tests-reload.adb",
+      "leander-tests-schemes.ads",
+      "leander-tests-schemes.adb",
+      "leander-tests-tycons.ads",
+      "leander-tests-tycons.adb",
+      "leander-tests-type_classes.ads",
+      "leander-tests-type_classes.adb",
+      "leander-tests-types.ads",
+      "leander-tests-types.adb",
+      "leander-tests-tyvars.ads",
+      "leander-tests-tyvars.adb");
+   for Object_Dir use "../../../build/host/leander/obj";
+   for Exec_Dir use "../../../build/host/leander";
+   for Main use ("leander_precompile.adb");
+
+   package Naming is
+      for Spec ("Leander.Resources") use "leander_resources_host.ads";
+      for Body ("Leander.Resources") use "leander_resources_host.adb";
+   end Naming;
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   --  As leander.gpr compiles them: Ada 2022 with UTF-8 sources,
+   --  assertions and validity checks, at -Og.
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-fno-strict-aliasing", "-gnat2022", "-gnatW8", "-gnata",
+         "-gnatVa", "-gnatws", "-Og");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end Leander_Host;

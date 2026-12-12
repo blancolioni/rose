@@ -77,4 +77,22 @@ package Init.Library is
    --  because the install copied no settings, Console, a stream, says so,
    --  and the display server draws its weave.
 
+   function Package_Directory
+     (Path : String)
+      return Rose.Capabilities.Capability;
+   --  A new cap on the Directory interface of the library's directory
+   --  Path, a package's, as language-raven, for a library role (ADR
+   --  0062), or the null cap if the library has no such directory. The
+   --  library is read-only all the way down to whoever gets the cap (ADR
+   --  0050, section 3), as the Directory interface has no way to change
+   --  it.
+
+   procedure Give_System_Directory
+     (Surface_Console : Rose.Capabilities.Capability;
+      System          : Rose.Capabilities.Capability);
+   --  Give Surface_Console, the console's published interface, System,
+   --  the system directory's Fixed_Directory, from whose library entry the
+   --  console binds the display server's library roles (ADR 0062, #1523).
+   --  Nothing happens if either is null. System stays init's.
+
 end Init.Library;

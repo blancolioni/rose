@@ -6,6 +6,7 @@ with Ada.Unchecked_Deallocation;
 with Rose.Interfaces.Files.Directory_Names.Client;
 with Rose.Interfaces.Objects;
 
+with Rose.Libraries;
 with Rose.Paths.Directories;
 with Rose.Paths.Text_Files;
 
@@ -159,7 +160,8 @@ package body Rose.Paths is
    procedure Check_Name (Name : String);
    --  Raise Name_Error unless Name can be in the table.
 
-   function Package_Directory (Package_Name : String) return String;
+   function Package_Directory (Package_Name : String) return String
+     renames Rose.Libraries.Package_Directory;
    --  The name of a package's directory in the library: Package_Name in
    --  lower case, with "-" for "." (ADR 0040, section 2).
 
@@ -1037,27 +1039,6 @@ package body Rose.Paths is
       end case;
       Item.Is_Open := True;
    end Open;
-
-   -----------------------
-   -- Package_Directory --
-   -----------------------
-
-   function Package_Directory (Package_Name : String) return String is
-      Result : String (1 .. Package_Name'Length);
-   begin
-      for I in Package_Name'Range loop
-         declare
-            Ch : constant Character := Package_Name (I);
-         begin
-            Result (I - Package_Name'First + 1) :=
-              (if Ch = '.' then '-'
-               elsif Ch in 'A' .. 'Z'
-               then Character'Val (Character'Pos (Ch) + 32)
-               else Ch);
-         end;
-      end loop;
-      return Result;
-   end Package_Directory;
 
    -------------------
    -- Prepare_Write --

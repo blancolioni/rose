@@ -18,4 +18,10 @@ package Tests.Display is
    --  wheel's events don't; and releasing the surface brings the weave
    --  back.
 
+   function Library_Role_Test return Boolean;
+   --  The library role Language.Raven_Library (ADR 0062, #1523), which
+   --  every launcher binds, and which the Display test passes on to
+   --  trellis: its directory is //library/language-raven, and the
+   --  library (scheme base) can be read through it.
+
 end Tests.Display;

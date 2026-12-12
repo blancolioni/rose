@@ -1,0 +1,43 @@
+command Rose.Core.Scheme
+  : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
+    Language.Raven_Library
+  with Summary     => "Read, evaluate and print Scheme, with Raven.",
+       Description => """
+          Scheme is a read-eval-print loop for R7RS-small Scheme, in
+          Raven, a Scheme machine written in Ada (#1037). It reads forms
+          from standard input, evaluates each one, and writes its value,
+          unless the value is the empty list, which is what display and
+          the like give. A form may take several lines, and a line may
+          hold several forms. An error is reported, and the loop goes on.
+          A #!fold-case directive holds until #!no-fold-case.
+
+          What is defined stays in the machine, which is in scheme's
+          memory. A scheme that is left running survives a restart of
+          Rose with everything that was defined in it, with no image file
+          and no save.
+
+          The standard libraries (scheme base), (scheme write), (scheme
+          cxr), (scheme inexact) and (scheme lazy) are imported at the
+          start, from //library/language-raven, which the library role
+          Language.Raven_Library gives. HEAP is the machine's size in
+          cells, of eight bytes: half of them hold what is live, and the
+          library takes about 15,000. A form that takes more than
+          STEP_LIMIT of the machine's steps is stopped, so that a loop
+          that never ends gives the prompt back; 0 is no limit.
+
+          With QUIET, scheme writes no prompt and no values, only what
+          the forms write and the errors, for a program on standard
+          input, as in "cat program.scm | scheme -q".
+          """,
+       Name        => "scheme"
+is
+   Heap : Natural := 1048576
+     with Short_Name => 'h',
+          Help       => "the machine's size in cells";
+   Step_Limit : Natural := 10000000
+     with Short_Name => 's',
+          Help       => "the most steps a form may take, or 0 for no limit";
+   Quiet : Boolean := False
+     with Short_Name => 'q',
+          Help       => "write no prompt and no values";
+end Rose.Core.Scheme;
