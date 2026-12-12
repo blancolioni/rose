@@ -9,8 +9,12 @@ package Rose.Kernel.Capabilities.Pages is
    Map_Device_Range   : constant Rose.Objects.Endpoint_Index := 2;
    --  A range of device pages (#582).  Data word 0 is a page-aligned
    --  address in the device window (Device_Window_Base ..
-   --  Device_Window_Bound), and the whole range is mapped there, writable
-   --  and not executable, if it fits.  A page that is RAM is refused.
+   --  Device_Window_Bound), and the range is mapped there, writable and
+   --  not executable, if it fits.  Data word 1, if it is sent, is how
+   --  many of the range's pages to map, from its start; otherwise the
+   --  whole range is.  A page that is RAM is refused.  The reply's data
+   --  word 0 is the number of pages in the range, so that its holder
+   --  knows how much it can map (#1587).
 
    Identity_Map_Range : constant Rose.Objects.Endpoint_Index := 3;
    --  A range of device pages in the first megabyte (#291), mapped at

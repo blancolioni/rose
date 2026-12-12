@@ -49,12 +49,18 @@ package body Rose.Kernel.Capabilities.Pages is
                First_Page : constant Physical_Page_Address :=
                               Physical_Page_Address
                                 (Range_Id mod 2 ** 32);
-               Page_Count : constant Word :=
-                              Word (Range_Id / 2 ** 32);
-               Address    : constant Word := Params.Data (0);
-               Valid      : Boolean :=
+               Range_Pages : constant Word :=
+                               Word (Range_Id / 2 ** 32);
+               Address     : constant Word := Params.Data (0);
+               Page_Count  : constant Word :=
+                               (if Params.Control.Flags (Send_Words)
+                                  and then Params.Control.Last_Sent_Word = 1
+                                then Params.Data (1)
+                                else Range_Pages);
+               Valid       : Boolean :=
                               Params.Control.Flags (Send_Words)
-                              and then Params.Control.Last_Sent_Word = 0
+                              and then Params.Control.Last_Sent_Word <= 1
+                              and then Page_Count <= Range_Pages
                               and then Address mod Physical_Page_Bytes = 0
                               and then Address >= Device_Window_Base
                               and then Address < Device_Window_Bound
@@ -90,7 +96,10 @@ package body Rose.Kernel.Capabilities.Pages is
                         User          => True);
                   end loop;
 
-                  Params.Control.Flags := (Reply => True, others => False);
+                  Params.Control.Flags :=
+                    (Reply => True, Send_Words => True, others => False);
+                  Params.Control.Last_Sent_Word := 0;
+                  Params.Data (0) := Range_Pages;
                else
                   Rose.Kernel.Processes.Return_Error (Params, Request_Error);
                end if;
