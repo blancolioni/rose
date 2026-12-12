@@ -1,0 +1,124 @@
+#!/bin/sh
+# The scheme command (#1037): Raven's own tests in it, and a Scheme
+# machine that survives a restart.
+#
+#   scripts/test-scheme [ISO]
+#
+# ISO is the install image, images/rose.iso by default. The test installs
+# Rose on a new disk, and boots from it twice:
+#
+#   1. logs in, and pipes Raven's own Scheme test suite into scheme -q,
+#      with no step limit, which has to pass every test but two that
+#      #1569 fixes, with no error.
+#      Then it starts scheme at the prompt, evaluates a form, a
+#      definition that takes two lines, two forms on one line that
+#      write, and a variable that set! changes, and checks that an
+#      undefined name and a loop that never ends are reported and give
+#      the prompt back. It waits for a checkpoint, with scheme still
+#      running, and stops the machine;
+#   2. unlocks the restored session, which is still in scheme, and finds
+#      the procedure and the variable as they were: the machine is in
+#      scheme's memory, which the checkpoint kept, and scheme wasn't
+#      launched again. An end of file ends scheme, and petal runs a
+#      command.
+#
+# It isn't part of "make test", or of CI. It exits with 0 if everything
+# passed, and keeps the disk image and QEMU's files if anything failed.
+
+ISO=${1:-images/rose.iso}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+command -v qemu-system-i386 > /dev/null || {
+    echo "qemu-system-i386 not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+scheme_says () {
+    # scheme_says TEXT PATTERN WHAT: type TEXT at scheme's prompt, and
+    # fail with WHAT unless a line that the console writes after it
+    # matches PATTERN within five minutes
+    mark=$(console_mark)
+    type_text "$1
+"
+    wait_for_console "$2" 300 "$mark" \
+        || { console_since "$mark"; fail "$3"; }
+}
+
+install_rose "$ISO"
+
+echo "Boot 1: Raven's tests, and a session in scheme"
+start_qemu
+choose_last_entry
+log_in
+
+echo "Running Raven's Scheme test suite in scheme"
+mark=$(console_mark)
+type_text "cat //library/rose-core-tests/raven/test-suite.scm | scheme -q -s 0
+"
+wait_for_console "^Tests: [0-9]*, Passed: [0-9]*, Failed: [0-9]*" 3600 \
+    "$mark" || {
+    console_since "$mark" | tail -20
+    fail "Raven's test suite did not finish in scheme"
+}
+console_since "$mark" | grep -a "^Tests: " | tail -1
+# Two of Raven's tests fail on Rose until #1569: each writes 0.1 + 0.2,
+# whose 17th digit the run-time system's Long_Float images round wrongly
+# on i686. Every other test has to pass.
+known_failures="^FAIL  0.1 is the double 0.1: \|^FAIL  a boxed double survives a collection: "
+unexpected=$(console_since "$mark" | grep -a "^FAIL" \
+    | grep -v -- "$known_failures")
+[ -z "$unexpected" ] || {
+    echo "$unexpected" | head -20
+    fail "Raven's test suite failed in scheme"
+}
+if console_since "$mark" | grep -a -q "^error: "; then
+    console_since "$mark" | grep -a "^error: " | head
+    fail "scheme reported an error in Raven's test suite"
+fi
+wait_for_prompt 60 "$mark" \
+    || fail "petal did not prompt again after the test suite"
+
+echo "Defining in scheme"
+scheme_says "scheme" "^raven-" "scheme did not start"
+scheme_says "(* 6 7)" "^42" "scheme did not evaluate (* 6 7)"
+scheme_says "(define (square x)
+  (* x x))" "^square" "a definition on two lines was not evaluated"
+scheme_says "(define counter 0)" "^counter" "counter was not defined"
+scheme_says "(set! counter (+ counter 1))" "^1" "set! did not change counter"
+scheme_says '(display "two") (display "words")' "^twowords" \
+    "two forms on a line did not both write"
+scheme_says "undefined-name" "^error: undefined: undefined-name" \
+    "an undefined name was not reported"
+scheme_says "(let loop () (loop))" "^error: stopped after" \
+    "a loop that never ends was not stopped"
+scheme_says "(square 12)" "^144" "scheme stopped after the errors"
+
+echo "Waiting for a checkpoint with scheme running"
+wait_for_checkpoint 300 || fail "no checkpoint with scheme running"
+stop_qemu
+mv "$WORK/serial" "$WORK/boot1-serial"
+
+echo "Boot 2: the session is restored, still in scheme"
+start_qemu
+choose_last_entry
+unlock
+if grep -a -q "create process [0-9]*/scheme" "$WORK/serial"; then
+    fail "scheme was launched again, not restored"
+fi
+scheme_says "(square 13)" "^169" "square did not survive the restart"
+scheme_says "(+ counter 100)" "^101" "counter did not survive the restart"
+scheme_says "(set! counter (+ counter 1))" "^2" \
+    "counter could not be changed after the restart"
+
+echo "Ending scheme"
+mark=$(console_mark)
+press ctrl-d
+wait_for_prompt 60 "$mark" || fail "an end of file did not end scheme"
+type_text "echo after scheme
+"
+wait_for "^after scheme" 30 || fail "petal did not run a command after scheme"
+stop_qemu
+
+rm -rf "$WORK"
+echo "PASS"
