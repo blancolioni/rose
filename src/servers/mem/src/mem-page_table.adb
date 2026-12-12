@@ -865,6 +865,15 @@ package body Mem.Page_Table is
       Sweep (False, Try_Page, Position);
    end Sweep_Clean_Pages;
 
+   ----------------
+   -- Table_Size --
+   ----------------
+
+   function Table_Size return Natural is
+   begin
+      return Natural (Table_Last);
+   end Table_Size;
+
    ---------------------
    -- Virtual_Address --
    ---------------------
