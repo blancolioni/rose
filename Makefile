@@ -86,7 +86,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -306,6 +306,22 @@ test-aragain:
 test-scheme-forms:
 	cd src/utilities/scheme/tests && gprbuild -q -P scheme_tests.gpr \
 	    && ./build/test_scheme_forms
+
+# The tests of the terminal front end's editing (#1554, ADR 0063):
+# Rose.Line_Editors with a terminal that plays keys and an interpreter
+# with a few words, on the host, with the user target's interface
+# packages, which idle generates first. CI runs them.
+
+LINE_EDITOR_TESTS=src/library/line_editor_tests
+
+test-line-editor:
+	rm -rf $(LINE_EDITOR_TESTS)/build/generated
+	mkdir -p $(LINE_EDITOR_TESTS)/build/generated
+	$(IDLE) --target user -I interfaces \
+	    -o $(LINE_EDITOR_TESTS)/build/generated interfaces/*.idl
+	cd $(LINE_EDITOR_TESTS) \
+	    && gprbuild -q -P line_editor_tests.gpr \
+	    && ./build/test_line_editor
 
 # The tests of the surfaces' event queue, of the display server's
 # layout (#583) and workspaces (#1474), and of where it draws a

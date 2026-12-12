@@ -1,0 +1,55 @@
+--  A program that takes lines, one at a time, from a front end (ADR
+--  0063): petal, a REPL, or anything else that reads a line, acts on it,
+--  and prints something. The interpreter never reads the console itself.
+--  A front end does the reading: the terminal front end edits each line
+--  at the console, and a script or a test sends lines of its own.
+
+interface Commands.Interpreter is
+
+   type Execute_Result is (Done, More, Failed, Interrupted, Finished);
+
+   function Execute
+     (Line   : String;
+      Output : interface Streams.Writer)
+      return Execute_Result;
+   --  Run one line, and write what it prints to Output, as it is printed.
+   --  Done when it has run, More when the line is part of a form that
+   --  isn't finished yet, Failed when it failed (the reason is written to
+   --  Output), Interrupted when it was interrupted, and Finished when the
+   --  interpreter's session is over, for example after logout. Line has
+   --  no line break.
+
+   function Prompt return String;
+   --  What to show before the next line: a continuation prompt after
+   --  Execute returned More.
+
+   function Complete
+     (Line   : String;
+      Cursor : Natural)
+      return Natural;
+   --  The number of words that could replace the word that ends before
+   --  Cursor in Line, counted from 0. The interpreter keeps them until
+   --  the next call of Complete.
+
+   function Completion_Start return Natural;
+   --  Where the word that the candidates replace starts in Line, counted
+   --  from 0.
+
+   function Candidate (Index : Positive) return String;
+   --  A candidate, from 1 to the number that Complete returned.
+
+   function Candidate_Suffix (Index : Positive) return String;
+   --  What goes after the candidate when it is the only match: a space,
+   --  a '/', or nothing.
+
+   procedure Discard;
+   --  Forget a form that isn't finished, as when Ctrl-C is typed at a
+   --  continuation prompt.
+
+   procedure End_Of_Input;
+   --  The user ended the input at the prompt (ADR 0011). The
+   --  interpreter's next Execute returns Finished, or it carries on, as
+   --  it chooses: a front end calls Execute with an empty line next, to
+   --  find out.
+
+end Commands.Interpreter;

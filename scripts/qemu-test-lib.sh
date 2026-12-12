@@ -623,6 +623,40 @@ check_keytest () {
     wait_for "> echo editing" 20 || fail "line editing is not back on"
 }
 
+check_line_editor () {
+    # Edit lines with the terminal front end (#1554, ADR 0063), through
+    # line_editor_test, whose interpreter knows apple, applet, banana and
+    # docs: complete one match, list several on a second Tab, delete a
+    # word with Ctrl-W, throw a line away with Ctrl-C, and end with
+    # Ctrl-D. Then check that line editing is back on at petal's prompt.
+    type_text "line_editor_test
+"
+    wait_for "^line>" 30 || fail "line_editor_test did not start"
+    type_text "ba"
+    press tab
+    type_text "
+"
+    wait_for "^ran banana" 20 || fail "Tab did not complete one match"
+    type_text "app"
+    press tab
+    press tab
+    wait_for "^apple  *applet" 20 || fail "a second Tab did not list"
+    press ctrl-u
+    type_text "one two"
+    press ctrl-w
+    type_text "three
+"
+    wait_for "^ran one three" 20 || fail "Ctrl-U or Ctrl-W did not edit"
+    type_text "abc"
+    press ctrl-c
+    wait_for "^line> abc^C" 20 || fail "Ctrl-C did not throw the line away"
+    press ctrl-d
+    sleep 3
+    type_text "echo edited
+"
+    wait_for "> echo edited" 20 || fail "line editing is not back on"
+}
+
 check_kilo () {
     # Edit a new file with kilo (#735): type a line, save it with Ctrl-S,
     # quit with Ctrl-Q, and check the file with cat. Then add a second
