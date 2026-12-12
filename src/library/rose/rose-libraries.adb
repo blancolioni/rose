@@ -1,3 +1,4 @@
+with Rose.Invocation;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Files.Directory.Client;
@@ -40,6 +41,20 @@ package body Rose.Libraries is
    --  A new cap on the Directory interface of the directory Name in
    --  System, or the null cap if System has no directory called Name.
 
+   procedure Open_Lookup
+     (Client : out Fixed_Clients.Fixed_Directory_Client;
+      System : Rose.Capabilities.Capability);
+   --  Open Client with only the operations System_Entry calls.  The
+   --  client doesn't hold System, so closing it leaves System with the
+   --  caller: a client from the generated Open holds System, and its
+   --  Close deletes it (#1588).
+
+   function Operation_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Index         : Natural)
+      return Rose.Capabilities.Capability;
+   --  The cap for one operation of the object Interface_Cap names.
+
    -----------------------
    -- Library_Directory --
    -----------------------
@@ -57,7 +72,12 @@ package body Rose.Libraries is
          return Null_Cap;
       end if;
 
-      Fixed_Clients.Open (Client, System);
+      begin
+         Open_Lookup (Client, System);
+      exception
+         when Invocation_Error =>
+            return Null_Cap;
+      end;
 
       Library := System_Entry (Client, Library_Name);
       if Library /= Null_Cap then
@@ -75,6 +95,72 @@ package body Rose.Libraries is
       Fixed_Clients.Close (Client);
       return Result;
    end Library_Directory;
+
+   -----------------
+   -- Open_Lookup --
+   -----------------
+
+   procedure Open_Lookup
+     (Client : out Fixed_Clients.Fixed_Directory_Client;
+      System : Rose.Capabilities.Capability)
+   is
+      package Fixed renames Rose.Interfaces.Files.Fixed_Directory;
+      Find_Entry      : Rose.Capabilities.Capability := Null_Cap;
+      Entry_File_Kind : Rose.Capabilities.Capability := Null_Cap;
+      Get_Directory   : Rose.Capabilities.Capability := Null_Cap;
+   begin
+      Find_Entry := Operation_Cap (System, Fixed.Find_Entry_Index);
+      Entry_File_Kind := Operation_Cap (System, Fixed.Entry_File_Kind_Index);
+      Get_Directory := Operation_Cap (System, Fixed.Get_Directory_Index);
+      Fixed_Clients.Open_Cap_Set
+        (Client              => Client,
+         Entry_Count         => Null_Cap,
+         Entry_Name          => Null_Cap,
+         Entry_Kind_Of       => Null_Cap,
+         Find_Entry          => Find_Entry,
+         Get_Branch          => Null_Cap,
+         Get_Leaf            => Null_Cap,
+         Created             => Null_Cap,
+         Modified            => Null_Cap,
+         Entry_File_Kind     => Entry_File_Kind,
+         Entry_Size          => Null_Cap,
+         Entry_Created       => Null_Cap,
+         Entry_Modified      => Null_Cap,
+         Get_Ordinary_File   => Null_Cap,
+         Get_Directory       => Get_Directory,
+         Get_Special_Reader  => Null_Cap,
+         Get_Writable_File   => Null_Cap,
+         Get_Fixed_Directory => Null_Cap,
+         Get_Special_File    => Null_Cap);
+   exception
+      when Invocation_Error =>
+         Rose.System_Calls.Delete_Cap (Find_Entry);
+         Rose.System_Calls.Delete_Cap (Entry_File_Kind);
+         raise;
+   end Open_Lookup;
+
+   -------------------
+   -- Operation_Cap --
+   -------------------
+
+   function Operation_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Index         : Natural)
+      return Rose.Capabilities.Capability
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
+      Rose.System_Calls.Send_Word (Params, Natural (0));
+      Rose.System_Calls.Send_Word (Params, Index);
+      Rose.System_Calls.Send_Word (Params, Natural (1));
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         raise Invocation_Error with "Rose.Libraries: operation cap";
+      end if;
+      return Rose.Invocation.Sent_Cap (Params, 0);
+   end Operation_Cap;
 
    -----------------------
    -- Package_Directory --

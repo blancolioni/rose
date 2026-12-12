@@ -11,11 +11,11 @@ package body Mem.Shared_Pages is
    use type Rose.Addresses.Physical_Page_Address;
    use type Rose.Objects.Object_Id;
 
-   Max_Shared_Pages : constant := 8192;
-   --  32 MB of shared pages: ten full-screen 1024 x 768 buffers of 32-bit
-   --  pixels, for the screen and the display server's surfaces, with
-   --  room for a resize, while a surface's old and new buffers both
-   --  exist (#583).
+   Max_Shared_Pages : constant := 16384;
+   --  64 MB of shared pages: eight full-screen 1920 x 1080 buffers of
+   --  32-bit pixels (#1586), or twenty 1024 x 768 ones, for the screen
+   --  and the display server's surfaces, with room for a resize, while a
+   --  surface's old and new buffers both exist (#583).
 
    type Shared_Page is
       record
@@ -45,7 +45,7 @@ package body Mem.Shared_Pages is
    By_Physical_Base : constant := 16#1310_0000#;
    Released_Base    : constant := 16#1320_0000#;
 
-   --  Each table has 1 MB, and the largest, Table, needs 8192 entries of
+   --  Each table has 1 MB, and the largest, Table, needs 16384 entries of
    --  under 32 bytes each.
 
    Table : Shared_Page_Array
