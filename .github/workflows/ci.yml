@@ -148,6 +148,9 @@ jobs:
       - name: Test aragain's Z-machine
         run: make test-aragain
 
+      - name: Test where the scheme command's forms end
+        run: make test-scheme-forms
+
       - name: Test the surfaces' event queue
         run: make test-surfaces
 
