@@ -227,6 +227,18 @@ rose-core-tests/Notes.txt                library  copy  test_only
 rose-core-tests/modules/Greeting.txt     library  copy  test_only
 rose-core-tests/modules/deep/Inner.txt   library  copy  test_only
 
+# Raven's Scheme libraries, in the directory of the package Language.Raven
+# (ADR 0062, #1524). A command that links Raven declares the library role
+# Language.Raven_Library and reads them from //library/language-raven.
+
+language-raven/scheme/base.scm           library  copy
+language-raven/scheme/cxr.scm            library  copy
+language-raven/scheme/inexact.scm        library  copy
+language-raven/scheme/lazy.scm           library  copy
+language-raven/scheme/write.scm          library  copy
+language-raven/raven/base.scm            library  copy
+language-raven/raven/base-impl.scm       library  copy
+
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR
 # 0060, #1483). The files are Leander's share/leander/modules, each with

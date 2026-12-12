@@ -47,7 +47,7 @@ COMMANDS=rose-core streams-standard_input streams-standard_output \
     users-rights_admin_service storage-storage_service \
     caps-create_signal screens-screen_service caps-cap_set_service \
     processes-replace_process files-system_directory files-package_state \
-    files-package_library core-tests_library
+    files-package_library core-tests_library language-raven_library
 
 SOURCES=$(IDL:%=../../../../interfaces/%.idl)
 COMMAND_SOURCES=$(COMMANDS:%=../../../../interfaces/%.idl)

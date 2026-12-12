@@ -24,6 +24,12 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The state test's files are in its package's directory, rose-core-tests
 # (ADR 0060), copied from the test's source directory.
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
+# Raven's Scheme libraries are in the directory of the package
+# Language.Raven, language-raven, which the library role
+# Language.Raven_Library binds (ADR 0062, #1524), copied from the raven
+# submodule's share/raven/libraries.
+RAVEN_LIBRARY=scheme/base.scm scheme/cxr.scm scheme/inexact.scm \
+    scheme/lazy.scm scheme/write.scm raven/base.scm raven/base-impl.scm
 # Leander's standard library is in the directory of the leander command's
 # package, Language.Leander (#1483, ADR 0060), copied from the Leander
 # submodule's share/leander/modules.
@@ -38,6 +44,7 @@ LEANDER_IMAGE_DIR=build/leander-images
 LEANDER_PRECOMPILE=build/host/leander/leander_precompile
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
+    $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
     $(addprefix language-leander/modules/,$(LEANDER_IMAGES))
 GENERATED_LIBRARY_DIR=build/library-generated
@@ -411,6 +418,11 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 	python3 ./scripts/png-to-qoi.py $< $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(GENERATED_LIBRARY_DIR)/language-raven/%: \
+    src/library/raven/raven/share/raven/libraries/%
 	mkdir -p $(dir $@)
 	cp $< $@
 

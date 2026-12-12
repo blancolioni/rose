@@ -727,6 +727,24 @@ type_text "state_test second
 wait_for_console "^state test passed: second" 60 "$mark" \
     || { console_since "$mark"; fail "state_test second failed"; }
 
+# Raven's Scheme libraries (#1524) are installed in the directory of the
+# package Language.Raven, which a command that links Raven reads through
+# its library role Language.Raven_Library. Running Raven on Rose is
+# #1037's test; this checks that the files are there.
+echo "Raven's Scheme libraries"
+mark=$(console_mark)
+type_text "list //library/language-raven/scheme
+"
+wait_for_console "^base.scm  *ordinary_file " 30 "$mark" \
+    || { console_since "$mark"; fail "(scheme base) is not installed"; }
+type_text "cat //library/language-raven/scheme/base.scm
+"
+wait_for_console "^;;  (scheme base): the R7RS base library" 30 "$mark" \
+    || { console_since "$mark"; fail "(scheme base) is not readable"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    fail "petal reported an error reading Raven's libraries"
+fi
+
 # HAC (#1332) compiles and runs the Ada programs in
 # //library/samples/hac. With -d, hac uses the library directory, which
 # it can only read: greet.adb withs Greetings, which hac finds beside it,
