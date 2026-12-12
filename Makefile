@@ -86,7 +86,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -322,6 +322,14 @@ test-line-editor:
 	cd $(LINE_EDITOR_TESTS) \
 	    && gprbuild -q -P line_editor_tests.gpr \
 	    && ./build/test_line_editor
+
+# The tests of the blocks of the userland run-time system's malloc,
+# Rose.Heap_Blocks (#1561), on the host.
+
+test-heap-blocks:
+	cd src/library/kernelapi/heap_blocks_tests \
+	    && gprbuild -q -P heap_blocks_tests.gpr \
+	    && ./build/test_heap_blocks
 
 # The tests of the surfaces' event queue, of the display server's
 # layout (#583) and workspaces (#1474), and of where it draws a

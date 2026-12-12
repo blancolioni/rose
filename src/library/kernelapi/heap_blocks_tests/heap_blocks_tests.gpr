@@ -1,0 +1,25 @@
+project Heap_Blocks_Tests is
+
+   --  The tests of the blocks of the userland run-time system's malloc,
+   --  Rose.Heap_Blocks (#1561), built and run on the host with its own
+   --  GNAT and run-time system: "make test-heap-blocks" at the top.
+   --  Rose.Heap_Blocks needs nothing from Rose.
+
+   for Source_Dirs use (".", "../system-calls-user", "../../../base");
+   for Source_Files use
+     ("test_heap_blocks.adb", "rose.ads",
+      "rose-heap_blocks.ads", "rose-heap_blocks.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_heap_blocks.adb");
+
+   --  -gnatwJ: Rose.Heap_Blocks is written in Ada 2012, as the run-time
+   --  system is built, so its aggregates use () rather than [].
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-O2", "-gnat2022", "-gnata", "-gnato", "-gnatwael",
+         "-gnatwJ", "-gnatVa", "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Heap_Blocks_Tests;
