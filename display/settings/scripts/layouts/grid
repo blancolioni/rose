@@ -1,0 +1,27 @@
+;; The windows in rows, as many columns as rows or one more, the master
+;; at the top left.
+
+(import (scheme base))
+
+(define-layout 'grid
+  (lambda (x y width height count)
+    (if (= count 0)
+        '()
+        (let* ((columns (let loop ((c 1))
+                          (if (>= (* c c) count) c (loop (+ c 1)))))
+               (rows (quotient (+ count columns -1) columns))
+               (each-width (quotient (- width (* (- columns 1) gutter))
+                                     columns))
+               (each-height (quotient (- height (* (- rows 1) gutter))
+                                      rows)))
+          (let loop ((i 0))
+            (if (= i count)
+                '()
+                (cons (list (+ i 1)
+                            (+ x (* (remainder i columns)
+                                    (+ each-width gutter)))
+                            (+ y (* (quotient i columns)
+                                    (+ each-height gutter)))
+                            each-width
+                            each-height)
+                      (loop (+ i 1)))))))))

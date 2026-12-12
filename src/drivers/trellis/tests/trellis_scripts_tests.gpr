@@ -1,0 +1,42 @@
+with "../../../library/raven/raven_host.gpr";
+
+project Trellis_Scripts_Tests is
+
+   --  The tests of trellis's scripts (#1475), built and run on the host
+   --  with its own GNAT and run-time system, and Raven built for it:
+   --
+   --     gprbuild -P trellis_scripts_tests.gpr
+   --     ./build/test_trellis_scripts
+   --
+   --  or "make test-surfaces" at the top, which first generates the
+   --  scheme library that Raven is built with. The test reads the
+   --  installed scripts from display/settings at the top of the tree.
+
+   for Source_Dirs use
+     (".", "../src", "../../../base", "../../../library/rose");
+   for Source_Files use
+     ("test_trellis_scripts.adb",
+      "rose.ads",
+      "rose-words.ads",
+      "rose-keys.ads",
+      "trellis_layout.ads",
+      "trellis_layout.adb",
+      "trellis_scripts.ads",
+      "trellis_scripts.adb",
+      "trellis_workspaces.ads",
+      "trellis_workspaces.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_trellis_scripts.adb");
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Trellis_Scripts_Tests;

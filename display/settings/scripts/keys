@@ -1,0 +1,61 @@
+;; Trellis's key bindings (ADR 0059, section 4). Trellis calls
+;; (on-key key modifiers) for each key typed with Control and Alt, with
+;; the key's code and modifiers as Rose.Keys gives them, and does the
+;; actions it asks for when it returns. A key it asks for nothing on
+;; goes to the focused window, as one that asks for (pass) does.
+
+(import (scheme base))
+
+;; Rose.Keys: named keys come after the last code point, and the
+;; modifiers are bits.
+
+(define key-up #x110000)
+(define key-down #x110001)
+
+(define (shifted? modifiers) (odd? modifiers))
+
+;; With Control, a letter comes as its control code, Ctrl+W as 23, and
+;; with Shift as a capital. Char is the lower-case letter.
+
+(define (key? key char) (= key (char->integer char)))
+
+(define (letter? key char)
+  (let ((code (char->integer char)))
+    (or (= key code) (= key (- code 32)) (= key (remainder code 32)))))
+
+;; The workspace of a digit key, 1 to 9, or #f. Shift makes the digits
+;; into these in the US layout, the only one that ps2 has.
+
+(define shifted-digits "!@#$%^&*(")
+
+(define (digit-of key)
+  (and (>= key (char->integer #\1)) (<= key (char->integer #\9))
+       (- key (char->integer #\0))))
+
+(define (shifted-digit-of key)
+  (let loop ((i 0))
+    (cond ((= i 9) #f)
+          ((key? key (string-ref shifted-digits i)) (+ i 1))
+          (else (loop (+ i 1))))))
+
+;; The master's share of the width, in hundredths, kept from 10 to 90.
+
+(define (adjust-ratio by)
+  (set-parameter 'ratio (max 10 (min 90 (+ (parameter 'ratio 50) by)))))
+
+(define (on-key key modifiers)
+  (let ((shifted (shifted? modifiers))
+        (digit (digit-of key))
+        (shifted-digit (shifted-digit-of key)))
+    (cond ((= key key-down) (if shifted (swap-next) (focus-next)))
+          ((= key key-up) (if shifted (swap-previous) (focus-previous)))
+          ((or (= key 10) (= key 13))
+           (if shifted (swap-master) (new-terminal)))
+          ((key? key #\space) (next-layout))
+          ((or (key? key #\[) (key? key #\{)) (adjust-ratio -5))
+          ((or (key? key #\]) (key? key #\})) (adjust-ratio 5))
+          ((letter? key #\w) (close))
+          ((letter? key #\q) (reload))
+          (digit (if shifted (shift-to digit) (view digit)))
+          (shifted-digit (shift-to shifted-digit))
+          (else (pass)))))

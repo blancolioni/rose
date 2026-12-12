@@ -17,6 +17,13 @@ DRIVERS=command ps2 exec file records directory null_stream kinds vga-console cl
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
     display/settings/background/colour \
     display/settings/background/placement \
+    display/settings/layouts \
+    display/settings/scripts/keys \
+    display/settings/scripts/library/layouts \
+    display/settings/scripts/layouts/full \
+    display/settings/scripts/layouts/grid \
+    display/settings/scripts/layouts/tall \
+    display/settings/scripts/layouts/wide \
     $(wildcard samples/hac/*.ad[sb])
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
@@ -348,6 +355,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
+	    && ./build/test_trellis_scripts
 
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle
@@ -544,6 +554,7 @@ $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
+trellis: raven-library
 hac: hac-library
 scheme: raven-library
 leander: leander-library

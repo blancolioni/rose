@@ -53,9 +53,14 @@ The workspace's layout says where its windows go:
 * *Tall,* which a workspace starts with, puts the master on the left, and the other windows on the right, one above the other, sharing its height.
   The master has half the width to start with, and Ctrl+Alt+[ and Ctrl+Alt+] change its share by a twentieth, from a tenth to nine tenths.
   A gutter of 4 pixels separates the windows, and shows the background (see <<The Background>>).
+* *Wide* is tall on its side: the master along the top, and the other windows side by side below it.
 * *Full* gives the focused window the whole screen, and shows no other.
+* *Grid* puts the windows in rows, with as many columns as rows or one more, and the master at the top left.
 
-A window is never narrower or shorter than 32 pixels: where tall's windows would be, the workspace is shown full.
+Ctrl+Alt+Space changes the shown workspace's layout to the next one in the `layouts` setting, `tall wide full grid`, and from the last back to the first.
+The layouts are Scheme scripts (see <<Trellis's Scripts>>), and trellis has tall and full built in, which it uses when the scripts can't be loaded.
+
+A window is never narrower or shorter than 32 pixels: where a layout's windows would be, trellis shows the workspace full instead.
 A window that the layout doesn't place, or that is on a workspace that isn't shown, isn't drawn, but it keeps its size and what it drew, and is drawn again when it is shown.
 A display has 64 windows at most (#1479).
 
@@ -144,7 +149,7 @@ The console destroys the bank of the last run before it runs the script again, a
 Control and Alt together are the display's modifier.
 Trellis acts on the chords in the first table itself, and no window sees them, except while the display is locked (see <<Locked after a Restore>>).
 It gives every other key to the focused window, chords with Control and Alt among them.
-These are trellis's built-in bindings (ADR 0059, section 4); scripts are to change them (#1475).
+Trellis's `keys` script binds them (see <<Trellis's Scripts>>), and the table gives the installed bindings, which are also the ones built into trellis (ADR 0059, section 4).
 
 .Trellis's chords
 [cols="1,3"]
@@ -167,7 +172,7 @@ These are trellis's built-in bindings (ADR 0059, section 4); scripts are to chan
 | Swaps the focused window with the master.
 
 | Ctrl+Alt+Space
-| Changes the workspace's layout, from tall to full, and back.
+| Changes the workspace's layout to the next one in the `layouts` setting.
 
 | Ctrl+Alt+[
 | Narrows the master.
@@ -188,7 +193,7 @@ These are trellis's built-in bindings (ADR 0059, section 4); scripts are to chan
 | Asks for a new terminal window.
 
 | Ctrl+Alt+Q
-| Reads trellis's scripts again; until there are scripts (#1475), it does nothing.
+| Reads trellis's settings and scripts again.
 |===
 
 Ctrl+Shift+Alt+1 to 9 are read from the characters that Shift gives the digits on a US keyboard, the only layout that `ps2` has.
@@ -206,6 +211,29 @@ Ctrl+Shift+Alt+1 to 9 are read from the characters that Shift gives the digits o
 A terminal window ignores chords with Control and Alt that reach it, so a program running in it never sees them.
 Ctrl+Alt+D typed there would otherwise end the program's input.
 To leave the display, move the focus to the console first.
+
+
+== Trellis's Scripts
+
+Trellis's layouts and key bindings are Scheme procedures, run by Raven in trellis (ADR 0059, #1475).
+They are files in its settings tree, next to the background's settings, and trellis loads them in this order:
+
+* `scripts/library`: what the layouts share, such as `tall-layout` and `mirror`.
+* `scripts/layouts`: one file a layout, each of which names its procedure with `define-layout`.
+* `scripts/keys`: `on-key`, which trellis calls with each key typed with Control and Alt.
+
+A layout is called as `(layout x y width height count)`, and returns a place `(index x y width height)` for each window it shows, where index 1 is the master.
+`on-key` is called as `(on-key key modifiers)`, with the key as `Rose.Keys` gives it, and asks trellis for actions such as `(focus-next)` or `(new-terminal)`.
+A key that it asks nothing for, or asks `(pass)` for, goes to the focused window.
+
+The scripts import Raven's libraries, such as `(scheme base)`, from `//library/language-raven`, which trellis's library role gives it (ADR 0062).
+Each call has a budget of steps, the `scripts/budget` setting, a million by default.
+
+* *A script that fails to load* leaves the scripts trellis had, or its built-in layouts and bindings if it had none.
+* *A layout that fails* is replaced by full for that call, and one that fails when trellis tries it with one to three windows is left out.
+* *An `on-key` that fails* does none of the actions it asked for.
+
+Ctrl+Alt+Q reads the settings and scripts again.
 
 == Closing a Window
 

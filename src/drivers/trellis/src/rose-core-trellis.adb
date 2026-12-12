@@ -1,4 +1,5 @@
 with Rose.Capabilities;
+with Rose.Paths;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Caps.Bank_Constructor;
@@ -21,10 +22,6 @@ procedure Rose.Core.Trellis
    Lock          : out Rose.Capabilities.Capability;
    Control       : out Rose.Capabilities.Capability)
 is
-   pragma Unreferenced (Raven_Library);
-   --  Raven's library, //library/language-raven, for trellis's scripts
-   --  (#1475), which come later (#1523).
-
    use type Rose.Capabilities.Capability;
 
    Is_Screen : constant Boolean :=
@@ -40,6 +37,14 @@ is
                         (Root).Screen_Cap
                  else Root.Surface_Cap);
 begin
+
+   --  Raven's library, which the scripts import from
+   --  //library/language-raven (#1475). The main names the role's cap
+   --  there, but from the launch's arguments, which are null when a new
+   --  version takes over (ADR 0032): Raven_Library is the old version's
+   --  cap then, so it is named again here.
+
+   Rose.Paths.Use_Library ("Language.Raven", Raven_Library.Directory_Cap);
 
    --  The root signals trellis when it has events. Without a cap to make
    --  the signal cap with, trellis would never hear of them, so it

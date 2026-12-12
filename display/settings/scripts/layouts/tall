@@ -1,0 +1,4 @@
+;; The master on the left, and the others one above the other on the
+;; right: tall-layout, from scripts/library/layouts.
+
+(define-layout 'tall tall-layout)

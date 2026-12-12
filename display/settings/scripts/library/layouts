@@ -1,0 +1,46 @@
+;; What the installed layouts share (ADR 0059, section 3).
+;;
+;; A layout is a procedure (layout x y width height count) that returns
+;; a list of places, each (index x y width height), where index is a
+;; window's position in the shown workspace's list, from 1 at the
+;; master. Trellis loads the scripts in scripts/library before the
+;; ones in scripts/layouts, so these are there for them.
+
+(import (scheme base) (scheme cxr))
+
+;; The pixels between two windows. Trellis adds none of its own.
+
+(define gutter 4)
+
+;; The master on the left, (parameter 'ratio 50) hundredths of the
+;; width, and the others one above the other on the right.
+
+(define (tall-layout x y width height count)
+  (let* ((master (quotient (* (- width gutter) (parameter 'ratio 50)) 100))
+         (each (if (> count 1)
+                   (quotient (- height (* (- count 2) gutter)) (- count 1))
+                   height)))
+    (cond ((= count 0) '())
+          ((= count 1) (list (list 1 x y width height)))
+          (else
+           (cons (list 1 x y master height)
+                 (let loop ((i 2))
+                   (if (> i count)
+                       '()
+                       (cons (list i
+                                   (+ x master gutter)
+                                   (+ y (* (- i 2) (+ each gutter)))
+                                   (- width master gutter)
+                                   each)
+                             (loop (+ i 1))))))))))
+
+;; A layout on its side: what it would put across, mirror puts down,
+;; so (mirror tall-layout) has the master along the top.
+
+(define (mirror layout)
+  (lambda (x y width height count)
+    (map (lambda (place)
+           (list (car place)
+                 (caddr place) (cadr place)
+                 (car (cddddr place)) (cadddr place)))
+         (layout y x height width count))))

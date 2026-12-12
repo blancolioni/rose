@@ -1,0 +1,11 @@
+;; The focused window has the whole area, and no other is shown.
+
+(import (scheme base))
+
+(define-layout 'full
+  (lambda (x y width height count)
+    (let ((focused (focused-window)))
+      (if (= count 0)
+          '()
+          (list (list (if (and (>= focused 1) (<= focused count)) focused 1)
+                      x y width height))))))

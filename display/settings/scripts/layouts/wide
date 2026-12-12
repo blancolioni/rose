@@ -1,0 +1,4 @@
+;; The master along the top, and the others side by side below it: tall
+;; on its side.
+
+(define-layout 'wide (mirror tall-layout))
