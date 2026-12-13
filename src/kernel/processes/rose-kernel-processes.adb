@@ -2666,6 +2666,128 @@ package body Rose.Kernel.Processes is
       end if;
    end Raise_Signal;
 
+   ---------------
+   -- Read_Caps --
+   ---------------
+
+   procedure Read_Caps
+     (Pid      : Process_Id;
+      First    : Rose.Words.Word;
+      Readings : out Rose.Cap_Readings.Cap_Reading_Array;
+      Count    : out Natural;
+      Next     : out Rose.Words.Word)
+   is
+      use Rose.Cap_Readings;
+      use type Rose.Words.Word_32;
+      package Layouts renames Rose.Capabilities.Layout;
+
+      Table : Cap_Tables.Cap_Table renames Entry_Of (Pid).Caps;
+      Last  : constant Rose.Capabilities.Capability :=
+                Cap_Tables.Last_Cap (Table);
+      Start : constant Rose.Capabilities.Capability :=
+                (if First < 1 then 1
+                 else Rose.Capabilities.Capability (First));
+
+      function Reading_Of
+        (Cap    : Rose.Capabilities.Capability;
+         Layout : Layouts.Capability_Layout)
+         return Cap_Reading;
+      --  What Cap, whose layout is Layout, is.
+
+      ----------------
+      -- Reading_Of --
+      ----------------
+
+      function Reading_Of
+        (Cap    : Rose.Capabilities.Capability;
+         Layout : Layouts.Capability_Layout)
+         return Cap_Reading
+      is
+         use type Layouts.Capability_Type;
+         Kind     : constant Layouts.Capability_Type :=
+                      Layout.Header.Cap_Type;
+         Names    : constant Boolean := Layouts.Has_Identifier (Kind);
+         Server   : constant Rose.Objects.Object_Id :=
+                      (if Names then Layouts.Object_Of (Layout) else 0);
+         Target   : constant Process_Id :=
+                      (if Names then To_Process_Id (Server)
+                       else Null_Process_Id);
+         Endpoint : Rose.Objects.Endpoint_Id := 0;
+         Valid    : Boolean := Is_Valid_Derivation (Layout);
+         Flags    : Rose.Words.Word_16 := 0;
+
+         procedure Set (Flag : Rose.Words.Word_16; On : Boolean);
+
+         ---------
+         -- Set --
+         ---------
+
+         procedure Set (Flag : Rose.Words.Word_16; On : Boolean) is
+         begin
+            if On then
+               Flags := Flags or Flag;
+            end if;
+         end Set;
+
+      begin
+         if Names then
+            Valid := Valid and then Target /= Null_Process_Id;
+         end if;
+
+         if Target /= Null_Process_Id
+           and then Kind in Layouts.Endpoint_Cap | Layouts.Receive_Cap
+         then
+            declare
+               To    : Kernel_Process_Entry renames Entry_Of (Target).all;
+               Index : constant Rose.Objects.Endpoint_Index :=
+                         Layout.Header.Endpoint;
+            begin
+               if Index in To.Endpoints'Range then
+                  Endpoint := To.Endpoints (Index).Endpoint;
+               end if;
+            end;
+
+            if Kind = Layouts.Endpoint_Cap then
+               Valid := Valid and then Is_Valid_Entry (Layout, Target);
+            end if;
+         end if;
+
+         Set (Read_Flag, Layout.Header.Read_Access);
+         Set (Write_Flag, Layout.Header.Write_Access);
+         Set (Execute_Flag, Layout.Header.Execution_Access);
+         Set (Single_Use_Flag, Layout.Header.Single_Use);
+         Set (Valid_Flag, Valid);
+
+         return (Slot        => Rose.Words.Word_32 (Cap),
+                 Cap_Type    =>
+                   Rose.Words.Word_8 (Layouts.Capability_Type'Pos (Kind)),
+                 Endpoint    => Rose.Words.Word_8 (Layout.Header.Endpoint),
+                 Flags       => Flags,
+                 Endpoint_Id => Rose.Words.Word_64 (Endpoint),
+                 Server      => Rose.Words.Word_64 (Server),
+                 Identifier  =>
+                   Rose.Words.Word_32 (Layouts.Identifier_Of (Layout)),
+                 Reserved    => 0);
+      end Reading_Of;
+
+   begin
+      Count := 0;
+      Next := 0;
+
+      for Cap in Start .. Last loop
+         if Cap_Tables.Is_Active (Table, Cap) then
+            if Count = Readings'Length then
+               Next := Rose.Words.Word (Cap);
+               return;
+            end if;
+
+            Count := Count + 1;
+            Readings (Readings'First + Count - 1) :=
+              Reading_Of (Cap, Cap_Tables.Layout (Table, Cap));
+         end if;
+      end loop;
+   end Read_Caps;
+
    --------------------
    -- Read_Processes --
    --------------------

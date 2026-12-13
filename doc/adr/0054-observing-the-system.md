@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-02
-- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2); #198, step D3 (2026-12-08): a command takes the system observer as an optional role (section 2); #1446 (2026-12-08): the user observer comes from the token that the session's `User` gives (section 2)
+- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2); #198, step D3 (2026-12-08): a command takes the system observer as an optional role (section 2); #1446 (2026-12-08): the user observer comes from the token that the session's `User` gives (section 2); #1266 (2026-12-13): the caps are read through a kernel cap of their own, slot by slot, and listed by a command of their own, `inspect` (sections 3 and 6)
 - **Related:** #1341 (this decision), #198 (`ps` and `stats`), #1266 (inspecting another process's caps), #1038 (`caps`), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0048](0048-records-and-views.md) (records), [ADR 0049](0049-text-renderings.md) (text renderings)
 
 ## Context
@@ -77,7 +77,8 @@ role Processes.Observing_Service : Processes.Observing;
 - **A list, not a table of text.** `ps` writes the records to its standard output, and petal shows them through `render` (#1217), as `list` does for files. `ps | sort CPU_Time` and `ps | filter …` work with no code in `ps` for them.
 - **The record only gains fields,** at its end, each with a default (ADR 0048, section 4).
 - **Counters cover the process's whole life,** across restores, because a process outlives a boot. They are saved with the process in a checkpoint.
-- **`Caps (Process)`** gives a list of `Core.Processes.Cap_Info`: for each slot in use, its kind (endpoint, reply, kernel or none), its interface and operation (the endpoint id), its access flags, whether it is still valid, and its server's object id and identifier if the server is in scope (section 1). This is #1266's inspection. The process being looked at learns nothing from it. `Rose.Endpoint_Names`, generated from `endpoint-ids.txt`, turns endpoint ids into names for display.
+- **A process's caps** (amended, #1266). The observer walks them with `Next_Cap`, as it walks processes, and gives each slot in use with `Get_Cap` (its kind, its access flags, whether it is still valid, its endpoint index and, for an endpoint or receive cap, its endpoint id, which names its interface and operation) and `Get_Cap_Server` (its server's object id and identifier, if the server is in scope, section 1). The process being looked at learns nothing from it.
+- **`inspect PROCESS` lists them** (amended, #1266) as `Core.Processes.Cap_Info` records, with the same three observers as `ps`. It is a command of its own because a command's output has one record type, and `ps` writes `Process_Info`. `caps` (#1038) stays apart: it shows a process its own declaration and needs no observer. `Rose.Endpoint_Names`, generated from `endpoint-ids.txt`, turns endpoint ids into names for display.
 
 ### 4. Load is counters, and observers compute rates
 
@@ -101,7 +102,7 @@ These are totals, as the status line shows them now. They say how busy the machi
 ### 6. Where it is served
 
 - **The sources keep their own numbers.** The kernel keeps per-process counters in its process table, mem keeps faults and mapped pages, and the store keeps banks and their usage.
-- **A persistent server, `observe`, puts them together** and applies the scope. Init launches it, with a new kernel cap to read the process table and each process's cap slots, and caps for mem's and the store's new read-only interfaces. Nothing else holds those caps, so the scope can't be bypassed.
+- **A persistent server, `observe`, puts them together** and applies the scope. Init launches it, with new kernel caps to read the process table and each process's cap slots (two caps, amended by #1266: `Process_Readings` and `Process_Caps`), and caps for mem's and the store's new read-only interfaces. Nothing else holds those caps, so the scope can't be bypassed.
 - **It decides scope with the store's table** of which process owns which bank, which already survives a restore.
 - **It keeps no copies.** Each reading goes to the sources, so a list is as fresh as the call that makes it. A list is read process by process, and a record field by field, so neither is one instant.
 - **It serves a `Processes.Observer` for each bank token it is shown,** through `Processes.Observing`, and `Processes.System_Statistics`, to anyone. The store checks the token, and tells `observe` which bank it names and which processes are in its scope (`Storage.Store_Observer`). An observer is a `Common.Resource`: releasing it ends every cap to it, and `observe` serves at most 32 at once.
@@ -138,6 +139,6 @@ These are totals, as the status line shows them now. They say how busy the machi
 4. The `observe` server, launched by init, and the rights broker's table entry for `observe`.
 5. Petal: binding the session and user observer roles.
 6. `Rose.Endpoint_Names` from `endpoint-ids.txt` (#1266).
-7. Commands: `ps` (with `--caps PROCESS` or a `caps` argument, as #1266 decides) and `stats`.
+7. Commands: `ps`, `stats`, and `inspect` for a process's caps (#1266).
 8. Tests: a self test that scope holds (a session observer doesn't see another session's processes, and doesn't see servers outside it), and a `test-boot` check that `ps` lists itself.
 9. The Rose Book: a section on observing the system.

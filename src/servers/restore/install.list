@@ -96,9 +96,9 @@ kinds              drivers  save
 http               drivers  save
 
 # Saved, not launched: init launches it once, with the kernel's
-# Process_Readings cap and the observer interfaces of mem and the store,
-# and gives its System_Statistics out for the System_Statistics_Service
-# role (ADR 0054, section 6, #198).
+# Process_Readings and Process_Caps caps and the observer interfaces of
+# mem and the store, and gives its System_Statistics out for the
+# System_Statistics_Service role (ADR 0054, section 6, #198, #1266).
 
 observe            drivers  save
 

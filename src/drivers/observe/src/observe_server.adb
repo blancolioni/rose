@@ -1,3 +1,4 @@
+with Rose.Cap_Readings;
 with Rose.Invocation;
 with Rose.Limits;
 with Rose.Objects;
@@ -33,12 +34,28 @@ package body Observe_Server is
 
    Readings_Cap : Rose.Capabilities.Capability :=
                     Rose.Capabilities.Null_Capability;
+   Caps_Cap     : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
    Mem_Client   : Memory.Memory_Observer_Client;
    Store_Client : Storage.Store_Observer_Client;
 
    Readings_Buffer : Rose.Process_Readings.Process_Reading_Array
      with Alignment => Rose.Limits.Page_Size;
    --  The page that the kernel writes a part of its table into.
+
+   Caps_Buffer : Rose.Cap_Readings.Cap_Reading_Array
+     with Alignment => Rose.Limits.Page_Size;
+   --  The page that the kernel writes a part of a process's caps into.
+
+   No_Reading : constant Rose.Cap_Readings.Cap_Reading :=
+                  (Slot        => 0,
+                   Cap_Type    => 0,
+                   Endpoint    => 0,
+                   Flags       => 0,
+                   Endpoint_Id => 0,
+                   Server      => 0,
+                   Identifier  => 0,
+                   Reserved    => 0);
 
    Most_Pages : constant Natural :=
                   Rose.Limits.Max_Processes / Readings_Buffer'Length + 1;
@@ -63,6 +80,20 @@ package body Observe_Server is
       Reading : out Rose.Process_Readings.Process_Reading;
       Found   : out Boolean);
    --  Process's reading, and Found True, if it is in the kernel's table.
+
+   procedure Read_Cap
+     (Process : Rose.Objects.Object_Id;
+      From    : Rose.Words.Word;
+      Reading : out Rose.Cap_Readings.Cap_Reading;
+      Found   : out Boolean);
+   --  The reading of the first cap that Process holds in slot From or
+   --  above, and Found True, if there is one.
+
+   function Checked_Cap
+     (Process : Rose.Objects.Object_Id;
+      Slot    : Rose.Words.Word)
+      return Rose.Cap_Readings.Cap_Reading;
+   --  The reading of the cap in Process's Slot. Raise if there is none.
 
    function Next_In_Table
      (After : Rose.Objects.Object_Id)
@@ -190,6 +221,28 @@ package body Observe_Server is
       Bank        : out Rose.Words.Word;
       Parent_Bank : out Rose.Words.Word);
 
+   overriding function Next_Cap
+     (Item    : in out Observer_Object;
+      Process : Rose.Objects.Object_Id;
+      After   : Rose.Words.Word)
+      return Rose.Words.Word;
+
+   overriding procedure Get_Cap
+     (Item     : in out Observer_Object;
+      Process  : Rose.Objects.Object_Id;
+      Slot     : Rose.Words.Word;
+      Kind     : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Index    : out Rose.Words.Word;
+      Endpoint : out Rose.Words.Word_64);
+
+   overriding procedure Get_Cap_Server
+     (Item       : in out Observer_Object;
+      Process    : Rose.Objects.Object_Id;
+      Slot       : Rose.Words.Word;
+      Server     : out Rose.Objects.Object_Id;
+      Identifier : out Rose.Words.Word);
+
    function Checked_Reading
      (Item    : Observer_Object'Class;
       Process : Rose.Objects.Object_Id)
@@ -223,6 +276,29 @@ package body Observe_Server is
       return Rose.Interfaces.Processes.Observer.Observer_Object'Class;
 
    The_Observing : aliased Observing_Object;
+
+   -----------------
+   -- Checked_Cap --
+   -----------------
+
+   function Checked_Cap
+     (Process : Rose.Objects.Object_Id;
+      Slot    : Rose.Words.Word)
+      return Rose.Cap_Readings.Cap_Reading
+   is
+      Reading : Rose.Cap_Readings.Cap_Reading;
+      Found   : Boolean := False;
+   begin
+      if Slot /= 0 then
+         Read_Cap (Process, Slot, Reading, Found);
+      end if;
+
+      if not Found or else Reading.Slot /= Rose.Words.Word_32 (Slot) then
+         raise Constraint_Error with "observe: no cap in that slot";
+      end if;
+
+      return Reading;
+   end Checked_Cap;
 
    ---------------------
    -- Checked_Reading --
@@ -259,6 +335,7 @@ package body Observe_Server is
 
    procedure Create_Server
      (Process_Readings : Rose.Capabilities.Capability;
+      Process_Caps     : Rose.Capabilities.Capability;
       Memory_Observer  : Rose.Capabilities.Capability;
       Store_Observer   : Rose.Capabilities.Capability;
       Statistics       : out Rose.Capabilities.Capability;
@@ -266,6 +343,7 @@ package body Observe_Server is
    is
    begin
       Readings_Cap := Process_Readings;
+      Caps_Cap := Process_Caps;
       Memory.Open (Mem_Client, Memory_Observer);
       Storage.Open (Store_Client, Store_Observer);
       Root_Server.Attach (Context, The_Statistics'Access);
@@ -331,6 +409,64 @@ package body Observe_Server is
       Storage.Get_Process_Bank
         (Store_Client, Process, Bank, Parent_Bank, Pages);
    end Get_Banks;
+
+   -------------
+   -- Get_Cap --
+   -------------
+
+   overriding procedure Get_Cap
+     (Item     : in out Observer_Object;
+      Process  : Rose.Objects.Object_Id;
+      Slot     : Rose.Words.Word;
+      Kind     : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Index    : out Rose.Words.Word;
+      Endpoint : out Rose.Words.Word_64)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+      pragma Unreferenced (Reading);
+      Cap     : constant Rose.Cap_Readings.Cap_Reading :=
+                  Checked_Cap (Process, Slot);
+   begin
+      Kind := Rose.Words.Word (Cap.Cap_Type);
+      Flags := Rose.Words.Word (Cap.Flags);
+      Index := Rose.Words.Word (Cap.Endpoint);
+      Endpoint := Cap.Endpoint_Id;
+   end Get_Cap;
+
+   --------------------
+   -- Get_Cap_Server --
+   --------------------
+
+   overriding procedure Get_Cap_Server
+     (Item       : in out Observer_Object;
+      Process    : Rose.Objects.Object_Id;
+      Slot       : Rose.Words.Word;
+      Server     : out Rose.Objects.Object_Id;
+      Identifier : out Rose.Words.Word)
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+      pragma Unreferenced (Reading);
+      Cap     : constant Rose.Cap_Readings.Cap_Reading :=
+                  Checked_Cap (Process, Slot);
+   begin
+      Server := Rose.Objects.Object_Id (Cap.Server);
+      Identifier := Rose.Words.Word (Cap.Identifier);
+
+      --  At the edge of the scope only interfaces show: not which
+      --  process serves the cap, nor its identifier (ADR 0054, section
+      --  1).
+
+      if Server /= 0
+        and then not Item.Root
+        and then not Storage.In_Scope (Store_Client, Server, Item.Scope)
+      then
+         Server := 0;
+         Identifier := 0;
+      end if;
+   end Get_Cap_Server;
 
    ----------------
    -- Get_Memory --
@@ -488,6 +624,30 @@ package body Observe_Server is
       Age_Ticks := Reading.Age_Ticks;
    end Get_Times;
 
+   --------------
+   -- Next_Cap --
+   --------------
+
+   overriding function Next_Cap
+     (Item    : in out Observer_Object;
+      Process : Rose.Objects.Object_Id;
+      After   : Rose.Words.Word)
+      return Rose.Words.Word
+   is
+      Reading : constant Rose.Process_Readings.Process_Reading :=
+                  Checked_Reading (Item, Process);
+      pragma Unreferenced (Reading);
+      Cap     : Rose.Cap_Readings.Cap_Reading;
+      Found   : Boolean;
+   begin
+      if After = Rose.Words.Word'Last then
+         return 0;
+      end if;
+
+      Read_Cap (Process, After + 1, Cap, Found);
+      return (if Found then Rose.Words.Word (Cap.Slot) else 0);
+   end Next_Cap;
+
    -------------------
    -- Next_In_Table --
    -------------------
@@ -618,6 +778,46 @@ package body Observe_Server is
 
       return Name (Name'First .. Last);
    end Process_Name;
+
+   --------------
+   -- Read_Cap --
+   --------------
+
+   procedure Read_Cap
+     (Process : Rose.Objects.Object_Id;
+      From    : Rose.Words.Word;
+      Reading : out Rose.Cap_Readings.Cap_Reading;
+      Found   : out Boolean)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Reading := No_Reading;
+      Found := False;
+
+      --  A process's object id fits in a word (Rose.Objects).
+
+      if Process = 0
+        or else Process > Rose.Objects.Object_Id (Rose.Words.Word'Last)
+      then
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Caps_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Process));
+      Rose.System_Calls.Send_Word (Params, From);
+      Rose.System_Calls.Send_Buffer
+        (Params, Rose.Limits.Page_Size, Caps_Buffer'Address,
+         Writable => True);
+      Rose.System_Calls.Receive_Words (Params, 2);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Data (0) > 0
+      then
+         Reading := Caps_Buffer (Caps_Buffer'First);
+         Found := True;
+      end if;
+   end Read_Cap;
 
    ---------------
    -- Read_Page --
