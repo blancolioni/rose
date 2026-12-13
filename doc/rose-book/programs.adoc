@@ -324,7 +324,7 @@ The command is `src/utilities/scheme`; `Scheme_Forms` finds where each typed for
 == Haskell on Rose: `leander`
 
 `leander` compiles and runs Haskell with Leander, which compiles Haskell to SKI combinators and runs them in Skit, its combinator machine (#1481).
-With no arguments it is a read-eval-print loop:
+With no arguments it is a read-eval-print loop at the console, read by the terminal front end (ADR 0063): the line can be edited, Tab completes a name in scope or a command after `:`, and `:quit` or Ctrl-D on an empty line ends it.
 
 [source]
 ----
@@ -344,7 +344,8 @@ petal> leander -e "sum [1..100]"
 * *What fails.* `leander` fails if the expression or the program doesn't compile, or if evaluating it fails; Leander writes why first.
 
 Leander's sources are the git submodule `src/library/leander/leander`, built as a library for the userland run-time system by `src/library/leander/leander.gpr` (#1482).
-The command is `src/utilities/leander`: its main calls `Leander.Run` and `Leander.Repl`, as Leander's own driver does, and `scripts/test-leander` tests it in QEMU.
+The command is `src/utilities/leander`: its main calls `Leander.Run`, as Leander's own driver does, or serves a `Leander.Repl` session as a `Commands.Interpreter` to the terminal front end, `Rose.Line_Editors`, in the same process (#1578).
+`scripts/test-leander` tests it in QEMU.
 
 [#testing-on-the-host]
 == Testing on the Host
