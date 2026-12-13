@@ -460,6 +460,42 @@ if console_since "$mark" | grep -q "^petal: "; then
     fail "petal reported an error running sudo observe ps"
 fi
 
+# inspect writes a record for each cap that a process holds (#1266; ADR
+# 0054, section 3), through the observer that ps would use. Petal's own
+# launch endpoint is served by petal, which the session's observer sees,
+# so its server is named. Most of petal's endpoint caps reach servers
+# outside the session, such as its home directory's, and those show only
+# their interface: a named operation, and a server of 0.
+echo "Inspecting petal's caps"
+mark=$(console_mark)
+type_text "inspect petal | cat
+"
+wait_for_console \
+    '"operation": *"commands.command_endpoint.launch".*"server_name": *"petal"' \
+    30 "$mark" \
+    || { console_since "$mark"; fail "inspect did not show petal's launch endpoint"; }
+wait_for_console \
+    '"kind": *"endpoint".*"operation": *"[a-z][^"]*".*"server": *0,' \
+    30 "$mark" \
+    || { console_since "$mark"; fail "inspect showed no cap at the edge of the session"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    console_since "$mark"
+    fail "petal reported an error running inspect"
+fi
+
+# Under sudo observe, inspect sees every process, and so every server:
+# the store's heap is served by mem.
+echo "Inspecting the store's caps"
+mark=$(console_mark)
+type_text "sudo observe inspect store | cat
+"
+wait_for_console '"process_name": *"store".*"server_name": *"mem"' 30 "$mark" \
+    || { console_since "$mark"; fail "sudo observe inspect did not name the store's servers"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    console_since "$mark"
+    fail "petal reported an error running sudo observe inspect"
+fi
+
 # The display's default settings (ADR 0051, section 4; #705), which
 # everyone can read: the colour, the placement, and the image, which is
 # GRUB's splash as QOI, 1,410,675 bytes.

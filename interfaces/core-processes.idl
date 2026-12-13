@@ -1,6 +1,7 @@
---  The record that ps writes, one for each process an observer sees (ADR
---  0054, section 3; #198), in the units that a reader wants rather than
---  in ticks and pages. Within a series it only gains fields, at its end,
+--  The records that ps and inspect write: one for each process an
+--  observer sees (ADR 0054, section 3; #198), in the units that a reader
+--  wants rather than in ticks and pages, and one for each cap a process
+--  holds (#1266). Within a series each only gains fields, at its end,
 --  each with a default (ADR 0048, section 4).
 
 interface Core.Processes is
@@ -40,5 +41,44 @@ interface Core.Processes is
    --  the system runs, so a process from before a restore seems to have
    --  started later than it did. Persistent is false for a process that
    --  isn't saved in a checkpoint (#524).
+
+   type Cap_Kind is
+     (Page_Object, Meta, Process, Endpoint, Receive, Interrupt, Kernel,
+      Boot, Copy, Physical_Memory, Page_Table, Reply, Architecture,
+      Other);
+   --  The kinds of cap that the kernel has (ADR 0023).
+
+   type Cap_Info is record
+      Process      : Word_64;
+      Process_Name : String;
+      Slot         : Natural;
+      Kind         : Cap_Kind;
+      Read         : Boolean;
+      Write        : Boolean;
+      Execute      : Boolean;
+      Single_Use   : Boolean;
+      Valid        : Boolean;
+      Index        : Natural;
+      Endpoint     : Word_64;
+      Operation    : String;
+      Server       : Word_64;
+      Server_Name  : String;
+      Identifier   : Word_64;
+   end record;
+   --  The record that inspect writes (#1266; ADR 0054, section 3), one for
+   --  each cap that a process holds, read by an observer that sees the
+   --  process. Process is the process's object id and Process_Name its
+   --  name, and Slot is the slot in which it holds the cap. Read, Write,
+   --  Execute and Single_Use are the cap's access, and Valid is false for
+   --  a cap that has been rescinded or whose process has ended. Index is
+   --  the endpoint index in the cap's header: for a kernel cap, which of
+   --  the kernel's endpoints it is. Endpoint is an endpoint or receive
+   --  cap's endpoint id, and Operation its name, which is "" if
+   --  interfaces/endpoint-ids.txt doesn't list it (Rose.Endpoint_Names).
+   --  Server is the process that a cap which names a process reaches,
+   --  Server_Name its name, and Identifier the identifier of the object
+   --  of the server's that the cap reaches. They are 0 and "" for any
+   --  other cap, and for one whose server the observer doesn't see, so
+   --  that only the interface shows at the edge of the observer's scope.
 
 end Core.Processes;
