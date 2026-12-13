@@ -1,6 +1,6 @@
 # 54. Observing processes, memory and load
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-02
 - **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2); #198, step D3 (2026-12-08): a command takes the system observer as an optional role (section 2); #1446 (2026-12-08): the user observer comes from the token that the session's `User` gives (section 2)
 - **Related:** #1341 (this decision), #198 (`ps` and `stats`), #1266 (inspecting another process's caps), #1038 (`caps`), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0048](0048-records-and-views.md) (records), [ADR 0049](0049-text-renderings.md) (text renderings)
