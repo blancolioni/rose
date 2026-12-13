@@ -11,6 +11,7 @@
 --  Inside this procedure, Leander is its own name, so Leander's packages
 --  are named from Standard.
 
+with Leander.Images;
 with Leander.Repl;
 with Leander.Run;
 
@@ -32,8 +33,9 @@ procedure Language.Leander.Leander
 is
    pragma Unreferenced (Package_State, Package_Library);
    --  The run-time system reaches the roles itself, as //state (ADR
-   --  0060), where Leander finds its standard library (#1483). The
-   --  command declares them so that petal gives them.
+   --  0060), where Leander finds its standard library (#1483), and
+   --  //cache, where it keeps the images of the modules it compiles
+   --  (#1571). The command declares them so that petal gives them.
 
    procedure Use_Directory;
    --  Make Directory the current directory of Rose.Paths, with the view
@@ -71,6 +73,11 @@ is
 
 begin
    Use_Directory;
+
+   --  The images of a program's own modules, as <Module>/<digest>.skix,
+   --  so that a later run doesn't compile them again (#1571). Without
+   --  package state, //cache isn't there, and Leander compiles each time.
+   Standard.Leander.Images.Set_Cache_Directory ("//cache");
 
    if Expression /= "" and then Main /= "" then
       Fail ("give an expression or a main, not both");

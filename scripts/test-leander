@@ -9,7 +9,8 @@
 #   1. evaluates an expression given with -e, and fails, with Leander's
 #      message, when evaluating one fails;
 #   2. runs the main of a module in a file that petal wrote, with
-#      --main, so finding the file in the current directory;
+#      --main, so finding the file in the current directory, and keeps
+#      its image in //cache, one for each contents of the source (#1571);
 #   3. as a read-eval-print loop, evaluates an expression and ends at
 #      :quit, giving petal's prompt back.
 #
@@ -55,6 +56,27 @@ petal_says "echo module Hello where > Hello.hs" "" "echo failed"
 petal_says "echo main = print (sum [1..10]) >> Hello.hs" "" "echo failed"
 petal_says "leander --main Hello.hs" "^55" \
     "leander --main did not write 55"
+
+# The image's name is a digest of the source, sixteen hex digits. A
+# source of the same name with other contents has an image of its own,
+# and the first is still there for the source as it was.
+echo "Keeping images in the cache"
+cache=package-state/language-leander/cache/Hello
+petal_says "list $cache" "[0-9a-f]\{16\}\.skix" \
+    "leander kept no image of Hello in its cache"
+petal_says "echo module Hello where > Hello.hs" "" "echo failed"
+petal_says "echo main = print 7 >> Hello.hs" "" "echo failed"
+petal_says "leander --main Hello.hs" "^7" \
+    "leander --main did not write 7 for the edited Hello.hs"
+petal_says "list $cache" "[0-9a-f]\{16\}\.skix" "list failed"
+images=$(console_since "$mark" | grep -a -o "[0-9a-f]\{16\}\.skix" \
+             | sort -u | wc -l)
+[ "$images" -eq 2 ] \
+    || fail "the cache has $images images of Hello, not 2"
+petal_says "echo module Hello where > Hello.hs" "" "echo failed"
+petal_says "echo main = print (sum [1..10]) >> Hello.hs" "" "echo failed"
+petal_says "leander --main Hello.hs" "^55" \
+    "leander --main did not write 55 from Hello.hs's image"
 
 echo "The read-eval-print loop"
 mark=$(console_mark)

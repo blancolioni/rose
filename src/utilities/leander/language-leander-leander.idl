@@ -16,6 +16,11 @@ command Language.Leander.Leander
           place of the library's. The library's modules are installed
           with their compiled images, so they are not compiled again.
 
+          The images of the modules that MAIN compiles are kept in
+          //cache, the cache in the package state, and a later run uses
+          them while the sources are as they were. Deleting the cache
+          loses nothing but time.
+
           A program reads and writes files by name in DIRECTORY, which is
           the current directory if it is not given. Given a writable
           directory, the program can write files in it; given a read-only
