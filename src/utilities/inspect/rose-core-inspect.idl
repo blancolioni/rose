@@ -1,0 +1,30 @@
+command Rose.Core.Inspect
+  : Streams.Standard_Output (Core.Processes.Cap_Info),
+    Processes.Session_Observer_Service,
+    Processes.User_Observer_Service,
+    optional Processes.System_Observer_Service
+  with Summary     => "Write the caps that a process holds.",
+       Description => """
+          Inspect writes a Core.Processes.Cap_Info record for each cap
+          that PROCESS holds, which is a process's object id, as ps gives
+          it, or its name, which inspects every process of that name. Each
+          gives the cap's slot, its kind and its access, whether it is
+          still valid, and for an endpoint cap the interface and operation
+          that it reaches and the process that serves it. The process
+          isn't told, and learns nothing from it (ADR 0054, section 3;
+          #1266). The observer is the one ps would use: of petal's own
+          bank; with -u, of the user's bank; or under "sudo observe", of
+          the root bank. Inspect sees only the processes that its observer
+          sees, and a server outside them shows as 0, so that only the
+          interface shows at the edge of the observer's scope. A process
+          that ends while inspect reads it is left out. At the console,
+          the records are shown as a table.
+          """
+is
+   Process : String
+     with Help => "the process's object id, or its name";
+   User : Boolean := False
+     with Short_Name  => 'u',
+          Short_Value => True,
+          Help        => "look in all of the user's sessions";
+end Rose.Core.Inspect;

@@ -268,6 +268,59 @@ Each field is read at the time:
 * `stored` is what has been reserved from the store's root bank, in `regions` regions.
 * `read` and `written` are what has gone to and from the backing stores since this boot.
 
+[#inspecting]
+=== Inspecting Caps
+
+A process can't ask what its own caps are: it can invoke them, and that is all (see <<Capabilities as the Sandbox>>).
+If it could, it would learn which process serves each one, and could see through a proxy by comparing them.
+`caps` (#1038) shows a process only what its declaration says its caps are.
+
+What a cap really is can be read by an observer that sees the process, and the process isn't told (ADR 0054, section 3; #1266).
+`inspect PROCESS` writes a `Core.Processes.Cap_Info` record for each cap that the process holds.
+PROCESS is an object id, as `ps` gives it, or a name, which inspects every process of that name.
+`inspect` takes the same observers as `ps`: the session's, the user's with `-u`, and every process under `sudo observe`.
+
+----
+petal> inspect petal
+process  process_name  slot  kind      read   write  execute  single_use  valid  index              endpoint  operation                                 server  server_name  identifier
+    837  petal            1  endpoint  false  false  false    false       true      14  14074680281912670073  interface processes.process                    0                        0
+    837  petal            2  receive   false  false  false    false       true       1   7131654368623924423  commands.command_endpoint.launch             837  petal                 0
+    837  petal            3  reply     false  false  false    true        true       0                     0                                                 0                        0
+    837  petal            8  endpoint  false  false  false    false       true       6   1158182793182254397  streams.reader.read(out stream_element_…       0                        0
+    837  petal           30  endpoint  false  false  false    false       true       5  10590190273096495101  users.user.home_directory return interf…       0                        0
+    837  petal           34  endpoint  false  false  false    false       true      10   3456540592662468657  interface files.kinded_writable_directo…       0                        0
+----
+
+(Petal holds about 230 caps. This shows a few of them.)
+
+[cols="1,4",options="header"]
+|===
+| Field | What it is
+
+| `process`, `process_name` | The process inspected, and its name.
+| `slot` | The slot in which it holds the cap.
+| `kind` | The kernel's kind of cap: `endpoint`, `receive`, `reply`, `process`, `kernel`, `meta` and so on (see <<Capability Types>>).
+| `read`, `write`, `execute`, `single_use` | The cap's access.
+| `valid` | False for a cap that has been rescinded, or whose server has ended.
+| `index` | The endpoint index in the cap's header. For a kernel cap, it says which of the kernel's endpoints the cap is.
+| `endpoint`, `operation` | For an endpoint or receive cap, its endpoint id, and the interface or operation that the id names in `interfaces/endpoint-ids.txt`. The ids of a program's own interfaces aren't listed there, and have no name.
+| `server`, `server_name` | The process that the cap reaches, for a cap that names one.
+| `identifier` | The identifier of the server's object that the cap reaches.
+|===
+
+The observer sees only the processes in its bank, and a cap whose server is outside them shows only its interface: its `server` and `identifier` are 0.
+Petal's own launch endpoint is served by petal, which the session's observer sees.
+Its home directory is served from outside the session's bank, so the session sees that petal holds a `files.kinded_writable_directory`, but not which process serves it.
+Under `sudo observe`, every server is seen:
+
+----
+petal> sudo observe inspect store | cat
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+{"process":7,"process_name":"store","slot":9,"kind":"endpoint","read":false,"write":false,"execute":false,"single_use":false,"valid":true,"index":29,"endpoint":7065893111403832073,"operation":"processes.heap.request_new_bound(in word)","server":4,"server_name":"mem","identifier":7}
+{"process":7,"process_name":"store","slot":16,"kind":"endpoint","read":false,"write":false,"execute":false,"single_use":false,"valid":true,"index":1,"endpoint":11989766714083434079,"operation":"interface storage.store","server":7,"server_name":"store","identifier":0}
+...
+----
+
 == Example
 
 Consider the following command at the Petal prompt:

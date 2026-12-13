@@ -86,6 +86,7 @@
 16#714E_68F0_35E0_EF9D#  record rose.interfaces.core.files.file_info
 16#5C15_44D6_5082_9F79#  interface rose.interfaces.core.processes
 16#9932_2619_9893_F3FA#  record rose.interfaces.core.processes.process_info
+16#CA03_2EA9_D204_0C42#  record rose.interfaces.core.processes.cap_info
 16#C6BF_0713_6433_B55B#  interface rose.interfaces.core.statistics
 16#BB85_7923_DE31_68BA#  record rose.interfaces.core.statistics.totals
 16#E245_8E22_1EC7_813F#  interface rose.interfaces.core.units

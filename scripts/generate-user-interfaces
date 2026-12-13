@@ -6,7 +6,9 @@
 # The userland RTS copies the few specs it needs from there
 # (rts/user/create-sources.sh), and projects/user_library.gpr builds the
 # rest as a library, which every program built with the userland RTS
-# imports. Programs generate only their own command packages.
+# imports, with Rose.Endpoint_Names, which scripts/generate-endpoint-names
+# writes from interfaces/endpoint-ids.txt (#1266). Programs generate only
+# their own command packages.
 #
 # Run from the top of the tree, or from anywhere: it finds the top from its
 # own path. IDLE can name an idle that isn't on the path.
@@ -27,6 +29,8 @@ rm -rf "$new"
 mkdir -p "$out" "$new" || exit 1
 $idle --target user -I "$root/interfaces" -o "$new" "$root"/interfaces/*.idl \
     || exit 1
+sh "$root/scripts/generate-endpoint-names" \
+    "$root/interfaces/endpoint-ids.txt" "$new" || exit 1
 
 for file in "$out"/*; do
     [ -e "$file" ] || continue
