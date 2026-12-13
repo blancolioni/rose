@@ -1,14 +1,14 @@
 with "../../../rts/user/rose_rts.gpr";
+with "leander_skit.gpr";
 
 --  Leander, the Haskell compiler, with Skit, its SKI combinator machine
 --  (#1481, #1482), as a library for programs built with the userland
 --  run-time system: the leander command (#1486), and trellis, which uses
 --  Leander as its extension language.
 --
---  The sources are two git submodules: leander/ (blancolioni/leander) and
---  skit/ (blancolioni/skit). Skit is built with its Tagged_32
---  representation, a 32-bit word with 30-bit integers and floats: Leander
---  in trellis needs no more precision than that.
+--  The sources are the git submodule leander/ (blancolioni/leander).
+--  Skit, from the submodule skit/, is the library leander_skit.gpr, which
+--  is compiled at -O2.
 --
 --  Left out, from Leander:
 --
@@ -28,19 +28,16 @@ with "../../../rts/user/rose_rts.gpr";
 --  configuration packages that Alire generates, which only the resources
 --  instance uses.
 --
---  The top-level Makefile's leander-library target builds this, with
---  ROSE_LEANDER_LIBRARY_BUILT=false, before the programs that import it.
+--  The top-level Makefile's leander-library target builds this and
+--  leander_skit.gpr, with ROSE_LEANDER_LIBRARY_BUILT=false, before the
+--  programs that import it.
 
 library project Leander is
 
    Build_Dir := "../../../build/i686/user/leander";
 
    for Languages use ("Ada");
-   for Source_Dirs use
-     ("src",
-      "leander/src",
-      "skit/src",
-      "skit/src/representation/tagged_32");
+   for Source_Dirs use ("src", "leander/src");
    for Excluded_Source_Files use
      ("leander-resources.ads",
       "leander-driver.adb",
@@ -103,10 +100,10 @@ library project Leander is
         ("-s", "-g", "-C", "--RTS=../../../rts/user/build/i686-rose");
    end Builder;
 
-   --  Leander and Skit are compiled as Leander compiles them, as Ada 2022
-   --  with UTF-8 sources, assertions and validity checks, but without its
-   --  style checks, which are upstream's concern. -Og, as upstream: with
-   --  -O2, Leander.Environment alone takes eight minutes to compile.
+   --  Leander is compiled as it compiles itself, as Ada 2022 with UTF-8
+   --  sources, assertions and validity checks, but without its style
+   --  checks, which are upstream's concern. -Og, as upstream: with -O2,
+   --  Leander.Environment alone takes eight minutes to compile.
 
    package Compiler is
       for Default_Switches ("ada") use
