@@ -291,6 +291,22 @@ done
 # test install's library has a list of Core.Files.File_Info to sort: the
 # rows come out by size, sizes scaled, and a long name cut. The sample's
 # times are 0, unknown (ADR 0053), shown as the epoch.
+# What is typed while a command runs is kept for the next line: the
+# console holds it with its own line editing on, and gives it to prompt's
+# line editor as keys when that turns line editing off (#1576).
+echo "Typing ahead while a command runs"
+mark=$(console_mark)
+type_text "sort size //library/samples/files.list
+echo typed ahead
+ech"
+sleep 1
+type_text "o typed again
+"
+wait_for_console "^typed ahead" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "a line typed ahead was lost"; }
+wait_for_console "^typed again" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "part of a line typed ahead was lost"; }
+
 echo "Showing records at the console"
 mark=$(console_mark)
 type_text "sort size //library/samples/files.list
