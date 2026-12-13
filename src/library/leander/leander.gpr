@@ -74,6 +74,8 @@ library project Leander is
       "leander-tests-prelude.adb",
       "leander-tests-reload.ads",
       "leander-tests-reload.adb",
+      "leander-tests-repl.ads",
+      "leander-tests-repl.adb",
       "leander-tests-schemes.ads",
       "leander-tests-schemes.adb",
       "leander-tests-tycons.ads",
