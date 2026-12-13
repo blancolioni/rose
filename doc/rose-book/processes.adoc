@@ -268,6 +268,37 @@ Each field is read at the time:
 * `stored` is what has been reserved from the store's root bank, in `regions` regions.
 * `read` and `written` are what has gone to and from the backing stores since this boot.
 
+[#holding]
+=== What a Process Holds
+
+A command holds only what its declaration asks for (see <<Capabilities as the Sandbox>>).
+`holds` shows that for itself (#1038).
+It writes a `Core.Processes.Held_Cap` record for each cap in its own table, and what it was told each one is:
+
+----
+petal> holds
+slot  origin             name                     interface_name
+   1  process_interface
+   2  command_endpoint
+   3  launch_reply
+   4  run_time
+   5  run_time
+   6  run_time
+   7  run_time
+   8  declared           Streams.Standard_Output  Streams.Writer
+----
+
+The slots in use come from the kernel's `Next_Slot` flag (<<invocation-flags>>), which says which numbers are in use and nothing more.
+The rest is what `holds` already knows:
+
+* `process_interface` and `command_endpoint` are slots 1 and 2, which every command starts with (`Rose.Capabilities.Standard`).
+* `launch_reply` is the reply cap of the call that launched it.
+* `declared` caps are the ones the launch call sent for the names that `holds` declared, with the interface its declaration gives them. `holds` declares only its standard output, so that is the only one.
+* `run_time` caps are the ones it got as it ran, such as the endpoint caps of an interface that it opened, or its heap's.
+
+A process can't tell a cap it got at run time from one it wasn't meant to have, since that would mean asking what the cap is.
+What another process's caps really are is shown by `inspect`.
+
 [#inspecting]
 === Inspecting Caps
 

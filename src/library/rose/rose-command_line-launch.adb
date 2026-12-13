@@ -46,6 +46,12 @@ package body Rose.Command_Line.Launch is
    Places : array (1 .. Rose.Launch_Manifests.Max_Entries)
      of Declared_Place;
 
+   Received_Caps : array (1 .. Rose.Launch_Manifests.Max_Entries)
+     of Rose.Capabilities.Capability :=
+       (others => Rose.Capabilities.Null_Capability);
+   --  For each declared cap, the cap that the launch call sent for it,
+   --  which Declared_Cap gives (#1038).
+
    Defaults        : String (1 .. 1024);
    Defaults_Length : Natural := 0;
 
@@ -218,6 +224,7 @@ package body Rose.Command_Line.Launch is
                   if Sent_At.Sent then
                      Call.Argument_Caps (Place.Place) :=
                        Sent_Caps (Sent_At.Index);
+                     Received_Caps (Index) := Sent_Caps (Sent_At.Index);
                   end if;
                   Call.Argument_Count :=
                     Natural'Max (Call.Argument_Count, Place.Place + 1);
@@ -535,6 +542,42 @@ package body Rose.Command_Line.Launch is
       Defaults_Length := Last;
    end Declare_String;
 
+   ------------------
+   -- Declared_Cap --
+   ------------------
+
+   function Declared_Cap
+     (Index : Positive)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Rose.Launch_Manifests.Bindings.Kind (Declared, Index)
+        in Rose.Launch_Manifests.Cap_Entry
+      then
+         return Received_Caps (Index);
+      else
+         return Rose.Capabilities.Null_Capability;
+      end if;
+   end Declared_Cap;
+
+   --------------------
+   -- Declared_Count --
+   --------------------
+
+   function Declared_Count return Natural is
+   begin
+      return Rose.Launch_Manifests.Bindings.Count (Declared);
+   end Declared_Count;
+
+   -------------------
+   -- Declared_Name --
+   -------------------
+
+   function Declared_Name (Index : Positive) return String is
+   begin
+      return Rose.Launch_Manifests.Bindings.Name (Declared, Index);
+   end Declared_Name;
+
    ----------
    -- Fail --
    ----------
@@ -610,6 +653,15 @@ package body Rose.Command_Line.Launch is
       end loop;
       return Count;
    end Item_Count;
+
+   ----------------------
+   -- Launch_Reply_Cap --
+   ----------------------
+
+   function Launch_Reply_Cap return Rose.Capabilities.Capability is
+   begin
+      return Reply_Cap;
+   end Launch_Reply_Cap;
 
    ----------------------
    -- Natural_Argument --

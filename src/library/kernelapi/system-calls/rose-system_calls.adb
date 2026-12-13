@@ -666,6 +666,27 @@ package body Rose.System_Calls is
       Invoke (Cap, (1 => Reply), In_Words, In_Caps, Out_Words, Out_Caps);
    end Invoke_Reply;
 
+   ---------------
+   -- Next_Slot --
+   ---------------
+
+   function Next_Slot
+     (After : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Initialize_Send (Params, After);
+      Params.Control.Flags (Rose.Invocation.Next_Slot) := True;
+      Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      return Rose.Capabilities.Capability (Params.Data (0));
+   end Next_Slot;
+
    --------------------
    -- Receive_Buffer --
    --------------------

@@ -157,7 +157,27 @@ package body Rose.Kernel.Invocation is
       Params.Endpoint := 0;
       Params.Identifier := 0;
 
-      if not Has_Cap (Pid, Params.Cap) then
+      if Params.Control.Flags (Rose.Invocation.Next_Slot) then
+
+         --  Which numbers are in use grants nothing, and tells nothing of
+         --  what they hold, so any process may ask (#1038). The invoked
+         --  number is where to start, and needn't be a cap the caller
+         --  holds, so it is answered before the cap is checked.
+
+         declare
+            Next : constant Rose.Capabilities.Capability :=
+                     Next_Cap (Pid, Params.Cap);
+         begin
+            Params.all :=
+              (Control =>
+                 (Flags  => (Reply => True, others => False),
+                  others => <>),
+               others  => <>);
+            Rose.Invocation.Send_Word (Params.all, Rose.Words.Word (Next));
+            Set_Current_State (Pid, Ready);
+         end;
+
+      elsif not Has_Cap (Pid, Params.Cap) then
          Rose.Kernel.Processes.Debug.Put (Pid);
          Rose.Boot.Console.Put (": invoke: bad cap ");
          Rose.Boot.Console.Put (Rose.Words.Word_32 (Params.Cap));
