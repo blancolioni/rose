@@ -2516,6 +2516,32 @@ package body Rose.Kernel.Processes is
       end loop;
    end Next_Blocked_Sender;
 
+   --------------
+   -- Next_Cap --
+   --------------
+
+   function Next_Cap
+     (Pid   : Process_Id;
+      After : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      Table : Cap_Tables.Cap_Table renames Entry_Of (Pid).Caps;
+      Last  : constant Rose.Capabilities.Capability :=
+                Cap_Tables.Last_Cap (Table);
+   begin
+      if After >= Last then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      for Cap in After + 1 .. Last loop
+         if Cap_Tables.Is_Active (Table, Cap) then
+            return Cap;
+         end if;
+      end loop;
+      return Rose.Capabilities.Null_Capability;
+   end Next_Cap;
+
    ----------------------
    -- Page_Fault_Count --
    ----------------------

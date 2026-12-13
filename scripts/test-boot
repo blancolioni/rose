@@ -496,6 +496,26 @@ if console_since "$mark" | grep -q "^petal: "; then
     fail "petal reported an error running sudo observe inspect"
 fi
 
+# holds writes a record for each cap that it holds itself (#1038), from
+# what it was told: the kernel's Next_Slot flag gives the slots in use,
+# and its own declaration what each was sent as. Every command holds its
+# process interface in slot 1 and its command endpoint in slot 2, and
+# holds declares only its standard output.
+echo "Listing holds's own caps"
+mark=$(console_mark)
+type_text "holds | cat
+"
+wait_for_console '"slot": *2,"origin": *"command_endpoint"' 30 "$mark" \
+    || { console_since "$mark"; fail "holds did not list its command endpoint"; }
+wait_for_console '"origin": *"declared","name": *"Streams.Standard_Output","interface_name": *"Streams.Writer"' 30 "$mark" \
+    || { console_since "$mark"; fail "holds did not list its standard output"; }
+console_since "$mark" | grep -q '"slot": *1,"origin": *"process_interface"' \
+    || { console_since "$mark"; fail "holds did not list its process interface"; }
+if console_since "$mark" | grep -q "^petal: "; then
+    console_since "$mark"
+    fail "petal reported an error running holds"
+fi
+
 # The display's default settings (ADR 0051, section 4; #705), which
 # everyone can read: the colour, the placement, and the image, which is
 # GRUB's splash as QOI, 1,410,675 bytes.

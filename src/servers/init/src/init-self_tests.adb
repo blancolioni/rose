@@ -1576,6 +1576,12 @@ package body Init.Self_Tests is
       Pages        : Natural := 0;
       Count        : Natural;
       Ignore       : Rose.Words.Word;
+      Walk         : Rose.Capabilities.Capability :=
+                       Rose.System_Calls.Next_Slot
+                         (Rose.Capabilities.Null_Capability);
+      Walk_Agrees  : Boolean := True;
+      --  Init's slots, walked with the Next_Slot flag (#1038), alongside
+      --  the readings, which must give the same slots.
 
       procedure Check (Name : String; Ok : Boolean);
       --  Report the check Name, and fail the test if it did not hold.
@@ -1664,6 +1670,10 @@ package body Init.Self_Tests is
                In_Order := In_Order and then R.Slot > Last_Slot;
                Last_Slot := R.Slot;
 
+               Walk_Agrees := Walk_Agrees
+                 and then Rose.Words.Word_32 (Walk) = R.Slot;
+               Walk := Rose.System_Calls.Next_Slot (Walk);
+
                if R.Slot = Rose.Init_Capabilities.Process_Readings_Cap then
                   Readings_Cap := R.Cap_Type = Kernel_Kind
                     and then R.Endpoint = 31
@@ -1695,6 +1705,17 @@ package body Init.Self_Tests is
       Check ("the process caps cap is kernel endpoint 32", Caps_Cap);
       Check ("init holds a valid endpoint cap, with its id and server",
              Endpoint);
+
+      Check ("next slot walks the same slots as the readings",
+             Walk_Agrees);
+      Check ("next slot after the last is none",
+             Walk = Rose.Capabilities.Null_Capability);
+      Check ("next slot after init's own caps is above them",
+             Rose.System_Calls.Next_Slot (Rose.Init_Capabilities.Last_Cap)
+             > Rose.Init_Capabilities.Last_Cap);
+      Check ("next slot from a number past the table is none",
+             Rose.System_Calls.Next_Slot (16#FFFF_FFF0#)
+             = Rose.Capabilities.Null_Capability);
 
       Check ("a read from a slot starts there",
              Read (Init_Oid, Rose.Init_Capabilities.Process_Caps_Cap, True,

@@ -227,6 +227,13 @@ package body Rose.Command_Signatures is
                      Role.Name := (Field.First, Name_Last);
                      Role.Cap_Index :=
                        To_Natural (Result.Text (Number .. Field.Last));
+
+                     --  A cap line's interface is the words between the
+                     --  name and the index (#1038).
+
+                     if Key = "cap" and then Number - 2 >= Name_Last + 2 then
+                        Role.Interface_Name := (Name_Last + 2, Number - 2);
+                     end if;
                      declare
                         Name : String renames
                           Result.Text (Field.First .. Name_Last);

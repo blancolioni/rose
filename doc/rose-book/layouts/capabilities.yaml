@@ -153,12 +153,12 @@ diagrams:
         "1110": Rose.Capabilities.Layout.Arch_Cap
 
   # Flags is a packed array indexed by Rose.Invocation.Invocation_Flag,
-  # so flag N is bit N, from Writable_Buffer (0) to Delete (14).
+  # so flag N is bit N, from Writable_Buffer (0) to Next_Slot (15).
   invocation-record:
     title: Invocation record
     rows:
-      - - [15, Flags]
-        - [2, rsvd]
+      - - [16, Flags]
+        - [1, r]
         - [3, SW]
         - [3, RW]
         - [2, SC]
@@ -182,7 +182,7 @@ diagrams:
             SC: Last_Sent_Cap
             RC: Last_Recv_Cap
             Error: Error
-            rsvd: Reserved
+            r: Reserved
         - record: Rose.Invocation.Invocation_Record
           fields:
             Capability: Cap
