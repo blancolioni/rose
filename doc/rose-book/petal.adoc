@@ -121,6 +121,25 @@ Petal's table of schemes (ADR 0057) has `http`, which petal makes at start from 
 A word with a scheme in the table is a URL, which is accepted only for an `in Streams.Reader` argument: petal asks the scheme's cap for it, opens a reader on what it gives, and releases the reader when the command ends.
 Anywhere a path is wanted, a URL is refused with `names something to read, not a file` (see the files chapter).
 
+=== Completion
+
+Tab at the prompt completes the word before the cursor (#791).
+Prompt asks petal's interpreter what could go there, and petal answers by what the word is:
+
+* the first word of a command, which is also the word after a `|` and after `sudo CATEGORIES`, is a command's name: petal's own, then the registry's;
+* a word that starts with `--` is an option of the command, by the name that `--help` gives it;
+* `//` and a name is a named directory;
+* any other word is a path, and its last name is an entry of the directory that the rest of the path names, or of the current directory.
+
+One match replaces the word, followed by a space, or by `/` for a directory, or by `=` for an option that takes a value.
+Several matches are completed as far as they agree, and a second Tab lists them.
+A word in double quotes, a job's name after `&`, a short option, and the categories after `sudo` don't complete: there is no list of categories to complete them from.
+A `no-` option is offered for a Boolean option only once `--no-` is typed.
+
+Petal finds a command's names in the registry's `Commands.Lookup`, which gives them in order: `First_Position` gives the position of the first name that is the prefix or after it, and `Name_At` the name at each position from there.
+The registry keeps nothing for the caller between the two.
+An option comes from the command's metadata, as `--help` does, and an entry from petal's own clients of the directories on the path, which it closes when it has the names.
+
 == Finding a Command
 
 Petal asks the command registry for the command by its name.
@@ -539,6 +558,6 @@ Petal is in the session's bank, which a checkpoint saves with everything else, s
 * *Views* between two record types in a pipeline (#1343).
 * *Record files*: `>` writes a list into a file as bytes; it should make a record file (#1317).
 * *Packages and `use`*: command names are flat (#1105).
-* *Tab completion* (#791).
+* *Completing categories* after `sudo`: nothing lists the categories that a user may have (#791).
 * *Reasons:* petal can't always say why a file can't be written (#752).
 * *Stopping a command:* a job can be cancelled, but a command in the foreground can't be stopped from the console, and nothing asks a command to stop before it is ended (ADR 0006's `Terminate`).
