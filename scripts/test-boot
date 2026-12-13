@@ -778,6 +778,28 @@ type_text "hac no_such_program.adb
 wait_for_console "no source file named 'no_such_program.adb'" 60 "$mark" \
     || { console_since "$mark"; fail "hac ran a missing source"; }
 
+# Leander (#1481) runs its own Haskell tests, RunTests.hs, as a main.
+# They use most of the Prelude, and so most of Leander and Skit. The
+# Prelude comes from its image in //library/language-leander (#1560), and
+# -d gives the library directory, which leander only reads (#1487).
+echo "Running Leander's Haskell tests"
+mark=$(console_mark)
+type_text "leander -d //library/rose-core-tests/leander --main RunTests.hs
+"
+wait_for_console "^Tests: [0-9]*; passed [0-9]*; failed [0-9]*" 1200 \
+    "$mark" || {
+    console_since "$mark" | tail -20
+    fail "Leander's tests did not finish"
+}
+console_since "$mark" | grep -a "^Tests: " | tail -1
+if console_since "$mark" | grep -a -q "^FAIL"; then
+    console_since "$mark" | grep -a "^FAIL" | head -20
+    fail "Leander's tests failed"
+fi
+console_since "$mark" | grep -a -q "^Tests: [0-9]*; passed [0-9]*; failed 0" \
+    || fail "Leander's tests failed"
+wait_for_prompt 60 "$mark" || fail "petal did not prompt after Leander's tests"
+
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
 # A word that isn't an address names no host.
