@@ -41,7 +41,7 @@ package Rose.Line_Editors is
    --  When Execute returns More, the next prompt is the interpreter's
    --  continuation prompt, and the front end knows nothing of why.
 
-   Max_Line_Length : constant := 1000;
+   Max_Line_Length : constant := 2000;
    --  The longest line that can be typed: a call carries at most 4096
    --  bytes (#1347), with room for the rest of the call.
 

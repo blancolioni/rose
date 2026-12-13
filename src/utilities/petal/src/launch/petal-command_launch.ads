@@ -1,4 +1,5 @@
 with Rose.Capabilities;
+with Rose.Server;
 
 package Petal.Command_Launch is
 
@@ -78,6 +79,13 @@ package Petal.Command_Launch is
    --  Report each job that has ended since the last call, and release
    --  what petal kept for it. Run does this before each line; the reader
    --  does it before each prompt.
+
+   procedure Serve_Job_Ends
+     (Context : not null access Rose.Server.Server_Context);
+   --  Petal serves its interpreter with Context (#1576), whose server loop
+   --  receives on every endpoint of petal's, the one that a job's end is
+   --  reported on among them. Hold such a call there until petal next
+   --  collects jobs, which reports the job then, as before a line.
 
    procedure Wait_For_Jobs (Name : String);
    --  Collect jobs until the job Name has ended, or until every job has,

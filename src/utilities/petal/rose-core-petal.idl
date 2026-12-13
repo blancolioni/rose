@@ -8,19 +8,25 @@ command Rose.Core.Petal
     Screens.Window_Service
   with Summary     => "Run the shell for a user.",
        Description => """
-          Petal is the shell. It runs the user's .petalrc, then reads
-          commands from standard input and runs them, until the input
-          ends, when it logs out and the command completes (#458).
-          login runs it for each user who logs in (#457). The console
+          Petal is the shell. It runs the user's .petalrc, and then
+          completes with the interpreter it serves (ADR 0063), which
+          runs a command line at a time for a front end, such as prompt
+          at the console, until the user logs out with logout or ends
+          the input. The console supervisor starts it, and then prompt
+          with it, for each user who logs in (#457, #1576). The console
           runs it with another startup file, and not interactive, for
           the user's display start script (#1327): it runs the file,
-          waits for the jobs it started, and completes.
-          """
+          waits for the jobs it started, and completes with no
+          interpreter.
+          """,
+       Server      => Petal_Interpreter.Start_Server
 is
    User : in Users.User
      with Help => "the user whose session this is";
    Startup : in String := ".petalrc"
      with Help => "the file to run first, as a path from home";
    Interactive : in Boolean := True
-     with Help => "whether to read commands from standard input after it";
+     with Help => "whether to serve command lines after it";
+   Interpreter : out Commands.Interpreter
+     with Help => "the interpreter that runs command lines, if interactive";
 end Rose.Core.Petal;

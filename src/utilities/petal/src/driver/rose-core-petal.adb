@@ -1,9 +1,10 @@
 with Ada.Text_IO;
 
+with Rose.Capabilities;
 with Rose.System_Calls;
 
 with Petal.Command_Launch;
-with Petal.Read;
+with Petal_Interpreter;
 with Petal.Session;
 with Petal.Version;
 
@@ -34,7 +35,8 @@ procedure Rose.Core.Petal
      .Window_Opener_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class;
    Startup        : String := ".petalrc";
-   Interactive    : Boolean := True)
+   Interactive    : Boolean := True;
+   Interpreter    : out Rose.Capabilities.Capability)
 is
 begin
    --  Petal gives its Create_Signal cap and the timer to the commands
@@ -82,10 +84,15 @@ begin
    --  end with it, so petal waits for them first: a script's dial &clock
    --  keeps its window until the clock ends.
 
+   --  Interactive, petal completes its launch with the interpreter it
+   --  serves, and the generated main serves it (ADR 0063, #1576): a front
+   --  end such as prompt sends it the lines.
+
    if Interactive then
-      Standard.Petal.Read.Reader_Loop;
+      Interpreter := Petal_Interpreter.Create_Server;
    else
       Standard.Petal.Command_Launch.Wait_For_Jobs ("");
       Standard.Petal.Command_Launch.Collect_Jobs;
+      Interpreter := Rose.Capabilities.Null_Capability;
    end if;
 end Rose.Core.Petal;

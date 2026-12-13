@@ -7,6 +7,7 @@ with Rose.Words;
 
 with Rose.Core.Login_Client;
 with Rose.Core.Petal_Client;
+with Rose.Core.Prompt_Client;
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
@@ -110,6 +111,14 @@ package body Supervisor_Loop is
    --  Launch login, and wait for it to give a user. The user's User
    --  interface, or null if the launch failed, or the call did, as it
    --  does when a restore has ended the transient login.
+
+   procedure Run_Prompt
+     (Session     : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      Interpreter : Rose.Capabilities.Capability);
+   --  Launch prompt, the terminal front end (#1554), in Session, the
+   --  session's bank, with the console and Interpreter, and wait in its
+   --  call until it completes, when the user logs out. Nothing if
+   --  Interpreter is null.
 
    procedure Run_Session (User_Cap : Rose.Capabilities.Capability);
    --  Run the session of the user whose User interface is User_Cap,
@@ -332,6 +341,43 @@ package body Supervisor_Loop is
          return Rose.Capabilities.Null_Capability;
    end Run_Login;
 
+   ----------------
+   -- Run_Prompt --
+   ----------------
+
+   procedure Run_Prompt
+     (Session     : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      Interpreter : Rose.Capabilities.Capability)
+   is
+   begin
+      if Interpreter = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      declare
+         Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                      Commands.Find ("prompt");
+         Endpoint : constant Rose.Capabilities.Capability :=
+                      Launcher.Launch_Command (Session.Bank_Cap);
+      begin
+         if Endpoint = Rose.Capabilities.Null_Capability then
+            Put ("Cannot start the prompt" & LF);
+            return;
+         end if;
+
+         Rose.Core.Prompt_Client.Call
+           (Endpoint    => Endpoint,
+            Console     => Console.Terminal_Cap,
+            Interpreter => Interpreter);
+         Rose.System_Calls.Delete_Cap (Endpoint);
+
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Rose.System_Calls.Delete_Cap (Endpoint);
+            raise;
+      end;
+   end Run_Prompt;
+
    -----------------
    -- Run_Session --
    -----------------
@@ -358,6 +404,10 @@ package body Supervisor_Loop is
                       User.New_Session;
          Endpoint : constant Rose.Capabilities.Capability :=
                       First.Launch_Command (Session.Bank_Cap);
+
+         Interpreter : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+         --  Petal's interpreter, which prompt sends the user's lines.
       begin
          if Endpoint = Rose.Capabilities.Null_Capability then
             Session.Destroy;
@@ -380,9 +430,13 @@ package body Supervisor_Loop is
          --  server, to the terminal command (#1270). The client names
          --  each cap, so petal can gain a role or an argument with a
          --  default without the supervisor changing (ADR 0052).
-         --  The call returns when petal logs out (#458), and waits
-         --  through a restore (#519). The session ends however the call
-         --  ends.
+         --  Petal runs the user's .petalrc, and its call returns with the
+         --  interpreter it serves (ADR 0063, #1576). The supervisor then
+         --  launches prompt, the terminal front end, in the session's bank,
+         --  with the console and that interpreter, and waits in its call.
+         --  That call returns when the user logs out (#458), and waits
+         --  through a restore (#519). The session ends however the calls
+         --  end.
 
          Give_Session (Session, User_Cap);
          Tell_Lock (User.Name);
@@ -412,11 +466,17 @@ package body Supervisor_Loop is
                System_Statistics_Service => Stats_Interface_Cap,
                Observing_Service => Observe_Interface_Cap,
                Window_Service       => Opener_Cap,
-               User                 => User_Cap);
+               User                 => User_Cap,
+               Interpreter          => Interpreter);
+            Run_Prompt (Session, Interpreter);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
          end;
+
+         if Interpreter /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Interpreter);
+         end if;
 
          Rose.System_Calls.Delete_Cap (Endpoint);
          Tell_Lock ("");
