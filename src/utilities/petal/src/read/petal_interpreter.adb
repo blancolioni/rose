@@ -8,7 +8,9 @@ with Rose.Server;
 with Rose.Standard_Streams;
 
 with Petal.Command_Launch;
+with Petal.Completion_Words;
 with Petal.Read;
+with Petal.Session;
 
 package body Petal_Interpreter is
 
@@ -19,6 +21,35 @@ package body Petal_Interpreter is
 
    Context : aliased Rose.Server.Server_Context;
    Created : Boolean := False;
+
+   --  The candidates of the last Complete (#791), in order, each once,
+   --  with what goes after each: a space, a '/' or a '=', or nothing if
+   --  Suffix is NUL.
+
+   Max_Candidates     : constant := 256;
+   Max_Candidate_Text : constant := 8192;
+
+   type Candidate_Entry is
+      record
+         First  : Positive := 1;
+         Last   : Natural := 0;
+         Suffix : Character := Character'Val (0);
+      end record;
+
+   Candidates      : array (1 .. Max_Candidates) of Candidate_Entry;
+   Candidate_Count : Natural := 0;
+   Candidate_Text  : String (1 .. Max_Candidate_Text);
+   Text_Last       : Natural := 0;
+   Start           : Natural := 0;
+
+   procedure Add_Candidate
+     (Name   : String;
+      Suffix : Character);
+   --  Add Name to the candidates, in its place, unless it is one of them
+   --  already or there is no room.
+
+   function Candidate_Name (Index : Positive) return String
+   is (Candidate_Text (Candidates (Index).First .. Candidates (Index).Last));
 
    type Shell_Interpreter is
      limited new Interpreter_Server.Interpreter_Interface with
@@ -51,26 +82,31 @@ package body Petal_Interpreter is
      (Item   : in out Shell_Interpreter;
       Line   : String;
       Cursor : Natural)
-      return Natural
-   is (0);
-   --  Nothing completes yet (#791).
+      return Natural;
+   --  The candidates for the word before Cursor (#791): a command's name,
+   --  petal's own or the registry's; an option of the command, after
+   --  "--"; a named directory, after "//"; or else an entry of the
+   --  directory that the word's path names, or of the current one.
 
    overriding function Completion_Start
      (Item : in out Shell_Interpreter)
       return Natural
-   is (0);
+   is (Start);
 
    overriding function Candidate
      (Item  : in out Shell_Interpreter;
       Index : Positive)
       return String
-   is ("");
+   is (if Index <= Candidate_Count then Candidate_Name (Index) else "");
 
    overriding function Candidate_Suffix
      (Item  : in out Shell_Interpreter;
       Index : Positive)
       return String
-   is ("");
+   is (if Index > Candidate_Count
+         or else Candidates (Index).Suffix = Character'Val (0)
+       then ""
+       else (1 => Candidates (Index).Suffix));
 
    overriding procedure Discard (Item : in out Shell_Interpreter) is null;
    --  A command line is never more than one line.
@@ -81,6 +117,141 @@ package body Petal_Interpreter is
    --  Send what petal has written to where it is going now.
 
    The_Interpreter : aliased Shell_Interpreter;
+
+   -------------------
+   -- Add_Candidate --
+   -------------------
+
+   procedure Add_Candidate
+     (Name   : String;
+      Suffix : Character)
+   is
+      Place : Positive := Candidate_Count + 1;
+   begin
+      if Name = "" then
+         return;
+      end if;
+
+      for Index in 1 .. Candidate_Count loop
+         declare
+            Other : constant String := Candidate_Name (Index);
+         begin
+            if Other = Name then
+               return;
+            elsif Name < Other then
+               Place := Index;
+               exit;
+            end if;
+         end;
+      end loop;
+
+      if Candidate_Count = Max_Candidates
+        or else Text_Last + Name'Length > Max_Candidate_Text
+      then
+         return;
+      end if;
+
+      Candidates (Place + 1 .. Candidate_Count + 1) :=
+        Candidates (Place .. Candidate_Count);
+      Candidates (Place) := (Text_Last + 1, Text_Last + Name'Length, Suffix);
+      Candidate_Text (Text_Last + 1 .. Text_Last + Name'Length) := Name;
+      Text_Last := Text_Last + Name'Length;
+      Candidate_Count := Candidate_Count + 1;
+   end Add_Candidate;
+
+   --------------
+   -- Complete --
+   --------------
+
+   overriding function Complete
+     (Item   : in out Shell_Interpreter;
+      Line   : String;
+      Cursor : Natural)
+      return Natural
+   is
+      pragma Unreferenced (Item);
+      use Petal.Completion_Words;
+
+      Text   : constant String (1 .. Line'Length) := Line;
+      --  Line is in the message, which petal's own calls reuse.
+      Word   : constant Completion_Word := Find_Word (Text, Cursor);
+      Prefix : constant String :=
+                 Text (Word.Prefix.First .. Word.Prefix.Last);
+
+      function Starts_With_Prefix (Name : String) return Boolean
+      is (Name'Length >= Prefix'Length
+          and then Name (Name'First .. Name'First + Prefix'Length - 1)
+                     = Prefix);
+
+      procedure Add_Command (Name : String);
+      procedure Add_Entry (Name : String; Is_Directory : Boolean);
+      procedure Add_Option (Name : String; Takes_Value : Boolean);
+      procedure Add_Root (Name : String);
+
+      -----------------
+      -- Add_Command --
+      -----------------
+
+      procedure Add_Command (Name : String) is
+      begin
+         Add_Candidate (Name, ' ');
+      end Add_Command;
+
+      ---------------
+      -- Add_Entry --
+      ---------------
+
+      procedure Add_Entry (Name : String; Is_Directory : Boolean) is
+      begin
+         if Starts_With_Prefix (Name) then
+            Add_Candidate (Name, (if Is_Directory then '/' else ' '));
+         end if;
+      end Add_Entry;
+
+      ----------------
+      -- Add_Option --
+      ----------------
+
+      procedure Add_Option (Name : String; Takes_Value : Boolean) is
+      begin
+         Add_Candidate (Name, (if Takes_Value then '=' else ' '));
+      end Add_Option;
+
+      --------------
+      -- Add_Root --
+      --------------
+
+      procedure Add_Root (Name : String) is
+      begin
+         if Starts_With_Prefix (Name) then
+            Add_Candidate (Name, '/');
+         end if;
+      end Add_Root;
+
+   begin
+      Candidate_Count := 0;
+      Text_Last := 0;
+      Start := Word.Start;
+
+      case Word.Kind is
+         when No_Word =>
+            null;
+         when Command_Word =>
+            Petal.Command_Launch.List_Commands (Prefix, Add_Command'Access);
+         when Option_Word =>
+            Petal.Command_Launch.List_Options
+              (Text (Word.Command.First .. Word.Command.Last),
+               Prefix, Add_Option'Access);
+         when Root_Word =>
+            Petal.Session.List_Roots (Add_Root'Access);
+         when Path_Word =>
+            Petal.Session.List_Directory
+              (Text (Word.Directory.First .. Word.Directory.Last),
+               Add_Entry'Access);
+      end case;
+
+      return Candidate_Count;
+   end Complete;
 
    -------------------
    -- Create_Server --

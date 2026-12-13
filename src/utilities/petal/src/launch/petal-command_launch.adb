@@ -618,6 +618,12 @@ package body Petal.Command_Launch is
    --  call to receive. A call from a stage that is no longer a job's is
    --  answered, and nothing else.
 
+   procedure Read_Signature
+     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client);
+   --  Read the metadata of the command that Client launches into
+   --  Metadata, and its signature into Current, which isn't Valid if
+   --  the metadata can't be read.
+
    procedure Release_Bank_Of (H : in out Held_Resources);
    --  Destroy the bank in H, if the command was given one, and delete
    --  petal's caps to it.
@@ -3429,6 +3435,64 @@ package body Petal.Command_Launch is
       end;
    end Launch;
 
+   -------------------
+   -- List_Commands --
+   -------------------
+
+   procedure List_Commands
+     (Prefix  : String;
+      Process : not null access procedure (Name : String))
+   is
+      procedure Offer (Name : String);
+      --  Process Name if it starts with Prefix.
+
+      -----------
+      -- Offer --
+      -----------
+
+      procedure Offer (Name : String) is
+      begin
+         if Name'Length >= Prefix'Length
+           and then Name (Name'First .. Name'First + Prefix'Length - 1)
+                      = Prefix
+         then
+            Process (Name);
+         end if;
+      end Offer;
+
+   begin
+      Offer ("cancel");
+      Offer ("cd");
+      Offer ("jobs");
+      Offer ("logout");
+      Offer ("pwd");
+      Offer ("sudo");
+      Offer ("wait");
+
+      --  The registry's names in order, from the first that is Prefix or
+      --  after it, until one doesn't start with Prefix.
+
+      declare
+         Position : Positive := Registry.First_Position (Prefix);
+      begin
+         loop
+            declare
+               Name : constant String := Registry.Name_At (Position);
+            begin
+               exit when Name = ""
+                 or else Name'Length < Prefix'Length
+                 or else Name (Name'First .. Name'First + Prefix'Length - 1)
+                           /= Prefix;
+               Process (Name);
+               Position := Position + 1;
+            end;
+         end loop;
+      exception
+         when Invocation_Error =>
+            null;
+      end;
+   end List_Commands;
+
    ---------------
    -- List_Jobs --
    ---------------
@@ -3441,6 +3505,99 @@ package body Petal.Command_Launch is
             & Job.Line (1 .. Job.Line_Length));
       end loop;
    end List_Jobs;
+
+   ------------------
+   -- List_Options --
+   ------------------
+
+   procedure List_Options
+     (Command : String;
+      Prefix  : String;
+      Process : not null access procedure
+        (Name        : String;
+         Takes_Value : Boolean))
+   is
+      Client     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Launch_Cap : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+
+      procedure Offer (Name : String; Takes_Value : Boolean);
+      --  Process Name if it starts with Prefix.
+
+      -----------
+      -- Offer --
+      -----------
+
+      procedure Offer (Name : String; Takes_Value : Boolean) is
+      begin
+         if Name'Length >= Prefix'Length
+           and then Name (Name'First .. Name'First + Prefix'Length - 1)
+                      = Prefix
+         then
+            Process (Name, Takes_Value);
+         end if;
+      end Offer;
+
+   begin
+      begin
+         declare
+            Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                      Registry.Find (Lower (Command));
+         begin
+            Launch_Cap := Found.Launch_Cap;
+         end;
+      exception
+         when Invocation_Error =>
+            return;
+      end;
+
+      if Launch_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
+      Read_Signature (Client);
+      Rose.Interfaces.Processes.Launch.Client.Close (Client);
+
+      if not Current.Valid then
+         return;
+      end if;
+
+      --  The options as help writes them (Rose.Command_Signatures.Help):
+      --  every argument but a list and a view, by its name in lower case
+      --  with "-" for "_". A Boolean one is given as no-NAME too, which
+      --  is offered only once "no-" is typed.
+
+      for Argument of Current.Arguments (1 .. Current.Argument_Count) loop
+         if Argument.Of_Type /= String_List_Type
+           and then not Argument.Is_View
+         then
+            declare
+               Name : String := Lower (Value (Current, Argument.Name));
+            begin
+               for Ch of Name loop
+                  if Ch = '_' then
+                     Ch := '-';
+                  end if;
+               end loop;
+
+               Offer (Name, Argument.Of_Type /= Boolean_Type);
+               if Argument.Of_Type = Boolean_Type
+                 and then Prefix'Length >= 3
+                 and then Prefix (Prefix'First .. Prefix'First + 2) = "no-"
+               then
+                  Offer ("no-" & Name, False);
+               end if;
+            end;
+         end if;
+      end loop;
+
+      Offer ("help", False);
+      Offer ("version", False);
+   exception
+      when Invocation_Error =>
+         Rose.Interfaces.Processes.Launch.Client.Close (Client);
+   end List_Options;
 
    -----------
    -- Lower --
@@ -3457,6 +3614,38 @@ package body Petal.Command_Launch is
       return Result;
    end Lower;
 
+
+   --------------------
+   -- Read_Signature --
+   --------------------
+
+   procedure Read_Signature
+     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+      Last   : Natural;
+   begin
+
+      --  The metadata is read here, not through the client's Metadata,
+      --  which reads a string into a text of at most Rose.Texts
+      --  .Max_Length characters: metadata can be longer.
+
+      Rose.System_Calls.Initialize_Send (Params, Client.Get_Metadata_Cap);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Buffer (Params);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         Last := 0;
+      else
+         Rose.System_Calls.Copy_Text
+           (Params,
+            Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
+            Metadata,
+            Last);
+      end if;
+      Parse (Metadata (1 .. Last), Current);
+      Rose.Trace.Event ("metadata read, bytes ", Last);
+   end Read_Signature;
 
    ---------------------
    -- Receive_Job_End --
@@ -3973,11 +4162,9 @@ package body Petal.Command_Launch is
 
       declare
          Name       : constant String := Lower (Word_Text (1));
-         Params     : aliased Rose.Invocation.Invocation_Record;
          Client     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
          Launch_Cap : Rose.Capabilities.Capability :=
            Rose.Capabilities.Null_Capability;
-         Last       : Natural;
       begin
          Rose.Trace.Event ("run " & Name);
 
@@ -4003,26 +4190,7 @@ package body Petal.Command_Launch is
          end if;
 
          Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
-
-         --  The metadata is read here, not through the client's Metadata,
-         --  which reads a string into a text of at most Rose.Texts
-         --  .Max_Length characters: metadata can be longer.
-
-         Rose.System_Calls.Initialize_Send (Params, Client.Get_Metadata_Cap);
-         Rose.System_Calls.Receive_Words (Params, 1);
-         Rose.System_Calls.Receive_Buffer (Params);
-         Rose.System_Calls.Invoke_Capability (Params);
-         if Params.Control.Flags (Rose.Invocation.Error) then
-            Last := 0;
-         else
-            Rose.System_Calls.Copy_Text
-              (Params,
-               Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
-               Metadata,
-               Last);
-         end if;
-         Parse (Metadata (1 .. Last), Current);
-         Rose.Trace.Event ("metadata read, bytes ", Last);
+         Read_Signature (Client);
 
          if not Current.Valid then
             Error (Name & ": not a command");

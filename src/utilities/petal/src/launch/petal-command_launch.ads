@@ -80,6 +80,24 @@ package Petal.Command_Launch is
    --  what petal kept for it. Run does this before each line; the reader
    --  does it before each prompt.
 
+   procedure List_Commands
+     (Prefix  : String;
+      Process : not null access procedure (Name : String));
+   --  Call Process with each command name that starts with Prefix, for
+   --  completion (#791): petal's own, cd, pwd, jobs, wait, cancel, sudo
+   --  and logout, and then the registry's, in order.
+
+   procedure List_Options
+     (Command : String;
+      Prefix  : String;
+      Process : not null access procedure
+        (Name        : String;
+         Takes_Value : Boolean));
+   --  Call Process with each option of the command Command that starts
+   --  with Prefix, for completion (#791): its name as it is written after
+   --  "--", and whether it takes a value after "=". Nothing is called if
+   --  Command isn't in the registry.
+
    procedure Serve_Job_Ends
      (Context : not null access Rose.Server.Server_Context);
    --  Petal serves its interpreter with Context (#1576), whose server loop
