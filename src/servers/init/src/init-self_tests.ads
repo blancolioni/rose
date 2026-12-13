@@ -85,8 +85,10 @@ package Init.Self_Tests is
    --  kernel caps they should be, and that a valid endpoint cap has its
    --  endpoint id and server; that a read from a slot starts there; and
    --  that a call with no buffer, and one for a process that isn't there,
-   --  are refused. It reports each check on Standard_Output, and is True
-   --  if they all passed.
+   --  are refused. It also walks init's slots with the Next_Slot flag
+   --  (#1038), which must give the same slots as the readings, and none
+   --  after the last or past the table. It reports each check on
+   --  Standard_Output, and is True if they all passed.
 
    function Process_Readings_Test
      (Standard_Output : Rose.Capabilities.Capability)

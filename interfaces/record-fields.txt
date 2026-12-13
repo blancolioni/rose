@@ -32,6 +32,10 @@ rose.interfaces.core.processes.cap_info 12 operation string
 rose.interfaces.core.processes.cap_info 13 server word_64
 rose.interfaces.core.processes.cap_info 14 server_name string
 rose.interfaces.core.processes.cap_info 15 identifier word_64
+rose.interfaces.core.processes.held_cap 1 slot natural
+rose.interfaces.core.processes.held_cap 2 origin rose.interfaces.core.processes.cap_origin
+rose.interfaces.core.processes.held_cap 3 name string
+rose.interfaces.core.processes.held_cap 4 interface_name string
 rose.interfaces.core.statistics.totals 1 up rose.interfaces.core.units.duration
 rose.interfaces.core.statistics.totals 2 idle rose.interfaces.core.units.duration
 rose.interfaces.core.statistics.totals 3 processes natural

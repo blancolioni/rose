@@ -280,6 +280,14 @@ package Rose.System_Calls is
    --  Rescind Cap. Nothing happens if Cap is null, or if the process has
    --  no cap to rescind with.
 
+   function Next_Slot
+     (After : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  The least cap number above After that the process holds, or the
+   --  null cap if there is none, from the kernel's Next_Slot flag
+   --  (#1038). Next_Slot (0) is the first. It says which numbers are in
+   --  use, and nothing of what they hold.
+
    procedure Use_Capabilities
      (Create_Endpoint, Delete_Cap, Rescind_Cap : Rose.Capabilities.Capability
       := Rose.Capabilities.Null_Capability;

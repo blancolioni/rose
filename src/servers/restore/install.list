@@ -145,6 +145,7 @@ uptime             bin      save
 stats              bin      save
 ps                 bin      save
 inspect            bin      save
+holds              bin      save
 ping               bin      save
 dial               bin      save
 user               bin      save

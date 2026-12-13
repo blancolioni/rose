@@ -38,6 +38,15 @@ is
    --                  give up a cap that it holds, of any kind, and
    --                  valid or not: it needs no cap to do it. The kernel
    --                  ignores the rest of the record, and replies.
+   --
+   --    Next_Slot     Reply with the least cap number above the invoked
+   --                  one that the caller holds, in data word 0, or 0 if
+   --                  there is none, instead of invoking it (#1038). The
+   --                  invoked number needn't be a cap the caller holds,
+   --                  and 0 gives the first. Only the numbers in use are
+   --                  told, and nothing of what they hold, so any process
+   --                  can ask, with no cap to do it with. The kernel
+   --                  ignores the rest of the record.
 
    type Invocation_Flag is
      (Writable_Buffer,
@@ -54,7 +63,8 @@ is
       Send_Caps,
       Recv_Caps,
       Continued,
-      Delete);
+      Delete,
+      Next_Slot);
 
    type Invocation_Flags is array (Invocation_Flag) of Boolean;
    pragma Pack (Invocation_Flags);
@@ -112,12 +122,12 @@ is
 
    type Control_Word_Header is new Word_8;
 
-   type Word_2 is mod 2 ** 2;
+   type Word_1 is mod 2;
 
    type Control_Word is
       record
          Flags          : Invocation_Flags  := (others => False);
-         Reserved       : Word_2               := 0;
+         Reserved       : Word_1               := 0;
          Last_Sent_Word : Parameter_Word_Index := 0;
          Last_Recv_Word : Parameter_Word_Index := 0;
          Last_Sent_Cap  : Capability_Index     := 0;
@@ -128,8 +138,8 @@ is
 
    for Control_Word use
       record
-         Flags          at 0 range  0 .. 14;
-         Reserved       at 0 range 15 .. 16;
+         Flags          at 0 range  0 .. 15;
+         Reserved       at 0 range 16 .. 16;
          Last_Sent_Word at 0 range 17 .. 19;
          Last_Recv_Word at 0 range 20 .. 22;
          Last_Sent_Cap  at 0 range 23 .. 24;
@@ -139,7 +149,8 @@ is
 
    --  Reserved is room for new flags, next to the others (#994). A new
    --  flag takes a bit from Reserved, so that the counts and Error stay
-   --  where they are; Delete took bit 14 (#1022), and two are left. The
+   --  where they are; Delete took bit 14 (#1022) and Next_Slot bit 15
+   --  (#1038), and one is left. The
    --  kernel's copy in src/asm/i686/mp.s reads the
    --  flags and counts by these bit positions (#892), so a change here
    --  must change it too.
