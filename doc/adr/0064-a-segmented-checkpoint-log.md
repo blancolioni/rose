@@ -1,8 +1,8 @@
 # 64. A segmented checkpoint log
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-13
-- **Related:** #1599 (the log that never recovers, which led to this decision), #951 (the log wraps around), #952 (cleaning), #953 (which entries can be restored), #989 (a batch that wraps round the log), #1029 (the log's reserve), #356 (consolidation), #1558 (the change that showed the limit), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write during a checkpoint), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0019](0019-encrypted-checkpoints.md) (encrypted checkpoints)
+- **Related:** #1608 (the tracking issue), #1599 (the log that never recovers, which led to this decision), #951 (the log wraps around), #952 (cleaning), #953 (which entries can be restored), #989 (a batch that wraps round the log), #1029 (the log's reserve), #356 (consolidation), #1558 (the change that showed the limit), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write during a checkpoint), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0019](0019-encrypted-checkpoints.md) (encrypted checkpoints)
 - **Amends:** [ADR 0028](0028-paging-to-the-log.md), sections 4 and 12 (the layout of an entry, and the log interface that `mem` holds)
 
 ## Context
