@@ -17,7 +17,6 @@ package body Mem.Log_Index is
    use Rose.Words;
    use type Rose.Addresses.Physical_Page_Address;
    use type Rose.Addresses.Virtual_Page_Address;
-   use type Rose.Checkpoints.Header_Page_Flags;
 
    subtype Real_Process_Id is Process_Id range 1 .. Process_Id'Last;
 
@@ -86,8 +85,6 @@ package body Mem.Log_Index is
      with Alignment => Rose.Limits.Page_Size;
    Directory_Buffer : Page_Buffer
      with Alignment => Rose.Limits.Page_Size;
-   Header_Buffer    : Page_Buffer
-     with Alignment => Rose.Limits.Page_Size;
 
    Window_Buffer    : Page_Buffer
      with Alignment => Rose.Limits.Page_Size;
@@ -100,8 +97,6 @@ package body Mem.Log_Index is
      with Import, Address => Leaf_Buffer'Address;
    Directory : Rose.Checkpoints.Index_Page
      with Import, Address => Directory_Buffer'Address;
-   Header    : Rose.Checkpoints.Index_Header_Page
-     with Import, Address => Header_Buffer'Address;
    Window    : Rose.Checkpoints.Index_Page
      with Import, Address => Window_Buffer'Address;
    Spare     : Rose.Checkpoints.Index_Page
@@ -834,39 +829,9 @@ package body Mem.Log_Index is
       Log_Page : Word_32 := 0;
       --  Where the last page appended went.
 
-      procedure Add_Reference
-        (Process : Process_Id;
-         Slot    : Word_16);
-
       procedure Append
         (Buffer : System.Address;
          Tag    : Rose.Checkpoints.Log_Tag);
-
-      procedure Reset_Header;
-
-      Listing : constant Rose.Checkpoints.Log_Tag :=
-                  (Kind  => Rose.Checkpoints.Tag_Listing,
-                   Owner => 0,
-                   Item  => 0);
-
-      -------------------
-      -- Add_Reference --
-      -------------------
-
-      procedure Add_Reference
-        (Process : Process_Id;
-         Slot    : Word_16)
-      is
-      begin
-         if Header.Count = Rose.Checkpoints.Max_Index_References then
-            Append (Header_Buffer'Address, Listing);
-            Reset_Header;
-         end if;
-
-         Header.Count := Header.Count + 1;
-         Header.Pages (Header.Count) :=
-           (Process => Word_16 (Process), Slot => Slot);
-      end Add_Reference;
 
       ------------
       -- Append --
@@ -885,16 +850,6 @@ package body Mem.Log_Index is
          end if;
       end Append;
 
-      ------------------
-      -- Reset_Header --
-      ------------------
-
-      procedure Reset_Header is
-      begin
-         Header_Buffer := (others => 0);
-         Header.Magic := Rose.Checkpoints.Index_Header_Magic;
-      end Reset_Header;
-
       Key     : Integer := Next_Key (Before_First);
       Next    : Integer;
       Process : Process_Id := 0;
@@ -908,28 +863,12 @@ package body Mem.Log_Index is
          return;
       end if;
 
-      --  The header pages list every page of the section, in the order
-      --  they are written: each process's leaves, then its directory.
+      --  Each process's leaves, then its directory, tagged so that the
+      --  summaries say what they are (ADR 0064, section 2). A leaf starts
+      --  as a copy of the one it replaces, so it keeps the pages of its 4
+      --  MiB that the batch doesn't have. The directory is copied in the
+      --  same way.
 
-      Reset_Header;
-
-      while Key /= No_Key loop
-         Next := Next_Key (Key);
-         Add_Reference (Process_Of (Key), Word_16 (Slot_Of (Key)));
-         if Next = No_Key or else Process_Of (Next) /= Process_Of (Key) then
-            Add_Reference (Process_Of (Key), Rose.Checkpoints.Directory_Slot);
-         end if;
-         Key := Next;
-      end loop;
-
-      Header.Flags := Header.Flags or Rose.Checkpoints.Is_Last_Header_Page;
-      Append (Header_Buffer'Address, Listing);
-
-      --  A leaf starts as a copy of the one it replaces, so it keeps the
-      --  pages of its 4 MiB that the batch doesn't have. The directory
-      --  is copied in the same way.
-
-      Key := Next_Key (Before_First);
       while Success and then Key /= No_Key loop
          if not Has_Entry (Process_Of (Key)) then
             Rose.Console_IO.Put_Line ("mem: index: bad process id");

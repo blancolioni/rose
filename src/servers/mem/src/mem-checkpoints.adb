@@ -21,21 +21,18 @@ package body Mem.Checkpoints is
 
    use Rose.Checkpoints;
 
-   Checkpoint_Header       : Header_Page;
-
-   --  The table pages and the shared header pages are built in the same
-   --  page as the header pages, since each is appended before the next
-   --  is built.
-
    Table_Page    : System.Storage_Elements.Storage_Array
                      (1 .. Rose.Limits.Page_Size)
-     with Import, Address => Checkpoint_Header'Address;
+     with Alignment => Rose.Limits.Page_Size;
+   --  The table pages and the shared header pages are built in this
+   --  page, since each is appended before the next is built.
+
    Table_Header  : Mem_Table_Header
-     with Import, Address => Checkpoint_Header'Address;
+     with Import, Address => Table_Page'Address;
    Process_Entry : Mem_Process_Record
-     with Import, Address => Checkpoint_Header'Address;
+     with Import, Address => Table_Page'Address;
    Shared_Header : Shared_Header_Page
-     with Import, Address => Checkpoint_Header'Address;
+     with Import, Address => Table_Page'Address;
 
    type Save_Page is new System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -105,9 +102,6 @@ package body Mem.Checkpoints is
       --  since Mem.Log_Index finds each page's log page by its place in
       --  the batch.
 
-      procedure Reset_Header;
-
-      procedure Update_Header (Position : Mem.Page_Table.Cursor);
       procedure Write_Page (Position : Mem.Page_Table.Cursor);
 
       ------------
@@ -144,64 +138,6 @@ package body Mem.Checkpoints is
          end if;
       end Append_Batch_Page;
 
-      ------------------
-      -- Reset_Header --
-      ------------------
-
-      procedure Reset_Header is
-      begin
-         --  The table pages were built in this page too.
-         Checkpoint_Header.Magic := Header_Page_Magic;
-         Checkpoint_Header.Flags := 0;
-         Checkpoint_Header.Count := 0;
-         for Element of Checkpoint_Header.Pages loop
-            Element := (others => <>);
-         end loop;
-      end Reset_Header;
-
-      -------------------
-      -- Update_Header --
-      -------------------
-
-      procedure Update_Header (Position : Mem.Page_Table.Cursor) is
-      begin
-         --  A shared page is saved once, by its store page, however many
-         --  processes have written it.
-
-         if Mem.Shared_Pages.Is_Shared
-           (Mem.Page_Table.Physical_Address (Position))
-         then
-            return;
-         end if;
-
-         --  A page whose frame was filled since the checkpoint started
-         --  isn't in it: the kernel's tables are from the start. The next
-         --  checkpoint saves it (ADR 0030, section 1).
-
-         if not Mem.Calls.In_Checkpoint
-           (Mem.Page_Table.Physical_Address (Position))
-         then
-            Mem.Page_Table.Set_Next_Checkpoint (Position, True);
-            return;
-         end if;
-
-         Mem.Page_Table.Set_Next_Checkpoint (Position, False);
-
-         if Checkpoint_Header.Count = Max_Page_References then
-            Next_Tag := (Kind => Tag_Listing, Owner => 0, Item => 0);
-            Append (Checkpoint_Header'Address);
-            Reset_Header;
-         end if;
-
-         Checkpoint_Header.Count := Checkpoint_Header.Count + 1;
-         Checkpoint_Header.Pages (Checkpoint_Header.Count) :=
-           Page_Reference'
-             (Process =>
-                Rose.Words.Word_16 (Mem.Page_Table.Process (Position)),
-              Page    => Mem.Page_Table.Virtual_Address (Position));
-
-      end Update_Header;
-
       ----------------
       -- Write_Page --
       ----------------
@@ -211,9 +147,20 @@ package body Mem.Checkpoints is
                       Mem.Page_Table.Physical_Address (Position);
          Fault_Waiting : Boolean;
       begin
+         --  A shared page is saved once, by its store page, however many
+         --  processes have written it (Write_Shared_Pages).
+
          if Mem.Shared_Pages.Is_Shared (Physical) then
             Mem.Page_Table.Set_Read_Only (Position);
-         elsif not Mem.Page_Table.Is_Next_Checkpoint (Position) then
+
+         --  A page whose frame was filled since the checkpoint started
+         --  isn't in it: the kernel's tables are from the start. The next
+         --  checkpoint saves it (ADR 0030, section 1).
+
+         elsif not Mem.Calls.In_Checkpoint (Physical) then
+            Mem.Page_Table.Set_Next_Checkpoint (Position, True);
+         else
+            Mem.Page_Table.Set_Next_Checkpoint (Position, False);
             Mem.Page_Table.Set_Read_Only (Position);
             Next_Tag :=
               (Kind  => Tag_Process_Page,
@@ -250,18 +197,11 @@ package body Mem.Checkpoints is
 
       --  The batch of changed pages comes first, then the index pages
       --  that name them, then the tables, which name the processes that
-      --  the header pages refer to by the memory server's ids, and their
-      --  index directories (ADR 0028, section 4).
+      --  the tags of the pages refer to by the memory server's ids, and
+      --  their index directories (ADR 0028, section 4; ADR 0064,
+      --  section 2).
 
-      Reset_Header;
       Mem.Page_Log.Clear (Batch);
-
-      Mem.Page_Table.Iterate_Dirty_Pages (Update_Header'Access);
-
-      Checkpoint_Header.Flags :=
-        Checkpoint_Header.Flags or Is_Last_Header_Page;
-      Next_Tag := (Kind => Tag_Listing, Owner => 0, Item => 0);
-      Append (Checkpoint_Header'Address);
       Mem.Page_Table.Iterate_Dirty_Pages (Write_Page'Access);
 
       if not Failed then
@@ -509,7 +449,7 @@ package body Mem.Checkpoints is
       begin
          Table_Page := (others => 0);
          Mem.Processes.Save_Process (Pid, Process_Entry);
-         Append (Checkpoint_Header'Address);
+         Append (Table_Page'Address);
       end Write_Process;
 
    begin
@@ -530,7 +470,7 @@ package body Mem.Checkpoints is
       Table_Header.Usage_Pages :=
         Rose.Words.Word_32 (Mem.Segment_Usage.Page_Count);
       Table_Header.Stamped := Mem.Segment_Usage.Stamped;
-      Append (Checkpoint_Header'Address);
+      Append (Table_Page'Address);
 
       Mem.Processes.Iterate_Saved_Processes (Write_Process'Access);
 
@@ -538,8 +478,8 @@ package body Mem.Checkpoints is
       --  (ADR 0064, section 5).
 
       for Index in 1 .. Mem.Segment_Usage.Page_Count loop
-         Mem.Segment_Usage.Save_Page (Index, Checkpoint_Header'Address);
-         Append (Checkpoint_Header'Address);
+         Mem.Segment_Usage.Save_Page (Index, Table_Page'Address);
+         Append (Table_Page'Address);
       end loop;
    end Write_Tables;
 

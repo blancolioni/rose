@@ -16,16 +16,16 @@ package Rose.Checkpoints is
    --    0028, section 4);
    --  * the kernel's tables;
    --  * the storage server's tables;
-   --  * one or more batches of the memory server's pages: header pages,
-   --    then the pages that they list;
-   --  * any number of index sections (ADR 0028): an index header page,
-   --    then the index pages that it lists;
+   --  * the memory server's pages that the checkpoint saves;
+   --  * the index pages that name them (ADR 0028);
    --  * the memory server's tables;
    --  * if the memory server's table header has Mem_Has_Shared_Pages, the
    --    pages of shared segments (ADR 0025).
    --
-   --  A reader finds each part by the magic number of its first page, and
-   --  skips the pages that a header page counts.
+   --  The log's segment summaries tag each page with what it is (ADR
+   --  0064, section 2), and a reader finds each server's tables by their
+   --  tags (Log_Reader.Find_Tables). Each table's header page counts its
+   --  pages.
 
    --  The kernel's part: a header page, then for each persistent process
    --  a process record page followed by its capability pages.  The
@@ -624,15 +624,11 @@ package Rose.Checkpoints is
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 
-   --  A batch of the memory server's pages is one or more header pages
-   --  that list the pages, followed by those pages in the order they are
-   --  listed. The last header page has Is_Last_Header_Page set. An entry
-   --  has one batch or more after the storage server's tables, before
-   --  its index sections and the memory server's tables, and may have
-   --  more before the kernel's tables, which the memory server paged out
-   --  between checkpoints. The memory server writes them, and the
-   --  restore server reads them, in order, so that a page's last copy
-   --  wins.
+   --  The memory server's pages have no header pages: their tags say
+   --  which process and page each is (ADR 0064, section 2). A header
+   --  page lists the pages of a batch that the memory server pages out
+   --  between checkpoints, for Page_Log.Append_Batch, which tags the
+   --  pages from it and doesn't write it.
    --
    --  If the memory server's table header has Mem_Has_Shared_Pages, the
    --  pages of shared segments come after its tables (ADR 0025): one or
@@ -676,12 +672,10 @@ package Rose.Checkpoints is
    --  is the log's header, so it never holds a page of an entry. A log
    --  page is numbered from 0 within the log partition.
    --
-   --  Index pages are never changed in place. An index section is one or
-   --  more index header pages, the last with Is_Last_Header_Page, then
-   --  the index pages that they list, in that order. A reference names
+   --  Index pages are never changed in place. An index page's tag names
    --  the process by the memory server's id, and the page by the entry
    --  of the process's directory that names it, or Directory_Slot for the
-   --  directory itself.
+   --  directory itself (Tag_Index_Page).
 
    Index_Entries_Per_Page : constant := 1024;
 
@@ -695,32 +689,7 @@ package Rose.Checkpoints is
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 
-   Index_Header_Magic : constant := 16#494E_4445_5848_4431#;
-
    Directory_Slot : constant := 16#FFFF#;
-
-   type Index_Reference is
-      record
-         Process : Rose.Words.Word_16 := 0;
-         Slot    : Rose.Words.Word_16 := 0;
-      end record
-     with Pack, Size => 32;
-
-   Max_Index_References : constant := (Rose.Limits.Page_Size - 16) / 4;
-
-   type Index_Reference_Array is
-     array (Rose.Words.Word_32 range 1 .. Max_Index_References)
-     of Index_Reference
-     with Pack, Size => Max_Index_References * 32;
-
-   type Index_Header_Page is
-      record
-         Magic : Rose.Words.Word_64 := Index_Header_Magic;
-         Flags : Header_Page_Flags := 0;
-         Count : Rose.Words.Word_32 := 0;
-         Pages : Index_Reference_Array;
-      end record
-     with Pack, Size => Rose.Limits.Page_Size * 8;
 
    --  A shared header page lists store pages, each saved once however many
    --  processes map it. A saved page's contents follow the header pages.
@@ -778,9 +747,9 @@ package Rose.Checkpoints is
    --    the kernel's log interface, which are the kernel's and the
    --    store's, and Tables_Of_Mem for the memory server's. Item is the
    --    sequence number of the entry.
-   --  * Tag_Listing: a header page that lists the pages after it: a batch
-   --    header page, an index header page or a shared header page. Until
-   --    #1605 and #1606, the memory server still writes them.
+   --  * Tag_Listing: a shared header page, which lists the shared pages
+   --    after it, and which were released (ADR 0025): a tag can't say
+   --    that a page was released, since no page is written for it.
    --  * Tag_Entry_Header: the entry's header, written at commit. Item is
    --    the entry's sequence number.
 

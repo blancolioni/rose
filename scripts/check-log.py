@@ -10,13 +10,14 @@ can be restored, which the root records.  An entry is a chain of
 
 Each entry should be a checkpoint: the kernel's tables, the storage
 server's region table, then the memory server's tables and pages.
-The check is that each part's header agrees with what follows it, that
-the memory server's processes include the kernel's, that their segments'
-regions are in the region table, and that the memory server's header
-pages, its shared header pages (ADR 0025) and the pages they list
-account for the rest of the entry.  The segments' summaries have to tag
-the entry's pages as what they hold, and an entry's segments have to be
-its own and not free in the root.
+Each server's tables are found by the tags in the segments' summaries,
+as restore finds them.  The check is that each part's header agrees
+with what follows it, that the memory server's processes include the
+kernel's, that their segments' regions are in the region table, that
+the pages between the tables are the memory server's process pages and
+index pages, and that its shared header pages (ADR 0025) and the pages
+they list account for the rest of the entry.  An entry's segments have
+to be its own and not free in the root.
 
 The memory server may have saved processes that the kernel did not: the
 kernel leaves out a process that is still starting or has been killed
@@ -26,7 +27,7 @@ them, and names them in the entry's description (#723).
 
 If the oldest entry listed is not the log's first, the log has been
 cleaned: the first listed entry is taken as it is, for the pages that
-its own batches don't hold, but every page of its index, and every page
+it doesn't hold itself, but every page of its index, and every page
 it names, has to be in a segment of the log that is not free.  Each
 entry after that is checked against the one before.
 
@@ -44,9 +45,8 @@ src/library/kernelapi/devices/rose-devices-gpt.adb.
 
 Usage: check-log.py [-v] IMAGE
 
-With -v, it also lists the processes in each entry's kernel tables,
-describes each memory checkpoint header page, and counts each segment's
-tags.
+With -v, it also lists the processes in each entry's kernel tables and
+its index pages, and counts each segment's tags.
 
 Exits with status 1 if the image has no valid log, or if any entry is
 inconsistent.
@@ -78,11 +78,9 @@ TAG_LISTING = 5
 TAG_ENTRY_HEADER = 6
 TAG_NAMES = ["unused", "process", "index", "shared", "tables", "listing",
              "header"]
-CHECKPOINT_MAGIC = 0x7E6AF17879CBE048
+TABLES_OF_KERNEL = 0
+TABLES_OF_MEM = 1
 IS_LAST_HEADER_PAGE = 0x0001
-MAX_PAGE_REFERENCES = (PAGE_SIZE - 16) // 5
-INDEX_HEADER_MAGIC = 0x494E444558484431
-MAX_INDEX_REFERENCES = (PAGE_SIZE - 16) // 4
 INDEX_ENTRIES_PER_PAGE = 1024
 DIRECTORY_SLOT = 0xFFFF
 SHARED_HEADER_MAGIC = 0x5348415245445031
@@ -355,36 +353,6 @@ def check_segments(log, root, entries):
                                              entry.pages_in_header,
                                              len(entry.pages)))
     return problems, owner
-
-
-def check_section_tags(entry, sections):
-    """Check that the batches' and index sections' pages are tagged as
-    what their header pages list.  Returns a description of what is
-    wrong, or None."""
-    for kind, start, headers, listed in sections:
-        for index in range(start, start + headers):
-            if (entry.tag(index) or (None,))[0] != TAG_LISTING:
-                return ("page %d: a %s header page tagged %s"
-                        % (index, kind, entry.tag(index)))
-        location = start + headers
-        for header in range(start, start + headers):
-            page = entry.page(header)
-            for i in range(u32(page, 12)):
-                if kind == "batch":
-                    reference = int.from_bytes(page[16 + i * 5:21 + i * 5],
-                                               "little")
-                    expected = (TAG_PROCESS_PAGE, reference & 0xFFFF,
-                                (reference >> 16) & 0xFFFFF)
-                else:
-                    process, slot = struct.unpack_from("<HH", page,
-                                                       16 + i * 4)
-                    expected = (TAG_INDEX_PAGE, process, slot)
-                if entry.tag(location) != expected:
-                    return ("page %d: tagged %s, but the %s's header lists "
-                            "%s" % (location, entry.tag(location), kind,
-                                    expected))
-                location += 1
-    return None
 
 
 def describe_page(page):
@@ -768,23 +736,84 @@ def check_mem_tables(log, first, last, regions, verbose, info):
         page_count, processes, has_shared
 
 
+def find_tables(entry, first, last, owner):
+    """The first of pages first .. last of entry that is tagged as tables
+    of owner, as Log_Reader.Find_Tables finds it, or None."""
+    for index in range(first, last + 1):
+        tag = entry.tag(index)
+        if tag is not None and tag[0] == TAG_TABLES and tag[1] == owner:
+            return index
+    return None
+
+
+def check_pages(entry, first, last, processes, verbose, paged_out):
+    """Check pages first .. last of entry, which are the memory server's:
+    each is tagged as a page of one of its processes, or, unless
+    paged_out, as an index page (ADR 0028), after the process pages.
+    Pages paged out between checkpoints, before the kernel's tables, may
+    belong to processes that are gone (ADR 0028, section 4).  Each log
+    page that an index page names has to be in the log.
+
+    Returns (ok, message, [(mem process id, virtual page, log page)],
+    index pages, pages of processes that are gone)."""
+    pages = []
+    index_pages = 0
+    gone = 0
+    for index in range(first, last + 1):
+        tag = entry.tag(index)
+        kind, owner, item = tag if tag is not None else (None, 0, 0)
+        if kind == TAG_PROCESS_PAGE and not index_pages:
+            if owner not in processes:
+                if not paged_out:
+                    return False, ("page %d: page %05x of memory process "
+                                   "%d, which is not in the tables"
+                                   % (index, item, owner)), [], 0, 0
+                gone += 1
+            pages.append((owner, item, entry.physical(index)))
+        elif kind == TAG_INDEX_PAGE and not paged_out:
+            if owner not in processes:
+                return False, ("page %d: index page for memory process %d, "
+                               "which is not in the tables"
+                               % (index, owner)), [], 0, 0
+            if item != DIRECTORY_SLOT and item >= INDEX_ENTRIES_PER_PAGE:
+                return False, ("page %d: index page for slot %d"
+                               % (index, item)), [], 0, 0
+            for named in struct.unpack_from(
+                    "<%dI" % INDEX_ENTRIES_PER_PAGE, entry.page(index)):
+                if named >= entry.page_count:
+                    return False, ("page %d: index page names log page %d, "
+                                   "past the log" % (index, named)), \
+                        [], 0, 0
+            if verbose:
+                print("      %s of memory process %d at %d"
+                      % ("directory" if item == DIRECTORY_SLOT
+                         else "leaf %d" % item, owner,
+                         entry.physical(index)))
+            index_pages += 1
+        else:
+            return False, ("page %d: tagged %s, among the memory server's "
+                           "%s" % (index, tag,
+                                   "paged out pages" if paged_out
+                                   else "pages and index pages")), \
+                [], 0, 0
+    return True, None, pages, index_pages, gone
+
+
 def check_entry(log, first, last, verbose, info):
-    """Check the checkpoint stored in pages first .. last.  Sets info's
-    "processes" ({mem process id: object id}), "batches" ([(first page,
-    header pages)], in order) and what check_mem_tables sets, for
+    """Check the checkpoint stored in pages first .. last of the entry
+    log.  Sets info's "processes" ({mem process id: object id}), "pages"
+    ([(mem process id, virtual page, log page)], in order),
+    "leading_pages" (how many of those were paged out before the
+    checkpoint) and what check_mem_tables sets, for
     check_index_contents.
 
     Returns (ok, description)."""
-    # Batches paged out between checkpoints come before the kernel's
-    # tables (ADR 0028, section 4).
-    ok, message, leading, kernel_first = find_sections(
-        log, first, last, KERNEL_TABLE_MAGIC, "the kernel's tables")
-    if not ok:
-        return False, message
-    for kind, start, headers, listed in leading:
-        if kind != "batch":
-            return False, ("location %d: an index section before the "
-                           "kernel's tables" % start)
+    # Pages paged out between checkpoints come before the kernel's
+    # tables (ADR 0028, section 4), and each server's tables are found by
+    # their tags (ADR 0064, section 2).
+    kernel_first = find_tables(log, first, last, TABLES_OF_KERNEL)
+    if kernel_first is None:
+        return False, "no page is tagged as the kernel's tables"
 
     ok, kernel, kernel_pages, oids = check_kernel_tables(
         log, kernel_first, last, verbose)
@@ -805,23 +834,16 @@ def check_entry(log, first, last, verbose, info):
             ended_count, "" if ended_count == 1 else "es")
     kernel = kernel + "; " + store
 
-    # The memory server's tables come after its batches and index sections
-    # (ADR 0028), so they are found by skipping those.
-    ok, message, sections, mem_first = find_sections(
-        log, kernel_first + kernel_pages + store_pages, last,
-        MEM_TABLE_MAGIC, "the memory server's tables")
-    if not ok:
-        return False, kernel + "; " + message
-    sections = leading + sections
+    # The memory server's tables come after its pages and index pages.
+    pages_first = kernel_first + kernel_pages + store_pages
+    mem_first = find_tables(log, pages_first, last, TABLES_OF_MEM)
+    if mem_first is None:
+        return False, (kernel + "; no page after the storage tables is "
+                       "tagged as the memory server's tables")
 
     ok, tables, table_pages, processes, has_shared = check_mem_tables(
         log, mem_first, last, regions, verbose, info)
     info["processes"] = processes
-    info["batches"] = [(start, headers)
-                       for kind, start, headers, listed in sections
-                       if kind == "batch"]
-    info["leading_batches"] = sum(1 for kind, start, headers, listed
-                                  in leading if kind == "batch")
     if not ok:
         return False, kernel + "; " + tables
     missing = oids - set(processes.values())
@@ -840,54 +862,31 @@ def check_entry(log, first, last, verbose, info):
                       ", ".join(str(oid) for oid in unsaved)))
     description = kernel + "; " + tables
 
-    if getattr(log, "tags", None) is not None:
-        problem = check_section_tags(log, sections)
-        if problem:
-            return False, description + "; " + problem
+    # A page before the kernel's tables was paged out between
+    # checkpoints, maybe before a checkpoint that failed (#971), and may
+    # belong to a process gone by this checkpoint.
+    ok, message, leading, _, gone = check_pages(
+        log, first, kernel_first - 1, processes, verbose, True)
+    if not ok:
+        return False, description + "; " + message
+    ok, message, saved, index_pages, _ = check_pages(
+        log, pages_first, mem_first - 1, processes, verbose, False)
+    if not ok:
+        return False, description + "; " + message
+    info["pages"] = leading + saved
+    info["leading_pages"] = len(leading)
 
-    batches = 0
-    batch_headers = 0
-    batch_pages = 0
-    gone_pages = 0
-    indexes = 0
-    index_pages = 0
-    for number, (kind, start, headers, listed) in enumerate(sections):
-        if kind == "batch":
-            # A batch before the kernel's tables was paged out between
-            # checkpoints, maybe before a checkpoint that failed (#971),
-            # and may hold pages of processes gone by this checkpoint.
-            ok, message, gone = check_batch(log, start, headers, processes,
-                                            verbose,
-                                            number < len(leading))
-            batches += 1
-            batch_headers += headers
-            batch_pages += listed
-            gone_pages += gone
-        else:
-            ok, message = check_index(log, start, headers, processes,
-                                      verbose)
-            indexes += 1
-            index_pages += listed
-        if not ok:
-            return False, description + "; " + message
-    if batches == 0:
-        return False, description + "; no batch of memory pages"
-
-    description += ("; memory: %d batch%s, %d header page%s, %d data pages"
-                    % (batches, "" if batches == 1 else "es",
-                       batch_headers, "" if batch_headers == 1 else "s",
-                       batch_pages))
+    description += ("; memory: %d page%s"
+                    % (len(leading) + len(saved),
+                       "" if len(leading) + len(saved) == 1 else "s"))
     if leading:
-        description += ("; %d paged out before the checkpoint"
-                        % sum(1 for kind, start, headers, listed in leading
-                              if kind == "batch"))
-    if gone_pages:
+        description += "; %d paged out before the checkpoint" % len(leading)
+    if gone:
         description += ("; %d page%s of processes that are gone"
-                        % (gone_pages, "" if gone_pages == 1 else "s"))
-    if indexes:
-        description += ("; index: %d section%s, %d page%s"
-                        % (indexes, "" if indexes == 1 else "s",
-                           index_pages, "" if index_pages == 1 else "s"))
+                        % (gone, "" if gone == 1 else "s"))
+    if index_pages:
+        description += ("; index: %d page%s"
+                        % (index_pages, "" if index_pages == 1 else "s"))
 
     end = mem_first + table_pages
     if has_shared:
@@ -902,130 +901,6 @@ def check_entry(log, first, last, verbose, info):
         return False, ("%s: expected %d pages, entry has %d"
                        % (description, end - first, last - first + 1))
     return True, description
-
-
-def find_sections(log, first, last, stop_magic, stop_name):
-    """Find the batches and index sections that start at page first, up to
-    the page whose magic number is stop_magic, which starts stop_name.
-    Only their header pages are read.
-
-    Returns (ok, message, [(kind, first page, header pages, pages listed)],
-    the page with stop_magic)."""
-    sections = []
-    location = first
-    while True:
-        page = log.page(location)
-        if page is None or location > last:
-            return False, ("expected %s after the batches, at location %d"
-                           % (stop_name, location)), sections, location
-        magic = u64(page, 0)
-        if magic == stop_magic:
-            return True, None, sections, location
-        if magic == CHECKPOINT_MAGIC:
-            kind, limit = "batch", MAX_PAGE_REFERENCES
-        elif magic == INDEX_HEADER_MAGIC:
-            kind, limit = "index", MAX_INDEX_REFERENCES
-        else:
-            return False, ("location %d: expected a checkpoint or index "
-                           "header page, found %s"
-                           % (location, describe_page(page))), \
-                sections, location
-
-        start = location
-        headers = 0
-        listed = 0
-        while True:
-            page = log.page(location)
-            if page is None or location > last:
-                return False, ("%s header pages run past the entry at "
-                               "location %d" % (kind, location)), \
-                    sections, location
-            if u64(page, 0) != magic:
-                return False, ("location %d: expected another %s header "
-                               "page, found %s"
-                               % (location, kind, describe_page(page))), \
-                    sections, location
-            count = u32(page, 12)
-            if count > limit:
-                return False, ("location %d: %s header page lists %d pages"
-                               % (location, kind, count)), \
-                    sections, location
-            headers += 1
-            listed += count
-            if u32(page, 8) & IS_LAST_HEADER_PAGE:
-                break
-            location += 1
-
-        if start + headers + listed - 1 > last:
-            return False, ("location %d: %s lists %d pages, past the entry"
-                           % (start, kind, listed)), sections, start
-        sections.append((kind, start, headers, listed))
-        location = start + headers + listed
-
-
-def check_batch(log, first, headers, processes, verbose, paged_out):
-    """Check the header pages of the batch that starts at page first: each
-    page they list belongs to one of the memory server's processes.  If
-    paged_out, the batch was paged out between checkpoints, and its pages
-    may belong to processes that are gone (ADR 0028, section 4).
-
-    Returns (ok, message, pages of processes that are gone)."""
-    gone = 0
-    for location in range(first, first + headers):
-        page = log.page(location)
-        count = u32(page, 12)
-        if verbose:
-            print("    header page at %d lists %d pages" % (location, count))
-        for i in range(count):
-            # A page reference is 40 bits: the memory server's process id
-            # in the low 16, then the virtual page address.
-            reference = int.from_bytes(page[16 + i * 5:21 + i * 5],
-                                       "little")
-            if reference & 0xFFFF not in processes:
-                if paged_out:
-                    gone += 1
-                    continue
-                return False, ("location %d: page %05x belongs to memory "
-                               "process %d, which is not in the tables"
-                               % (location, reference >> 16,
-                                  reference & 0xFFFF)), 0
-    return True, None, gone
-
-
-def check_index(log, first, headers, processes, verbose):
-    """Check the index section that starts at page first (ADR 0028): each
-    index page it lists belongs to one of the memory server's processes,
-    and every log page it names is in the log.
-
-    Returns (ok, message)."""
-    location = first + headers
-    for header in range(first, first + headers):
-        page = log.page(header)
-        count = u32(page, 12)
-        if verbose:
-            print("    index header page at %d lists %d pages"
-                  % (header, count))
-        for i in range(count):
-            process, slot = struct.unpack_from("<HH", page, 16 + i * 4)
-            if process not in processes:
-                return False, ("location %d: index page for memory process "
-                               "%d, which is not in the tables"
-                               % (header, process))
-            if slot != DIRECTORY_SLOT and slot >= INDEX_ENTRIES_PER_PAGE:
-                return False, ("location %d: index page for slot %d"
-                               % (header, slot))
-            index = log.page(location)
-            for entry in struct.unpack_from("<%dI" % INDEX_ENTRIES_PER_PAGE,
-                                            index):
-                if entry >= log.page_count:
-                    return False, ("location %d: index page names log page "
-                                   "%d, past the log" % (location, entry))
-            if verbose:
-                print("      %s of memory process %d at %d"
-                      % ("directory" if slot == DIRECTORY_SLOT
-                         else "leaf %d" % slot, process, location))
-            location += 1
-    return True, None
 
 
 def read_index(log, directory):
@@ -1057,26 +932,10 @@ def index_pages(log, directory):
     return [directory] + [leaf for leaf in leaves if leaf]
 
 
-def batch_pages(log, first, headers):
-    """Yield (mem process id, virtual page, log page) for each page of the
-    batch whose header pages start at page first."""
-    location = first + headers
-    for header in range(first, first + headers):
-        page = log.page(header)
-        for i in range(u32(page, 12)):
-            # 16 bits of process id, then 20 of virtual page; the last
-            # four bits are padding, which mem doesn't clear.
-            reference = int.from_bytes(page[16 + i * 5:21 + i * 5],
-                                       "little")
-            yield (reference & 0xFFFF, (reference >> 16) & 0xFFFFF,
-                   log.physical(location))
-            location += 1
-
-
 def check_index_contents(log, info, previous, inside=None):
     """Check that the index of each process in the entry that info
     describes names the latest copy of each of its pages: the copies its
-    index in the previous entry named, updated by the batches of this
+    index in the previous entry named, updated by the pages of this
     entry.  previous is the info of the previous entry, or None.
 
     A process's index carries on from the previous entry if it was there
@@ -1093,14 +952,14 @@ def check_index_contents(log, info, previous, inside=None):
     inside is given for the first entry of a cleaned log (#953): the
     entries before it can't be restored, so their indexes aren't
     checked, and each process starts with the pages of its index that
-    its batches don't hold, which are counted in info's
+    the entry doesn't hold itself, which are counted in info's
     "baseline_pages".  inside tells whether a log page is in the log;
     each of those pages has to be.
 
-    A slot can have a new process between a batch paged out before the
+    A slot can have a new process between a page paged out before the
     checkpoint and the checkpoint itself, and the memory server forgets
     the old process's pages then (#974).  So, for a process that is new
-    to its slot, a page of a batch before the checkpoint that its index
+    to its slot, a page paged out before the checkpoint that its index
     doesn't name is taken to be an earlier process's, and is counted in
     info's "earlier_pages".
 
@@ -1120,15 +979,14 @@ def check_index_contents(log, info, previous, inside=None):
             expected[pid] = {}
             new_to_slot.add(pid)
     maybe_earlier = {pid: set() for pid in expected}
-    leading = info.get("leading_batches", 0)
-    for number, (first, headers) in enumerate(info["batches"]):
-        for pid, virtual, location in batch_pages(log, first, headers):
-            if pid in expected:
-                expected[pid][virtual] = location
-                if number < leading and pid in new_to_slot:
-                    maybe_earlier[pid].add(virtual)
-                else:
-                    maybe_earlier[pid].discard(virtual)
+    leading = info.get("leading_pages", 0)
+    for number, (pid, virtual, location) in enumerate(info["pages"]):
+        if pid in expected:
+            expected[pid][virtual] = location
+            if number < leading and pid in new_to_slot:
+                maybe_earlier[pid].add(virtual)
+            else:
+                maybe_earlier[pid].discard(virtual)
 
     problems = []
     info["earlier_pages"] = 0

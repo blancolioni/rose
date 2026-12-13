@@ -42,8 +42,6 @@ package body Restore.Checkpoints is
      with Import, Address => Page'Address;
    Mem_Process   : Rose.Checkpoints.Mem_Process_Record
      with Import, Address => Page'Address;
-   Header        : Rose.Checkpoints.Header_Page
-     with Import, Address => Page'Address;
    Shared_Header : Rose.Checkpoints.Shared_Header_Page
      with Import, Address => Page'Address;
 
@@ -98,52 +96,7 @@ package body Restore.Checkpoints is
    function Find_Restored (Oid : Rose.Words.Word_64) return Natural;
    --  The index in Restored of the process Oid, or zero.
 
-   type Entry_Process is
-      record
-         Mem_Pid : Rose.Words.Word_32;
-         Oid     : Rose.Words.Word_64;
-      end record;
-
-   type Entry_Array is
-     array (1 .. Rose.Checkpoints.Max_Saved_Processes) of Entry_Process;
-
-   package Entry_Pointers is
-     new System.Address_To_Access_Conversions (Entry_Array);
-
-   Entry_Processes     : Entry_Pointers.Object_Pointer;
-   Entry_Process_Count : Natural := 0;
-   --  The memory server's processes in the entry being read.
-   --  Entry_Processes is in the heap after Restored, from Entry_Mark, and
-   --  each entry's table replaces the one before (#1467).
-
-   Entry_Mark : Heap.Mark;
-
-   type Page_Source is
-      record
-         Oid      : Rose.Words.Word_64;
-         Page     : Rose.Words.Word_32;
-         Location : Rose.Words.Word_64;
-         Index    : Positive;
-      end record;
-   --  The newest saved contents of virtual page Page of process Oid are
-   --  page Index of the entry at Location.  Pages are named by object
-   --  id, which is never used again, not by the memory server's process
-   --  id, which can be.
-
-   Max_Sources  : constant := 4096;
-   Sources      : array (1 .. Max_Sources) of Page_Source;
-   Source_Count : Natural := 0;
-
-   type Page_Reference is
-      record
-         Mem_Pid : Rose.Words.Word_32;
-         Page    : Rose.Words.Word_32;
-      end record;
-
-   Max_References  : constant := 4096;
-   References      : array (1 .. Max_References) of Page_Reference;
-   Reference_Count : Natural := 0;
-   --  The pages listed in the header pages of the batch being read.
+   Max_Sources : constant := 4096;
 
    type Shared_Source is
       record
@@ -173,24 +126,14 @@ package body Restore.Checkpoints is
       return Boolean;
    --  Read page Index of the entry at Location into Page.
 
-   procedure Add_Batch_Pages
+   procedure Add_Shared_Pages
      (Reader   : Log_Reader_Client;
       Location : Rose.Words.Word_64;
-      First    : Positive;
       Success  : out Boolean);
-   --  Record the pages of the batch whose first header page is page First
-   --  of the entry at Location in Sources, as the newest contents of
-   --  those pages so far.
-
-   procedure Add_Entry_Pages
-     (Reader        : Log_Reader_Client;
-      Location      : Rose.Words.Word_64;
-      Private_Pages : Boolean;
-      Success       : out Boolean);
-   --  Record the pages saved in the entry at Location in Sources and
+   --  Record the shared pages saved in the entry at Location in
    --  Shared_Sources, as the newest contents of those pages so far. The
-   --  pages of the batches are left out unless Private_Pages is True: a
-   --  checkpoint with an index doesn't need them (ADR 0028, section 9).
+   --  memory server reads each process's own pages from the log when it
+   --  faults on them, by its index (ADR 0028, section 9).
 
    procedure Fail (Message : String);
 
@@ -203,183 +146,25 @@ package body Restore.Checkpoints is
    --  "restore: " and Name, without the spaces or NULs that pad it, and
    --  ": ". The caller writes the rest of the line.
 
-   ---------------------
-   -- Add_Batch_Pages --
-   ---------------------
+   ----------------------
+   -- Add_Shared_Pages --
+   ----------------------
 
-   procedure Add_Batch_Pages
+   procedure Add_Shared_Pages
      (Reader   : Log_Reader_Client;
       Location : Rose.Words.Word_64;
-      First    : Positive;
       Success  : out Boolean)
    is
       use type Rose.Checkpoints.Header_Page_Flags;
-      Index : Positive := First;
-   begin
-      Success := False;
-
-      --  The header pages, then the pages they list, in order.
-
-      Reference_Count := 0;
-      loop
-         if not Read (Reader, Location, Index) then
-            return;
-         end if;
-         for I in 1 .. Header.Count loop
-            if Reference_Count = Max_References then
-               return;
-            end if;
-            Reference_Count := Reference_Count + 1;
-            References (Reference_Count) :=
-              (Rose.Words.Word_32 (Header.Pages (I).Process),
-               Rose.Words.Word_32 (Header.Pages (I).Page));
-         end loop;
-         Index := Index + 1;
-         exit when
-           (Header.Flags and Rose.Checkpoints.Is_Last_Header_Page) /= 0;
-      end loop;
-
-      for I in 1 .. Reference_Count loop
-         declare
-            Ref : Page_Reference renames References (I);
-            Oid : Rose.Words.Word_64 := 0;
-            Found : Boolean := False;
-         begin
-            for P of Entry_Processes (1 .. Entry_Process_Count) loop
-               if P.Mem_Pid = Ref.Mem_Pid then
-                  Oid := P.Oid;
-               end if;
-            end loop;
-
-            if Oid /= 0 then
-               for Source of Sources (1 .. Source_Count) loop
-                  if Source.Oid = Oid and then Source.Page = Ref.Page then
-                     Source.Location := Location;
-                     Source.Index := Index + I - 1;
-                     Found := True;
-                  end if;
-               end loop;
-
-               if not Found then
-                  if Source_Count = Max_Sources then
-                     return;
-                  end if;
-                  Source_Count := Source_Count + 1;
-                  Sources (Source_Count) :=
-                    (Oid, Ref.Page, Location, Index + I - 1);
-               end if;
-            end if;
-         end;
-      end loop;
-
-      Success := True;
-   end Add_Batch_Pages;
-
-   ---------------------
-   -- Add_Entry_Pages --
-   ---------------------
-
-   procedure Add_Entry_Pages
-     (Reader        : Log_Reader_Client;
-      Location      : Rose.Words.Word_64;
-      Private_Pages : Boolean;
-      Success       : out Boolean)
-   is
-      use type Rose.Checkpoints.Header_Page_Flags;
       use type Entries.Layout_Status;
-      use type Entries.Section_Kind;
       Layout : Entries.Entry_Layout;
       Status : Entries.Layout_Status;
       Index  : Positive;
-
-      function Add_Sections (First : Positive; Last : Natural) return Boolean;
-      --  Add the pages of the batches from page First to page Last, and
-      --  skip the index sections there.
-
-      ------------------
-      -- Add_Sections --
-      ------------------
-
-      function Add_Sections (First : Positive; Last : Natural) return Boolean
-      is
-         Section : Positive := First;
-      begin
-         while Section <= Last loop
-            declare
-               Kind  : Entries.Section_Kind;
-               Size  : Natural;
-               Added : Boolean;
-            begin
-               Entries.Section_Size
-                 (Reader, Location, Section, Last, Kind, Size, Status);
-               if Status /= Entries.Found then
-                  return False;
-               end if;
-               if Kind = Entries.Memory_Batch then
-                  Add_Batch_Pages (Reader, Location, Section, Added);
-                  if not Added then
-                     return False;
-                  end if;
-               end if;
-               Section := Section + Size;
-            end;
-         end loop;
-         return True;
-      end Add_Sections;
-
    begin
       Success := False;
 
       Entries.Find_Layout (Reader, Location, Layout, Status);
       if Status /= Entries.Found then
-         return;
-      end if;
-
-      --  Which object each of the memory server's ids meant in this
-      --  entry: one page each after the header page.
-
-      declare
-         Count    : constant Natural := Layout.Mem_Records;
-         Table    : System.Address;
-         Reserved : Boolean;
-      begin
-         if Count > Rose.Checkpoints.Max_Saved_Processes then
-            Fail ("an entry has too many of the memory server's processes");
-            return;
-         end if;
-
-         Heap.Release (Entry_Mark);
-         Heap.Reserve
-           (Count * (Entry_Array'Component_Size / System.Storage_Unit),
-            Table, Reserved);
-         if not Reserved then
-            Fail ("no room in the heap for an entry's processes");
-            return;
-         end if;
-         Entry_Processes := Entry_Pointers.To_Pointer (Table);
-      end;
-
-      Entry_Process_Count := 0;
-      for I in 1 .. Layout.Mem_Records loop
-         if not Read (Reader, Location, Layout.Mem_First + I) then
-            return;
-         end if;
-         Entry_Process_Count := Entry_Process_Count + 1;
-         Entry_Processes (Entry_Process_Count) :=
-           (Mem_Process.Mem_Pid, Mem_Process.Oid);
-      end loop;
-
-      --  Each batch, in order, so that a page's last copy wins: those
-      --  paged out before the kernel's tables, then the checkpoint's own
-      --  after the storage server's. Index sections are skipped: a
-      --  restore reads pages from the batches.
-
-      if Private_Pages
-        and then
-          (not Add_Sections (1, Layout.Kernel_First - 1)
-           or else not Add_Sections
-             (Layout.Batch_First, Layout.Mem_First - 1))
-      then
          return;
       end if;
 
@@ -460,7 +245,7 @@ package body Restore.Checkpoints is
       end if;
 
       Success := True;
-   end Add_Entry_Pages;
+   end Add_Shared_Pages;
 
    ----------
    -- Fail --
@@ -644,13 +429,11 @@ package body Restore.Checkpoints is
       Record_Pages    : Natural;
       Record_Count    : Natural;
       Next_Object_Id  : Rose.Objects.Object_Id;
-      Restored_Pages  : Natural := 0;
       Shared_Pages    : Natural := 0;
       Buffer_Pages    : Natural := 0;
    begin
       Success := False;
       Restored_Count := 0;
-      Source_Count := 0;
       Shared_Source_Count := 0;
 
       Open (Reader, Reader_Cap);
@@ -706,7 +489,6 @@ package body Restore.Checkpoints is
             return;
          end if;
          Restored := Restored_Pointers.To_Pointer (Table);
-         Entry_Mark := Heap.Current;
       end;
 
       --  The regions first: the memory server's segments use them.
@@ -947,9 +729,7 @@ package body Restore.Checkpoints is
                Restored (R).Mem_Pid := Mem_Process.Mem_Pid;
                Restore_Process
                  (Mem, Restored (R).Process, Natural (Mem_Process.Mem_Pid),
-                  (if Layout.Has_Index
-                   then Rose.Words.Word (Mem_Process.Index_Directory)
-                   else 0));
+                  Rose.Words.Word (Mem_Process.Index_Directory));
 
                for S in 1 .. Natural (Mem_Process.Segment_Count) loop
                 declare
@@ -1023,12 +803,11 @@ package body Restore.Checkpoints is
          end;
       end loop;
 
-      --  The newest saved contents of each page, from all the entries up
-      --  to the checkpoint: a page saved in an older entry and not
-      --  changed since is only there. With an index, the memory server
-      --  reads each process's pages from the log when it faults on them,
-      --  so only the pages of shared segments are collected (ADR 0028,
-      --  section 9).
+      --  The newest saved contents of each shared page, from all the
+      --  entries up to the checkpoint: a page saved in an older entry and
+      --  not changed since is only there. The memory server reads each
+      --  process's own pages from the log when it faults on them (ADR
+      --  0028, section 9).
 
       --  The entries are followed from the first to the checkpoint, not
       --  compared by location: once the log has wrapped around, the
@@ -1040,8 +819,7 @@ package body Restore.Checkpoints is
          Added    : Boolean;
       begin
          while Location /= 0 loop
-            Add_Entry_Pages
-              (Reader, Location, not Layout.Has_Index, Added);
+            Add_Shared_Pages (Reader, Location, Added);
             if Too_Many_Shared then
 
                --  Max_Sources: more of the windows' buffers than the
@@ -1075,43 +853,23 @@ package body Restore.Checkpoints is
          end if;
       end loop;
 
-      for Source of Sources (1 .. Source_Count) loop
-         declare
-            R : constant Natural := Find_Restored (Source.Oid);
-         begin
-            if R /= 0 and then Restored (R).Mem_Pid /= 0 then
-               if not Read (Reader, Source.Location, Source.Index) then
-                  Fail ("cannot read a saved page");
-                  return;
-               end if;
-               Send_Page := Page;
-               Restore_Page
-                 (Mem, Natural (Restored (R).Mem_Pid),
-                  Rose.Words.Word (Source.Page), Send_Page);
-               Restored_Pages := Restored_Pages + 1;
-            end if;
-         end;
-      end loop;
-
       Rose.System_Calls.Use_Buffer (System.Null_Address, 0);
 
       --  The pages of a buffer that a process was sending in a call still
       --  in progress. The kernel maps them into the server again when it
       --  resumes the process, so they must be in memory before then (ADR
-      --  0028, section 9). A checkpoint without an index gave them above.
+      --  0028, section 9).
 
-      if Layout.Has_Index then
-         for Item of Restored (1 .. Restored_Count) loop
-            if Item.Mem_Pid /= 0 then
-               for I in 0 .. Item.Buffer_Count - 1 loop
-                  Load_Page
-                    (Mem, Natural (Item.Mem_Pid),
-                     Item.Buffer_First + Rose.Words.Word (I));
-                  Buffer_Pages := Buffer_Pages + 1;
-               end loop;
-            end if;
-         end loop;
-      end if;
+      for Item of Restored (1 .. Restored_Count) loop
+         if Item.Mem_Pid /= 0 then
+            for I in 0 .. Item.Buffer_Count - 1 loop
+               Load_Page
+                 (Mem, Natural (Item.Mem_Pid),
+                  Item.Buffer_First + Rose.Words.Word (I));
+               Buffer_Pages := Buffer_Pages + 1;
+            end loop;
+         end if;
+      end loop;
 
       --  The interrupts the restored processes handle.
 
@@ -1133,8 +891,6 @@ package body Restore.Checkpoints is
 
       Rose.Console_IO.Put ("restore: processes: ");
       Rose.Console_IO.Put (Restored_Count);
-      Rose.Console_IO.Put ("; pages: ");
-      Rose.Console_IO.Put (Restored_Pages);
       Rose.Console_IO.Put ("; shared pages: ");
       Rose.Console_IO.Put (Shared_Pages);
       Rose.Console_IO.Put ("; buffer pages: ");

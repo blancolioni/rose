@@ -26,6 +26,7 @@
 16#C6E6_A266_E2D3_3B6D#  rose.interfaces.checkpoints.log_reader.first_checkpoint return word_64
 16#79FD_6FC2_A528_7EF4#  rose.interfaces.checkpoints.log_reader.next_entry(in word_64) return word_64
 16#F1CD_96F4_D838_C3A1#  rose.interfaces.checkpoints.log_reader.page_count(in word_64) return natural
+16#6C5D_6AF4_D06C_8597#  rose.interfaces.checkpoints.log_reader.find_tables(in word_64; in word) return natural
 16#0835_5971_9475_3D20#  rose.interfaces.checkpoints.log_reader.read_page(in word_64; in positive; out storage_array)
 16#1736_EB8B_30AB_1220#  interface rose.interfaces.checkpoints.memory_restore
 16#1661_D4BD_5A5D_3053#  rose.interfaces.checkpoints.memory_restore.restore_process(in capability; in natural; in word)

@@ -31,11 +31,11 @@ package Mem.Page_Log is
       First : out Rose.Words.Word_32);
    --  Append the Count pages at Pages, next to each other and page
    --  aligned, to the open entry in one call (Page_Log.Append_Batch,
-   --  #974): a batch header page and the pages it lists, which the log
-   --  server tags from it. They are sent from where they are. First is
-   --  the log page of the first, or 0 if the batch wasn't appended. A
-   --  batch never spans two segments, so the page at Index from 0 is at
-   --  First + Index.
+   --  #974): a listing page and the pages it lists, which the log server
+   --  tags from it. The listing isn't written. They are sent from where
+   --  they are. First is the log page of the first listed page, or 0 if
+   --  the batch wasn't appended. A batch never spans two segments, so
+   --  listed page I from 1 is at First + I - 1.
 
    procedure Read
      (Log_Page : Rose.Words.Word_32;

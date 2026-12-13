@@ -122,10 +122,10 @@ package body Mem.Page_Log is
          First := Rose.Words.Word_32 (Params.Data (0));
       end if;
 
-      --  The pages after the header page are process pages.
+      --  The pages after the listing are process pages, from First on.
 
       if First /= 0 then
-         for Index in 1 .. Count - 1 loop
+         for Index in 0 .. Count - 2 loop
             Mem.Segment_Usage.Add_Page (First + Rose.Words.Word_32 (Index));
          end loop;
       end if;
