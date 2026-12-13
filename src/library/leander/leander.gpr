@@ -21,8 +21,8 @@ with "../../../rts/user/rose_rts.gpr";
 --
 --  * Leander.Tests and its children, Leander's self tests, which only
 --    Leander.Driver runs. Leander.Tests.Images sets a file's time with
---    GNAT.OS_Lib, which the userland run-time system doesn't have. #1487
---    brings back the tests that suit Rose.
+--    GNAT.OS_Lib, which the userland run-time system doesn't have. Leander's
+--    CI runs them; on Rose, test-boot runs RunTests.hs instead (#1487).
 --
 --  So neither the resources crate nor wl_lib is needed, and nor are the
 --  configuration packages that Alire generates, which only the resources

@@ -10,13 +10,15 @@
 #
 #   1. installs Rose on a new disk, which makes the log partition;
 #   2. writes a new, empty log header with set-log-start.py, whose first
-#      entry is 150 locations before the end of the partition;
+#      entry is FROM_END locations before the end of the partition;
 #   3. installs again, onto the same disk, so that the install's entries
 #      go past the end of the log and wrap around to location 1, and
 #      checks with check-log.py that the log is consistent, starts where
 #      set-log-start.py put it, and has a batch of the memory server's
 #      pages that wraps around (#989): the first entry's kernel and
-#      storage tables take less than 150 pages, and its batch hundreds;
+#      storage tables take less than FROM_END pages, and its batch
+#      thousands. FROM_END was 150 until the kernel's tables alone took
+#      165 pages (80 processes at the install, December 2026);
 #   4. boots from the disk three times, each of which has to restore the
 #      last checkpoint, whose pages are on both sides of the wrap, and
 #      show the login prompt; then waits for a checkpoint, stops the
@@ -29,7 +31,7 @@
 
 ISO=${1:-images/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
-FROM_END=150
+FROM_END=400
 
 command -v qemu-system-i386 > /dev/null || {
     echo "qemu-system-i386 not found"
