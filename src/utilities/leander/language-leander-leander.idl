@@ -1,6 +1,6 @@
 command Language.Leander.Leander
   : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
-    Files.Package_State, Files.Package_Library
+    Screens.Console, Files.Package_State, Files.Package_Library
   with Summary     => "Compile and run Haskell with Leander.",
        Description => """
           Leander compiles Haskell to SKI combinators and runs them in
@@ -8,7 +8,13 @@ command Language.Leander.Leander
           evaluates the expression and writes its value. With MAIN, it
           compiles the module in that file, and the modules it imports,
           and runs its main, which has the type IO (). With neither, it
-          is a read-eval-print loop on standard input.
+          is a read-eval-print loop at the console, with the terminal
+          front end (ADR 0063): the line can be edited, and Tab
+          completes the name before the cursor from the names in scope,
+          or a command after the colon that starts the line. :quit, or
+          Ctrl-D on an empty line, ends it. The loop is the
+          Commands.Interpreter that leander serves, in the same process
+          as the front end until sessions start the two apart (#1576).
 
           The Prelude and the rest of Leander's standard library are
           found through //state, the package state of Language.Leander
