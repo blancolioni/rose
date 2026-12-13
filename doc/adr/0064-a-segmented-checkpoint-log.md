@@ -1,0 +1,191 @@
+# 64. A segmented checkpoint log
+
+- **Status:** Proposed
+- **Date:** 2026-12-13
+- **Related:** #1599 (the log that never recovers, which led to this decision), #951 (the log wraps around), #952 (cleaning), #953 (which entries can be restored), #989 (a batch that wraps round the log), #1029 (the log's reserve), #356 (consolidation), #1558 (the change that showed the limit), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write during a checkpoint), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0019](0019-encrypted-checkpoints.md) (encrypted checkpoints)
+- **Amends:** [ADR 0028](0028-paging-to-the-log.md), sections 4 and 12 (the layout of an entry, and the log interface that `mem` holds)
+
+## Context
+
+The checkpoint log is a circular buffer in its partition (#951). Entries are written one after another, and the log starts at its oldest entry, which `log` records in its header as `First_Entry`. Space comes back only when the start moves on, and the start can only be an entry's header. `mem` cleans the log (#952): it walks the oldest entries, copies their live pages forward into the open entry, and asks `log` to start at the first entry it hasn't finished (`Page_Log.Free_Before`).
+
+The log keeps a reserve (`Rose.Limits.Log_Reserve_Pages`, #1029), which `mem` never pages out into:
+
+```
+Max_Dirty_Pages + Checkpoint_Written_Pages + Log_Table_Margin + Clean_Copy_Limit
+     8,192      +          256             +       512        +       512        = 9,472
+```
+
+That's one checkpoint and one round of cleaning. It doesn't cover freeing the oldest entry, because nothing bounds how many live pages the oldest entry holds.
+
+### #1599: a log that never recovers
+
+test-log-full shrinks the log until 1,000 pages more than the reserve are free after the install. It has failed every night since #1558. In boot 1:
+
+| Entry | Pages | What it is |
+|---|---|---|
+| 1 | 2,602 to 4,248, depending on the install | the install's first checkpoint, now the oldest entry |
+| 28 | 6,925 to 7,194 | boot 1's first commit: hold_pages writes 6,144 pages again. About 3,000 pages are left |
+| 29 on | | cleaning rounds, which copy entry 1's live pages forward |
+| | | the log is full, and entry 1 was never freed |
+
+- **Each round costs more than the pages it copies.** Copies go out in batches of 7 pages after a header page (`Page_Out_Batch_Pages`), and each commit writes the tables and the index again, about 280 pages.
+- **With a limit of 512 copies a round,** four rounds used about 3,200 pages to copy about 1,700 of entry 1's live pages.
+- **Without the limit** (branch `1599-clean-copy-limit`), one round copied 2,056 pages, up to half the table of changes. But that install's entry 1 had 3,652 data pages, and copying them all would take about 4,200 pages, with about 3,000 free.
+
+The test passed before #1558 with about 300 pages to spare. #1558 made the install a little bigger, and used them up.
+
+### What the circular log costs
+
+- **The guarantee depends on the oldest entry.** The log recovers from going below its reserve only if the live pages of its oldest entry, with their batch headers and the tables of each commit on the way, fit in what is left. An entry's size isn't bounded: the install writes entries of 11,000 to 12,000 pages, and a restore with many changed pages writes one of 6,000 or more.
+- **Cold pages are copied on every lap.** Pages that never change, such as the library's files and the install's programs, are in the oldest entries. Cleaning has to copy all of them forward before it can free anything, then copies them again on the next lap, however little else in the entry is live.
+- **Cleaning must finish an entry within one run of the system.** Where it is in the walk isn't saved, so after a restore it starts from the first entry again. An entry with 456 header pages needed `Clean_Read_Limit` raised to 256 (`Rose.Limits`).
+- **Wrapping has its own cases.** A batch can be on both sides of the wrap (#989), `Append_Batch` returns where it wrapped, and test-log-wrap needs `set-log-start.py` to make the wrap happen at all.
+
+Log-structured file systems found the same problem, and the same answer: divide the log into segments, and clean whichever segments give back the most space for the least copying, not the oldest one.
+
+## Decision
+
+### 1. The log partition is divided into segments
+
+- **A segment is `Segment_Pages` pages,** 256 to begin with (1 MiB), aligned in the partition. The first segment is the log's root (section 4), and the rest hold entries.
+- **A segment is free, open or full.** `log` writes into one open segment at a time, and takes the next free segment when it fills.
+- **Which segments are free is in the root,** as a bitmap, written at each commit. A segment that a commit frees can be written again only once that commit's root is on the disk.
+- **Pages are numbered across the partition from 0, as now,** so a log page still names a page in one 32-bit number. The page at `N` is in segment `N / Segment_Pages`.
+
+A partition of 784,379 pages, as the install makes now, has 3,063 segments.
+
+### 2. Each segment says what it holds
+
+The first page of a segment is its **summary**. It gives each of the segment's other 255 pages a 16-byte tag:
+
+| Kind | Tag |
+|---|---|
+| process page | the process and its virtual page |
+| index page | the process and its directory slot, or its directory |
+| shared page | the region and its page |
+| tables | whose tables (the kernel's, the store's or `mem`'s), and the entry's sequence number |
+| entry header | the entry's sequence number |
+| unused | nothing: the segment was closed before it was full |
+
+- **Every append carries its pages' tags.** `Page_Log.Append_Batch` and `Append_Page` take them, and so does the checkpoint server's append for the kernel's tables.
+- **`log` writes a segment's summary when it closes the segment:** when it fills, and at each commit (section 3).
+- **Batch header pages and index header pages go,** since the summary says what every page is. A page paged out costs one page of the log, plus a 256th of a summary page, not 8/7.
+- **The tables still have headers of their own** (`Kernel_Table_Magic` and so on), which count their pages. `restore` reads them as it does now.
+
+A batch is still appended in one call (ADR 0028, section 4), so a checkpoint can't start in the middle of it. A batch never spans two segments: if the open segment hasn't room for it, `log` closes that segment and starts the batch in the next one. This wastes at most `Page_Out_Batch_Pages` pages of a segment. The tables and the last batch of a checkpoint may span segments.
+
+### 3. An entry is a chain of segments
+
+- **An entry's pages are the pages of its segments, in order,** not counting their summaries. `Checkpoints.Log_Reader` still numbers an entry's pages from 1 to `Page_Count`, so `restore` reads an entry as it does now.
+- **The entry header is written at commit,** in the entry's last segment. It gives the entry's sequence number, the location of the previous entry's header, and the entry's segments in order. A page of segment numbers holds 1,000 or more of them, enough for an entry of a quarter of a million pages. A longer entry continues the list on more pages.
+- **At a commit, `log` closes the open segment.** The next entry starts in a free segment. A commit's unused pages are cheap to clean, since they hold nothing.
+
+How a commit reaches the disk:
+
+1. the open segment's summary and the entry header;
+2. the root (section 4), which names that entry header as the last entry and lists the free segments.
+
+A crash before step 2 leaves the previous root, which names the previous entry, and the segments the new entry used are still free in it. So a crash loses only the uncommitted entry, as now. `log` no longer has to scan forward from `First_Entry` at start, checking generations and sequence numbers: it reads the root, then follows the entry headers back.
+
+### 4. The root
+
+The first segment holds two copies of the root, in its first two pages. Each copy has:
+
+- the magic number, the log's version and its generation;
+- a sequence number, which goes up by one with each commit, and a checksum;
+- the location of the last committed entry's header;
+- the oldest entry that can be restored (section 7);
+- the bitmap of free segments.
+
+A commit writes the copy that isn't the newest valid one. At start, `log` reads both, and takes the valid copy with the higher sequence number. A write cut short by a crash leaves the other copy, which names the previous commit. A bitmap of 3,063 segments takes 383 bytes, so one page is enough for partitions of up to about 32 GiB.
+
+### 5. `mem` keeps a table of segment usage
+
+- **For each segment, `mem` counts its live pages,** and records the sequence number of the latest entry that wrote to it. A copy is live while the index or the table of changes names it, as for cleaning now.
+- **The counts change with the index:**
+  - an append adds the new copy to its segment's count;
+  - when a checkpoint adds the table of changes to the index, the copy it replaces is subtracted from its segment's count;
+  - an index page replaced by a new copy is subtracted from its segment's count;
+  - a commit makes the previous entry's tables dead.
+- **The table is saved with `mem`'s tables in each entry,** at 4 bytes a segment, so 12 KiB for 3,063 segments. A restore gets it back with the rest of `mem`'s state.
+- **The counts can be too high, never too low.** When a process goes, its pages die. Counting them all down would mean walking its index. So `mem` leaves its counts as they are, and cleaning finds those pages dead. That way a segment is never thought fuller than it is, only emptier.
+
+The counts only choose which segment to clean. Whether a page is live is still decided by the index, when cleaning gets to it.
+
+### 6. Cleaning chooses its segments
+
+- **A round cleans whole segments.** For each one, `mem` reads the summary, and copies forward the pages the index still names there: a process page with `Copy_Forward`, an index page by writing it again (`Mem.Log_Index.Rewrite`). Then it asks `log` to free the segment when the next checkpoint commits.
+- **Which segment:** the one with the highest benefit for its cost, as in LFS: (1 − u) × age ÷ (1 + u), where u is the segment's live pages over `Segment_Pages`, and age is how many commits ago the segment was written. A full segment (u = 1) is never chosen, so cold data stays where it is.
+- **When cleaning runs:** whenever fewer than `Clean_Free_Segments` segments are free. This replaces `Clean_Start_Percent`. A round stops at `Clean_Segment_Limit` segments, unless fewer than the reserve's segments are free. Then it cleans until the reserve is whole again, or until the table of changes is half full (`Can_Copy`).
+- **Where cleaning is isn't kept across a restore,** and needn't be. A segment is cleaned within one round, and the next round chooses again from the restored counts. Nothing has to finish within one run of the system.
+- **Shared pages are not copied,** as now. A checkpoint that frees segments first saves every shared page that has been written again (`Mem.Cleaning.Prepare_Checkpoint`). So the shared pages in the segments it frees are dead, and `restore` finds every shared page in the entries since the last freeing commit (section 7).
+
+### 7. Freeing and restoring
+
+- **`Page_Log.Free_Before` becomes `Free_Segment`.** It names a segment to free when the open entry commits. A checkpoint that doesn't commit forgets what it was asked to free, as now. `log` refuses to free the open segment, and refuses to free a segment that holds the last committed entry's tables or header.
+- **Only the entries since the last commit that freed segments can be restored** (#953). An older entry's index or tables can name pages in a segment that has since been freed. The root records the oldest entry that can be restored, which is the first entry committed with a freeing.
+- **`restore` reads shared pages** from the entries it reaches by following the headers back from the last entry, as far as the oldest that can be restored. Every written shared page was saved again at that commit (section 6).
+- **The log is full only when its live pages fill it.** `mem` pages nothing out that would take free segments below the reserve. Cleaning always gets space back from a segment that isn't full of live pages, because a round can clean as many segments as it needs. If every segment that isn't in the reserve is full of live pages, the persistent state has outgrown the partition. That is the log's real limit, as a full disk is a file system's, and ADR 0028, section 11 says what `mem` does then.
+
+### 8. The reserve
+
+```
+Log_Reserve_Segments = ceiling ((Max_Dirty_Pages + Checkpoint_Written_Pages
+                                 + Log_Table_Margin) / (Segment_Pages - 1))
+                       + Clean_Margin_Segments + 1
+```
+
+That's one checkpoint, room to clean, and the open segment. With 256-page segments and a `Clean_Margin_Segments` of 2, it is 39 segments, or 9,984 pages, close to today's 9,472. What it covers is different, though. A segment cleaned while the log is low gives back its dead pages, whatever its entry and whatever the oldest entry holds. So the reserve no longer has to cover copying an unbounded entry. It only has to cover copying the live pages of a segment before that segment is freed: at most `Segment_Pages` - 1.
+
+### 9. Interfaces, formats and tools
+
+- **`Checkpoints.Page_Log`:**
+  - `Append_Page` and `Append_Batch` take the pages' tags, and `Append_Batch` loses `Wrap`;
+  - `Free_Before` becomes `Free_Segment`;
+  - `Get_Space` gives the free segments, the open segment and `Segment_Pages`;
+  - `Entry_Last` goes;
+  - a new `Read_Summary` reads a segment's summary for cleaning.
+- **`Checkpoints.Log_Reader`:** keeps its operations. `log` builds the list of entries at start by following the headers back from the root, and `First_Entry` and `Next_Entry` walk that list.
+- **`Rose.Checkpoints`:**
+  - the summary page and its tags, the entry header and the root;
+  - no more batch header pages, or headers for index pages;
+  - the segment usage table in `mem`'s tables, with `Mem_Table_Version` at 3.
+- **`Log.Header`:** the root replaces `Log_Header_Type`, and the entry header gains the previous entry and its segments. `Log_Version` goes to 4.
+- **`Rose.Limits`:**
+  - `Segment_Pages`, `Clean_Free_Segments`, `Clean_Segment_Limit`, `Clean_Margin_Segments` and `Log_Reserve_Segments`;
+  - `Clean_Start_Percent`, `Clean_Read_Limit`, `Clean_Copy_Limit` and `Log_Reserve_Pages` go.
+- **Scripts:**
+  - `check-log.py` reads the root, the entry headers and the summaries, and checks the segment bitmap against them;
+  - `set-log-size.py` shrinks the partition to a whole number of segments;
+  - `set-log-start.py` and test-log-wrap go, since nothing wraps. Their place is taken by a test that the log reuses freed segments out of order, and that cold segments are left alone;
+  - test-log-full keeps its purpose, and has to pass however large the install's entries are.
+
+Compatibility is not kept. A disk with a version 3 log isn't restored, and is installed again.
+
+## Consequences
+
+- **A low log always recovers,** as long as the live pages fit in the partition outside the reserve. #1599 goes, and test-log-full no longer depends on the size of the install's first checkpoint.
+- **Cold data stays put.** A segment that is all live is never cleaned, so the library's files and the install's programs are written once, not once a lap.
+- **Paging out costs less of the log:** one page for a page, not 8/7, as the summaries replace the batch headers.
+- **Each commit costs a write of the root,** of one page, and closes a segment, which can leave pages unused in it. Those pages are cheap to clean, since they hold nothing. Whether that's worth it, and the segment size, are open questions.
+- **`mem` holds a table of segment usage,** of 12 KiB for today's partition, which grows with the partition and is saved in each entry.
+- **Restores and faults are unchanged,** apart from how `log` finds an entry's pages. `restore` still reads one entry and the shared pages, and a fault still reads the page that the index names.
+- **The log's format, `mem`'s tables and four interfaces change together,** with `log`, `mem`, `restore`, the checkpoint server and the scripts. An installed system has to be installed again.
+- **Wrapping goes,** and with it #989's case of a batch on both sides of the wrap, `Append_Batch`'s `Wrap`, and `set-log-start.py`.
+- **Encryption (ADR 0019) is unaffected.** `crypt` tweaks by block address, and segments are ranges of blocks.
+
+## Alternatives considered
+
+- **Lifting the copy limit when the log is low** (branch `1599-clean-copy-limit`). One round then copies up to half the table of changes, which saves a commit's tables for each round it avoids. It wasn't enough: an entry with 3,652 live pages still didn't fit in 3,000 free. However large the limit, the guarantee still depends on the oldest entry.
+- **Freeing part of an entry.** `log` could start the log at any page, not only at an entry's header, and free exactly what cleaning has walked. This fixes the guarantee, as the reserve then only has to cover a round. But the log is still cleaned oldest first, so cold data is still copied on every lap. And the log's start and the first whole entry have to be tracked separately. It is the special case of this decision with one-page segments, cleaned in order.
+- **Bounding the size of an entry,** so that the reserve covers the largest. Every writer would have to keep to the bound, the install and a restore with many changed pages included, and the guarantee would break when one doesn't. The cost of cold data stays the same.
+- **A larger reserve, or a larger margin in test-log-full.** These make the nightly pass, and leave a running system able to fill its log in the same way.
+
+## Open questions
+
+- **The segment size.** 256 pages makes a summary fit in one page, and a commit's tables (about 280 pages now) take about one segment. Larger segments waste less at each commit, and make cleaning coarser.
+- **Whether a commit has to close its segment.** Writing the summary at each commit and going on in the same segment would waste nothing. But the summary would then be rewritten in place, so it needs two copies, or a log of its own.
+- **Indexing shared pages** (ADR 0028, open questions). With an index for shared pages, `restore` would read only the last entry, and a freeing checkpoint wouldn't have to save every written shared page again. That cost grows with the display server's surfaces, and every round that frees segments pays it. Until then, rounds that free segments may have to be spaced out when the log isn't low.
+- **Counting down the pages of a process that has gone.** The counts stay high until cleaning finds them dead (section 5). If that makes cleaning choose badly, `mem` could walk a gone process's index when it is idle.
+- **Who pays for log space** (ADR 0028, open questions), which segments make easier to count by bank.

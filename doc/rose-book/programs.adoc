@@ -339,7 +339,10 @@ petal> leander -e "sum [1..100]"
 * *An expression.* `-e EXPRESSION` evaluates the expression and writes its value.
 * *A program.* `--main FILE` compiles the module in `FILE`, and the modules it imports, and runs its `main`, of type `IO ()`. Leander wants a module's file named after it: `module Hello` is in `Hello.hs`.
 * *The directory.* The program reads and writes files in the directory that `leander` is given, `-d DIRECTORY`, or in the current directory, and `FILE` is found there. As with `hac`, petal passes the widest view it holds, so under `//home` the program can write.
-* *The library.* The Prelude and the rest of Leander's library are found through `//state`, the package state of `Language.Leander` over its library (ADR 0060). They are installed with their compiled images, so they aren't compiled again; a module of the same name in the package state takes the place of the library's. The images of a program's own modules aren't kept yet (#1571).
+* *The library.* The Prelude and the rest of Leander's library are found through `//state`, the package state of `Language.Leander` over its library (ADR 0060). They are installed with their compiled images, so they aren't compiled again; a module of the same name in the package state takes the place of the library's.
+* *The cache.* `--main` keeps the images of the modules it compiles in `//cache`, the cache in the package state (ADR 0060, #1571), and the next run builds them from their images while their sources, and what they import, are as they were.
+  An image is `//cache/MODULE/DIGEST.skix`, from a digest of its source's contents, so two `Hello.hs` in different directories each have one, and the newest eight of each module are kept.
+  Deleting the cache loses nothing but time.
 * *Limits and timing.* `-c CELLS` is the machine's size, of eight bytes a cell, 262,144 unless it is given. `-r` times what is evaluated, and writes the machine's statistics after `--main`; in the loop, `:report` writes them.
 * *What fails.* `leander` fails if the expression or the program doesn't compile, or if evaluating it fails; Leander writes why first.
 

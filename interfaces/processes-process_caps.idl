@@ -1,0 +1,4 @@
+--  The kernel cap that reads the caps a process holds (Rose.Cap_Readings,
+--  ADR 0054, section 3; #1266). Only init has it, and gives it to the
+--  observe server.
+role Processes.Process_Caps : Caps.Cap;

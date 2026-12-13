@@ -1,4 +1,5 @@
 with Rose.Addresses;
+with Rose.Cap_Readings;
 with Rose.Capabilities.Layout;
 with Rose.Invocation;
 with Rose.Process_Readings;
@@ -588,6 +589,17 @@ package Rose.Kernel.Processes is
    --  from entry First on, as many as fit, and Count says how many.
    --  Next is the entry to start from for the rest, or 0 if there are no
    --  more (ADR 0054).
+
+   procedure Read_Caps
+     (Pid      : Process_Id;
+      First    : Rose.Words.Word;
+      Readings : out Rose.Cap_Readings.Cap_Reading_Array;
+      Count    : out Natural;
+      Next     : out Rose.Words.Word);
+   --  Readings, from its first element, gets the caps in use in Pid's
+   --  table from slot First on, as many as fit, and Count says how many.
+   --  Next is the slot to start from for the rest, or 0 if there are no
+   --  more (ADR 0054, section 3; #1266). Pid isn't told.
 
    --  Replacing a running process (ADR 0032, sections 4 and 6, #862).
    --  Mem holds a process's calls while its new version takes over, and
