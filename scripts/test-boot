@@ -948,9 +948,9 @@ type_text "terminal
 wait_for_console "the console has no display server" 20 "$mark" \
     || { console_since "$mark"; fail "terminal didn't say there is no display server"; }
 
-# An end of file logs out of petal (#458). Login then destroys the
-# session's bank, and makes a new one from the user's bank for the next
-# session (#450).
+# An end of file at prompt, the terminal front end, logs out of petal
+# (#458, #1576). Login then destroys the session's bank, and makes a new
+# one from the user's bank for the next session (#450).
 echo "Logging out, and in again"
 type_text "clear
 "
@@ -973,6 +973,14 @@ wait_for "petal>" 60 || fail "could not log in a second time"
 type_text "echo second session
 "
 wait_for "^second session" 20 || fail "the second session does not run commands"
+
+# logout ends a session as an end of file does: petal's interpreter says
+# the session is finished, prompt's call completes, and the supervisor
+# ends the session's bank, petal's with it (#1576).
+echo "Logging out with logout"
+type_text "logout
+"
+wait_for "login:" 60 || fail "logout did not bring back the login prompt"
 
 echo "Waiting for a checkpoint, then stopping the machine"
 wait_for_checkpoint 180 \

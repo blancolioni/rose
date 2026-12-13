@@ -21,7 +21,9 @@ Its arguments are:
 
 * `User`, the user's `User` interface;
 * `Startup`, the file to run first, as a path from home, `.petalrc` unless it is given;
-* `Interactive`, whether to read commands from the terminal afterwards, `True` unless it is given.
+* `Interactive`, whether to serve command lines afterwards, `True` unless it is given.
+
+Interactive, its launch completes with a result, `Interpreter`, the `Commands.Interpreter` it serves (ADR 0063).
 
 Its roles give it what it passes on to the commands it runs:
 
@@ -39,18 +41,23 @@ When it starts, petal says
 Rose petal, version 1.0.0
 ----
 
-runs each line of `.petalrc` in the user's home directory, if there is one, as if it had been typed but without echoing it, and then shows its prompt:
+runs each line of `.petalrc` in the user's home directory, if there is one, as if it had been typed but without echoing it, and then completes its launch with its interpreter.
+Petal doesn't read the terminal itself.
+`supervisor`, or the terminal window's `session`, launches `prompt`, the terminal front end, in the session's bank, with the console and petal's interpreter, and waits in its call (#1576).
+Prompt shows petal's prompt:
 
 ----
 petal>
 ----
 
-The console edits the line, and petal reads it when Return is pressed.
+Prompt edits the line, and sends it to petal when Return is pressed (#1554).
+Petal runs it, with its own output and the command's sent to the writer that prompt gives it, the console's.
 A line can be up to 2,000 characters long.
-An end of input, Ctrl+D on an empty line, ends the session: petal says `logout`, and its call completes, so `supervisor` asks for the next user (#458).
+`logout`, or an end of input, Ctrl+D on an empty line, ends the session: petal says `logout`, prompt's call completes, and `supervisor` asks for the next user (#458).
+Ending the session ends its bank, and petal with it.
 
-Not interactive, petal says nothing when it starts, runs the `Startup` file, and reads nothing from the terminal.
-Jobs belong to the session and end with it, so it then waits for the jobs that the file started, as `wait` does, and its call completes.
+Not interactive, petal says nothing when it starts, runs the `Startup` file, and serves no interpreter.
+Jobs belong to the session and end with it, so it then waits for the jobs that the file started, as `wait` does, and its call completes, with no interpreter.
 The console runs the user's display start script this way (#1327).
 
 === Named Directories
@@ -483,7 +490,7 @@ The name is the job's handle, for `jobs`, `wait` and `cancel` (see <<Built-in Co
 
 Petal reports a job when it ends: `clock: completed`, or `clock: failed:` and the command's message, or `clock: cancelled`.
 It looks before each line it runs, typed or from a script, and while it waits in `wait`.
-A job that ends while petal is reading a line, or waiting for a command in the foreground, is reported at the next line.
+A job that ends while the user is typing a line, or while petal is waiting for a command in the foreground, is reported at the next line.
 
 === How a Job Runs
 
