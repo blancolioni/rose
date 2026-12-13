@@ -49,6 +49,16 @@ package body Mem.Checkpoints is
    --  The pages that processes wrote during the checkpoint, from the
    --  kernel. Neither is on the stack, which is small.
 
+   Batch : Mem.Page_Log.Batch_Map;
+   --  Where the pages of the checkpoint's batch went, in the order they
+   --  were appended, for the index (Mem.Log_Index.Write_Index).
+
+   Next_Tag : Log_Tag;
+   --  The tag of the next page that the checkpoint appends (ADR 0064,
+   --  section 2). The pages are appended through procedures that take
+   --  only the page, such as Mem.Virtual_Map.With_Page's, so the tag is
+   --  set here before each.
+
    procedure Save_Page_Contents
      (Physical      : Rose.Addresses.Physical_Page_Address;
       Append        : not null access procedure (Buffer : System.Address);
@@ -84,21 +94,13 @@ package body Mem.Checkpoints is
       use type Rose.Words.Word_32;
 
       Failed      : Boolean := False;
-      --  An append failed, or the batch's pages weren't at consecutive
-      --  log pages.
-
-      Batch_First : Rose.Words.Word_32 := 0;
-      Batch_Count : Rose.Words.Word_32 := 0;
-      Batch_Wrap  : Rose.Words.Word_32 := 0;
-      --  The log page of the batch's first page, the number of its pages
-      --  appended so far, and how many of them came before the log
-      --  wrapped around to log page 1, or 0 if it hasn't (#989).
+      --  An append failed, or the batch's pages were in more runs of
+      --  log pages than Batch has room for.
 
       procedure Append (Buffer : System.Address);
 
       procedure Append_Batch_Page (Buffer : System.Address);
-      --  Append a page of the batch, which must go at the log page after
-      --  the one before, or at log page 1 where the log wraps around,
+      --  Append a page of the batch, and add its log page to Batch,
       --  since Mem.Log_Index finds each page's log page by its place in
       --  the batch.
 
@@ -113,7 +115,8 @@ package body Mem.Checkpoints is
 
       procedure Append (Buffer : System.Address) is
       begin
-         if not Failed and then Mem.Page_Log.Append (Buffer) = 0 then
+         if not Failed and then Mem.Page_Log.Append (Buffer, Next_Tag) = 0
+         then
             Failed := True;
          end if;
       end Append;
@@ -124,29 +127,20 @@ package body Mem.Checkpoints is
 
       procedure Append_Batch_Page (Buffer : System.Address) is
          Log_Page : Rose.Words.Word_32;
+         Success  : Boolean;
       begin
          if Failed then
             return;
          end if;
 
-         Log_Page := Mem.Page_Log.Append (Buffer);
+         Log_Page := Mem.Page_Log.Append (Buffer, Next_Tag);
 
          if Log_Page = 0 then
             Failed := True;
-         elsif Batch_Count = 0 then
-            Batch_First := Log_Page;
-         elsif Log_Page
-           = (if Batch_Wrap = 0 then Batch_First + Batch_Count
-              else 1 + Batch_Count - Batch_Wrap)
-         then
-            null;
-         elsif Batch_Wrap = 0 and then Log_Page = 1 then
-            Batch_Wrap := Batch_Count;
          else
-            Failed := True;
+            Mem.Page_Log.Add (Batch, Log_Page, Success);
+            Failed := not Success;
          end if;
-
-         Batch_Count := Batch_Count + 1;
       end Append_Batch_Page;
 
       ------------------
@@ -193,6 +187,7 @@ package body Mem.Checkpoints is
          Mem.Page_Table.Set_Next_Checkpoint (Position, False);
 
          if Checkpoint_Header.Count = Max_Page_References then
+            Next_Tag := (Kind => Tag_Listing, Owner => 0, Item => 0);
             Append (Checkpoint_Header'Address);
             Reset_Header;
          end if;
@@ -219,6 +214,13 @@ package body Mem.Checkpoints is
             Mem.Page_Table.Set_Read_Only (Position);
          elsif not Mem.Page_Table.Is_Next_Checkpoint (Position) then
             Mem.Page_Table.Set_Read_Only (Position);
+            Next_Tag :=
+              (Kind  => Tag_Process_Page,
+               Owner =>
+                 Rose.Words.Word_32 (Mem.Page_Table.Process (Position)),
+               Item  =>
+                 Rose.Words.Word_64
+                   (Mem.Page_Table.Virtual_Address (Position)));
             Save_Page_Contents
               (Physical, Append_Batch_Page'Access, Fault_Waiting);
 
@@ -251,16 +253,18 @@ package body Mem.Checkpoints is
       --  index directories (ADR 0028, section 4).
 
       Reset_Header;
+      Mem.Page_Log.Clear (Batch);
 
       Mem.Page_Table.Iterate_Dirty_Pages (Update_Header'Access);
 
       Checkpoint_Header.Flags :=
         Checkpoint_Header.Flags or Is_Last_Header_Page;
+      Next_Tag := (Kind => Tag_Listing, Owner => 0, Item => 0);
       Append (Checkpoint_Header'Address);
       Mem.Page_Table.Iterate_Dirty_Pages (Write_Page'Access);
 
       if not Failed then
-         Mem.Log_Index.Write_Index (Batch_First, Batch_Wrap, Index_Written);
+         Mem.Log_Index.Write_Index (Batch, Index_Written);
          Failed := not Index_Written;
       end if;
 
@@ -392,6 +396,7 @@ package body Mem.Checkpoints is
       is
       begin
          if Shared_Header.Count = Max_Shared_References then
+            Next_Tag := (Kind => Tag_Listing, Owner => 0, Item => 0);
             Append (Shared_Header'Address);
             Reset_Header;
          end if;
@@ -441,13 +446,16 @@ package body Mem.Checkpoints is
         (Page     : Rose.Objects.Page_Object_Id;
          Physical : Rose.Addresses.Physical_Page_Address)
       is
-         pragma Unreferenced (Page);
          Fault_Waiting : Boolean;
          pragma Warnings (Off, Fault_Waiting);
          --  A fault that comes while the shared pages are written waits
          --  until mem's part is done (ADR 0030, section 7, as amended by
          --  #1336).
       begin
+         Next_Tag :=
+           (Kind  => Tag_Shared_Page,
+            Owner => 0,
+            Item  => Rose.Words.Word_64 (Page));
          Save_Page_Contents (Physical, Append, Fault_Waiting);
       end Write_Page;
 
@@ -462,6 +470,7 @@ package body Mem.Checkpoints is
       Mem.Shared_Pages.Iterate_Unsaved (Add_Saved'Access);
 
       Shared_Header.Flags := Is_Last_Header_Page;
+      Next_Tag := (Kind => Tag_Listing, Owner => 0, Item => 0);
       Append (Shared_Header'Address);
 
       Mem.Shared_Pages.Iterate_Unsaved (Write_Page'Access);
@@ -505,6 +514,7 @@ package body Mem.Checkpoints is
    begin
       Mem.Processes.Iterate_Saved_Processes (Count_Process'Access);
 
+      Next_Tag := (Kind => Tag_Tables, Owner => Tables_Of_Mem, Item => 0);
       Table_Page := (others => 0);
       Table_Header.Magic := Mem_Table_Magic;
       Table_Header.Version := Mem_Table_Version;

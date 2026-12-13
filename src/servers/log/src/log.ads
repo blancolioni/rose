@@ -23,10 +23,12 @@ package Log is
    Log_Page_Size : constant := 2 ** 12;
    Log_Page_Bits : constant := Log_Page_Size * 8;
 
-   Log_Version   : constant Rose.Words.Word_32 := 16#0003#;
+   Log_Version   : constant Rose.Words.Word_32 := 16#0004#;
    --  Version 2 added the generation to the log and entry headers, and
    --  version 3 the sequence number to the entry header, so that the
-   --  log can wrap around (#951).
+   --  log can wrap around (#951). Version 4 divides the log into segments
+   --  (ADR 0064), and a log of an earlier version is not read: the
+   --  system is installed again.
    type Log_Location_Id is new Rose.Words.Word_64;
 
 end Log;

@@ -1,17 +1,22 @@
 #!/usr/bin/env python3
 """Check the checkpoint log on a Rose disk image.
 
-Finds the log partition in the image's GPT, reads the log header, and
-walks the entries the way the log server's startup scan does: from the
-header's first entry, each entry with the next sequence number, wrapping
-around from the end of the log to location 1 (#951).  Each
-entry should be a checkpoint: the kernel's tables, the storage
+Finds the log partition in the image's GPT and reads the log the way the
+log server's startup does (ADR 0064): the newer valid copy of the root,
+at log page 0 or 1, then the entry headers, from the root's last entry
+back through each one's previous entry, as far as the oldest entry that
+can be restored, which the root records.  An entry is a chain of
+256-page segments, each with a summary page that tags its other pages.
+
+Each entry should be a checkpoint: the kernel's tables, the storage
 server's region table, then the memory server's tables and pages.
 The check is that each part's header agrees with what follows it, that
 the memory server's processes include the kernel's, that their segments'
 regions are in the region table, and that the memory server's header
 pages, its shared header pages (ADR 0025) and the pages they list
-account for the rest of the entry.
+account for the rest of the entry.  The segments' summaries have to tag
+the entry's pages as what they hold, and an entry's segments have to be
+its own and not free in the root.
 
 The memory server may have saved processes that the kernel did not: the
 kernel leaves out a process that is still starting or has been killed
@@ -19,33 +24,19 @@ kernel leaves out a process that is still starting or has been killed
 Restore leaves such a process out, with its pages, so the check allows
 them, and names them in the entry's description (#723).
 
-After walking the entries it also looks at the location after the last
-one, and reports anything there that looks like an entry header, such
-as an entry left over from before a reset.
+If the oldest entry listed is not the log's first, the log has been
+cleaned: the first listed entry is taken as it is, for the pages that
+its own batches don't hold, but every page of its index, and every page
+it names, has to be in a segment of the log that is not free.  Each
+entry after that is checked against the one before.
 
-The memory server cleans the log (#952): it copies the pages that are
-still in use out of the oldest entries, then frees them, and new
-entries can then overwrite them.  Each entry's header records the
-sequence number of the log's start once it was committed (#953), and
-only the last run of entries with the same start, from the entry that
-moved the start on, can be restored, as the log server's
-Log_Reader.First_Checkpoint says:
+The last entry is the checkpoint that a restore reads: its index has to
+name only pages in the log.  The script also says how many shared pages
+that restore loads, which is the number that restore's "shared pages"
+reports, for scripts/test-log-crash.
 
-  - the entries before that run are not checked against each other:
-    their indexes can name pages that were freed;
-  - the first entry of the run is taken as it is, for the pages that its
-    own batches don't hold, but every page of its index, and every page
-    it names, has to be in the log;
-  - each entry after that is checked as usual.
-
-If the last entry's start is after the log header's, the system stopped
-between writing that entry's header and the log's, and the log server
-finishes the move when it starts; it is reported, and isn't a failure.
-
-The last restorable entry is the checkpoint that a restore reads: its
-index has to name only pages in the log.  The script also says how many
-shared pages that restore loads, which is the number that restore's
-"shared pages" reports, for scripts/test-log-crash.
+The checks of an entry count its pages from 0, not counting the
+segments' summaries; an entry is named by the log page of its header.
 
 The layouts are those of src/servers/log/src/log-header.ads,
 src/base/rose-checkpoints.ads and
@@ -53,8 +44,9 @@ src/library/kernelapi/devices/rose-devices-gpt.adb.
 
 Usage: check-log.py [-v] IMAGE
 
-With -v, it also lists the processes in each entry's kernel tables and
-describes each memory checkpoint header page.
+With -v, it also lists the processes in each entry's kernel tables,
+describes each memory checkpoint header page, and counts each segment's
+tags.
 
 Exits with status 1 if the image has no valid log, or if any entry is
 inconsistent.
@@ -70,8 +62,22 @@ PAGE_SIZE = 4096
 GPT_MAGIC = 0x5452415020494645
 LOG_TYPE = (0xE4BA963D64FDCF54, 0x4091DD328E257A2F)
 
-LOG_MAGIC = 0x8F8FFFE0FA39FDF7
+ROOT_MAGIC = 0x524F4F544C4F4734
 ENTRY_MAGIC = 0x7E753634A3568547
+LOG_VERSION = 4
+SEGMENT_PAGES = 256             # Rose.Limits.Segment_Pages
+SUMMARY_MAGIC = 0x5345474D53554D31
+
+# Rose.Checkpoints.Log_Tag_Kind.
+TAG_UNUSED = 0
+TAG_PROCESS_PAGE = 1
+TAG_INDEX_PAGE = 2
+TAG_SHARED_PAGE = 3
+TAG_TABLES = 4
+TAG_LISTING = 5
+TAG_ENTRY_HEADER = 6
+TAG_NAMES = ["unused", "process", "index", "shared", "tables", "listing",
+             "header"]
 CHECKPOINT_MAGIC = 0x7E6AF17879CBE048
 IS_LAST_HEADER_PAGE = 0x0001
 MAX_PAGE_REFERENCES = (PAGE_SIZE - 16) // 5
@@ -152,89 +158,233 @@ class Log:
         self.base = first_block * BLOCK_SIZE
         self.page_count = ((last_block - first_block + 1) * BLOCK_SIZE
                            // PAGE_SIZE)
-
-    # Locations 1 .. page_count - 1 hold entries, and wrap around from the
-    # last back to 1 (#951).  The checks count an entry's pages on from
-    # its header, so a location past the last is taken round to the start.
-
-    def physical(self, location):
-        """The log page that location names, after wrapping around."""
-        if location < self.page_count:
-            return location
-        return (location - 1) % (self.page_count - 1) + 1
-
-    def next(self, location):
-        return 1 if location >= self.page_count - 1 else location + 1
-
-    def distance(self, start, end):
-        """How many locations end is after start, going round the log."""
-        if end >= start:
-            return end - start
-        return self.page_count - 1 - start + end
+        self.segment_count = self.page_count // SEGMENT_PAGES
 
     def page(self, location):
-        self.image.seek(self.base + self.physical(location) * PAGE_SIZE)
+        """The log page at location."""
+        self.image.seek(self.base + location * PAGE_SIZE)
         return self.image.read(PAGE_SIZE)
 
-
-def log_generation(header):
-    return u64(header, 8)
+    absolute = page
 
 
-def log_start(header):
-    """Return (first entry, its sequence number) from the log header.  A
-    header from before version 3 has a sequence number of 0."""
-    return u64(header, 4088), u64(header, 4080)
+def root_checksum(page):
+    """FNV-1a over the page's 32-bit words, with the checksum's word,
+    the 16th, as 0 (Log.Server.Checksum)."""
+    value = 0x811C9DC5
+    for i, word in enumerate(struct.unpack_from("<1024I", page)):
+        value = ((value ^ (0 if i == 15 else word)) * 0x01000193) \
+            & 0xFFFFFFFF
+    return value
 
 
-def entry_fields(page):
-    """Return (version, flags, generation, first, last, sequence) of an
-    entry header, or None if the page is not one.  Generation is None
-    before version 2, and sequence before version 3."""
-    if page is None or u64(page, 0) != ENTRY_MAGIC:
-        return None
-    version = u32(page, 8)
-    flags = u32(page, 12)
-    if version == 1:
-        return version, flags, None, u64(page, 16), u64(page, 24), None
-    return (version, flags, u64(page, 16), u64(page, 24), u64(page, 32),
-            u64(page, 40) if version >= 3 else None)
+class Root:
+
+    def __init__(self, page):
+        self.magic = u64(page, 0)
+        self.version = u32(page, 8)
+        self.copy = u32(page, 12)
+        self.generation = u64(page, 16)
+        self.sequence = u64(page, 24)
+        self.last_entry = u64(page, 32)
+        self.last_sequence = u64(page, 40)
+        self.oldest_sequence = u64(page, 48)
+        self.segment_count = u32(page, 56)
+        self.checksum = u32(page, 60)
+        self.valid = (self.magic == ROOT_MAGIC
+                      and self.version == LOG_VERSION
+                      and self.checksum == root_checksum(page))
+        bitmap = page[64:]
+        # A packed array of Boolean has element 0 in the lowest bit.
+        if self.segment_count > len(bitmap) * 8:
+            self.valid = False
+            self.segment_count = len(bitmap) * 8
+        self.free = [bool(bitmap[s // 8] >> (s % 8) & 1)
+                     for s in range(self.segment_count)]
+
+    def is_free(self, segment):
+        return segment >= self.segment_count or self.free[segment]
 
 
-def entry_start(page):
-    """The sequence number of the log's start that an entry header
-    records (#953), or 0 if it records none."""
-    return u64(page, 48)
+def read_root(log):
+    """Return (the root the log server takes, the two copies), or None
+    for the root if neither copy is valid."""
+    copies = [Root(log.page(0)), Root(log.page(1))]
+    valid = [root for root in copies if root.valid]
+    if not valid:
+        return None, copies
+    return max(valid, key=lambda root: root.sequence), copies
 
 
-def walk_entries(log, header):
-    """Yield (location, first page, last page) of each entry of the log
-    whose header is header, as the log server's startup scan finds them,
-    for the scripts that change a log.  main does the same walk, and says
-    why it stops."""
-    generation = log_generation(header)
-    start, sequence = log_start(header)
-    if not 1 <= start < log.page_count:
-        return
-    location = start
-    while True:
-        fields = entry_fields(log.page(location))
-        if fields is None:
-            return
-        version, flags, entry_generation, first, last, entry_sequence = \
-            fields
-        if version >= 2 and entry_generation != generation \
-           or version >= 3 and entry_sequence != sequence \
-           or version not in (1, 2, 3) \
-           or first != log.next(location) \
-           or not 1 <= last < log.page_count:
-            return
-        yield location, first, last
-        location = log.next(last)
-        if sequence:
-            sequence += 1
-        if location == start:
-            return
+class Entry:
+    """An entry of the log, which the checks read as its pages from 0."""
+
+    def __init__(self, log, location, page):
+        self.log = log
+        self.location = location
+        self.magic = u64(page, 0)
+        self.version = u32(page, 8)
+        self.flags = u32(page, 12)
+        self.generation = u64(page, 16)
+        self.sequence = u64(page, 24)
+        self.previous = u64(page, 32)
+        self.pages_in_header = u64(page, 40)
+        self.start_sequence = u64(page, 48)
+        self.segment_count = u32(page, 56)
+        self.segments = []
+        self.pages = []
+        for value in struct.unpack_from(
+                "<%dI" % min(self.segment_count, 1008), page, 64):
+            segment, count = value // SEGMENT_PAGES, value % SEGMENT_PAGES
+            self.segments.append((segment, count))
+            self.pages.extend(segment * SEGMENT_PAGES + slot
+                              for slot in range(1, count + 1))
+        self.page_count = log.page_count
+        self.tags = {}
+
+    def is_entry(self, root, sequence):
+        return (self.magic == ENTRY_MAGIC and self.version == LOG_VERSION
+                and self.generation == root.generation
+                and self.sequence == sequence)
+
+    def page(self, index):
+        """The entry's page index, from 0, or None past its end."""
+        if not 0 <= index < len(self.pages):
+            return None
+        return self.log.page(self.pages[index])
+
+    def physical(self, index):
+        """The log page of the entry's page index."""
+        return self.pages[index]
+
+    def absolute(self, location):
+        return self.log.page(location)
+
+    def tag(self, index):
+        return self.tags.get(self.pages[index])
+
+
+def walk_entries(log, root):
+    """Return (the entries that the log server lists, oldest first, a
+    description of why the walk stopped early or None): from the root's
+    last entry back to its oldest that can be restored."""
+    entries = []
+    location = root.last_entry
+    sequence = root.last_sequence
+    while location and sequence >= root.oldest_sequence:
+        if not SEGMENT_PAGES <= location < log.page_count \
+           or len(entries) > log.segment_count:
+            return entries[::-1], ("entry %d names a header at %d, outside "
+                                   "the log" % (sequence, location))
+        entry = Entry(log, location, log.page(location))
+        if not entry.is_entry(root, sequence):
+            return entries[::-1], ("the header of entry %d, at %d, is not "
+                                   "one" % (sequence, location))
+        entries.append(entry)
+        location = entry.previous
+        sequence -= 1
+    if location and sequence + 1 > root.oldest_sequence:
+        return entries[::-1], ("the entries stop at sequence %d, before "
+                               "the oldest that can be restored, %d"
+                               % (sequence + 1, root.oldest_sequence))
+    return entries[::-1], None
+
+
+def read_tags(entry):
+    """Read the summaries of entry's segments into entry.tags, and check
+    them.  Returns a description of what is wrong, or None."""
+    last = len(entry.segments) - 1
+    for number, (segment, count) in enumerate(entry.segments):
+        base = segment * SEGMENT_PAGES
+        summary = entry.log.page(base)
+        if u64(summary, 0) != SUMMARY_MAGIC:
+            return "segment %d has no summary" % segment
+        if u64(summary, 8) != entry.sequence:
+            return ("segment %d: its summary is of entry %d"
+                    % (segment, u64(summary, 8)))
+        used = count + 1 if number == last else count
+        for slot in range(1, SEGMENT_PAGES):
+            kind, owner, item = struct.unpack_from("<IIQ", summary,
+                                                   16 * slot)
+            if slot <= count:
+                if kind in (TAG_UNUSED, TAG_ENTRY_HEADER) \
+                   or kind >= len(TAG_NAMES):
+                    return ("log page %d: tagged %d, in the entry's pages"
+                            % (base + slot, kind))
+                entry.tags[base + slot] = (kind, owner, item)
+            elif slot == used:
+                if base + slot != entry.location:
+                    return ("the header is at %d, not after the last page, "
+                            "%d" % (entry.location, base + slot - 1))
+                if (kind, item) != (TAG_ENTRY_HEADER, entry.sequence):
+                    return "log page %d: the header is tagged %s" \
+                        % (entry.location, (kind, owner, item))
+            elif kind != TAG_UNUSED:
+                return ("log page %d: tagged %d, after the entry's pages"
+                        % (base + slot, kind))
+    return None
+
+
+def check_segments(log, root, entries):
+    """Check that each entry's segments are in the log, not free and its
+    own, and that its header counts its pages.  Returns (problems,
+    {segment: entry sequence})."""
+    problems = []
+    owner = {}
+    for entry in entries:
+        if not entry.segments:
+            problems.append("entry %d has no segments" % entry.sequence)
+            continue
+        for segment, count in entry.segments:
+            if not 1 <= segment < root.segment_count:
+                problems.append("entry %d: segment %d is not in the log"
+                                % (entry.sequence, segment))
+            elif root.is_free(segment):
+                problems.append("entry %d: segment %d is free"
+                                % (entry.sequence, segment))
+            if segment in owner:
+                problems.append("entry %d: segment %d is entry %d's too"
+                                % (entry.sequence, segment, owner[segment]))
+            owner[segment] = entry.sequence
+            if count >= SEGMENT_PAGES:
+                problems.append("entry %d: segment %d has %d pages"
+                                % (entry.sequence, segment, count))
+        if entry.pages_in_header != len(entry.pages):
+            problems.append("entry %d: its header counts %d pages, its "
+                            "segments %d" % (entry.sequence,
+                                             entry.pages_in_header,
+                                             len(entry.pages)))
+    return problems, owner
+
+
+def check_section_tags(entry, sections):
+    """Check that the batches' and index sections' pages are tagged as
+    what their header pages list.  Returns a description of what is
+    wrong, or None."""
+    for kind, start, headers, listed in sections:
+        for index in range(start, start + headers):
+            if (entry.tag(index) or (None,))[0] != TAG_LISTING:
+                return ("page %d: a %s header page tagged %s"
+                        % (index, kind, entry.tag(index)))
+        location = start + headers
+        for header in range(start, start + headers):
+            page = entry.page(header)
+            for i in range(u32(page, 12)):
+                if kind == "batch":
+                    reference = int.from_bytes(page[16 + i * 5:21 + i * 5],
+                                               "little")
+                    expected = (TAG_PROCESS_PAGE, reference & 0xFFFF,
+                                (reference >> 16) & 0xFFFFF)
+                else:
+                    process, slot = struct.unpack_from("<HH", page,
+                                                       16 + i * 4)
+                    expected = (TAG_INDEX_PAGE, process, slot)
+                if entry.tag(location) != expected:
+                    return ("page %d: tagged %s, but the %s's header lists "
+                            "%s" % (location, entry.tag(location), kind,
+                                    expected))
+                location += 1
+    return None
 
 
 def describe_page(page):
@@ -674,10 +824,14 @@ def check_entry(log, first, last, verbose, info):
                       ", ".join(str(oid) for oid in unsaved)))
     description = kernel + "; " + tables
 
+    if getattr(log, "tags", None) is not None:
+        problem = check_section_tags(log, sections)
+        if problem:
+            return False, description + "; " + problem
+
     batches = 0
     batch_headers = 0
     batch_pages = 0
-    wrapped_batches = 0
     gone_pages = 0
     indexes = 0
     index_pages = 0
@@ -693,12 +847,6 @@ def check_entry(log, first, last, verbose, info):
             batch_headers += headers
             batch_pages += listed
             gone_pages += gone
-            # Locations here count on past the end of the log, so a batch
-            # whose pages wrap around starts before it and ends after it
-            # (#989).
-            if start + headers < log.page_count \
-               <= start + headers + listed - 1:
-                wrapped_batches += 1
         else:
             ok, message = check_index(log, start, headers, processes,
                                       verbose)
@@ -713,8 +861,6 @@ def check_entry(log, first, last, verbose, info):
                     % (batches, "" if batches == 1 else "es",
                        batch_headers, "" if batch_headers == 1 else "s",
                        batch_pages))
-    if wrapped_batches:
-        description += "; a batch wraps round the log"
     if leading:
         description += ("; %d paged out before the checkpoint"
                         % sum(1 for kind, start, headers, listed in leading
@@ -873,12 +1019,12 @@ def read_index(log, directory):
     if not directory:
         return pages
     leaves = struct.unpack_from("<%dI" % INDEX_ENTRIES_PER_PAGE,
-                                log.page(directory))
+                                log.absolute(directory))
     for slot, leaf in enumerate(leaves):
         if not leaf:
             continue
         entries = struct.unpack_from("<%dI" % INDEX_ENTRIES_PER_PAGE,
-                                     log.page(leaf))
+                                     log.absolute(leaf))
         for i, log_page in enumerate(entries):
             if log_page:
                 pages[slot * INDEX_ENTRIES_PER_PAGE + i] = log_page
@@ -891,7 +1037,7 @@ def index_pages(log, directory):
     if not directory:
         return []
     leaves = struct.unpack_from("<%dI" % INDEX_ENTRIES_PER_PAGE,
-                                log.page(directory))
+                                log.absolute(directory))
     return [directory] + [leaf for leaf in leaves if leaf]
 
 
@@ -928,10 +1074,10 @@ def check_index_contents(log, info, previous, inside=None):
     nothing.  Each process's index is read into info's "indexes", for the
     next entry.
 
-    inside is given for the first restorable entry of a cleaned log
-    (#953): the entries before it can't be restored, so their indexes
-    aren't checked, and each process starts with the pages of its index
-    that its batches don't hold, which are counted in info's
+    inside is given for the first entry of a cleaned log (#953): the
+    entries before it can't be restored, so their indexes aren't
+    checked, and each process starts with the pages of its index that
+    its batches don't hold, which are counted in info's
     "baseline_pages".  inside tells whether a log page is in the log;
     each of those pages has to be.
 
@@ -1063,8 +1209,8 @@ def main():
         description="Check the checkpoint log on a Rose disk image.")
     parser.add_argument("image")
     parser.add_argument("-v", "--verbose", action="store_true",
-                        help="list each entry's processes and memory "
-                        "checkpoint header pages")
+                        help="list each entry's processes, memory "
+                        "checkpoint header pages and segments' tags")
     args = parser.parse_args()
 
     with open(args.image, "rb") as image:
@@ -1074,117 +1220,97 @@ def main():
             return 1
 
         log = Log(image, *partition)
-        header = log.page(0)
-        if u64(header, 0) != LOG_MAGIC:
-            print("log partition (blocks %d..%d) has no log header"
-                  % partition)
+        root, copies = read_root(log)
+        if root is None:
+            print("log partition (blocks %d..%d) has no valid root: %s"
+                  % (partition + ("; ".join(
+                      "copy %d: magic %x, version %d, checksum %s"
+                      % (n, copy.magic, copy.version,
+                         "right" if copy.checksum == root_checksum(
+                             log.page(n)) else "wrong")
+                      for n, copy in enumerate(copies)),)))
             return 1
 
-        generation = log_generation(header)
-        start, sequence = log_start(header)
-        print("log: blocks %d..%d, %d pages, generation %d"
-              % (partition + (log.page_count, generation)))
-
-        # A log from before version 3 starts at 1, and its sequence
-        # number is 0.  From version 3, the log starts at the header's
-        # first entry, and each entry has the next sequence number: one
-        # with another is left over from an earlier lap (#951).
-        if not 1 <= start < log.page_count:
-            print("log header's first entry, %d, is outside the log" % start)
-            return 1
-        if sequence:
-            print("log starts at location %d, sequence number %d"
-                  % (start, sequence))
-
+        print("log: blocks %d..%d, %d pages, %d segments, generation %d; "
+              "root copy %d, sequence %d"
+              % (partition + (log.page_count, root.segment_count,
+                              root.generation, root.copy, root.sequence)))
         failures = 0
-        entries = 0
+        if root.segment_count > log.segment_count:
+            print("the root has %d segments, the partition room for %d"
+                  % (root.segment_count, log.segment_count))
+            return 1
+        other = copies[1 - root.copy]
+        if not other.valid:
+            print("the other copy of the root is not valid")
+
+        entries, stopped = walk_entries(log, root)
+        if stopped:
+            print(stopped)
+            failures += 1
+        problems, owner = check_segments(log, root, entries)
+        for problem in problems:
+            print(problem)
+        failures += len(problems)
+
+        free = sum(1 for s in range(1, root.segment_count)
+                   if root.is_free(s))
+        held = root.segment_count - 1 - free - len(owner)
+        print("segments: %d free, %d in the entries listed%s"
+              % (free, len(owner),
+                 "" if not held else ", %d held by older entries" % held))
+        if entries:
+            print("the root lists entries %d to %d; the oldest that can be "
+                  "restored is %d"
+                  % (entries[0].sequence, entries[-1].sequence,
+                     root.oldest_sequence))
+
+        def inside(at):
+            """True if log page at is a page of a segment of the log that
+            isn't free."""
+            segment, slot = divmod(at, SEGMENT_PAGES)
+            return 1 <= segment < root.segment_count \
+                and not root.is_free(segment) and slot >= 1
+
+        cleaned = bool(entries) and entries[0].sequence > 1
+        baseline = cleaned
         indexed = 0
-        wrapped = False
-        location = start
         previous = None
         last_info = None
-        # A log whose first entry is not the first one written has been
-        # cleaned (#952).  Only the last run of entries that record the
-        # same start can be restored (#953), as the log server finds it:
-        # an entry that records no start (0) carries on the run it is in.
-        cleaned = sequence > 1
-        walked = list(walk_entries(log, header))
-        last_start = 0
-        run_first = walked[0][0] if walked else 0
-        for at, _, _ in walked:
-            entry_start_sequence = entry_start(log.page(at))
-            if entry_start_sequence:
-                if last_start and entry_start_sequence != last_start:
-                    run_first = at
-                last_start = entry_start_sequence
-        start_sequence = sequence
-        if sequence < last_start < sequence + len(walked):
-            print("the last entry's commit moved the log's start to "
-                  "sequence %d, and the log's header doesn't say so yet: "
-                  "the log server finishes the move when it starts"
-                  % last_start)
-            start_sequence = last_start
-        if last_start and last_start < start_sequence:
-            print("the last entry records a start, sequence %d, that is "
-                  "before the log's" % last_start)
-            failures += 1
-            run_first = 0
-        restorable = False
-        baseline = False
         shared = {}
         checkpoint = 0
         shared_to_load = 0
 
-        def inside(at):
-            """True if log page at is in the log, from its start to the
-            end of the entry being checked."""
-            return 1 <= at < log.page_count \
-                and log.distance(start, at) <= log.distance(start, last)
-
-        while True:
-            fields = entry_fields(log.page(location))
-            if fields is None:
-                break
-            version, flags, entry_generation, first, last, \
-                entry_sequence = fields
-            if version >= 2 and entry_generation != generation:
-                break
-            if version >= 3 and entry_sequence != sequence:
-                break
-            if version not in (1, 2, 3) \
-               or first != log.next(location) \
-               or not 1 <= last < log.page_count \
-               or (version < 3 and last < location):
-                print("location %d: entry header with version %d, pages "
-                      "%d..%d does not fit; scan stops"
-                      % (location, version, first, last))
-                failures += 1
-                break
-
-            # The checks count on from the header, past the end of the log
-            # if the entry wraps around.
-            end = location + log.distance(location, last)
-            if end >= log.page_count or location < start:
-                wrapped = True
-
-            entries += 1
-            if location == run_first:
-                restorable = True
-                baseline = cleaned
+        for number, entry in enumerate(entries, 1):
             info = {}
-            ok, description = check_entry(log, location + 1, end,
-                                          args.verbose, info)
+            problem = read_tags(entry)
+            if problem:
+                ok, description = False, problem
+            else:
+                if args.verbose:
+                    for segment, count in entry.segments:
+                        kinds = {}
+                        for slot in range(1, count + 1):
+                            kind = entry.tags[segment * SEGMENT_PAGES
+                                              + slot][0]
+                            kinds[kind] = kinds.get(kind, 0) + 1
+                        print("    segment %d: %d page%s: %s"
+                              % (segment, count, "" if count == 1 else "s",
+                                 ", ".join("%d %s" % (n, TAG_NAMES[k])
+                                           for k, n in sorted(
+                                               kinds.items()))))
+                ok, description = check_entry(entry, 0,
+                                              len(entry.pages) - 1,
+                                              args.verbose, info)
             outside = 0
-            if ok and info["has_index"] and restorable and cleaned:
-                # A restorable entry's index is all in the log: cleaning
-                # writes again the index pages that it frees.
+            if ok and info["has_index"] and cleaned:
+                # An entry's index is all in the log: cleaning writes
+                # again the index pages that it frees.
                 outside = sum(
                     1 for directory in info["directories"].values()
-                    for at in index_pages(log, directory)
+                    for at in index_pages(entry, directory)
                     if not inside(at))
-            if ok and info["has_index"] and not restorable:
-                description += "; not restorable, so its index isn't checked"
-            elif outside:
+            if outside:
                 ok = False
                 description += ("; %d of its index pages are not in the log"
                                 % outside)
@@ -1193,7 +1319,7 @@ def main():
                 # (ADR 0028): a restore that reads only the last entry
                 # gets what one that reads every entry would.
                 problem = check_index_contents(
-                    log, info, previous,
+                    entry, info, previous,
                     inside=inside if baseline else None)
                 baseline = False
                 if problem:
@@ -1211,11 +1337,13 @@ def main():
                                     % (info["earlier_pages"],
                                        "" if info["earlier_pages"] == 1
                                        else "s"))
-            print("entry %d at %d: version %d, %spages %d..%d: %s%s"
-                  % (entries, location, version,
-                     "" if entry_sequence is None
-                     else "sequence %d, " % entry_sequence,
-                     first, last, description, "" if ok else "  ** BAD"))
+            print("entry %d at %d: sequence %d, %d page%s in %d segment%s: "
+                  "%s%s"
+                  % (number, entry.location, entry.sequence,
+                     len(entry.pages), "" if len(entry.pages) == 1 else "s",
+                     len(entry.segments),
+                     "" if len(entry.segments) == 1 else "s",
+                     description, "" if ok else "  ** BAD"))
             if not ok:
                 failures += 1
             if not ok and info.get("tables_disagree") \
@@ -1224,53 +1352,31 @@ def main():
                 # indexes are checked against this one's, rather than
                 # against nothing (#1174).
                 info["indexes"] = {
-                    pid: read_index(log, info["directories"].get(pid, 0))
+                    pid: read_index(entry, info["directories"].get(pid, 0))
                     for pid in info["processes"]}
             previous = info if "indexes" in info else None
             last_info = info if ok else None
 
             # Restore collects the newest copy of each shared page from
-            # the first entry to the checkpoint, the last restorable
-            # entry that is consistent, and loads the saved ones.
+            # the oldest entry to the checkpoint, the last entry that is
+            # consistent, and loads the saved ones.
             if ok:
                 shared.update(info.get("shared", {}))
-                if restorable:
-                    checkpoint = location
-                    shared_to_load = sum(1 for saved in shared.values()
-                                         if saved)
-            location = log.next(last)
-            if sequence:
-                sequence += 1
-            if location == start:
-                print("the log is full")
-                break
+                checkpoint = entry.location
+                shared_to_load = sum(1 for saved in shared.values()
+                                     if saved)
 
-        print("%d entr%s, %d with an index that agrees with the log; "
-              "next entry at location %d%s"
-              % (entries, "y" if entries == 1 else "ies", indexed,
-                 location, "; the log has wrapped around" if wrapped
-                 else ""))
-
-        if checkpoint:
-            print("restore reads the entry at %d%s, and loads %d shared "
-                  "page%s"
-                  % (checkpoint,
-                     "" if run_first == walked[0][0]
-                     else "; entries from %d can be restored" % run_first,
-                     shared_to_load, "" if shared_to_load == 1 else "s"))
-        elif entries:
-            print("no entry can be restored")
-            failures += 1
+        print("%d entr%s, %d with an index that agrees with the log"
+              % (len(entries), "y" if len(entries) == 1 else "ies",
+                 indexed))
 
         # The last entry's index is what a restore reads: every page it
-        # names has to be in the log, not in an entry that was freed.
-        if cleaned and last_info is not None and "indexes" in last_info:
-            used = log.distance(start, location) if location != start \
-                else log.page_count - 1
+        # names has to be in the log, not in a segment that was freed.
+        if last_info is not None and "indexes" in last_info:
             outside = [(pid, virtual, at)
                        for pid, index in sorted(last_info["indexes"].items())
                        for virtual, at in sorted(index.items())
-                       if at == 0 or log.distance(start, at) >= used]
+                       if not inside(at)]
             if outside:
                 pid, virtual, at = outside[0]
                 print("the last entry's index names %d page%s outside the "
@@ -1279,15 +1385,14 @@ def main():
                          pid, virtual, at))
                 failures += 1
 
-        fields = entry_fields(log.page(location))
-        if fields is not None and location != start:
-            version, flags, entry_generation, first, last, \
-                entry_sequence = fields
-            print("location %d holds an entry header that is not part of "
-                  "this log (version %d, generation %s, sequence %s, "
-                  "pages %d..%d)"
-                  % (location, version, entry_generation, entry_sequence,
-                     first, last))
+        if checkpoint:
+            print("restore reads the entry at %d, and loads %d shared "
+                  "page%s"
+                  % (checkpoint, shared_to_load,
+                     "" if shared_to_load == 1 else "s"))
+        elif entries:
+            print("no entry can be restored")
+            failures += 1
 
         if failures:
             print("%d inconsistent entr%s"

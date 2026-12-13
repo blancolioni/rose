@@ -49,23 +49,29 @@ def main():
             print("%s: no GPT log partition" % args.image)
             return 1
         log = check_log.Log(image, *partition)
-        header = log.page(0)
-        if check_log.u64(header, 0) != check_log.LOG_MAGIC:
-            print("%s: the log partition has no log header" % args.image)
+        root, _ = check_log.read_root(log)
+        if root is None:
+            print("%s: the log partition has no valid root" % args.image)
             return 1
-        last_first = None
-        last_location = None
-        for location, first, last in check_log.walk_entries(log, header):
-            last_first = first
-            last_location = location
-
-        if last_first is None:
+        entries, _ = check_log.walk_entries(log, root)
+        if not entries:
             print("%s: the log has no entries" % args.image)
             return 1
 
-        page = log.page(last_first)
+        # The kernel's tables come after the batches paged out before
+        # the checkpoint, as its first page tagged as tables.
+        last = entries[-1]
+        check_log.read_tags(last)
+        last_location = last.location
+        last_first = None
+        for index, at in enumerate(last.pages):
+            if last.tag(index) is not None \
+               and last.tag(index)[0] == check_log.TAG_TABLES:
+                last_first = at
+                break
+        page = log.page(last_first) if last_first is not None else bytes(8)
         if check_log.u64(page, 0) != check_log.KERNEL_TABLE_MAGIC:
-            print("location %d: expected the kernel's tables" % last_first)
+            print("entry at %d: no kernel tables" % last_location)
             return 1
         version = check_log.u32(page, 8)
         if version < FIRST_VERSION:

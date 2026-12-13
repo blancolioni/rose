@@ -9,16 +9,55 @@ with Rose.Interfaces.Checkpoints.Page_Log.Client;
 package body Mem.Page_Log is
 
    use type Rose.Capabilities.Capability;
+   use type Rose.Words.Word_32;
 
    Page_Log_Cap  : Rose.Capabilities.Capability := 0;
    Client        : Rose.Interfaces.Checkpoints.Page_Log.Client.Page_Log_Client;
    Client_Open   : Boolean := False;
 
+   ---------
+   -- Add --
+   ---------
+
+   procedure Add
+     (Map      : in out Batch_Map;
+      Log_Page : Rose.Words.Word_32;
+      Success  : out Boolean)
+   is
+   begin
+      Success := True;
+
+      if Map.Last > 0 then
+         declare
+            Run : Batch_Run renames Map.Runs (Map.Last);
+         begin
+            if Log_Page = Run.Log_Page + (Map.Count - Run.First_Index) then
+               Map.Count := Map.Count + 1;
+               return;
+            end if;
+         end;
+      end if;
+
+      if Map.Last = Max_Batch_Runs then
+         Success := False;
+         return;
+      end if;
+
+      Map.Last := Map.Last + 1;
+      Map.Runs (Map.Last) :=
+        (First_Index => Map.Count, Log_Page => Log_Page);
+      Map.Count := Map.Count + 1;
+   end Add;
+
    ------------
    -- Append --
    ------------
 
-   function Append (Page : System.Address) return Rose.Words.Word_32 is
+   function Append
+     (Page : System.Address;
+      Tag  : Rose.Checkpoints.Log_Tag)
+      return Rose.Words.Word_32
+   is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
       Rose.System_Calls.Initialize_Send
@@ -27,6 +66,9 @@ package body Mem.Page_Log is
            (Client));
       Rose.System_Calls.Send_Buffer (Params, Rose.Limits.Page_Size,
                                      Page, False);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Tag.Kind));
+      Rose.System_Calls.Send_Word (Params, Tag.Owner);
+      Rose.System_Calls.Send_Word (Params, Tag.Item);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
@@ -44,8 +86,7 @@ package body Mem.Page_Log is
    procedure Append_Batch
      (Pages : System.Address;
       Count : Positive;
-      First : out Rose.Words.Word_32;
-      Wrap  : out Rose.Words.Word_32)
+      First : out Rose.Words.Word_32)
    is
       use System.Storage_Elements;
       Params : aliased Rose.Invocation.Invocation_Record;
@@ -57,17 +98,25 @@ package body Mem.Page_Log is
       Rose.System_Calls.Send_Buffer
         (Params, Storage_Count (Count) * Rose.Limits.Page_Size,
          Pages, False);
-      Rose.System_Calls.Receive_Words (Params, 2);
+      Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
       if Params.Control.Flags (Rose.Invocation.Error) then
          First := 0;
-         Wrap := 0;
       else
          First := Rose.Words.Word_32 (Params.Data (0));
-         Wrap := Rose.Words.Word_32 (Params.Data (1));
       end if;
    end Append_Batch;
+
+   -----------
+   -- Clear --
+   -----------
+
+   procedure Clear (Map : in out Batch_Map) is
+   begin
+      Map.Count := 0;
+      Map.Last := 0;
+   end Clear;
 
    -------------------
    -- Discard_Pages --
@@ -79,20 +128,6 @@ package body Mem.Page_Log is
         (Client, Rose.Words.Word (From));
    end Discard_Pages;
 
-   ----------------
-   -- Entry_Last --
-   ----------------
-
-   function Entry_Last
-     (Header : Rose.Words.Word_32)
-      return Rose.Words.Word_32
-   is
-   begin
-      return Rose.Words.Word_32
-        (Rose.Interfaces.Checkpoints.Page_Log.Client.Entry_Last
-           (Client, Rose.Words.Word (Header)));
-   end Entry_Last;
-
    ---------------------
    -- Fail_Checkpoint --
    ---------------------
@@ -102,52 +137,48 @@ package body Mem.Page_Log is
       Rose.Interfaces.Checkpoints.Page_Log.Client.Fail_Checkpoint (Client);
    end Fail_Checkpoint;
 
-   -----------------
-   -- Free_Before --
-   -----------------
-
-   procedure Free_Before (Log_Page : Rose.Words.Word_32) is
-   begin
-      Rose.Interfaces.Checkpoints.Page_Log.Client.Free_Before
-        (Client, Rose.Words.Word (Log_Page));
-   end Free_Before;
-
-   ---------------
-   -- Get_Space --
-   ---------------
-
    ----------------
    -- Free_Pages --
    ----------------
 
    function Free_Pages return Rose.Words.Word_32 is
-      First, Open, Last, Free : Rose.Words.Word_32;
+      Free_Segments, Open_Segment, Segment_Count, Free : Rose.Words.Word_32;
    begin
       if not Is_Available then
          return 0;
       end if;
-      Get_Space (First, Open, Last, Free);
+      Get_Space (Free_Segments, Open_Segment, Segment_Count, Free);
       return Free;
    end Free_Pages;
+
+   ------------------
+   -- Free_Segment --
+   ------------------
+
+   procedure Free_Segment (Segment : Rose.Words.Word_32) is
+   begin
+      Rose.Interfaces.Checkpoints.Page_Log.Client.Free_Segment
+        (Client, Rose.Words.Word (Segment));
+   end Free_Segment;
 
    ---------------
    -- Get_Space --
    ---------------
 
    procedure Get_Space
-     (First : out Rose.Words.Word_32;
-      Open  : out Rose.Words.Word_32;
-      Last  : out Rose.Words.Word_32;
-      Free  : out Rose.Words.Word_32)
+     (Free_Segments : out Rose.Words.Word_32;
+      Open_Segment  : out Rose.Words.Word_32;
+      Segment_Count : out Rose.Words.Word_32;
+      Free_Pages    : out Rose.Words.Word_32)
    is
-      First_Word, Open_Word, Last_Word, Free_Word : Rose.Words.Word;
+      Free_Word, Open_Word, Count_Word, Pages_Word : Rose.Words.Word;
    begin
       Rose.Interfaces.Checkpoints.Page_Log.Client.Get_Space
-        (Client, First_Word, Open_Word, Last_Word, Free_Word);
-      First := Rose.Words.Word_32 (First_Word);
-      Open := Rose.Words.Word_32 (Open_Word);
-      Last := Rose.Words.Word_32 (Last_Word);
-      Free := Rose.Words.Word_32 (Free_Word);
+        (Client, Free_Word, Open_Word, Count_Word, Pages_Word);
+      Free_Segments := Rose.Words.Word_32 (Free_Word);
+      Open_Segment := Rose.Words.Word_32 (Open_Word);
+      Segment_Count := Rose.Words.Word_32 (Count_Word);
+      Free_Pages := Rose.Words.Word_32 (Pages_Word);
    end Get_Space;
 
    ------------------
@@ -163,6 +194,29 @@ package body Mem.Page_Log is
       end if;
       return Client_Open;
    end Is_Available;
+
+   -----------------
+   -- Log_Page_Of --
+   -----------------
+
+   function Log_Page_Of
+     (Map   : Batch_Map;
+      Index : Rose.Words.Word_32)
+      return Rose.Words.Word_32
+   is
+   begin
+      if Index >= Map.Count then
+         return 0;
+      end if;
+
+      for J in reverse 1 .. Map.Last loop
+         if Map.Runs (J).First_Index <= Index then
+            return Map.Runs (J).Log_Page + (Index - Map.Runs (J).First_Index);
+         end if;
+      end loop;
+
+      return 0;
+   end Log_Page_Of;
 
    ----------
    -- Read --

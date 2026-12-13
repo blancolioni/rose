@@ -747,4 +747,72 @@ package Rose.Checkpoints is
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 
+   --  The log is divided into segments of Rose.Limits.Segment_Pages
+   --  pages (ADR 0064). The first page of a segment is its summary, which
+   --  tags each of the segment's other pages with what it holds, so that
+   --  cleaning can tell from it which of them may still be live. Every
+   --  append carries its page's tag.
+   --
+   --  A segment holds pages of one entry only. Its tags are in the order
+   --  of its pages, and a page that wasn't written has Tag_Unused. A tag
+   --  is:
+   --
+   --  * Tag_Process_Page: a page of a process. Owner is the memory
+   --    server's id of the process, and Item its virtual page.
+   --  * Tag_Index_Page: an index page (ADR 0028, section 2). Owner is the
+   --    process, and Item the slot of its directory that names the page,
+   --    or Directory_Slot for the directory itself.
+   --  * Tag_Shared_Page: a page of a shared segment (ADR 0025). Item is
+   --    its store page.
+   --  * Tag_Tables: a page of a checkpoint's tables, or a header page that
+   --    counts them. Owner is Tables_Of_Kernel for those appended through
+   --    the kernel's log interface, which are the kernel's and the
+   --    store's, and Tables_Of_Mem for the memory server's. Item is the
+   --    sequence number of the entry.
+   --  * Tag_Listing: a header page that lists the pages after it: a batch
+   --    header page, an index header page or a shared header page. Until
+   --    #1605 and #1606, the memory server still writes them.
+   --  * Tag_Entry_Header: the entry's header, written at commit. Item is
+   --    the entry's sequence number.
+
+   type Log_Tag_Kind is new Rose.Words.Word_32;
+
+   Tag_Unused       : constant Log_Tag_Kind := 0;
+   Tag_Process_Page : constant Log_Tag_Kind := 1;
+   Tag_Index_Page   : constant Log_Tag_Kind := 2;
+   Tag_Shared_Page  : constant Log_Tag_Kind := 3;
+   Tag_Tables       : constant Log_Tag_Kind := 4;
+   Tag_Listing      : constant Log_Tag_Kind := 5;
+   Tag_Entry_Header : constant Log_Tag_Kind := 6;
+
+   Tables_Of_Kernel : constant := 0;
+   Tables_Of_Mem    : constant := 1;
+
+   type Log_Tag is
+      record
+         Kind  : Log_Tag_Kind := Tag_Unused;
+         Owner : Rose.Words.Word_32 := 0;
+         Item  : Rose.Words.Word_64 := 0;
+      end record
+     with Pack, Size => 128;
+
+   Summary_Magic : constant := 16#5345_474D_5355_4D31#;
+
+   Summary_Tags : constant := Rose.Limits.Segment_Pages - 1;
+
+   type Log_Tag_Array is
+     array (Rose.Words.Word_32 range 1 .. Summary_Tags) of Log_Tag
+     with Pack, Size => Summary_Tags * 128;
+
+   type Summary_Page is
+      record
+         Magic    : Rose.Words.Word_64 := Summary_Magic;
+         Sequence : Rose.Words.Word_64 := 0;
+         Tags     : Log_Tag_Array;
+      end record
+     with Pack, Size => Rose.Limits.Page_Size * 8;
+   --  Sequence is the sequence number of the entry that the segment's
+   --  pages belong to. Tags (N) is the tag of the segment's page N, the
+   --  summary being page 0.
+
 end Rose.Checkpoints;

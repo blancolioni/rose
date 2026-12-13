@@ -1,6 +1,7 @@
 with System;
 
 with Rose.Capabilities;
+with Rose.Checkpoints;
 with Rose.Words;
 
 package Mem.Page_Log is
@@ -15,22 +16,26 @@ package Mem.Page_Log is
    function Is_Available return Boolean;
    --  Init has given mem the cap. Opens the client the first time.
 
-   function Append (Page : System.Address) return Rose.Words.Word_32;
-   --  Append the page at Page, which is page aligned, to the open entry,
-   --  and return its log page, or 0 if the entry has failed. The page is
-   --  sent from where it is, rather than copied into an invocation
-   --  buffer.
+   function Append
+     (Page : System.Address;
+      Tag  : Rose.Checkpoints.Log_Tag)
+      return Rose.Words.Word_32;
+   --  Append the page at Page, which is page aligned, to the open entry
+   --  with the tag Tag (ADR 0064, section 2), and return its log page,
+   --  or 0 if the entry has failed. The page is sent from where it is,
+   --  rather than copied into an invocation buffer.
 
    procedure Append_Batch
      (Pages : System.Address;
       Count : Positive;
-      First : out Rose.Words.Word_32;
-      Wrap  : out Rose.Words.Word_32);
+      First : out Rose.Words.Word_32);
    --  Append the Count pages at Pages, next to each other and page
    --  aligned, to the open entry in one call (Page_Log.Append_Batch,
-   --  #974). They are sent from where they are. First is the log page
-   --  of the first, or 0 if the batch wasn't appended, and Wrap is how
-   --  many went before the log wrapped round to log page 1, or 0.
+   --  #974): a batch header page and the pages it lists, which the log
+   --  server tags from it. They are sent from where they are. First is
+   --  the log page of the first, or 0 if the batch wasn't appended. A
+   --  batch never spans two segments, so the page at Index from 0 is at
+   --  First + Index.
 
    procedure Read
      (Log_Page : Rose.Words.Word_32;
@@ -47,26 +52,65 @@ package Mem.Page_Log is
    --  the log page of the batch's first page, or 0 if that append failed.
 
    procedure Get_Space
-     (First : out Rose.Words.Word_32;
-      Open  : out Rose.Words.Word_32;
-      Last  : out Rose.Words.Word_32;
-      Free  : out Rose.Words.Word_32);
-   --  The headers of the first committed entry and of the open one, the
-   --  log's last page, and how many pages can still be appended
-   --  (Page_Log.Get_Space, #952, #1029).
+     (Free_Segments : out Rose.Words.Word_32;
+      Open_Segment  : out Rose.Words.Word_32;
+      Segment_Count : out Rose.Words.Word_32;
+      Free_Pages    : out Rose.Words.Word_32);
+   --  How many segments are free, the open entry's segment or 0, how
+   --  many segments the log has, and how many pages can still be
+   --  appended (Page_Log.Get_Space, #952, #1029).
 
    function Free_Pages return Rose.Words.Word_32;
    --  How many pages can still be appended to the log, or 0 if it isn't
    --  available.
 
-   function Entry_Last
-     (Header : Rose.Words.Word_32)
-      return Rose.Words.Word_32;
-   --  The last page of the committed entry whose header is at Header,
-   --  or 0 (Page_Log.Entry_Last).
+   procedure Free_Segment (Segment : Rose.Words.Word_32);
+   --  When the open entry commits, free Segment (Page_Log.Free_Segment,
+   --  ADR 0064, section 7).
 
-   procedure Free_Before (Log_Page : Rose.Words.Word_32);
-   --  When the open entry commits, start the log at the entry that
-   --  holds Log_Page (Page_Log.Free_Before, #951).
+   --  Where the pages of a checkpoint's batch went. They are appended one
+   --  at a time, at consecutive log pages until a segment fills and the
+   --  next goes after the summary of another, so the map is a run of
+   --  consecutive log pages for each segment the batch is in.
+
+   Max_Batch_Runs : constant := 128;
+
+   type Batch_Map is private;
+
+   procedure Clear (Map : in out Batch_Map);
+   --  Make Map the map of a batch with no pages.
+
+   procedure Add
+     (Map      : in out Batch_Map;
+      Log_Page : Rose.Words.Word_32;
+      Success  : out Boolean);
+   --  The batch's next page went to Log_Page. Success is False if Map
+   --  has no room for another run.
+
+   function Log_Page_Of
+     (Map   : Batch_Map;
+      Index : Rose.Words.Word_32)
+      return Rose.Words.Word_32;
+   --  The log page of the batch's page Index, from 0, or 0 if the batch
+   --  has no such page.
+
+private
+
+   type Batch_Run is
+      record
+         First_Index : Rose.Words.Word_32 := 0;
+         Log_Page    : Rose.Words.Word_32 := 0;
+      end record;
+
+   type Batch_Run_Array is array (1 .. Max_Batch_Runs) of Batch_Run;
+
+   type Batch_Map is
+      record
+         Count : Rose.Words.Word_32 := 0;
+         Last  : Natural := 0;
+         Runs  : Batch_Run_Array;
+      end record;
+   --  Count pages, in runs 1 .. Last: run J is the pages from its
+   --  First_Index on, at consecutive log pages from its Log_Page.
 
 end Mem.Page_Log;
