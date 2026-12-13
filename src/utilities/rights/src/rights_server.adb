@@ -215,6 +215,28 @@ package body Rights_Server is
       Bank        : out Rose.Words.Word;
       Parent_Bank : out Rose.Words.Word);
 
+   overriding function Next_Cap
+     (Item    : in out Observer_Grant;
+      Process : Rose.Objects.Object_Id;
+      After   : Rose.Words.Word)
+      return Rose.Words.Word;
+
+   overriding procedure Get_Cap
+     (Item     : in out Observer_Grant;
+      Process  : Rose.Objects.Object_Id;
+      Slot     : Rose.Words.Word;
+      Kind     : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Index    : out Rose.Words.Word;
+      Endpoint : out Rose.Words.Word_64);
+
+   overriding procedure Get_Cap_Server
+     (Item       : in out Observer_Grant;
+      Process    : Rose.Objects.Object_Id;
+      Slot       : Rose.Words.Word;
+      Server     : out Rose.Objects.Object_Id;
+      Identifier : out Rose.Words.Word);
+
    type Observer_Grant_Access is access all Observer_Grant;
 
    Context       : Rose.Server.Server_Context;
@@ -404,6 +426,40 @@ package body Rights_Server is
       Real_Observer.Get_Banks (Process, Bank, Parent_Bank);
    end Get_Banks;
 
+   -------------
+   -- Get_Cap --
+   -------------
+
+   overriding procedure Get_Cap
+     (Item     : in out Observer_Grant;
+      Process  : Rose.Objects.Object_Id;
+      Slot     : Rose.Words.Word;
+      Kind     : out Rose.Words.Word;
+      Flags    : out Rose.Words.Word;
+      Index    : out Rose.Words.Word;
+      Endpoint : out Rose.Words.Word_64)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_Cap (Process, Slot, Kind, Flags, Index, Endpoint);
+   end Get_Cap;
+
+   --------------------
+   -- Get_Cap_Server --
+   --------------------
+
+   overriding procedure Get_Cap_Server
+     (Item       : in out Observer_Grant;
+      Process    : Rose.Objects.Object_Id;
+      Slot       : Rose.Words.Word;
+      Server     : out Rose.Objects.Object_Id;
+      Identifier : out Rose.Words.Word)
+   is
+   begin
+      Check (Item.Number);
+      Real_Observer.Get_Cap_Server (Process, Slot, Server, Identifier);
+   end Get_Cap_Server;
+
    ------------------
    -- Get_Messages --
    ------------------
@@ -506,6 +562,21 @@ package body Rights_Server is
       Check (Item.Number);
       return Real_Clock.Monotonic;
    end Monotonic;
+
+   --------------
+   -- Next_Cap --
+   --------------
+
+   overriding function Next_Cap
+     (Item    : in out Observer_Grant;
+      Process : Rose.Objects.Object_Id;
+      After   : Rose.Words.Word)
+      return Rose.Words.Word
+   is
+   begin
+      Check (Item.Number);
+      return Real_Observer.Next_Cap (Process, After);
+   end Next_Cap;
 
    ------------------
    -- Next_Process --

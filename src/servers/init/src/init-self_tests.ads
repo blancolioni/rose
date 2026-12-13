@@ -76,6 +76,18 @@ package Init.Self_Tests is
    --  above init's own image. It reports each check on Standard_Output,
    --  and is True if they all passed.
 
+   function Process_Caps_Test
+     (Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Read init's own caps with the Process_Caps cap (ADR 0054, section
+   --  3; #1266), a page at a time, and check that the slots come in
+   --  order, that the Process_Readings and Process_Caps caps are the
+   --  kernel caps they should be, and that a valid endpoint cap has its
+   --  endpoint id and server; that a read from a slot starts there; and
+   --  that a call with no buffer, and one for a process that isn't there,
+   --  are refused. It reports each check on Standard_Output, and is True
+   --  if they all passed.
+
    function Process_Readings_Test
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean;
@@ -114,10 +126,12 @@ package Init.Self_Tests is
    --  Observer_Token, and Observing, the observe server's, for an
    --  observer for each. Check that the test bank's observer lists the
    --  probe and nothing else, and is refused a process outside its
-   --  scope; that the empty bank's lists nothing; that the root's starts
-   --  at idle and lists more; and that a released observer, a made-up
-   --  token and the token of a destroyed bank are refused. It reports
-   --  each check on Standard_Output, and is True if they all passed.
+   --  scope; that both see the same caps of the probe's, and that only
+   --  the root's shows a server outside the test bank (#1266); that the
+   --  empty bank's lists nothing; that the root's starts at idle and
+   --  lists more; and that a released observer, a made-up token and the
+   --  token of a destroyed bank are refused. It reports each check on
+   --  Standard_Output, and is True if they all passed.
 
    function Statistics_Test
      (Standard_Output : Rose.Capabilities.Capability;

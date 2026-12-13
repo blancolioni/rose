@@ -1,5 +1,6 @@
 with System;
 
+with Rose.Cap_Readings;
 with Rose.Invocation;
 with Rose.Launch_Calls;
 with Rose.Launch_Manifests;
@@ -49,6 +50,10 @@ package body Init.Self_Tests is
    Readings_Buffer : Rose.Process_Readings.Process_Reading_Array
      with Alignment => Rose.Limits.Page_Size;
    --  At library level, since init's stack is small.
+
+   Caps_Buffer : Rose.Cap_Readings.Cap_Reading_Array
+     with Alignment => Rose.Limits.Page_Size;
+   --  The same, for Process_Caps_Test.
 
    subtype Chain_Index is Natural range 0 .. Max_Depth + 1;
    type Chain_Array is
@@ -1111,6 +1116,77 @@ package body Init.Self_Tests is
             Check ("idle, outside the scope, is refused", Views.Has_Error);
          end;
 
+         --  The probe's caps (#1266), through its own bank's observer
+         --  and the root's. A cap's server shows in the probe's scope only
+         --  if it is the probe itself, the one process there; the root's
+         --  shows every server.
+
+         declare
+            use type Rose.Words.Word;
+            Slot       : Rose.Words.Word :=
+                           Views.Next_Cap (Probe_View, First, 0);
+            Caps       : Natural := 0;
+            Read_All   : Boolean := True;
+            Same       : Boolean := True;
+            Scoped     : Boolean := True;
+            Kind, Flags, Index : Rose.Words.Word;
+            Root_Kind, Root_Flags, Root_Index : Rose.Words.Word;
+            Endpoint, Root_Endpoint : Rose.Words.Word_64;
+            Server, Root_Server : Rose.Objects.Object_Id;
+            Identifier, Root_Identifier : Rose.Words.Word;
+         begin
+            Check ("the probe holds caps",
+                   Slot /= 0 and then not Views.Has_Error);
+
+            while Slot /= 0 and then Caps < Rose.Limits.Max_Process_Caps loop
+               Caps := Caps + 1;
+               Views.Get_Cap
+                 (Probe_View, First, Slot, Kind, Flags, Index, Endpoint);
+               Read_All := Read_All and then not Views.Has_Error;
+               Views.Get_Cap_Server
+                 (Probe_View, First, Slot, Server, Identifier);
+               Read_All := Read_All and then not Views.Has_Error;
+               Views.Get_Cap
+                 (Root_View, First, Slot, Root_Kind, Root_Flags, Root_Index,
+                  Root_Endpoint);
+               Read_All := Read_All and then not Views.Has_Error;
+               Views.Get_Cap_Server
+                 (Root_View, First, Slot, Root_Server, Root_Identifier);
+               Read_All := Read_All and then not Views.Has_Error;
+
+               Same := Same
+                 and then Kind = Root_Kind
+                 and then Kind in 1 .. 15
+                 and then Flags = Root_Flags
+                 and then Index = Root_Index
+                 and then Endpoint = Root_Endpoint;
+
+               Scoped := Scoped
+                 and then (if Root_Server = First
+                           then Server = First
+                             and then Identifier = Root_Identifier
+                           else Server = 0 and then Identifier = 0);
+
+               Slot := Views.Next_Cap (Probe_View, First, Slot);
+            end loop;
+
+            Check ("each of the probe's caps is read", Read_All);
+            Check ("both observers see the same caps", Same);
+            Check ("the probe's scope hides servers outside it", Scoped);
+
+            Views.Get_Cap
+              (Probe_View, First, 0, Kind, Flags, Index, Endpoint);
+            Check ("slot 0 is refused", Views.Has_Error);
+
+            Slot := Views.Next_Cap (Probe_View, Idle_Oid, 0);
+            Check ("idle's caps, outside the scope, are refused",
+                   Views.Has_Error);
+
+            Slot := Views.Next_Cap (Root_View, Idle_Oid, 0);
+            Check ("the root's observer reads idle's caps",
+                   not Views.Has_Error);
+         end;
+
          Empty_View := Ways.Observe (Way, Empty_Token);
          Check ("the empty bank's observer sees nothing",
                 not Ways.Has_Error
@@ -1467,6 +1543,168 @@ package body Init.Self_Tests is
 
       return Passed;
    end PCI_Test;
+
+   -----------------------
+   -- Process_Caps_Test --
+   -----------------------
+
+   function Process_Caps_Test
+     (Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word_8;
+      use type Rose.Words.Word_16;
+      use type Rose.Words.Word_32;
+      use type Rose.Words.Word_64;
+      use Rose.Cap_Readings;
+
+      Init_Oid      : constant Rose.Words.Word := 2;
+      Kernel_Kind   : constant Rose.Words.Word_8 := 7;
+      Endpoint_Kind : constant Rose.Words.Word_8 := 4;
+      --  Rose.Capabilities.Layout.Capability_Type'Pos of Kernel_Cap and
+      --  Endpoint_Cap.
+
+      Passed       : Boolean := True;
+      Total        : Natural := 0;
+      Last_Slot    : Rose.Words.Word_32 := 0;
+      In_Order     : Boolean := True;
+      Readings_Cap : Boolean := False;
+      Caps_Cap     : Boolean := False;
+      Endpoint     : Boolean := False;
+      From         : Rose.Words.Word := 0;
+      Next         : Rose.Words.Word := 0;
+      Pages        : Natural := 0;
+      Count        : Natural;
+      Ignore       : Rose.Words.Word;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Read
+        (Process : Rose.Words.Word;
+         From    : Rose.Words.Word;
+         Buffer  : Boolean;
+         Count   : out Natural;
+         Next    : out Rose.Words.Word)
+         return Boolean;
+      --  Ask for Process's caps from slot From, into Caps_Buffer if
+      --  Buffer is True. False if the kernel refused.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "process caps test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+      ----------
+      -- Read --
+      ----------
+
+      function Read
+        (Process : Rose.Words.Word;
+         From    : Rose.Words.Word;
+         Buffer  : Boolean;
+         Count   : out Natural;
+         Next    : out Rose.Words.Word)
+         return Boolean
+      is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Params, Rose.Init_Capabilities.Process_Caps_Cap);
+         Rose.System_Calls.Send_Word (Params, Process);
+         Rose.System_Calls.Send_Word (Params, From);
+         if Buffer then
+            Rose.System_Calls.Send_Buffer
+              (Params, Rose.Limits.Page_Size, Caps_Buffer'Address,
+               Writable => True);
+         end if;
+         Rose.System_Calls.Receive_Words (Params, 2);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         Count := 0;
+         Next := 0;
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            return False;
+         end if;
+
+         Count := Natural'Min (Natural (Params.Data (0)),
+                               Caps_Buffer'Length);
+         Next := Params.Data (1);
+         return True;
+      end Read;
+
+   begin
+      Check ("a call with no buffer is refused",
+             not Read (Init_Oid, 1, False, Count, Ignore));
+      Check ("a process that isn't there is refused",
+             not Read (16#FFFF_FFF0#, 1, True, Count, Ignore));
+
+      loop
+         if not Read (Init_Oid, From, True, Count, Next) then
+            Check ("init's caps are read", False);
+            return False;
+         end if;
+
+         Pages := Pages + 1;
+
+         for I in 1 .. Count loop
+            declare
+               R : Cap_Reading renames Caps_Buffer (I);
+            begin
+               Total := Total + 1;
+               In_Order := In_Order and then R.Slot > Last_Slot;
+               Last_Slot := R.Slot;
+
+               if R.Slot = Rose.Init_Capabilities.Process_Readings_Cap then
+                  Readings_Cap := R.Cap_Type = Kernel_Kind
+                    and then R.Endpoint = 31
+                    and then (R.Flags and Valid_Flag) /= 0;
+               elsif R.Slot = Rose.Init_Capabilities.Process_Caps_Cap then
+                  Caps_Cap := R.Cap_Type = Kernel_Kind
+                    and then R.Endpoint = 32
+                    and then (R.Flags and Valid_Flag) /= 0;
+               elsif R.Cap_Type = Endpoint_Kind
+                 and then R.Endpoint_Id /= 0
+                 and then R.Server /= 0
+                 and then (R.Flags and Valid_Flag) /= 0
+               then
+                  Endpoint := True;
+               end if;
+            end;
+         end loop;
+
+         exit when Next = 0 or else Pages > 40;
+         From := Next;
+      end loop;
+
+      Check ("init's caps are read to the end", Next = 0);
+      Check ("init holds its own caps and more",
+             Total > Rose.Init_Capabilities.Last_Cap);
+      Check ("the slots come in order", In_Order);
+      Check ("the process readings cap is kernel endpoint 31",
+             Readings_Cap);
+      Check ("the process caps cap is kernel endpoint 32", Caps_Cap);
+      Check ("init holds a valid endpoint cap, with its id and server",
+             Endpoint);
+
+      Check ("a read from a slot starts there",
+             Read (Init_Oid, Rose.Init_Capabilities.Process_Caps_Cap, True,
+                   Count, Ignore)
+             and then Count > 0
+             and then Caps_Buffer (1).Slot
+               = Rose.Init_Capabilities.Process_Caps_Cap);
+
+      return Passed;
+   end Process_Caps_Test;
 
    ---------------------------
    -- Process_Readings_Test --
