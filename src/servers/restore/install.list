@@ -255,6 +255,11 @@ rose-core-tests/modules/deep/Inner.txt   library  copy  test_only
 
 rose-core-tests/raven/test-suite.scm     library  copy  test_only
 
+# Leander's Haskell tests, which the boot test runs with the leander
+# command (#1487).
+
+rose-core-tests/leander/RunTests.hs      library  copy  test_only
+
 # Raven's Scheme libraries, in the directory of the package Language.Raven
 # (ADR 0062, #1524). A command that links Raven declares the library role
 # Language.Raven_Library and reads them from //library/language-raven.
