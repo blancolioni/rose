@@ -1020,6 +1020,19 @@ type_text "terminal
 wait_for_console "the console has no display server" 20 "$mark" \
     || { console_since "$mark"; fail "terminal didn't say there is no display server"; }
 
+# prompt edits within the line (#1556): Home and Right move into it to
+# put the h in "eco", and End, Left and Delete take the h out of "hello".
+echo "Editing within a line"
+mark=$(console_mark)
+type_text "eco hello"
+press home right right
+type_text "h"
+press end left left left left left delete
+type_text "
+"
+wait_for_console "^ello" 30 "$mark" \
+    || { console_since "$mark" | tail; fail "editing within a line did not run echo ello"; }
+
 # Tab completes through prompt, which asks petal's interpreter (#791): a
 # command's name, a named directory, a directory's entries, with a "/"
 # after a directory, and an option. Two Tabs list what could go there.

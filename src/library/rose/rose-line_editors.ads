@@ -9,15 +9,21 @@ package Rose.Line_Editors is
    --
    --  It shows the interpreter's prompt, turns the terminal's line editing
    --  off, and reads keys with Read_Key, echoing and editing the line
-   --  itself:
+   --  itself. A character that is typed goes in at the cursor, and the
+   --  keys that edit are:
    --
-   --    Return     runs the line: line editing and echo are turned back
-   --               on, and the line goes to the interpreter's Execute,
-   --               with the terminal as its output. While it runs, the
-   --               interpreter, or the command it runs, can use the
-   --               terminal, and the front end reads nothing.
-   --    Backspace  deletes the last character (Delete does the same).
-   --    Ctrl-U     deletes the whole line.
+   --    Return     runs the whole line, wherever the cursor is: line
+   --               editing and echo are turned back on, and the line goes
+   --               to the interpreter's Execute, with the terminal as its
+   --               output. While it runs, the interpreter, or the command
+   --               it runs, can use the terminal, and the front end reads
+   --               nothing.
+   --    Left       moves the cursor back a character, and Right forward.
+   --    Home       moves the cursor to the start of the line, as Ctrl-A
+   --               does, and End to its end, as Ctrl-E does (#1556).
+   --    Backspace  deletes the character before the cursor (DEL does the
+   --               same), and Delete the one under it.
+   --    Ctrl-U     deletes from the start of the line to the cursor.
    --    Ctrl-W     deletes the word before the cursor, and the spaces
    --               after it.
    --    Ctrl-C     throws the line away, and tells the interpreter to
@@ -27,16 +33,21 @@ package Rose.Line_Editors is
    --               returns Finished if the interpreter is done.
    --    Tab        completes the word before the cursor (below).
    --
+   --  The rest of the line is drawn again after each change, from the
+   --  cursor on, with text and backspaces only, so a line longer than the
+   --  screen is wide wraps and is edited like any other.
+   --
    --  Only printable ASCII is put in the line, until the console is a
-   --  stream of code points (#140). Named keys, such as the cursor keys
-   --  (#1556) and Up for history (#1557), are ignored for now, as are keys
-   --  typed with Alt.
+   --  stream of code points (#140), so the cursor moves a byte at a time.
+   --  Up and Down, for history (#1557), and the other named keys are
+   --  ignored for now, as are keys typed with Alt.
    --
    --  Completion asks the interpreter for the candidates for the word
-   --  before the cursor. One candidate replaces the word, followed by its
-   --  suffix. Several extend the word to their longest common prefix, and
-   --  a second Tab that can't extend it lists them under the line, then
-   --  shows the prompt and the line again. None does nothing.
+   --  before the cursor, and leaves the rest of the line after it. One
+   --  candidate replaces the word, followed by its suffix. Several
+   --  extend the word to their longest common prefix, and a second Tab
+   --  that can't extend it lists them under the line, then shows the
+   --  prompt and the line again. None does nothing.
    --
    --  When Execute returns More, the next prompt is the interpreter's
    --  continuation prompt, and the front end knows nothing of why.

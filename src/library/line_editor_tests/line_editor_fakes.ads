@@ -20,6 +20,12 @@ package Line_Editor_Fakes is
      new Ada.Containers.Vectors (Positive, Rose.Words.Word,
                                  Rose.Words."=");
 
+   Screen_Rows    : constant := 25;
+   Screen_Columns : constant := 200;
+
+   type Screen_Cells is
+     array (0 .. Screen_Rows - 1) of String (1 .. Screen_Columns);
+
    type Fake_Terminal is
      limited new Rose.Interfaces.Screens.Terminal.Terminal_Object with
       record
@@ -31,9 +37,26 @@ package Line_Editor_Fakes is
          Echo            : Boolean := True;
          Read_While_Edit : Boolean := False;
          Columns         : Rose.Words.Word := 80;
+         Screen          : Screen_Cells := (others => (others => ' '));
+         Row             : Natural := 0;
+         Column          : Natural := 0;
+         Wrap_Pending    : Boolean := False;
       end record;
    --  When the keys are used up, Read_Key gives Ctrl-C then Ctrl-D, and
    --  fails after a few of those, so that a test always ends.
+   --
+   --  What is written is kept in Output, and also drawn on Screen, as
+   --  Text_Console.Cells draws it, with Columns of its columns: a line
+   --  feed starts a new row, a backspace moves back, to the end of the
+   --  row above from the start of one, a character in the last column
+   --  leaves the cursor on it until the next, and the rows scroll up past
+   --  the last.
+
+   function Screen_Row
+     (Item : Fake_Terminal;
+      Row  : Natural)
+      return String;
+   --  The text on a row of the screen, without the blanks at its end.
 
    overriding function Reader_Cap
      (Item : in out Fake_Terminal)

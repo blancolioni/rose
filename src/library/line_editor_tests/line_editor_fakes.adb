@@ -1,9 +1,16 @@
+with Ada.Strings.Fixed;
+
 with Rose.Keys;
 
 package body Line_Editor_Fakes is
 
    use Ada.Strings.Unbounded;
    use type Ada.Streams.Stream_Element_Offset;
+
+   procedure Draw
+     (Item : in out Fake_Terminal;
+      Ch   : Character);
+   --  Draw Ch on the screen at the cursor.
 
    Words : constant array (1 .. 4) of Unbounded_String :=
              (To_Unbounded_String ("apple"),
@@ -73,6 +80,67 @@ package body Line_Editor_Fakes is
       Item.Discards := Item.Discards + 1;
       Item.In_Form := False;
    end Discard;
+
+   ----------
+   -- Draw --
+   ----------
+
+   procedure Draw
+     (Item : in out Fake_Terminal;
+      Ch   : Character)
+   is
+      Width : constant Positive := Positive (Item.Columns);
+
+      procedure New_Line;
+      --  Move to the start of the next row, scrolling at the last.
+
+      --------------
+      -- New_Line --
+      --------------
+
+      procedure New_Line is
+      begin
+         Item.Column := 0;
+         Item.Wrap_Pending := False;
+         if Item.Row = Screen_Rows - 1 then
+            Item.Screen (0 .. Screen_Rows - 2) :=
+              Item.Screen (1 .. Screen_Rows - 1);
+            Item.Screen (Screen_Rows - 1) := (others => ' ');
+         else
+            Item.Row := Item.Row + 1;
+         end if;
+      end New_Line;
+
+   begin
+      case Character'Pos (Ch) is
+         when 10 =>
+            New_Line;
+         when 8 =>
+            if Item.Wrap_Pending then
+               Item.Wrap_Pending := False;
+            elsif Item.Column > 0 then
+               Item.Column := Item.Column - 1;
+            elsif Item.Row > 0 then
+               Item.Row := Item.Row - 1;
+               Item.Column := Width - 1;
+            end if;
+         when 13 =>
+            Item.Column := 0;
+            Item.Wrap_Pending := False;
+         when 32 .. 126 =>
+            if Item.Wrap_Pending then
+               New_Line;
+            end if;
+            Item.Screen (Item.Row) (Item.Column + 1) := Ch;
+            if Item.Column = Width - 1 then
+               Item.Wrap_Pending := True;
+            else
+               Item.Column := Item.Column + 1;
+            end if;
+         when others =>
+            null;
+      end case;
+   end Draw;
 
    -----------------
    -- Enable_Echo --
@@ -201,6 +269,21 @@ package body Line_Editor_Fakes is
       end if;
    end Read_Key;
 
+   ----------------
+   -- Screen_Row --
+   ----------------
+
+   function Screen_Row
+     (Item : Fake_Terminal;
+      Row  : Natural)
+      return String
+   is
+   begin
+      return Ada.Strings.Fixed.Trim
+        (Item.Screen (Row) (1 .. Natural (Item.Columns)),
+         Ada.Strings.Right);
+   end Screen_Row;
+
    -----------
    -- Write --
    -----------
@@ -212,6 +295,7 @@ package body Line_Editor_Fakes is
    begin
       for Element of Buffer loop
          Append (Item.Output, Character'Val (Element));
+         Draw (Item, Character'Val (Element));
       end loop;
    end Write;
 

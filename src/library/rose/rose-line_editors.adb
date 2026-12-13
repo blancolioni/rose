@@ -16,42 +16,71 @@ package body Rose.Line_Editors is
 
    --  The keys, as Read_Key gives them: a control character for Ctrl
    --  with a letter (ADR 0011), Return as a line feed, and Backspace as
-   --  Ctrl-H (Rose.Keys).
+   --  Ctrl-H (Rose.Keys). Some terminals send DEL for Backspace, so it
+   --  rubs out too; the Delete key is a named key.
 
+   Ctrl_A          : constant Rose.Words.Word := 1;
    Ctrl_C          : constant Rose.Words.Word := 3;
    Ctrl_D          : constant Rose.Words.Word := 4;
+   Ctrl_E          : constant Rose.Words.Word := 5;
    Backspace       : constant Rose.Words.Word := 8;
    Tab             : constant Rose.Words.Word := 9;
    Line_Feed       : constant Rose.Words.Word := 10;
    Carriage_Return : constant Rose.Words.Word := 13;
    Ctrl_U          : constant Rose.Words.Word := 21;
    Ctrl_W          : constant Rose.Words.Word := 23;
-   Delete          : constant Rose.Words.Word := 127;
+   DEL             : constant Rose.Words.Word := 127;
 
    BS : constant Character := Character'Val (8);
    LF : constant Character := Character'Val (10);
 
-   Rub_Out : constant String := (BS, ' ', BS);
-   --  What erases the character before the cursor, as the console's line
-   --  discipline echoes it.
+   --  The line is drawn with nothing but the text written to the
+   --  terminal: a backspace moves the cursor back one cell, to the end of
+   --  the row above from the start of a row, and to the character just
+   --  written from after one in the last column (Text_Console.Cells).
+   --  Writing N characters and then N backspaces puts the cursor back
+   --  where it was, however the line wraps, so the front end needn't
+   --  know where on the screen the line is.
 
    type Editor_State is
       record
-         Line : String (1 .. Max_Line_Length);
-         Last : Natural := 0;
-         Tabs : Natural := 0;
+         Line   : String (1 .. Max_Line_Length);
+         Last   : Natural := 0;
+         Cursor : Natural := 0;
+         Tabs   : Natural := 0;
       end record;
-   --  The line typed so far, Line (1 .. Last), and how many times Tab has
-   --  been pressed since the last other key.
+   --  The line typed so far, Line (1 .. Last), with the cursor after
+   --  Line (Cursor), and how many times Tab has been pressed since the
+   --  last other key.
 
    type Key_Action is (Keep_Reading, Run_Line, Cancel_Line, End_Input);
    --  What a key asks the front end to do next.
+
+   procedure Back
+     (Terminal : in out Terminal_Class;
+      Count    : Natural);
+   --  Move the cursor on the screen back by Count characters.
 
    procedure Complete
      (Terminal    : in out Terminal_Class;
       Interpreter : in out Interpreter_Class;
       State       : in out Editor_State);
    --  Tab: complete the word before the cursor.
+
+   procedure Delete
+     (Terminal : in out Terminal_Class;
+      State    : in out Editor_State;
+      From     : Natural;
+      Count    : Natural);
+   --  Delete Count characters after From, and leave the cursor at From.
+
+   procedure Draw_Tail
+     (Terminal : in out Terminal_Class;
+      State    : Editor_State;
+      Erased   : Natural);
+   --  Draw the line from the cursor to its end, then blank the Erased
+   --  cells after that, which the line no longer covers, and move the
+   --  cursor on the screen back to where it was.
 
    procedure Edit
      (Terminal    : in out Terminal_Class;
@@ -61,12 +90,6 @@ package body Rose.Line_Editors is
       Modifiers   : Rose.Words.Word;
       Action      : out Key_Action);
    --  Act on one key.
-
-   procedure Erase_To
-     (Terminal : in out Terminal_Class;
-      State    : in out Editor_State;
-      Last     : Natural);
-   --  Delete the line after Last, and erase it from the screen.
 
    function Execute
      (Terminal    : in out Terminal_Class;
@@ -80,7 +103,8 @@ package body Rose.Line_Editors is
      (Terminal : in out Terminal_Class;
       State    : in out Editor_State;
       Text     : String);
-   --  Add Text to the end of the line, as much of it as fits, and echo it.
+   --  Insert Text at the cursor, as much of it as fits, and leave the
+   --  cursor after it.
 
    procedure List_Candidates
      (Terminal    : in out Terminal_Class;
@@ -88,7 +112,13 @@ package body Rose.Line_Editors is
       State       : Editor_State;
       Count       : Positive);
    --  Show the candidates under the line, in columns, then the prompt and
-   --  the line again.
+   --  the line again, with the cursor where it was.
+
+   procedure Move_To
+     (Terminal : in out Terminal_Class;
+      State    : in out Editor_State;
+      Position : Natural);
+   --  Move the cursor to after Line (Position).
 
    procedure Put
      (Terminal : in out Terminal_Class;
@@ -100,11 +130,24 @@ package body Rose.Line_Editors is
       State    : in out Editor_State;
       Start    : Natural;
       Text     : String);
-   --  Replace the line after Start with Text.
+   --  Replace the line from after Start to the cursor with Text, and
+   --  leave the cursor after it.
 
    function Word_Start (State : Editor_State) return Natural;
    --  Where the word before the cursor starts, for Ctrl-W: after the last
-   --  space before it, skipping the spaces at the end of the line.
+   --  space before it, skipping the spaces just before the cursor.
+
+   ----------
+   -- Back --
+   ----------
+
+   procedure Back
+     (Terminal : in out Terminal_Class;
+      Count    : Natural)
+   is
+   begin
+      Put (Terminal, (1 .. Count => BS));
+   end Back;
 
    --------------
    -- Complete --
@@ -117,14 +160,14 @@ package body Rose.Line_Editors is
    is
       Count : constant Natural :=
                 Interpreter.Complete (State.Line (1 .. State.Last),
-                                      State.Last);
+                                      State.Cursor);
       Start : Natural;
    begin
       if Count = 0 then
          return;
       end if;
 
-      Start := Natural'Min (Interpreter.Completion_Start, State.Last);
+      Start := Natural'Min (Interpreter.Completion_Start, State.Cursor);
 
       if Count = 1 then
          Replace_Word
@@ -162,7 +205,7 @@ package body Rose.Line_Editors is
             end;
          end loop;
 
-         if Prefix_Last > State.Last - Start then
+         if Prefix_Last > State.Cursor - Start then
             Replace_Word (Terminal, State, Start, Prefix (1 .. Prefix_Last));
          elsif State.Tabs >= 2 then
             List_Candidates (Terminal, Interpreter, State, Count);
@@ -170,6 +213,44 @@ package body Rose.Line_Editors is
          end if;
       end;
    end Complete;
+
+   ------------
+   -- Delete --
+   ------------
+
+   procedure Delete
+     (Terminal : in out Terminal_Class;
+      State    : in out Editor_State;
+      From     : Natural;
+      Count    : Natural)
+   is
+   begin
+      if Count = 0 then
+         return;
+      end if;
+
+      Move_To (Terminal, State, From);
+      State.Line (From + 1 .. State.Last - Count) :=
+        State.Line (From + Count + 1 .. State.Last);
+      State.Last := State.Last - Count;
+      Draw_Tail (Terminal, State, Count);
+   end Delete;
+
+   ---------------
+   -- Draw_Tail --
+   ---------------
+
+   procedure Draw_Tail
+     (Terminal : in out Terminal_Class;
+      State    : Editor_State;
+      Erased   : Natural)
+   is
+   begin
+      Put (Terminal,
+           State.Line (State.Cursor + 1 .. State.Last)
+           & (1 .. Erased => ' '));
+      Back (Terminal, State.Last - State.Cursor + Erased);
+   end Draw_Tail;
 
    ----------
    -- Edit --
@@ -196,25 +277,46 @@ package body Rose.Line_Editors is
 
       if (Modifiers and Rose.Keys.Alt) /= 0
         or else Key > Rose.Keys.Key_Code'Last
-        or else Rose.Keys.Is_Named (Key)
       then
          return;
       end if;
 
-      if Key in 32 .. 126 then
+      if Key = Rose.Keys.Left then
+         if State.Cursor > 0 then
+            Move_To (Terminal, State, State.Cursor - 1);
+         end if;
+      elsif Key = Rose.Keys.Right then
+         if State.Cursor < State.Last then
+            Move_To (Terminal, State, State.Cursor + 1);
+         end if;
+      elsif Key = Rose.Keys.Home or else Key = Ctrl_A then
+         Move_To (Terminal, State, 0);
+      elsif Key = Rose.Keys.End_Key or else Key = Ctrl_E then
+         Move_To (Terminal, State, State.Last);
+      elsif Key = Rose.Keys.Delete then
+         if State.Cursor < State.Last then
+            Delete (Terminal, State, State.Cursor, 1);
+         end if;
+      elsif Rose.Keys.Is_Named (Key) then
+         null;
+      elsif Key in 32 .. 126 then
          if (Modifiers and Rose.Keys.Control) = 0 then
             Insert (Terminal, State, (1 => Character'Val (Key)));
          end if;
       elsif Key = Line_Feed or else Key = Carriage_Return then
          Action := Run_Line;
-      elsif Key = Backspace or else Key = Delete then
-         if State.Last > 0 then
-            Erase_To (Terminal, State, State.Last - 1);
+      elsif Key = Backspace or else Key = DEL then
+         if State.Cursor > 0 then
+            Delete (Terminal, State, State.Cursor - 1, 1);
          end if;
       elsif Key = Ctrl_U then
-         Erase_To (Terminal, State, 0);
+         Delete (Terminal, State, 0, State.Cursor);
       elsif Key = Ctrl_W then
-         Erase_To (Terminal, State, Word_Start (State));
+         declare
+            Start : constant Natural := Word_Start (State);
+         begin
+            Delete (Terminal, State, Start, State.Cursor - Start);
+         end;
       elsif Key = Ctrl_C then
          Action := Cancel_Line;
       elsif Key = Ctrl_D then
@@ -228,25 +330,6 @@ package body Rose.Line_Editors is
          end if;
       end if;
    end Edit;
-
-   --------------
-   -- Erase_To --
-   --------------
-
-   procedure Erase_To
-     (Terminal : in out Terminal_Class;
-      State    : in out Editor_State;
-      Last     : Natural)
-   is
-      Count : constant Natural := State.Last - Last;
-      Text  : String (1 .. 3 * Count);
-   begin
-      for Index in 0 .. Count - 1 loop
-         Text (3 * Index + 1 .. 3 * Index + 3) := Rub_Out;
-      end loop;
-      State.Last := Last;
-      Put (Terminal, Text);
-   end Erase_To;
 
    -------------
    -- Execute --
@@ -279,13 +362,22 @@ package body Rose.Line_Editors is
       State    : in out Editor_State;
       Text     : String)
    is
-      Count : constant Natural :=
-                Natural'Min (Text'Length, Max_Line_Length - State.Last);
+      Count     : constant Natural :=
+                    Natural'Min (Text'Length, Max_Line_Length - State.Last);
+      At_Cursor : constant Natural := State.Cursor;
    begin
-      State.Line (State.Last + 1 .. State.Last + Count) :=
+      if Count = 0 then
+         return;
+      end if;
+
+      State.Line (At_Cursor + Count + 1 .. State.Last + Count) :=
+        State.Line (At_Cursor + 1 .. State.Last);
+      State.Line (At_Cursor + 1 .. At_Cursor + Count) :=
         Text (Text'First .. Text'First + Count - 1);
       State.Last := State.Last + Count;
+      State.Cursor := At_Cursor + Count;
       Put (Terminal, Text (Text'First .. Text'First + Count - 1));
+      Draw_Tail (Terminal, State, 0);
    end Insert;
 
    ---------------------
@@ -323,7 +415,9 @@ package body Rose.Line_Editors is
          Per_Row := Positive'Max (1, (Screen_Wide - 1) / Width);
       end if;
 
-      Put (Terminal, (1 => LF));
+      --  The list starts below the whole line, wherever the cursor is.
+
+      Put (Terminal, State.Line (State.Cursor + 1 .. State.Last) & LF);
       for Index in 1 .. Count loop
          declare
             Candidate : constant String := Interpreter.Candidate (Index);
@@ -341,7 +435,26 @@ package body Rose.Line_Editors is
 
       Put (Terminal, Interpreter.Prompt);
       Put (Terminal, State.Line (1 .. State.Last));
+      Back (Terminal, State.Last - State.Cursor);
    end List_Candidates;
+
+   -------------
+   -- Move_To --
+   -------------
+
+   procedure Move_To
+     (Terminal : in out Terminal_Class;
+      State    : in out Editor_State;
+      Position : Natural)
+   is
+   begin
+      if Position < State.Cursor then
+         Back (Terminal, State.Cursor - Position);
+      else
+         Put (Terminal, State.Line (State.Cursor + 1 .. Position));
+      end if;
+      State.Cursor := Position;
+   end Move_To;
 
    ---------
    -- Put --
@@ -381,14 +494,14 @@ package body Rose.Line_Editors is
       --  Only the part after what is already typed is redrawn, so that a
       --  completion that extends the word just adds to it.
 
-      while Start + Same < State.Last
+      while Start + Same < State.Cursor
         and then Same < Text'Length
         and then State.Line (Start + Same + 1) = Text (Text'First + Same)
       loop
          Same := Same + 1;
       end loop;
 
-      Erase_To (Terminal, State, Start + Same);
+      Delete (Terminal, State, Start + Same, State.Cursor - (Start + Same));
       Insert (Terminal, State, Text (Text'First + Same .. Text'Last));
    end Replace_Word;
 
@@ -409,6 +522,7 @@ package body Rose.Line_Editors is
       loop
          Put (Terminal, Interpreter.Prompt);
          State.Last := 0;
+         State.Cursor := 0;
          State.Tabs := 0;
          Terminal.Disable_Line_Editing;
 
@@ -422,6 +536,11 @@ package body Rose.Line_Editors is
             end;
             exit when Action /= Keep_Reading;
          end loop;
+
+         --  Whatever is written next goes after the whole line, wherever
+         --  the cursor was in it.
+
+         Move_To (Terminal, State, State.Last);
 
          case Action is
             when Keep_Reading =>
@@ -459,7 +578,7 @@ package body Rose.Line_Editors is
    ----------------
 
    function Word_Start (State : Editor_State) return Natural is
-      Last : Natural := State.Last;
+      Last : Natural := State.Cursor;
    begin
       while Last > 0 and then State.Line (Last) = ' ' loop
          Last := Last - 1;

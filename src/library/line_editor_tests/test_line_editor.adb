@@ -23,8 +23,10 @@ procedure Test_Line_Editor is
    Tab    : constant String := (1 => Character'Val (9));
    Enter  : constant String := (1 => LF);
    Back   : constant String := (1 => BS);
+   Ctrl_A : constant String := (1 => Character'Val (1));
    Ctrl_C : constant String := (1 => Character'Val (3));
    Ctrl_D : constant String := (1 => Character'Val (4));
+   Ctrl_E : constant String := (1 => Character'Val (5));
    Ctrl_U : constant String := (1 => Character'Val (21));
    Ctrl_W : constant String := (1 => Character'Val (23));
 
@@ -46,6 +48,12 @@ procedure Test_Line_Editor is
       Key       : Rose.Keys.Key_Code;
       Modifiers : Rose.Keys.Modifier_Set := Rose.Keys.No_Modifiers);
 
+   procedure Play_Keys
+     (Terminal : in out Fake_Terminal;
+      Key      : Rose.Keys.Key_Code;
+      Count    : Positive);
+   --  Play a named key Count times.
+
    procedure Ran
      (Interpreter : Fake_Interpreter;
       Lines       : Line_Vectors.Vector;
@@ -56,6 +64,13 @@ procedure Test_Line_Editor is
    procedure Run
      (Terminal    : in out Fake_Terminal;
       Interpreter : in out Fake_Interpreter);
+
+   procedure Shows
+     (Terminal : Fake_Terminal;
+      Row      : Natural;
+      Text     : String;
+      Name     : String);
+   --  Check that a row of the terminal's screen shows Text.
 
    function Lines (Items : String) return Line_Vectors.Vector;
    --  The lines in Items, which are separated by '|'.
@@ -118,6 +133,21 @@ procedure Test_Line_Editor is
       Terminal.Keys.Append (Rose.Keys.Pack (Key, Modifiers));
    end Play_Key;
 
+   ---------------
+   -- Play_Keys --
+   ---------------
+
+   procedure Play_Keys
+     (Terminal : in out Fake_Terminal;
+      Key      : Rose.Keys.Key_Code;
+      Count    : Positive)
+   is
+   begin
+      for I in 1 .. Count loop
+         Play_Key (Terminal, Key);
+      end loop;
+   end Play_Keys;
+
    ---------
    -- Ran --
    ---------
@@ -153,6 +183,25 @@ procedure Test_Line_Editor is
       Check (Terminal.Editing and then Terminal.Echo,
              "editing and echo are on at the end");
    end Run;
+
+   -----------
+   -- Shows --
+   -----------
+
+   procedure Shows
+     (Terminal : Fake_Terminal;
+      Row      : Natural;
+      Text     : String;
+      Name     : String)
+   is
+      Shown : constant String := Screen_Row (Terminal, Row);
+   begin
+      Check (Shown = Text, Name);
+      if Shown /= Text then
+         Ada.Text_IO.Put_Line ("   row" & Natural'Image (Row)
+                               & " shows [" & Shown & "]");
+      end if;
+   end Shows;
 
 begin
 
@@ -278,12 +327,201 @@ begin
       I : Fake_Interpreter;
    begin
       Play (T, "a");
-      Play_Key (T, Rose.Keys.Left);
+      Play_Key (T, Rose.Keys.Up);
       Play_Key (T, Character'Pos ('x'), Rose.Keys.Alt);
       Play_Key (T, Character'Pos ('y'), Rose.Keys.Control);
       Play (T, "b" & Enter);
       Run (T, I);
       Ran (I, Lines ("ab"), "named keys, Alt and Ctrl keys are ignored");
+   end;
+
+   --  Editing within the line (#1556). Each checks the line that ran,
+   --  and that the screen shows it, so that what was drawn as it was
+   --  edited is the line.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ac");
+      Play_Key (T, Rose.Keys.Left);
+      Play (T, "b" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("abc"), "typing in the middle of the line");
+      Shows (T, 0, "> abc", "typing in the middle of the line is drawn");
+      Shows (T, 1, "ran abc", "Return in the middle runs after the line");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "bc");
+      Play_Key (T, Rose.Keys.Home);
+      Play (T, "a");
+      Play_Key (T, Rose.Keys.End_Key);
+      Play (T, "d" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("abcd"), "Home and End");
+      Shows (T, 0, "> abcd", "Home and End drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "bc" & Ctrl_A & "a" & Ctrl_E & "d" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("abcd"), "Ctrl-A and Ctrl-E");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ab");
+      Play_Keys (T, Rose.Keys.Left, 3);
+      Play (T, "x");
+      Play_Keys (T, Rose.Keys.Right, 4);
+      Play (T, "y" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("xaby"), "Left and Right stop at the ends");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abxc");
+      Play_Key (T, Rose.Keys.Left);
+      Play (T, Back & Enter);
+      Run (T, I);
+      Ran (I, Lines ("abc"), "Backspace in the middle");
+      Shows (T, 0, "> abc", "Backspace in the middle drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abxc");
+      Play_Keys (T, Rose.Keys.Left, 2);
+      Play_Key (T, Rose.Keys.Delete);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("abc"), "Delete");
+      Shows (T, 0, "> abc", "Delete drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ab");
+      Play_Key (T, Rose.Keys.Delete);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("ab"), "Delete at the end");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abcdef");
+      Play_Keys (T, Rose.Keys.Left, 2);
+      Play (T, Ctrl_U & Enter);
+      Run (T, I);
+      Ran (I, Lines ("ef"), "Ctrl-U in the middle");
+      Shows (T, 0, "> ef", "Ctrl-U in the middle drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "one two three");
+      Play_Keys (T, Rose.Keys.Left, 5);
+      Play (T, Ctrl_W & Enter);
+      Run (T, I);
+      Ran (I, Lines ("one three"), "Ctrl-W in the middle");
+      Shows (T, 0, "> one three", "Ctrl-W in the middle drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ba x");
+      Play_Keys (T, Rose.Keys.Left, 2);
+      Play (T, Tab & Enter);
+      Run (T, I);
+      Ran (I, Lines ("banana  x"), "Tab in the middle");
+      Shows (T, 0, "> banana  x", "Tab in the middle drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "apple x");
+      Play_Keys (T, Rose.Keys.Left, 2);
+      Play (T, Tab & Tab & "t" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("applet x"), "a list in the middle");
+      Shows (T, 1, "apple   applet", "a list in the middle is below the line");
+      Shows (T, 2, "> applet x", "the cursor is back after a list");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abc");
+      Play_Key (T, Rose.Keys.Home);
+      Play (T, Ctrl_C & "d" & Enter);
+      Run (T, I);
+      Shows (T, 0, "> abc^C", "Ctrl-C in the middle goes after the line");
+   end;
+
+   --  A line that wraps, on a screen 10 columns wide: the prompt and
+   --  eight characters fill the first row.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      T.Columns := 10;
+      Play (T, "abcdefghijklmn");
+      Play_Key (T, Rose.Keys.Home);
+      Play (T, "XY");
+      Play_Keys (T, Rose.Keys.Left, 2);
+      Play_Keys (T, Rose.Keys.Right, 8);
+      Play_Key (T, Rose.Keys.Delete);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("XYabcdefhijklmn"), "editing a line that wraps");
+      Shows (T, 0, "> XYabcdef", "a wrapped line's first row");
+      Shows (T, 1, "hijklmn", "a wrapped line's second row");
+      Shows (T, 2, "ran XYabcd", "a wrapped line runs below it");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      T.Columns := 10;
+      Play (T, "abcdefgh");
+      Play_Key (T, Rose.Keys.Left);
+      Play (T, Back);
+      Play_Key (T, Rose.Keys.Home);
+      Play (T, "XY");
+      Play_Key (T, Rose.Keys.End_Key);
+      Play (T, "z" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("XYabcdefhz"), "a line that fills a row");
+      Shows (T, 0, "> XYabcdef", "a full row");
+      Shows (T, 1, "hz", "the row after a full row");
    end;
 
    --  Ctrl-C and Ctrl-D.
