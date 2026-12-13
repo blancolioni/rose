@@ -37,6 +37,20 @@ package body Command.Maps is
       end if;
    end Find;
 
+   --------------------
+   -- First_Position --
+   --------------------
+
+   function First_Position (From : String) return Positive is
+      Position : Positive := 1;
+   begin
+      for Item in Commands.Iterate loop
+         exit when not (Command_Maps.Key (Item) < From);
+         Position := Position + 1;
+      end loop;
+      return Position;
+   end First_Position;
+
    ------------
    -- Insert --
    ------------
@@ -48,5 +62,24 @@ package body Command.Maps is
    begin
       Commands.Include (Command, Cap);
    end Insert;
+
+   -------------
+   -- Name_At --
+   -------------
+
+   function Name_At (Position : Positive) return String is
+      Item : Command_Maps.Cursor := Commands.First;
+   begin
+      for I in 2 .. Position loop
+         exit when not Command_Maps.Has_Element (Item);
+         Command_Maps.Next (Item);
+      end loop;
+
+      if Command_Maps.Has_Element (Item) then
+         return Command_Maps.Key (Item);
+      else
+         return "";
+      end if;
+   end Name_At;
 
 end Command.Maps;

@@ -42,6 +42,16 @@ package body Command.Server is
      (Item : in out Registry_Object)
       return Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
 
+   overriding function First_Position
+     (Item : in out Registry_Object;
+      From : String)
+      return Natural;
+
+   overriding function Name_At
+     (Item     : in out Registry_Object;
+      Position : Positive)
+      return String;
+
    Context      : Rose.Server.Server_Context;
    The_Registry : aliased Registry_Object;
 
@@ -97,6 +107,20 @@ package body Command.Server is
         .Find (Name));
    end Find;
 
+   --------------------
+   -- First_Position --
+   --------------------
+
+   overriding function First_Position
+     (Item : in out Registry_Object;
+      From : String)
+      return Natural
+   is
+      pragma Unreferenced (Item);
+   begin
+      return Command.Maps.First_Position (From);
+   end First_Position;
+
    ------------------
    -- Get_Commands --
    ------------------
@@ -118,6 +142,20 @@ package body Command.Server is
      (Item : in out Registry_Object)
       return Rose.Capabilities.Capability
    is (Rose.Interfaces.Commands.Map.Server.Cap_Of (Context, Item));
+
+   -------------
+   -- Name_At --
+   -------------
+
+   overriding function Name_At
+     (Item     : in out Registry_Object;
+      Position : Positive)
+      return String
+   is
+      pragma Unreferenced (Item);
+   begin
+      return Command.Maps.Name_At (Position);
+   end Name_At;
 
    ------------
    -- Remove --

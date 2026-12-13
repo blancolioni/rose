@@ -7,4 +7,25 @@ interface Commands.Lookup is
      (Name : String)
      return interface Processes.Launch;
 
+   --  Listing commands in order, for a shell that completes a command's
+   --  name (#791). The registry keeps nothing for its client: a shell
+   --  lists the names that start with a prefix by asking for the
+   --  position of the prefix, then for the name at each position from
+   --  there, until one doesn't start with it. An invocation can't carry
+   --  a string both ways, so these are two operations. A command added or
+   --  removed meanwhile moves the names after it.
+
+   function First_Position
+     (From : String)
+     return Natural;
+   --  The position, counted from 1, of the first command name that is
+   --  From or after it in alphabetical order. It is one more than the
+   --  number of commands if there is none.
+
+   function Name_At
+     (Position : Positive)
+     return String;
+   --  The command name at Position in alphabetical order, or "" if there
+   --  are fewer commands.
+
 end Commands.Lookup;

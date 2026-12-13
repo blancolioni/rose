@@ -291,6 +291,22 @@ done
 # test install's library has a list of Core.Files.File_Info to sort: the
 # rows come out by size, sizes scaled, and a long name cut. The sample's
 # times are 0, unknown (ADR 0053), shown as the epoch.
+# What is typed while a command runs is kept for the next line: the
+# console holds it with its own line editing on, and gives it to prompt's
+# line editor as keys when that turns line editing off (#1576).
+echo "Typing ahead while a command runs"
+mark=$(console_mark)
+type_text "sort size //library/samples/files.list
+echo typed ahead
+ech"
+sleep 1
+type_text "o typed again
+"
+wait_for_console "^typed ahead" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "a line typed ahead was lost"; }
+wait_for_console "^typed again" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "part of a line typed ahead was lost"; }
+
 echo "Showing records at the console"
 mark=$(console_mark)
 type_text "sort size //library/samples/files.list
@@ -947,6 +963,52 @@ type_text "terminal
 "
 wait_for_console "the console has no display server" 20 "$mark" \
     || { console_since "$mark"; fail "terminal didn't say there is no display server"; }
+
+# Tab completes through prompt, which asks petal's interpreter (#791): a
+# command's name, a named directory, a directory's entries, with a "/"
+# after a directory, and an option. Two Tabs list what could go there.
+echo "Completing words with Tab"
+mark=$(console_mark)
+type_text "ech"
+press tab
+type_text "completed command
+"
+wait_for_console "^completed command" 30 "$mark" \
+    || { console_since "$mark" | tail; fail "Tab did not complete echo"; }
+mark=$(console_mark)
+type_text "cat //system/vers"
+press tab
+type_text "
+"
+wait_for_console "^Rose Version " 30 "$mark" \
+    || { console_since "$mark" | tail; fail "Tab did not complete a file"; }
+mark=$(console_mark)
+type_text "list //libr"
+press tab
+type_text "stor"
+press tab
+type_text "
+"
+wait_for_console "^zork1.z3  *ordinary_file " 30 "$mark" \
+    || { console_since "$mark" | tail; fail "Tab did not complete directories"; }
+mark=$(console_mark)
+type_text "list --he"
+press tab
+type_text "
+"
+wait_for_console "^Usage: list" 30 "$mark" \
+    || { console_since "$mark" | tail; fail "Tab did not complete --help"; }
+mark=$(console_mark)
+type_text "c"
+press tab
+press tab
+wait_for_console "cancel  *cat  *cd " 30 "$mark" \
+    || { console_since "$mark" | tail; fail "two Tabs did not list commands"; }
+type_text "d //home
+echo completion done
+"
+wait_for_console "^completion done" 30 "$mark" \
+    || { console_since "$mark" | tail; fail "no prompt after the list"; }
 
 # An end of file at prompt, the terminal front end, logs out of petal
 # (#458, #1576). Login then destroys the session's bank, and makes a new

@@ -1098,6 +1098,100 @@ package body Petal.Session is
       end if;
    end Keep_Found;
 
+   --------------------
+   -- List_Directory --
+   --------------------
+
+   procedure List_Directory
+     (Path    : String;
+      Process : not null access procedure
+        (Name         : String;
+         Is_Directory : Boolean))
+   is
+      Root   : Natural;
+      Names  : Name_Array;
+      Count  : Natural := 0;
+      Opened : Level_Array;
+      Keep   : Natural := 0;
+      Target : Directory_Access;
+      Valid  : Boolean;
+
+      procedure List;
+      --  Call Process with the entries of Target. A directory that fails
+      --  while it is listed gives the entries before.
+
+      ----------
+      -- List --
+      ----------
+
+      procedure List is
+         Entries : Natural;
+      begin
+         Entries :=
+           (if Target.Writable then Target.Writable_Client.Entry_Count
+            else Target.Fixed_Client.Entry_Count);
+
+         for Index in 1 .. Entries loop
+            declare
+               Name : constant String :=
+                        (if Target.Writable
+                         then Target.Writable_Client.Entry_Name (Index)
+                         else Target.Fixed_Client.Entry_Name (Index));
+            begin
+               Process (Name, Entry_Kind (Target, Index)
+                                = Rose.Interfaces.Files.Directory.Directory);
+            end;
+         end loop;
+      exception
+         when Invocation_Error =>
+            null;
+      end List;
+
+   begin
+      if Path = "" then
+         Target := Current_Directory;
+         if Target /= null then
+            List;
+         end if;
+         return;
+      end if;
+
+      Parse_Path (Path, Root, Names, Count, Valid);
+      if Valid then
+         Walk (Root, Names, Count, Opened, Keep, Target, Valid);
+      end if;
+      if not Valid then
+         return;
+      end if;
+
+      begin
+         List;
+      exception
+         when others =>
+            for Item of Opened (Keep + 1 .. Count) loop
+               Close_Level (Item);
+            end loop;
+            raise;
+      end;
+
+      for Item of Opened (Keep + 1 .. Count) loop
+         Close_Level (Item);
+      end loop;
+   end List_Directory;
+
+   ----------------
+   -- List_Roots --
+   ----------------
+
+   procedure List_Roots
+     (Process : not null access procedure (Name : String))
+   is
+   begin
+      for Root in 1 .. Directory_Count loop
+         Process (Root_Name (Root));
+      end loop;
+   end List_Roots;
+
    ------------------
    -- Make_Version --
    ------------------
