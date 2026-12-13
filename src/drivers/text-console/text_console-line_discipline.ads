@@ -49,8 +49,10 @@ package Text_Console.Line_Discipline is
 
    procedure Set_Editing (Enabled : Boolean);
    --  Turn line editing on or off. Keys that haven't been read are
-   --  dropped when it is turned on, and the line being typed when it is
-   --  turned off.
+   --  dropped when it is turned on. When it is turned off, what was typed
+   --  and not read becomes keys, in order: the complete lines, an end of
+   --  file, and the line being typed, which is erased from the screen
+   --  (#1576).
 
    procedure Set_Echo (Enabled : Boolean);
    --  Echo what is typed, with line editing on, or not.

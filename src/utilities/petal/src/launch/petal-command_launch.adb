@@ -273,6 +273,16 @@ package body Petal.Command_Launch is
      Rose.Capabilities.Null_Capability;
    --  The receive cap for Job_End_Endpoint, made with the first job.
 
+   type Context_Access is access all Rose.Server.Server_Context;
+
+   Job_End_Server : Context_Access := null;
+   --  The context of petal's interpreter, if it serves one, whose server
+   --  loop receives job ends too (Serve_Job_Ends).
+
+   Collecting : Boolean := False;
+   --  Petal is collecting jobs: a job end that the server loop hands to
+   --  Job_End_Handler is collected, and not held.
+
    Last_Identifier : Rose.Objects.Capability_Identifier := 0;
    --  The identifier of the cap of the last job that was started. They
    --  are given in order, and not reused until they wrap, and then not
@@ -590,6 +600,16 @@ package body Petal.Command_Launch is
    procedure List_Jobs;
    --  Write each job's name and command line.
 
+   procedure Handle_Job_End
+     (Params : in out Rose.Invocation.Invocation_Record);
+   --  Answer the call Params, which a job's stage made on
+   --  Job_End_Endpoint, and collect the job, if it is still one.
+
+   procedure Job_End_Handler
+     (Invocation : in out Rose.Invocation.Invocation_Record);
+   --  The server loop's handler for Job_End_Endpoint: collect the job if
+   --  petal is collecting, and otherwise hold the call until it is.
+
    procedure Receive_Job_End
      (Block    : Boolean;
       Received : out Boolean);
@@ -597,6 +617,12 @@ package body Petal.Command_Launch is
    --  collect the job that made it. Received is False if there was no
    --  call to receive. A call from a stage that is no longer a job's is
    --  answered, and nothing else.
+
+   procedure Read_Signature
+     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client);
+   --  Read the metadata of the command that Client launches into
+   --  Metadata, and its signature into Current, which isn't Valid if
+   --  the metadata can't be read.
 
    procedure Release_Bank_Of (H : in out Held_Resources);
    --  Destroy the bank in H, if the command was given one, and delete
@@ -765,6 +791,82 @@ package body Petal.Command_Launch is
       end loop;
       return null;
    end Find_Job;
+
+   --------------------
+   -- Handle_Job_End --
+   --------------------
+
+   procedure Handle_Job_End
+     (Params : in out Rose.Invocation.Invocation_Record)
+   is
+      Answer   : aliased Rose.Invocation.Invocation_Record;
+      Position : Job_Maps.Cursor;
+      Job      : Job_Access := null;
+
+      function Word (Index : Natural) return Rose.Words.Word
+      is (if Rose.Invocation.Sent_Word_Count (Params) > Index
+          then Params.Data (Rose.Invocation.Parameter_Word_Index (Index))
+          else 0);
+
+      Max_Message : constant := 200;
+      Message     : String (1 .. Max_Message);
+      Length      : Natural := 0;
+   begin
+      --  The message is copied before the stage is answered, which takes
+      --  the buffer away.
+
+      if Word (0) /= 0
+        and then Params.Control.Flags (Rose.Invocation.Send_Buffer)
+      then
+         Length :=
+           Natural'Min
+             (Natural'Min (Natural (Word (1)), Max_Message),
+              Natural (Params.Buffer_Length));
+         declare
+            Lent : String (1 .. Length)
+              with Import, Address => Params.Buffer_Address;
+         begin
+            Message (1 .. Length) := Lent;
+         end;
+      end if;
+
+      Position := Jobs.Find (Params.Identifier);
+      if Job_Maps.Has_Element (Position) then
+         Job := Job_Maps.Element (Position);
+      end if;
+
+      Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
+      Rose.System_Calls.Invoke_Capability (Answer);
+
+      if Job = null then
+         return;
+      end if;
+
+      if Word (2) /= 0 then
+         End_Job (Job, "failed: the launch call failed");
+      elsif Word (0) = 0 then
+         End_Job (Job, "completed");
+      elsif Length > 0 then
+         End_Job (Job, "failed: " & Message (1 .. Length));
+      else
+         End_Job (Job, "failed");
+      end if;
+   end Handle_Job_End;
+
+   ---------------------
+   -- Job_End_Handler --
+   ---------------------
+
+   procedure Job_End_Handler
+     (Invocation : in out Rose.Invocation.Invocation_Record)
+   is
+   begin
+      if Collecting then
+         Handle_Job_End (Invocation);
+      else
+         Rose.Server.Block_Current_Request (Job_End_Server.all);
+      end if;
+   end Job_End_Handler;
 
    ------------
    -- Launch --
@@ -3333,6 +3435,64 @@ package body Petal.Command_Launch is
       end;
    end Launch;
 
+   -------------------
+   -- List_Commands --
+   -------------------
+
+   procedure List_Commands
+     (Prefix  : String;
+      Process : not null access procedure (Name : String))
+   is
+      procedure Offer (Name : String);
+      --  Process Name if it starts with Prefix.
+
+      -----------
+      -- Offer --
+      -----------
+
+      procedure Offer (Name : String) is
+      begin
+         if Name'Length >= Prefix'Length
+           and then Name (Name'First .. Name'First + Prefix'Length - 1)
+                      = Prefix
+         then
+            Process (Name);
+         end if;
+      end Offer;
+
+   begin
+      Offer ("cancel");
+      Offer ("cd");
+      Offer ("jobs");
+      Offer ("logout");
+      Offer ("pwd");
+      Offer ("sudo");
+      Offer ("wait");
+
+      --  The registry's names in order, from the first that is Prefix or
+      --  after it, until one doesn't start with Prefix.
+
+      declare
+         Position : Positive := Registry.First_Position (Prefix);
+      begin
+         loop
+            declare
+               Name : constant String := Registry.Name_At (Position);
+            begin
+               exit when Name = ""
+                 or else Name'Length < Prefix'Length
+                 or else Name (Name'First .. Name'First + Prefix'Length - 1)
+                           /= Prefix;
+               Process (Name);
+               Position := Position + 1;
+            end;
+         end loop;
+      exception
+         when Invocation_Error =>
+            null;
+      end;
+   end List_Commands;
+
    ---------------
    -- List_Jobs --
    ---------------
@@ -3345,6 +3505,99 @@ package body Petal.Command_Launch is
             & Job.Line (1 .. Job.Line_Length));
       end loop;
    end List_Jobs;
+
+   ------------------
+   -- List_Options --
+   ------------------
+
+   procedure List_Options
+     (Command : String;
+      Prefix  : String;
+      Process : not null access procedure
+        (Name        : String;
+         Takes_Value : Boolean))
+   is
+      Client     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Launch_Cap : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+
+      procedure Offer (Name : String; Takes_Value : Boolean);
+      --  Process Name if it starts with Prefix.
+
+      -----------
+      -- Offer --
+      -----------
+
+      procedure Offer (Name : String; Takes_Value : Boolean) is
+      begin
+         if Name'Length >= Prefix'Length
+           and then Name (Name'First .. Name'First + Prefix'Length - 1)
+                      = Prefix
+         then
+            Process (Name, Takes_Value);
+         end if;
+      end Offer;
+
+   begin
+      begin
+         declare
+            Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                      Registry.Find (Lower (Command));
+         begin
+            Launch_Cap := Found.Launch_Cap;
+         end;
+      exception
+         when Invocation_Error =>
+            return;
+      end;
+
+      if Launch_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
+      Read_Signature (Client);
+      Rose.Interfaces.Processes.Launch.Client.Close (Client);
+
+      if not Current.Valid then
+         return;
+      end if;
+
+      --  The options as help writes them (Rose.Command_Signatures.Help):
+      --  every argument but a list and a view, by its name in lower case
+      --  with "-" for "_". A Boolean one is given as no-NAME too, which
+      --  is offered only once "no-" is typed.
+
+      for Argument of Current.Arguments (1 .. Current.Argument_Count) loop
+         if Argument.Of_Type /= String_List_Type
+           and then not Argument.Is_View
+         then
+            declare
+               Name : String := Lower (Value (Current, Argument.Name));
+            begin
+               for Ch of Name loop
+                  if Ch = '_' then
+                     Ch := '-';
+                  end if;
+               end loop;
+
+               Offer (Name, Argument.Of_Type /= Boolean_Type);
+               if Argument.Of_Type = Boolean_Type
+                 and then Prefix'Length >= 3
+                 and then Prefix (Prefix'First .. Prefix'First + 2) = "no-"
+               then
+                  Offer ("no-" & Name, False);
+               end if;
+            end;
+         end if;
+      end loop;
+
+      Offer ("help", False);
+      Offer ("version", False);
+   exception
+      when Invocation_Error =>
+         Rose.Interfaces.Processes.Launch.Client.Close (Client);
+   end List_Options;
 
    -----------
    -- Lower --
@@ -3362,6 +3615,38 @@ package body Petal.Command_Launch is
    end Lower;
 
 
+   --------------------
+   -- Read_Signature --
+   --------------------
+
+   procedure Read_Signature
+     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+      Last   : Natural;
+   begin
+
+      --  The metadata is read here, not through the client's Metadata,
+      --  which reads a string into a text of at most Rose.Texts
+      --  .Max_Length characters: metadata can be longer.
+
+      Rose.System_Calls.Initialize_Send (Params, Client.Get_Metadata_Cap);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Buffer (Params);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         Last := 0;
+      else
+         Rose.System_Calls.Copy_Text
+           (Params,
+            Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
+            Metadata,
+            Last);
+      end if;
+      Parse (Metadata (1 .. Last), Current);
+      Rose.Trace.Event ("metadata read, bytes ", Last);
+   end Read_Signature;
+
    ---------------------
    -- Receive_Job_End --
    ---------------------
@@ -3370,21 +3655,18 @@ package body Petal.Command_Launch is
      (Block    : Boolean;
       Received : out Boolean)
    is
-      Params   : aliased Rose.Invocation.Invocation_Record;
-      Answer   : aliased Rose.Invocation.Invocation_Record;
-      Position : Job_Maps.Cursor;
-      Job      : Job_Access := null;
-
-      function Word (Index : Natural) return Rose.Words.Word
-      is (if Rose.Invocation.Sent_Word_Count (Params) > Index
-          then Params.Data (Rose.Invocation.Parameter_Word_Index (Index))
-          else 0);
-
-      Max_Message : constant := 200;
-      Message     : String (1 .. Max_Message);
-      Length      : Natural := 0;
+      Params : aliased Rose.Invocation.Invocation_Record;
    begin
       Received := False;
+
+      --  The job ends that petal's server loop held, while petal waited
+      --  for a line, come first (Serve_Job_Ends).
+
+      if Job_End_Server /= null then
+         Collecting := True;
+         Rose.Server.Unblock_Endpoint (Job_End_Server.all, Job_End_Endpoint);
+         Collecting := False;
+      end if;
 
       if Job_End_Receive = Rose.Capabilities.Null_Capability then
          return;
@@ -3403,46 +3685,7 @@ package body Petal.Command_Launch is
          return;
       end if;
       Received := True;
-
-      --  The message is copied before the stage is answered, which takes
-      --  the buffer away.
-
-      if Word (0) /= 0
-        and then Params.Control.Flags (Rose.Invocation.Send_Buffer)
-      then
-         Length :=
-           Natural'Min
-             (Natural'Min (Natural (Word (1)), Max_Message),
-              Natural (Params.Buffer_Length));
-         declare
-            Lent : String (1 .. Length)
-              with Import, Address => Params.Buffer_Address;
-         begin
-            Message (1 .. Length) := Lent;
-         end;
-      end if;
-
-      Position := Jobs.Find (Params.Identifier);
-      if Job_Maps.Has_Element (Position) then
-         Job := Job_Maps.Element (Position);
-      end if;
-
-      Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
-      Rose.System_Calls.Invoke_Capability (Answer);
-
-      if Job = null then
-         return;
-      end if;
-
-      if Word (2) /= 0 then
-         End_Job (Job, "failed: the launch call failed");
-      elsif Word (0) = 0 then
-         End_Job (Job, "completed");
-      elsif Length > 0 then
-         End_Job (Job, "failed: " & Message (1 .. Length));
-      else
-         End_Job (Job, "failed");
-      end if;
+      Handle_Job_End (Params);
    end Receive_Job_End;
 
    ---------------------
@@ -3919,11 +4162,9 @@ package body Petal.Command_Launch is
 
       declare
          Name       : constant String := Lower (Word_Text (1));
-         Params     : aliased Rose.Invocation.Invocation_Record;
          Client     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
          Launch_Cap : Rose.Capabilities.Capability :=
            Rose.Capabilities.Null_Capability;
-         Last       : Natural;
       begin
          Rose.Trace.Event ("run " & Name);
 
@@ -3949,26 +4190,7 @@ package body Petal.Command_Launch is
          end if;
 
          Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
-
-         --  The metadata is read here, not through the client's Metadata,
-         --  which reads a string into a text of at most Rose.Texts
-         --  .Max_Length characters: metadata can be longer.
-
-         Rose.System_Calls.Initialize_Send (Params, Client.Get_Metadata_Cap);
-         Rose.System_Calls.Receive_Words (Params, 1);
-         Rose.System_Calls.Receive_Buffer (Params);
-         Rose.System_Calls.Invoke_Capability (Params);
-         if Params.Control.Flags (Rose.Invocation.Error) then
-            Last := 0;
-         else
-            Rose.System_Calls.Copy_Text
-              (Params,
-               Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
-               Metadata,
-               Last);
-         end if;
-         Parse (Metadata (1 .. Last), Current);
-         Rose.Trace.Event ("metadata read, bytes ", Last);
+         Read_Signature (Client);
 
          if not Current.Valid then
             Error (Name & ": not a command");
@@ -4177,6 +4399,19 @@ package body Petal.Command_Launch is
            (Line, Words, Last - First + 1, "", Stage, Start_Before);
       end if;
    end Run_Stage;
+
+   --------------------
+   -- Serve_Job_Ends --
+   --------------------
+
+   procedure Serve_Job_Ends
+     (Context : not null access Rose.Server.Server_Context)
+   is
+   begin
+      Job_End_Server := Context_Access (Context);
+      Rose.Server.Register_Handler
+        (Context.all, Job_End_Endpoint, Job_End_Handler'Access);
+   end Serve_Job_Ends;
 
    ------------------
    -- Set_Registry --

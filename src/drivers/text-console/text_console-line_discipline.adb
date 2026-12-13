@@ -301,13 +301,54 @@ package body Text_Console.Line_Discipline is
    -----------------
 
    procedure Set_Editing (Enabled : Boolean) is
+
+      procedure Queue (Element : Storage_Element);
+      --  Add Element to the keys, as the key that typed it.
+
+      -----------
+      -- Queue --
+      -----------
+
+      procedure Queue (Element : Storage_Element) is
+      begin
+         if Key_Count < Max_Keys then
+            Keys (First_Key + Key_Index (Key_Count)) :=
+              (Rose.Keys.Key_Code (Element), 0);
+            Key_Count := Key_Count + 1;
+         end if;
+      end Queue;
+
    begin
       if Enabled and then not Line_Editing then
          while Key_Count > 0 loop
             Forget_First_Key;
          end loop;
+
       elsif not Enabled and then Line_Editing then
-         Truncate (Line_Start);
+
+         --  What was typed ahead, while a command ran with line editing
+         --  on, becomes keys for the program that turns it off, such as
+         --  a front end's line editor, in the order it was typed (#1576).
+         --  The line being typed is erased from the screen, because that
+         --  program echoes its keys itself. Lines that are complete stay
+         --  on the screen, and are echoed again when they are read.
+
+         for Index in 1 .. Line_Start loop
+            Queue (Input_Buffer (Index));
+         end loop;
+         if End_Of_File then
+            Queue (EOT);
+            End_Of_File := False;
+         end if;
+         for Index in Line_Start + 1 .. Input_Last loop
+            Queue (Input_Buffer (Index));
+         end loop;
+
+         while Input_Last > Line_Start loop
+            Rub_Out;
+         end loop;
+         Truncate (0);
+         Line_Start := 0;
       end if;
       Line_Editing := Enabled;
    end Set_Editing;

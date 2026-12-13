@@ -33,3 +33,7 @@ test:
 	    -I../../src -I../../src/launch -I../../../../library \
 	    -I../../../../library/rose \
 	    ../../test/command_lines_test.adb && ./command_lines_test
+	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
+	    -I../../src -I../../src/launch -I../../../../library \
+	    -I../../../../library/rose \
+	    ../../test/completion_words_test.adb && ./completion_words_test

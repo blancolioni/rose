@@ -1,10 +1,8 @@
 package Petal.Read is
 
-   procedure Reader_Loop;
-   --  Show the prompt, read a command line from standard input, and run
-   --  it, until the input ends.
-
    procedure Execute (Line : String);
-   --  Run the command line Line (see Petal.Command_Launch.Run).
+   --  Run the command line Line (see Petal.Command_Launch.Run): a line of
+   --  the startup file, or one that a front end sent petal's interpreter
+   --  (Petal_Interpreter).
 
 end Petal.Read;

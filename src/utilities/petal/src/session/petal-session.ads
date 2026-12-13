@@ -211,6 +211,20 @@ package Petal.Session is
    --  petal accepts anywhere: "//", the name of its root, then the path
    --  from the root, with "/" before each name.
 
+   procedure List_Directory
+     (Path    : String;
+      Process : not null access procedure
+        (Name         : String;
+         Is_Directory : Boolean));
+   --  Call Process with each entry of the directory at Path, or of the
+   --  current directory if Path is "", for completion (#791). Nothing is
+   --  called if there is no directory at Path that petal can open.
+
+   procedure List_Roots
+     (Process : not null access procedure (Name : String));
+   --  Call Process with the name of each named directory, such as home,
+   --  for completion (#791).
+
    Home_Name : constant String := "home";
    --  The user's home directory, the first entry in the table, and the
    --  first current directory.

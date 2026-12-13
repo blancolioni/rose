@@ -2,8 +2,11 @@ with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
 
 with Rose.Core.Petal_Client;
+with Rose.Core.Prompt_Client;
 
+with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Common.Resource.Client;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Storage.Bank;
@@ -38,6 +41,14 @@ package body Session_Run is
    procedure Release_Window;
    --  Release the terminal's window, which ends the terminal, and the
    --  session with it.
+
+   procedure Run_Prompt
+     (Bank        : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      Interpreter : Rose.Capabilities.Capability);
+   --  Launch prompt, the terminal front end (#1554), in Bank, with the
+   --  console and Interpreter, and wait in its call until it completes,
+   --  when the user logs out. Nothing if Interpreter is null, as it is
+   --  when petal isn't interactive (#1327).
 
    ----------
    -- Keep --
@@ -124,13 +135,17 @@ package body Session_Run is
          Own     : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
                      Rose.Interfaces.Storage.Bank.Client.From_Cap
                        (Rose.System_Calls.Own_Bank.Cap);
-         Bank    : constant Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+         Bank    : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                      Own.Create_Sub_Bank (0, 0);
+         Interpreter : Rose.Capabilities.Capability;
       begin
 
          --  Petal's roles and its User argument, as the console
-         --  supervisor gives them (#526, #1280, #1188, #1270, #300). The call
-         --  returns when petal logs out.
+         --  supervisor gives them (#526, #1280, #1188, #1270, #300).
+         --  Interactive, petal's call returns with the interpreter it
+         --  serves, and prompt reads the user's lines for it until the
+         --  user logs out (ADR 0063, #1576). Not interactive, it returns
+         --  when the startup file has run, with no interpreter.
 
          Rose.Core.Petal_Client.Call
            (Endpoint         => First.Launch_Command (Bank.Bank_Cap),
@@ -155,7 +170,9 @@ package body Session_Run is
             Window_Service   => Windows_Cap,
             User             => User_Cap,
             Startup          => Startup_Name.all,
-            Interactive      => Interactive_Flag);
+            Interactive      => Interactive_Flag,
+            Interpreter      => Interpreter);
+         Run_Prompt (Bank, Interpreter);
       end;
       Release_Window;
 
@@ -163,5 +180,47 @@ package body Session_Run is
       when others =>
          Release_Window;
    end Run;
+
+   ----------------
+   -- Run_Prompt --
+   ----------------
+
+   procedure Run_Prompt
+     (Bank        : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class;
+      Interpreter : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Interpreter = Null_Cap then
+         return;
+      end if;
+
+      declare
+         Commands : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client;
+      begin
+         Rose.Interfaces.Commands.Lookup.Client.Open
+           (Commands, Commands_Cap);
+
+         declare
+            Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+              := Commands.Find ("prompt");
+            Endpoint : constant Rose.Capabilities.Capability :=
+                         Launcher.Launch_Command (Bank.Bank_Cap);
+         begin
+            if Endpoint = Null_Cap then
+               return;
+            end if;
+
+            Rose.Core.Prompt_Client.Call
+              (Endpoint    => Endpoint,
+               Console     => Console_Cap,
+               Interpreter => Interpreter);
+            Rose.System_Calls.Delete_Cap (Endpoint);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Rose.System_Calls.Delete_Cap (Endpoint);
+         end;
+      end;
+   end Run_Prompt;
 
 end Session_Run;

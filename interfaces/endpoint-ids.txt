@@ -64,6 +64,8 @@
 16#5A20_9864_DEEF_071F#  rose.interfaces.commands.interpreter.end_of_input
 16#4008_0844_E79C_44AE#  interface rose.interfaces.commands.lookup
 16#77CE_E810_45A0_52FC#  rose.interfaces.commands.lookup.find(in string) return interface rose.interfaces.processes.launch
+16#D01A_9ACD_6D17_B954#  rose.interfaces.commands.lookup.first_position(in string) return natural
+16#AD87_FE39_8EA6_1FB6#  rose.interfaces.commands.lookup.name_at(in positive) return string
 16#5DEB_C0D8_AAC9_12AD#  interface rose.interfaces.commands.map
 16#3050_15ED_E518_F25D#  rose.interfaces.commands.map.add(in string; in interface rose.interfaces.processes.launch)
 16#0CB1_3793_0071_A35A#  rose.interfaces.commands.map.remove(in string)
