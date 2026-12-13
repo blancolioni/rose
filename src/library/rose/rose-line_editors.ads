@@ -21,6 +21,11 @@ package Rose.Line_Editors is
    --    Left       moves the cursor back a character, and Right forward.
    --    Home       moves the cursor to the start of the line, as Ctrl-A
    --               does, and End to its end, as Ctrl-E does (#1556).
+   --    Up         shows the line before in the history, as Ctrl-P does,
+   --               and Down the line after, as Ctrl-N does (#1557).
+   --               Down from the newest brings back the line that was
+   --               being typed when Up was first pressed.
+   --    Ctrl-R     searches back through the history (below).
    --    Backspace  deletes the character before the cursor (DEL does the
    --               same), and Delete the one under it.
    --    Ctrl-U     deletes from the start of the line to the cursor.
@@ -39,8 +44,7 @@ package Rose.Line_Editors is
    --
    --  Only printable ASCII is put in the line, until the console is a
    --  stream of code points (#140), so the cursor moves a byte at a time.
-   --  Up and Down, for history (#1557), and the other named keys are
-   --  ignored for now, as are keys typed with Alt.
+   --  The other named keys are ignored, as are keys typed with Alt.
    --
    --  Completion asks the interpreter for the candidates for the word
    --  before the cursor, and leaves the rest of the line after it. One
@@ -51,10 +55,32 @@ package Rose.Line_Editors is
    --
    --  When Execute returns More, the next prompt is the interpreter's
    --  continuation prompt, and the front end knows nothing of why.
+   --
+   --  The history (#1557) is the front end's, not the interpreter's
+   --  (ADR 0063): each line that Return runs is added to it, unless it
+   --  is empty or the same as the line before, so a form is kept as the
+   --  lines it was typed as. A line that is recalled and changed is run
+   --  as changed, and the history keeps the line as it was. The history
+   --  is in the front end's memory, so it is kept through a checkpoint
+   --  and a restore, and lost when Run returns.
+   --
+   --  Ctrl-R shows "(search) '': " in place of the prompt. Each character
+   --  typed is added to the text searched for, and the newest line that
+   --  has the text is shown; "(no match)" shows that none has, and leaves
+   --  the line that was shown. Backspace takes a character off the text,
+   --  Ctrl-R finds the next older line with it, Ctrl-G or Escape gives up
+   --  and shows the prompt and the line as they were, and Return runs
+   --  the line that was found. Any other key keeps that line, shows the
+   --  prompt again, and then edits it as usual.
 
    Max_Line_Length : constant := 2000;
    --  The longest line that can be typed: a call carries at most 4096
    --  bytes (#1347), with room for the rest of the call.
+
+   Max_History_Lines  : constant := 500;
+   History_Characters : constant := 32_768;
+   --  The most lines that the history keeps, and the most characters in
+   --  them all. When either is reached, the oldest lines are dropped.
 
    procedure Run
      (Terminal    : in out
