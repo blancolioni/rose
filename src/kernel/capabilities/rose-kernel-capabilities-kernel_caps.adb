@@ -4,6 +4,7 @@ with Rose.Words;
 
 with Rose.Devices;
 with Rose.Limits;
+with Rose.Cap_Readings;
 with Rose.Process_Readings;
 
 with Rose.Kernel.Processes;
@@ -1005,6 +1006,46 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                Rose.Invocation.Send_Word (Params.all, Next);
                Rose.Invocation.Send_Word (Params.all, Low);
                Rose.Invocation.Send_Word (Params.all, High);
+            end;
+
+         when Process_Caps_Endpoint =>
+            if Rose.Invocation.Sent_Word_Count (Params.all) < 1
+              or else not Params.Control.Flags (Rose.Invocation.Send_Buffer)
+              or else not Params.Control.Flags
+                (Rose.Invocation.Writable_Buffer)
+              or else System.Storage_Elements."<"
+                (Params.Buffer_Length, Rose.Limits.Page_Size)
+            then
+               Rose.Kernel.Processes.Return_Error
+                 (Params, Rose.Invocation.Request_Error);
+               return;
+            end if;
+
+            declare
+               use type Rose.Kernel.Processes.Process_Id;
+               Pid      : constant Rose.Kernel.Processes.Process_Id :=
+                            Rose.Kernel.Processes.To_Process_Id
+                              (Rose.Objects.Object_Id (Params.Data (0)));
+               First    : constant Rose.Words.Word :=
+                            (if Rose.Invocation.Sent_Word_Count
+                               (Params.all) > 1
+                             then Params.Data (1)
+                             else 0);
+               Readings : Rose.Cap_Readings.Cap_Reading_Array
+                 with Import, Address => Params.Buffer_Address;
+               Count    : Natural;
+               Next     : Rose.Words.Word;
+            begin
+               if Pid = Rose.Kernel.Processes.Null_Process_Id then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Rose.Invocation.Invalid_Object);
+                  return;
+               end if;
+
+               Rose.Kernel.Processes.Read_Caps
+                 (Pid, First, Readings, Count, Next);
+               Reply_With_Word (Params, Rose.Words.Word (Count));
+               Rose.Invocation.Send_Word (Params.all, Next);
             end;
 
          when others =>

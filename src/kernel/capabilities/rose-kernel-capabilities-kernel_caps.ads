@@ -159,6 +159,15 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  tick count in data words 2 and 3, low word first. Only init has
    --  this cap, for the observe server (ADR 0054).
 
+   Process_Caps_Endpoint : constant Rose.Objects.Endpoint_Index := 32;
+   --  Fill the writable buffer sent, of a page, with a reading of each
+   --  cap in use in the table of the process whose object id is data
+   --  word 0 (Rose.Cap_Readings), from the slot in data word 1 on, or the
+   --  first if that word isn't sent. Reply with the number of readings in
+   --  data word 0, and the slot to ask from for the rest in data word 1,
+   --  or 0 if there are no more. The process isn't told. Only init has
+   --  this cap, for the observe server (ADR 0054, section 3; #1266).
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);

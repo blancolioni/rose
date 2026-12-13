@@ -123,7 +123,11 @@ package Rose.Init_Capabilities is
    --  Reads the kernel's process table (Rose.Process_Readings): init
    --  gives it to the observe server (ADR 0054).
 
-   Last_Cap               : constant := 43;
+   Process_Caps_Cap       : constant := 44;
+   --  Reads the caps that a process holds (Rose.Cap_Readings): init gives
+   --  it to the observe server (ADR 0054, section 3; #1266).
+
+   Last_Cap               : constant := 44;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;

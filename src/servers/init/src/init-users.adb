@@ -924,17 +924,19 @@ package body Init.Users is
       --  Its roles' caps, as src/drivers/observe/rose-core-observe.idl
       --  declares them, each named (ADR 0052): Create_Endpoint,
       --  Rescind_Cap, which ends the caps to a released observer, the
-      --  kernel's Process_Readings, and the observer interfaces of mem
-      --  and the store; and its results Statistics and Observing.
+      --  kernel's Process_Readings and Process_Caps, and the observer
+      --  interfaces of mem and the store; and its results Statistics and
+      --  Observing.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      --  Five caps are more than one invocation carries, so Send_Caps
+      --  Six caps are more than one invocation carries, so Send_Caps
       --  sends them, as many as it takes.
 
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Rescind_Cap");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Process_Readings");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Process_Caps");
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Processes.Memory_Observer_Service");
       Rose.Launch_Calls.Add_Name
@@ -944,6 +946,7 @@ package body Init.Users is
          (Create_Endpoint,
           Rose.Init_Capabilities.Rescind_Cap,
           Rose.Init_Capabilities.Process_Readings_Cap,
+          Rose.Init_Capabilities.Process_Caps_Cap,
           Mem_Observer,
           Store_Observer));
       Rose.Launch_Calls.Send_Names (Params);

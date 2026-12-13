@@ -246,6 +246,9 @@
 16#4814_CE99_FF85_B564#  rose.interfaces.processes.observer.get_messages(in object_id; out word_64; out word_64)
 16#3CB1_165A_0D6E_0F21#  rose.interfaces.processes.observer.get_pages(in object_id; out word_64; out word_64)
 16#8ACC_0179_DD82_2377#  rose.interfaces.processes.observer.get_banks(in object_id; out word; out word)
+16#E4B9_17AA_9B65_6E9A#  rose.interfaces.processes.observer.next_cap(in object_id; in word) return word
+16#F71C_F5BB_C13A_5936#  rose.interfaces.processes.observer.get_cap(in object_id; in word; out word; out word; out word; out word_64)
+16#929D_7029_DEAC_9F8A#  rose.interfaces.processes.observer.get_cap_server(in object_id; in word; out object_id; out word)
 16#47E1_8775_87EC_F436#  interface rose.interfaces.processes.observing
 16#F9E7_CCEA_545F_C878#  rose.interfaces.processes.observing.observe(in word_64) return interface rose.interfaces.processes.observer
 16#C353_4F25_4299_7779#  interface rose.interfaces.processes.process

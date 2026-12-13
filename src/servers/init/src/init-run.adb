@@ -318,6 +318,16 @@ package body Init.Run is
               (Console_Stream_Cap, "init: dma test failed" & NL);
          end if;
 
+         --  The caps a process holds, for observing it (ADR 0054,
+         --  section 3; #1266).
+
+         if not Init.Self_Tests.Process_Caps_Test
+           (Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: process caps test failed" & NL);
+         end if;
+
          --  The kernel's process table, for observing the system (ADR
          --  0054).
 
@@ -1173,8 +1183,9 @@ package body Init.Run is
       end if;
 
       --  The observe server (ADR 0054, section 6), which alone gets the
-      --  kernel's Process_Readings cap and the observer interfaces of mem
-      --  and the store, before the self tests, which test it.
+      --  kernel's Process_Readings and Process_Caps caps and the observer
+      --  interfaces of mem and the store, before the self tests, which
+      --  test it.
 
       Init.Users.Start_Observe
         (Find_Cap        => Find_Cap,

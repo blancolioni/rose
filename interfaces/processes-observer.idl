@@ -59,4 +59,43 @@ interface Processes.Observer : Common.Resource is
    --  Its own bank, and the bank it was launched against, each as
    --  Bank.Index gives it, or 0 for none.
 
+   --  The caps a process holds (#1266). The process isn't told, and
+   --  learns nothing from it.
+
+   function Next_Cap
+     (Process : Object_Id;
+      After   : Word)
+      return Word;
+   --  The least slot above After in which Process holds a cap, or 0 if
+   --  there is none. Next_Cap (Process, 0) is the first.
+
+   procedure Get_Cap
+     (Process  : Object_Id;
+      Slot     : Word;
+      Kind     : out Word;
+      Flags    : out Word;
+      Index    : out Word;
+      Endpoint : out Word_64);
+   --  What the cap in Slot is. Fails if Process holds none there. Kind is
+   --  the kernel's: 1 page object, 2 meta, 3 process, 4 endpoint, 5
+   --  receive, 6 interrupt, 7 kernel, 8 boot, 9 copy, 10 physical
+   --  memory, 12 page table, 13 reply, 14 architecture and 15 other.
+   --  Flags are 1 to read, 2 to write, 4 to execute, 8 for a single-use
+   --  cap, and 16 if it is still valid (Rose.Cap_Readings). Index is the
+   --  endpoint index in its header: for a kernel cap, which of the
+   --  kernel's endpoints it is. Endpoint is, for an endpoint or receive
+   --  cap, its endpoint id, which names its interface and operation, or
+   --  else 0.
+
+   procedure Get_Cap_Server
+     (Process    : Object_Id;
+      Slot       : Word;
+      Server     : out Object_Id;
+      Identifier : out Word);
+   --  For a cap that names a process (an endpoint, receive, reply or
+   --  process cap), that process's object id, and the identifier of the
+   --  object of its that the cap reaches. Both are 0 for any other cap,
+   --  and for one whose server is outside the scope (ADR 0054, section
+   --  1), so that the scope's edge shows only interfaces.
+
 end Processes.Observer;
