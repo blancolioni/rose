@@ -27,6 +27,11 @@ procedure Test_Line_Editor is
    Ctrl_C : constant String := (1 => Character'Val (3));
    Ctrl_D : constant String := (1 => Character'Val (4));
    Ctrl_E : constant String := (1 => Character'Val (5));
+   Ctrl_G : constant String := (1 => Character'Val (7));
+   Ctrl_N : constant String := (1 => Character'Val (14));
+   Ctrl_P : constant String := (1 => Character'Val (16));
+   Ctrl_R : constant String := (1 => Character'Val (18));
+   Esc    : constant String := (1 => Character'Val (27));
    Ctrl_U : constant String := (1 => Character'Val (21));
    Ctrl_W : constant String := (1 => Character'Val (23));
 
@@ -522,6 +527,233 @@ begin
       Ran (I, Lines ("XYabcdefhz"), "a line that fills a row");
       Shows (T, 0, "> XYabcdef", "a full row");
       Shows (T, 1, "hz", "the row after a full row");
+   end;
+
+   --  History (#1557).
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "one" & Enter & "two" & Enter);
+      Play_Keys (T, Rose.Keys.Up, 2);
+      Play (T, Enter & "thr");
+      Play_Key (T, Rose.Keys.Up);
+      Play_Key (T, Rose.Keys.Down);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("one|two|one|thr"), "Up and Down");
+      Shows (T, 4, "> one", "a line from the history is drawn");
+      Shows (T, 6, "> thr", "Down brings back the line being typed");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "one" & Enter & "two" & Enter
+            & Ctrl_P & Ctrl_P & Ctrl_N & Enter);
+      Run (T, I);
+      Ran (I, Lines ("one|two|two"), "Ctrl-P and Ctrl-N");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "a" & Enter);
+      Play_Keys (T, Rose.Keys.Up, 3);
+      Play (T, Enter);
+      Play_Key (T, Rose.Keys.Down);
+      Play (T, "b" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("a|a|b"), "Up and Down stop at the ends");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "a" & Enter & "a" & Enter & "b" & Enter & Enter
+            & "zz" & Ctrl_C);
+      Play_Keys (T, Rose.Keys.Up, 2);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("a|a|b||a"),
+           "repeats, empty lines and lines thrown away aren't kept");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "abc" & Enter);
+      Play_Key (T, Rose.Keys.Up);
+      Play (T, Back & "d" & Enter);
+      Play_Keys (T, Rose.Keys.Up, 2);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("abc|abd|abc"),
+           "changing a recalled line leaves the history");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "a long line" & Enter & "x");
+      Play_Key (T, Rose.Keys.Up);
+      Play_Key (T, Rose.Keys.Down);
+      Play (T, Enter);
+      Run (T, I);
+      Shows (T, 2, "> x", "a shorter line rubs out a longer one");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "more" & Enter & "end" & Enter);
+      Play_Keys (T, Rose.Keys.Up, 2);
+      Play (T, Enter & "x" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("more|end|more|x"),
+           "a form is kept as its lines");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      for N in 1 .. Rose.Line_Editors.Max_History_Lines + 1 loop
+         Play (T, "l" & Ada.Strings.Fixed.Trim (Natural'Image (N),
+                                                 Ada.Strings.Left)
+               & Enter);
+      end loop;
+      Play_Keys (T, Rose.Keys.Up, Rose.Line_Editors.Max_History_Lines + 5);
+      Play (T, Enter);
+      Run (T, I);
+      Check (I.Executed (I.Executed.Last_Index - 1) = "l2",
+             "a full history drops its oldest line");
+   end;
+
+   declare
+      Length : constant := 1000;
+      Count  : constant := 40;
+      Kept   : constant := Rose.Line_Editors.History_Characters / Length;
+      T      : Fake_Terminal;
+      I      : Fake_Interpreter;
+   begin
+      for N in 1 .. Count loop
+         declare
+            Number : constant String := Natural'Image (N);
+         begin
+            Play (T, Number & (1 .. Length - Number'Length => 'x') & Enter);
+         end;
+      end loop;
+      Play_Keys (T, Rose.Keys.Up, Count + 5);
+      Play (T, Enter);
+      Run (T, I);
+      declare
+         Oldest : constant String := I.Executed (I.Executed.Last_Index - 1);
+         Number : constant String := Natural'Image (Count - Kept + 1);
+      begin
+         Check (Oldest'Length = Length
+                and then Oldest (Oldest'First .. Oldest'First
+                                                 + Number'Length) =
+                         Number & "x",
+                "a history full of characters drops its oldest lines");
+      end;
+   end;
+
+   --  Searching the history.
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "echo apple" & Enter & "ls docs" & Enter
+            & "echo banana" & Enter
+            & Ctrl_R & "echo" & Enter
+            & Ctrl_R & "echo" & Ctrl_R & Enter
+            & Ctrl_R & "a" & "p" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("echo apple|ls docs|echo banana"
+                     & "|echo banana|echo apple|echo apple"),
+           "Ctrl-R finds, finds older, and narrows");
+      Shows (T, 6, "> echo banana", "a line found is drawn after the prompt");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ls docs" & Enter & "x" & Ctrl_R & "zz" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("ls docs|x"), "no match leaves the line");
+      Check (Drawn (T, "(no match) 'zz': x"), "no match is shown");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "par" & Ctrl_R & "ls" & Ctrl_G & "t" & Enter
+            & "ls docs" & Enter
+            & "y" & Ctrl_R & "ls" & Esc & "z" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("part|ls docs|yz"), "Ctrl-G and Escape give up");
+      Check (Drawn (T, "(search) '': par"), "the search is shown");
+      Shows (T, 0, "> part", "giving up shows the prompt again");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ls docs" & Enter & Ctrl_R & "lsx" & Back & Enter);
+      Run (T, I);
+      Ran (I, Lines ("ls docs|ls docs"), "Backspace widens a search");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "ls docs" & Enter & Ctrl_R & "doc");
+      Play_Key (T, Rose.Keys.Home);
+      Play (T, "x" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("ls docs|xls docs"),
+           "another key keeps the line found and edits it");
+      Shows (T, 2, "> xls docs", "a line found and edited is drawn");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      Play (T, "aa" & Enter & "bb" & Enter & "cc" & Enter
+            & "new" & Ctrl_R & "b");
+      Play_Key (T, Rose.Keys.Left);
+      Play_Keys (T, Rose.Keys.Down, 2);
+      Play (T, Enter);
+      Run (T, I);
+      Ran (I, Lines ("aa|bb|cc|new"),
+           "Down after a search goes on from the line found");
+   end;
+
+   declare
+      T : Fake_Terminal;
+      I : Fake_Interpreter;
+   begin
+      T.Columns := 20;
+      Play (T, "echo banana" & Enter
+            & Ctrl_R & "echo" & Ctrl_G & "x" & Enter);
+      Run (T, I);
+      Ran (I, Lines ("echo banana|x"), "a search that wraps");
+      Shows (T, 2, "> x", "a search that wraps is rubbed out");
+      Shows (T, 3, "ran x", "the row a search wrapped onto is rubbed out");
    end;
 
    --  Ctrl-C and Ctrl-D.
