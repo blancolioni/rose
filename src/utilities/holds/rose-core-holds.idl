@@ -1,0 +1,20 @@
+command Rose.Core.Holds
+  : Streams.Standard_Output (Core.Processes.Held_Cap)
+  with Summary     => "Write the caps that holds itself holds.",
+       Description => """
+          Holds writes a Core.Processes.Held_Cap record for each cap that
+          its own process holds, and what it was told each one is: the
+          process interface and the command endpoint that every command
+          starts with, the reply cap of its launch call, the caps that
+          the launch call sent for the names it declared, with their
+          interfaces, and the caps it got at run time. It declares only
+          its standard output, so that is all that the launch call can
+          send it: a command holds nothing that its declaration doesn't
+          ask for. A process can't ask what a cap is, only which slots
+          are in use (#1038), so a cap it got at run time is listed only
+          as that: what another process's caps really are is shown by
+          inspect (ADR 0054, section 3). At the console, the records are
+          shown as a table.
+          """
+is
+end Rose.Core.Holds;

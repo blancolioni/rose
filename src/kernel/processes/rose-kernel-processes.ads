@@ -601,6 +601,14 @@ package Rose.Kernel.Processes is
    --  Next is the slot to start from for the rest, or 0 if there are no
    --  more (ADR 0054, section 3; #1266). Pid isn't told.
 
+   function Next_Cap
+     (Pid   : Process_Id;
+      After : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  The least cap number above After that is in use in Pid's table, or
+   --  the null cap if there is none: the Next_Slot flag's answer, which
+   --  says nothing of what the cap is (#1038).
+
    --  Replacing a running process (ADR 0032, sections 4 and 6, #862).
    --  Mem holds a process's calls while its new version takes over, and
    --  then swaps the two processes' identities. The state that this

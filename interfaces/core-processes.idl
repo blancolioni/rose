@@ -1,8 +1,9 @@
---  The records that ps and inspect write: one for each process an
+--  The records that ps, inspect and holds write: one for each process an
 --  observer sees (ADR 0054, section 3; #198), in the units that a reader
---  wants rather than in ticks and pages, and one for each cap a process
---  holds (#1266). Within a series each only gains fields, at its end,
---  each with a default (ADR 0048, section 4).
+--  wants rather than in ticks and pages, one for each cap a process
+--  holds (#1266), and one for each cap that holds itself holds (#1038).
+--  Within a series each only gains fields, at its end, each with a
+--  default (ADR 0048, section 4).
 
 interface Core.Processes is
 
@@ -80,5 +81,28 @@ interface Core.Processes is
    --  of the server's that the cap reaches. They are 0 and "" for any
    --  other cap, and for one whose server the observer doesn't see, so
    --  that only the interface shows at the edge of the observer's scope.
+
+   type Cap_Origin is
+     (Process_Interface, Command_Endpoint, Launch_Reply, Declared,
+      Run_Time);
+   --  How a process came to hold a cap, as far as it knows (#1038): the
+   --  two that every command starts with (Rose.Capabilities.Standard),
+   --  the reply cap of its launch call, one that the launch call sent for
+   --  a name the command declared, or one that it got at run time, such
+   --  as the endpoint caps of an interface that it opened.
+
+   type Held_Cap is record
+      Slot           : Natural;
+      Origin         : Cap_Origin;
+      Name           : String;
+      Interface_Name : String;
+   end record;
+   --  The record that holds writes (#1038), one for each cap that it
+   --  holds, from what it was told and nothing else: a process can't ask
+   --  what a cap is (ADR 0054, section 3). Slot is the cap's number in
+   --  its table. For a declared cap, Name is the role member or argument
+   --  that the launch call sent it as, and Interface_Name the interface
+   --  that the command's own declaration gives it. They are "" for the
+   --  others.
 
 end Core.Processes;

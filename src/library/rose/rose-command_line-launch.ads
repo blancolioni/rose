@@ -212,6 +212,31 @@ package Rose.Command_Line.Launch is
    --  name for Ada.Text_IO. The cap stays the command's: the command's
    --  own client of it is unchanged.
 
+   --  What the launch call gave the process, as the command declared it
+   --  (#1038): for the holds command, which lists the caps a process
+   --  holds, and what it was told each one is. The process learns nothing
+   --  here that it wasn't told: the names are its own declarations, and
+   --  the caps are the slots that Receive put them in.
+
+   function Declared_Count return Natural;
+   --  The number of names the command declared, of every kind.
+
+   function Declared_Name (Index : Positive) return String
+     with Pre => Index <= Declared_Count;
+   --  The Index'th declared name: a role member, as the launch call names
+   --  it (Streams.Standard_Output), or an argument's name.
+
+   function Declared_Cap
+     (Index : Positive)
+      return Rose.Capabilities.Capability
+     with Pre => Index <= Declared_Count;
+   --  The cap that the launch call sent for the Index'th declared name,
+   --  or the null cap if it is not a cap, or wasn't sent.
+
+   function Launch_Reply_Cap return Rose.Capabilities.Capability;
+   --  The reply cap of the launch call, which the command holds until it
+   --  replies, or the null cap before Receive.
+
    procedure Use_Library
      (Call         : Launch_Call;
       Package_Name : String;

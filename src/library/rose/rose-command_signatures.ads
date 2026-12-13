@@ -174,6 +174,10 @@ package Rose.Command_Signatures is
          --  library the role gives, as Language.Raven (ADR 0062). The
          --  metadata gives it, as "library <role> <package>", after the
          --  member's cap line.
+         Interface_Name : Slice;
+         --  The interface of the cap, as Time.Clock, from the metadata's
+         --  "cap <name> <interface> <index>" line, or empty for a
+         --  "system" line (#1038).
       end record;
 
    type Role_Cap_Array is array (1 .. Max_Role_Caps) of Role_Cap_Record;
