@@ -64,7 +64,7 @@ package Rose.Limits is
    --  the last checkpoint, and so the most that a checkpoint writes of
    --  them. A write that would change one more pages out a batch of
    --  changed pages first, or else waits for a checkpoint (#998). This
-   --  bounds the log's reserve (Log_Reserve_Pages), however large the
+   --  bounds the log's reserve (Log_Reserve_Segments), however large the
    --  table of mapped pages is. A page that a restore or a replayed fault
    --  changes, which can't wait, can take it past the limit, and the
    --  memory server says so in the kernel's log.
@@ -110,36 +110,37 @@ package Rose.Limits is
    --  a 16-byte header, so this is the most that fits one page. A batch
    --  never spans two segments.
 
-   Clean_Start_Percent : constant := 50;
-   Clean_Read_Limit    : constant := 256;
-   Clean_Copy_Limit    : constant := 512;
-   --  The memory server cleans the checkpoint log once it is
-   --  Clean_Start_Percent full. After each commit, it reads at most
-   --  Clean_Read_Limit header pages of the oldest entries, and copies
-   --  at most Clean_Copy_Limit of their live pages forward (#952), and
-   --  never while its table of changes is half full or more. It has to
-   --  keep up with what the system writes: hold_pages (#975) writes about
-   --  3,000 pages again after each restore, and 128 a commit couldn't.
-   --  Where it is in the walk isn't saved, so after a restore it starts
-   --  again from the first entry, and has to read the whole of an entry's
-   --  header pages within one run of the system to free it: one of the
-   --  install's entries has 456, which 64 a commit didn't manage in a
-   --  four-minute run.
+   Log_Table_Margin : constant := 512;
+   --  Room for a checkpoint's tables, which take less than this.
 
-   Log_Table_Margin  : constant := 512;
-   Log_Reserve_Pages : constant :=
-                         Max_Dirty_Pages + Checkpoint_Written_Pages
-                         + Log_Table_Margin + Clean_Copy_Limit;
-   --  The checkpoint log keeps Log_Reserve_Pages free for checkpoints and
-   --  cleaning (#1029). Only a commit frees space in the log, so a log
-   --  too full for a checkpoint would stay full. The memory server pages
-   --  nothing out that would leave less than the reserve, so once the
-   --  log is that low, a checkpoint's pages are only the changed pages
-   --  in memory, at most Max_Dirty_Pages and the pages written during
-   --  the last checkpoint, and its tables, which take
-   --  less than Log_Table_Margin. Cleaning copies into the reserve, but
-   --  leaves Log_Table_Margin. It doesn't grow with the machine's memory,
-   --  since the changed pages are limited, not the mapped ones (#998).
+   Clean_Margin_Segments : constant := 2;
+
+   Log_Reserve_Segments : constant :=
+                            (Max_Dirty_Pages + Checkpoint_Written_Pages
+                             + Log_Table_Margin + Segment_Pages - 2)
+                            / (Segment_Pages - 1)
+                            + Clean_Margin_Segments + 1;
+   --  The checkpoint log keeps Log_Reserve_Segments free for checkpoints
+   --  and cleaning (ADR 0064, section 8; #1029). Only a commit frees
+   --  segments, so a log too full for a checkpoint would stay full. The
+   --  memory server pages nothing out that would leave fewer than the
+   --  reserve, so once the log is that low, a checkpoint's pages are only
+   --  the changed pages in memory, at most Max_Dirty_Pages and the pages
+   --  written during the last checkpoint, and its tables, which take
+   --  less than Log_Table_Margin: the first term, rounded up to whole
+   --  segments of 255 pages. Clean_Margin_Segments is room to copy the
+   --  live pages of the segments being cleaned, and the last one is the
+   --  open segment. It doesn't grow with the machine's memory, since
+   --  the changed pages are limited, not the mapped ones (#998).
+
+   Clean_Free_Segments : constant := 2 * Log_Reserve_Segments;
+   Clean_Segment_Limit : constant := 4;
+   --  The memory server cleans the log whenever fewer than
+   --  Clean_Free_Segments segments are free (ADR 0064, section 6). A
+   --  round, after each commit, cleans at most Clean_Segment_Limit
+   --  segments, unless fewer than Log_Reserve_Segments are free: then it
+   --  cleans until the reserve is whole again, or until its table of
+   --  changes is half full.
 
    Page_Size : constant := 2 ** 12;
 

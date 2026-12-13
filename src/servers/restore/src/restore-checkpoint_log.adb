@@ -575,7 +575,8 @@ package body Restore.Checkpoint_Log is
       Mem_Pages := Natural (Mem_Header.Page_Count);
       Process_Count := Natural (Mem_Header.Process_Count);
 
-      if Mem_Pages /= Process_Count + 1
+      if Mem_Pages
+        /= Process_Count + 1 + Natural (Mem_Header.Usage_Pages)
         or else First + Mem_Pages - 1 > Pages
       then
          Report_Bad_Entry (Location, "memory tables page count is wrong");

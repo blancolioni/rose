@@ -141,11 +141,14 @@ package body Mem.Virtual_Map is
          return;
       end if;
 
-      --  Copies may go into the log's reserve, but leave room for a
-      --  checkpoint's tables (#1029).
+      --  Copies may go into the log's reserve, which is how cleaning
+      --  gets it back once a checkpoint has used it, but leave room for
+      --  a checkpoint's tables and the open segment (ADR 0064, section
+      --  8; #1029).
 
-      if Mem.Page_Log.Free_Pages
-        < Rose.Words.Word_32 (Rose.Limits.Log_Table_Margin + Count + 1)
+      if Mem.Page_Log.Free_Segments
+        < (Rose.Limits.Log_Table_Margin + Rose.Limits.Segment_Pages - 2)
+          / (Rose.Limits.Segment_Pages - 1) + 1
       then
          return;
       end if;
@@ -615,8 +618,8 @@ package body Mem.Virtual_Map is
       --  pages stay in memory until a checkpoint saves them, so that one
       --  always fits, and commits, and the log can be freed (#1029).
 
-      if Mem.Page_Log.Free_Pages
-        < Rose.Words.Word_32 (Rose.Limits.Log_Reserve_Pages + Batch_Pages + 1)
+      if Mem.Page_Log.Free_Segments
+        < Rose.Limits.Log_Reserve_Segments + 1
       then
          Stopped := True;
          return;

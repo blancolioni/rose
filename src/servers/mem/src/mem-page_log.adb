@@ -6,9 +6,13 @@ with Rose.System_Calls;
 
 with Rose.Interfaces.Checkpoints.Page_Log.Client;
 
+with Mem.Cleaning;
+with Mem.Segment_Usage;
+
 package body Mem.Page_Log is
 
    use type Rose.Capabilities.Capability;
+   use type Rose.Checkpoints.Log_Tag_Kind;
    use type Rose.Words.Word_32;
 
    Page_Log_Cap  : Rose.Capabilities.Capability := 0;
@@ -76,7 +80,18 @@ package body Mem.Page_Log is
          return 0;
       end if;
 
-      return Rose.Words.Word_32 (Params.Data (0));
+      declare
+         Log_Page : constant Rose.Words.Word_32 :=
+                      Rose.Words.Word_32 (Params.Data (0));
+      begin
+         if Log_Page /= 0
+           and then (Tag.Kind = Rose.Checkpoints.Tag_Process_Page
+                     or else Tag.Kind = Rose.Checkpoints.Tag_Index_Page)
+         then
+            Mem.Segment_Usage.Add_Page (Log_Page);
+         end if;
+         return Log_Page;
+      end;
    end Append;
 
    ------------------
@@ -105,6 +120,14 @@ package body Mem.Page_Log is
          First := 0;
       else
          First := Rose.Words.Word_32 (Params.Data (0));
+      end if;
+
+      --  The pages after the header page are process pages.
+
+      if First /= 0 then
+         for Index in 1 .. Count - 1 loop
+            Mem.Segment_Usage.Add_Page (First + Rose.Words.Word_32 (Index));
+         end loop;
       end if;
    end Append_Batch;
 
@@ -137,20 +160,6 @@ package body Mem.Page_Log is
       Rose.Interfaces.Checkpoints.Page_Log.Client.Fail_Checkpoint (Client);
    end Fail_Checkpoint;
 
-   ----------------
-   -- Free_Pages --
-   ----------------
-
-   function Free_Pages return Rose.Words.Word_32 is
-      Free_Segments, Open_Segment, Segment_Count, Free : Rose.Words.Word_32;
-   begin
-      if not Is_Available then
-         return 0;
-      end if;
-      Get_Space (Free_Segments, Open_Segment, Segment_Count, Free);
-      return Free;
-   end Free_Pages;
-
    ------------------
    -- Free_Segment --
    ------------------
@@ -161,25 +170,14 @@ package body Mem.Page_Log is
         (Client, Rose.Words.Word (Segment));
    end Free_Segment;
 
-   ---------------
-   -- Get_Space --
-   ---------------
+   -------------------
+   -- Free_Segments --
+   -------------------
 
-   procedure Get_Space
-     (Free_Segments : out Rose.Words.Word_32;
-      Open_Segment  : out Rose.Words.Word_32;
-      Segment_Count : out Rose.Words.Word_32;
-      Free_Pages    : out Rose.Words.Word_32)
-   is
-      Free_Word, Open_Word, Count_Word, Pages_Word : Rose.Words.Word;
+   function Free_Segments return Rose.Words.Word_32 is
    begin
-      Rose.Interfaces.Checkpoints.Page_Log.Client.Get_Space
-        (Client, Free_Word, Open_Word, Count_Word, Pages_Word);
-      Free_Segments := Rose.Words.Word_32 (Free_Word);
-      Open_Segment := Rose.Words.Word_32 (Open_Word);
-      Segment_Count := Rose.Words.Word_32 (Count_Word);
-      Free_Pages := Rose.Words.Word_32 (Pages_Word);
-   end Get_Space;
+      return Space.Free_Segments;
+   end Free_Segments;
 
    ------------------
    -- Is_Available --
@@ -191,6 +189,21 @@ package body Mem.Page_Log is
          Rose.Interfaces.Checkpoints.Page_Log.Client.Open
            (Client, Page_Log_Cap);
          Client_Open := True;
+
+         --  The table of segment usage counts each page appended from
+         --  here on.
+
+         declare
+            Success : Boolean;
+         begin
+            Mem.Segment_Usage.Start (Space.Segment_Count, Success);
+
+            --  Without the table, cleaning chooses no segment.
+
+            if Success then
+               Mem.Cleaning.Load_Usage;
+            end if;
+         end;
       end if;
       return Client_Open;
    end Is_Available;
@@ -242,5 +255,25 @@ package body Mem.Page_Log is
    begin
       Page_Log_Cap := Cap;
    end Set_Cap;
+
+   -----------
+   -- Space --
+   -----------
+
+   function Space return Log_Space is
+      Free, Open, Count, Pages, Last, Sequence : Rose.Words.Word;
+   begin
+      if not Is_Available then
+         return (others => 0);
+      end if;
+      Rose.Interfaces.Checkpoints.Page_Log.Client.Get_Space
+        (Client, Free, Open, Count, Pages, Last, Sequence);
+      return (Free_Segments => Rose.Words.Word_32 (Free),
+              Open_Segment  => Rose.Words.Word_32 (Open),
+              Segment_Count => Rose.Words.Word_32 (Count),
+              Free_Pages    => Rose.Words.Word_32 (Pages),
+              Last_Entry    => Rose.Words.Word_32 (Last),
+              Last_Sequence => Rose.Words.Word_32 (Sequence));
+   end Space;
 
 end Mem.Page_Log;

@@ -339,7 +339,7 @@ package body Restore.Checkpoints is
       --  entry: one page each after the header page.
 
       declare
-         Count    : constant Natural := Natural'Max (Layout.Mem_Pages, 1) - 1;
+         Count    : constant Natural := Layout.Mem_Records;
          Table    : System.Address;
          Reserved : Boolean;
       begin
@@ -360,7 +360,7 @@ package body Restore.Checkpoints is
       end;
 
       Entry_Process_Count := 0;
-      for I in 1 .. Layout.Mem_Pages - 1 loop
+      for I in 1 .. Layout.Mem_Records loop
          if not Read (Reader, Location, Layout.Mem_First + I) then
             return;
          end if;
@@ -925,13 +925,13 @@ package body Restore.Checkpoints is
 
       --  The memory server's processes and their segments.
 
-      for I in 1 .. Layout.Mem_Pages - 1 loop
+      for I in 1 .. Layout.Mem_Records loop
          if not Read (Reader, Checkpoint, Layout.Mem_First + I) then
             Rose.Console_IO.Put
               ("restore: cannot read memory process record ");
             Rose.Console_IO.Put (I);
             Rose.Console_IO.Put (" of ");
-            Rose.Console_IO.Put (Layout.Mem_Pages - 1);
+            Rose.Console_IO.Put (Layout.Mem_Records);
             Rose.Console_IO.New_Line;
             return;
          end if;

@@ -18,6 +18,7 @@ OBJECTS= \
 	$(BUILDDIR)/mem-physical_map.o \
 	$(BUILDDIR)/mem-processes.o \
 	$(BUILDDIR)/mem-server.o \
+	$(BUILDDIR)/mem-segment_usage.o \
 	$(BUILDDIR)/mem-shared_pages.o \
 	$(BUILDDIR)/mem-virtual_map.o \
 	$(BUILDDIR)/rose.o \

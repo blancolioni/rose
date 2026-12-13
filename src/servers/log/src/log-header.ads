@@ -1,3 +1,5 @@
+with Rose.Checkpoints;
+
 private package Log.Header is
 
    --  The layout of the segmented log (ADR 0064). The log partition is
@@ -7,7 +9,8 @@ private package Log.Header is
    --  a summary page (Rose.Checkpoints.Summary_Page).
 
    Root_Magic  : constant Rose.Words.Word_64 := 16#524F_4F54_4C4F_4734#;
-   Entry_Magic : constant Rose.Words.Word_64 := 16#7E75_3634_A356_8547#;
+   Entry_Magic : constant Rose.Words.Word_64 :=
+                   Rose.Checkpoints.Log_Entry_Magic;
 
    --  The root says where the log's entries are, and which segments are
    --  free. A commit writes the copy that isn't the newest valid one, so
@@ -47,42 +50,11 @@ private package Log.Header is
       end record
      with Pack, Size => Log_Page_Bits;
 
-   --  An entry is a chain of segments. Its pages are the pages of its
-   --  segments, in order, not counting their summaries: element J of
-   --  Segments is Segment * 256 + Count, where Count is how many of the
-   --  segment's pages after its summary are the entry's, from its page 1
-   --  on. The header is written at commit, as the page after the last
-   --  segment's pages, and names the header of the entry before, or 0.
-   --  Page_Count is the number of the entry's pages, not counting the
-   --  header.
-   --
-   --  Start_Sequence is the root's Oldest_Sequence once the entry is
-   --  committed (#953).
+   --  An entry's header (Rose.Checkpoints.Log_Entry_Header), which the
+   --  memory server reads too.
 
-   Max_Entry_Segments : constant := (Log_Page_Size - 64) / 4;
+   subtype Entry_Header_Type is Rose.Checkpoints.Log_Entry_Header;
 
-   type Segment_Entry_Array is
-     array (1 .. Max_Entry_Segments) of Rose.Words.Word_32
-     with Pack, Size => Max_Entry_Segments * 32;
-
-   type Entry_Flags is new Rose.Words.Word_32;
-
-   Is_Active_Entry : constant Entry_Flags := 1;
-
-   type Entry_Header_Type is
-      record
-         Magic          : Rose.Words.Word_64 := Entry_Magic;
-         Version        : Rose.Words.Word_32 := Log_Version;
-         Flags          : Entry_Flags := 0;
-         Generation     : Rose.Words.Word_64 := 0;
-         Sequence       : Rose.Words.Word_64 := 0;
-         Previous       : Log_Location_Id := 0;
-         Page_Count     : Rose.Words.Word_64 := 0;
-         Start_Sequence : Rose.Words.Word_64 := 0;
-         Segment_Count  : Rose.Words.Word_32 := 0;
-         Reserved       : Rose.Words.Word_32 := 0;
-         Segments       : Segment_Entry_Array := (others => 0);
-      end record
-     with Pack, Size => Log_Page_Bits;
+   Max_Entry_Segments : constant := Rose.Checkpoints.Max_Entry_Segments;
 
 end Log.Header;
