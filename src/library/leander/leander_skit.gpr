@@ -1,0 +1,47 @@
+with "../../../rts/user/rose_rts.gpr";
+
+--  Skit, Leander's SKI combinator machine, as a library for programs built
+--  with the userland run-time system. It is a project of its own, rather
+--  than more source directories of leander.gpr, so that it can be compiled
+--  at -O2 while Leander stays at -Og (leander#277): every Leander program
+--  spends its time in Skit, and Skit compiles quickly whatever the level.
+--
+--  The sources are the git submodule skit/ (blancolioni/skit), with its
+--  Tagged_32 representation, a 32-bit word with 30-bit integers and
+--  floats: Leander in trellis needs no more precision than that.
+--
+--  leander.gpr imports this, and the top-level Makefile's leander-library
+--  target builds both, with ROSE_LEANDER_LIBRARY_BUILT=false.
+
+library project Leander_Skit is
+
+   Build_Dir := "../../../build/i686/user/skit";
+
+   for Languages use ("Ada");
+   for Source_Dirs use
+     ("skit/src",
+      "skit/src/representation/tagged_32");
+   for Object_Dir use Build_Dir & "/obj";
+   for Library_Dir use Build_Dir & "/lib";
+   for Library_Name use "skit";
+   for Library_Kind use "static";
+   for Externally_Built use external ("ROSE_LEANDER_LIBRARY_BUILT", "true");
+
+   package Builder is
+      for Global_Configuration_Pragmas use
+        "../../../projects/user-pragmas.config";
+      for Default_Switches ("ada") use
+        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/i686-rose");
+   end Builder;
+
+   --  As leander.gpr compiles Leander, but at -O2. Skit turns off the
+   --  run-time checks of the contracts that GNATprove proves, and keeps
+   --  the rest, which -gnata enables.
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-m32", "-fno-strict-aliasing", "-nostdlib", "-gnat2022",
+         "-gnatW8", "-gnata", "-gnatVa", "-gnatws", "-O2");
+   end Compiler;
+
+end Leander_Skit;
