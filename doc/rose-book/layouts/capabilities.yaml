@@ -69,6 +69,29 @@ diagrams:
           offset: 64
           fields: {Object Id: Object, Identifier: Identifier}
 
+  # A reply cap is never rescinded, so its second word is the number of
+  # the call that it answers (#1076).
+  reply-cap:
+    title: Reply capability layout
+    rows:
+      - - [4, "1101", const]
+        - [1, "1", const]
+        - [3, "0", const]
+        - [8, "0", const]
+        - [16, "0", const]
+      - - [32, Call Number]
+      - - [32, Caller Object Id]
+      - *identifier
+    check:
+      records:
+        - record: Rose.Capabilities.Layout.Capability_Header
+          fields: {Call Number: Rescinded_Count}
+        - record: Rose.Capabilities.Layout.Endpoint_Payload
+          offset: 64
+          fields: {Caller Object Id: Object, Identifier: Identifier}
+      values:
+        "1101": Rose.Capabilities.Layout.Reply_Cap
+
   page-object-cap:
     title: Page object capability layout
     rows:

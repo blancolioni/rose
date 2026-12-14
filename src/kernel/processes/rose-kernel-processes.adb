@@ -131,6 +131,15 @@ package body Rose.Kernel.Processes is
    --  it; nothing can be sent or invoked through it, and deleting it
    --  frees it (ADR 0032, #864).
 
+   function Waiting_Caller
+     (Pid    : Process_Id;
+      Layout : Rose.Capabilities.Layout.Capability_Layout)
+      return Process_Id;
+   --  The caller that the reply cap Layout, held by Pid, would answer
+   --  now: one that is blocked waiting for the reply to the call that
+   --  Layout is for. Null_Process_Id if there is none, as for a reply
+   --  cap for an earlier call, whose caller has gone on (#1076).
+
    procedure Wake_Waiting_Processes (Pid : Process_Id);
    --  Wake each process that is waiting on Pid, which is being killed,
    --  as if its call had failed: those blocked sending to it, and those
@@ -1096,14 +1105,9 @@ package body Rose.Kernel.Processes is
             then
                declare
                   Caller : constant Process_Id :=
-                    To_Process_Id
-                      (Rose.Capabilities.Layout.Object_Of (Layout));
+                    Waiting_Caller (Pid, Layout);
                begin
-                  if Caller /= Null_Process_Id
-                    and then Caller /= Pid
-                    and then Entry_Of (Caller).State = Blocked
-                    and then Entry_Of (Caller).Flags (Wait_Reply)
-                  then
+                  if Caller /= Null_Process_Id then
                      Wake_With_Error (Caller, Rose.Invocation.Closed);
 
                      --  The server that received the call may still have
@@ -2091,6 +2095,20 @@ package body Rose.Kernel.Processes is
       return Endpoint /= 0
         and then Entry_Of (Pid).Command_Endpoint = Endpoint;
    end Is_Command_Endpoint;
+
+   ---------------------
+   -- Is_Current_Call --
+   ---------------------
+
+   function Is_Current_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number)
+      return Boolean
+   is
+      use type Rose.Objects.Call_Number;
+   begin
+      return Entry_Of (Pid).Call_Number = Number;
+   end Is_Current_Call;
 
    -------------
    -- Is_Held --
@@ -3250,11 +3268,22 @@ package body Rose.Kernel.Processes is
       declare
          use Rose.Kernel.Derivations;
          use type Rose.Objects.Derivation_Id;
+         use type Rose.Capabilities.Layout.Capability_Type;
          Layout : Rose.Capabilities.Layout.Capability_Layout :=
                     Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
          Old_Id : constant Record_Id := Layout.Header.Derivation;
          New_Id : Record_Id := 0;
       begin
+
+         --  A reply cap has its call's number where other caps have their
+         --  rescinded count, and a rescind would make it a reply to no
+         --  call (#1076). Nothing else is checked against it, so there
+         --  is nothing to rescind.
+
+         if Layout.Header.Cap_Type = Rose.Capabilities.Layout.Reply_Cap then
+            return;
+         end if;
+
          if Old_Id = 0
            or else not Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap)
            or else not Is_Used (Derivation_Records, Old_Id)
@@ -3762,6 +3791,7 @@ package body Rose.Kernel.Processes is
    procedure Send_Reply
      (From_Process_Id : Process_Id;
       To_Process_Id   : Process_Id;
+      Number          : Rose.Objects.Call_Number;
       Params          : Rose.Invocation.Invocation_Record)
    is
       use Rose.Capabilities;
@@ -3778,6 +3808,13 @@ package body Rose.Kernel.Processes is
       end if;
 
       if not To.Flags (Wait_Reply) then
+         return;
+      end if;
+
+      --  A reply to an earlier call would arrive as the answer to this
+      --  one (#1076).
+
+      if not Is_Current_Call (To_Process_Id, Number) then
          return;
       end if;
 
@@ -4398,6 +4435,21 @@ package body Rose.Kernel.Processes is
       Rose.Boot.Console.New_Line;
    end Show_Address;
 
+   ----------------
+   -- Start_Call --
+   ----------------
+
+   procedure Start_Call
+     (Pid    : Process_Id;
+      Number : out Rose.Objects.Call_Number)
+   is
+      use type Rose.Objects.Call_Number;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      P.Call_Number := P.Call_Number + 1;
+      Number := P.Call_Number;
+   end Start_Call;
+
    ----------------------
    -- Start_Invocation --
    ----------------------
@@ -4817,6 +4869,17 @@ package body Rose.Kernel.Processes is
       Old_Entry.Oid := New_Oid;
       New_Entry.Oid := Old_Oid;
 
+      --  Reply caps name a process by its object id, so the call numbers
+      --  go with the ids, and a cap means the same call that it did.
+
+      declare
+         Old_Number : constant Rose.Objects.Call_Number :=
+                        Old_Entry.Call_Number;
+      begin
+         Old_Entry.Call_Number := New_Entry.Call_Number;
+         New_Entry.Call_Number := Old_Number;
+      end;
+
       --  The new version's own calls needed no exception, so its hold
       --  takes none: until Release_Calls, every call to it waits.
 
@@ -5113,6 +5176,31 @@ package body Rose.Kernel.Processes is
       Entry_Of (Pid).Flags (Wait_Reply) := True;
    end Wait_For_Reply;
 
+   --------------------
+   -- Waiting_Caller --
+   --------------------
+
+   function Waiting_Caller
+     (Pid    : Process_Id;
+      Layout : Rose.Capabilities.Layout.Capability_Layout)
+      return Process_Id
+   is
+      Caller : constant Process_Id :=
+                 To_Process_Id (Rose.Capabilities.Layout.Object_Of (Layout));
+   begin
+      if Caller /= Null_Process_Id
+        and then Caller /= Pid
+        and then Entry_Of (Caller).State = Blocked
+        and then Entry_Of (Caller).Flags (Wait_Reply)
+        and then Is_Current_Call
+                   (Caller, Rose.Capabilities.Layout.Call_Of (Layout))
+      then
+         return Caller;
+      else
+         return Null_Process_Id;
+      end if;
+   end Waiting_Caller;
+
    ----------------------------
    -- Wake_Waiting_Processes --
    ----------------------------
@@ -5146,14 +5234,9 @@ package body Rose.Kernel.Processes is
                then
                   declare
                      Caller : constant Process_Id :=
-                       To_Process_Id
-                         (Rose.Capabilities.Layout.Object_Of (Layout));
+                       Waiting_Caller (Pid, Layout);
                   begin
-                     if Caller /= Null_Process_Id
-                       and then Caller /= Pid
-                       and then Entry_Of (Caller).State = Blocked
-                       and then Entry_Of (Caller).Flags (Wait_Reply)
-                     then
+                     if Caller /= Null_Process_Id then
                         Wake_With_Error (Caller, Rose.Invocation.Closed);
                      end if;
                   end;

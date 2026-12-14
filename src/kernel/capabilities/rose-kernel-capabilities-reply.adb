@@ -20,10 +20,21 @@ package body Rose.Kernel.Capabilities.Reply is
       To_Pid   : constant Rose.Kernel.Processes.Process_Id :=
                    Rose.Kernel.Processes.To_Process_Id
                      (Rose.Capabilities.Layout.Object_Of (Cap));
+      Number   : constant Rose.Objects.Call_Number :=
+                   Rose.Capabilities.Layout.Call_Of (Cap);
    begin
+
+      --  A reply to a caller that has gone, or to a call that its caller
+      --  has gone on from, is dropped, and the server sees success, as it
+      --  would if the caller had been given it (#1076). Nothing is
+      --  unmapped for it: the server's slots for the caller may be its
+      --  next call's.
+
       if To_Pid = Rose.Kernel.Processes.Null_Process_Id
-        or else not Rose.Kernel.Processes.Is_Blocked_On_Reply (To_Pid)
+        or else not Rose.Kernel.Processes.Is_Current_Call (To_Pid, Number)
       then
+         null;
+      elsif not Rose.Kernel.Processes.Is_Blocked_On_Reply (To_Pid) then
          Rose.Boot.Console.Put ("reply-cap: ");
          Rose.Kernel.Processes.Debug.Put (From_Pid);
          Rose.Boot.Console.Put (" -> ");
@@ -41,7 +52,7 @@ package body Rose.Kernel.Capabilities.Reply is
          end if;
          Rose.Kernel.Processes.Unmap_Invocation_Buffer (From_Pid, To_Pid);
          Rose.Kernel.Processes.Send_Reply
-           (From_Pid, To_Pid, Params.all);
+           (From_Pid, To_Pid, Number, Params.all);
       end if;
    end Handle;
 

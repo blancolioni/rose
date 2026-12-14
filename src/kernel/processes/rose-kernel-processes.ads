@@ -182,6 +182,18 @@ package Rose.Kernel.Processes is
 
    procedure Wait_For_Reply (Pid : Process_Id);
 
+   procedure Start_Call
+     (Pid    : Process_Id;
+      Number : out Rose.Objects.Call_Number);
+   --  Number a new call by the process Pid, for its reply cap. A reply
+   --  through a cap for any earlier call is dropped (#1076).
+
+   function Is_Current_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number)
+      return Boolean;
+   --  Whether Number is the number of the process's latest call.
+
    function Create_Endpoint
      (Pid        : Process_Id;
       Endpoint   : Rose.Objects.Endpoint_Id)
@@ -257,7 +269,11 @@ package Rose.Kernel.Processes is
    procedure Send_Reply
      (From_Process_Id : Process_Id;
       To_Process_Id   : Process_Id;
+      Number          : Rose.Objects.Call_Number;
       Params          : Rose.Invocation.Invocation_Record);
+   --  Reply to the process To_Process_Id, if it is waiting for the reply
+   --  to its call Number. A reply to an earlier call is dropped: the
+   --  caller has gone on to another (#1076).
 
    procedure Wait_For_Receiver
      (Waiting_Process_Id   : Process_Id;
@@ -961,6 +977,11 @@ private
          Handled_Signals   : Rose.Words.Word_32 := 0;
          --  Bit N is set if the process handles the named signal N
          --  (Handle_Signal, #1075).
+         Call_Number       : Rose.Objects.Call_Number := 0;
+         --  The number of the process's latest call that made a reply
+         --  cap. The cap carries it, and a reply is delivered only if
+         --  it still matches, so that a reply to an earlier call can't
+         --  answer this one (#1076).
          Orphan_Replies     : Orphan_Reply_Array := (others => 0);
          Orphan_Reply_Count : Natural := 0;
          --  The reply caps that Resume_Restored_Process deleted, which
