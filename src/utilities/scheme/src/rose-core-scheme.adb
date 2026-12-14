@@ -4,21 +4,37 @@
 --
 --  The machine lives in this process's heap, which Rose's checkpoints
 --  keep, so what is defined in a scheme left running survives a restart.
+--
+--  The loop is a Commands.Interpreter (ADR 0063, #1577): Execute runs
+--  the forms that a line finishes, and the terminal front end,
+--  Rose.Line_Editors, reads the lines at the console, with Tab completing
+--  the names the top level can write. Until sessions start an interpreter
+--  and the front end apart (#1576), the front end runs here, and calls
+--  the interpreter in this process. With QUIET, scheme reads standard
+--  input itself, for a program piped into it.
 
+with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Indefinite_Vectors;
 with Ada.Exceptions;
+with Ada.Streams;
 with Ada.Strings.UTF_Encoding.Wide_Wide_Strings;
 with Ada.Strings.Unbounded;
 with Ada.Wide_Wide_Text_IO;
 
 with Raven;
 
+with Rose.Capabilities;
 with Rose.Command_Line;
+with Rose.Interfaces.Commands.Interpreter;
+with Rose.Interfaces.Streams.Writer;
+with Rose.Line_Editors;
 
 with Scheme_Forms;
 
 procedure Rose.Core.Scheme
-  (Raven_Library : in out
+  (Console       : in out
+     Rose.Interfaces.Screens.Terminal.Terminal_Object'Class;
+   Raven_Library : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class;
    Heap          : Natural := 1048576;
    Step_Limit    : Natural := 10000000;
@@ -33,9 +49,14 @@ is
    use Ada.Strings.Unbounded;
 
    package Text renames Ada.Wide_Wide_Text_IO;
+   package Interpreters renames Rose.Interfaces.Commands.Interpreter;
+   package Writers renames Rose.Interfaces.Streams.Writer;
 
    package Form_Vectors is
      new Ada.Containers.Indefinite_Vectors (Positive, String);
+
+   package Name_Sets is
+     new Ada.Containers.Indefinite_Ordered_Sets (String);
 
    function Decode (S : String) return Wide_Wide_String
      renames Ada.Strings.UTF_Encoding.Wide_Wide_Strings.Decode;
@@ -51,15 +72,26 @@ is
      & " (scheme lazy))";
    --  What a program at the prompt has from the start.
 
-   --  The machine's host: what a form writes goes to standard output,
-   --  what goes wrong to standard error, and read-char reads standard
-   --  input. It is also how the loop knows whether a form's output
-   --  ended in the middle of a line, which the next prompt mustn't
-   --  follow on.
+   LF : constant Wide_Wide_Character := Wide_Wide_Character'Val (10);
+
+   --  The machine's host: what a form writes, and what goes wrong, goes
+   --  to the writer that Execute was given, or with QUIET, to standard
+   --  output and standard error; read-char reads standard input. It is
+   --  also how the loop knows whether a form's output ended in the
+   --  middle of a line, which the next prompt mustn't follow on, and
+   --  whether a line reported an error.
+
+   Buffer_Size : constant := 1024;
+   --  What the host writes at once: a call carries at most 4096 bytes
+   --  (#1347), and a character is at most four of them.
 
    type Console_Host is new Raven.IO_Interface with
       record
+         Writer       : access Writers.Writer_Object'Class;
+         Buffer       : String (1 .. Buffer_Size);
+         Last         : Natural := 0;
          Line_Started : Boolean := False;
+         Errors       : Boolean := False;
       end record;
 
    overriding procedure Put
@@ -75,6 +107,15 @@ is
       Ch        : out Wide_Wide_Character;
       Available : out Boolean);
 
+   procedure Flush (This : in out Console_Host'Class);
+   --  Write what is buffered for the writer.
+
+   procedure Write
+     (This : in out Console_Host'Class;
+      Ch   : Wide_Wide_Character);
+   --  Buffer Ch for the writer, and write the buffer at the end of a
+   --  line, or when it is full.
+
    Host : aliased Console_Host;
 
    procedure Fail (Message : String) with No_Return;
@@ -89,8 +130,7 @@ is
    procedure End_Line is
    begin
       if Host.Line_Started then
-         Text.New_Line;
-         Host.Line_Started := False;
+         Host.Put (LF);
       end if;
    end End_Line;
 
@@ -102,6 +142,26 @@ is
    begin
       raise Rose.Command_Line.Command_Failed with Message;
    end Fail;
+
+   -----------
+   -- Flush --
+   -----------
+
+   procedure Flush (This : in out Console_Host'Class) is
+      use Ada.Streams;
+      Bytes : Stream_Element_Array (1 .. Stream_Element_Offset (This.Last));
+   begin
+      if This.Last = 0 or else This.Writer = null then
+         return;
+      end if;
+
+      for Index in 1 .. This.Last loop
+         Bytes (Stream_Element_Offset (Index)) :=
+           Character'Pos (This.Buffer (Index));
+      end loop;
+      This.Last := 0;
+      This.Writer.Write (Bytes);
+   end Flush;
 
    ---------
    -- Get --
@@ -130,12 +190,13 @@ is
       Ch   : Wide_Wide_Character)
    is
    begin
-      if Ch = Wide_Wide_Character'Val (10) then
+      This.Line_Started := Ch /= LF;
+      if This.Writer /= null then
+         Write (This, Ch);
+      elsif Ch = LF then
          Text.New_Line;
-         This.Line_Started := False;
       else
          Text.Put (Ch);
-         This.Line_Started := True;
       end if;
    end Put;
 
@@ -147,14 +208,37 @@ is
      (This : in out Console_Host;
       Ch   : Wide_Wide_Character)
    is
-      pragma Unreferenced (This);
    begin
-      if Ch = Wide_Wide_Character'Val (10) then
+      This.Errors := True;
+      if This.Writer /= null then
+         This.Line_Started := Ch /= LF;
+         Write (This, Ch);
+      elsif Ch = LF then
          Text.New_Line (Text.Standard_Error);
       else
          Text.Put (Text.Standard_Error, Ch);
       end if;
    end Put_Error;
+
+   -----------
+   -- Write --
+   -----------
+
+   procedure Write
+     (This : in out Console_Host'Class;
+      Ch   : Wide_Wide_Character)
+   is
+      Bytes : constant String := Encode ([Ch]);
+   begin
+      if This.Last + Bytes'Length > Buffer_Size then
+         Flush (This);
+      end if;
+      This.Buffer (This.Last + 1 .. This.Last + Bytes'Length) := Bytes;
+      This.Last := This.Last + Bytes'Length;
+      if Ch = LF then
+         Flush (This);
+      end if;
+   end Write;
 
 begin
    if Heap = 0 then
@@ -181,6 +265,60 @@ begin
       --  in its own text: the loop keeps it, as a port does in R7RS
       --  (section 2.1), and puts it in front of each form it applies to.
 
+      type Scheme_Interpreter is
+        limited new Interpreters.Interpreter_Object with
+         record
+            Ended      : Boolean := False;
+            Start      : Natural := 0;
+            Candidates : Form_Vectors.Vector;
+         end record;
+      --  The loop as an interpreter. After End_Of_Input, Execute returns
+      --  Finished. Complete keeps the names that match, in order, and
+      --  where the name being completed starts.
+
+      overriding function Interpreter_Cap
+        (Item : in out Scheme_Interpreter)
+         return Rose.Capabilities.Capability
+      is (Rose.Capabilities.Null_Capability);
+
+      overriding function Execute
+        (Item   : in out Scheme_Interpreter;
+         Line   : String;
+         Output : in out Writers.Writer_Object'Class)
+         return Interpreters.Execute_Result;
+
+      overriding function Prompt
+        (Item : in out Scheme_Interpreter)
+         return String
+      is (if Length (Pending) = 0 then "> " else ". ");
+
+      overriding function Complete
+        (Item   : in out Scheme_Interpreter;
+         Line   : String;
+         Cursor : Natural)
+         return Natural;
+
+      overriding function Completion_Start
+        (Item : in out Scheme_Interpreter)
+         return Natural
+      is (Item.Start);
+
+      overriding function Candidate
+        (Item  : in out Scheme_Interpreter;
+         Index : Positive)
+         return String
+      is (Item.Candidates (Index));
+
+      overriding function Candidate_Suffix
+        (Item  : in out Scheme_Interpreter;
+         Index : Positive)
+         return String
+      is (" ");
+
+      overriding procedure Discard (Item : in out Scheme_Interpreter);
+
+      overriding procedure End_Of_Input (Item : in out Scheme_Interpreter);
+
       procedure Evaluate (Form : String);
       --  Evaluate Form, and write its value, or what went wrong.
 
@@ -188,8 +326,92 @@ begin
       --  Evaluate each form that Pending ends, and keep what follows the
       --  last of them.
 
+      function Is_Delimiter (Ch : Character) return Boolean
+      is (Ch in ' ' | ASCII.HT | '(' | ')' | '[' | ']' | '"' | ';'
+               | ''' | '`' | ',' | '|' | '#');
+      --  Whether Ch ends a name, for completion.
+
       procedure Report (Message : String);
-      --  Write Message as an error, on standard error.
+      --  Write Message as an error.
+
+      --------------
+      -- Complete --
+      --------------
+
+      overriding function Complete
+        (Item   : in out Scheme_Interpreter;
+         Line   : String;
+         Cursor : Natural)
+         return Natural
+      is
+         Start : Natural := Natural'Min (Cursor, Line'Length);
+         Found : Name_Sets.Set;
+      begin
+         while Start > 0
+           and then not Is_Delimiter (Line (Line'First + Start - 1))
+         loop
+            Start := Start - 1;
+         end loop;
+
+         Item.Start := Start;
+         Item.Candidates.Clear;
+
+         declare
+            Prefix : constant String :=
+                       Line (Line'First + Start .. Line'First + Cursor - 1);
+
+            procedure Add (Name : String);
+
+            ---------
+            -- Add --
+            ---------
+
+            procedure Add (Name : String) is
+            begin
+               if Name'Length >= Prefix'Length
+                 and then Name (Name'First .. Name'First + Prefix'Length - 1)
+                            = Prefix
+               then
+                  Found.Include (Name);
+               end if;
+            end Add;
+
+         begin
+
+            --  Every name the top level can write starts with nothing, and
+            --  a list of hundreds helps no one.
+
+            if Prefix'Length = 0 then
+               return 0;
+            end if;
+
+            VM.Iterate_Names (Add'Access);
+         end;
+
+         for Name of Found loop
+            Item.Candidates.Append (Name);
+         end loop;
+         return Natural (Item.Candidates.Length);
+      end Complete;
+
+      -------------
+      -- Discard --
+      -------------
+
+      overriding procedure Discard (Item : in out Scheme_Interpreter) is
+         pragma Unreferenced (Item);
+      begin
+         Pending := Null_Unbounded_String;
+      end Discard;
+
+      ------------------
+      -- End_Of_Input --
+      ------------------
+
+      overriding procedure End_Of_Input (Item : in out Scheme_Interpreter) is
+      begin
+         Item.Ended := True;
+      end End_Of_Input;
 
       --------------
       -- Evaluate --
@@ -210,7 +432,10 @@ begin
          VM.Evaluate (if Fold_Case then "#!fold-case " & Form else Form);
          if not Quiet and then VM.Kind (1) /= Raven.Nil_Kind then
             End_Line;
-            Text.Put_Line (Decode (VM.Show_Slot (1)));
+            for Ch of Decode (VM.Show_Slot (1)) loop
+               Host.Put (Ch);
+            end loop;
+            Host.Put (LF);
          end if;
       exception
          when Raven.Step_Limit_Exceeded =>
@@ -258,6 +483,38 @@ begin
          Pending := Null_Unbounded_String;
       end Evaluate_Pending;
 
+      -------------
+      -- Execute --
+      -------------
+
+      overriding function Execute
+        (Item   : in out Scheme_Interpreter;
+         Line   : String;
+         Output : in out Writers.Writer_Object'Class)
+         return Interpreters.Execute_Result
+      is
+      begin
+         if Item.Ended then
+            return Interpreters.Finished;
+         end if;
+
+         Host.Writer := Output'Unchecked_Access;
+         Host.Errors := False;
+         Append (Pending, Line & ASCII.LF);
+         Evaluate_Pending;
+         End_Line;
+         Flush (Host);
+         Host.Writer := null;
+
+         if Length (Pending) > 0 then
+            return Interpreters.More;
+         elsif Host.Errors then
+            return Interpreters.Failed;
+         else
+            return Interpreters.Done;
+         end if;
+      end Execute;
+
       ------------
       -- Report --
       ------------
@@ -265,7 +522,11 @@ begin
       procedure Report (Message : String) is
       begin
          End_Line;
-         Text.Put_Line (Text.Standard_Error, Decode ("error: " & Message));
+         for Ch of Decode ("error: " & Message) loop
+            Host.Put_Error (Ch);
+         end loop;
+         Host.Put_Error (LF);
+         Host.Line_Started := False;
       end Report;
 
    begin
@@ -277,30 +538,33 @@ begin
 
       VM.Set_Step_Limit (Step_Limit);
 
-      if not Quiet then
+      if Quiet then
+
+         --  A program on standard input: no prompt, and no values.
+
+         loop
+            begin
+               Append (Pending, Encode (Text.Get_Line) & ASCII.LF);
+            exception
+               when Text.End_Error =>
+                  exit;
+            end;
+
+            Evaluate_Pending;
+         end loop;
+         End_Line;
+      else
          Text.Put_Line
            (Decode (Raven.Version_String & ", heap of" & Heap'Image
                     & " cells"));
+
+         declare
+            Interpreter : Scheme_Interpreter;
+         begin
+            Rose.Line_Editors.Run (Console, Interpreter);
+         end;
       end if;
 
-      loop
-         if not Quiet then
-            End_Line;
-            Text.Put (if Length (Pending) = 0 then "> " else ". ");
-            Text.Flush;
-         end if;
-
-         begin
-            Append (Pending, Encode (Text.Get_Line) & ASCII.LF);
-         exception
-            when Text.End_Error =>
-               exit;
-         end;
-
-         Evaluate_Pending;
-      end loop;
-
-      End_Line;
       VM.Close_VM;
    end;
 end Rose.Core.Scheme;
