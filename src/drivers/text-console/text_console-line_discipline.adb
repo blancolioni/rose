@@ -230,11 +230,12 @@ package body Text_Console.Line_Discipline is
 
             when ETX =>
 
-               --  Discard the line. Once ADR 0006 is implemented, this
-               --  also sends Interrupt to the job that is reading.
+               --  Discard the line, and send Interrupt to the job that
+               --  reads (ADR 0006, #1076).
 
                Truncate (Line_Start);
                Echo ("^C" & Character'Val (10));
+               Interrupt;
 
             when EOT =>
 

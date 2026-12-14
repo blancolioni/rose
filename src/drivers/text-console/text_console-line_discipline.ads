@@ -5,6 +5,9 @@ with Rose.Keys;
 generic
    with procedure Put (Text : String);
    --  Write Text to the console's screen: the echo of what is typed.
+   with procedure Interrupt;
+   --  Ctrl-C was typed with line editing on: send Interrupt to the job
+   --  that reads (#1076).
 package Text_Console.Line_Discipline is
 
    --  The console's line discipline (#397, #454, #734). With line editing

@@ -58,4 +58,11 @@ interface Screens.Terminal : Streams.Stream is
    procedure Disable_Echo;
    --  Don't echo what is typed, for example while a password is typed.
 
+   procedure Set_Interrupt (Signal : Capability);
+   --  Invoke Signal, a signal cap, when Ctrl-C is typed with line editing
+   --  on, in place of the cap set before (#1076). The null cap sets none.
+   --  This is how the shell makes Ctrl-C interrupt the foreground job.
+   --  A console ignores Ctrl-C while it is locked, and the terminal of
+   --  its lock screen ignores Set_Interrupt.
+
 end Screens.Terminal;
