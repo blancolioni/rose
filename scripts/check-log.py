@@ -46,7 +46,15 @@ src/library/kernelapi/devices/rose-devices-gpt.adb.
 Usage: check-log.py [-v] IMAGE
 
 With -v, it also lists the processes in each entry's kernel tables and
-its index pages, and counts each segment's tags.
+its index pages, and counts each segment's tags.  At the end it lists
+each segment that isn't free, as
+
+    segment SEGMENT holds entry SEQUENCE, LIVE live pages
+
+where SEQUENCE is from the segment's summary, and LIVE is from the table
+of segment usage in the last entry's memory tables (ADR 0064, section
+5), or "?" if that entry has no such table.  scripts/test-log-clean
+reads these lines.
 
 Exits with status 1 if the image has no valid log, or if any entry is
 inconsistent.
@@ -1258,6 +1266,20 @@ def main():
                       % (len(outside), "" if len(outside) == 1 else "s",
                          pid, virtual, at))
                 failures += 1
+
+        if args.verbose:
+            usage = (last_info or {}).get("usage")
+            for segment in range(1, root.segment_count):
+                if root.is_free(segment):
+                    continue
+                summary = log.page(segment * SEGMENT_PAGES)
+                held = (u64(summary, 8)
+                        if u64(summary, 0) == SUMMARY_MAGIC else 0)
+                live = (str(usage[segment][0])
+                        if usage is not None and segment < len(usage)
+                        else "?")
+                print("segment %d holds entry %d, %s live pages"
+                      % (segment, held, live))
 
         if checkpoint:
             print("restore reads the entry at %d, and loads %d shared "
