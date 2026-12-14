@@ -13,6 +13,9 @@ package body Rose.System_Calls is
    Local_Create_Signal : Rose.Capabilities.Capability := 0;
    --  The Create_Signal cap given to Use_Capabilities (#708).
 
+   Local_Handle_Signal : Rose.Capabilities.Capability := 0;
+   --  The Handle_Signal cap given to Use_Capabilities (#1075).
+
    Have_Invoke_Buffer : Boolean := False;
    Invoke_Buffer_Addr : System.Address := System.Null_Address;
    Invoke_Buffer_Len  : System.Storage_Elements.Storage_Count := 0;
@@ -465,6 +468,28 @@ package body Rose.System_Calls is
          return Word_64 (Sent_Word (Params, Index));
       end if;
    end Get_Word_64;
+
+   -------------------------
+   -- Handle_Named_Signal --
+   -------------------------
+
+   function Handle_Named_Signal
+     (Bit : Natural)
+      return Boolean
+   is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Local_Handle_Signal = 0 or else Bit > 7 then
+         return False;
+      end if;
+
+      Initialize_Send (Params, Local_Handle_Signal);
+      Send_Word (Params, Rose.Words.Word (Bit));
+      Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error);
+   end Handle_Named_Signal;
 
    -----------------
    -- Have_Buffer --
@@ -1208,6 +1233,8 @@ package body Rose.System_Calls is
      (Create_Endpoint, Delete_Cap, Rescind_Cap : Rose.Capabilities.Capability
       := Rose.Capabilities.Null_Capability;
       Create_Signal : Rose.Capabilities.Capability
+      := Rose.Capabilities.Null_Capability;
+      Handle_Signal : Rose.Capabilities.Capability
       := Rose.Capabilities.Null_Capability)
    is
 
@@ -1239,6 +1266,9 @@ package body Rose.System_Calls is
       Use_Cap (Rescind_Cap, Rose.System_Calls.Rescind_Cap);
       if Create_Signal /= 0 then
          Local_Create_Signal := Create_Signal;
+      end if;
+      if Handle_Signal /= 0 then
+         Local_Handle_Signal := Handle_Signal;
       end if;
    end Use_Capabilities;
 

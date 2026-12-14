@@ -278,7 +278,7 @@ A call waits until its receiver receives, so a process can't tell another that s
 A signal can (ADR 0006, #708):
 
 * *Each process has 32 signal bits,* saved in checkpoints with the rest of the process.
-  Bits 8 to 31 are its own; bits 0 to 7 are for named signals, which aren't implemented yet.
+  Bits 8 to 31 are its own; bits 0 to 7 are the named signals, which the system defines (below).
 * *A signal capability sets one bit of one process.*
   It is a process capability on the signal endpoint, with the bit as its identifier.
   Invoking it sets the bit and never waits, whatever the process is doing, and there is no reply.
@@ -290,6 +290,33 @@ A signal can (ADR 0006, #708):
   One that is waiting for a reply is told when it next receives.
 * *`Rose.Server` calls a handler for each bit*, registered with `Set_Signal_Handler`.
   The first handler attaches `Signalled` to the server, and a server with none sees no change.
+
+=== Named signals
+
+Bits 0 to 7 are the named signals, each defined once, with its bit, in `Rose.Signals` (ADR 0006, section 2; #1075).
+
+[cols="1,1,3",options="header"]
+|===
+| Signal | If not handled | Meaning
+
+| `Interrupt` | end the process | Ctrl-C: stop what you are doing.
+| `Terminate` | end the process | Please exit.
+| `Stop` | suspend the process | Ctrl-Z. Not sent yet (#1622).
+| `Restored` | ignore | The process has been restored. Not sent yet (#1077).
+|===
+
+The other named bits are reserved.
+
+* *A process says which named signals it handles* with the meta capability's Handle Signal endpoint, whose capability init grants for `handle-signal`.
+  `Rose.Server.Set_Signal_Handler` calls it for a named signal, through the capability given to `Rose.System_Calls.Use_Capabilities`.
+  For now the kernel accepts only `Terminate`: a handled `Interrupt` cancels the process's call (#1076), which isn't built yet.
+* *A named signal that the process handles* sets its bit, which the process is told of as it is of its own bits.
+* *One that it doesn't handle has its default action,* and its bit isn't set.
+  `Interrupt` and `Terminate` end the process as its own exit does, so that the memory server frees it.
+  A call to a process that has ended fails at once, even before the memory server has freed it.
+* *Whoever holds the process's kernel capability makes the signal capabilities for its named signals,* with `Kernel_Process.Signal_Cap`.
+  That is the memory server, which gives them to the process's launcher through `Process_Control.Signal_Cap`.
+  There are capabilities only for `Interrupt` and `Terminate`.
 
 == Operations on Capabilities
 

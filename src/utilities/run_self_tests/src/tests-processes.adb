@@ -6,7 +6,9 @@ with System.Storage_Elements;
 
 with Rose.Capabilities;
 with Rose.Invocation;
+with Rose.Signals;
 with Rose.System_Calls;
+with Rose.Words;
 
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
@@ -144,13 +146,14 @@ package body Tests.Processes is
       end if;
 
       --  The launcher holds the probe's Process_Control cap, not the
-      --  probe's own Process cap (#99). Process_Control has three
-      --  operations, Published_Interface, Destroy and Get_Object_Id, so
-      --  the cap answers for the third but not for a fourth: it can't
-      --  change the probe's segments, or exit or publish as the probe.
+      --  probe's own Process cap (#99). Process_Control has four
+      --  operations, Published_Interface, Destroy, Get_Object_Id and
+      --  Signal_Cap, so the cap answers for the fourth but not for a
+      --  fifth: it can't change the probe's segments, or exit or publish
+      --  as the probe.
 
-      if not Answers (First.Process_Control_Cap, 2)
-        or else Answers (First.Process_Control_Cap, 3)
+      if not Answers (First.Process_Control_Cap, 3)
+        or else Answers (First.Process_Control_Cap, 4)
       then
          return Fail ("the launcher holds more than a Process_Control cap");
       end if;
@@ -292,5 +295,144 @@ package body Tests.Processes is
 
       return True;
    end Process_Limit_Test;
+
+   -----------------
+   -- Signal_Test --
+   -----------------
+
+   function Signal_Test return Boolean is
+      Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Tests.Registry.Launcher ("process_probe").all;
+
+      function Launch_Probe
+        return Rose.Interfaces.Processes.Process_Control
+          .Process_Control_Object'Class
+      is (Launcher.Launch (Rose.System_Calls.Own_Bank.Cap));
+
+      procedure Send (Signal_Cap : Rose.Capabilities.Capability);
+      --  Invoke Signal_Cap, which sends its signal, and never waits.
+
+      function Refused
+        (Control : in out Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class;
+         Signal  : Rose.Words.Word_32)
+         return Boolean;
+      --  True if Control gives no cap for Signal.
+
+      -------------
+      -- Refused --
+      -------------
+
+      function Refused
+        (Control : in out Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class;
+         Signal  : Rose.Words.Word_32)
+         return Boolean
+      is
+      begin
+         Rose.System_Calls.Delete_Cap (Control.Signal_Cap (Signal));
+         return False;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            return True;
+      end Refused;
+
+      ----------
+      -- Send --
+      ----------
+
+      procedure Send (Signal_Cap : Rose.Capabilities.Capability) is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send (Params, Signal_Cap);
+         Rose.System_Calls.Invoke_Capability (Params);
+      end Send;
+
+   begin
+      Ada.Text_IO.Put ("Signal test");
+
+      --  A probe that hasn't been asked its name doesn't handle
+      --  Terminate, which ends it.
+
+      declare
+         Control : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class := Launch_Probe;
+         Probe   : Rose.Interfaces.Common.Named.Client.Named_Client;
+         Signal  : constant Rose.Capabilities.Capability :=
+                     Control.Signal_Cap (Rose.Signals.Terminate_Signal);
+      begin
+         Probe.Open (Control.Published_Interface);
+         Send (Signal);
+
+         begin
+            Ada.Text_IO.Put (" " & Probe.Name);
+            return Fail ("the probe answers after Terminate");
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         Rose.System_Calls.Delete_Cap (Signal);
+      end;
+
+      --  Once asked its name, a probe handles Terminate: its handler
+      --  runs, it says that it is terminating, and then it exits.
+
+      declare
+         Control : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class := Launch_Probe;
+         Probe   : Rose.Interfaces.Common.Named.Client.Named_Client;
+         Signal  : constant Rose.Capabilities.Capability :=
+                     Control.Signal_Cap (Rose.Signals.Terminate_Signal);
+      begin
+         Probe.Open (Control.Published_Interface);
+
+         if Probe.Name /= "probe" then
+            return Fail ("the probe doesn't work");
+         end if;
+
+         Send (Signal);
+
+         begin
+            if Probe.Name /= "terminating" then
+               return Fail ("the probe's Terminate handler didn't run");
+            end if;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               return Fail ("Terminate ended a probe that handles it");
+         end;
+
+         begin
+            Ada.Text_IO.Put (" " & Probe.Name);
+            return Fail ("the probe answers after it exited");
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         Rose.System_Calls.Delete_Cap (Signal);
+      end;
+
+      --  Restored is the kernel's alone to send (#1077), and Stop waits
+      --  for suspension (#1622), so a launcher gets no cap for either.
+
+      declare
+         Control : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class := Launch_Probe;
+      begin
+         if not Refused (Control, Rose.Signals.Restored_Signal) then
+            return Fail ("the launcher got a cap for Restored");
+         end if;
+         if not Refused (Control, Rose.Signals.Stop_Signal) then
+            return Fail ("the launcher got a cap for Stop");
+         end if;
+         if not Refused (Control, Rose.Signals.First_Own_Signal) then
+            return Fail ("the launcher got a cap for the probe's own bit");
+         end if;
+         Control.Destroy;
+      end;
+
+      return True;
+   end Signal_Test;
 
 end Tests.Processes;

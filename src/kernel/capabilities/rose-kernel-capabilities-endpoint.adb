@@ -69,6 +69,16 @@ package body Rose.Kernel.Capabilities.Endpoint is
          return;
       end if;
 
+      --  A process that has ended is Killed until mem frees it
+      --  (Exit_Process), and takes no calls meanwhile: a call would wait
+      --  for ever. A named signal ends a process while others hold its
+      --  caps (#1075).
+
+      if Current_State (Pid) = Killed then
+         Return_Error (Params, Rose.Invocation.Invalid_Capability);
+         return;
+      end if;
+
       if not Is_Valid_Endpoint_Index (Pid, Endpoint_Index) then
          Rose.Boot.Console.Put ("endpoint-cap: invalid endpoint ");
          Rose.Boot.Console.Put (Rose.Words.Word_8 (Endpoint_Index));

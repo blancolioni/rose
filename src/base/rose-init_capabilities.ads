@@ -127,7 +127,12 @@ package Rose.Init_Capabilities is
    --  Reads the caps that a process holds (Rose.Cap_Readings): init gives
    --  it to the observe server (ADR 0054, section 3; #1266).
 
-   Last_Cap               : constant := 44;
+   Handle_Signal_Cap      : constant := 45;
+   --  Says which named signals the caller handles (Rose.Signals, ADR
+   --  0006, section 2; #1075). Init grants it to any program that asks
+   --  for handle-signal, as it grants create-signal.
+
+   Last_Cap               : constant := 45;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;

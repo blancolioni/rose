@@ -1,4 +1,5 @@
 with Rose.Boot.Console;
+with Rose.Signals;
 with Rose.Words;
 
 with Rose.Kernel.Debug;
@@ -49,14 +50,16 @@ package body Rose.Kernel.Capabilities.Processes is
                      Endpoint : Rose.Objects.Endpoint_Index;
                   end record;
 
-               Endpoints : constant array (Natural range 0 .. 4)
+               Endpoints : constant array (Natural range 0 .. 5)
                  of Subprogram_Endpoint :=
                    [(Process_Cap, Get_Name_Endpoint),
                     (Process_Cap, Kill_Process_Endpoint),
                     (Meta_Cap, Meta.Get_Object_Id_Endpoint),
                     (Process_Cap, Resume_Process_Endpoint),
-                    (Process_Cap, Faulted_Process_Endpoint)];
-               --  Name, Destroy, Get_Object_Id, Resume, Fault.
+                    (Process_Cap, Faulted_Process_Endpoint),
+                    (Process_Cap, Named_Signal_Cap_Endpoint)];
+               --  Name, Destroy, Get_Object_Id, Resume, Fault,
+               --  Signal_Cap.
 
                Sent  : constant Natural := Sent_Word_Count (Params.all);
                First : Natural := 0;
@@ -127,14 +130,81 @@ package body Rose.Kernel.Capabilities.Processes is
          when Signal_Process_Endpoint =>
 
             --  The sender goes on at once, whatever the process is doing
-            --  (ADR 0006).
+            --  (ADR 0006), unless the signal ended the sender itself.
 
-            Rose.Kernel.Processes.Raise_Signal
-              (Pid, Natural (Rose.Capabilities.Layout.Identifier_Of (Cap)));
-            Params.Control.Flags :=
-              (Rose.Invocation.Reply => True, others => False);
-            Rose.Kernel.Processes.Set_Current_State
-              (Current_Pid, Rose.Kernel.Processes.Ready);
+            declare
+               use type Rose.Objects.Capability_Identifier;
+               use all type Rose.Kernel.Processes.Process_State;
+               Bit : constant Rose.Objects.Capability_Identifier :=
+                       Rose.Capabilities.Layout.Identifier_Of (Cap);
+            begin
+               if Bit <= Rose.Signals.Last_Signal then
+                  Rose.Kernel.Processes.Send_Signal (Pid, Natural (Bit));
+               end if;
+
+               if Rose.Kernel.Processes.Current_State (Current_Pid)
+                 not in Available | Killed
+               then
+                  Params.Control.Flags :=
+                    (Rose.Invocation.Reply => True, others => False);
+                  Rose.Kernel.Processes.Set_Current_State
+                    (Current_Pid, Rose.Kernel.Processes.Ready);
+               end if;
+            end;
+
+         when Named_Signal_Cap_Endpoint =>
+
+            --  A signal cap for one of the process's named signals, for
+            --  whoever holds its kernel cap: mem, which gives it to the
+            --  process's launcher (ADR 0006, section 6; #1075). Restored
+            --  is the kernel's alone to send (#1077), and Stop waits for
+            --  suspension (#1622).
+
+            declare
+               use Rose.Capabilities, Rose.Capabilities.Layout;
+               use Rose.Invocation;
+               use type Rose.Words.Word;
+               New_Cap : Capability;
+            begin
+               if not Params.Control.Flags (Send_Words)
+                 or else Params.Data (0) not in
+                   Rose.Words.Word (Rose.Signals.Interrupt_Signal)
+                   | Rose.Words.Word (Rose.Signals.Terminate_Signal)
+               then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Request_Error);
+                  return;
+               end if;
+
+               New_Cap := Rose.Kernel.Processes.Create_Cap (Current_Pid);
+               if New_Cap = Null_Capability then
+                  Rose.Kernel.Processes.Return_Error
+                    (Params, Out_Of_Capabilities);
+                  return;
+               end if;
+
+               Rose.Kernel.Processes.Set_Cap
+                 (Current_Pid, New_Cap,
+                  Capability_Layout'
+                    (Header  =>
+                       (Cap_Type => Process_Cap,
+                        Endpoint => Signal_Process_Endpoint,
+                        others   => <>),
+                     Payload =>
+                       Process_Payload
+                         (Object_Of (Cap),
+                          Rose.Objects.Capability_Identifier
+                            (Params.Data (0)))));
+
+               Params.Control.Last_Sent_Cap := 0;
+               Params.Caps (0) := New_Cap;
+               Params.Control.Flags :=
+                 (Rose.Invocation.Reply     => True,
+                  Rose.Invocation.Send_Caps => True,
+                  others                    => False);
+               Rose.Kernel.Processes.Set_Current_State
+                 (Current_Pid, Rose.Kernel.Processes.Ready);
+            end;
 
          when Resume_Process_Endpoint =>
 

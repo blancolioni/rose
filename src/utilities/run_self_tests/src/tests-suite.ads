@@ -69,6 +69,7 @@ package Tests.Suite is
                    Tests.Processes.End_Process_Test'Access,
                    Tests.Processes.Bank_End_Test'Access,
                    Tests.Processes.Process_Limit_Test'Access,
+                   Tests.Processes.Signal_Test'Access,
                    Tests.Directories.Directory_Test'Access,
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,

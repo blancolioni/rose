@@ -160,6 +160,16 @@ package Mem.Processes is
    --  The Process_Control cap for Process, which its launcher holds
    --  (#99). It is made when it is first asked for, and kept.
 
+   function Get_Signal_Cap
+     (Process : Process_Id;
+      Signal  : Rose.Words.Word_32)
+      return Rose.Capabilities.Capability;
+   --  A signal cap for Process's named signal Signal, Interrupt or
+   --  Terminate, for its launcher (Process_Control.Signal_Cap, #1075).
+   --  The kernel makes it through the process's kernel cap the first time
+   --  it is asked for, and it is kept, as the Process_Control cap is.
+   --  Null for any other signal, or if the kernel refuses.
+
    procedure Set_Published_Interface_Cap
      (Process : Process_Id;
       Cap     : Rose.Capabilities.Capability);

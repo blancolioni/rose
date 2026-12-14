@@ -5,6 +5,7 @@ with Ada.Streams;
 with Rose.Capabilities;
 with Rose.Invocation;
 with Rose.Objects;
+with Rose.Signals;
 
 package Rose.Server is
 
@@ -192,8 +193,10 @@ package Rose.Server is
    --  bits with Rose.System_Calls.Create_Signal_Cap, and gives them to
    --  whoever is to signal it. When it next receives, the kernel sends
    --  every bit that is set, and Rose.Server calls the handler for each.
+   --  Bits 0 to 7 are the named signals (Rose.Signals, #1075), whose caps
+   --  the process's launcher holds.
 
-   subtype Signal_Bit is Natural range 8 .. 31;
+   subtype Signal_Bit is Rose.Signals.Signal_Bit;
 
    type Signal_Handler is access procedure;
 
@@ -203,7 +206,12 @@ package Rose.Server is
       Handler : Signal_Handler);
    --  Call Handler when Bit is signalled. The first handler attaches the
    --  Signalled interface to Context, so a process that sets none sees
-   --  no change. Bits with no handler are ignored.
+   --  no change. Bits with no handler are ignored. For a named signal it
+   --  also tells the kernel that the process handles it
+   --  (Rose.System_Calls.Handle_Named_Signal), so that the signal calls
+   --  Handler instead of taking its default action. Without the
+   --  Handle_Signal cap, or for a named signal that the kernel doesn't
+   --  let a process handle yet, Handler is kept but never called.
 
    type Server_Instance is limited private;
 

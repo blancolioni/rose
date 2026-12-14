@@ -15,6 +15,9 @@ package Rose.Kernel.Capabilities.Meta is
    Create_Signal_Cap_Endpoint      : constant Endpoint_Index := 11;
    --  Make a signal cap for one of the caller's own signal bits, 8 to 31,
    --  which is data word 0 (ADR 0006, #708).
+   Handle_Signal_Endpoint          : constant Endpoint_Index := 12;
+   --  The caller handles the named signal that is data word 0 (ADR 0006,
+   --  section 2; #1075). Only Terminate, for now.
    Receive_On_Caps                 : constant Endpoint_Index := 16;
    Receive_On_Any_Cap              : constant Endpoint_Index := 17;
    Enable_Kernel_Debug             : constant Endpoint_Index := 28;

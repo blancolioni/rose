@@ -855,6 +855,16 @@ package body Rose.Server is
    is
    begin
       Signal_Handlers (Bit) := Handler;
+
+      --  If the kernel refuses, the signal keeps its default action,
+      --  and Handler is never called.
+
+      if Bit in Rose.Signals.Named_Signal
+        and then not Rose.System_Calls.Handle_Named_Signal (Bit)
+      then
+         null;
+      end if;
+
       if not Context.Has_Signals then
          Register_Handler
            (Context, Rose.Interfaces.Processes.Signalled.Signal_Endpoint,

@@ -70,6 +70,11 @@ package body Rose.Kernel.Processes is
 
    procedure Release_Entry (Pid : Process_Id);
 
+   procedure Leave_Waiting_Lists (Pid : Process_Id);
+   --  Take Pid off the list of the process it waits to send to, if it is
+   --  on one, and delete the reply cap that its call made there: the
+   --  receiver never took the call.
+
    procedure Count_Page_Fault (Pid : Process_Id);
    --  Pid has a page fault: count it, for the system and for Pid.
 
@@ -798,6 +803,7 @@ package body Rose.Kernel.Processes is
       end if;
       Proc.FPU_Valid := False;
       Proc.Signals := 0;
+      Proc.Handled_Signals := 0;
       Proc.Orphan_Reply_Count := 0;
       Proc.CPU_Ticks := 0;
       Proc.Invocations := 0;
@@ -1608,6 +1614,34 @@ package body Rose.Kernel.Processes is
 
    end Handle_Page_Fault;
 
+   -------------------
+   -- Handle_Signal --
+   -------------------
+
+   procedure Handle_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal)
+   is
+      use type Rose.Words.Word_32;
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
+   begin
+      P.Handled_Signals := P.Handled_Signals or 2 ** Bit;
+   end Handle_Signal;
+
+   --------------------
+   -- Handles_Signal --
+   --------------------
+
+   function Handles_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal)
+      return Boolean
+   is
+      use type Rose.Words.Word_32;
+   begin
+      return (Entry_Of (Process).Handled_Signals and 2 ** Bit) /= 0;
+   end Handles_Signal;
+
    --------------------------
    -- Handover_In_Progress --
    --------------------------
@@ -2222,6 +2256,48 @@ package body Rose.Kernel.Processes is
       end if;
    end Leave_Checkpoint;
 
+   -------------------------
+   -- Leave_Waiting_Lists --
+   -------------------------
+
+   procedure Leave_Waiting_Lists (Pid : Process_Id) is
+      Me : constant Kernel_Process_Access := Entry_Of (Pid);
+   begin
+      for Receiver_Pid in 1 .. Last_Pid loop
+         declare
+            Receiver : Kernel_Process_Entry renames
+              Entry_Of (Receiver_Pid).all;
+            Found    : Boolean := False;
+         begin
+            if Receiver.Waiting_First = Me then
+               Receiver.Waiting_First := Me.Waiting_Next;
+               Found := True;
+            else
+               declare
+                  It : Kernel_Process_Access := Receiver.Waiting_First;
+               begin
+                  while It /= null and then It.Waiting_Next /= Me loop
+                     It := It.Waiting_Next;
+                  end loop;
+                  if It /= null then
+                     It.Waiting_Next := Me.Waiting_Next;
+                     Found := True;
+                  end if;
+               end;
+            end if;
+
+            if Found then
+               Me.Waiting_Next := null;
+               if Me.Current_Params.Control.Flags
+                 (Rose.Invocation.Create_Reply_Cap)
+               then
+                  Delete_Cap (Receiver_Pid, Me.Current_Params.Reply_Cap);
+               end if;
+            end if;
+         end;
+      end loop;
+   end Leave_Waiting_Lists;
+
    -------------------
    -- Load_Cap_Page --
    -------------------
@@ -2650,7 +2726,7 @@ package body Rose.Kernel.Processes is
 
    procedure Raise_Signal
      (Process : Process_Id;
-      Bit     : Own_Signal)
+      Bit     : Signal_Bit)
    is
       use type Rose.Objects.Endpoint_Index;
       use type Rose.Words.Word_32;
@@ -2989,7 +3065,6 @@ package body Rose.Kernel.Processes is
       use System.Storage_Elements;
       use type System.Address;
       P   : Kernel_Process_Entry renames Entry_Of (Pid).all;
-      Me  : constant Kernel_Process_Access := P'Access;
    begin
       Owed_Tables := Owed_Tables - P.Tables_Owed;
 
@@ -2999,27 +3074,7 @@ package body Rose.Kernel.Processes is
       --  A process that went while it waited to send is still on its
       --  receiver's list.
 
-      for Receiver_Pid in 1 .. Last_Pid loop
-         declare
-            Receiver : Kernel_Process_Entry renames
-              Entry_Of (Receiver_Pid).all;
-         begin
-            if Receiver.Waiting_First = Me then
-               Receiver.Waiting_First := Me.Waiting_Next;
-            else
-               declare
-                  It : Kernel_Process_Access := Receiver.Waiting_First;
-               begin
-                  while It /= null and then It.Waiting_Next /= Me loop
-                     It := It.Waiting_Next;
-                  end loop;
-                  if It /= null then
-                     It.Waiting_Next := Me.Waiting_Next;
-                  end if;
-               end;
-            end if;
-         end;
-      end loop;
+      Leave_Waiting_Lists (Pid);
 
       for Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) loop
          if Cap_Tables.Is_Active (P.Caps, Cap) then
@@ -3802,6 +3857,39 @@ package body Rose.Kernel.Processes is
          Params          => Params,
          Kind            => Restore_Notice);
    end Send_Restore_Notice;
+
+   -----------------
+   -- Send_Signal --
+   -----------------
+
+   procedure Send_Signal
+     (Process : Process_Id;
+      Bit     : Signal_Bit)
+   is
+   begin
+      if Entry_Of (Process).State in Available | Killed then
+         return;
+      end if;
+
+      if Bit in Own_Signal or else Handles_Signal (Process, Bit) then
+         Raise_Signal (Process, Bit);
+
+      elsif Bit in Rose.Signals.Interrupt_Signal
+                 | Rose.Signals.Terminate_Signal
+      then
+
+         --  The default action ends the process (ADR 0006, section 2).
+         --  If it was waiting to send a call, its server mustn't take
+         --  the call after it has gone: the exit below leaves it on the
+         --  list until mem kills it.
+
+         if Process /= Current_Process_Id then
+            Leave_Waiting_Lists (Process);
+         end if;
+
+         Exit_Process (Process);
+      end if;
+   end Send_Signal;
 
    ------------------
    -- Send_Signals --

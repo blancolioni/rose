@@ -329,6 +329,14 @@ package body Mem.Server is
       return Rose.Capabilities.Capability;
    --  The cap that the process's launcher holds (#99).
 
+   function Signal_Cap
+     (Id     : Rose.Objects.Capability_Identifier;
+      Signal : Rose.Words.Word_32)
+      return Rose.Capabilities.Capability;
+   --  Process_Control.Signal_Cap: a signal cap for the process's named
+   --  signal Signal, Interrupt or Terminate (#1075). It fails for any
+   --  other signal.
+
    function Heap_Interface
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Capability;
@@ -829,6 +837,7 @@ package body Mem.Server is
          Published_Interface => Published_Interface'Access,
          Destroy             => Destroy'Access,
          Get_Object_Id       => Mem.Processes.Get_Object_Id'Access,
+         Signal_Cap          => Signal_Cap'Access,
          Instanced           => True);
 
 
@@ -2057,6 +2066,32 @@ package body Mem.Server is
           else Mem.Processes.Region_Fault),
          Rose.Trace.Ticks - Start);
    end Shared_Page_Fault;
+
+   ----------------
+   -- Signal_Cap --
+   ----------------
+
+   function Signal_Cap
+     (Id     : Rose.Objects.Capability_Identifier;
+      Signal : Rose.Words.Word_32)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      Pid : constant Process_Id := Mem.Processes.Find_Process (Id);
+   begin
+      if Pid = 0 then
+         Rose.Server.Fail (Rose.Invocation.Invalid_Object);
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      return Cap : constant Rose.Capabilities.Capability :=
+        Mem.Processes.Get_Signal_Cap (Pid, Signal)
+      do
+         if Cap = Rose.Capabilities.Null_Capability then
+            Rose.Server.Fail;
+         end if;
+      end return;
+   end Signal_Cap;
 
    -------------------
    -- Signal_Growth --

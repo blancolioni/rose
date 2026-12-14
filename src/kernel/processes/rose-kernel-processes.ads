@@ -3,6 +3,7 @@ with Rose.Cap_Readings;
 with Rose.Capabilities.Layout;
 with Rose.Invocation;
 with Rose.Process_Readings;
+with Rose.Signals;
 with Rose.Words;
 
 private with Rose.Kernel.Arch;
@@ -328,15 +329,43 @@ package Rose.Kernel.Processes is
    --  caps). A bit stays set until the process is told, when it next
    --  receives, on any endpoint or on its Signalled endpoint: one message
    --  from the kernel, Signalled.Signal, carries every bit that is set,
-   --  and clears them. Bits 0 to 7 are for named signals, which aren't
-   --  implemented yet.
+   --  and clears them. Bits 0 to 7 are the named signals (Rose.Signals,
+   --  #1075). Whoever holds a process's kernel cap can make signal caps
+   --  for its Interrupt and Terminate, and the process says which named
+   --  signals it handles.
 
-   subtype Own_Signal is Natural range 8 .. 31;
+   subtype Signal_Bit is Rose.Signals.Signal_Bit;
+   subtype Named_Signal is Rose.Signals.Named_Signal;
+   subtype Own_Signal is Rose.Signals.Own_Signal;
+
+   procedure Send_Signal
+     (Process : Process_Id;
+      Bit     : Signal_Bit);
+   --  A signal cap for Bit of Process has been invoked. One of the
+   --  process's own bits, or a named signal that it handles, is set
+   --  (Raise_Signal). A named signal that it doesn't handle has its
+   --  default action instead, and its bit isn't set: Interrupt and
+   --  Terminate end the process as its own exit does, so that mem frees
+   --  it (Exit_Process). Restored is ignored, and Stop has no signal caps
+   --  yet (#1622). A process that has ended is left as it is.
 
    procedure Raise_Signal
      (Process : Process_Id;
-      Bit     : Own_Signal);
+      Bit     : Signal_Bit);
    --  Set Bit, and tell Process at once if it is waiting to receive.
+
+   procedure Handle_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal);
+   --  From now on, Process handles the named signal Bit: a signal cap for
+   --  it sets the bit, and its default action isn't taken. Saved in
+   --  checkpoints.
+
+   function Handles_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal)
+      return Boolean;
+   --  True if Process handles the named signal Bit.
 
    function Has_Pending_Signals
      (Process  : Process_Id;
@@ -929,6 +958,9 @@ private
          --  them and another process has used them since (#170).
          Signals           : Rose.Words.Word_32 := 0;
          --  The signal bits that are set and not yet delivered (#708).
+         Handled_Signals   : Rose.Words.Word_32 := 0;
+         --  Bit N is set if the process handles the named signal N
+         --  (Handle_Signal, #1075).
          Orphan_Replies     : Orphan_Reply_Array := (others => 0);
          Orphan_Reply_Count : Natural := 0;
          --  The reply caps that Resume_Restored_Process deleted, which

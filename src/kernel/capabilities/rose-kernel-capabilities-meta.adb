@@ -1,5 +1,6 @@
 with Rose.Boot.Console;
 
+with Rose.Signals;
 with Rose.Words;
 
 with Rose.Kernel.Capabilities.Processes;
@@ -17,6 +18,10 @@ package body Rose.Kernel.Capabilities.Meta is
 
    procedure Derive_Capability
      (Params : Rose.Invocation.Invocation_Access);
+
+   procedure Handle_Named_Signal
+     (Params : Rose.Invocation.Invocation_Access);
+   --  The caller handles the named signal in data word 0 (#1075).
 
    ---------------------
    -- Create_Endpoint --
@@ -273,6 +278,9 @@ package body Rose.Kernel.Capabilities.Meta is
          when Create_Signal_Cap_Endpoint =>
             Create_Signal_Cap (Params);
 
+         when Handle_Signal_Endpoint =>
+            Handle_Named_Signal (Params);
+
          when Derive_Cap =>
             Derive_Capability (Params);
 --           when Create_Page_Object_Cap_Endpoint =>
@@ -384,5 +392,36 @@ package body Rose.Kernel.Capabilities.Meta is
               (Params, Rose.Invocation.Invalid_Endpoint);
       end case;
    end Handle;
+
+   -------------------------
+   -- Handle_Named_Signal --
+   -------------------------
+
+   procedure Handle_Named_Signal
+     (Params : Rose.Invocation.Invocation_Access)
+   is
+      use Rose.Invocation;
+      use type Rose.Words.Word;
+      Process_Id : constant Rose.Kernel.Processes.Process_Id :=
+                     Rose.Kernel.Processes.Current_Process_Id;
+   begin
+      --  Interrupt waits for #1076, which makes a handled Interrupt
+      --  cancel the process's call, Stop for #1622, and Restored for
+      --  #1077. Until then they keep their default actions.
+
+      if not Params.Control.Flags (Send_Words)
+        or else Params.Data (0)
+          /= Rose.Words.Word (Rose.Signals.Terminate_Signal)
+      then
+         Rose.Kernel.Processes.Return_Error (Params, Request_Error);
+         return;
+      end if;
+
+      Rose.Kernel.Processes.Handle_Signal
+        (Process_Id, Rose.Signals.Terminate_Signal);
+      Params.Control.Flags := (Reply => True, others => False);
+      Rose.Kernel.Processes.Set_Current_State
+        (Process_Id, Rose.Kernel.Processes.Ready);
+   end Handle_Named_Signal;
 
 end Rose.Kernel.Capabilities.Meta;
