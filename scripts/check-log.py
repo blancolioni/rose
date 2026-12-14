@@ -103,7 +103,7 @@ MAX_TREE_HEIGHT = 7
 MAX_STORE_PAGES = 2 ** 20
 
 MEM_TABLE_MAGIC = 0x4D454D5441424C31
-MEM_TABLE_VERSION = 2
+MEM_TABLE_VERSION = 3
 MEM_HAS_SHARED_PAGES = 0x0001
 MEM_HAS_INDEX = 0x0002
 MEM_PROCESS_MAGIC = 0x4D50524F43455331
@@ -697,9 +697,14 @@ def check_mem_tables(log, first, last, regions, verbose, info):
     has_shared = bool(u32(page, 20) & MEM_HAS_SHARED_PAGES)
     info["has_index"] = bool(u32(page, 20) & MEM_HAS_INDEX)
     info["directories"] = {}
-    if page_count != process_count + 1 or first + page_count - 1 > last:
-        return False, ("memory tables: %d pages for %d processes"
-                       % (page_count, process_count)), 0, processes, False
+    log_segments, usage_pages = struct.unpack_from("<II", page, 24)
+    info["stamped"] = u64(page, 32)
+    if page_count != process_count + 1 + usage_pages \
+       or first + page_count - 1 > last \
+       or usage_pages * (PAGE_SIZE // 4) < log_segments:
+        return False, ("memory tables: %d pages for %d processes and %d "
+                       "segments" % (page_count, process_count,
+                                     log_segments)), 0, processes, False
 
     for i in range(process_count):
         location = first + 1 + i
@@ -747,8 +752,19 @@ def check_mem_tables(log, first, last, regions, verbose, info):
                          "%x..%x +%d" % (r_base, r_bound, r_offset)
                          if r_base or r_bound else "none"))
 
-    return True, ("memory tables: %d process%s"
-                  % (process_count, "" if process_count == 1 else "es")), \
+    # The table of segment usage (ADR 0064, section 5): for each
+    # segment, its live pages in the low byte and the entry that wrote it
+    # in the other three.
+    usage = []
+    for i in range(usage_pages):
+        usage.extend(struct.unpack_from(
+            "<1024I", log.page(first + 1 + process_count + i)))
+    info["usage"] = [(word & 0xFF, word >> 8)
+                     for word in usage[:log_segments]]
+    used = sum(1 for live, written in info["usage"] if written)
+    return True, ("memory tables: %d process%s, %d segment%s in use"
+                  % (process_count, "" if process_count == 1 else "es",
+                     used, "" if used == 1 else "s")), \
         page_count, processes, has_shared
 
 

@@ -4,19 +4,18 @@
     set-log-size.py IMAGE PAGES
 
 Moves the end of the log partition in both copies of the image's GPT,
-so that the log has PAGES pages, its header included, and updates both
-copies' CRCs, which Rose.Devices.GPT checks.  The space after the new
-end is left unused.
+so that the log has PAGES pages, rounded down to a whole number of
+256-page segments (ADR 0064), and updates both copies' CRCs, which
+Rose.Devices.GPT checks.  The space after the new end is left unused.
+The root's copies are updated to the new number of segments.
 
-It is for the test of the memory server's cleaning of the log (#952),
-scripts/test-log-clean.  A test disk's log is half of the disk, which an
-idle system would take days to fill, and cleaning starts only once the
-log is half full (Rose.Limits.Clean_Start_Percent).  Shrinking the log
-after an install makes it start at once.
+It is for the tests of the memory server's cleaning of the log (#952,
+#1599), scripts/test-log-clean and scripts/test-log-full.  A test disk's
+log is half of the disk, which an idle system would take days to fill.
+Shrinking the log after an install makes cleaning start at once.
 
-Every entry of the log has to be within the new size: it refuses to cut
-off one, or a log that has wrapped around.  The log is found as
-check-log.py finds it.
+Every segment that isn't free has to be within the new size: it refuses
+to cut one off.  The log is found as check-log.py finds it.
 """
 
 import argparse
@@ -93,28 +92,37 @@ def main():
             return 1
         first_block, last_block = partition
         log = check_log.Log(image, first_block, last_block)
-        header = log.page(0)
-        if check_log.u64(header, 0) != check_log.LOG_MAGIC:
-            print("the log partition has no log header")
+        root, copies = check_log.read_root(log)
+        if root is None:
+            print("the log partition has no valid root")
             return 1
 
-        if not 2 <= args.pages <= log.page_count:
-            print("the log has %d pages; it can't have %d"
-                  % (log.page_count, args.pages))
+        segments = args.pages // check_log.SEGMENT_PAGES
+        if not 2 <= segments <= root.segment_count:
+            print("the log has %d segments; it can't have %d"
+                  % (root.segment_count, segments))
             return 1
 
-        end = 0
-        for location, first, last in check_log.walk_entries(log, header):
-            if last < location:
-                print("the log has wrapped around; it can't be cut")
-                return 1
-            end = max(end, last)
-        if end >= args.pages:
-            print("the log's entries reach location %d; it can't have %d "
-                  "pages" % (end, args.pages))
+        used = [s for s in range(1, root.segment_count)
+                if not root.is_free(s)]
+        if used and used[-1] >= segments:
+            print("segment %d is in use; the log can't have %d segments"
+                  % (used[-1], segments))
             return 1
 
-        new_last = first_block + args.pages * BLOCKS_PER_PAGE - 1
+        # Each valid copy of the root counts the new number of segments,
+        # with a new checksum.
+        for number, copy in enumerate(copies):
+            if not copy.valid:
+                continue
+            page = bytearray(log.page(number))
+            struct.pack_into("<I", page, 56, segments)
+            struct.pack_into("<I", page, 60, check_log.root_checksum(page))
+            image.seek(log.base + number * check_log.PAGE_SIZE)
+            image.write(page)
+
+        pages = segments * check_log.SEGMENT_PAGES
+        new_last = first_block + pages * BLOCKS_PER_PAGE - 1
         image.seek(0, os.SEEK_END)
         disk_last = image.tell() // BLOCK_SIZE - 1
         if not update_copy(image, 1, first_block, new_last) \
@@ -122,8 +130,8 @@ def main():
             print("%s: a GPT copy has no log partition" % args.image)
             return 1
 
-        print("log: blocks %d..%d, %d pages; its entries end at location %d"
-              % (first_block, new_last, args.pages, end))
+        print("log: blocks %d..%d, %d pages, %d segments, %d in use"
+              % (first_block, new_last, pages, segments, len(used)))
     return 0
 
 

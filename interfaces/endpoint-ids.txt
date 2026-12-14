@@ -41,7 +41,7 @@
 16#FE81_2E1E_398E_CB4D#  rose.interfaces.checkpoints.page_log.fail_checkpoint
 16#3BB1_4721_85A0_CA1E#  rose.interfaces.checkpoints.page_log.discard_pages(in word)
 16#185F_646A_72CF_F75E#  rose.interfaces.checkpoints.page_log.free_segment(in word)
-16#5BF5_3B0E_9A3E_FD08#  rose.interfaces.checkpoints.page_log.get_space(out word; out word; out word; out word)
+16#EDD2_CD9D_B86F_EB5F#  rose.interfaces.checkpoints.page_log.get_space(out word; out word; out word; out word; out word; out word)
 16#0785_107B_F439_F895#  interface rose.interfaces.checkpoints.state
 16#4B1A_DE53_6031_BAE6#  rose.interfaces.checkpoints.state.reset
 16#417B_75A1_17EC_9F59#  interface rose.interfaces.checkpoints.storage_checkpoint

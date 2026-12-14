@@ -1,3 +1,5 @@
+with Mem.Segment_Usage;
+
 package body Mem.Change_Table is
 
    use Rose.Words;
@@ -48,6 +50,11 @@ package body Mem.Change_Table is
    begin
       if Table (Slot).Log_Page = 0 then
          Used_Count := Used_Count + 1;
+      elsif Table (Slot).Log_Page /= Log_Page then
+
+         --  Only the table named the earlier copy.
+
+         Mem.Segment_Usage.Remove_Page (Table (Slot).Log_Page);
       end if;
       Table (Slot) := (Process, Page, Log_Page);
    end Add;

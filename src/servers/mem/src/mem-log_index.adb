@@ -9,6 +9,7 @@ with Mem.Change_Table;
 with Mem.Own_Pages;
 with Mem.Page_Table;
 with Mem.Physical_Map;
+with Mem.Segment_Usage;
 with Mem.Shared_Pages;
 
 package body Mem.Log_Index is
@@ -70,7 +71,7 @@ package body Mem.Log_Index is
    No_Key       : constant Integer := Integer'Last;
    Before_First : constant Integer := -1;
 
-   Max_Rewrites  : constant := 64;
+   Max_Rewrites  : constant := 256;
    Rewrites      : array (1 .. Max_Rewrites) of Integer := (others => 0);
    Rewrite_Count : Natural := 0;
    --  The keys of the leaves that the next checkpoint writes again
@@ -285,6 +286,8 @@ package body Mem.Log_Index is
 
    procedure End_Checkpoint (Committed : Boolean) is
    begin
+      Mem.Segment_Usage.End_Checkpoint (Committed);
+
       if Committed then
          Copy_Directories (Commit => True);
          Rewrite_Count := 0;
@@ -356,6 +359,12 @@ package body Mem.Log_Index is
          Page     : Rose.Addresses.Virtual_Page_Address;
          Log_Page : Word_32);
 
+      procedure Replace
+        (Slot     : Natural;
+         Log_Page : Word_32);
+      --  The leaf's entry Slot is Log_Page now. The copy it named is
+      --  dead once the checkpoint commits (ADR 0064, section 5).
+
       -----------
       -- Check --
       -----------
@@ -368,8 +377,9 @@ package body Mem.Log_Index is
            (Mem.Page_Table.Physical_Address (Position))
          then
             if Key_Of (Mem.Page_Table.Process (Position), Page) = Key then
-               Leaf.Entries (Natural (Page mod Entries_Per_Page)) :=
-                 Mem.Page_Log.Log_Page_Of (Batch, Index);
+               Replace
+                 (Natural (Page mod Entries_Per_Page),
+                  Mem.Page_Log.Log_Page_Of (Batch, Index));
             end if;
             Index := Index + 1;
          end if;
@@ -386,9 +396,24 @@ package body Mem.Log_Index is
       is
       begin
          if Key_Of (Owner, Page) = Key then
-            Leaf.Entries (Natural (Page mod Entries_Per_Page)) := Log_Page;
+            Replace (Natural (Page mod Entries_Per_Page), Log_Page);
          end if;
       end Check_Change;
+
+      -------------
+      -- Replace --
+      -------------
+
+      procedure Replace
+        (Slot     : Natural;
+         Log_Page : Word_32)
+      is
+      begin
+         if Leaf.Entries (Slot) /= 0 then
+            Mem.Segment_Usage.Remove_At_Commit (Leaf.Entries (Slot));
+         end if;
+         Leaf.Entries (Slot) := Log_Page;
+      end Replace;
 
    begin
       --  The pages paged out since the last checkpoint first, then the
@@ -924,6 +949,10 @@ package body Mem.Log_Index is
             (Kind  => Rose.Checkpoints.Tag_Index_Page,
              Owner => Word_32 (Process),
              Item  => Word_64 (Slot_Of (Key))));
+         if Directory.Entries (Slot_Of (Key)) /= 0 then
+            Mem.Segment_Usage.Remove_At_Commit
+              (Directory.Entries (Slot_Of (Key)));
+         end if;
          Directory.Entries (Slot_Of (Key)) := Log_Page;
          if Success then
             Add_Pending (Log_Page, Leaf_Buffer'Address);
@@ -936,6 +965,9 @@ package body Mem.Log_Index is
                (Kind  => Rose.Checkpoints.Tag_Index_Page,
                 Owner => Word_32 (Process),
                 Item  => Word_64 (Rose.Checkpoints.Directory_Slot)));
+            if Directories (Process) /= 0 then
+               Mem.Segment_Usage.Remove_At_Commit (Directories (Process));
+            end if;
             New_Directories (Process) := Log_Page;
             if Success then
                Add_Pending (Log_Page, Directory_Buffer'Address);

@@ -4,14 +4,14 @@
 #   scripts/test-log-full [ISO]
 #
 # ISO is the install image, images/rose.iso by default. Only a commit
-# frees space in the log, so a log too full for a checkpoint would stay
-# full. The memory server keeps a reserve for checkpoints and cleaning
-# (Rose.Limits.Log_Reserve_Pages), and pages nothing out into it. The
-# test:
+# frees segments of the log, so a log too full for a checkpoint would
+# stay full. The memory server keeps a reserve of segments for
+# checkpoints and cleaning (Rose.Limits.Log_Reserve_Segments), and pages
+# nothing out into it (ADR 0064, section 8). The test:
 #
 #   1. installs Rose on a new disk;
 #   2. shrinks the log partition with set-log-size.py so that only
-#      MARGIN pages more than the reserve are free after the install,
+#      MARGIN segments more than the reserve are free after the install,
 #      fewer than the first boot writes: hold_pages (#975) alone writes
 #      3,072 pages again after each restore;
 #   3. boots from the disk, at most ROUNDS times, each of which has to
@@ -19,12 +19,13 @@
 #      prompt, leaves the system idle for MINUTES minutes, and stops the
 #      machine wherever it is; then runs check-log.py, which has to find
 #      the log consistent. The log must never fill up. The boots stop
-#      once the log has gone below the reserve, been cleaned, and wrapped
-#      around.
+#      once the log has gone below the reserve, freed segments, and
+#      used a freed segment again.
 #
 # At the end, the log has to have gone below the reserve at least once,
-# to start after location 1, which only cleaning makes happen, and to
-# have wrapped around.
+# to have freed segments, so that its oldest entry that can be restored
+# isn't its first (#953), and to have used a freed segment again: one
+# segment has to have held two entries, as check-log.py -v lists them.
 #
 # It takes about an hour, and needs qemu-system-i386, qemu-img and python3.
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
@@ -32,7 +33,7 @@
 
 ISO=${1:-images/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
-MARGIN=${MARGIN:-1000}
+MARGIN=${MARGIN:-4}
 ROUNDS=${ROUNDS:-12}
 MINUTES=${MINUTES:-4}
 
@@ -42,51 +43,80 @@ command -v qemu-system-i386 > /dev/null || {
 }
 . "$HERE/qemu-test-lib.sh"
 
-# Rose.Limits.Log_Reserve_Pages, read from the source, so that the test
-# follows it.
+# Rose.Limits.Log_Reserve_Segments, read from the source, so that the
+# test follows it.
 limits="$HERE/../src/base/rose-limits.ads"
 limit () {
     sed -n "s/^ *$1 *: constant := \([0-9_]*\);.*/\1/p" "$limits" | tr -d _
 }
 dirty=$(limit Max_Dirty_Pages)
+written=$(limit Checkpoint_Written_Pages)
 margin=$(limit Log_Table_Margin)
-copies=$(limit Clean_Copy_Limit)
-[ -n "$dirty" ] && [ -n "$margin" ] && [ -n "$copies" ] \
+segment=$(limit Segment_Pages)
+cleaning=$(limit Clean_Margin_Segments)
+[ -n "$dirty" ] && [ -n "$written" ] && [ -n "$margin" ] \
+    && [ -n "$segment" ] && [ -n "$cleaning" ] \
     || { echo "cannot read the reserve from $limits"; exit 2; }
-reserve=$((dirty + margin + copies))
+reserve=$(( (dirty + written + margin + segment - 2) / (segment - 1)
+            + cleaning + 1 ))
 
 check_log () {
     # check_log WHEN: run check-log.py on the disk, and fail if it finds
     # the log inconsistent
-    python3 "$HERE/check-log.py" "$DISK" > "$WORK/check-log.txt" 2>&1 \
+    python3 "$HERE/check-log.py" -v "$DISK" > "$WORK/check-log.txt" 2>&1 \
         || { cat "$WORK/check-log.txt"; fail "check-log.py: $1"; }
-    grep -E "^log|entries|wrapped|full|restore reads" "$WORK/check-log.txt" \
-        | tail -4
+    grep -E "^log|^segments|lists entries|restore reads" \
+         "$WORK/check-log.txt" | tail -4
+    # Each entry's segments, as "SEGMENT SEQUENCE", for reused: -v lists
+    # an entry's segments before the entry.
+    awk '/^    segment [0-9]*:/ { sub(":", "", $2); s[++n] = $2 }
+         /^entry [0-9]* at [0-9]*: sequence/ {
+             q = $6; sub(",", "", q)
+             for (i = 1; i <= n; i++) print s[i], q
+             n = 0 }' "$WORK/check-log.txt" >> "$WORK/entry-segments.txt"
+}
+
+reused () {
+    # reused: true if a segment has held two entries, which only freeing
+    # it and taking it again makes possible
+    sort -u "$WORK/entry-segments.txt" | awk '{ print $1 }' | sort \
+        | uniq -d | grep -q .
 }
 
 install_rose "$ISO"
 
+: > "$WORK/entry-segments.txt"
 check_log "after the install"
-used=$(sed -n 's/^.*next entry at location \([0-9]*\).*$/\1/p' \
+used=$(sed -n 's/^log: .*, \([0-9]*\) segments, generation.*$/\1/p' \
            "$WORK/check-log.txt")
-[ -n "$used" ] || fail "check-log.py did not say where the next entry goes"
+free=$(sed -n 's/^segments: \([0-9]*\) free.*$/\1/p' "$WORK/check-log.txt")
+[ -n "$used" ] && [ -n "$free" ] \
+    || fail "check-log.py did not say how the log's segments are used"
+used=$((used - 1 - free))
 
-size=$((used + reserve + MARGIN))
-echo "Shrinking the log to $size pages: the install's $used, the reserve" \
-     "of $reserve, and $MARGIN more"
-python3 "$HERE/set-log-size.py" "$DISK" $size \
+# The root's segment, the install's, the reserve, and MARGIN more.
+segments=$((1 + used + reserve + MARGIN))
+echo "Shrinking the log to $segments segments: the install's $used, the" \
+     "reserve of $reserve, and $MARGIN more"
+python3 "$HERE/set-log-size.py" "$DISK" $((segments * segment)) \
     || fail "set-log-size.py could not shrink the log"
 
 : > "$WORK/all-boots.txt"
 
+oldest () {
+    # oldest: the oldest entry that the last check_log says can be
+    # restored, which is after the first once a commit has freed segments
+    sed -n 's/^.*the oldest that can be restored is \([0-9]*\)$/\1/p' \
+        "$WORK/check-log.txt"
+}
+
 done_yet () {
-    # done_yet: true if the log has gone below the reserve, and the last
-    # check_log found it both wrapped around and started after location 1
-    start=$(sed -n 's/^log starts at location \([0-9]*\),.*/\1/p' \
-                "$WORK/check-log.txt")
+    # done_yet: true if the log has gone below the reserve, has freed
+    # segments, and has used a freed segment again
+    first=$(oldest)
     grep -q "less than the reserve" "$WORK/all-boots.txt" \
-        && [ -n "$start" ] && [ "$start" -gt 1 ] \
-        && grep -q "the log has wrapped around" "$WORK/check-log.txt"
+        && [ -n "$first" ] && [ "$first" -gt 1 ] \
+        && reused
 }
 
 round=1
@@ -124,14 +154,12 @@ done
 
 grep -q "less than the reserve" "$WORK/all-boots.txt" \
     || fail "the log never went below the reserve: the test proved nothing"
-start=$(sed -n 's/^log starts at location \([0-9]*\),.*/\1/p' \
-            "$WORK/check-log.txt")
-[ -n "$start" ] && [ "$start" -gt 1 ] \
-    || fail "the log still starts at location 1: nothing was freed"
-grep -q "the log has wrapped around" "$WORK/check-log.txt" \
-    || fail "the log did not wrap around"
+first=$(oldest)
+[ -n "$first" ] && [ "$first" -gt 1 ] \
+    || fail "every entry can still be restored: no segment was freed"
+reused || fail "no freed segment was used again"
 
-echo "PASS: the log went below its reserve, was cleaned and wrapped" \
-     "around, and every checkpoint committed"
+echo "PASS: the log went below its reserve, freed segments and used them" \
+     "again, and every checkpoint committed"
 rm -rf "$WORK"
 exit 0

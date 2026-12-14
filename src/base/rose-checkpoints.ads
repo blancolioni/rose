@@ -530,7 +530,7 @@ package Rose.Checkpoints is
    --  Flags and each process's Index_Directory (ADR 0028).
 
    Mem_Table_Magic   : constant := 16#4D45_4D54_4142_4C31#;
-   Mem_Table_Version : constant := 2;
+   Mem_Table_Version : constant := 3;
 
    Mem_Has_Shared_Pages : constant := 16#0001#;
    --  A flag of Mem_Table_Header: the pages of shared segments follow the
@@ -551,11 +551,20 @@ package Rose.Checkpoints is
          --  All of the memory server's table pages, including this one.
          Process_Count : Rose.Words.Word_32 := 0;
          Flags         : Rose.Words.Word_32 := 0;
+         Segment_Count : Rose.Words.Word_32 := 0;
+         Usage_Pages   : Rose.Words.Word_32 := 0;
+         Stamped       : Rose.Words.Word_64 := 0;
          Reserved      : System.Storage_Elements.Storage_Array
-                           (1 .. Rose.Limits.Page_Size - 24) :=
+                           (1 .. Rose.Limits.Page_Size - 40) :=
                              (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
+   --  From version 3, the process records are followed by Usage_Pages
+   --  pages of the table of segment usage (Segment_Usage_Page), for
+   --  Segment_Count segments from segment 0, so Page_Count is 1 +
+   --  Process_Count + Usage_Pages. Stamped is the sequence number of the
+   --  latest entry whose segments the table records, which is the entry
+   --  before the one that holds these tables.
 
    Mem_Process_Magic : constant := 16#4D50_524F_4345_5331#;
 
@@ -814,5 +823,74 @@ package Rose.Checkpoints is
    --  Sequence is the sequence number of the entry that the segment's
    --  pages belong to. Tags (N) is the tag of the segment's page N, the
    --  summary being page 0.
+
+   --  An entry's header (ADR 0064, section 3), which the log server
+   --  writes at commit, as the page after the entry's last. An entry is
+   --  a chain of segments: element J of Segments is Segment * 256 +
+   --  Count, where Count is how many of the segment's pages after its
+   --  summary are the entry's. Previous is the log page of the header of
+   --  the entry before, or 0. Page_Count is the number of the entry's
+   --  pages, not counting the header. Start_Sequence is the oldest entry
+   --  that can be restored once this one is committed (#953). The memory
+   --  server reads it to learn which segments an entry wrote.
+
+   Log_Format_Version : constant := 16#0004#;
+   Log_Entry_Magic    : constant := 16#7E75_3634_A356_8547#;
+
+   Max_Entry_Segments : constant := (Rose.Limits.Page_Size - 64) / 4;
+
+   type Segment_Entry_Array is
+     array (1 .. Max_Entry_Segments) of Rose.Words.Word_32
+     with Pack, Size => Max_Entry_Segments * 32;
+
+   type Log_Entry_Flags is new Rose.Words.Word_32;
+
+   Is_Active_Entry : constant Log_Entry_Flags := 1;
+
+   type Log_Entry_Header is
+      record
+         Magic          : Rose.Words.Word_64 := Log_Entry_Magic;
+         Version        : Rose.Words.Word_32 := Log_Format_Version;
+         Flags          : Log_Entry_Flags := 0;
+         Generation     : Rose.Words.Word_64 := 0;
+         Sequence       : Rose.Words.Word_64 := 0;
+         Previous       : Rose.Words.Word_64 := 0;
+         Page_Count     : Rose.Words.Word_64 := 0;
+         Start_Sequence : Rose.Words.Word_64 := 0;
+         Segment_Count  : Rose.Words.Word_32 := 0;
+         Reserved       : Rose.Words.Word_32 := 0;
+         Segments       : Segment_Entry_Array := (others => 0);
+      end record
+     with Pack, Size => Rose.Limits.Page_Size * 8;
+
+   --  The memory server's table of segment usage (ADR 0064, section 5),
+   --  saved after its process records: for each segment of the log, how
+   --  many of its pages are live copies of process pages and index pages
+   --  that mem wrote, and the sequence number of the latest entry that
+   --  wrote to it, or 0 if mem counts it as free. A count can be too
+   --  high, never too low: the pages of a process that has gone are not
+   --  counted down.
+
+   type Written_Sequence is mod 2 ** 24
+     with Size => 24;
+
+   type Segment_Usage is
+      record
+         Live    : Rose.Words.Word_8 := 0;
+         Written : Written_Sequence := 0;
+      end record
+     with Size => 32;
+
+   for Segment_Usage use
+      record
+         Live    at 0 range 0 .. 7;
+         Written at 0 range 8 .. 31;
+      end record;
+
+   Usage_Per_Page : constant := Rose.Limits.Page_Size / 4;
+
+   type Segment_Usage_Page is
+     array (1 .. Usage_Per_Page) of Segment_Usage
+     with Pack, Size => Rose.Limits.Page_Size * 8;
 
 end Rose.Checkpoints;

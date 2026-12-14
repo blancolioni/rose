@@ -88,8 +88,8 @@ package body Log.Server is
 
    Full_Reported      : Boolean := False;
    Below_Reserve      : Boolean := False;
-   --  Commit has said that the log is full, or that fewer pages than
-   --  Rose.Limits.Log_Reserve_Pages are free, and hasn't said yet that
+   --  Commit has said that the log is full, or that fewer segments than
+   --  Rose.Limits.Log_Reserve_Segments are free, and hasn't said yet that
    --  this is over. Each is said once, and not at every checkpoint
    --  (#1029).
 
@@ -304,7 +304,9 @@ package body Log.Server is
       Free_Segments : out Rose.Words.Word;
       Open_Segment  : out Rose.Words.Word;
       Segment_Count : out Rose.Words.Word;
-      Free_Pages    : out Rose.Words.Word);
+      Free_Pages    : out Rose.Words.Word;
+      Last_Entry    : out Rose.Words.Word;
+      Last_Sequence : out Rose.Words.Word);
    --  Page_Log.Get_Space.
 
    function Has_Segment
@@ -1498,14 +1500,19 @@ package body Log.Server is
       Free_Segments : out Rose.Words.Word;
       Open_Segment  : out Rose.Words.Word;
       Segment_Count : out Rose.Words.Word;
-      Free_Pages    : out Rose.Words.Word)
+      Free_Pages    : out Rose.Words.Word;
+      Last_Entry    : out Rose.Words.Word;
+      Last_Sequence : out Rose.Words.Word)
    is
       pragma Unreferenced (Id);
+      Root : Log.Header.Log_Root_Type renames Roots (Current_Root);
    begin
       Free_Segments := Rose.Words.Word (Free_Count);
       Open_Segment := Rose.Words.Word (Server.Open_Segment);
       Segment_Count := Rose.Words.Word (Total_Segments);
       Free_Pages := Rose.Words.Word (Server.Free_Pages);
+      Last_Entry := Rose.Words.Word (Root.Last_Entry);
+      Last_Sequence := Rose.Words.Word (Root.Last_Sequence);
    end Get_Space;
 
    -----------------
@@ -1664,7 +1671,7 @@ package body Log.Server is
 
                   Count := Count + 1;
                   Entry_List (Max_Listed - Count + 1) := Location;
-                  Location := Cached_Header.Previous;
+                  Location := Log_Location_Id (Cached_Header.Previous);
                   Sequence := Sequence - 1;
                end loop;
 
@@ -1812,10 +1819,10 @@ package body Log.Server is
 
       Open_Header.Magic := Log.Header.Entry_Magic;
       Open_Header.Version := Log_Version;
-      Open_Header.Flags := Log.Header.Is_Active_Entry;
+      Open_Header.Flags := Rose.Checkpoints.Is_Active_Entry;
       Open_Header.Generation := Root.Generation;
       Open_Header.Sequence := Root.Last_Sequence + 1;
-      Open_Header.Previous := Root.Last_Entry;
+      Open_Header.Previous := Rose.Words.Word_64 (Root.Last_Entry);
       Open_Header.Page_Count := 0;
       Open_Header.Start_Sequence := 0;
       Open_Header.Segment_Count := 0;
@@ -2162,7 +2169,6 @@ package body Log.Server is
    ------------------
 
    procedure Report_Space is
-      Free : constant Log_Location_Id := Free_Pages;
    begin
       if Full_Reported then
          Rose.Console_IO.Put_Line ("log: the log has room again");
@@ -2170,20 +2176,21 @@ package body Log.Server is
       end if;
 
       if not Below_Reserve
-        and then Free < Rose.Limits.Log_Reserve_Pages
+        and then Free_Count < Rose.Limits.Log_Reserve_Segments
       then
          Rose.Console_IO.Put ("log: ");
-         Rose.Console_IO.Put (Natural (Free));
-         Rose.Console_IO.Put (" pages free, less than the reserve of ");
-         Rose.Console_IO.Put (Natural (Rose.Limits.Log_Reserve_Pages));
+         Rose.Console_IO.Put (Free_Count);
+         Rose.Console_IO.Put (" segments free, less than the reserve of ");
+         Rose.Console_IO.Put (Natural (Rose.Limits.Log_Reserve_Segments));
          Rose.Console_IO.New_Line;
          Below_Reserve := True;
       elsif Below_Reserve
-        and then Free >= Rose.Limits.Log_Reserve_Pages
+        and then Free_Count >= Rose.Limits.Log_Reserve_Segments
       then
          Rose.Console_IO.Put ("log: ");
-         Rose.Console_IO.Put (Natural (Free));
-         Rose.Console_IO.Put_Line (" pages free, the reserve is whole again");
+         Rose.Console_IO.Put (Free_Count);
+         Rose.Console_IO.Put_Line
+           (" segments free, the reserve is whole again");
          Below_Reserve := False;
       end if;
    end Report_Space;

@@ -28,8 +28,12 @@ package Restore.Entries is
          --  starts the first batch of the memory server's pages.
          Mem_First    : Positive := 1;
          Mem_Pages    : Natural := 0;
-         --  The memory server's tables.  The batches and index sections
-         --  are the pages from Batch_First to Mem_First - 1.
+         Mem_Records  : Natural := 0;
+         --  The memory server's tables, whose first Mem_Records pages
+         --  after the header are its process records, and the rest its
+         --  table of segment usage, which mem reads itself.  The batches
+         --  and index sections are the pages from Batch_First to
+         --  Mem_First - 1.
          Has_Shared   : Boolean := False;
          Shared_First : Positive := 1;
          --  The first shared header page, if Has_Shared.

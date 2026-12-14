@@ -91,13 +91,17 @@ interface Checkpoints.Page_Log is
      (Free_Segments : out Word;
       Open_Segment  : out Word;
       Segment_Count : out Word;
-      Free_Pages    : out Word);
+      Free_Pages    : out Word;
+      Last_Entry    : out Word;
+      Last_Sequence : out Word);
    --  How the log's segments are used, for the memory server's cleaning
-   --  (#952). Free_Segments is how many segments are free, and
-   --  Open_Segment the segment the open entry is writing, or 0 if it has
-   --  none yet. Segment_Count is the number of the log's segments, the
-   --  root's included. Free_Pages is how many pages can be appended
-   --  before the log is full, so that the memory server can keep a
-   --  reserve (#1029).
+   --  (ADR 0064, sections 5 and 6). Free_Segments is how many segments
+   --  are free, and Open_Segment the segment the open entry is writing,
+   --  or 0 if it has none yet. Segment_Count is the number of the log's
+   --  segments, the root's included. Free_Pages is how many pages can be
+   --  appended before the log is full. Last_Entry is the log page of the
+   --  last committed entry's header, or 0, and Last_Sequence its
+   --  sequence number, so that the memory server can read which
+   --  segments it wrote.
 
 end Checkpoints.Page_Log;

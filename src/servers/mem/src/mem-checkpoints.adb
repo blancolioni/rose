@@ -13,6 +13,7 @@ with Mem.Log_Index;
 with Mem.Page_Log;
 with Mem.Page_Table;
 with Mem.Processes;
+with Mem.Segment_Usage;
 with Mem.Shared_Pages;
 with Mem.Virtual_Map;
 
@@ -518,14 +519,28 @@ package body Mem.Checkpoints is
       Table_Page := (others => 0);
       Table_Header.Magic := Mem_Table_Magic;
       Table_Header.Version := Mem_Table_Version;
-      Table_Header.Page_Count := Rose.Words.Word_32 (Count + 1);
+      Table_Header.Page_Count :=
+        Rose.Words.Word_32 (Count + 1 + Mem.Segment_Usage.Page_Count);
       Table_Header.Process_Count := Rose.Words.Word_32 (Count);
       Table_Header.Flags :=
         Mem_Has_Index
           or (if Has_Shared then Mem_Has_Shared_Pages else 0);
+      Table_Header.Segment_Count :=
+        Rose.Words.Word_32 (Mem.Segment_Usage.Segment_Count);
+      Table_Header.Usage_Pages :=
+        Rose.Words.Word_32 (Mem.Segment_Usage.Page_Count);
+      Table_Header.Stamped := Mem.Segment_Usage.Stamped;
       Append (Checkpoint_Header'Address);
 
       Mem.Processes.Iterate_Saved_Processes (Write_Process'Access);
+
+      --  The table of segment usage, as it is once this entry commits
+      --  (ADR 0064, section 5).
+
+      for Index in 1 .. Mem.Segment_Usage.Page_Count loop
+         Mem.Segment_Usage.Save_Page (Index, Checkpoint_Header'Address);
+         Append (Checkpoint_Header'Address);
+      end loop;
    end Write_Tables;
 
 end Mem.Checkpoints;

@@ -51,17 +51,25 @@ package Mem.Page_Log is
    --  every page after it, after an append of a batch failed. From is
    --  the log page of the batch's first page, or 0 if that append failed.
 
-   procedure Get_Space
-     (Free_Segments : out Rose.Words.Word_32;
-      Open_Segment  : out Rose.Words.Word_32;
-      Segment_Count : out Rose.Words.Word_32;
-      Free_Pages    : out Rose.Words.Word_32);
-   --  How many segments are free, the open entry's segment or 0, how
-   --  many segments the log has, and how many pages can still be
-   --  appended (Page_Log.Get_Space, #952, #1029).
+   type Log_Space is
+      record
+         Free_Segments : Rose.Words.Word_32;
+         Open_Segment  : Rose.Words.Word_32;
+         Segment_Count : Rose.Words.Word_32;
+         Free_Pages    : Rose.Words.Word_32;
+         Last_Entry    : Rose.Words.Word_32;
+         Last_Sequence : Rose.Words.Word_32;
+      end record;
 
-   function Free_Pages return Rose.Words.Word_32;
-   --  How many pages can still be appended to the log, or 0 if it isn't
+   function Space return Log_Space;
+   --  How the log's segments are used (Page_Log.Get_Space), or all 0 if
+   --  the log isn't available: how many segments are free, the open
+   --  entry's segment or 0, how many segments the log has, how many
+   --  pages can still be appended, and the log page and sequence number
+   --  of the last committed entry's header.
+
+   function Free_Segments return Rose.Words.Word_32;
+   --  How many of the log's segments are free, or 0 if it isn't
    --  available.
 
    procedure Free_Segment (Segment : Rose.Words.Word_32);

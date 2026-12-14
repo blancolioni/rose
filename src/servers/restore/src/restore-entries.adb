@@ -141,6 +141,7 @@ package body Restore.Entries is
 
       Layout.Mem_First := Index;
       Layout.Mem_Pages := Natural (Mem_Header.Page_Count);
+      Layout.Mem_Records := Natural (Mem_Header.Process_Count);
 
       if Mem_Header.Version /= Rose.Checkpoints.Mem_Table_Version then
          Status := Other_Version;
@@ -152,7 +153,8 @@ package body Restore.Entries is
          return;
       end if;
 
-      if Layout.Mem_Pages = 0
+      if Layout.Mem_Pages
+        /= 1 + Layout.Mem_Records + Natural (Mem_Header.Usage_Pages)
         or else Layout.Mem_First + Layout.Mem_Pages - 1 > Layout.Page_Count
       then
          Status := Runs_Past_Entry;
