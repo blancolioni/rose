@@ -1957,11 +1957,11 @@ package body Petal.Session is
       Version_Count := 0;
    end Release_Versions;
 
-   ----------------------
-   -- Run_Startup_File --
-   ----------------------
+   --------------
+   -- Run_File --
+   --------------
 
-   procedure Run_Startup_File (Name : String) is
+   procedure Run_File (Name : String; Found : out Boolean) is
       use Ada.Streams;
       File_Cap : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability;
@@ -1986,6 +1986,10 @@ package body Petal.Session is
 
       procedure End_Line is
       begin
+         if Length > 0 and then Line (Length) = Character'Val (13) then
+            Length := Length - 1;
+         end if;
+
          if Long then
             Ada_Text_IO.Put_Line
               ("petal: " & Name & ": line too long");
@@ -2018,14 +2022,14 @@ package body Petal.Session is
 
    begin
 
-      --  Name is a path, from the current directory, which is home when
-      --  the session starts (#1327). If it doesn't lead to an ordinary
-      --  file, nothing runs, as when a user has no .petalrc. The lines
-      --  are run once the directories opened to find the file are
-      --  closed.
+      --  Name is a path, from the current directory. If it doesn't lead
+      --  to an ordinary file, nothing runs. The lines are run once the
+      --  directories opened to find the file are closed.
 
+      Found := False;
       In_Directory (Name, Look'Access, Valid);
-      if not Valid or else File_Cap = Rose.Capabilities.Null_Capability then
+      Found := Valid and then File_Cap /= Rose.Capabilities.Null_Capability;
+      if not Found then
          return;
       end if;
 
@@ -2071,6 +2075,20 @@ package body Petal.Session is
       when Invocation_Error =>
          Ada_Text_IO.Put_Line
            ("petal: cannot read " & Name);
+   end Run_File;
+
+   ----------------------
+   -- Run_Startup_File --
+   ----------------------
+
+   procedure Run_Startup_File (Name : String) is
+      Found : Boolean;
+   begin
+
+      --  The startup file is optional (#1327): a user with no .petalrc
+      --  has nothing to run.
+
+      Run_File (Name, Found);
    end Run_Startup_File;
 
    ---------------

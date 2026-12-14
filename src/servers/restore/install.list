@@ -252,6 +252,11 @@ rose-core-tests/Notes.txt                library  copy  test_only
 rose-core-tests/modules/Greeting.txt     library  copy  test_only
 rose-core-tests/modules/deep/Inner.txt   library  copy  test_only
 
+# Files of petal lines that the boot test runs with petal's run, so that
+# the checks that don't test the keyboard aren't typed (#1642).
+
+rose-core-tests/boot-checks/paths        library  copy  test_only
+
 # Raven's own Scheme test suite, which the boot test pipes into the
 # scheme command (#1037).
 

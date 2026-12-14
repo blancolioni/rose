@@ -1,0 +1,8 @@
+cd //system
+pwd
+cat null
+cd
+pwd
+cat system/null
+cd ..
+cat x:y
