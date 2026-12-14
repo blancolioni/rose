@@ -159,14 +159,14 @@ package body Surface_Console.Display is
 
          Library  : constant Rose.Capabilities.Capability :=
                       Rose.Libraries.Library_Directory
-                        (System_Cap, "Language.Raven");
+                        (System_Cap, "Language.Leander");
       begin
          Rose.Core.Trellis_Client.Call
            (Endpoint        => Launch.Launch_Command (Bank_Cap),
             Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
             Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
             Cap_Set_Service => Service_Cap,
-            Raven_Library   => Library,
+            Leander_Library => Library,
             Root            => Surface_Cap,
             Root_Selector   => 1,
             Settings        => Settings_Cap,

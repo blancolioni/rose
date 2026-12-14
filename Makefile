@@ -369,19 +369,19 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background
-	cd src/drivers/trellis/tests \
-	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
-	    && ./build/test_trellis_scripts
 
-# The tests of trellis's boundary with its scripts (ADR 0065): a script
-# given to Leander as text, and called through the binding of
-# Trellis.Host, with Leander built for the host. CI runs them after the
-# build, which has made the library's images.
+# The tests of trellis's scripts and its boundary with them (ADR 0065):
+# the installed scripts, and scripts given to Leander as text, called
+# through the binding of Trellis.Host, with Leander built for the host.
+# CI runs them after the build, which has made the library's images.
 
 test-trellis-host: trellis-host-binding
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -p -P trellis_host_tests.gpr \
 	    && ./build/test_trellis_host ../../../../$(LEANDER_IMAGE_DIR)
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
+	    && ./build/test_trellis_scripts ../../../../$(LEANDER_IMAGE_DIR)
 
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle
@@ -605,7 +605,7 @@ $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
-trellis: raven-library
+trellis: leander-library trellis-host-binding
 hac: hac-library
 scheme: raven-library
 leander: leander-library

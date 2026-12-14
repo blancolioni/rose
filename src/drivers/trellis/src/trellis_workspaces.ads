@@ -124,6 +124,28 @@ package Trellis_Workspaces with Pure is
       return Integer;
    --  The workspace's parameter Key, or Default if it has none.
 
+   function Parameter_Count
+     (D         : Display;
+      Workspace : Workspace_Number)
+      return Natural;
+   --  How many parameters the workspace has: the scripts are given
+   --  them all (ADR 0065, section 2).
+
+   function Parameter_Key
+     (D         : Display;
+      Workspace : Workspace_Number;
+      Index     : Positive)
+      return Name
+     with Pre => Index <= Parameter_Count (D, Workspace);
+
+   function Parameter_Value
+     (D         : Display;
+      Workspace : Workspace_Number;
+      Index     : Positive)
+      return Integer
+     with Pre => Index <= Parameter_Count (D, Workspace);
+   --  The workspace's parameter Index, in the order they were set.
+
    procedure Add
      (D      : in out Display;
       Window : Window_Index)

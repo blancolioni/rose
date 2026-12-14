@@ -606,6 +606,47 @@ package body Trellis_Workspaces is
       return Default;
    end Parameter;
 
+   ---------------------
+   -- Parameter_Count --
+   ---------------------
+
+   function Parameter_Count
+     (D         : Display;
+      Workspace : Workspace_Number)
+      return Natural
+   is
+   begin
+      return D.Spaces (Workspace).Used;
+   end Parameter_Count;
+
+   -------------------
+   -- Parameter_Key --
+   -------------------
+
+   function Parameter_Key
+     (D         : Display;
+      Workspace : Workspace_Number;
+      Index     : Positive)
+      return Name
+   is
+   begin
+      return D.Spaces (Workspace).Parameters (Index).Key;
+   end Parameter_Key;
+
+   ---------------------
+   -- Parameter_Value --
+   ---------------------
+
+   function Parameter_Value
+     (D         : Display;
+      Workspace : Workspace_Number;
+      Index     : Positive)
+      return Integer
+   is
+   begin
+      return D.Spaces (Workspace).Parameters (Index).Value;
+   end Parameter_Value;
+
    -----------------
    -- Position_Of --
    -----------------

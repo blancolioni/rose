@@ -1,4 +1,12 @@
-;; The master on the left, and the others one above the other on the
-;; right: tall-layout, from scripts/library/layouts.
+-- The master on the left, and the others one above the other on the
+-- right: tall, from scripts/library/layouts.
+module Layouts.Tall where
 
-(define-layout 'tall tall-layout)
+import Trellis
+import qualified Trellis.Host as Host
+import Layouts (tall)
+
+hostTall :: Host.Layout
+hostTall = layout tall
+
+foreign export skit "tall" hostTall :: Host.Layout

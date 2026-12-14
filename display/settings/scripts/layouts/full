@@ -1,11 +1,18 @@
-;; The focused window has the whole area, and no other is shown.
+-- The focused window has the whole area, and no other is shown.
+module Layouts.Full where
 
-(import (scheme base))
+import Trellis
+import qualified Trellis.Host as Host
 
-(define-layout 'full
-  (lambda (x y width height count)
-    (let ((focused (focused-window)))
-      (if (= count 0)
-          '()
-          (list (list (if (and (>= focused 1) (<= focused count)) focused 1)
-                      x y width height))))))
+full :: Layout
+full env x y width height count
+  | count == 0 = []
+  | otherwise  = [(shown, x, y, width, height)]
+  where
+    focused = focusedWindow env
+    shown   = if focused >= 1 && focused <= count then focused else 1
+
+hostFull :: Host.Layout
+hostFull = layout full
+
+foreign export skit "full" hostFull :: Host.Layout

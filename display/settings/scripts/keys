@@ -1,61 +1,75 @@
-;; Trellis's key bindings (ADR 0059, section 4). Trellis calls
-;; (on-key key modifiers) for each key typed with Control and Alt, with
-;; the key's code and modifiers as Rose.Keys gives them, and does the
-;; actions it asks for when it returns. A key it asks for nothing on
-;; goes to the focused window, as one that asks for (pass) does.
+-- Trellis's key bindings (ADR 0065, section 5). Trellis calls onKey for
+-- each key typed with Control and Alt, with the key's code and modifiers
+-- as Rose.Keys gives them, and does the actions it gives back. A key it
+-- gives nothing for goes to the focused window, as one that gives Pass
+-- does.
+module Keys where
 
-(import (scheme base))
+import Data.Char (ord)
+import Trellis
+import qualified Trellis.Host as Host
 
-;; Rose.Keys: named keys come after the last code point, and the
-;; modifiers are bits.
+-- Rose.Keys: named keys come after the last code point, and the
+-- modifiers are bits, Shift the lowest.
+keyUp, keyDown :: Int
+keyUp   = 0x110000
+keyDown = 0x110001
 
-(define key-up #x110000)
-(define key-down #x110001)
+isShifted :: Int -> Bool
+isShifted = odd
 
-(define (shifted? modifiers) (odd? modifiers))
+isKey :: Int -> Char -> Bool
+isKey key c = key == ord c
 
-;; With Control, a letter comes as its control code, Ctrl+W as 23, and
-;; with Shift as a capital. Char is the lower-case letter.
+-- With Control, a letter comes as its control code, Ctrl+W as 23, and
+-- with Shift as a capital. c is the lower-case letter.
+isLetter :: Int -> Char -> Bool
+isLetter key c = key == code || key == code - 32 || key == code `rem` 32
+  where code = ord c
 
-(define (key? key char) (= key (char->integer char)))
+-- The workspace of a digit key, 1 to 9. Shift makes the digits into
+-- these in the US layout, the only one that ps2 has.
+shiftedDigits :: String
+shiftedDigits = "!@#$%^&*("
 
-(define (letter? key char)
-  (let ((code (char->integer char)))
-    (or (= key code) (= key (- code 32)) (= key (remainder code 32)))))
+digitOf :: Int -> Maybe Int
+digitOf key
+  | key >= ord '1' && key <= ord '9' = Just (key - ord '0')
+  | otherwise                        = Nothing
 
-;; The workspace of a digit key, 1 to 9, or #f. Shift makes the digits
-;; into these in the US layout, the only one that ps2 has.
+shiftedDigitOf :: Int -> Maybe Int
+shiftedDigitOf key =
+  case [ i | (i, c) <- zip [1 ..] shiftedDigits, isKey key c ] of
+    i : _ -> Just i
+    []    -> Nothing
 
-(define shifted-digits "!@#$%^&*(")
+-- The master's share of the width, in hundredths, kept from 10 to 90.
+adjustRatio :: Env -> Int -> Action
+adjustRatio env by =
+  SetParameter "ratio" (max 10 (min 90 (parameter env "ratio" 50 + by)))
 
-(define (digit-of key)
-  (and (>= key (char->integer #\1)) (<= key (char->integer #\9))
-       (- key (char->integer #\0))))
+onKey :: Env -> Int -> Int -> [Action]
+onKey env key modifiers
+  | key == keyDown                 = [if shifted then SwapNext else FocusNext]
+  | key == keyUp                   =
+      [if shifted then SwapPrevious else FocusPrevious]
+  | key == 10 || key == 13         =
+      [if shifted then SwapMaster else NewTerminal]
+  | isKey key ' '                  = [NextLayout]
+  | isKey key '[' || isKey key '{' = [adjustRatio env (negate 5)]
+  | isKey key ']' || isKey key '}' = [adjustRatio env 5]
+  | isLetter key 'w'               = [Close]
+  | isLetter key 'q'               = [Reload]
+  | otherwise                      =
+      case digitOf key of
+        Just d  -> [if shifted then ShiftTo d else View d]
+        Nothing -> case shiftedDigitOf key of
+                     Just d  -> [ShiftTo d]
+                     Nothing -> [Pass]
+  where
+    shifted = isShifted modifiers
 
-(define (shifted-digit-of key)
-  (let loop ((i 0))
-    (cond ((= i 9) #f)
-          ((key? key (string-ref shifted-digits i)) (+ i 1))
-          (else (loop (+ i 1))))))
+hostKeys :: Host.OnKey
+hostKeys = keys onKey
 
-;; The master's share of the width, in hundredths, kept from 10 to 90.
-
-(define (adjust-ratio by)
-  (set-parameter 'ratio (max 10 (min 90 (+ (parameter 'ratio 50) by)))))
-
-(define (on-key key modifiers)
-  (let ((shifted (shifted? modifiers))
-        (digit (digit-of key))
-        (shifted-digit (shifted-digit-of key)))
-    (cond ((= key key-down) (if shifted (swap-next) (focus-next)))
-          ((= key key-up) (if shifted (swap-previous) (focus-previous)))
-          ((or (= key 10) (= key 13))
-           (if shifted (swap-master) (new-terminal)))
-          ((key? key #\space) (next-layout))
-          ((or (key? key #\[) (key? key #\{)) (adjust-ratio -5))
-          ((or (key? key #\]) (key? key #\})) (adjust-ratio 5))
-          ((letter? key #\w) (close))
-          ((letter? key #\q) (reload))
-          (digit (if shifted (shift-to digit) (view digit)))
-          (shifted-digit (shift-to shifted-digit))
-          (else (pass)))))
+foreign export skit "onKey" hostKeys :: Host.OnKey
