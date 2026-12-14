@@ -17,7 +17,7 @@
 --   foreign export skit "columns" hostColumns :: Host.Layout
 module Trellis
   ( Place, Env (..), Layout, Action (..)
-  , layout, keys, status, mirror
+  , layout, keys, mirror
   ) where
 
 import qualified Trellis.Host as Host
@@ -61,16 +61,6 @@ keys :: (Env -> Int -> Int -> [Action]) -> Host.OnKey
 keys f parameters shown name count focused key modifiers =
   map encode (f (environment parameters shown name count focused)
                 key modifiers)
-
--- The status text as trellis calls it: a function of the window counts
--- of workspaces 1 to 9. Its parameters are the defaults, since trellis
--- passes none.
-status :: ([Int] -> Env -> String) -> Host.Status
-status f counts shown name focused =
-  f counts (environment [] shown name (countOf shown) focused)
-  where
-    countOf n | n >= 1 && n <= length counts = counts !! (n - 1)
-              | otherwise                    = 0
 
 -- A layout turned on its side: it places the windows in the area with
 -- its x and y, and its width and height, swapped, and then swaps them

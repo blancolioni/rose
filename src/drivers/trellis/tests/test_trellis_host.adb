@@ -68,22 +68,12 @@ procedure Test_Trellis_Host is
      & "hostKeys :: Host.OnKey" & LF
      & "hostKeys = keys onKey" & LF
      & LF
-     & "statusText :: [Int] -> Env -> String" & LF
-     & "statusText counts env =" & LF
-     & "  unwords [ show (workspace env), layoutName env" & LF
-     & "          , show (windowCount env), show (focusedWindow env)" & LF
-     & "          , show (sum counts) ]" & LF
-     & LF
-     & "hostStatus :: Host.Status" & LF
-     & "hostStatus = status statusText" & LF
-     & LF
      & "wrong :: Int -> Int" & LF
      & "wrong n = n + 1" & LF
      & LF
      & "foreign export skit ""columns"" hostColumns :: Host.Layout" & LF
      & "foreign export skit ""rows"" hostRows :: Host.Layout" & LF
      & "foreign export skit ""onKey"" hostKeys :: Host.OnKey" & LF
-     & "foreign export skit ""statusText"" hostStatus :: Host.Status" & LF
      & "foreign export skit ""wrong"" wrong :: Int -> Int" & LF;
 
    Checks   : Natural := 0;
@@ -257,21 +247,6 @@ begin
                 "an unbound key, no actions");
       end;
 
-      --  Status
-
-      declare
-         Status : constant Binding.Status :=
-                    Binding.Find_Status (H, "statusText");
-         Text   : constant String :=
-                    Binding.Call (H, Status, [1, 2, 3], 2, "tall", 1);
-         Beyond : constant String :=
-                    Binding.Call (H, Status, [1, 2, 3], 7, "wide", 0);
-      begin
-         Check (Text = "2 tall 2 1 6", "status text: " & Text);
-         Check (Beyond = "7 wide 0 0 6",
-                "status of a workspace with no count: " & Beyond);
-      end;
-
       --  Exports of the wrong type, or none
 
       declare
@@ -294,8 +269,8 @@ begin
                end;
             else
                declare
-                  Found : constant Binding.Status :=
-                            Binding.Find_Status (H, Name);
+                  Found : constant Binding.OnKey :=
+                            Binding.Find_OnKey (H, Name);
                   pragma Unreferenced (Found);
                begin
                   null;
@@ -310,7 +285,7 @@ begin
       begin
          Refused ("Layout", "wrong");
          Refused ("Layout", "missing");
-         Refused ("Status", "onKey");
+         Refused ("OnKey", "columns");
       end;
 
       H.Close;
