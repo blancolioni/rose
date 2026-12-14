@@ -32,14 +32,20 @@ package Trellis_Scripts is
    --  call that failed. Until this is called, they go to standard
    --  output.
 
-   Default_Budget : constant := 10_000_000;
+   Default_Budget : constant := 200_000;
+   --  About ten times the most steps an installed script takes in a
+   --  call: 19,910, grid on 64 windows, measured on the host (#1505).
+   --  A key takes 1,536 at most.
 
    procedure Set_Budget (Steps : Positive);
    --  The steps of Leander's machine that a call may take: the setting
    --  scripts/budget.
 
-   Default_Heap : constant := 1_048_576;
+   Default_Heap : constant := 131_072;
    --  The setting scripts/heap: the cells of the handle's machine.
+   --  About twice the smallest that loads and runs the installed
+   --  scripts, about 57,000 cells, rounded up to a power of two
+   --  (#1505).
 
    -------------
    -- Loading --

@@ -58,7 +58,7 @@ The workspace's layout says where its windows go:
 * *Grid* puts the windows in rows, with as many columns as rows or one more, and the master at the top left.
 
 Ctrl+Alt+Space changes the shown workspace's layout to the next one in the `layouts` setting, `tall wide full grid`, and from the last back to the first.
-The layouts are Scheme scripts (see <<Trellis's Scripts>>), and trellis has tall and full built in, which it uses when the scripts can't be loaded.
+The layouts are Haskell modules (see <<Trellis's Scripts>>), and trellis has tall and full built in, which it uses when the scripts can't be loaded.
 
 A window is never narrower or shorter than 32 pixels: where a layout's windows would be, trellis shows the workspace full instead.
 A window that the layout doesn't place, or that is on a workspace that isn't shown, isn't drawn, but it keeps its size and what it drew, and is drawn again when it is shown.
@@ -215,25 +215,49 @@ To leave the display, move the focus to the console first.
 
 == Trellis's Scripts
 
-Trellis's layouts and key bindings are Scheme procedures, run by Raven in trellis (ADR 0059, #1475).
-They are files in its settings tree, next to the background's settings, and trellis loads them in this order:
+Trellis's layouts and key bindings are Haskell, run by Leander in trellis (ADR 0065, #1505).
+They are files in its settings tree, next to the background's settings, and each is a module that names itself.
+Trellis loads them in this order:
 
-* `scripts/library`: what the layouts share, such as `tall-layout` and `mirror`.
-* `scripts/layouts`: one file a layout, each of which names its procedure with `define-layout`.
-* `scripts/keys`: `on-key`, which trellis calls with each key typed with Control and Alt.
+* `scripts/library`: modules the others import, such as `Layouts`, which has `tall`.
+* `scripts/layouts`: one file a layout, each of which exports its layout under the layout's name.
+* `scripts/keys`: the module `Keys`, which exports `onKey`, which trellis calls with each key typed with Control and Alt.
 
-A layout is called as `(layout x y width height count)`, and returns a place `(index x y width height)` for each window it shows, where index 1 is the master.
-`on-key` is called as `(on-key key modifiers)`, with the key as `Rose.Keys` gives it, and asks trellis for actions such as `(focus-next)` or `(new-terminal)`.
-A key that it asks nothing for, or asks `(pass)` for, goes to the focused window.
+The scripts are written against the library module `Trellis`, which gives them `Env`, what trellis tells a script, and `Action`, what a key binding asks for.
+A layout is a function of an `Env`, the area's x, y, width and height, and the number of windows, and gives a place `(index, x, y, width, height)` for each window it shows, where index 1 is the master.
+`Trellis` adapts it to the type trellis calls, from the module `Trellis.Host`, and the layout leaf exports that:
 
-The scripts import Raven's libraries, such as `(scheme base)`, from `//library/language-raven`, which trellis's library role gives it (ADR 0062).
-Each call has a budget of steps, the `scripts/budget` setting, a million by default.
+[source,haskell]
+----
+module Layouts.Wide where
 
-* *A script that fails to load* leaves the scripts trellis had, or its built-in layouts and bindings if it had none.
+import Trellis
+import qualified Trellis.Host as Host
+import Layouts (tall)
+
+hostWide :: Host.Layout
+hostWide = layout (mirror tall)
+
+foreign export skit "wide" hostWide :: Host.Layout
+----
+
+`onKey` is given an `Env`, and the key and its modifiers as `Rose.Keys` gives them, and answers with a list of actions, such as `[FocusNext]` or `[NewTerminal]`, which trellis does when the call returns.
+A key that it answers `[]` or `[Pass]` for goes to the focused window.
+
+A script's functions are pure: they read the state from their arguments, such as `parameter env "ratio" 50`, and keep nothing between calls.
+A value a layout needs from one change to the next is a parameter of the workspace, which an action such as `SetParameter "ratio" 55` sets.
+
+The scripts import `Trellis`, `Trellis.Host` and the Prelude from `//library/language-leander`, which trellis's library role gives it (ADR 0062).
+Each call has a budget of steps, the `scripts/budget` setting, 200,000 by default, and the scripts have a heap of `scripts/heap` cells, 131,072 by default.
+The installed scripts take at most about 20,000 steps and 57,000 cells.
+
+* *A script that fails to load*, because it doesn't compile or exports something of the wrong type, leaves the scripts trellis had, or its built-in layouts and bindings if it had none.
+  What Leander says is wrong is reported with the script's name, line and column.
 * *A layout that fails* is replaced by full for that call, and one that fails when trellis tries it with one to three windows is left out.
-* *An `on-key` that fails* does none of the actions it asked for.
+* *An `onKey` that fails* does none of the actions it asked for.
 
 Ctrl+Alt+Q reads the settings and scripts again.
+Loading the scripts takes a few seconds when trellis starts, and a second or two at a reload, which compiles only the scripts whose text has changed.
 
 == Closing a Window
 

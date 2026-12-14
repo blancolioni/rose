@@ -298,6 +298,31 @@ sleep 1
 monitor "sendkey ctrl-alt-down"
 sleep 2
 
+# Trellis's scripts loaded (ADR 0065, #1505): Ctrl+Alt+Space goes from
+# tall to wide, which only the scripts have, and wide gives the console,
+# the master, the whole width. Trellis's built-ins go from tall to full,
+# which shows only dial's window and leaves the console's size as it was.
+# The console traces each new size as "size: COLUMNS ROWS". Three more
+# presses go through full and grid back to tall, and grid gives the
+# console half the width again.
+echo "Checking that trellis loaded its scripts"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-spc"
+wait_for_console "^size: [0-9]* [0-9]*\$" 30 "$mark" \
+    || fail "Ctrl+Alt+Space didn't resize the console: trellis has no scripts"
+wide=$(console_since "$mark" | grep -a "^size: " | head -1 | cut -d' ' -f2)
+mark=$(console_mark)
+for press in 1 2 3; do
+    monitor "sendkey ctrl-alt-spc"
+    sleep 2
+done
+wait_for_console "^size: [0-9]* [0-9]*\$" 30 "$mark" \
+    || fail "the console wasn't resized going back to tall"
+half=$(console_since "$mark" | grep -a "^size: " | head -1 | cut -d' ' -f2)
+echo "the console has $wide columns in wide, $half in grid"
+[ "$wide" -gt "$half" ] \
+    || fail "wide didn't give the console the whole width ($wide, $half)"
+
 # Trellis keeps no caps for buffers it has freed (#1408). Each Ctrl+Alt+[
 # or ] changes the master's share of the width (#1474), which resizes
 # dial's window and the console's, so trellis reserves a new buffer for

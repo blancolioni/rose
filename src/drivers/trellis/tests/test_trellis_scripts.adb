@@ -587,10 +587,12 @@ procedure Test_Trellis_Scripts is
 
       Load_Text
         ("module RawKeys where" & LF & Header
+         & "forever :: Int -> Int" & LF
+         & "forever x = forever x" & LF
          & "raw :: Host.OnKey" & LF
          & "raw ps w name count focused key mods" & LF
          & "  | key == 1 = [(1, """", 0), (99, """", 0)]" & LF
-         & "  | key == 2 = [(1, """", length [1 ..])]" & LF
+         & "  | key == 2 = [(1, """", forever 0)]" & LF
          & "  | key == 3 = replicate 17 (1, """", 0)" & LF
          & "  | key == 4 = [(1, """", 0), (16, """", 0)]" & LF
          & "  | key == 5 = [(7, """", 10)]" & LF

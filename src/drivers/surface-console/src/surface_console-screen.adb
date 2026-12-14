@@ -405,6 +405,11 @@ package body Surface_Console.Screen is
       Unmap;
       Cursor_Shown := False;
       Attach (Fresh => False);
+      --  For scripts/test-screen, which tells by the console's size which
+      --  layout trellis gave it (#1505).
+      Text_Console.Serial.Trace
+        ("size:" & Positive'Image (Cell_Columns)
+         & Positive'Image (Cell_Rows));
    end Resized;
 
    ----------

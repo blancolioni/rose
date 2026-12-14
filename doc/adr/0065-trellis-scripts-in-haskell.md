@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-14
-- **Related:** #1505 (Leander for trellis, and its measurements), #1481 (the Leander port), #1472 (trellis like xmonad), #1476, #1477 and #1478 (status, the bar, and handover with kept values), blancolioni/leander#280 (module sources supplied by the host), blancolioni/leander#279 (memory kept by each evaluation), blancolioni/leander#194 (failures returned to the host), Leander's ADR 0004 (foreign exports and host bindings), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts), [ADR 0060](0060-package-caches.md) (package caches), [ADR 0062](0062-library-roles.md) (library roles)
+- **Related:** #1505 (Leander for trellis, and its measurements), #1481 (the Leander port), #1472 (trellis like xmonad), #1476, #1477 and #1478 (status, the bar, and handover with kept values), blancolioni/leander#280 (module sources supplied by the host), blancolioni/leander#279 (memory kept by each evaluation), blancolioni/leander#194 (failures returned to the host), blancolioni/leander#290 (loading a handle from images), Leander's ADR 0004 (foreign exports and host bindings), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts), [ADR 0060](0060-package-caches.md) (package caches), [ADR 0062](0062-library-roles.md) (library roles)
 - **Supersedes:** [ADR 0059](0059-scripted-layouts.md), section 10 (a later engine)
 - **Amends:** [ADR 0059](0059-scripted-layouts.md), sections 2 to 9, wherever they name Raven, Scheme, a procedure the scripts are given, or an action a script calls
 
@@ -138,8 +138,8 @@ ADR 0059's section 6 holds, with Leander's means:
 - **Loading fails** if a leaf doesn't compile. Leander returns its diagnostics to trellis (blancolioni/leander#194), which reports them as it does a Scheme error.
 - **An export of the wrong type fails at load,** when `Find` checks it against `Trellis.Host`, before anything calls it. Leander has checked every script's types before that.
 - **Each layout is still tried at load,** for 1, 2 and 3 windows on the whole root, because a type doesn't check the places.
-- **The budget is Leander's step limit** on a call. `scripts/budget` is in Skit's steps, and its default is set from measuring the installed scripts on Rose, as Raven's was.
-- **`scripts/heap` is the handle's size,** in Skit's cells. Its default is the smallest that loads and runs the installed scripts with room to spare, measured on Rose.
+- **The budget is Leander's step limit** on a call. `scripts/budget` is in Skit's steps, and its default, 200,000, is about ten times the most any installed script takes: 19,910 steps, grid on 64 windows. A key takes 1,536 at most (#1505).
+- **`scripts/heap` is the handle's size,** in Skit's cells. Its default, 131,072, is about twice the smallest that loads and runs the installed scripts, about 57,000 cells, rounded up to a power of two (#1505).
 - **A call that fails** (an error, a match failure, the budget) is a failed call in the sense of section 6. `Try_Call` reports it without raising.
 
 ### 7. No values are kept through trellis
@@ -150,7 +150,8 @@ A checkpoint keeps the handle with the rest of trellis's memory, as it kept Rave
 
 ### 8. What trellis is given
 
-- **`Language.Leander`'s package state and library** (ADR 0060, ADR 0062), as the `leander` command has them: the library's modules, `Trellis` and `Trellis.Host` among them, and `//cache` for the images of the scripts it compiles. A script whose text is unchanged is not compiled again after a reload.
+- **`Language.Leander`'s library** (ADR 0062), through the library role `Language.Leander_Library`: the library's modules, `Trellis` and `Trellis.Host` among them, with their images.
+- **No package state, and no `//cache`.** Trellis compiles its scripts at each start. A cache of their images was measured on Rose under QEMU (#1505). With the cache warm, a load took 3 seconds instead of 4 to 5, and the load that wrote it took 7. Most of a load is Leander loading the images it already has, which a cache in trellis can't make faster (blancolioni/leander#290). At a reload, a script whose text hasn't changed is not compiled again, since Leander's module cache keeps it.
 - **No clock.** Leander reads the clock only when its host turns timing on.
 
 The Raven library role goes.
@@ -163,8 +164,8 @@ The Raven library role goes.
 
 - **Scripts are typed before they run.** A mistake Scheme would show when a procedure ran is a compile error at load, or a failed `Find`. Trying each layout is left to check the places.
 - **Layouts and keys are faster:** about 2.5 ms for a layout and 1 ms for a key, against Raven's 3 to 6 ms and 3 ms, measured the same way.
-- **Trellis grows by about 20 MB,** the Leander handle, against Raven's 2 MB, and briefly by twice that during a reload, while the old handle is kept. This is the main cost.
-- **Loading takes longer than Raven's,** and a reload holds the display while it compiles. The cache keeps an unchanged script from being compiled again, and the library's modules are already compiled.
+- **Trellis grows by about 30 MB,** the Leander handle with the installed scripts, against Raven's 2 MB. After a few reloads it is about 35 MB, since the old handle is kept while the new one loads. This is the main cost (#1505).
+- **Loading takes longer than Raven's:** 4 to 5 seconds when trellis starts, and 1 to 2 seconds at a reload, on Rose under QEMU (#1505). A reload holds the display while it compiles. The library's modules are already compiled, and blancolioni/leander#290 is about the rest.
 - **The scripts read like xmonad's configuration,** in its own language, though without its multi-parameter classes, existential types or `Typeable` (#1505).
 - **Trellis loses Raven** and gains Leander and Skit.
 - **A user's Scheme scripts stop working** at the switch, and are reported (section 5).
@@ -181,8 +182,8 @@ The Raven library role goes.
 
 ## Open questions
 
-- **How long loading takes on Rose,** at a start and at a reload. If a reload holds the display too long, Leander's reload beside a running handle (blancolioni/leander#194) could load new leaves into the handle that is running, instead of into a new one.
-- **The defaults of `scripts/budget` and `scripts/heap`,** which section 6 measures for.
+- **How long loading takes on Rose:** answered by #1505's measurements (Consequences). A reload of 1 to 2 seconds doesn't need Leander's reload beside a running handle (blancolioni/leander#194). A start of 4 to 5 seconds is blancolioni/leander#290.
+- **The defaults of `scripts/budget` and `scripts/heap`:** answered in section 6.
 - **A REPL on trellis's handle,** as ADR 0059 leaves open, would now be a Leander one.
 
 ## Implementation
