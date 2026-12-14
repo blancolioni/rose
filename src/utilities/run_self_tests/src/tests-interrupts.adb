@@ -40,6 +40,10 @@ package body Tests.Interrupts is
                    Rose.Invocation.Invocation_Error'Pos
                      (Rose.Invocation.Interrupted);
 
+   Client_Interrupted : constant Rose.Words.Word_32 := 16#100#;
+   --  The probe's Outcome after Call_Named, when its generated client
+   --  raised Rose.Interfaces.Objects.Interrupted.
+
    type Received_Call is
       record
          Reply  : Rose.Capabilities.Capability :=
@@ -249,6 +253,29 @@ package body Tests.Interrupts is
 
             if Probe.Name /= "probe" then
                return Fail ("the probe doesn't answer after Interrupt");
+            end if;
+
+            --  A call through a generated client that Interrupt cancels
+            --  raises Rose.Interfaces.Objects.Interrupted, not
+            --  Invocation_Error. The client's first call asks this
+            --  process for the caps of Common.Named's subprograms.
+
+            Probe.Call_Named (Entry_Cap);
+            First := Receive (Receive_Cap);
+
+            if First.Reply = Rose.Capabilities.Null_Capability then
+               return Fail ("no call from the probe's client");
+            end if;
+
+            Send (Signal);
+
+            if Probe.Outcome /= Client_Interrupted then
+               return Fail ("the probe's client gave"
+                            & Rose.Words.Word_32'Image (Probe.Outcome));
+            end if;
+
+            if not Reply (First) then
+               return Fail ("the late reply to the client failed");
             end if;
 
             Rose.System_Calls.Delete_Cap (Signal);

@@ -227,6 +227,7 @@
 16#D1C8_459F_B4E6_B089#  rose.interfaces.processes.interrupt_probe.outcome return word_32
 16#A7AB_E570_9C29_5C02#  rose.interfaces.processes.interrupt_probe.buffer_state return word_32
 16#B7B3_1C60_EF06_04A8#  rose.interfaces.processes.interrupt_probe.interrupt_count return word_32
+16#3636_0AB6_2951_0D96#  rose.interfaces.processes.interrupt_probe.call_named(in capability)
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault
