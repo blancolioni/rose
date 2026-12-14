@@ -1,6 +1,6 @@
 # 65. Trellis's scripts are Haskell, run by Leander
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-14
 - **Related:** #1505 (Leander for trellis, and its measurements), #1481 (the Leander port), #1472 (trellis like xmonad), #1476, #1477 and #1478 (status, the bar, and handover with kept values), blancolioni/leander#280 (module sources supplied by the host), blancolioni/leander#279 (memory kept by each evaluation), blancolioni/leander#194 (failures returned to the host), Leander's ADR 0004 (foreign exports and host bindings), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts), [ADR 0060](0060-package-caches.md) (package caches), [ADR 0062](0062-library-roles.md) (library roles)
 - **Supersedes:** [ADR 0059](0059-scripted-layouts.md), section 10 (a later engine)

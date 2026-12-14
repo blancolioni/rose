@@ -1,0 +1,45 @@
+with "../../../library/leander/leander_host.gpr";
+
+project Trellis_Host_Tests is
+
+   --  The tests of trellis's boundary with its scripts (ADR 0065), built
+   --  and run on the host with Leander built for it (leander_host.gpr),
+   --  and the binding of Trellis.Host that leander_binding generates in
+   --  build/trellis-host at the top of the tree:
+   --
+   --     make test-trellis-host
+   --
+   --  at the top, which first builds Leander's library with its images
+   --  and generates the binding.
+
+   for Source_Dirs use (".", "../../../../build/trellis-host");
+   for Source_Files use
+     ("test_trellis_host.adb",
+      "trellis_host_binding.ads",
+      "trellis_host_binding.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_trellis_host.adb");
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   --  Ada 2022, as Leander is. The binding is generated, so it is
+   --  compiled without the style checks.
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat2022", "-gnatW8", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+      for Switches ("trellis_host_binding.ads") use
+        ("-g", "-gnat2022", "-gnatW8", "-gnata", "-gnatwa", "-gnatVa");
+      for Switches ("trellis_host_binding.adb") use
+        ("-g", "-gnat2022", "-gnatW8", "-gnata", "-gnatwa", "-gnatVa");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end Trellis_Host_Tests;

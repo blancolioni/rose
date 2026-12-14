@@ -177,6 +177,11 @@ jobs:
       - name: Check the book's layouts
         run: make -C doc/rose-book check-layouts
 
+      # Trellis's boundary with its scripts (ADR 0065), with the images
+      # of Leander's library that the build made.
+      - name: Test trellis's Haskell boundary
+        run: make test-trellis-host
+
       - name: Boot test
         run: make test
 

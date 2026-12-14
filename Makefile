@@ -53,13 +53,25 @@ LEANDER_MODULES=$(patsubst $(LEANDER_MODULES_DIR)/%,%,\
 LEANDER_IMAGES=$(LEANDER_MODULES:.hs=.skix)
 LEANDER_IMAGE_DIR=build/leander-images
 LEANDER_PRECOMPILE=build/host/leander/leander_precompile
+LEANDER_BINDING=build/host/leander/leander_binding
+# Trellis's boundary with its scripts (ADR 0065): the modules
+# Trellis.Host and Trellis, installed in Leander's library beside its
+# own, with their images, and the Ada binding of Trellis.Host, which
+# leander_binding writes in TRELLIS_HOST_BINDING_DIR. Trellis.Host is
+# first, since Trellis imports it.
+TRELLIS_MODULES_DIR=src/drivers/trellis/haskell
+TRELLIS_MODULES=Trellis/Host.hs Trellis.hs
+TRELLIS_IMAGES=$(TRELLIS_MODULES:.hs=.skix)
+TRELLIS_HOST_BINDING_DIR=build/trellis-host
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
     rose-core-tests/leander/RunTests.hs \
     $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
-    $(addprefix language-leander/modules/,$(LEANDER_IMAGES))
+    $(addprefix language-leander/modules/,$(LEANDER_IMAGES)) \
+    $(addprefix language-leander/modules/,$(TRELLIS_MODULES)) \
+    $(addprefix language-leander/modules/,$(TRELLIS_IMAGES))
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -94,7 +106,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -361,6 +373,16 @@ test-surfaces:
 	    && gprbuild -q -p -P trellis_scripts_tests.gpr \
 	    && ./build/test_trellis_scripts
 
+# The tests of trellis's boundary with its scripts (ADR 0065): a script
+# given to Leander as text, and called through the binding of
+# Trellis.Host, with Leander built for the host. CI runs them after the
+# build, which has made the library's images.
+
+test-trellis-host: trellis-host-binding
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -p -P trellis_host_tests.gpr \
+	    && ./build/test_trellis_host ../../../../$(LEANDER_IMAGE_DIR)
+
 # The tests of Rose.Lists (#140, #1226), built and run on the host, in a
 # few seconds, with the user target's interface packages, which idle
 # generates first. CI runs them.
@@ -490,6 +512,11 @@ $(GENERATED_LIBRARY_DIR)/language-leander/modules/%: $(LEANDER_MODULES_DIR)/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
+$(GENERATED_LIBRARY_DIR)/language-leander/modules/%.hs: \
+    $(TRELLIS_MODULES_DIR)/%.hs
+	mkdir -p $(dir $@)
+	cp $< $@
+
 # The modules' images (#1560). leander_precompile compiles a copy of the
 # modules in LEANDER_IMAGE_DIR, the Prelude first, since every other
 # module imports it, and writes each image beside its source. An image
@@ -502,13 +529,27 @@ $(GENERATED_LIBRARY_DIR)/language-leander/modules/%.skix: \
 	cp $(LEANDER_IMAGE_DIR)/modules/$*.skix $@
 
 $(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
-    $(addprefix $(LEANDER_MODULES_DIR)/,$(LEANDER_MODULES))
+    $(addprefix $(LEANDER_MODULES_DIR)/,$(LEANDER_MODULES)) \
+    $(addprefix $(TRELLIS_MODULES_DIR)/,$(TRELLIS_MODULES))
 	rm -rf $(LEANDER_IMAGE_DIR)
 	mkdir -p $(LEANDER_IMAGE_DIR)
 	cp -r $(LEANDER_MODULES_DIR) $(LEANDER_IMAGE_DIR)/modules
+	cp -r $(TRELLIS_MODULES_DIR)/. $(LEANDER_IMAGE_DIR)/modules
 	$(LEANDER_PRECOMPILE) $(LEANDER_IMAGE_DIR) Prelude.hs \
-	    $(filter-out Prelude.hs,$(LEANDER_MODULES))
+	    $(filter-out Prelude.hs,$(LEANDER_MODULES)) $(TRELLIS_MODULES)
 	touch $@
+
+# The binding of Trellis.Host (ADR 0065, section 2), from the copy of
+# it beside its image. Nobody edits it: a change to the boundary is a
+# change to Trellis.Host.
+
+trellis-host-binding: $(TRELLIS_HOST_BINDING_DIR)/trellis_host_binding.ads
+
+$(TRELLIS_HOST_BINDING_DIR)/trellis_host_binding.ads: \
+    $(LEANDER_IMAGE_DIR)/.stamp
+	$(LEANDER_BINDING) $(LEANDER_IMAGE_DIR) \
+	    $(LEANDER_IMAGE_DIR)/modules/Trellis/Host.hs \
+	    Trellis_Host_Binding $(TRELLIS_HOST_BINDING_DIR)
 
 # The disassembly and ELF headers of the kernel and every program, in
 # logs/, for reading a crash address. Nothing in the build or the tests
