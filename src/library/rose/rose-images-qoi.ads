@@ -43,8 +43,7 @@ package Rose.Images.QOI is
          Last   : out Ada.Streams.Stream_Element_Offset);
       --  Read the next bytes of the file into Buffer, which starts at 1,
       --  and set Last to the number read, or to 0 at the end of the file.
-      --  A generated Read is one (its Last is a count, idle#93, which is
-      --  the same in a buffer that starts at 1).
+      --  A generated Read is one.
 
       with procedure Start (Header : Image_Header);
       --  Called once, when the header has been read and checked, before

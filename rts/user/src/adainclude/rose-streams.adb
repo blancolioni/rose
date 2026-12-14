@@ -19,21 +19,18 @@ package body Rose.Streams is
    begin
       Last := Item'First - 1;
 
-      --  Each read goes into a buffer of its own that starts at 1, so
-      --  that its Last is the number of elements read, whatever Item's
-      --  bounds are.
+      --  At most a page at a time.
 
       while Last < Item'Last loop
          declare
-            Buffer : Stream_Element_Array
-              (1 .. Stream_Element_Offset'Min
-                      (Page_Length, Item'Last - Last));
-            Count  : Stream_Element_Offset;
+            Chunk_Last : constant Stream_Element_Offset :=
+                           Stream_Element_Offset'Min
+                             (Item'Last, Last + Page_Length);
+            Next       : Stream_Element_Offset;
          begin
-            Stream.Reader.Read (Buffer, Count);
-            exit when Count < Buffer'First;
-            Item (Last + 1 .. Last + Count) := Buffer (1 .. Count);
-            Last := Last + Count;
+            Stream.Reader.Read (Item (Last + 1 .. Chunk_Last), Next);
+            exit when Next <= Last;
+            Last := Next;
          end;
       end loop;
    end Read;

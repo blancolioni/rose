@@ -99,16 +99,9 @@ package body Tests.Network is
 
             Connection.Write (Message);
             while Got < Reply'Last loop
-               declare
-                  Part : Stream_Element_Array (1 .. Reply'Last - Got)
-                    with Import, Address => Reply (Got + 1)'Address;
-                  --  Part starts at 1, so Last is the number of bytes
-                  --  read, whatever idle gives for a slice (idle#93).
-               begin
-                  Connection.Read (Part, Last);
-               end;
-               exit when Last < 1;
-               Got := Got + Last;
+               Connection.Read (Reply (Got + 1 .. Reply'Last), Last);
+               exit when Last <= Got;
+               Got := Last;
             end loop;
 
             Check ("the echo gave" & Natural'Image (Natural (Got))

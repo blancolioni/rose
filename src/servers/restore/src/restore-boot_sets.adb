@@ -511,18 +511,13 @@ package body Restore.Boot_Sets is
       Rose.Directories.Open (Reader, Path);
       loop
          declare
-            Part  : Storage_Array (1 .. Buffer'Last - Filled)
-              with Import, Address => Buffer (Filled + 1)'Address;
-            Count : Storage_Count;
-            --  Part starts at 1, so its Last is the number of bytes read,
-            --  whether idle gives Last as a count or as an index of the
-            --  array passed (idle#93, #1640).
+            Next : Storage_Count;
          begin
-            Read (Reader, Part, Count);
+            Read (Reader, Buffer (Filled + 1 .. Buffer'Last), Next);
             exit when Rose.Interfaces.Streams.Releasable_Reader.Client
               .Has_Error
-              or else Count = 0;
-            Filled := Filled + Count;
+              or else Next = Filled;
+            Filled := Next;
             exit when Filled = Buffer'Last;
          end;
       end loop;
@@ -759,18 +754,13 @@ package body Restore.Boot_Sets is
 
       loop
          declare
-            Part  : Storage_Array (1 .. Buffer'Last - Filled)
-              with Import, Address => Buffer (Filled + 1)'Address;
-            Count : Storage_Count;
-            --  Part starts at 1, so its Last is the number of bytes read,
-            --  whether idle gives Last as a count or as an index of the
-            --  array passed (idle#93, #1640).
+            Next : Storage_Count;
          begin
-            Read (Reader, Part, Count);
+            Read (Reader, Buffer (Filled + 1 .. Buffer'Last), Next);
             exit when Rose.Interfaces.Streams.Releasable_Reader.Client
               .Has_Error
-              or else Count = 0;
-            Filled := Filled + Count;
+              or else Next = Filled;
+            Filled := Next;
          end;
 
          if Filled = Buffer'Last then
