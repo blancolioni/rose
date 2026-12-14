@@ -283,7 +283,7 @@ The `partition` server serves each partition of a device as a block array of its
 | `Timer` | | `Set_Timer` | `timer`
 | `Timeout` | | `On_Timeout` | `timer`
 | `Kernel_Log` | | `Create`, `Append`, `Commit`, `Add_Log_Device` | `log`
-| `Log_Reader` | | `First_Entry`, `Last_Entry`, `Next_Entry`, `Page_Count`, `Read_Page` | `log`
+| `Log_Reader` | | `First_Entry`, `Last_Entry`, `First_Checkpoint`, `Next_Entry`, `Page_Count`, `Find_Tables`, `Read_Page` | `log`
 |===
 
 `Timer.Set_Timer` invokes the capability it is given after a number of milliseconds, and returns a `Cap` whose `Destroy` cancels the timer.
@@ -291,7 +291,7 @@ The capability should be a signal capability, so that the expiry isn't lost (#10
 The kernel notifies `Kernel_Log` as a checkpoint starts and commits.
 
 `Log_Reader` reads the committed entries of the checkpoint log.
-An entry is named by its location in the log, which never changes; `First_Entry`, `Last_Entry` and `Next_Entry` walk the entries, and `Read_Page` reads the pages of one.
+An entry is named by its location in the log, which never changes; `First_Entry`, `Last_Entry` and `Next_Entry` walk the entries that can be restored, `First_Checkpoint` names the oldest of them, `Find_Tables` finds a server's tables in one by their tags, and `Read_Page` reads its pages (see <<The Checkpoint Log>>).
 
 == Checkpoints and Restore
 
@@ -309,7 +309,7 @@ An entry is named by its location in the log, which never changes; `First_Entry`
 They are kept out of `Store` and `Memory`, so that only the checkpoint and restore servers, which `init` gives them to, can use them:
 
 * `Storage_Checkpoint.Checkpoint` appends the storage server's region table to the checkpoint log, and `Restore_Region` recreates a region from it, with the index, pages and backing store space it had.
-* `Memory_Restore` recreates the memory server's processes, with the ids they had, their segments, and the saved contents of their pages; a restored page is dirty, so the next checkpoint saves it again.
+* `Memory_Restore` recreates the memory server's processes, with the ids they had, their segments, and the saved contents of their shared pages; a process's own pages are read through its index when it touches them (see <<The Index>>), so `Restore_Page`, which restored them before there was an index, is retired.
 
 A process implements `Restorable` to be told that it has been restored.
 The kernel, not another process, sends `Restored`, the first time the process receives after it is resumed (see <<restore-notification>>).
