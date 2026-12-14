@@ -14,7 +14,9 @@
 #      definition that takes two lines, two forms on one line that
 #      write, and a variable that set! changes, and checks that an
 #      undefined name and a loop that never ends are reported and give
-#      the prompt back. It waits for a checkpoint, with scheme still
+#      the prompt back. Tab completes a library's name and one that was
+#      defined, and Ctrl-C throws away a form that isn't finished
+#      (#1577). It waits for a checkpoint, with scheme still
 #      running, and stops the machine;
 #   2. unlocks the restored session, which is still in scheme, and finds
 #      the procedure and the variable as they were: the machine is in
@@ -93,6 +95,31 @@ scheme_says "undefined-name" "^error: undefined: undefined-name" \
 scheme_says "(let loop () (loop))" "^error: stopped after" \
     "a loop that never ends was not stopped"
 scheme_says "(square 12)" "^144" "scheme stopped after the errors"
+
+# scheme serves the terminal front end (#1577): Tab completes a name from
+# a library and one defined at the prompt, and Ctrl-C at the ". " prompt
+# throws away the form that isn't finished.
+echo "Completing and throwing away in scheme"
+mark=$(console_mark)
+type_text "(string-app"
+press tab
+type_text '"ab" "cd")
+'
+wait_for_console '^"abcd"' 60 "$mark" \
+    || { console_since "$mark"; fail "Tab did not complete string-append"; }
+mark=$(console_mark)
+type_text "(+ coun"
+press tab
+type_text "1)
+"
+wait_for_console "^2" 60 "$mark" \
+    || { console_since "$mark"; fail "Tab did not complete counter"; }
+mark=$(console_mark)
+type_text "(+ 1
+"
+sleep 2
+press ctrl-c
+scheme_says "(* 2 3)" "^6" "Ctrl-C did not throw away the unfinished form"
 
 echo "Waiting for a checkpoint with scheme running"
 wait_for_checkpoint 300 || fail "no checkpoint with scheme running"
