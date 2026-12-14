@@ -181,7 +181,8 @@ package body Mem.Virtual_Map is
          return;
       end if;
 
-      --  Page I of the batch is at index I, after the header at 0.
+      --  Page I of the batch is at First + I - 1: the listing at 0
+      --  isn't written.
 
       for I in 1 .. Count loop
          declare
@@ -191,7 +192,7 @@ package body Mem.Virtual_Map is
             Mem.Change_Table.Add
               (Process  => Item.Process,
                Page     => Item.Page,
-               Log_Page => First + Index);
+               Log_Page => First + Index - 1);
          end;
       end loop;
 
@@ -683,7 +684,8 @@ package body Mem.Virtual_Map is
          return;
       end if;
 
-      --  Page I of the batch is at index I, after the header at 0.
+      --  Page I of the batch is at First + I - 1: the listing at 0
+      --  isn't written.
 
       for I in 1 .. Count loop
          declare
@@ -695,7 +697,7 @@ package body Mem.Virtual_Map is
             Mem.Change_Table.Add
               (Process  => Mem.Page_Table.Process (Item),
                Page     => Mem.Page_Table.Virtual_Address (Item),
-               Log_Page => First + Index);
+               Log_Page => First + Index - 1);
             Mem.Page_Table.Delete (Item);
             Mem.Physical_Map.Deallocate_Page (Physical);
          end;

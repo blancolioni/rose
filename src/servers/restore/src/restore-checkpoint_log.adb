@@ -20,8 +20,6 @@ package body Restore.Checkpoint_Log is
 
    Page   : System.Storage_Elements.Storage_Array (1 .. Rose.Limits.Page_Size)
      with Alignment => Rose.Limits.Page_Size;
-   Header : Rose.Checkpoints.Header_Page
-     with Import, Address => Page'Address;
    Shared_Header : Rose.Checkpoints.Shared_Header_Page
      with Import, Address => Page'Address;
    Kernel_Header : Rose.Checkpoints.Kernel_Table_Header
@@ -188,7 +186,6 @@ package body Restore.Checkpoint_Log is
    is
       use type Rose.Checkpoints.Header_Page_Flags;
       use type Restore.Entries.Layout_Status;
-      use type Restore.Entries.Section_Kind;
       Pages        : constant Natural := Page_Count (Reader, Location);
       Kernel_Pages : Natural;
       Store_Pages  : Natural;
@@ -197,84 +194,9 @@ package body Restore.Checkpoint_Log is
       Status       : Restore.Entries.Layout_Status;
       Header_Pages : Natural := 0;
       Saved        : Natural := 0;
-
-      function Check_Batches
-        (First     : Positive;
-         Last      : Natural;
-         Paged_Out : Boolean)
-         return Boolean;
-      --  Check the header pages of the batches from page First to page
-      --  Last, and, unless Paged_Out, that every page they list belongs
-      --  to a process in the memory server's tables.  Batches paged out
-      --  between checkpoints may list pages of processes that are gone by
-      --  the checkpoint, which only waste space (ADR 0028, section 4).
-      --  Find_Layout has already checked that the batches and index
-      --  sections fill those pages.
-
-      -------------------
-      -- Check_Batches --
-      -------------------
-
-      function Check_Batches
-        (First     : Positive;
-         Last      : Natural;
-         Paged_Out : Boolean)
-         return Boolean
-      is
-         Index : Positive := First;
-      begin
-         while Index <= Last loop
-            declare
-               Kind : Restore.Entries.Section_Kind;
-               Size : Natural;
-               Next : Positive := Index;
-            begin
-               Restore.Entries.Section_Size
-                 (Reader, Location, Index, Last, Kind, Size, Status);
-               if Status /= Restore.Entries.Found then
-                  Report_Layout (Location, Status);
-                  return False;
-               end if;
-
-               if Kind = Restore.Entries.Memory_Batch then
-                  loop
-                     Read_Page (Reader, Location, Next, Page);
-                     if Has_Error then
-                        Report_Bad_Entry
-                          (Location, "expected a checkpoint header page");
-                        return False;
-                     end if;
-
-                     for I in 1 .. Header.Count loop
-                        if not Paged_Out
-                          and then not Is_Mem_Process
-                            (Rose.Words.Word_32 (Header.Pages (I).Process))
-                        then
-                           Report_Bad_Entry
-                             (Location,
-                              "a page belongs to an unknown process");
-                           return False;
-                        end if;
-                     end loop;
-
-                     Next := Next + 1;
-                     exit when
-                       (Header.Flags
-                        and Rose.Checkpoints.Is_Last_Header_Page) /= 0;
-                  end loop;
-               end if;
-
-               Index := Index + Size;
-            end;
-         end loop;
-         return True;
-      end Check_Batches;
-
    begin
-      --  Batches paged out between checkpoints come before the kernel's
-      --  tables, and the memory server's tables after its pages (ADR
-      --  0028), so finding the tables means skipping batches and index
-      --  sections.
+      --  The tables are found by their tags (ADR 0064, section 2). The
+      --  pages between them have no headers to check.
 
       Restore.Entries.Find_Layout (Reader, Location, Layout, Status);
 
@@ -316,17 +238,6 @@ package body Restore.Checkpoint_Log is
 
       if Status /= Restore.Entries.Found then
          Report_Layout (Location, Status);
-         return False;
-      end if;
-
-      --  Every page that a batch lists belongs to a process in the memory
-      --  server's tables: the batches before the kernel's tables, and
-      --  those after the storage server's.
-
-      if not Check_Batches (1, Layout.Kernel_First - 1, Paged_Out => True)
-        or else not Check_Batches
-          (Layout.Batch_First, Layout.Mem_First - 1, Paged_Out => False)
-      then
          return False;
       end if;
 
@@ -1030,7 +941,7 @@ package body Restore.Checkpoint_Log is
             null;
          when Other_Version =>
             Report_Bad_Entry
-              (Location, "memory tables of another version");
+              (Location, "memory tables of another version, or no index");
          when No_Kernel_Tables =>
             Report_Bad_Entry (Location, "expected the kernel's tables");
          when No_Store_Tables =>
@@ -1038,13 +949,8 @@ package body Restore.Checkpoint_Log is
          when No_Memory_Tables =>
             Report_Bad_Entry
               (Location, "expected the memory server's tables");
-         when No_Batch =>
-            Report_Bad_Entry (Location, "no batch of memory pages");
-         when Bad_Section =>
-            Report_Bad_Entry
-              (Location, "expected a checkpoint or index header page");
          when Runs_Past_Entry =>
-            Report_Bad_Entry (Location, "header pages run past the entry");
+            Report_Bad_Entry (Location, "its tables run past the entry");
       end case;
    end Report_Layout;
 

@@ -154,6 +154,9 @@ package body Log.Server is
    --  The last committed entry's header, if Roots (Current_Root) names
    --  one.
 
+   Reader_Summary : Rose.Checkpoints.Summary_Page;
+   --  A summary that Find_Tables reads.
+
    Max_Listed : constant := 2048;
    Entry_List : array (1 .. Max_Listed) of Log_Location_Id :=
                   (others => 0);
@@ -278,6 +281,13 @@ package body Log.Server is
    procedure Fail_Entry (Problem : Problem_Type);
    --  Leave the whole open entry out of the log, because a write to the
    --  disk failed.
+
+   function Find_Tables
+     (Id       : Rose.Objects.Capability_Identifier;
+      Location : Rose.Words.Word_64;
+      Owner    : Rose.Words.Word)
+      return Natural;
+   --  Log_Reader.Find_Tables.
 
    function First_Checkpoint
      (Id : Rose.Objects.Capability_Identifier)
@@ -615,7 +625,7 @@ package body Log.Server is
          return;
       end if;
 
-      if Count = 0 or else Count > Usable_Pages
+      if Count < 2 or else Count - 1 > Usable_Pages
         or else Pages'Length mod Log_Page_Size /= 0
       then
          Note_Problem (Bad_Page_Size);
@@ -623,10 +633,11 @@ package body Log.Server is
       end if;
 
       --  A batch never spans two segments, so that its pages are at
-      --  consecutive locations.
+      --  consecutive locations. Its first page lists the others, and
+      --  gives their tags: it isn't written (ADR 0064, section 2).
 
       if Open_Segment /= 0
-        and then Usable_Pages - Open_Slot < Natural (Count)
+        and then Usable_Pages - Open_Slot < Natural (Count - 1)
       then
          Close_Segment;
       end if;
@@ -635,16 +646,14 @@ package body Log.Server is
          Batch_Header : constant Rose.Checkpoints.Header_Page
            with Import, Address => Pages'Address;
       begin
-         for Index in 0 .. Count - 1 loop
+         for Index in 1 .. Count - 1 loop
             declare
                Tag : Rose.Checkpoints.Log_Tag :=
-                       (Kind  => Rose.Checkpoints.Tag_Listing,
+                       (Kind  => Rose.Checkpoints.Tag_Process_Page,
                         Owner => 0,
                         Item  => 0);
             begin
-               if Index > 0
-                 and then Rose.Words.Word_32 (Index) <= Batch_Header.Count
-               then
+               if Rose.Words.Word_32 (Index) <= Batch_Header.Count then
                   declare
                      Reference : Rose.Checkpoints.Page_Reference renames
                                    Batch_Header.Pages
@@ -655,10 +664,6 @@ package body Log.Server is
                         Owner => Rose.Words.Word_32 (Reference.Process),
                         Item  => Rose.Words.Word_64 (Reference.Page));
                   end;
-               elsif Index > 0 then
-                  Tag := (Kind  => Rose.Checkpoints.Tag_Process_Page,
-                          Owner => 0,
-                          Item  => 0);
                end if;
 
                Location :=
@@ -686,7 +691,7 @@ package body Log.Server is
                return;
             end if;
 
-            if Index = 0 then
+            if Index = 1 then
                First := Rose.Words.Word (Location);
             end if;
          end loop;
@@ -1180,6 +1185,7 @@ package body Log.Server is
          First_Checkpoint => First_Checkpoint'Access,
          Next_Entry     => Next_Entry'Access,
          Page_Count     => Page_Count'Access,
+         Find_Tables    => Find_Tables'Access,
          Read_Page      => Read_Page'Access);
 
       Rose.Interfaces.Checkpoints.Page_Log.Server.Attach_Interface
@@ -1397,6 +1403,61 @@ package body Log.Server is
          Failure := Problem;
       end if;
    end Fail_Entry;
+
+   -----------------
+   -- Find_Tables --
+   -----------------
+
+   function Find_Tables
+     (Id       : Rose.Objects.Capability_Identifier;
+      Location : Rose.Words.Word_64;
+      Owner    : Rose.Words.Word)
+      return Natural
+   is
+      pragma Unreferenced (Id);
+      use type Rose.Checkpoints.Log_Tag_Kind;
+      Before  : Natural := 0;
+      Success : Boolean;
+   begin
+      if not Load_Entry (Log_Location_Id (Location)) then
+         return 0;
+      end if;
+
+      for Index in 1 .. Natural (Cached_Header.Segment_Count) loop
+         exit when Index > Log.Header.Max_Entry_Segments;
+         declare
+            Value : constant Rose.Words.Word_32 :=
+                      Cached_Header.Segments (Index);
+            Count : constant Natural := Count_Of_Entry (Value);
+         begin
+            Read (Segment_Location (Segment_Of_Entry (Value)),
+                  Reader_Summary'Address, Success);
+            if not Success
+              or else Reader_Summary.Magic /= Rose.Checkpoints.Summary_Magic
+              or else Reader_Summary.Sequence /= Cached_Header.Sequence
+            then
+               return 0;
+            end if;
+
+            for Slot in 1 .. Count loop
+               declare
+                  Tag : Rose.Checkpoints.Log_Tag renames
+                          Reader_Summary.Tags (Rose.Words.Word_32 (Slot));
+               begin
+                  if Tag.Kind = Rose.Checkpoints.Tag_Tables
+                    and then Tag.Owner = Rose.Words.Word_32 (Owner)
+                  then
+                     return Before + Slot;
+                  end if;
+               end;
+            end loop;
+
+            Before := Before + Count;
+         end;
+      end loop;
+
+      return 0;
+   end Find_Tables;
 
    ----------------------
    -- First_Checkpoint --

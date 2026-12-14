@@ -37,17 +37,19 @@ interface Checkpoints.Page_Log is
    procedure Append_Batch
      (Pages : Storage_Array;
       First : out Word);
-   --  Append Pages, a whole number of pages, to the open entry in one
-   --  go: a batch of pages paged out between checkpoints, which is a
-   --  header page (Rose.Checkpoints.Header_Page) and the pages it lists
-   --  (ADR 0028, section 4). Nothing else is appended between them, so
-   --  a checkpoint can't start in the middle of a batch (#974). The
-   --  header page is tagged Tag_Listing, and each page after it
-   --  Tag_Process_Page with the process and page that the header lists.
+   --  Append a batch of pages paged out between checkpoints to the open
+   --  entry in one go (ADR 0028, section 4). Pages is a whole number of
+   --  pages: a listing page (Rose.Checkpoints.Header_Page), and the
+   --  pages it lists. The listing isn't written: each page after it is
+   --  appended with the tag Tag_Process_Page, with the process and page
+   --  that the listing gives (ADR 0064, section 2). Nothing else is
+   --  appended between them, so a checkpoint can't start in the middle
+   --  of a batch (#974).
    --
    --  A batch never spans two segments: if the open segment hasn't room
-   --  for it, it goes into the next. So the page at Index from 0 is at
-   --  log page First + Index. First is 0 if the batch wasn't appended:
+   --  for it, it goes into the next. So the page that the listing gives
+   --  at Index from 1 is at log page First + Index - 1. First is 0 if
+   --  the batch wasn't appended:
    --  while a checkpoint is being written, or if an append fails. A batch
    --  that fails partway is dropped, and appends can go on, unless a
    --  write to the disk failed, which fails the whole entry as for

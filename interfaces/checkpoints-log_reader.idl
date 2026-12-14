@@ -25,6 +25,17 @@ interface Checkpoints.Log_Reader is
    --  The number of pages in the entry at Location, not counting its
    --  header, or 0 if Location is not an entry.
 
+   function Find_Tables
+     (Location : Word_64;
+      Owner    : Word)
+      return Natural;
+   --  The index, from 1, of the first page of the entry at Location that
+   --  is tagged as tables of Owner (Rose.Checkpoints.Tables_Of_Kernel or
+   --  Tables_Of_Mem), or 0 if there is none or Location is not an entry.
+   --  The segments' summaries tag each page (ADR 0064, section 2), so
+   --  that restore finds the tables without reading the pages before
+   --  them.
+
    procedure Read_Page
      (Location : Word_64;
       Index    : Positive;
