@@ -16,12 +16,14 @@ package Tests.Display is
    --  of the root changes; a second surface is refused, until the split;
    --  keys on the root reach the surface, and the pointer's and the
    --  wheel's events don't; and releasing the surface brings the weave
-   --  back.
+   --  back. Then trellis's workspaces, and a new version that takes over
+   --  from one with a layout script, which loads the script again and
+   --  keeps the workspace's layout and parameters (ADR 0065, #1478).
 
    function Library_Role_Test return Boolean;
-   --  The library role Language.Raven_Library (ADR 0062, #1523), which
-   --  every launcher binds, and which the Display test passes on to
-   --  trellis: its directory is //library/language-raven, and the
-   --  library (scheme base) can be read through it.
+   --  The library role Language.Leander_Library (ADR 0062, ADR 0065),
+   --  which every launcher binds, and which the Display test passes on
+   --  to trellis: its directory is //library/language-leander, and the
+   --  Prelude can be read through it.
 
 end Tests.Display;

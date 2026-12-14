@@ -1,3 +1,4 @@
+with Ada.Calendar;
 with Ada.Exceptions;
 with Ada.IO_Exceptions;
 with Ada.Streams;
@@ -9,6 +10,7 @@ with Interfaces;
 with System;
 
 with Rose.Capabilities;
+with Rose.Clock;
 with Rose.Keys;
 with Rose.Shared_Regions;
 with Rose.Surface_Events;
@@ -81,6 +83,13 @@ package body Tests.Display is
       return Boolean;
    --  Start trellis in In_Bank on a test surface, and test its layouts,
    --  its workspaces and its key bindings (#1474).
+
+   function Scripts_Takeover_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Start trellis in In_Bank on a test surface, with a layout script,
+   --  and test that a new version that takes over loads it again, and
+   --  keeps the workspace's layout and parameters (ADR 0065, #1478).
 
    procedure Draw
      (Surface    : in out Surface_Class;
@@ -1331,6 +1340,10 @@ package body Tests.Display is
          Passed := Workspaces_Test (In_Bank);
       end if;
 
+      if Passed then
+         Passed := Scripts_Takeover_Test (In_Bank);
+      end if;
+
       Test_Bank.Destroy;
       return Passed;
    end Display_Test;
@@ -1543,6 +1556,321 @@ package body Tests.Display is
       Replacement.Release;
       return Committed;
    end Replace_Trellis;
+
+   ---------------------------
+   -- Scripts_Takeover_Test --
+   ---------------------------
+
+   function Scripts_Takeover_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use Ada.Streams;
+      use Rose.Surface_Events;
+      use type Ada.Calendar.Time;
+
+      package Directory_Client renames
+        Rose.Interfaces.Files.Writable_Directory.Client;
+
+      subtype Directory_Class is
+        Rose.Interfaces.Files.Writable_Directory
+          .Writable_Directory_Object'Class;
+
+      LF : constant Character := Character'Val (10);
+
+      Wide_Script : constant String :=
+        "module Layouts.Wide where" & LF
+        & "import Trellis" & LF
+        & "import qualified Trellis.Host as Host" & LF
+        & "-- The master along the top, ratio hundredths of the height, and"
+        & LF
+        & "-- the others side by side below it." & LF
+        & "wide :: Layout" & LF
+        & "wide env x y w h n" & LF
+        & "  | n == 0 = []" & LF
+        & "  | n == 1 = [(1, x, y, w, h)]" & LF
+        & "  | otherwise =" & LF
+        & "      (1, x, y, w, top)" & LF
+        & "        : [ (i, x + (i - 2) * (each + 4), y + top + 4, each," & LF
+        & "             h - top - 4)" & LF
+        & "          | i <- [2 .. n] ]" & LF
+        & "  where" & LF
+        & "    top  = ((h - 4) * parameter env ""ratio"" 50) `quot` 100" & LF
+        & "    each = (w - (n - 2) * 4) `quot` (n - 1)" & LF
+        & "hostWide :: Host.Layout" & LF
+        & "hostWide = layout wide" & LF
+        & "foreign export skit ""wide"" hostWide :: Host.Layout" & LF;
+
+      function Top (Ratio : Natural) return Word is
+        (Word ((Height - Gutter) * Ratio / 100));
+      --  The height of wide's master at Ratio.
+
+      function Bottom (Ratio : Natural) return Word is
+        (Word (Height) - Top (Ratio) - Gutter);
+      --  The height of the window below it.
+
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                   renames Tests.Registry.Launcher ("memory_surface").all;
+      Settings : Directory_Client.Writable_Directory_Client;
+      Root     : Rose.Interfaces.Screens.Test_Surface.Client
+        .Test_Surface_Client;
+      Served   : Rose.Capabilities.Capability;
+      Control  : Rose.Capabilities.Capability;
+      Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
+      Passed   : Boolean := True;
+
+      procedure Chord (Code : Word);
+      --  Type Code with Control and Alt, as the root's keyboard.
+
+      function Resized
+        (Surface : in out Surface_Class;
+         W, H    : Word)
+         return Boolean;
+      --  True if one of Surface's next few events is a Size event for W
+      --  by H, and Get_Size agrees. The events before it, such as focus
+      --  events, are read and left.
+
+      function Bytes (Item : String) return Stream_Element_Array;
+      --  Item, as bytes.
+
+      procedure Write
+        (Directory : in out Directory_Class;
+         Name      : String;
+         Data      : String);
+      --  Make a file Name in Directory that holds Data.
+
+      -----------
+      -- Bytes --
+      -----------
+
+      function Bytes (Item : String) return Stream_Element_Array is
+         Result : Stream_Element_Array (1 .. Item'Length);
+      begin
+         for I in Item'Range loop
+            Result (Stream_Element_Offset (I - Item'First + 1)) :=
+              Character'Pos (Item (I));
+         end loop;
+         return Result;
+      end Bytes;
+
+      -----------
+      -- Chord --
+      -----------
+
+      procedure Chord (Code : Word) is
+      begin
+         Root.Inject (Key_Event, Code, Rose.Keys.Control + Rose.Keys.Alt, 0);
+      end Chord;
+
+      -------------
+      -- Resized --
+      -------------
+
+      function Resized
+        (Surface : in out Surface_Class;
+         W, H    : Word)
+         return Boolean
+      is
+         Events : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
+                    Surface.Events;
+         Buffer : Stream_Element_Array (1 .. Event_Bytes);
+         Last   : Stream_Element_Offset;
+         Got_W  : Word;
+         Got_H  : Word;
+      begin
+         for Event in 1 .. 8 loop
+            Events.Read (Buffer, Last);
+            exit when Last /= Buffer'Last;
+            if Word_At (Buffer, 1) = Size_Event
+              and then Word_At (Buffer, 5) = W
+              and then Word_At (Buffer, 9) = H
+            then
+               Surface.Get_Size (Got_W, Got_H);
+               return Got_W = W and then Got_H = H;
+            end if;
+         end loop;
+         return False;
+      end Resized;
+
+      -----------
+      -- Write --
+      -----------
+
+      procedure Write
+        (Directory : in out Directory_Class;
+         Name      : String;
+         Data      : String)
+      is
+         File : Rose.Interfaces.Files.Writable_File
+           .Writable_File_Object'Class := Directory.Create_File (Name);
+      begin
+         Tests.Files.Append (File, Bytes (Data));
+         Rose.Interfaces.Files.Writable_File.Client.Close
+           (Rose.Interfaces.Files.Writable_File.Client
+              .Writable_File_Client (File));
+      end Write;
+
+      Started    : Ada.Calendar.Time;
+      Start_Time : Duration;
+
+   begin
+      if Tests.Registry.Replacer = Rose.Capabilities.Null_Capability
+        or else Tests.Registry.Cap_Sets = Rose.Capabilities.Null_Capability
+        or else Tests.Registry.Leander_Library
+          = Rose.Capabilities.Null_Capability
+        or else Tests.Registry.Clock = Rose.Capabilities.Null_Capability
+      then
+         Ada.Text_IO.Put
+           (" (scripts not taken over: no Replacer, cap sets, Leander or"
+            & " clock)");
+         return True;
+      end if;
+
+      if not Rose.Clock.Is_Open then
+         Rose.Clock.Open (Tests.Registry.Clock);
+      end if;
+
+      --  The settings: layouts, tall then wide, and a script with wide,
+      --  which trellis doesn't have built in. The keys are the built-in
+      --  ones.
+
+      Settings.Open (Tests.Registry.Launch_Directory (In_Bank));
+      if Settings.Writable_Directory_Cap
+        = Rose.Capabilities.Null_Capability
+      then
+         return Fail ("no directory server");
+      end if;
+
+      Write (Settings, "layouts", "tall wide" & LF);
+      declare
+         Scripts : Directory_Class := Settings.Create_Directory ("scripts");
+         Layouts : Directory_Class := Scripts.Create_Directory ("layouts");
+      begin
+         Write (Layouts, "wide", Wide_Script);
+         Directory_Client.Close
+           (Directory_Client.Writable_Directory_Client (Layouts));
+         Directory_Client.Close
+           (Directory_Client.Writable_Directory_Client (Scripts));
+      end;
+
+      declare
+         Process : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
+      begin
+         Rose.Interfaces.Screens.Test_Surface.Client.Open
+           (Root, Process.Published_Interface);
+         Started := Ada.Calendar.Clock;
+         Start_Trellis
+           (Root.Surface_Cap, In_Bank, Served, Control,
+            Settings => Settings.Tree_Cap);
+         Start_Time := Ada.Calendar.Clock - Started;
+
+         if Served = Rose.Capabilities.Null_Capability
+           or else Control = Rose.Capabilities.Null_Capability
+         then
+            return Fail ("trellis didn't start with scripts");
+         end if;
+         Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
+
+         declare
+            B : Surface_Class := Display.Create_Surface (1, 1);
+            A : Surface_Class := Display.Create_Surface (1, 1);
+         begin
+
+            --  Step 28: A, the newer, is tall's master, on the left, and
+            --  B is on the right.
+
+            declare
+               W, H : Word;
+            begin
+               A.Get_Size (W, H);
+               if W /= Half or else H /= Height
+                 or else not Resized (B, Half, Height)
+               then
+                  Passed := Fail ("tall didn't place the two surfaces");
+               end if;
+            end;
+
+            --  Step 29: Ctrl+Alt+Space goes to the script's wide, which
+            --  gives A the top, and B the bottom; Ctrl+Alt+] gives the
+            --  master a twentieth more, as the workspace's ratio.
+
+            if Passed then
+               Chord (Character'Pos (' '));
+               if not Resized (A, Width, Top (50))
+                 or else not Resized (B, Width, Bottom (50))
+               then
+                  Passed := Fail ("Ctrl+Alt+Space didn't go to wide");
+               end if;
+            end if;
+
+            if Passed then
+               Chord (Character'Pos (']'));
+               if not Resized (A, Width, Top (55))
+                 or else not Resized (B, Width, Bottom (55))
+               then
+                  Passed := Fail ("Ctrl+Alt+] didn't change wide's ratio");
+               end if;
+            end if;
+
+            --  Step 30: a new version takes over, and loads the script
+            --  into a handle of its own (ADR 0065, #1478). The surfaces
+            --  keep their sizes, and Ctrl+Alt+] lays them out with wide
+            --  from the ratio that came through the handover: the new
+            --  version has the script, the workspace's layout and its
+            --  parameter.
+
+            if Passed then
+               declare
+                  W, H : Word;
+                  Took : Duration;
+               begin
+                  Started := Ada.Calendar.Clock;
+                  if not Replace_Trellis (Control) then
+                     Passed := Fail ("the new version didn't take over");
+                  else
+                     Took := Ada.Calendar.Clock - Started;
+                     Ada.Text_IO.Put
+                       (" (start" & Natural'Image (Natural (Start_Time * 10))
+                        & " ds, takeover"
+                        & Natural'Image (Natural (Took * 10)) & " ds)");
+                     A.Get_Size (W, H);
+                     if W /= Width or else H /= Top (55) then
+                        Passed := Fail ("the handover changed A's size");
+                     else
+                        B.Get_Size (W, H);
+                        if W /= Width or else H /= Bottom (55) then
+                           Passed := Fail ("the handover changed B's size");
+                        end if;
+                     end if;
+                  end if;
+               end;
+            end if;
+
+            if Passed then
+               Chord (Character'Pos (']'));
+               if not Resized (A, Width, Top (60))
+                 or else not Resized (B, Width, Bottom (60))
+               then
+                  Passed := Fail
+                    ("the new version didn't lay out with the script");
+               end if;
+            end if;
+
+            A.Release;
+            B.Release;
+         end;
+
+         Rose.Interfaces.Screens.Display.Client.Close (Display);
+         Rose.Interfaces.Screens.Test_Surface.Client.Close (Root);
+         Rose.Interfaces.Processes.Process_Control.Client.Close
+           (Rose.Interfaces.Processes.Process_Control.Client
+              .Process_Control_Client (Process));
+      end;
+
+      Directory_Client.Close (Settings);
+      return Passed;
+   end Scripts_Takeover_Test;
 
    -------------------
    -- Start_Trellis --
