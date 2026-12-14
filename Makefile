@@ -317,7 +317,7 @@ test-scheme-forms:
 
 # The tests of the terminal front end's editing (#1554, ADR 0063):
 # Rose.Line_Editors with a terminal that plays keys and an interpreter
-# with a few words, on the host, with the user target's interface
+# with a few words, and of the script front end (#1575), on the host, with the user target's interface
 # packages, which idle generates first. CI runs them.
 
 LINE_EDITOR_TESTS=src/library/line_editor_tests
@@ -329,7 +329,8 @@ test-line-editor:
 	    -o $(LINE_EDITOR_TESTS)/build/generated interfaces/*.idl
 	cd $(LINE_EDITOR_TESTS) \
 	    && gprbuild -q -P line_editor_tests.gpr \
-	    && ./build/test_line_editor
+	    && ./build/test_line_editor \
+	    && ./build/test_script_runner
 
 # The tests of the blocks of the userland run-time system's malloc,
 # Rose.Heap_Blocks (#1561), on the host.

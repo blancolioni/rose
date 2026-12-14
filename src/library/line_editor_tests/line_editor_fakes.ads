@@ -7,6 +7,7 @@ with Interfaces;
 with Rose.Capabilities;
 with Rose.Interfaces.Commands.Interpreter;
 with Rose.Interfaces.Screens.Terminal;
+with Rose.Interfaces.Streams.Reader;
 with Rose.Interfaces.Streams.Writer;
 with Rose.Words;
 
@@ -136,9 +137,11 @@ package Line_Editor_Fakes is
          Start           : Natural := 0;
       end record;
    --  Execute keeps each line. "more" begins a form, which the next line
-   --  finishes; "quit" finishes; anything else is written back as "ran
-   --  LINE". After End_Of_Input, Execute returns Finished. The words to
-   --  complete are apple, applet, banana and docs, which is a directory.
+   --  finishes; "quit" finishes; "fail" fails, and "interrupt" is
+   --  interrupted, and neither writes anything; anything else is written
+   --  back as "ran LINE". After End_Of_Input, Execute returns Finished.
+   --  The words to complete are apple, applet, banana and docs, which is
+   --  a directory.
 
    overriding function Interpreter_Cap
      (Item : in out Fake_Interpreter)
@@ -182,5 +185,25 @@ package Line_Editor_Fakes is
    overriding procedure Discard (Item : in out Fake_Interpreter);
 
    overriding procedure End_Of_Input (Item : in out Fake_Interpreter);
+
+   type Fake_Reader is
+     limited new Rose.Interfaces.Streams.Reader.Reader_Object with
+      record
+         Text     : Ada.Strings.Unbounded.Unbounded_String;
+         Position : Natural := 0;
+         Chunk    : Positive := 1024;
+      end record;
+   --  A stream that gives Text, at most Chunk bytes at each Read, for the
+   --  script front end's tests (#1575).
+
+   overriding function Reader_Cap
+     (Item : in out Fake_Reader)
+      return Rose.Capabilities.Capability
+   is (Rose.Capabilities.Null_Capability);
+
+   overriding procedure Read
+     (Item   : in out Fake_Reader;
+      Buffer : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset);
 
 end Line_Editor_Fakes;

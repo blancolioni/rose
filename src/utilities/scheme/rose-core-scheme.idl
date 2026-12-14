@@ -37,9 +37,12 @@ command Rose.Core.Scheme
           that never ends gives the prompt back; 0 is no limit.
 
           With QUIET, scheme reads the forms from standard input instead,
-          and writes no prompt and no values, only what the forms write
-          and the errors, for a program on standard input, as in
-          "cat program.scm | scheme -q".
+          through the script front end, and writes no prompt and no
+          values, only what the forms write and, on standard error, the
+          errors, for a program on standard input, as in
+          "cat program.scm | scheme -q". A form that fails doesn't stop
+          the rest. Scheme fails if the input ends inside a form, or if a
+          line is longer than 2000 bytes.
           """,
        Name        => "scheme"
 is

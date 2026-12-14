@@ -1,7 +1,8 @@
 project Line_Editor_Tests is
 
    --  The tests of Rose.Line_Editors, the terminal front end's editing
-   --  (#1554, ADR 0063), built and run on the host with its own GNAT and
+   --  (#1554, ADR 0063), and of Rose.Script_Runners, the script front
+   --  end (#1575), built and run on the host with its own GNAT and
    --  run-time system, by "make test-line-editor" at the top, which first
    --  generates the user target's interface packages into
    --  build/generated with idle. Only the units that the test needs are
@@ -12,7 +13,7 @@ project Line_Editor_Tests is
       "../../base");
    for Object_Dir use "build/obj";
    for Exec_Dir use "build";
-   for Main use ("test_line_editor.adb");
+   for Main use ("test_line_editor.adb", "test_script_runner.adb");
 
    Checked := ("-g", "-gnat12", "-gnata", "-gnatwae", "-gnatVa",
                "-gnatyabcefhiklmnoprst", "-gnatyM79");
@@ -24,6 +25,9 @@ project Line_Editor_Tests is
       for Switches ("line_editor_fakes.adb") use Checked;
       for Switches ("rose-line_editors.ads") use Checked;
       for Switches ("rose-line_editors.adb") use Checked;
+      for Switches ("test_script_runner.adb") use Checked;
+      for Switches ("rose-script_runners.ads") use Checked;
+      for Switches ("rose-script_runners.adb") use Checked;
    end Compiler;
 
 end Line_Editor_Tests;
