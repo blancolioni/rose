@@ -207,6 +207,14 @@ package body Rose.Command_Line.Launch_Client is
       Rose.System_Calls.Invoke_Capability (Call.Params);
 
       if Call.Params.Control.Flags (Rose.Invocation.Error) then
+         declare
+            use type Rose.Invocation.Invocation_Error;
+         begin
+            if Call.Params.Control.Error = Rose.Invocation.Interrupted then
+               raise Rose.Interfaces.Objects.Interrupted
+                 with "launch call interrupted";
+            end if;
+         end;
          raise Rose.Interfaces.Objects.Invocation_Error
            with "launch call failed";
       end if;

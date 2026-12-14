@@ -75,8 +75,9 @@ package Rose.Command_Line.Launch_Client is
    procedure Invoke (Call : in out Launch_Call);
    --  Make the call. Raises Rose.Interfaces.Objects.Invocation_Error if the
    --  call fails, or if the command fails, with the command's message, if
-   --  it sent one. Raises Constraint_Error if the arguments don't fit in
-   --  the buffer.
+   --  it sent one, but Rose.Interfaces.Objects.Interrupted if an Interrupt
+   --  that this program handles cancelled the call. Raises
+   --  Constraint_Error if the arguments don't fit in the buffer.
 
    function Cap_Result
      (Call  : Launch_Call;

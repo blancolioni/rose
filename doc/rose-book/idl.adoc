@@ -496,7 +496,7 @@ A server that receives one of its caller's objects as an argument gets a client 
 
 `X.Server.X_Interface` has the same name as the endpoint id constant `X_Interface` in `Rose.Interfaces.G.X`, which it hides in the server package.
 The generated server body therefore names the endpoint ids by their package; a program does not need to.
-`Rose.Interfaces.Objects` declares `Invocation_Error`, and `Not_Served`, which `Cap_Of` raises for an object that has no capability for an interface, because it was never attached to it.
+`Rose.Interfaces.Objects` declares `Invocation_Error`, `Interrupted`, and `Not_Served`, which `Cap_Of` raises for an object that has no capability for an interface, because it was never attached to it.
 
 An object is declared `aliased` by the program, often at library level, so serving one allocates nothing.
 `Attach`, `Publish` and `Interface_Cap` take a `not null access X_Interface'Class`, so an object that would not outlive the server's table is rejected by an accessibility check.
@@ -593,7 +593,7 @@ For a command (see <<commands>>), the user-mode target generates the same three 
   Its procedure `Call` makes the launch call on a command endpoint, which `Launch.Launch_Command` returns: the endpoint, then the role members and arguments in the order of the main's signature, and, for a replaceable server, `Previous` and `Saved`, which default to the null cap.
   It sends each under its name, and the launch call's manifest names them all, so the order means nothing to the command (ADR 0052).
   Role members and interface arguments are caps, and an `out` interface is an `out` cap.
-  It is made of the calls of `Rose.Command_Line.Launch_Client`, the caller's half of `Rose.Command_Line.Launch`, and raises `Invocation_Error`, with the command's message, if the call or the command fails.
+  It is made of the calls of `Rose.Command_Line.Launch_Client`, the caller's half of `Rose.Command_Line.Launch`, and raises `Invocation_Error`, with the command's message, if the call or the command fails, or `Interrupted` if an `Interrupt` cancelled the call.
   `idle --command-client` generates only the clients of the commands it is given, for a program that has the command's IDL but not its server: the `directory` server launches `file` this way (#867).
 
 The main and the metadata are the same for both targets, and so is the spec of a command without capability arguments, such as `echo`, which is built with the user-mode target (#371).
