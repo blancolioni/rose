@@ -405,20 +405,21 @@ package body Rose.Kernel.Capabilities.Meta is
       Process_Id : constant Rose.Kernel.Processes.Process_Id :=
                      Rose.Kernel.Processes.Current_Process_Id;
    begin
-      --  Interrupt waits for #1076, which makes a handled Interrupt
-      --  cancel the process's call, Stop for #1622, and Restored for
-      --  #1077. Until then they keep their default actions.
+      --  Stop waits for #1622, and Restored for #1077. Until then they
+      --  keep their default actions. A handled Interrupt cancels the
+      --  process's call (#1076).
 
       if not Params.Control.Flags (Send_Words)
         or else Params.Data (0)
-          /= Rose.Words.Word (Rose.Signals.Terminate_Signal)
+          not in Rose.Words.Word (Rose.Signals.Interrupt_Signal)
+               | Rose.Words.Word (Rose.Signals.Terminate_Signal)
       then
          Rose.Kernel.Processes.Return_Error (Params, Request_Error);
          return;
       end if;
 
       Rose.Kernel.Processes.Handle_Signal
-        (Process_Id, Rose.Signals.Terminate_Signal);
+        (Process_Id, Rose.Signals.Named_Signal (Params.Data (0)));
       Params.Control.Flags := (Reply => True, others => False);
       Rose.Kernel.Processes.Set_Current_State
         (Process_Id, Rose.Kernel.Processes.Ready);

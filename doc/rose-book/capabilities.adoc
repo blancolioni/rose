@@ -89,6 +89,7 @@ A receive capability is held by the process that serves an endpoint, and receive
 If a call is waiting, the receive returns it; if not, the process blocks until one comes, or, if it does not want to block, the receive fails with `Request_Would_Block`.
 A process that has a receive capability for each of its endpoints can also receive on any of them at once, with the meta capability's `Receive_On_Any_Cap`.
 
+[#reply-capabilities]
 === Reply Capabilities
 
 When a call asks for one, with the `Create_Reply_Cap` flag, the kernel gives the process that receives it a reply capability, which sends the reply to the caller that is waiting for it.
@@ -99,6 +100,12 @@ A reply capability is never rescinded, so the word that holds other capabilities
 Each call that makes a reply capability has a new number, and a reply is given to the caller only if the number is still that of the call it is waiting on.
 A reply to an earlier call is dropped, and the server that sends it sees success, as it does when the caller has gone (#1076).
 Rescinding a reply capability does nothing.
+
+A call can end before its reply comes: the caller handles `Interrupt`, which cancels the call (<<named-signals>>), or the caller ends.
+A server that has received the call may still write the buffer that the caller lent it, until it replies.
+So the kernel points the server's shared slots for that buffer back at the server's own invocation page, where a late write lands, and holds them.
+A held slot is given to no other call until the server replies through the call's reply capability or deletes it, so that the late write reaches neither the caller's next buffer nor pages that the memory server has freed.
+A server whose slots are all held gives a new call a held one, rather than fail (#1076).
 
 ==== Reply Capability Layout
 
@@ -300,6 +307,7 @@ A signal can (ADR 0006, #708):
 * *`Rose.Server` calls a handler for each bit*, registered with `Set_Signal_Handler`.
   The first handler attaches `Signalled` to the server, and a server with none sees no change.
 
+[#named-signals]
 === Named signals
 
 Bits 0 to 7 are the named signals, each defined once, with its bit, in `Rose.Signals` (ADR 0006, section 2; #1075).
@@ -318,8 +326,15 @@ The other named bits are reserved.
 
 * *A process says which named signals it handles* with the meta capability's Handle Signal endpoint, whose capability init grants for `handle-signal`.
   `Rose.Server.Set_Signal_Handler` calls it for a named signal, through the capability given to `Rose.System_Calls.Use_Capabilities`.
-  For now the kernel accepts only `Terminate`: a handled `Interrupt` cancels the process's call (#1076), which isn't built yet.
+  The kernel accepts `Interrupt` and `Terminate`.
 * *A named signal that the process handles* sets its bit, which the process is told of as it is of its own bits.
+* *A handled `Interrupt` also cuts short what the process is waiting for* (ADR 0006, section 4; #1076):
+** A call that it is blocked in is cancelled, and returns `Interrupted`.
+If the server hasn't received the call, it leaves the server's queue; if the server has, its reply is dropped when it comes (<<reply-capabilities>>).
+** A receive that can take the `Signalled` message gets it, as a `Rose.Server` loop expects.
+Any other receive returns `Interrupted`.
+** A process that isn't blocked has its next blocking call, or its next blocking receive that can't take the message, refused with `Interrupted`.
+Replies, sends that don't wait and the kernel's capabilities go through, so that it can still answer its callers and exit.
 * *One that it doesn't handle has its default action,* and its bit isn't set.
   `Interrupt` and `Terminate` end the process as its own exit does, so that the memory server frees it.
   A call to a process that has ended fails at once, even before the memory server has freed it.
@@ -464,7 +479,7 @@ A boot test with it shows any reader that goes past what was sent.
 | 15 | Next_Slot | Reply with the least capability number above the invoked one that the caller holds, in word 0, or 0 if there is none, instead of invoking it; the invoked number needn't be held, and the rest of the record is ignored (#1038)
 |===
 
-An invocation fails with an `Invocation_Error`, in `Error`: `Invalid_Capability` (the capability is null, has no handler, or is not valid), `Out_Of_Capabilities`, `Out_Of_Endpoints`, `Unknown_Request`, `Request_Error`, `No_Access`, `Request_Would_Block`, `Closed`, `Invalid_Endpoint`, `Invalid_Operation`, `Invalid_Object`, `Operation_Not_Implemented`, `Missing_Data`, `Unknown_Error` and `Undefined_Error`.
+An invocation fails with an `Invocation_Error`, in `Error`: `Invalid_Capability` (the capability is null, has no handler, or is not valid), `Out_Of_Capabilities`, `Out_Of_Endpoints`, `Unknown_Request`, `Request_Error`, `No_Access`, `Request_Would_Block`, `Closed`, `Invalid_Endpoint`, `Invalid_Operation`, `Invalid_Object`, `Operation_Not_Implemented`, `Missing_Data`, `Unknown_Error`, `Undefined_Error` and `Interrupted` (an `Interrupt` that the process handles cancelled the call or the receive, or refused it; see <<named-signals>>).
 [#continued-calls]
 A call that needs more than four capabilities, as a command launch can (#234), is sent in parts: each part but the last has the `Continued` flag and carries up to four capabilities, and the receiver keeps them and replies with nothing; the last part carries the remaining capabilities, the words and the buffer, and gets the real reply.
 `Rose.System_Calls.Send_Caps` sends the parts, and `Rose.Command_Line.Launch.Receive` collects them.

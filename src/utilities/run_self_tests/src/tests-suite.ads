@@ -13,6 +13,7 @@ with Tests.Files;
 with Tests.Finalization;
 with Tests.Float_Text;
 with Tests.Heap;
+with Tests.Interrupts;
 with Tests.Kinds;
 with Tests.Launch_Names;
 with Tests.Invalid_Caps;
@@ -70,6 +71,7 @@ package Tests.Suite is
                    Tests.Processes.Bank_End_Test'Access,
                    Tests.Processes.Process_Limit_Test'Access,
                    Tests.Processes.Signal_Test'Access,
+                   Tests.Interrupts.Interrupt_Test'Access,
                    Tests.Directories.Directory_Test'Access,
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,

@@ -826,7 +826,7 @@ package body Rose.Kernel.Processes.Snapshot is
          Index : Natural)
       is
       begin
-         S.Shared_Pages (Slot) := (Page => Page, Pid => Caller);
+         S.Shared_Pages (Slot) := (Page => Page, Pid => Caller, others => <>);
          Map_Page
            (Pid           => Server,
             Virtual_Page  => Page,
@@ -1122,8 +1122,14 @@ package body Rose.Kernel.Processes.Snapshot is
          end;
       end loop;
 
+      --  A slot held for an interrupted call maps no caller's page, and
+      --  is free after a restore, as a slot is that nothing was lent
+      --  (#1076).
+
       for I in Shared_Page_Index loop
-         if P.Shared_Pages (I).Pid /= Null_Process_Id then
+         if P.Shared_Pages (I).Pid /= Null_Process_Id
+           and then not P.Shared_Pages (I).Held
+         then
             Item.Shared (Positive (I)) :=
               (Page   => Word_32 (P.Shared_Pages (I).Page),
                Unused => 0,
