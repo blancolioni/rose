@@ -61,6 +61,8 @@ library project Leander is
       "leander-tests-bindings.adb",
       "leander-tests-foreign_exports.ads",
       "leander-tests-foreign_exports.adb",
+      "leander-tests-supplied_sources.ads",
+      "leander-tests-supplied_sources.adb",
       "leander-tests-inference.ads",
       "leander-tests-inference.adb",
       "leander-tests-integration.ads",
