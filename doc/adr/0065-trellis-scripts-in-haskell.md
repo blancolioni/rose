@@ -2,7 +2,8 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-14
-- **Related:** #1505 (Leander for trellis, and its measurements), #1481 (the Leander port), #1472 (trellis like xmonad), #1476, #1477 and #1478 (status, the bar, and handover with kept values), blancolioni/leander#280 (module sources supplied by the host), blancolioni/leander#279 (memory kept by each evaluation), blancolioni/leander#194 (failures returned to the host), blancolioni/leander#290 (loading a handle from images), Leander's ADR 0004 (foreign exports and host bindings), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts), [ADR 0060](0060-package-caches.md) (package caches), [ADR 0062](0062-library-roles.md) (library roles)
+- **Amended by:** #1476 and #1477 (2026-12-14): trellis has no status text and no bar, since observability ([ADR 0054](0054-observing-the-system.md)) covers what they were for (sections 1, 2, 3, 5 and 9)
+- **Related:** #1505 (Leander for trellis, and its measurements), #1481 (the Leander port), #1472 (trellis like xmonad), #1478 (handover with kept values), #1476 and #1477 (status and the bar, not planned), blancolioni/leander#280 (module sources supplied by the host), blancolioni/leander#279 (memory kept by each evaluation), blancolioni/leander#194 (failures returned to the host), blancolioni/leander#290 (loading a handle from images), Leander's ADR 0004 (foreign exports and host bindings), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts), [ADR 0060](0060-package-caches.md) (package caches), [ADR 0062](0062-library-roles.md) (library roles), [ADR 0054](0054-observing-the-system.md) (observability)
 - **Supersedes:** [ADR 0059](0059-scripted-layouts.md), section 10 (a later engine)
 - **Amends:** [ADR 0059](0059-scripted-layouts.md), sections 2 to 9, wherever they name Raven, Scheme, a procedure the scripts are given, or an action a script calls
 
@@ -39,7 +40,7 @@ Other facts this decision rests on:
 
 Trellis runs its scripts with Leander, and Raven leaves trellis. The core stays in Ada, as ADR 0059 section 1 has it: the workspaces, their windows, layouts and parameters, the lock, the built-ins, and everything the display must not lose. The `scheme` command keeps Raven.
 
-Only the engine and the scripts change. The settings' layout (section 7 of ADR 0059), the order scripts load in, the errors and their reports, the built-ins, `Status_Surface` and the action parser stay as they are.
+Only the engine and the scripts change. The settings' layout (section 7 of ADR 0059), the order scripts load in, the errors and their reports, and the built-ins stay as they are.
 
 ### 2. A specification, `Trellis.Host`
 
@@ -68,10 +69,6 @@ type Layout = Parameters -> Int -> Int -> Int -> Int -> Int -> Int -> [Place]
 -- modifiers as Rose.Keys gives them.
 type OnKey = Parameters -> Int -> String -> Int -> Int -> Int -> Int
           -> [Action]
-
--- The status text: the window counts of workspaces 1 to 9, the shown
--- workspace, its layout's name, and the focused window.
-type Status = [Int] -> Int -> String -> Int -> String
 ```
 
 - **Trellis passes the state in, and a script gives its answer back as data.** There are no procedures to call back and no actions to call, so a script is a pure function of what trellis gives it. ADR 0059's reading procedures (section 2) become arguments, and its actions (section 4) become the values a key binding returns. They take effect when the call returns, all together, as before.
@@ -94,7 +91,6 @@ data Action = FocusNext | FocusPrevious | FocusMaster
 
 layout :: (Env -> Int -> Int -> Int -> Int -> Int -> [Place]) -> Host.Layout
 keys   :: (Env -> Int -> Int -> [Action]) -> Host.OnKey
-status :: ([Int] -> Env -> String) -> Host.Status
 ```
 
 A layout is a function, so layouts compose as in xmonad and as section 3 of ADR 0059 has them: `mirror :: Layout -> Layout` is a library function, and `wide = mirror tall`.
@@ -125,7 +121,7 @@ Trellis turns each into a `Trellis_Workspaces.Action`, as it does a Scheme actio
 Scripts stay leaves of the `scripts` setting, in ADR 0059's order (section 7). Each leaf's text is a Haskell module, which names itself:
 
 - **A layout leaf** `scripts/layouts/NAME` exports its layout under NAME: `foreign export skit "tall" tall :: Layout`. Trellis finds each layout named in the `layouts` setting with `Find_Layout`. `define-layout` and `(layout name)` go: a layout made from another imports its module.
-- **`scripts/keys`** exports `onKey :: OnKey`, and **`scripts/status`** exports `statusText :: Status`.
+- **`scripts/keys`** exports `onKey :: OnKey`.
 - **`scripts/library/NAME`** holds modules the others import.
 - **Trellis gives Leander each leaf's text as a module's source,** and a script's imports find the leaves first, then Leander's library: the Prelude, `Trellis` and `Trellis.Host`. This is blancolioni/leander#280, which this decision needs. Scripts still don't read files.
 
@@ -156,9 +152,9 @@ A checkpoint keeps the handle with the rest of trellis's memory, as it kept Rave
 
 The Raven library role goes.
 
-### 9. Status and the bar
+### 9. No status text and no bar
 
-`status-text` becomes the export `statusText`, called as section 5 of ADR 0059 says. `Status_Surface`, the Status event and the action parser don't change, so #1476 and #1477 are done as they stand, with a Haskell `status` leaf in place of a Scheme one.
+Trellis has no status text, and there is no bar. Observability (ADR 0054) covers what they were for, so ADR 0059's section 5 is dropped: `status-text`, `Screens.Status_Surface`, the Status event, the action parser and the `bar` command. #1476 and #1477 are not planned.
 
 ## Consequences
 
@@ -193,4 +189,4 @@ The Raven library role goes.
 3. `Trellis.Host` and `Trellis` in Leander's library, and the binding generated from `Trellis.Host` when Rose is built, by the host Leander the build already has (`host-leander`).
 4. `Trellis_Scripts` on Leander: loading the leaves, finding the exports, `Lay_Out`, `On_Key`, the budget, the errors and the trial of layouts, with its host tests.
 5. The installed scripts in Haskell, from #1505's port, and Raven out of trellis. Measuring the start, a reload, a call and the memory on Rose, for section 6's defaults; the book's display chapter; test-screen.
-6. #1476 and #1477 with `statusText`, and #1478 without kept values.
+6. #1478 without kept values. #1476 and #1477 are not planned (section 9).

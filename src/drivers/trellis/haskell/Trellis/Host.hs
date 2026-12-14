@@ -28,7 +28,3 @@ type Layout = Parameters -> Int -> Int -> Int -> Int -> Int -> Int -> [Place]
 -- modifiers as Rose.Keys gives them.
 type OnKey = Parameters -> Int -> String -> Int -> Int -> Int -> Int
           -> [Action]
-
--- The status text: the window counts of workspaces 1 to 9, the shown
--- workspace, its layout's name, and the focused window.
-type Status = [Int] -> Int -> String -> Int -> String
