@@ -23,4 +23,12 @@ package Tests.Processes is
    --  and that the ended process's cap doesn't reach a process launched
    --  after it.
 
+   function Signal_Test return Boolean;
+   --  Named signals (ADR 0006, section 2; #1075). Launch a probe, get its
+   --  Terminate cap from its Process_Control, and send it: the probe
+   --  doesn't handle Terminate, so it is ended, and its caps fail. Then a
+   --  probe that handles it (Probe_Server): its handler runs, it answers
+   --  once more, and then it exits by itself. A launcher gets no cap for
+   --  Restored, which only the kernel sends, or for Stop, until #1622.
+
 end Tests.Processes;

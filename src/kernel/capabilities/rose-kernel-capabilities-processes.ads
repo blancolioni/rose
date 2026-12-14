@@ -15,8 +15,13 @@ package Rose.Kernel.Capabilities.Processes is
    --  endpoint id is in data words 0 and 1. The receive cap goes in the
    --  process's next free cap, and the reply is the endpoint cap.
    Signal_Process_Endpoint    : constant Rose.Objects.Endpoint_Index := 10;
-   --  A signal cap (ADR 0006, #708): set the process's signal bit that
-   --  is the cap's identifier. It never waits, and has no reply.
+   --  A signal cap (ADR 0006, #708): send the process the signal whose
+   --  bit is the cap's identifier (Rose.Kernel.Processes.Send_Signal). It
+   --  never waits, and has no reply.
+   Named_Signal_Cap_Endpoint  : constant Rose.Objects.Endpoint_Index := 11;
+   --  Kernel_Process.Signal_Cap: make a signal cap for the process's
+   --  named signal in data word 0, Interrupt or Terminate (ADR 0006,
+   --  section 6; #1075).
 
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;

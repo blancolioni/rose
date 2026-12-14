@@ -1,0 +1,6 @@
+role Caps.Handle_Signal : Caps.Cap;
+--  The kernel cap with which a process says which named signals it
+--  handles (Rose.Signals; ADR 0006, section 2; #1075). A command that has
+--  it gives it to Rose.System_Calls.Use_Capabilities, and
+--  Rose.Server.Set_Signal_Handler uses it for a named signal. A driver
+--  asks for it with handle-signal in its .driver file instead.

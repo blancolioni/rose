@@ -292,9 +292,12 @@ package Rose.System_Calls is
      (Create_Endpoint, Delete_Cap, Rescind_Cap : Rose.Capabilities.Capability
       := Rose.Capabilities.Null_Capability;
       Create_Signal : Rose.Capabilities.Capability
+      := Rose.Capabilities.Null_Capability;
+      Handle_Signal : Rose.Capabilities.Capability
       := Rose.Capabilities.Null_Capability);
    --  The process's caps for creating endpoints, for rescinding caps,
-   --  and for making signal caps. Only the caps that are not null are
+   --  for making signal caps, and for saying which named signals it
+   --  handles (#1075). Only the caps that are not null are
    --  recorded, so a process can give them in more than one call. A local
    --  cap that has not been given is null (#399, #826). Delete_Cap is
    --  retired, and ignored (#1023): a program built for 0.4.0 may still
@@ -311,6 +314,16 @@ package Rose.System_Calls is
    --  when it next receives (Rose.Server.Set_Signal_Handler), and never
    --  waits. Null if the process has no Create_Signal cap, or the kernel
    --  refuses.
+
+   function Handle_Named_Signal
+     (Bit : Natural)
+      return Boolean;
+   --  Tell the kernel that the process handles the named signal Bit
+   --  (Rose.Signals; ADR 0006, section 2; #1075), so that a signal cap
+   --  for it sets the bit instead of taking its default action. True if
+   --  the kernel agrees; False if the process has no Handle_Signal cap,
+   --  or the kernel refuses, as it does for every named signal but
+   --  Terminate for now.
 
    procedure Use_Buffer
      (Buffer_Address : System.Address;

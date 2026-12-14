@@ -2,5 +2,11 @@ interface Processes.Kernel_Process : Common.Named, Caps.Cap is
 
    procedure Resume;
    procedure Fault;
-   
+
+   function Signal_Cap (Signal : Word_32) return Capability;
+   --  A signal cap for the process's named signal Signal, Interrupt or
+   --  Terminate (Rose.Signals; ADR 0006, section 6; #1075). Invoking it
+   --  sends the signal, and never waits. The kernel refuses the other
+   --  named signals and the process's own bits.
+
 end Processes.Kernel_Process;

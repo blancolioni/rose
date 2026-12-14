@@ -8,9 +8,11 @@ with Probe_Server;
 
 procedure Process_Probe is
    Create_Endpoint_Cap : constant Rose.Capabilities.Capability := 2;
+   Handle_Signal_Cap   : constant Rose.Capabilities.Capability := 3;
    --  From process_probe.driver.
 begin
    Rose.System_Calls.Use_Capabilities
-     (Create_Endpoint => Create_Endpoint_Cap);
+     (Create_Endpoint => Create_Endpoint_Cap,
+      Handle_Signal   => Handle_Signal_Cap);
    Probe_Server.Start_Server;
 end Process_Probe;

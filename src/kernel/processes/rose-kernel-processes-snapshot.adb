@@ -533,6 +533,7 @@ package body Rose.Kernel.Processes.Snapshot is
          P.Received := Item.Received;
          P.Created_Tick := Current_Tick - Item.Age_Ticks;
          P.Faults := Item.Faults;
+         P.Handled_Signals := Item.Handled_Signals;
 
          for I in Page_Range_Index loop
             declare
@@ -1079,6 +1080,7 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.Received := P.Received;
       Item.Age_Ticks := Current_Tick - P.Created_Tick;
       Item.Faults := P.Faults;
+      Item.Handled_Signals := P.Handled_Signals;
 
       for I in Page_Range_Index loop
          declare

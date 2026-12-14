@@ -323,6 +323,8 @@ package body Init.Installer is
                Cap := Init_Caps.Create_Endpoint_Cap;
             elsif N = "create-signal" and then Count = 0 then
                Cap := Init_Caps.Create_Signal_Cap;
+            elsif N = "handle-signal" and then Count = 0 then
+               Cap := Init_Caps.Handle_Signal_Cap;
             elsif not Is_Driver then
                null;
             elsif N = "rescind-endpoint" and then Count = 0 then

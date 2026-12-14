@@ -4,6 +4,7 @@ with Rose.Invocation;
 with Rose.Trace;
 with Rose.System_Calls.Server;
 with Rose.Limits;
+with Rose.Signals;
 
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Storage.Region.Client;
@@ -123,7 +124,8 @@ package body Mem.Processes is
 
    procedure Keep_Used_Caps (Process : in out Kernel_Process_Client);
    --  Delete the caps of an opened Kernel_Process that mem never calls
-   --  after Get_Object_Id: it keeps Destroy, Resume and Fault (#1131).
+   --  after Get_Object_Id: it keeps Destroy, Resume and Fault (#1131),
+   --  and Signal_Cap, for the process's launcher (#1075).
 
    type Fault_Count is
       record
@@ -147,6 +149,10 @@ package body Mem.Processes is
          Server       : Rose.Capabilities.Capability;
          Interface_Cap : Rose.Capabilities.Capability := 0;
          Control_Cap   : Rose.Capabilities.Capability := 0;
+         Interrupt_Cap : Rose.Capabilities.Capability := 0;
+         Terminate_Cap : Rose.Capabilities.Capability := 0;
+         --  The signal caps for the process's named signals, made when
+         --  its launcher first asks for them (Get_Signal_Cap, #1075).
          Bank_Cap      : Rose.Capabilities.Capability := 0;
          Faults        : Fault_Count_Array;
          Transient     : Boolean := False;
@@ -937,6 +943,53 @@ package body Mem.Processes is
       Success := not Rose.Interfaces.Storage.Region_Access.Client.Has_Error;
    end Get_Range;
 
+   --------------------
+   -- Get_Signal_Cap --
+   --------------------
+
+   function Get_Signal_Cap
+     (Process : Process_Id;
+      Signal  : Rose.Words.Word_32)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word_32;
+      P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
+
+      function Made return Rose.Capabilities.Capability;
+      --  A new signal cap for Signal, from the kernel.
+
+      ----------
+      -- Made --
+      ----------
+
+      function Made return Rose.Capabilities.Capability is
+         Cap : constant Rose.Capabilities.Capability :=
+                 Rose.Interfaces.Processes.Kernel_Process.Client.Signal_Cap
+                   (P.Process, Signal);
+      begin
+         if Rose.Interfaces.Processes.Kernel_Process.Client.Has_Error then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         return Cap;
+      end Made;
+
+   begin
+      if Signal = Rose.Signals.Interrupt_Signal then
+         if P.Interrupt_Cap = 0 then
+            P.Interrupt_Cap := Made;
+         end if;
+         return P.Interrupt_Cap;
+      elsif Signal = Rose.Signals.Terminate_Signal then
+         if P.Terminate_Cap = 0 then
+            P.Terminate_Cap := Made;
+         end if;
+         return P.Terminate_Cap;
+      else
+         return Rose.Capabilities.Null_Capability;
+      end if;
+   end Get_Signal_Cap;
+
    -------------------------
    -- Get_Virtual_Address --
    -------------------------
@@ -1386,7 +1439,7 @@ package body Mem.Processes is
         Rose.Interfaces.Processes.Kernel_Process.Client;
 
       pragma Compile_Time_Error
-        (Rose.Interfaces.Processes.Kernel_Process.Subprogram_Count /= 5,
+        (Rose.Interfaces.Processes.Kernel_Process.Subprogram_Count /= 6,
          "Kernel_Process has another operation: delete its cap below too");
 
       Destroy : constant Rose.Capabilities.Capability :=
@@ -1395,6 +1448,8 @@ package body Mem.Processes is
                   Client.Get_Resume_Cap (Process);
       Fault   : constant Rose.Capabilities.Capability :=
                   Client.Get_Fault_Cap (Process);
+      Signal  : constant Rose.Capabilities.Capability :=
+                  Client.Get_Signal_Cap_Cap (Process);
    begin
       Rose.System_Calls.Delete_Cap (Client.Get_Name_Cap (Process));
       Rose.System_Calls.Delete_Cap (Client.Get_Get_Object_Id_Cap (Process));
@@ -1406,7 +1461,8 @@ package body Mem.Processes is
          Destroy       => Destroy,
          Get_Object_Id => Rose.Capabilities.Null_Capability,
          Resume        => Resume,
-         Fault         => Fault);
+         Fault         => Fault,
+         Signal_Cap    => Signal);
    end Keep_Used_Caps;
 
    ------------------
@@ -1473,6 +1529,10 @@ package body Mem.Processes is
       Delete (P.Interface_Cap);
       Delete (P.Control_Cap);
       P.Control_Cap := 0;
+      Delete (P.Interrupt_Cap);
+      P.Interrupt_Cap := 0;
+      Delete (P.Terminate_Cap);
+      P.Terminate_Cap := 0;
       Delete (P.Bank_Cap);
       P.Bank_Cap := 0;
       P.State := Available;
@@ -2602,6 +2662,10 @@ package body Mem.Processes is
                         A.Interface_Cap;
       Control_Cap   : constant Rose.Capabilities.Capability :=
                         A.Control_Cap;
+      Interrupt_Cap : constant Rose.Capabilities.Capability :=
+                        A.Interrupt_Cap;
+      Terminate_Cap : constant Rose.Capabilities.Capability :=
+                        A.Terminate_Cap;
    begin
       A.Oid := B.Oid;
       A.Process := B.Process;
@@ -2609,6 +2673,8 @@ package body Mem.Processes is
       A.Server := B.Server;
       A.Interface_Cap := B.Interface_Cap;
       A.Control_Cap := B.Control_Cap;
+      A.Interrupt_Cap := B.Interrupt_Cap;
+      A.Terminate_Cap := B.Terminate_Cap;
 
       B.Oid := Oid;
       B.Process := Process;
@@ -2616,6 +2682,8 @@ package body Mem.Processes is
       B.Server := Server;
       B.Interface_Cap := Interface_Cap;
       B.Control_Cap := Control_Cap;
+      B.Interrupt_Cap := Interrupt_Cap;
+      B.Terminate_Cap := Terminate_Cap;
    end Swap_Records;
 
    ----------------

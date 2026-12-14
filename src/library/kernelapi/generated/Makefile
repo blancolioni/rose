@@ -45,7 +45,8 @@ COMMANDS=rose-core streams-standard_input streams-standard_output \
     screens-console time-timer_service time-clock_service \
     time-clock_admin_service users-rights_service \
     users-rights_admin_service storage-storage_service \
-    caps-create_signal screens-screen_service caps-cap_set_service \
+    caps-create_signal caps-handle_signal screens-screen_service \
+    caps-cap_set_service \
     processes-replace_process files-system_directory files-package_state \
     files-package_library core-tests_library language-raven_library
 

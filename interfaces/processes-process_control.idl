@@ -5,4 +5,11 @@
 --  and Launch.Launch returns it.
 
 interface Processes.Process_Control : Processes.Server, Caps.Cap is
+
+   function Signal_Cap (Signal : Word_32) return Capability;
+   --  A signal cap for the process's named signal Signal, Interrupt or
+   --  Terminate (Rose.Signals; ADR 0006, section 6; #1075), which the
+   --  launcher can give to whoever may send it. A process that doesn't
+   --  handle the signal is ended by it. Fails for any other signal.
+
 end Processes.Process_Control;
