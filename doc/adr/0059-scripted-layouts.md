@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over, and trellis needs no clock role (sections 8, 9 and 10)
+- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over, and trellis needs no clock role (sections 8, 9 and 10); and [ADR 0065](0065-trellis-scripts-in-haskell.md), where the scripts are Haskell, run by Leander, which supersedes section 10 and amends sections 2 to 9
 - **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM, not planned), blancolioni/raven#212 (the clock only when timing), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 

@@ -288,6 +288,8 @@ language-leander/modules/Data/Map.hs       library  copy
 language-leander/modules/Data/Maybe.hs     library  copy
 language-leander/modules/Data/Monoid.hs    library  copy
 language-leander/modules/Data/Ratio.hs     library  copy
+language-leander/modules/Trellis.hs        library  copy
+language-leander/modules/Trellis/Host.hs   library  copy
 language-leander/modules/Prelude.skix        library  copy
 language-leander/modules/Control/Monad.skix  library  copy
 language-leander/modules/Data/Bits.skix      library  copy
@@ -297,3 +299,5 @@ language-leander/modules/Data/Map.skix       library  copy
 language-leander/modules/Data/Maybe.skix     library  copy
 language-leander/modules/Data/Monoid.skix    library  copy
 language-leander/modules/Data/Ratio.skix     library  copy
+language-leander/modules/Trellis.skix        library  copy
+language-leander/modules/Trellis/Host.skix   library  copy
