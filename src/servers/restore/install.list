@@ -272,6 +272,8 @@ rose-core-tests/boot-checks/files             library  copy  test_only
 rose-core-tests/boot-checks/paths             library  copy  test_only
 rose-core-tests/boot-checks/languages         library  copy  test_only
 rose-core-tests/boot-checks/jobs              library  copy  test_only
+rose-core-tests/boot-checks/nightly           library  copy  test_only
+rose-core-tests/boot-checks/Smoke.hs          library  copy  test_only
 
 # Raven's own Scheme test suite, which the boot test pipes into the
 # scheme command (#1037).

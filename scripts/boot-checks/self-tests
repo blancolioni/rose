@@ -1,6 +1,2 @@
 echo == self-tests 1
 run_self_tests
-echo == self-tests 2
-run_self_tests
-echo == self-tests 3
-run_self_tests

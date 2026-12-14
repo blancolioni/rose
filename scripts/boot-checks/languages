@@ -8,4 +8,4 @@ copy //library/samples/hac/round_trip.adb .
 hac round_trip.adb
 hac no_such_program.adb
 echo == leander
-leander -d //library/rose-core-tests/leander --main RunTests.hs
+leander -d //library/rose-core-tests/boot-checks --main Smoke.hs

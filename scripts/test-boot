@@ -19,8 +19,9 @@
 #      run_self_tests, which has to
 #      pass every test, then keytest, which has to draw in the corners of
 #      the 80 by 24 screen and move its mark with the arrow keys (#734),
-#      then kilo, which has to make, save and read back a file, and drop
-#      a change that isn't saved (#735); then logs out and in again,
+#      then, in the nightly, kilo, which has to make, save and read back
+#      a file, and drop a change that isn't saved (#735); then logs out
+#      and in again,
 #      which ends the first session's bank and makes another (#450);
 #   3. waits for a checkpoint, checks that it lists no self-test probe
 #      left starting (#915), stops the machine, and runs check-log.py on
@@ -28,6 +29,12 @@
 #      checks that the marker of hold_transient, a transient process
 #      (#524), and the first user's password (#1059), and the HMAC pads
 #      that auth makes from it (#1140), are nowhere on the disk.
+#
+# With ROSE_TEST_NIGHTLY set, as the nightly build sets it, the test
+# also runs the checks that guard rare regressions or code that seldom
+# changes, which CI leaves out for time (#1642): kilo, the second and
+# third self-test runs (#724), and Leander's whole suite. CI runs one
+# small Leander program instead.
 #
 # It takes about ten minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -323,12 +330,6 @@ fi
 lambda=$(printf '\316\273')
 in_section "Wide_Wide text test $lambda" \
     || fail "Wide_Wide_Text_IO did not write UTF-8"
-
-# Each run launches the servers that it tests against its own bank, so
-# they end when it does. The third run used to fill the process table
-# and hang (#724, ADR 0015).
-check_self_tests 2 120
-check_self_tests 3 120
 
 # A command whose records reach the console shows them as a table,
 # through render, petal's text adapter (ADR 0049, section 6; #1217). The
@@ -689,23 +690,14 @@ in_section "^read back: written by HAC" \
 in_section "no source file named 'no_such_program.adb'" \
     || { show_section; fail "hac ran a missing source"; }
 
-# Leander (#1481) runs its own Haskell tests, RunTests.hs, as a main.
-# They use most of the Prelude, and so most of Leander and Skit. The
+# Leander (#1481) runs a small program, Smoke.hs, as a main: the
 # Prelude comes from its image in //library/language-leander (#1560), and
 # -d gives the library directory, which leander only reads (#1487).
-echo "Running Leander's Haskell tests"
-check_section leander 1200
-in_section "^Tests: [0-9]*; passed [0-9]*; failed [0-9]*" || {
-    show_section | tail -20
-    fail "Leander's tests did not finish"
-}
-show_section | grep -a "^Tests: " | tail -1
-if in_section "^FAIL"; then
-    show_section | grep -a "^FAIL" | head -20
-    fail "Leander's tests failed"
-fi
-in_section "^Tests: [0-9]*; passed [0-9]*; failed 0" \
-    || fail "Leander's tests failed"
+# Leander's own suite runs in the nightly, below.
+echo "Running a Haskell program with Leander"
+check_section leander 300
+in_section "^leander smoke: 110" \
+    || { show_section | tail -20; fail "leander did not run Smoke.hs"; }
 
 # 127.0.0.1 is the host itself, with or without a card or an address
 # (#1318): net delivers the echoes itself, and none reaches the wire. A
@@ -811,6 +803,36 @@ if [ "$NETWORK_CARD" = virtio ]; then
         || fail "petal did not prompt after boot-checks/network"
 fi
 
+# The nightly's checks (ROSE_TEST_NIGHTLY) guard rare regressions, and
+# take minutes that CI doesn't spend on them (#1642).
+if [ -n "${ROSE_TEST_NIGHTLY:-}" ]; then
+    run_checks nightly
+
+    # Each run launches the servers that it tests against its own bank,
+    # so they end when it does. The third run used to fill the process
+    # table and hang (#724, ADR 0015).
+    check_self_tests 2 120
+    check_self_tests 3 120
+
+    # Leander runs its own Haskell tests, RunTests.hs, as a main. They
+    # use most of the Prelude, and so most of Leander and Skit.
+    echo "Running Leander's Haskell tests"
+    check_section leander-suite 1200
+    in_section "^Tests: [0-9]*; passed [0-9]*; failed [0-9]*" || {
+        show_section | tail -20
+        fail "Leander's tests did not finish"
+    }
+    show_section | grep -a "^Tests: " | tail -1
+    if in_section "^FAIL"; then
+        show_section | grep -a "^FAIL" | head -20
+        fail "Leander's tests failed"
+    fi
+    in_section "^Tests: [0-9]*; passed [0-9]*; failed 0" \
+        || fail "Leander's tests failed"
+    wait_for_prompt 60 "$checks_mark" \
+        || fail "petal did not prompt after boot-checks/nightly"
+fi
+
 # The checks of the keyboard type their lines.
 
 # What is typed while a command runs is kept for the next line: the
@@ -832,8 +854,12 @@ wait_for_console "^typed again" 60 "$mark" \
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 
-echo "Editing a file with kilo"
-check_kilo
+# kilo seldom changes, and its check takes two minutes, so only the
+# nightly runs it (#1642).
+if [ -n "${ROSE_TEST_NIGHTLY:-}" ]; then
+    echo "Editing a file with kilo"
+    check_kilo
+fi
 
 echo "Editing lines with the terminal front end"
 check_line_editor
