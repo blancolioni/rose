@@ -10,6 +10,11 @@
 #   1. logs in, and pipes Raven's own Scheme test suite into scheme -q,
 #      with no step limit, which has to pass every test but two that
 #      #1569 fixes, with no error.
+#      Then it runs a file through scheme with script, which petal
+#      gives the interpreter that scheme serves (#1632): to the console,
+#      to a file, as a transcript, and with a line that fails, whose
+#      number script reports. It runs scheme with prompt --interpreter,
+#      and ends it with Ctrl-D, and ps then lists no scheme.
 #      Then it starts scheme at the prompt, evaluates a form, a
 #      definition that takes two lines, two forms on one line that
 #      write, and a variable that set! changes, and checks that an
@@ -21,8 +26,8 @@
 #   2. unlocks the restored session, which is still in scheme, and finds
 #      the procedure and the variable as they were: the machine is in
 #      scheme's memory, which the checkpoint kept, and scheme wasn't
-#      launched again. An end of file ends scheme, and petal runs a
-#      command.
+#      launched again. An end of file ends scheme, which ps no longer
+#      lists, and petal runs a command.
 #
 # It isn't part of "make test", or of CI. It exits with 0 if everything
 # passed, and keeps the disk image and QEMU's files if anything failed.
@@ -80,6 +85,87 @@ if console_since "$mark" | grep -a -q "^error: "; then
 fi
 wait_for_prompt 60 "$mark" \
     || fail "petal did not prompt again after the test suite"
+
+no_scheme_left () {
+    # no_scheme_left WHEN: fail unless ps lists no scheme
+    mark=$(console_mark)
+    type_text "ps | cat
+"
+    wait_for_console '"name": *"ps"' 30 "$mark" \
+        || { console_since "$mark"; fail "ps did not list itself"; }
+    if console_since "$mark" | grep -a -q '"name": *"scheme"'; then
+        console_since "$mark"
+        fail "scheme was left running $1"
+    fi
+    wait_for_prompt 30 "$mark" || fail "petal did not prompt after ps"
+}
+
+# script runs a file through the interpreter that scheme serves, which
+# petal launches for it, and ends with it (#1632).
+echo "Running a file through scheme with script"
+mark=$(console_mark)
+type_text "echo (define (twice x) (+ x x)) (twice 21) > //home/twice.scm
+"
+wait_for_prompt 30 "$mark" || fail "the file to run was not written"
+mark=$(console_mark)
+type_text "script --interpreter scheme //home/twice.scm
+"
+wait_for_console "^42" 120 "$mark" \
+    || { console_since "$mark"; fail "script did not run the file"; }
+wait_for_prompt 60 "$mark" || fail "petal did not prompt after script"
+if console_since "$mark" | grep -a -q "^petal: \|^script: "; then
+    console_since "$mark"
+    fail "script reported an error"
+fi
+
+mark=$(console_mark)
+type_text "script --interpreter scheme //home/twice.scm > //home/twice.out
+"
+wait_for_prompt 120 "$mark" \
+    || fail "petal did not prompt after script to a file"
+if console_since "$mark" | grep -a -q "^42"; then
+    console_since "$mark"
+    fail "script wrote to the console, not to the file"
+fi
+mark=$(console_mark)
+type_text "cat //home/twice.out
+"
+wait_for_console "^42" 30 "$mark" \
+    || { console_since "$mark"; fail "script did not write to the file"; }
+
+mark=$(console_mark)
+type_text "script -e --interpreter scheme //home/twice.scm
+"
+wait_for_console "^> (define (twice x)" 120 "$mark" \
+    || { console_since "$mark"; fail "script -e wrote no transcript"; }
+wait_for_prompt 60 "$mark" || fail "petal did not prompt after script -e"
+
+mark=$(console_mark)
+type_text "echo (+ 1 1) undefined-name > //home/bad.scm
+"
+wait_for_prompt 30 "$mark" || fail "the file that fails was not written"
+mark=$(console_mark)
+type_text "script --interpreter scheme //home/bad.scm
+"
+wait_for_console "line 1 failed" 120 "$mark" \
+    || { console_since "$mark"; fail "script did not report the line"; }
+console_since "$mark" | grep -a -q "^error: undefined: " \
+    || { console_since "$mark"; fail "scheme did not report the error"; }
+wait_for_prompt 60 "$mark" \
+    || fail "petal did not prompt after script failed"
+no_scheme_left "after script"
+
+echo "Running scheme with prompt --interpreter"
+mark=$(console_mark)
+type_text "prompt --interpreter scheme
+"
+wait_for_console "^raven-" 120 "$mark" \
+    || { console_since "$mark"; fail "prompt did not start scheme"; }
+scheme_says "(+ 1 2)" "^3" "scheme did not evaluate (+ 1 2) under prompt"
+mark=$(console_mark)
+press ctrl-d
+wait_for_prompt 60 "$mark" || fail "Ctrl-D did not end prompt --interpreter"
+no_scheme_left "after prompt --interpreter"
 
 echo "Defining in scheme"
 scheme_says "scheme" "^raven-" "scheme did not start"
@@ -142,6 +228,7 @@ echo "Ending scheme"
 mark=$(console_mark)
 press ctrl-d
 wait_for_prompt 60 "$mark" || fail "an end of file did not end scheme"
+no_scheme_left "after an end of file"
 type_text "echo after scheme
 "
 wait_for "^after scheme" 30 || fail "petal did not run a command after scheme"

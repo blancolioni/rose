@@ -410,6 +410,47 @@ begin
              Value (Signature, Signature.Role_Caps (3).Library) = "");
    end;
 
+   --  An out argument (#1632) is a result, kept apart from the arguments
+   --  that a launcher gives: the arguments after it keep their order.
+
+   declare
+      use Rose.Command_Signatures;
+      LF : constant Character := Character'Val (10);
+   begin
+      Parse
+        ("argument Startup" & LF
+         & "type String" & LF
+         & "place item 1" & LF
+         & "argument Interpreter" & LF
+         & "type interface Commands.Interpreter" & LF
+         & "mode out" & LF
+         & "result cap 1" & LF
+         & "argument Count" & LF
+         & "type Natural" & LF
+         & "mode out" & LF
+         & "result word 0" & LF
+         & "argument Interactive" & LF
+         & "type Boolean" & LF
+         & "place word 0" & LF,
+         Signature);
+      Check ("results: argument count", Signature.Argument_Count = 2);
+      Check ("results: first argument",
+             Value (Signature, Signature.Arguments (1).Name) = "Startup");
+      Check ("results: argument after the result",
+             Value (Signature, Signature.Arguments (2).Name)
+             = "Interactive");
+      Check ("results: count", Signature.Result_Count = 1);
+      Check ("results: name",
+             Value (Signature, Signature.Results (1).Name) = "Interpreter");
+      Check ("results: interface",
+             Value (Signature, Signature.Results (1).Interface_Name)
+             = "Commands.Interpreter");
+      Check ("results: cap", Signature.Results (1).Cap_Index = 1);
+
+      Parse ("argument Startup" & LF & "type String" & LF, Signature);
+      Check ("results: reparsed", Signature.Result_Count = 0);
+   end;
+
    if Failures > 0 then
       Ada.Text_IO.Put_Line (Natural'Image (Failures) & " failed");
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);

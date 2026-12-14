@@ -5,7 +5,9 @@ all: petal
 	cp ./build/bin/petal-driver ../../../build/$(ARCH)/drivers/petal
 
 # Petal is a command (#457): the spec of Rose.Core.Petal, its main and its
-# metadata are generated from IDL (ADR 0002) for the user target (#793).
+# metadata are generated from IDL (ADR 0002) for the user target (#793),
+# and so are the clients of render's, pipe's and prompt's commands, which
+# it launches (#1217, #341, #1632).
 # Rose.Core and the interfaces petal uses come from the userland library
 # (projects/user_library.gpr, #1067).
 
@@ -15,7 +17,7 @@ petal:
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-petal.idl
 	$(USER_IDLE) --command-client ../render/rose-core-render.idl \
-	    ../pipe/rose-core-pipe.idl
+	    ../pipe/rose-core-pipe.idl ../prompt/rose-core-prompt.idl
 	gprbuild petal.gpr $(GPRBUILD_CARGS)
 
 # The decisions of sudo, of how a stream reaches its consumer (#1216),

@@ -7,6 +7,7 @@ with Ada.Unchecked_Deallocation;
 with Ada_Text_IO;
 
 with Rose.Core.Pipe_Client;
+with Rose.Core.Prompt_Client;
 with Rose.Core.Render_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Scheme;
@@ -299,6 +300,16 @@ package body Petal.Command_Launch is
    type Grant_Cap_Array is
      array (1 .. Max_Role_Caps) of Rose.Capabilities.Capability;
 
+   Max_Servers : constant := 2;
+   --  An interpreter that the command is given, and one that it serves.
+
+   type Server_Bank_Array is
+     array (1 .. Max_Servers)
+     of Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+
+   type Server_Cap_Array is
+     array (1 .. Max_Servers) of Rose.Capabilities.Capability;
+
    type Held_Resources is limited
       record
          Grants       : Grant_Word_Array := (others => 0);
@@ -329,6 +340,14 @@ package body Petal.Command_Launch is
          --  which petal releases when the command ends, so that no
          --  command can release another's, and none keeps one once it
          --  has ended (ADR 0054, section 2).
+         Server_Banks  : Server_Bank_Array;
+         Server_Caps   : Server_Cap_Array :=
+           (others => Rose.Capabilities.Null_Capability);
+         Server_Count  : Natural := 0;
+         --  The banks of the commands that serve an interpreter for the
+         --  command, or of the command itself if it serves one, and
+         --  petal's caps of their interpreters. Destroying a bank ends
+         --  its command, which petal does when the command ends (#1632).
       end record;
 
    Held : array (0 .. Max_Stages) of aliased Held_Resources;
@@ -397,6 +416,10 @@ package body Petal.Command_Launch is
          --  A version argument whose word named a directory: the version
          --  is made in it once every word is bound, named after the one
          --  file that the command reads (#1384).
+         Interpreter : Boolean := False;
+         --  An interpreter argument, whose word Text names the command
+         --  that petal launches to serve it, once every word is bound
+         --  (#1632).
       end record;
    --  The value bound to an argument: a data word, the text of a String
    --  in the command line or in the signature's default, or the cap of
@@ -477,6 +500,23 @@ package body Petal.Command_Launch is
    --  True if Argument is an in argument of the network interface Name,
    --  whose word petal looks up with the network's Remote_Hosts, and
    --  never as a path (ADR 0007, section 11).
+
+   function Is_Interpreter_Argument
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Boolean
+   is (Argument.Of_Type = Interface_Type
+       and then Argument.Mode = In_Mode
+       and then Argument.Accept_Count = 0
+       and then Value (Item, Argument.Interface_Name)
+                  = "Commands.Interpreter");
+   --  True if Argument is an in Commands.Interpreter, whose word names a
+   --  command that serves one (#1632).
+
+   function Interpreter_Result (Item : Signature) return Natural;
+   --  The index in Item.Results of the Commands.Interpreter that the
+   --  command completes with, and then serves, or 0 if it has none
+   --  (#1632).
 
    function Is_Transactional_File
      (Item     : Signature;
@@ -624,11 +664,52 @@ package body Petal.Command_Launch is
    --  call to receive. A call from a stage that is no longer a job's is
    --  answered, and nothing else.
 
+   function New_Server_Bank
+     (H : in out Held_Resources)
+      return Rose.Capabilities.Capability;
+   --  Make a bank below petal's own for a command that serves an
+   --  interpreter, keep it in H, and return its cap; or the null cap if
+   --  petal has no bank, or can't make one, or H has no room.
+
    procedure Read_Signature
-     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client);
+     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Into   : in out Signature);
    --  Read the metadata of the command that Client launches into
-   --  Metadata, and its signature into Current, which isn't Valid if
-   --  the metadata can't be read.
+   --  Metadata, and its signature into Into, which isn't Valid if the
+   --  metadata can't be read.
+
+   procedure Release_Servers_Of (H : in out Held_Resources);
+   --  Destroy the banks in H of the commands that serve interpreters,
+   --  which ends them, and delete petal's caps to them and to their
+   --  interpreters.
+
+   procedure Run_Prompt (Interpreter : Rose.Capabilities.Capability);
+   --  Launch prompt, the terminal front end, with the console and
+   --  Interpreter, and wait until it completes, when the user ends the
+   --  input (ADR 0063; #1632).
+
+   type Interpreter_Start is
+     (Started, Not_Found, Not_A_Command, Not_An_Interpreter,
+      Needs_Argument, Needs_Console, Unsupported_Role, Missing_Role,
+      No_Bank, Not_Started, No_Interpreter);
+
+   procedure Start_Interpreter
+     (Name   : String;
+      H      : in out Held_Resources;
+      Cap    : out Rose.Capabilities.Capability;
+      Result : out Interpreter_Start);
+   --  Launch the command Name in a bank of its own, kept in H, with its
+   --  default arguments and petal's streams, and return the interpreter
+   --  that it completes with as Cap (#1632). The command can't have the
+   --  console, which the command it serves may have, nor roles that
+   --  petal gets for each command, such as a bank or a grant.
+
+   Server_Signature : Signature;
+   --  The signature of the command that Start_Interpreter launches, which
+   --  is read while Current is the command it serves.
+
+   Server_Buffer : Page_Buffer;
+   --  The buffer of Start_Interpreter's launch invocation.
 
    procedure Release_Bank_Of (H : in out Held_Resources);
    --  Destroy the bank in H, if the command was given one, and delete
@@ -859,6 +940,22 @@ package body Petal.Command_Launch is
       end if;
    end Handle_Job_End;
 
+   ------------------------
+   -- Interpreter_Result --
+   ------------------------
+
+   function Interpreter_Result (Item : Signature) return Natural is
+   begin
+      for Index in 1 .. Item.Result_Count loop
+         if Value (Item, Item.Results (Index).Interface_Name)
+           = "Commands.Interpreter"
+         then
+            return Index;
+         end if;
+      end loop;
+      return 0;
+   end Interpreter_Result;
+
    ---------------------
    -- Job_End_Handler --
    ---------------------
@@ -959,6 +1056,17 @@ package body Petal.Command_Launch is
 
       Gave_Console : Boolean := False;
       --  The command has the Console role.
+
+      Serving     : constant Natural := Interpreter_Result (Item);
+      Result_Caps : constant Natural :=
+        (if Serving = 0 then 0 else Item.Results (Serving).Cap_Index + 1);
+      --  The result that is the interpreter the command serves, if it
+      --  serves one, and how many caps its reply has (#1632).
+
+      Output_Writer : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      --  For an output that the command passes on to another process, the
+      --  Writer interface of where it goes (#1632).
 
       Output_Cap   : Rose.Capabilities.Capability :=
         Rose.Standard_Streams.Standard_Output;
@@ -1890,6 +1998,14 @@ package body Petal.Command_Launch is
                         Fail (Petal.Session.Path_Error);
                      end if;
                   end;
+               elsif Is_Interpreter_Argument (Item, Argument) then
+
+                  --  The command that serves the interpreter is launched
+                  --  once every word is bound (#1632).
+
+                  Value.Interpreter := True;
+                  Value.Text := Where;
+                  Value.From_Line := From_Line;
                elsif Is_Output_Stream (Item, Argument) then
 
                   --  The file is written as "> FILE" is, after the
@@ -2572,11 +2688,103 @@ package body Petal.Command_Launch is
          Start_Render;
       end if;
 
+      --  A command that serves an interpreter runs at the prompt, which
+      --  petal then runs with it (#1632). It can end a pipeline, which
+      --  waits for it, as long as it completes with no interpreter, but
+      --  it can't write to a pipe or run as a background job.
+
+      if not Failed and then Serving > 0
+        and then (To_Pipe or else Job /= null)
+      then
+         Fail ("serves an interpreter, which can't write to a pipe or be a"
+               & " background job");
+      end if;
+
+      --  An output that the command passes on to another process is the
+      --  Writer of where it goes: the console's, or the file's. A pipe's
+      --  can't be passed on yet (#1632).
+
+      if not Failed
+        and then (for some Argument of
+                    Item.Arguments (1 .. Item.Argument_Count)
+                  => Is_Output_Stream (Item, Argument)
+                     and then Argument.As_Interface)
+      then
+         if To_Pipe or else Wants_Render then
+            Fail ("passes its output on, which can't go to a pipe yet");
+         elsif Target.Kind /= Console_Output then
+            Output_Writer := Petal.Session.Redirection_Writer;
+         elsif Terminal_Cap /= Rose.Capabilities.Null_Capability then
+            begin
+               Output_Writer := Console.Writer_Cap;
+            exception
+               when Invocation_Error =>
+                  Output_Writer := Rose.Capabilities.Null_Capability;
+            end;
+         end if;
+
+         if not Failed
+           and then Output_Writer = Rose.Capabilities.Null_Capability
+         then
+            Fail ("passes its output on, and petal has no writer for it");
+         end if;
+      end if;
+
+      --  The commands that serve the command's interpreters, each in a
+      --  bank that petal destroys when the command ends (#1632).
+
+      for Index in 1 .. Item.Argument_Count loop
+         exit when Failed;
+         if Values (Index).Interpreter then
+            if Stage > 0 or else Job /= null then
+               Fail ("is given an interpreter, which a pipeline or a"
+                     & " background job can't have yet");
+            else
+               declare
+                  Name   : constant String :=
+                    Line (Values (Index).Text.First
+                          .. Values (Index).Text.Last);
+                  Result : Interpreter_Start;
+               begin
+                  Start_Interpreter (Name, H, Values (Index).Cap, Result);
+                  case Result is
+                     when Started =>
+                        null;
+                     when Not_Found =>
+                        Fail (Name & ": command not found");
+                     when Not_A_Command =>
+                        Fail (Name & ": not a command");
+                     when Not_An_Interpreter =>
+                        Fail (Name & " doesn't serve an interpreter");
+                     when Needs_Argument =>
+                        Fail (Name & " has an argument with no default,"
+                              & " which an interpreter isn't given");
+                     when Needs_Console =>
+                        Fail (Name & " needs the console, which an"
+                              & " interpreter can't have");
+                     when Unsupported_Role =>
+                        Fail (Name & " has a role that petal can't give"
+                              & " an interpreter");
+                     when Missing_Role =>
+                        Fail ("petal has no role to give " & Name);
+                     when No_Bank =>
+                        Fail ("petal has no bank for " & Name);
+                     when Not_Started =>
+                        Fail (Name & " did not start");
+                     when No_Interpreter =>
+                        Fail (Name & " gave no interpreter");
+                  end case;
+               end;
+            end if;
+         end if;
+      end loop;
+
       if Failed then
          End_Render;
          Release_Network;
          Release_Command_Surface;
          Release_Command_Observer;
+         Release_Servers_Of (H);
          return;
       end if;
 
@@ -2739,6 +2947,9 @@ package body Petal.Command_Launch is
             Rose.System_Calls.Send_Buffer
               (Call, Argument_Buffer'Length, Argument_Buffer'Address, True);
             Rose.System_Calls.Receive_Words (Call, 2);
+            if Result_Caps > 0 then
+               Rose.System_Calls.Receive_Caps (Call, Result_Caps);
+            end if;
             Rose.System_Calls.Invoke_Capability (Call);
          end Send_Call;
 
@@ -2938,6 +3149,7 @@ package body Petal.Command_Launch is
                Release_Network;
                Release_Command_Surface;
                Release_Command_Observer;
+               Release_Servers_Of (H);
             end Undo;
 
          begin
@@ -3081,7 +3293,11 @@ package body Petal.Command_Launch is
                      null;
                   when Cap_Place =>
                      Caps (Argument.Index + 1) :=
-                       (if Is_Output_Stream (Item, Argument) then Output_Cap
+                       (if Is_Output_Stream (Item, Argument)
+                          and then Argument.As_Interface
+                        then Output_Writer
+                        elsif Is_Output_Stream (Item, Argument)
+                        then Output_Cap
                         else Values (Index).Cap);
                      Cap_Count := Natural'Max (Cap_Count, Argument.Index + 1);
 
@@ -3332,6 +3548,7 @@ package body Petal.Command_Launch is
             Release_Network;
             Release_Command_Surface;
             Release_Command_Observer;
+            Release_Servers_Of (H);
             return;
          end if;
 
@@ -3373,6 +3590,7 @@ package body Petal.Command_Launch is
             Release_Network;
             Release_Command_Surface;
             Release_Command_Observer;
+            Release_Servers_Of (H);
             return;
          end if;
 
@@ -3392,6 +3610,7 @@ package body Petal.Command_Launch is
                   Release_Network;
                   Release_Command_Surface;
                   Release_Command_Observer;
+                  Release_Servers_Of (H);
                   return;
                end if;
             end;
@@ -3407,7 +3626,8 @@ package body Petal.Command_Launch is
 
          begin
             Endpoint := Client.Launch_Command
-              (Rose.System_Calls.Own_Bank.Cap);
+              (if Serving = 0 then Rose.System_Calls.Own_Bank.Cap
+               else New_Server_Bank (H));
          exception
             when Invocation_Error =>
                Endpoint := Rose.Capabilities.Null_Capability;
@@ -3424,6 +3644,7 @@ package body Petal.Command_Launch is
             Release_Network;
             Release_Command_Surface;
             Release_Command_Observer;
+            Release_Servers_Of (H);
             return;
          end if;
 
@@ -3432,12 +3653,40 @@ package body Petal.Command_Launch is
          End_Render;
          Finish (Params);
 
+         --  A command that serves an interpreter completes with it, and
+         --  prompt reads the user's lines for it at the console, until
+         --  the user ends them. Petal then ends the command, with its
+         --  bank (#1632).
+
+         if Serving > 0 and then not Failed then
+            declare
+               Interpreter : constant Rose.Capabilities.Capability :=
+                 Rose.Invocation.Sent_Cap
+                   (Params,
+                    Rose.Invocation.Capability_Index
+                      (Item.Results (Serving).Cap_Index));
+            begin
+               if Interpreter /= Rose.Capabilities.Null_Capability then
+                  if H.Server_Count > 0 then
+                     H.Server_Caps (H.Server_Count) := Interpreter;
+                  end if;
+                  if Stage > 0 then
+                     Fail ("completed with an interpreter, which can't end"
+                           & " a pipeline");
+                  else
+                     Run_Prompt (Interpreter);
+                  end if;
+               end if;
+            end;
+         end if;
+
          Rose.System_Calls.Delete_Cap (Endpoint);
          Release_Grants;
          Release_Command_Bank;
          Release_Network;
          Release_Command_Surface;
          Release_Command_Observer;
+         Release_Servers_Of (H);
       end;
    end Launch;
 
@@ -3563,7 +3812,7 @@ package body Petal.Command_Launch is
       end if;
 
       Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
-      Read_Signature (Client);
+      Read_Signature (Client, Current);
       Rose.Interfaces.Processes.Launch.Client.Close (Client);
 
       if not Current.Valid then
@@ -3622,12 +3871,51 @@ package body Petal.Command_Launch is
    end Lower;
 
 
+   ---------------------
+   -- New_Server_Bank --
+   ---------------------
+
+   function New_Server_Bank
+     (H : in out Held_Resources)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if H.Server_Count = Max_Servers
+        or else Rose.System_Calls.Own_Bank.Cap
+                  = Rose.Capabilities.Null_Capability
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      if not Own_Bank_Open then
+         Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
+         Own_Bank_Open := True;
+      end if;
+
+      declare
+         Sub : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                 Own_Bank.Create_Sub_Bank (0, 0);
+      begin
+         if Sub.Bank_Cap = Rose.Capabilities.Null_Capability then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         H.Server_Count := H.Server_Count + 1;
+         H.Server_Banks (H.Server_Count).Open (Sub.Bank_Cap);
+         H.Server_Caps (H.Server_Count) := Rose.Capabilities.Null_Capability;
+      end;
+      return H.Server_Banks (H.Server_Count).Bank_Cap;
+   exception
+      when Invocation_Error =>
+         return Rose.Capabilities.Null_Capability;
+   end New_Server_Bank;
+
    --------------------
    -- Read_Signature --
    --------------------
 
    procedure Read_Signature
-     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client)
+     (Client : in out Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Into   : in out Signature)
    is
       Params : aliased Rose.Invocation.Invocation_Record;
       Last   : Natural;
@@ -3650,7 +3938,7 @@ package body Petal.Command_Launch is
             Metadata,
             Last);
       end if;
-      Parse (Metadata (1 .. Last), Current);
+      Parse (Metadata (1 .. Last), Into);
       Rose.Trace.Event ("metadata read, bytes ", Last);
    end Read_Signature;
 
@@ -3768,6 +4056,32 @@ package body Petal.Command_Launch is
          end if;
       end loop;
    end Release_Observer_Of;
+
+   ------------------------
+   -- Release_Servers_Of --
+   ------------------------
+
+   procedure Release_Servers_Of (H : in out Held_Resources) is
+   begin
+      for Index in reverse 1 .. H.Server_Count loop
+
+         --  The bank is gone already if the session's bank was destroyed.
+
+         begin
+            H.Server_Banks (Index).Destroy;
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+         H.Server_Banks (Index).Close;
+
+         if H.Server_Caps (Index) /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (H.Server_Caps (Index));
+            H.Server_Caps (Index) := Rose.Capabilities.Null_Capability;
+         end if;
+      end loop;
+      H.Server_Count := 0;
+   end Release_Servers_Of;
 
    ------------------------
    -- Release_Surface_Of --
@@ -4225,7 +4539,7 @@ package body Petal.Command_Launch is
          end if;
 
          Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
-         Read_Signature (Client);
+         Read_Signature (Client, Current);
 
          if not Current.Valid then
             Error (Name & ": not a command");
@@ -4393,6 +4707,46 @@ package body Petal.Command_Launch is
       Stage_Count := 0;
    end Run_Pipeline;
 
+   ----------------
+   -- Run_Prompt --
+   ----------------
+
+   procedure Run_Prompt (Interpreter : Rose.Capabilities.Capability) is
+      Endpoint : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+   begin
+      if Terminal_Cap = Rose.Capabilities.Null_Capability then
+         Error ("petal has no console for the interpreter");
+         return;
+      end if;
+
+      declare
+         Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Registry.Find ("prompt");
+      begin
+         Endpoint := Found.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
+      end;
+
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Error ("prompt can't be launched for the interpreter");
+         return;
+      end if;
+
+      Rose.Core.Prompt_Client.Call
+        (Endpoint    => Endpoint,
+         Console     => Terminal_Cap,
+         Interpreter => Interpreter);
+      Rose.System_Calls.Delete_Cap (Endpoint);
+      Reset_Console;
+   exception
+      when Invocation_Error =>
+         if Endpoint /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Endpoint);
+         end if;
+         Reset_Console;
+         Error ("prompt failed");
+   end Run_Prompt;
+
    ---------------
    -- Run_Stage --
    ---------------
@@ -4534,6 +4888,347 @@ package body Petal.Command_Launch is
            (Command_Launch.Rights, Rights_Cap);
       end if;
    end Set_Registry;
+
+   -----------------------
+   -- Start_Interpreter --
+   -----------------------
+
+   procedure Start_Interpreter
+     (Name   : String;
+      H      : in out Held_Resources;
+      Cap    : out Rose.Capabilities.Capability;
+      Result : out Interpreter_Start)
+   is
+      Item        : Signature renames Server_Signature;
+      Buffer      : Storage_Array renames Server_Buffer.Bytes;
+      Client      : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Launch_Cap  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Params      : aliased Rose.Invocation.Invocation_Record;
+      Data        : array
+        (0 .. Rose.Invocation.Max_Parameter_Words - 1) of Rose.Words.Word :=
+          (others => 0);
+      Word_Count  : Natural := 0;
+      Caps        : Rose.Capabilities.Capability_Array
+        (1 .. Rose.Launch_Manifests.Max_Caps) :=
+        (others => Rose.Capabilities.Null_Capability);
+      Cap_Count   : Natural := 0;
+      Buffer_Last : Storage_Count := 0;
+      Fits        : Boolean := True;
+      Names       : Rose.Launch_Manifests.Writer;
+      Serving     : Natural := 0;
+      Endpoint    : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+
+      procedure Add_Item (Text : String);
+      --  Add Text to Buffer, as the next item, or clear Fits if there is
+      --  no room for it.
+
+      function Default_Word
+        (Argument : Argument_Record)
+         return Rose.Words.Word;
+      --  The data word of Argument's default: a Boolean or a number.
+
+      procedure Give
+        (Index : Natural;
+         Given : Rose.Capabilities.Capability);
+      --  Send Given as cap Index of the launch call.
+
+      --------------
+      -- Add_Item --
+      --------------
+
+      procedure Add_Item (Text : String) is
+         Length : constant Storage_Count := Text'Length;
+         Size   : constant Storage_Count := 4 + (Length + 3) / 4 * 4;
+         Rest   : Storage_Count := Length;
+      begin
+         if Buffer_Last + Size > Buffer'Last then
+            Fits := False;
+            return;
+         end if;
+
+         --  The length, little-endian.
+
+         for I in Storage_Offset range 1 .. 4 loop
+            Buffer (Buffer_Last + I) := Storage_Element (Rest mod 256);
+            Rest := Rest / 256;
+         end loop;
+         for I in Text'Range loop
+            Buffer (Buffer_Last + 5 + Storage_Offset (I - Text'First)) :=
+              Character'Pos (Text (I));
+         end loop;
+         Buffer (Buffer_Last + 5 + Length .. Buffer_Last + Size) :=
+           (others => 0);
+         Buffer_Last := Buffer_Last + Size;
+      end Add_Item;
+
+      ------------------
+      -- Default_Word --
+      ------------------
+
+      function Default_Word
+        (Argument : Argument_Record)
+         return Rose.Words.Word
+      is
+         Text   : constant String := Value (Item, Argument.Default);
+         Number : Rose.Words.Word := 0;
+      begin
+         if Argument.Of_Type = Boolean_Type then
+            return (if Lower (Text) = "true" then 1 else 0);
+         end if;
+
+         for Ch of Text loop
+            exit when Ch not in '0' .. '9';
+            Number := Number * 10 + Character'Pos (Ch) - 48;
+         end loop;
+         return Number;
+      end Default_Word;
+
+      ----------
+      -- Give --
+      ----------
+
+      procedure Give
+        (Index : Natural;
+         Given : Rose.Capabilities.Capability)
+      is
+      begin
+         Caps (Index + 1) := Given;
+         Cap_Count := Natural'Max (Cap_Count, Index + 1);
+      end Give;
+
+   begin
+      Cap := Rose.Capabilities.Null_Capability;
+      Result := Not_Found;
+
+      --  The registry answers a name it doesn't have with the null cap.
+
+      begin
+         declare
+            Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+              Registry.Find (Lower (Name));
+         begin
+            Launch_Cap := Found.Launch_Cap;
+         end;
+      exception
+         when Invocation_Error =>
+            Launch_Cap := Rose.Capabilities.Null_Capability;
+      end;
+
+      if Launch_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Client, Launch_Cap);
+      Read_Signature (Client, Item);
+      if not Item.Valid then
+         Result := Not_A_Command;
+      else
+         Serving := Interpreter_Result (Item);
+         Result := (if Serving = 0 then Not_An_Interpreter else Started);
+      end if;
+
+      --  Its arguments are their defaults, and a stream that isn't given
+      --  is petal's own, as are the streams of its roles.
+
+      for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
+         exit when Result /= Started;
+         case Argument.Place is
+            when Word_Place =>
+               if Argument.Has_Default then
+                  Data (Argument.Index) := Default_Word (Argument);
+                  Word_Count := Natural'Max (Word_Count, Argument.Index + 1);
+               else
+                  Result := Needs_Argument;
+               end if;
+            when List_Place =>
+               Data (Argument.Count_Word) := 0;
+               Word_Count :=
+                 Natural'Max (Word_Count, Argument.Count_Word + 1);
+            when Item_Place =>
+               if not Argument.Has_Default then
+                  Result := Needs_Argument;
+               end if;
+            when Cap_Place =>
+               if Defaults_To_Standard_Input (Item, Argument) then
+                  Give (Argument.Index, Rose.Standard_Streams.Standard_Input);
+               elsif Is_Output_Stream (Item, Argument)
+                 and then not Argument.As_Interface
+               then
+                  Give (Argument.Index,
+                        Rose.Standard_Streams.Standard_Output);
+               else
+                  Result := Needs_Argument;
+               end if;
+         end case;
+      end loop;
+
+      for Stream of Item.Streams (1 .. Item.Stream_Count) loop
+         Give (Stream.Cap_Index,
+               (case Stream.Kind is
+                   when Input_Stream  => Rose.Standard_Streams.Standard_Input,
+                   when Output_Stream =>
+                      Rose.Standard_Streams.Standard_Output,
+                   when Error_Stream  =>
+                      Rose.Standard_Streams.Standard_Error));
+      end loop;
+
+      --  Its other roles: those that petal has itself, and not those
+      --  that it gets for each command, which the command it serves would
+      --  be released with.
+
+      for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
+         exit when Result /= Started;
+         declare
+            Given : Rose.Capabilities.Capability :=
+              Rose.Capabilities.Null_Capability;
+         begin
+            case Role.Kind is
+               when Create_Endpoint_Cap =>
+                  Given := Rose.System_Calls.Create_Endpoint_Capability;
+               when Rescind_Cap =>
+                  Given := Rose.System_Calls.Rescind_Cap_Capability;
+               when Create_Signal_Cap =>
+                  Given := Rose.System_Calls.Create_Signal_Capability;
+               when Delete_Cap | Screen_Service_Cap | Cap_Set_Service_Cap
+                  | Replace_Process_Cap
+               =>
+                  null;
+               when Find_Command_Cap =>
+                  Given := Commands_Cap;
+               when Clock_Service_Cap =>
+                  Given := Clock_Cap;
+               when Timer_Service_Cap =>
+                  Given := Timer_Cap;
+               when Package_State_Cap =>
+                  Given :=
+                    Petal.Session.Package_State
+                      (Value (Item, Item.Package_Name));
+               when Package_Library_Cap =>
+                  Given :=
+                    Petal.Session.Package_Library
+                      (Value (Item, Item.Package_Name));
+               when Library_Role_Cap =>
+                  Given :=
+                    Petal.Session.Package_Library (Value (Item, Role.Library));
+               when Console_Cap =>
+                  Result := Needs_Console;
+               when others =>
+                  Result := Unsupported_Role;
+            end case;
+
+            if Result = Started
+              and then Given = Rose.Capabilities.Null_Capability
+              and then Role.Kind in Clock_Service_Cap | Timer_Service_Cap
+                                  | Package_State_Cap | Package_Library_Cap
+                                  | Library_Role_Cap
+            then
+               Result := Missing_Role;
+            end if;
+            Give (Role.Cap_Index, Given);
+         end;
+      end loop;
+
+      --  The manifest, then the strings, in order of their item numbers.
+
+      if Result = Started then
+         Rose.Launch_Manifests.Clear (Names);
+         Write_Manifest (Item, Cap_Count, Word_Count, Names);
+         Rose.Launch_Manifests.Put_Item (Names, Buffer, Buffer_Last);
+         if Rose.Launch_Manifests.Overflowed (Names)
+           or else Buffer_Last = 0
+         then
+            Result := Not_Started;
+         end if;
+      end if;
+
+      if Result = Started then
+         for Item_Number in 1 .. Item.Argument_Count loop
+            for Argument of Item.Arguments (1 .. Item.Argument_Count) loop
+               if Argument.Place = Item_Place
+                 and then Argument.Index = Item_Number
+               then
+                  Add_Item (Value (Item, Argument.Default));
+               end if;
+            end loop;
+         end loop;
+         if not Fits then
+            Result := Not_Started;
+         end if;
+      end if;
+
+      if Result = Started then
+         declare
+            Bank_Cap : constant Rose.Capabilities.Capability :=
+              New_Server_Bank (H);
+         begin
+            if Bank_Cap = Rose.Capabilities.Null_Capability then
+               Result := No_Bank;
+            else
+               Endpoint := Client.Launch_Command (Bank_Cap);
+               if Endpoint = Rose.Capabilities.Null_Capability then
+                  Result := Not_Started;
+               end if;
+            end if;
+         end;
+      end if;
+
+      --  The call completes with the interpreter, and the command goes on
+      --  to serve it.
+
+      if Result = Started then
+         Rose.System_Calls.Initialize_Send (Params, Endpoint);
+         for I in 0 .. Word_Count - 1 loop
+            Rose.System_Calls.Send_Word (Params, Data (I));
+         end loop;
+         Rose.System_Calls.Send_Caps (Params, Caps (1 .. Cap_Count));
+         Rose.System_Calls.Send_Buffer
+           (Params, Buffer'Length, Buffer'Address, True);
+         Rose.System_Calls.Receive_Words (Params, 2);
+         Rose.System_Calls.Receive_Caps
+           (Params, Item.Results (Serving).Cap_Index + 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         Rose.System_Calls.Delete_Cap (Endpoint);
+
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Result := Not_Started;
+         elsif Params.Control.Flags (Rose.Invocation.Send_Words)
+           and then Params.Data (0) /= 0
+         then
+            if Natural (Params.Control.Last_Sent_Word) >= 1
+              and then Params.Data (1) /= 0
+            then
+               declare
+                  Length  : constant Natural :=
+                    Natural'Min (Natural (Params.Data (1)), Buffer'Length);
+                  Message : String (1 .. Length)
+                    with Import, Address => Buffer'Address;
+               begin
+                  Error (Name & ": " & Message);
+               end;
+            end if;
+            Result := Not_Started;
+         else
+            Cap :=
+              Rose.Invocation.Sent_Cap
+                (Params,
+                 Rose.Invocation.Capability_Index
+                   (Item.Results (Serving).Cap_Index));
+            if Cap = Rose.Capabilities.Null_Capability then
+               Result := No_Interpreter;
+            else
+               H.Server_Caps (H.Server_Count) := Cap;
+            end if;
+         end if;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Close (Client);
+   exception
+      when Invocation_Error =>
+         Cap := Rose.Capabilities.Null_Capability;
+         Result := Not_Started;
+   end Start_Interpreter;
 
    -------------------
    -- Wait_For_Jobs --

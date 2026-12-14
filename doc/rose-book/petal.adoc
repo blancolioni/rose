@@ -234,7 +234,10 @@ What petal does with a word depends on the argument's type:
 | A path to a file, which the command reads from the start with a reader of its own (ADR 0009), or a special file's reader (ADR 0035). If it isn't given, it is standard input.
 
 | `in Streams.Writer := Standard_Output`
-| A path to a file, which petal writes as `> PATH` would (see <<Redirection>>). If it isn't given, it is standard output.
+| A path to a file, which petal writes as `> PATH` would (see <<Redirection>>). If it isn't given, it is standard output. With `As_Interface`, the command gets the writer's interface, the console's or the file's, so that it can pass it on, as `script` passes it to its interpreter; such a command can't write to a pipe yet (#1632).
+
+| `in Commands.Interpreter`
+| The name of a command that serves an interpreter, such as `scheme`: one that completes with an `out Commands.Interpreter`. Petal launches it with its defaults and petal's own streams, in a bank below petal's, and passes the interpreter it completes with. When the command ends, whether it completed or failed, petal destroys the bank, which ends the interpreter's command (#1632). That command can't have the console, or a role that petal gets for each command, such as a bank or a grant, and a pipeline or a background job can't be given an interpreter yet.
 
 | `in Network.Host`
 | An address in the network's set, or a name, which `dns` resolves (#300), as in `ping github.com`.
@@ -247,6 +250,11 @@ A word for a network argument is never a path, and a word for a file argument is
 
 An argument whose type is a list of interfaces (ADR 0012, section 6) is bound once: petal looks the path up at the most it can get, and passes the last interface of the list that the result can be, with a selector that says which.
 An argument of any other interface type can't be given at the prompt, and petal says which kinds it can bind.
+
+A command that completes with an interpreter, such as `scheme`, runs in a bank below petal's own.
+If it completes with one, petal runs `prompt` with it at the console, as a session does with petal's interpreter, and when the user ends the input with Ctrl+D, petal destroys the bank, which ends the command (#1632).
+So `scheme` at the prompt is the same as `prompt --interpreter scheme`.
+Such a command can end a pipeline, as `scheme -q` does, as long as it completes with no interpreter, but it can't write to a pipe or be a background job.
 
 A file or directory that petal opens for an argument is petal's until the command has ended, and petal then deletes its capabilities, so the command keeps nothing it wasn't meant to.
 A version that the command didn't commit is dropped.

@@ -435,6 +435,12 @@ package body Rose.Command_Signatures is
                      Argument.Field_Of := Field;
                   elsif Key = "view" then
                      Argument.Is_View := True;
+                  elsif Key = "as-interface" then
+                     Argument.As_Interface := Item = "true";
+                  elsif Key = "result" then
+                     if Starts (Item, "cap ") then
+                        Argument.Result_Cap := After (Item, "cap ");
+                     end if;
                   elsif Key = "accepts" then
 
                      --  One of the later interfaces of a list. The
@@ -517,6 +523,7 @@ package body Rose.Command_Signatures is
       Result.Text (1 .. Result.Length) :=
         Text (Text'First .. Text'First + Result.Length - 1);
       Result.Argument_Count := 0;
+      Result.Result_Count := 0;
       Result.Stream_Count := 0;
       Result.Role_Cap_Count := 0;
       Result.Member_Count := 0;
@@ -530,6 +537,34 @@ package body Rose.Command_Signatures is
             Line_First := I + 1;
          end if;
       end loop;
+
+      --  An out argument is returned, and never given: it moves from
+      --  Arguments to Results, or is dropped if it isn't an interface.
+
+      declare
+         Kept : Natural := 0;
+      begin
+         for Index in 1 .. Result.Argument_Count loop
+            declare
+               Argument : constant Argument_Record :=
+                 Result.Arguments (Index);
+            begin
+               if Argument.Mode = In_Mode then
+                  Kept := Kept + 1;
+                  Result.Arguments (Kept) := Argument;
+               elsif Argument.Of_Type = Interface_Type
+                 and then Result.Result_Count < Max_Results
+               then
+                  Result.Result_Count := Result.Result_Count + 1;
+                  Result.Results (Result.Result_Count) :=
+                    (Name           => Argument.Name,
+                     Interface_Name => Argument.Interface_Name,
+                     Cap_Index      => Argument.Result_Cap);
+               end if;
+            end;
+         end loop;
+         Result.Argument_Count := Kept;
+      end;
    end Parse;
 
    ---------------

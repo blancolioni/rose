@@ -1910,6 +1910,24 @@ package body Petal.Session is
       Output := Output_Writer.Get_Write_Cap;
    end Redirect_Output;
 
+   ------------------------
+   -- Redirection_Writer --
+   ------------------------
+
+   function Redirection_Writer return Rose.Capabilities.Capability is
+   begin
+      if not Redirected then
+         return Rose.Capabilities.Null_Capability;
+      elsif Special_Output then
+         return Output_Stream.Writer_Cap;
+      else
+         return Output_Writer.Writer_Cap;
+      end if;
+   exception
+      when Invocation_Error =>
+         return Rose.Capabilities.Null_Capability;
+   end Redirection_Writer;
+
    -------------------
    -- Release_Files --
    -------------------
