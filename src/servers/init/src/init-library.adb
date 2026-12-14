@@ -8,7 +8,6 @@ with Rose.Words;
 
 with Rose.Interfaces.Common.Tree.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
-with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
@@ -44,10 +43,18 @@ package body Init.Library is
                         Rose.Capabilities.Null_Capability;
          Protecting : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
+         Writable   : Rose.Interfaces.Files.Writable_Directory.Client
+           .Writable_Directory_Client;
+         Protector  : Rose.Interfaces.Files.Protecting_Directory.Client
+           .Protecting_Directory_Client;
       end record;
    --  A directory of the library: its path from the library, which is
    --  empty for the library itself, its Writable_Directory, and its
-   --  Protecting_Directory.
+   --  Protecting_Directory, as caps and as clients of them. Opening a
+   --  client asks the directory for a cap for each of its operations,
+   --  and closing it deletes those and the interface cap, which init
+   --  keeps. So each directory's clients are opened once, when it is
+   --  launched, and kept here, and never closed (#1653).
 
    Clock_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -172,10 +179,6 @@ package body Init.Library is
       use Rose.Interfaces.Streams.Releasable_Writer.Client;
       Name_First : Positive := Path'First;
       Index      : Natural;
-      Directory  : Rose.Interfaces.Files.Writable_Directory.Client
-        .Writable_Directory_Client;
-      Protector  : Rose.Interfaces.Files.Protecting_Directory.Client
-        .Protecting_Directory_Client;
       From       : Rose.Interfaces.Streams.Reader.Client.Reader_Client;
       Copied     : Storage_Count := 0;
 
@@ -239,11 +242,15 @@ package body Init.Library is
          return;
       end if;
 
-      Rose.Interfaces.Files.Writable_Directory.Client.Open
-        (Directory, Directories (Index).Served);
       Rose.Interfaces.Streams.Reader.Client.Open (From, Reader);
 
       declare
+         Directory : Rose.Interfaces.Files.Writable_Directory.Client
+           .Writable_Directory_Client
+           renames Directories (Index).Writable;
+         Protector : Rose.Interfaces.Files.Protecting_Directory.Client
+           .Protecting_Directory_Client
+           renames Directories (Index).Protector;
          Name : String renames Path (Name_First .. Path'Last);
          File : Writable_File_Client :=
                   Rose.Interfaces.Files.Writable_Directory.Client.Create_File
@@ -267,8 +274,6 @@ package body Init.Library is
             end;
             Close (File);
 
-            Rose.Interfaces.Files.Protecting_Directory.Client.Open
-              (Protector, Directories (Index).Protecting);
             Rose.Interfaces.Files.Protecting_Directory.Client.Make_Read_Only
               (Protector, Name);
             if Rose.Interfaces.Files.Protecting_Directory.Client.Has_Error
@@ -288,9 +293,8 @@ package body Init.Library is
          end if;
       end;
 
-      --  Closing a client deletes its interface cap, so the directory's
-      --  clients are left open: Directories keeps their caps. Closing the
-      --  reader deletes init's cap to it.
+      --  The directory's clients are Directories', and stay open.
+      --  Closing the reader deletes init's cap to it.
 
       Rose.Interfaces.Streams.Reader.Client.Close (From);
    end Copy_Text;
@@ -385,36 +389,31 @@ package body Init.Library is
          return;
       end if;
 
-      if Parent /= 0 then
-         declare
-            Linker : Rose.Interfaces.Files.Linking_Directory.Client
-              .Linking_Directory_Client;
-            Child  : Rose.Interfaces.Files.Writable_Directory.Client
-              .Writable_Directory_Client;
-         begin
-            Rose.Interfaces.Files.Writable_Directory.Client.Open
-              (Child, Served);
-            Rose.Interfaces.Files.Linking_Directory.Client.Open
-              (Linker, Directories (Parent).Protecting);
-            Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
-              (Linker, Name, Child);
-            if Rose.Interfaces.Files.Linking_Directory.Client.Has_Error then
+      declare
+         New_Entry : Directory_Entry renames
+                       Directories (Directory_Count + 1);
+      begin
+         New_Entry.Path := (others => ' ');
+         New_Entry.Path (1 .. Path'Length) := Path;
+         New_Entry.Last := Path'Length;
+         New_Entry.Served := Served;
+         New_Entry.Protecting := Linking;
+         Rose.Interfaces.Files.Writable_Directory.Client.Open
+           (New_Entry.Writable, Served);
+         Rose.Interfaces.Files.Protecting_Directory.Client.Open
+           (New_Entry.Protector, Linking);
+
+         if Parent /= 0 then
+            Rose.Interfaces.Files.Protecting_Directory.Client.Add_Directory
+              (Directories (Parent).Protector, Name, New_Entry.Writable);
+            if Rose.Interfaces.Files.Protecting_Directory.Client.Has_Error
+            then
                return;
             end if;
-
-            --  The clients aren't closed, which would delete their
-            --  interface caps, Served and the parent's Protecting, which
-            --  Directories keeps.
-         end;
-      end if;
+         end if;
+      end;
 
       Directory_Count := Directory_Count + 1;
-      Directories (Directory_Count) :=
-        (Path       => (others => ' '),
-         Last       => Path'Length,
-         Served     => Served,
-         Protecting => Linking);
-      Directories (Directory_Count).Path (1 .. Path'Length) := Path;
       Index := Directory_Count;
    end Find_Or_Launch;
 
