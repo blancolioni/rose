@@ -10,8 +10,9 @@
 --  Rose.Line_Editors, reads the lines at the console, with Tab completing
 --  the names the top level can write. Until sessions start an interpreter
 --  and the front end apart (#1576), the front end runs here, and calls
---  the interpreter in this process. With QUIET, scheme reads standard
---  input itself, for a program piped into it.
+--  the interpreter in this process. With QUIET, the script front end,
+--  Rose.Script_Runners, sends it the lines of standard input instead, for
+--  a program piped into it (#1575).
 
 with Ada.Containers.Indefinite_Ordered_Sets;
 with Ada.Containers.Indefinite_Vectors;
@@ -26,8 +27,12 @@ with Raven;
 with Rose.Capabilities;
 with Rose.Command_Line;
 with Rose.Interfaces.Commands.Interpreter;
+with Rose.Interfaces.Streams.Reader.Client;
+with Rose.Interfaces.Streams.Writer.Client;
 with Rose.Interfaces.Streams.Writer;
 with Rose.Line_Editors;
+with Rose.Script_Runners;
+with Rose.Standard_Streams;
 
 with Scheme_Forms;
 
@@ -75,8 +80,8 @@ is
    LF : constant Wide_Wide_Character := Wide_Wide_Character'Val (10);
 
    --  The machine's host: what a form writes, and what goes wrong, goes
-   --  to the writer that Execute was given, or with QUIET, to standard
-   --  output and standard error; read-char reads standard input. It is
+   --  to the writer that Execute was given, except that with QUIET what
+   --  goes wrong goes to standard error; read-char reads standard input. It is
    --  also how the loop knows whether a form's output ended in the
    --  middle of a line, which the next prompt mustn't follow on, and
    --  whether a line reported an error.
@@ -210,13 +215,19 @@ is
    is
    begin
       This.Errors := True;
-      if This.Writer /= null then
+      if This.Writer /= null and then not Quiet then
          This.Line_Started := Ch /= LF;
          Write (This, Ch);
-      elsif Ch = LF then
-         Text.New_Line (Text.Standard_Error);
       else
-         Text.Put (Text.Standard_Error, Ch);
+
+         --  What the forms wrote before the error comes first.
+
+         Flush (This);
+         if Ch = LF then
+            Text.New_Line (Text.Standard_Error);
+         else
+            Text.Put (Text.Standard_Error, Ch);
+         end if;
       end if;
    end Put_Error;
 
@@ -502,7 +513,13 @@ begin
          Host.Errors := False;
          Append (Pending, Line & ASCII.LF);
          Evaluate_Pending;
-         End_Line;
+
+         --  At the terminal, the prompt starts a line of its own. A
+         --  program on standard input writes its lines as it writes them.
+
+         if not Quiet then
+            End_Line;
+         end if;
          Flush (Host);
          Host.Writer := null;
 
@@ -540,19 +557,40 @@ begin
 
       if Quiet then
 
-         --  A program on standard input: no prompt, and no values.
+         --  A program on standard input, through the script front end: no
+         --  prompt, and no values, and a form that fails doesn't stop the
+         --  rest.
 
-         loop
-            begin
-               Append (Pending, Encode (Text.Get_Line) & ASCII.LF);
-            exception
-               when Text.End_Error =>
-                  exit;
-            end;
+         declare
+            use all type Rose.Script_Runners.Run_Outcome;
+            Input       : Rose.Interfaces.Streams.Reader.Client.Reader_Client;
+            Output      : aliased
+              Rose.Interfaces.Streams.Writer.Client.Writer_Client;
+            Interpreter : Scheme_Interpreter;
+            Result      : Rose.Script_Runners.Run_Result;
+         begin
+            Input.Open_Cap_Set (Rose.Standard_Streams.Standard_Input);
+            Output.Open_Cap_Set (Rose.Standard_Streams.Standard_Output);
+            Result :=
+              Rose.Script_Runners.Run
+                (Input, Output, Interpreter,
+                 (Keep_Going => True, Show_Prompts => False));
+            Host.Writer := Output'Unchecked_Access;
+            End_Line;
+            Flush (Host);
+            Host.Writer := null;
 
-            Evaluate_Pending;
-         end loop;
-         End_Line;
+            case Result.Outcome is
+               when Completed | Line_Failed | Line_Interrupted =>
+                  null;
+               when Line_Too_Long =>
+                  Fail ("line" & Result.Line'Image & " is longer than"
+                        & Rose.Script_Runners.Max_Line_Length'Image
+                        & " bytes");
+               when Unfinished_Form =>
+                  Fail ("the input ended inside a form");
+            end case;
+         end;
       else
          Text.Put_Line
            (Decode (Raven.Version_String & ", heap of" & Heap'Image

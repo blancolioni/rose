@@ -191,6 +191,12 @@ package body Line_Editor_Fakes is
       elsif Line = "more" then
          Item.In_Form := True;
          return More;
+      elsif Line = "fail" then
+         Item.In_Form := False;
+         return Failed;
+      elsif Line = "interrupt" then
+         Item.In_Form := False;
+         return Interrupted;
       end if;
 
       Item.In_Form := False;
@@ -235,6 +241,30 @@ package body Line_Editor_Fakes is
    begin
       Buffer := (others => 0);
       Last := Buffer'First - 1;
+   end Read;
+
+   ----------
+   -- Read --
+   ----------
+
+   overriding procedure Read
+     (Item   : in out Fake_Reader;
+      Buffer : out Ada.Streams.Stream_Element_Array;
+      Last   : out Ada.Streams.Stream_Element_Offset)
+   is
+      Count : constant Natural :=
+                Natural'Min
+                  (Natural'Min (Item.Chunk, Buffer'Length),
+                   Length (Item.Text) - Item.Position);
+   begin
+      Buffer := (others => 0);
+      Last := Buffer'First - 1;
+      for I in 1 .. Count loop
+         Last := Last + 1;
+         Buffer (Last) :=
+           Character'Pos (Element (Item.Text, Item.Position + I));
+      end loop;
+      Item.Position := Item.Position + Count;
    end Read;
 
    --------------
