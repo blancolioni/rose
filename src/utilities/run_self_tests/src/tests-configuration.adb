@@ -213,17 +213,10 @@ package body Tests.Configuration is
       begin
          Rose.Configuration.Open_Reader
            (Settings, "background/image", Reader);
-         --  Each read goes into a buffer that starts at 1, as
-         --  Rose.Configuration's do (idle#93).
          while Count < Buffer'Last loop
-            declare
-               Chunk : Stream_Element_Array (1 .. Buffer'Last - Count);
-            begin
-               Reader.Read (Chunk, Last);
-               exit when Last < 1;
-               Buffer (Count + 1 .. Count + Last) := Chunk (1 .. Last);
-               Count := Count + Last;
-            end;
+            Reader.Read (Buffer (Count + 1 .. Buffer'Last), Last);
+            exit when Last <= Count;
+            Count := Last;
          end loop;
          Rose.Interfaces.Streams.Releasable_Reader.Client.Close (Reader);
 

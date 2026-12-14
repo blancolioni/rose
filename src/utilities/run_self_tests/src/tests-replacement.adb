@@ -2279,16 +2279,9 @@ package body Tests.Replacement is
       Last   : Stream_Element_Offset;
    begin
       while Length < Data'Last loop
-         declare
-            Part : Stream_Element_Array (1 .. Data'Last - Length)
-              with Import, Address => Data (Length + 1)'Address;
-            --  Part starts at 1, so Last is the number of bytes read,
-            --  whatever idle gives for a slice (idle#93).
-         begin
-            Reader.Read (Part, Last);
-         end;
-         exit when Last < 1;
-         Length := Length + Last;
+         Reader.Read (Data (Length + 1 .. Data'Last), Last);
+         exit when Last <= Length;
+         Length := Last;
       end loop;
       Reader.Release;
       return Data (1 .. Length);

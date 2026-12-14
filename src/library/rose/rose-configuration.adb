@@ -446,19 +446,10 @@ package body Rose.Configuration is
       Count  : Stream_Element_Offset := 0;
       Last   : Stream_Element_Offset;
    begin
-      --  A generated Read gives in Last the number of elements it read,
-      --  as if its buffer started at 1, so each read goes into one that
-      --  does (idle#93).
-
       while Count < Buffer'Last loop
-         declare
-            Chunk : Stream_Element_Array (1 .. Buffer'Last - Count);
-         begin
-            Reader.Read (Chunk, Last);
-            exit when Last < 1;
-            Buffer (Count + 1 .. Count + Last) := Chunk (1 .. Last);
-            Count := Count + Last;
-         end;
+         Reader.Read (Buffer (Count + 1 .. Buffer'Last), Last);
+         exit when Last <= Count;
+         Count := Last;
       end loop;
 
       Rose.Interfaces.Streams.Releasable_Reader.Client.Close

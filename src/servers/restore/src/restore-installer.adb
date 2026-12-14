@@ -1429,23 +1429,18 @@ package body Restore.Installer is
             Chunk_Last : constant Storage_Count :=
                            Storage_Count'Min
                              (Last + List_Transfer'Length, List_Text'Last);
-            Part       : Storage_Array (1 .. Chunk_Last - Last)
-              with Import, Address => List_Text (Last + 1)'Address;
-            Count      : Storage_Offset;
-            --  Part starts at 1, so its Last is the number of bytes read,
-            --  whether idle gives Last as a count or as an index of the
-            --  array passed (idle#93, #1640).
+            Next       : Storage_Offset;
          begin
-            Read (Reader, Part, Count);
+            Read (Reader, List_Text (Last + 1 .. Chunk_Last), Next);
             if Rose.Interfaces.Streams.Releasable_Reader.Client.Has_Error
-              or else Count < 0
-              or else Count > Chunk_Last - Last
+              or else Next < Last
+              or else Next > Chunk_Last
             then
                Failed := True;
                exit;
             end if;
-            exit when Count = 0;
-            Last := Last + Count;
+            exit when Next = Last;
+            Last := Next;
          end;
       end loop;
 
