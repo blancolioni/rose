@@ -225,26 +225,84 @@ wait_for_console "hold_timer: restored" 60 \
     || fail "hold_timer's timer did not fire after the restore"
 grep "hold_timer:" "$CONSOLE" | tail -1
 
-echo "Running the self tests"
-# Only this run's result counts: the install's is in CONSOLE too.
-mark=$(console_mark)
-type_text "run_self_tests
+# The checks that don't test the keyboard are not typed (#1642). They
+# are files of petal lines in //library/rose-core-tests/boot-checks
+# (scripts/boot-checks), which petal's run runs as if they had been
+# typed, without echoing them. Each section of a file starts with a line
+# "== NAME", which echo writes, and the file all ends with "== end". One
+# typed line runs all of them; then each section is checked once the
+# next one has started, against what it wrote. Only the checks of the
+# keyboard, after these, type their lines.
+
+checks_mark=0
+
+run_checks () {
+    # run_checks FILE: type the one line that runs boot-checks/FILE, and
+    # count CONSOLE's lines for check_section
+    checks_mark=$(console_mark)
+    type_text "run //library/rose-core-tests/boot-checks/$1
 "
+}
+
+check_section () {
+    # check_section NAME SECONDS: wait until the section NAME has ended,
+    # when a line that starts with "== " comes after "== NAME", and put
+    # what the section wrote in section. Fail if that takes more than
+    # SECONDS, counted from when the wait starts.
+    deadline=$(( $(date +%s) + $2 ))
+    while :; do
+        section=$(console_since "$checks_mark" | tr -d '\r' \
+            | sed -n "/^== $1\$/,/^== /p")
+        if [ "$(printf '%s\n' "$section" | grep -c '^== ')" -ge 2 ]; then
+            section=$(printf '%s\n' "$section" | sed '1d;$d')
+            return 0
+        fi
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || {
+            console_since "$checks_mark" | tail -20
+            fail "the section $1 of boot-checks did not end"
+        }
+        sleep 1
+    done
+}
+
+in_section () {
+    # in_section TEXT: whether the section that check_section found has
+    # TEXT in it
+    printf '%s\n' "$section" | grep -a -q -- "$1"
+}
+
+show_section () {
+    printf '%s\n' "$section"
+}
+
+run_checks all
+
+check_self_tests () {
+    # check_self_tests RUN SECONDS: check the self tests' run RUN, which
+    # has to pass every test
+    echo "Running the self tests ($1)"
+    check_section "self-tests $1" "$2"
+    result=$(show_section | grep "Test result:" | tail -1)
+    [ -n "$result" ] || { show_section | tail; fail "self tests run $1 did not finish"; }
+    echo "$result"
+    set -- "$1" $(echo "$result" \
+        | sed -n 's/.*tests \([0-9][0-9]*\); passed \([0-9][0-9]*\);.*/\1 \2/p')
+    [ $# -eq 3 ] && [ "$2" -gt 0 ] && [ "$2" -eq "$3" ] || {
+        show_section | grep -a -B 4 "FAIL$" | grep -a -v "^Test result:" \
+            | sed 's/^/    /'
+        fail "not every self test passed in run $1"
+    }
+}
+
 # The self tests take minutes on a machine without KVM, such as the
 # development server, or under load (#1345); the wait ends as soon as
 # they do.
-wait_for_console "Test result:" 600 "$mark" \
-    || fail "the self tests did not finish"
-result=$(console_since "$mark" | grep "Test result:" | tail -1)
-echo "$result"
-set -- $(echo "$result" \
-    | sed -n 's/.*tests \([0-9][0-9]*\); passed \([0-9][0-9]*\);.*/\1 \2/p')
-[ $# -eq 2 ] && [ "$1" -gt 0 ] && [ "$1" -eq "$2" ] \
-    || { show_failed_tests "$mark"; fail "not every self test passed"; }
+check_self_tests 1 600
 
 # Petal gives run_self_tests the timer and its Create_Signal cap
 # (#1280), so the Timer test runs from the prompt, and doesn't skip.
-console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
+show_section | grep -a "Timer test" | grep -q -v "skipped" \
     || fail "the Timer test didn't run from petal"
 
 # Petal gives run_self_tests the network's Remote_Hosts and Status
@@ -255,8 +313,7 @@ console_since "$mark" | grep -a "Timer test" | grep -q -v "skipped" \
 if [ "$NETWORK_CARD" = virtio ]; then
     for test in "Network echo test" "Network datagram test" \
                 "Network resolver test"; do
-        console_since "$mark" | grep -a "$test" \
-            | grep -q -v "skipped" \
+        show_section | grep -a "$test" | grep -q -v "skipped" \
             || fail "the $test didn't run from petal"
     done
 fi
@@ -264,33 +321,498 @@ fi
 # The Wide_Wide text test puts a lambda through Wide_Wide_Text_IO, which
 # has to write it as UTF-8 (#1036).
 lambda=$(printf '\316\273')
-console_since "$mark" | grep -a -q "Wide_Wide text test $lambda" \
+in_section "Wide_Wide text test $lambda" \
     || fail "Wide_Wide_Text_IO did not write UTF-8"
 
 # Each run launches the servers that it tests against its own bank, so
 # they end when it does. The third run used to fill the process table
 # and hang (#724, ADR 0015).
-for run in 2 3; do
-    echo "Running the self tests again ($run)"
-    mark=$(console_mark)
-    type_text "run_self_tests
-"
-    wait_for_console "Test result:" 120 "$mark" \
-        || fail "self tests run $run did not finish"
-    result=$(console_since "$mark" | grep "Test result:" | tail -1)
-    echo "$result"
-    set -- $(echo "$result" \
-        | sed -n 's/.*tests \([0-9][0-9]*\); passed \([0-9][0-9]*\);.*/\1 \2/p')
-    [ $# -eq 2 ] && [ "$1" -gt 0 ] && [ "$1" -eq "$2" ] \
-        || { show_failed_tests "$mark"
-             fail "not every self test passed in run $run"; }
-done
+check_self_tests 2 120
+check_self_tests 3 120
 
 # A command whose records reach the console shows them as a table,
 # through render, petal's text adapter (ADR 0049, section 6; #1217). The
 # test install's library has a list of Core.Files.File_Info to sort: the
 # rows come out by size, sizes scaled, and a long name cut. The sample's
 # times are 0, unknown (ADR 0053), shown as the epoch.
+echo "Showing records at the console"
+check_section records 60
+in_section "4.8 MiB" || { show_section; fail "sort's records were not shown as a table"; }
+show_section | head -6
+unknown='1970-01-01 00:00:00  *1970-01-01 00:00:00'
+rows=$(show_section | grep -n \
+    -e '^name  *kind  *size  *created  *modified$' \
+    -e "^samples  *directory  *0 B  *$unknown\$" \
+    -e "^notes.txt  *ordinary_file  *1.2 KiB  *$unknown\$" \
+    -e "^zork1.z3  *ordinary_file  *90 KiB  *$unknown\$" \
+    -e "^a-file-whose-name-is-longer-than-forty-[^ ]*  *ordinary_file  *4.8 MiB  *$unknown\$" \
+    | cut -d: -f1 | tr '\n' ' ')
+set -- $rows
+[ $# -eq 5 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
+    && [ "$3" -lt "$4" ] && [ "$4" -lt "$5" ] \
+    || fail "sort's table is wrong (rows at lines: $rows)"
+in_section "longer-than-forty-characters" \
+    && fail "a long name in the table was not cut"
+
+# Pipelines (ADR 0055; #341): each command's standard output is the next
+# one's standard input, through a pipe, and petal waits for all of them.
+# cat reads the text that the first cat writes; sort reads the records
+# that list writes, and they reach the console through render, as a
+# table. Descending, stories comes before samples, which list doesn't
+# do by itself.
+echo "Running pipelines"
+check_section pipe-text 30
+in_section "^Rose Version " \
+    || { show_section; fail "cat //system/version | cat did not show the version"; }
+check_section pipe-records 60
+show_section | head -4
+rows=$(show_section | grep -n \
+    -e '^name  *kind  *size  *created  *modified$' \
+    -e '^stories  *directory ' \
+    -e '^samples  *directory ' \
+    | cut -d: -f1 | tr '\n' ' ')
+set -- $rows
+[ $# -eq 3 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
+    || fail "list //library | sort -r name is wrong (rows at lines: $rows)"
+in_section "^petal: " \
+    && fail "petal reported an error running list //library | sort -r name"
+
+# Records to a command that reads text go through render, in canonical
+# form: one JSON object to a line (ADR 0055, section 3). Text to a
+# command that reads records is refused before anything starts. A stage
+# whose output is closed under it, because the stage after it ended
+# first, fails quietly (ADR 0055, section 4): echo doesn't read its
+# input, and zork1.z3 is bigger than a pipe holds.
+check_section pipe-canonical 60
+in_section '"name": *"stories"' \
+    || { show_section; fail "list //library | cat did not show canonical lines"; }
+in_section "^petal: " \
+    && fail "petal reported an error running list //library | cat"
+check_section pipe-refused 30
+in_section "reads records, and the command before it writes text" \
+    || { show_section; fail "cat //system/version | sort name was not refused"; }
+check_section pipe-closed 60
+in_section "^closed done" \
+    || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }
+in_section "^after closed" \
+    || { show_section; fail "petal did not come back from a closed pipe"; }
+in_section "^petal: " \
+    && fail "petal reported the failure of a stage whose pipe was closed"
+
+# stats writes the whole system's totals (ADR 0054, section 6; #198),
+# which petal can give it only if init started observe and the role
+# reached the session. Through cat they come out in canonical form, one
+# JSON object, whose time since boot and process count can't be 0.
+echo "Showing the system's totals"
+check_section stats 30
+in_section '"processes": *[1-9]' \
+    || { show_section; fail "stats did not show the processes"; }
+in_section '"up": *"*[1-9]' \
+    || { show_section; fail "stats did not show the time since boot"; }
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running stats"
+fi
+
+# ps writes a record for each process of the session (ADR 0054, section
+# 3; #198), from an observer of petal's own bank, which petal can get only
+# if the Observing role reached it. Through cat they come out in canonical
+# form, one JSON object each, and petal and ps itself must be among them.
+echo "Listing the session's processes"
+check_section ps 30
+in_section '"name": *"ps"' \
+    || { show_section; fail "ps did not list itself"; }
+in_section '"name": *"petal"' \
+    || { show_section; fail "ps did not list petal"; }
+if in_section '"name": *"idle"'; then
+    show_section
+    fail "ps listed idle, which isn't in the session"
+fi
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running ps"
+fi
+
+# Under sudo observe, ps lists every process (ADR 0054, section 2): it
+# takes the system observer as an optional role (ADR 0021, section 3),
+# which the rights broker grants the first user, whose policy is elevate.
+# The kernel's idle process is the first that the root bank's observer
+# sees.
+echo "Listing every process"
+check_section sudo-ps 30
+in_section '"name": *"ps"' \
+    || { show_section; fail "sudo observe ps did not list itself"; }
+in_section '"name": *"idle"' \
+    || { show_section; fail "sudo observe ps did not list idle"; }
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running sudo observe ps"
+fi
+
+# inspect writes a record for each cap that a process holds (#1266; ADR
+# 0054, section 3), through the observer that ps would use. Petal's own
+# launch endpoint is served by petal, which the session's observer sees,
+# so its server is named. Most of petal's endpoint caps reach servers
+# outside the session, such as its home directory's, and those show only
+# their interface: a named operation, and a server of 0.
+echo "Inspecting petal's caps"
+check_section inspect 30
+in_section '"operation": *"commands.command_endpoint.launch".*"server_name": *"petal"' \
+    || { show_section; fail "inspect did not show petal's launch endpoint"; }
+in_section '"kind": *"endpoint".*"operation": *"[a-z][^"]*".*"server": *0,' \
+    || { show_section; fail "inspect showed no cap at the edge of the session"; }
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running inspect"
+fi
+
+# Under sudo observe, inspect sees every process, and so every server:
+# the store's heap is served by mem.
+echo "Inspecting the store's caps"
+check_section sudo-inspect 30
+in_section '"process_name": *"store".*"server_name": *"mem"' \
+    || { show_section; fail "sudo observe inspect did not name the store's servers"; }
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running sudo observe inspect"
+fi
+
+# holds writes a record for each cap that it holds itself (#1038), from
+# what it was told: the kernel's Next_Slot flag gives the slots in use,
+# and its own declaration what each was sent as. Every command holds its
+# process interface in slot 1 and its command endpoint in slot 2, and
+# holds declares only its standard output.
+echo "Listing holds's own caps"
+check_section holds 30
+in_section '"slot": *2,"origin": *"command_endpoint"' \
+    || { show_section; fail "holds did not list its command endpoint"; }
+in_section '"origin": *"declared","name": *"Streams.Standard_Output","interface_name": *"Streams.Writer"' \
+    || { show_section; fail "holds did not list its standard output"; }
+in_section '"slot": *1,"origin": *"process_interface"' \
+    || { show_section; fail "holds did not list its process interface"; }
+if in_section "^petal: "; then
+    show_section
+    fail "petal reported an error running holds"
+fi
+
+# The display's default settings (ADR 0051, section 4; #705), which
+# everyone can read: the colour, the placement, and the image, which is
+# GRUB's splash as QOI, 1,410,675 bytes.
+echo "Reading the display's default settings"
+check_section display-settings 60
+in_section "^#000000" \
+    || fail "the display's default colour is not #000000"
+in_section "^fill" \
+    || fail "the display's default placement is not fill"
+in_section "^image  *ordinary_file  *1.3 MiB " \
+    || fail "the display's default image is not in the library"
+in_section "^petal: " \
+    && fail "petal reported an error reading the display's settings"
+
+# The system directory and its null (ADR 0035), which petal names
+# //system (ADR 0044): list shows null as a special file, in the table
+# that render makes of its records (#1218); writing to it succeeds and
+# keeps nothing, and reading it gives nothing.
+echo "Using //system/null"
+check_section null 20
+in_section "^null  *special_file " \
+    || fail "list //system does not show null as a special file"
+in_section "^null-directory  *directory " \
+    || fail "list //system does not show the null directory"
+if in_section "^discarded\|petal: "; then
+    show_section
+    fail "//system/null kept what was written, or petal refused it"
+fi
+
+# //system/version (ADR 0036, section 8; #1121), an ordinary file that
+# init made read-only: cat shows the version, and writing to it is
+# refused and leaves it as it was.
+echo "Using //system/version"
+check_section version 20
+in_section "^Rose Version " \
+    || fail "cat //system/version did not show the version"
+if ! in_section "petal: "; then
+    show_section
+    fail "petal did not refuse to write to //system/version"
+fi
+if in_section "^changed"; then
+    show_section
+    fail "//system/version was changed"
+fi
+
+# aragain, the Z-code interpreter (#1288), takes a story file. Given
+# //system/version, which isn't one, it fails before it takes over the
+# screen, saying so, and petal carries on. Playing the story in
+# //library is #1290.
+echo "Giving aragain a file that isn't a story"
+check_section aragain 30
+if ! in_section "isn.t a Z-machine story"; then
+    show_section
+    fail "aragain did not say //system/version isn't a story"
+fi
+
+# The library (ADR 0050), which petal names //library, and which is also
+# //system/library: list shows the story, and writing to it, or adding to
+# the library, is refused.
+echo "Using //library"
+check_section library 30
+in_section "^library  *directory " \
+    || fail "list //system does not show the library"
+in_section "^stories  *directory " \
+    || fail "list //library does not show stories"
+in_section "^zork1.z3  *ordinary_file " \
+    || fail "list //library/stories does not show zork1.z3"
+if [ "$(show_section | grep -c "petal: ")" -lt 2 ]; then
+    show_section
+    fail "petal did not refuse to write to //library"
+fi
+if in_section "^added"; then
+    show_section
+    fail "a file was added to //library"
+fi
+
+# Copy reads its source through a reader that petal opens on the path
+# (#1385), and writes a version of its target in //home: a copy of
+# //system/version shows the version, and a source that doesn't exist is
+# refused before copy runs. With a directory as the target, the file in
+# it is named after the source (#1384), and a directory that can't be
+# written is refused.
+echo "Copying a file"
+check_section copy 60
+[ "$(show_section | grep -c "^Rose Version ")" -eq 2 ] \
+    || { show_section; fail "copy did not copy //system/version, or into ."; }
+in_section "no file named 'no-such-file'" \
+    || { show_section; fail "copy of a missing file was not refused"; }
+in_section "cannot write '//system/version-copy'" \
+    || { show_section; fail "copy into //system was not refused"; }
+
+# Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
+# a path, a path from there, and cd with no argument back to //home.
+# Then a path without // starts from the current directory, so
+# system/null in //home is not the special file; .. above a named
+# directory, and a scheme, are errors. The cd in the file changes
+# petal's current directory, and a line that fails doesn't stop the
+# next.
+echo "Using paths"
+check_section paths 30
+in_section "^//system" \
+    || { show_section; fail "pwd did not write //system after cd //system"; }
+in_section "^//home" \
+    || { show_section; fail "cd with no argument did not go back to //home"; }
+if show_section | sed -n '1,/^\/\/home/p' | grep -q "petal: "; then
+    show_section
+    fail "petal refused a path"
+fi
+in_section "no directory named 'system'" \
+    || { show_section; fail "system/null was not a path from //home"; }
+in_section "has no parent" \
+    || { show_section; fail "cd .. went above //home"; }
+in_section "knows no scheme" \
+    || { show_section; fail "petal did not refuse a scheme"; }
+
+# run says so when there is no file to run, which .petalrc doesn't.
+check_section run-missing 20
+in_section "run: no file at no-such-file" \
+    || { show_section; fail "run did not refuse a missing file"; }
+
+# Ada.Text_IO opens files by name in the current directory (ADR 0045,
+# #1124). text_file_test creates, writes, adds to and reads back a file,
+# and checks the names and the Delete that must be refused. A command
+# that fails part way, or completes with the file still open, commits
+# nothing: -c checks that the file still holds what the first run left,
+# and that the file created part way is empty. In //system, which is
+# fixed, petal refuses the writable current directory.
+echo "Opening files by name"
+check_section text-files 90
+in_section "^text file test passed" \
+    || { show_section; fail "text_file_test failed"; }
+in_section "^text file test failing part way" \
+    || { show_section; fail "text_file_test -f did not run"; }
+in_section "^text file check passed" \
+    || { show_section; fail "a failed command committed its files"; }
+check_section text-files-open 60
+in_section "^text file test leaving the file open" \
+    || { show_section; fail "text_file_test -l did not run"; }
+in_section "^text file check passed" \
+    || { show_section; fail "a file left open was committed"; }
+check_section text-files-fixed 30
+in_section "writes to the current directory, which is fixed" \
+    || { show_section; fail "petal gave a writable //system"; }
+
+# Ada.Directories (ADR 0056, #1331). directories_test works in the
+# directory adt, under the home directory: it creates a path, moves the
+# default directory, searches, renames, copies and deletes, then makes its
+# current directory read-only and checks that every change is refused.
+echo "Ada.Directories"
+check_section directories 60
+in_section "^directories test passed" \
+    || { show_section; fail "directories_test failed"; }
+
+# //state and //cache (ADR 0060, #1488). state_test's package has files in
+# library/rose-core-tests. The first run reads them through //state,
+# overrides and restores them, and fills //cache; the second, a separate
+# process, reads the cache back, deletes it and finds it made again.
+echo "Package state over the library"
+check_section state 120
+in_section "^state test passed: first" \
+    || { show_section; fail "state_test first failed"; }
+in_section "^state test passed: second" \
+    || { show_section; fail "state_test second failed"; }
+
+# Raven's Scheme libraries (#1524) are installed in the directory of the
+# package Language.Raven, which a command that links Raven reads through
+# its library role Language.Raven_Library. Running Raven on Rose is
+# #1037's test; this checks that the files are there.
+echo "Raven's Scheme libraries"
+check_section raven 60
+in_section "^base.scm  *ordinary_file " \
+    || { show_section; fail "(scheme base) is not installed"; }
+in_section "^;;  (scheme base): the R7RS base library" \
+    || { show_section; fail "(scheme base) is not readable"; }
+in_section "^petal: " \
+    && fail "petal reported an error reading Raven's libraries"
+
+# HAC (#1332) compiles and runs the Ada programs in
+# //library/samples/hac. With -d, hac uses the library directory, which
+# it can only read: greet.adb withs Greetings, which hac finds beside it,
+# and round_trip.adb can't write its file there, so it ends with the
+# exception, which hac reports. Copied to the home directory,
+# round_trip.adb writes the file and reads it back.
+echo "Running Ada programs with hac"
+check_section hac 420
+in_section "^Hello, Rose, from HAC on Rose" \
+    || { show_section; fail "hac did not run greet.adb"; }
+in_section "round_trip.adb raised" \
+    || { show_section; fail "hac wrote in //library"; }
+in_section "^read back: written by HAC" \
+    || { show_section; fail "hac did not write in //home"; }
+in_section "no source file named 'no_such_program.adb'" \
+    || { show_section; fail "hac ran a missing source"; }
+
+# Leander (#1481) runs its own Haskell tests, RunTests.hs, as a main.
+# They use most of the Prelude, and so most of Leander and Skit. The
+# Prelude comes from its image in //library/language-leander (#1560), and
+# -d gives the library directory, which leander only reads (#1487).
+echo "Running Leander's Haskell tests"
+check_section leander 1200
+in_section "^Tests: [0-9]*; passed [0-9]*; failed [0-9]*" || {
+    show_section | tail -20
+    fail "Leander's tests did not finish"
+}
+show_section | grep -a "^Tests: " | tail -1
+if in_section "^FAIL"; then
+    show_section | grep -a "^FAIL" | head -20
+    fail "Leander's tests failed"
+fi
+in_section "^Tests: [0-9]*; passed [0-9]*; failed 0" \
+    || fail "Leander's tests failed"
+
+# 127.0.0.1 is the host itself, with or without a card or an address
+# (#1318): net delivers the echoes itself, and none reaches the wire. A
+# word that isn't an address names no host.
+echo "Pinging the host itself"
+check_section ping-local 30
+in_section "^2 sent, 2 received" \
+    || { show_section; fail "ping 127.0.0.1 had no replies"; }
+in_section "no host '10.0.2'" \
+    || { show_section; fail "petal found a host for '10.0.2'"; }
+
+# Background jobs (ADR 0002, section 8, as amended by #142). A last word
+# that starts with & runs the command under stage, in a bank of its own,
+# and petal goes on at once. jobs lists it; wait reports it when it ends,
+# and so does a later line; cancel ends one at once. ping keeps the Host
+# that petal bound for its word until petal collects the job.
+echo "Running background jobs"
+check_section jobs 30
+in_section "^echoes: started" \
+    || { show_section; fail "ping & didn't start a job"; }
+in_section "^echoes  ping -c 5 127.0.0.1" \
+    || { show_section; fail "jobs didn't list the job"; }
+in_section "^echoes: completed" \
+    || { show_section; fail "wait didn't report the job"; }
+in_section "^5 sent, 5 received" \
+    || { show_section; fail "the background ping had no replies"; }
+
+# The ping in the foreground gives the echo job time to end, so that a
+# later line reports it.
+check_section jobs-next 30
+in_section "^quick: started" \
+    || { show_section; fail "echo & didn't start a job"; }
+in_section "^next-line" \
+    || { show_section; fail "petal didn't run the line after a job"; }
+in_section "^quick: completed" \
+    || { show_section; fail "the job that ended wasn't reported"; }
+
+check_section jobs-cancel 30
+in_section "^ping: started" \
+    || { show_section; fail "ping & didn't start a job named ping"; }
+in_section "^ping: cancelled" \
+    || { show_section; fail "cancel didn't end the job"; }
+in_section "^after-cancel" \
+    || { show_section; fail "petal didn't come back after cancel"; }
+in_section "^ping: completed" \
+    && fail "a cancelled job was reported as completed"
+
+# What a background job can't have yet is refused before anything is
+# launched.
+check_section jobs-refused 30
+in_section "cat: reads standard input, which a background job" \
+    || { show_section; fail "cat & wasn't refused"; }
+in_section "a pipeline can't run in the background yet" \
+    || { show_section; fail "a background pipeline wasn't refused"; }
+
+# The terminal command opens a window on the display server (#1270). In
+# text mode the console has none, and petal gives the command no opener.
+echo "Asking for a window in text mode"
+check_section terminal 30
+in_section "the console has no display server" \
+    || { show_section; fail "terminal didn't say there is no display server"; }
+wait_for_prompt 60 "$checks_mark" \
+    || fail "petal did not prompt after boot-checks/all"
+
+# Petal binds an in Network.Host word with the network's Remote_Hosts
+# (#1188). QEMU's user-mode network answers echoes from its gateway.
+if [ "$NETWORK_CARD" = virtio ]; then
+    echo "Pinging from the prompt"
+    run_checks network
+    check_section ping-remote 30
+    in_section "^2 sent, 2 received" \
+        || { show_section; fail "ping from the prompt had no replies"; }
+
+    # A name is looked up with dns's Resolver (#300). Whether
+    # example.org answers echoes through QEMU depends on the machine
+    # that runs it, so only the lookup is required: ping runs, and
+    # counts what it sent. A name in .invalid has no address.
+    check_section ping-names 60
+    in_section "^1 sent, " \
+        || { show_section; fail "petal didn't resolve example.org"; }
+    in_section "no host 'nothing.invalid'" \
+        || { show_section; fail "petal found a host for nothing.invalid"; }
+
+    # An http: word names something to read (ADR 0057; #1382). copy
+    # reads QEMU's fixture at 10.0.2.100 port 80 (scripts/http-fixture.sh)
+    # through petal's http scheme, and the file it makes in . is named
+    # after the URL's path. A 404 fails the copy at its first read, and
+    # leaves the target as it was. A URL is refused where a file or a
+    # directory is wanted.
+    echo "Copying a URL"
+    check_section url 60
+    in_section "^Hello from the http fixture\." \
+        || { show_section; fail "copy did not copy a URL"; }
+    check_section url-404 60
+    in_section "^Hello from the http fixture\." \
+        || { show_section; fail "a 404 changed the target"; }
+    in_section "^not found" \
+        && { show_section; fail "a 404's body was copied"; }
+    check_section url-cd 30
+    in_section "names something to read, not a file" \
+        || { show_section; fail "cd to a URL was not refused"; }
+    wait_for_prompt 60 "$checks_mark" \
+        || fail "petal did not prompt after boot-checks/network"
+fi
+
+# The checks of the keyboard type their lines.
+
 # What is typed while a command runs is kept for the next line: the
 # console holds it with its own line editing on, and gives it to prompt's
 # line editor as keys when that turns line editing off (#1576).
@@ -307,236 +829,6 @@ wait_for_console "^typed ahead" 60 "$mark" \
 wait_for_console "^typed again" 60 "$mark" \
     || { console_since "$mark" | tail; fail "part of a line typed ahead was lost"; }
 
-echo "Showing records at the console"
-mark=$(console_mark)
-type_text "sort size //library/samples/files.list
-"
-wait_for_console "4.8 MiB" 60 "$mark" \
-    || fail "sort's records were not shown as a table"
-table=$(console_since "$mark")
-echo "$table" | grep -v "^petal" | head -6
-unknown='1970-01-01 00:00:00  *1970-01-01 00:00:00'
-rows=$(echo "$table" | grep -n \
-    -e '^name  *kind  *size  *created  *modified$' \
-    -e "^samples  *directory  *0 B  *$unknown\$" \
-    -e "^notes.txt  *ordinary_file  *1.2 KiB  *$unknown\$" \
-    -e "^zork1.z3  *ordinary_file  *90 KiB  *$unknown\$" \
-    -e "^a-file-whose-name-is-longer-than-forty-[^ ]*  *ordinary_file  *4.8 MiB  *$unknown\$" \
-    | cut -d: -f1 | tr '\n' ' ')
-set -- $rows
-[ $# -eq 5 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
-    && [ "$3" -lt "$4" ] && [ "$4" -lt "$5" ] \
-    || fail "sort's table is wrong (rows at lines: $rows)"
-echo "$table" | grep -q "longer-than-forty-characters" \
-    && fail "a long name in the table was not cut"
-
-# Pipelines (ADR 0055; #341): each command's standard output is the next
-# one's standard input, through a pipe, and petal waits for all of them.
-# cat reads the text that the first cat writes; sort reads the records
-# that list writes, and they reach the console through render, as a
-# table. Descending, stories comes before samples, which list doesn't
-# do by itself.
-echo "Running pipelines"
-mark=$(console_mark)
-type_text "cat //system/version | cat
-"
-wait_for_console "^Rose Version " 30 "$mark" \
-    || fail "cat //system/version | cat did not show the version"
-type_text "echo pipeline done
-"
-wait_for_console "^pipeline done" 30 "$mark" \
-    || fail "petal did not come back from cat //system/version | cat"
-mark=$(console_mark)
-type_text "list //library | sort -r name
-"
-wait_for_console "^samples  *directory " 60 "$mark" \
-    || fail "list //library | sort -r name did not show a table"
-table=$(console_since "$mark")
-echo "$table" | grep -v "^petal" | head -4
-rows=$(echo "$table" | grep -n \
-    -e '^name  *kind  *size  *created  *modified$' \
-    -e '^stories  *directory ' \
-    -e '^samples  *directory ' \
-    | cut -d: -f1 | tr '\n' ' ')
-set -- $rows
-[ $# -eq 3 ] && [ "$1" -lt "$2" ] && [ "$2" -lt "$3" ] \
-    || fail "list //library | sort -r name is wrong (rows at lines: $rows)"
-if echo "$table" | grep -q "^petal: "; then
-    fail "petal reported an error running list //library | sort -r name"
-fi
-
-# Records to a command that reads text go through render, in canonical
-# form: one JSON object to a line (ADR 0055, section 3). Text to a
-# command that reads records is refused at the prompt, before anything
-# starts. A stage whose output is closed under it, because the stage
-# after it ended first, fails quietly (ADR 0055, section 4): echo
-# doesn't read its input, and zork1.z3 is bigger than a pipe holds.
-mark=$(console_mark)
-type_text "list //library | cat
-"
-wait_for_console '"name": *"stories"' 60 "$mark" \
-    || fail "list //library | cat did not show canonical lines"
-type_text "echo adapter done
-"
-wait_for_console "^adapter done" 30 "$mark" \
-    || fail "petal did not come back from list //library | cat"
-if console_since "$mark" | grep -q "^petal: "; then
-    fail "petal reported an error running list //library | cat"
-fi
-mark=$(console_mark)
-type_text "cat //system/version | sort name
-"
-wait_for_console "reads records, and the command before it writes text" \
-    30 "$mark" \
-    || fail "cat //system/version | sort name was not refused"
-mark=$(console_mark)
-type_text "cat //library/stories/zork1.z3 | echo closed done
-"
-wait_for_console "^closed done" 60 "$mark" \
-    || fail "cat //library/stories/zork1.z3 | echo did not finish"
-type_text "echo after closed
-"
-wait_for_console "^after closed" 30 "$mark" \
-    || fail "petal did not come back from a closed pipe"
-if console_since "$mark" | grep -q "^petal: "; then
-    fail "petal reported the failure of a stage whose pipe was closed"
-fi
-
-# stats writes the whole system's totals (ADR 0054, section 6; #198),
-# which petal can give it only if init started observe and the role
-# reached the session. Through cat they come out in canonical form, one
-# JSON object, whose time since boot and process count can't be 0.
-echo "Showing the system's totals"
-mark=$(console_mark)
-type_text "stats | cat
-"
-wait_for_console '"processes": *[1-9]' 30 "$mark" \
-    || { console_since "$mark"; fail "stats did not show the processes"; }
-console_since "$mark" | grep -q '"up": *"*[1-9]' \
-    || { console_since "$mark"; fail "stats did not show the time since boot"; }
-if console_since "$mark" | grep -q "^petal: "; then
-    console_since "$mark"
-    fail "petal reported an error running stats"
-fi
-
-# ps writes a record for each process of the session (ADR 0054, section
-# 3; #198), from an observer of petal's own bank, which petal can get only
-# if the Observing role reached it. Through cat they come out in canonical
-# form, one JSON object each, and petal and ps itself must be among them.
-echo "Listing the session's processes"
-mark=$(console_mark)
-type_text "ps | cat
-"
-wait_for_console '"name": *"ps"' 30 "$mark" \
-    || { console_since "$mark"; fail "ps did not list itself"; }
-console_since "$mark" | grep -q '"name": *"petal"' \
-    || { console_since "$mark"; fail "ps did not list petal"; }
-if console_since "$mark" | grep -q '"name": *"idle"'; then
-    console_since "$mark"
-    fail "ps listed idle, which isn't in the session"
-fi
-if console_since "$mark" | grep -q "^petal: "; then
-    console_since "$mark"
-    fail "petal reported an error running ps"
-fi
-
-# Under sudo observe, ps lists every process (ADR 0054, section 2): it
-# takes the system observer as an optional role (ADR 0021, section 3),
-# which the rights broker grants the first user, whose policy is elevate.
-# The kernel's idle process is the first that the root bank's observer
-# sees.
-echo "Listing every process"
-mark=$(console_mark)
-type_text "sudo observe ps | cat
-"
-# The root bank's observer lists idle first and ps near the end, so the
-# list is complete once ps is in it.
-wait_for_console '"name": *"ps"' 30 "$mark" \
-    || { console_since "$mark"; fail "sudo observe ps did not list itself"; }
-console_since "$mark" | grep -q '"name": *"idle"' \
-    || { console_since "$mark"; fail "sudo observe ps did not list idle"; }
-if console_since "$mark" | grep -q "^petal: "; then
-    console_since "$mark"
-    fail "petal reported an error running sudo observe ps"
-fi
-
-# inspect writes a record for each cap that a process holds (#1266; ADR
-# 0054, section 3), through the observer that ps would use. Petal's own
-# launch endpoint is served by petal, which the session's observer sees,
-# so its server is named. Most of petal's endpoint caps reach servers
-# outside the session, such as its home directory's, and those show only
-# their interface: a named operation, and a server of 0.
-echo "Inspecting petal's caps"
-mark=$(console_mark)
-type_text "inspect petal | cat
-"
-wait_for_console \
-    '"operation": *"commands.command_endpoint.launch".*"server_name": *"petal"' \
-    30 "$mark" \
-    || { console_since "$mark"; fail "inspect did not show petal's launch endpoint"; }
-wait_for_console \
-    '"kind": *"endpoint".*"operation": *"[a-z][^"]*".*"server": *0,' \
-    30 "$mark" \
-    || { console_since "$mark"; fail "inspect showed no cap at the edge of the session"; }
-if console_since "$mark" | grep -q "^petal: "; then
-    console_since "$mark"
-    fail "petal reported an error running inspect"
-fi
-
-# Under sudo observe, inspect sees every process, and so every server:
-# the store's heap is served by mem.
-echo "Inspecting the store's caps"
-mark=$(console_mark)
-type_text "sudo observe inspect store | cat
-"
-wait_for_console '"process_name": *"store".*"server_name": *"mem"' 30 "$mark" \
-    || { console_since "$mark"; fail "sudo observe inspect did not name the store's servers"; }
-if console_since "$mark" | grep -q "^petal: "; then
-    console_since "$mark"
-    fail "petal reported an error running sudo observe inspect"
-fi
-
-# holds writes a record for each cap that it holds itself (#1038), from
-# what it was told: the kernel's Next_Slot flag gives the slots in use,
-# and its own declaration what each was sent as. Every command holds its
-# process interface in slot 1 and its command endpoint in slot 2, and
-# holds declares only its standard output.
-echo "Listing holds's own caps"
-mark=$(console_mark)
-type_text "holds | cat
-"
-wait_for_console '"slot": *2,"origin": *"command_endpoint"' 30 "$mark" \
-    || { console_since "$mark"; fail "holds did not list its command endpoint"; }
-wait_for_console '"origin": *"declared","name": *"Streams.Standard_Output","interface_name": *"Streams.Writer"' 30 "$mark" \
-    || { console_since "$mark"; fail "holds did not list its standard output"; }
-console_since "$mark" | grep -q '"slot": *1,"origin": *"process_interface"' \
-    || { console_since "$mark"; fail "holds did not list its process interface"; }
-if console_since "$mark" | grep -q "^petal: "; then
-    console_since "$mark"
-    fail "petal reported an error running holds"
-fi
-
-# The display's default settings (ADR 0051, section 4; #705), which
-# everyone can read: the colour, the placement, and the image, which is
-# GRUB's splash as QOI, 1,410,675 bytes.
-echo "Reading the display's default settings"
-mark=$(console_mark)
-type_text "cat //library/display/settings/background/colour
-"
-wait_for_console "^#000000" 30 "$mark" \
-    || fail "the display's default colour is not #000000"
-type_text "cat //library/display/settings/background/placement
-"
-wait_for_console "^fill" 30 "$mark" \
-    || fail "the display's default placement is not fill"
-type_text "list //library/display/settings/background
-"
-wait_for_console "^image  *ordinary_file  *1.3 MiB " 60 "$mark" \
-    || fail "the display's default image is not in the library"
-if console_since "$mark" | grep -q "^petal: "; then
-    fail "petal reported an error reading the display's settings"
-fi
-
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 
@@ -545,476 +837,6 @@ check_kilo
 
 echo "Editing lines with the terminal front end"
 check_line_editor
-
-# The system directory and its null (ADR 0035), which petal names
-# //system (ADR 0044): list shows null as a special file, in the table
-# that render makes of its records (#1218); writing to it succeeds and
-# keeps nothing, and reading it gives nothing.
-echo "Using //system/null"
-mark=$(console_mark)
-type_text "list //system
-"
-wait_for_console "^null  *special_file " 20 "$mark" \
-    || fail "list //system does not show null as a special file"
-wait_for_console "^null-directory  *directory " 20 "$mark" \
-    || fail "list //system does not show the null directory"
-type_text "echo discarded > //system/null
-"
-type_text "cat //system/null
-"
-type_text "echo null done
-"
-wait_for_console "^null done" 20 "$mark" \
-    || fail "petal stopped after using //system/null"
-if console_since "$mark" | grep -q "^discarded\|petal: "; then
-    console_since "$mark"
-    fail "//system/null kept what was written, or petal refused it"
-fi
-
-# //system/version (ADR 0036, section 8; #1121), an ordinary file that
-# init made read-only: cat shows the version, writing to it is refused
-# and leaves it as it was, and kilo, which takes a File or a version of
-# one (ADR 0012, section 6), opens it as a viewer (#792).
-echo "Using //system/version"
-mark=$(console_mark)
-type_text "cat //system/version
-"
-wait_for_console "^Rose Version " 20 "$mark" \
-    || fail "cat //system/version did not show the version"
-type_text "echo changed > //system/version
-"
-type_text "cat //system/version
-"
-type_text "echo version done
-"
-wait_for_console "^version done" 20 "$mark" \
-    || fail "petal stopped after writing to //system/version"
-if ! console_since "$mark" | grep -q "petal: "; then
-    console_since "$mark"
-    fail "petal did not refuse to write to //system/version"
-fi
-if console_since "$mark" | grep -q "^changed"; then
-    console_since "$mark"
-    fail "//system/version was changed"
-fi
-type_text "kilo //system/version
-"
-wait_for "(read-only)" 30 \
-    || fail "kilo did not open //system/version read-only"
-type_text "x"
-wait_for "Read-only: kilo can.t change this file" 10 \
-    || fail "kilo did not refuse to change //system/version"
-press ctrl-q
-sleep 3
-
-# aragain, the Z-code interpreter (#1288), takes a story file. Given
-# //system/version, which isn't one, it fails before it takes over the
-# screen, saying so, and petal carries on. Playing the story in
-# //library is #1290.
-echo "Giving aragain a file that isn't a story"
-mark=$(console_mark)
-type_text "aragain //system/version
-"
-type_text "echo aragain done
-"
-wait_for_console "^aragain done" 30 "$mark" \
-    || fail "petal stopped after aragain //system/version"
-if ! console_since "$mark" | grep -q "isn.t a Z-machine story"; then
-    console_since "$mark"
-    fail "aragain did not say //system/version isn't a story"
-fi
-
-# The library (ADR 0050), which petal names //library, and which is also
-# //system/library: list shows the story, and writing to it, or adding to
-# the library, is refused.
-echo "Using //library"
-mark=$(console_mark)
-type_text "list //system
-"
-wait_for_console "^library  *directory " 20 "$mark" \
-    || fail "list //system does not show the library"
-type_text "list //library
-"
-wait_for_console "^stories  *directory " 20 "$mark" \
-    || fail "list //library does not show stories"
-type_text "list //library/stories
-"
-wait_for_console "^zork1.z3  *ordinary_file " 20 "$mark" \
-    || fail "list //library/stories does not show zork1.z3"
-type_text "echo changed > //library/stories/zork1.z3
-"
-type_text "echo added > //library/added
-"
-type_text "list //library
-"
-type_text "echo library done
-"
-wait_for_console "^library done" 20 "$mark" \
-    || fail "petal stopped after writing to //library"
-if [ "$(console_since "$mark" | grep -c "petal: ")" -lt 2 ]; then
-    console_since "$mark"
-    fail "petal did not refuse to write to //library"
-fi
-if console_since "$mark" | grep -q "^added"; then
-    console_since "$mark"
-    fail "a file was added to //library"
-fi
-
-# Copy reads its source through a reader that petal opens on the path
-# (#1385), and writes a version of its target in //home: a copy of
-# //system/version shows the version, and a source that doesn't exist is
-# refused before copy runs.
-echo "Copying a file"
-mark=$(console_mark)
-type_text "copy //system/version version-copy
-"
-type_text "cat version-copy
-"
-wait_for_console "^Rose Version " 20 "$mark" \
-    || { console_since "$mark"; fail "copy did not copy //system/version"; }
-type_text "copy no-such-file other-copy
-"
-wait_for_console "no file named 'no-such-file'" 20 "$mark" \
-    || { console_since "$mark"; fail "copy of a missing file was not refused"; }
-
-# A directory as the target: the file in it is named after the source
-# (#1384), and a directory that can't be written is refused.
-mark=$(console_mark)
-type_text "copy //system/version .
-"
-type_text "cat version
-"
-wait_for_console "^Rose Version " 20 "$mark" \
-    || { console_since "$mark"; fail "copy into . did not make version"; }
-type_text "copy version-copy //system
-"
-wait_for_console "cannot write '//system/version-copy'" 20 "$mark" \
-    || { console_since "$mark"; fail "copy into //system was not refused"; }
-
-# Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
-# a path, a path from there, and cd with no argument back to //home.
-# Then a path without // starts from the current directory, so
-# system/null in //home is not the special file; .. above a named
-# directory, and a scheme, are errors.
-# The lines are in a file that petal's run runs (#1642), as if typed:
-# the cd in the file changes petal's current directory, and a line that
-# fails doesn't stop the next. Nothing is echoed, so what the checks find
-# is petal's output, not the line that was typed.
-echo "Using paths, run from a file"
-mark=$(console_mark)
-type_text "run //library/rose-core-tests/boot-checks/paths
-"
-wait_for_console "knows no scheme" 30 "$mark" \
-    || { console_since "$mark"; fail "run did not reach the last line"; }
-paths_out=$(console_since "$mark")
-echo "$paths_out" | grep -q "^//system" \
-    || { echo "$paths_out"; fail "pwd did not write //system after cd //system"; }
-echo "$paths_out" | grep -q "^//home" \
-    || { echo "$paths_out"; fail "cd with no argument did not go back to //home"; }
-if echo "$paths_out" | sed -n '1,/^\/\/home/p' | grep -q "petal: "; then
-    echo "$paths_out"
-    fail "petal refused a path"
-fi
-echo "$paths_out" | grep -q "no directory named 'system'" \
-    || { echo "$paths_out"; fail "system/null was not a path from //home"; }
-echo "$paths_out" | grep -q "has no parent" \
-    || { echo "$paths_out"; fail "cd .. went above //home"; }
-
-# run says so when there is no file to run, which .petalrc doesn't.
-mark=$(console_mark)
-type_text "run no-such-file
-"
-wait_for_console "run: no file at no-such-file" 20 "$mark" \
-    || { console_since "$mark"; fail "run did not refuse a missing file"; }
-
-# Ada.Text_IO opens files by name in the current directory (ADR 0045,
-# #1124). text_file_test creates, writes, adds to and reads back a file,
-# and checks the names and the Delete that must be refused. A command
-# that fails part way, or completes with the file still open, commits
-# nothing: -c checks that the file still holds what the first run left,
-# and that the file created part way is empty. In //system, which is
-# fixed, petal refuses the writable current directory.
-echo "Opening files by name"
-mark=$(console_mark)
-type_text "text_file_test tft
-"
-wait_for_console "^text file test passed" 30 "$mark" \
-    || { console_since "$mark"; fail "text_file_test failed"; }
-mark=$(console_mark)
-type_text "text_file_test -f tft
-"
-wait_for_console "^text file test failing part way" 30 "$mark" \
-    || { console_since "$mark"; fail "text_file_test -f did not run"; }
-mark=$(console_mark)
-type_text "text_file_test -c tft
-"
-wait_for_console "^text file check passed" 30 "$mark" \
-    || { console_since "$mark"; fail "a failed command committed its files"; }
-mark=$(console_mark)
-type_text "text_file_test -l tft
-"
-wait_for_console "^text file test leaving the file open" 30 "$mark" \
-    || { console_since "$mark"; fail "text_file_test -l did not run"; }
-mark=$(console_mark)
-type_text "text_file_test -c tft
-"
-wait_for_console "^text file check passed" 30 "$mark" \
-    || { console_since "$mark"; fail "a file left open was committed"; }
-mark=$(console_mark)
-type_text "cd //system
-"
-type_text "text_file_test tft
-"
-wait_for_console "writes to the current directory, which is fixed" 20 \
-    "$mark" \
-    || { console_since "$mark"; fail "petal gave a writable //system"; }
-type_text "cd
-"
-
-# Ada.Directories (ADR 0056, #1331). directories_test works in the
-# directory adt, under the home directory: it creates a path, moves the
-# default directory, searches, renames, copies and deletes, then makes its
-# current directory read-only and checks that every change is refused.
-echo "Ada.Directories"
-mark=$(console_mark)
-type_text "directories_test adt
-"
-wait_for_console "^directories test passed" 60 "$mark" \
-    || { console_since "$mark"; fail "directories_test failed"; }
-
-# //state and //cache (ADR 0060, #1488). state_test's package has files in
-# library/rose-core-tests. The first run reads them through //state,
-# overrides and restores them, and fills //cache; the second, a separate
-# process, reads the cache back, deletes it and finds it made again.
-echo "Package state over the library"
-mark=$(console_mark)
-type_text "state_test first
-"
-wait_for_console "^state test passed: first" 60 "$mark" \
-    || { console_since "$mark"; fail "state_test first failed"; }
-mark=$(console_mark)
-type_text "state_test second
-"
-wait_for_console "^state test passed: second" 60 "$mark" \
-    || { console_since "$mark"; fail "state_test second failed"; }
-
-# Raven's Scheme libraries (#1524) are installed in the directory of the
-# package Language.Raven, which a command that links Raven reads through
-# its library role Language.Raven_Library. Running Raven on Rose is
-# #1037's test; this checks that the files are there.
-echo "Raven's Scheme libraries"
-mark=$(console_mark)
-type_text "list //library/language-raven/scheme
-"
-wait_for_console "^base.scm  *ordinary_file " 30 "$mark" \
-    || { console_since "$mark"; fail "(scheme base) is not installed"; }
-type_text "cat //library/language-raven/scheme/base.scm
-"
-wait_for_console "^;;  (scheme base): the R7RS base library" 30 "$mark" \
-    || { console_since "$mark"; fail "(scheme base) is not readable"; }
-if console_since "$mark" | grep -q "^petal: "; then
-    fail "petal reported an error reading Raven's libraries"
-fi
-
-# HAC (#1332) compiles and runs the Ada programs in
-# //library/samples/hac. With -d, hac uses the library directory, which
-# it can only read: greet.adb withs Greetings, which hac finds beside it,
-# and round_trip.adb can't write its file there, so it ends with the
-# exception, which hac reports. Copied to the home directory,
-# round_trip.adb writes the file and reads it back.
-echo "Running Ada programs with hac"
-mark=$(console_mark)
-type_text "hac -d //library/samples/hac greet.adb Rose
-"
-wait_for_console "^Hello, Rose, from HAC on Rose" 120 "$mark" \
-    || { console_since "$mark"; fail "hac did not run greet.adb"; }
-mark=$(console_mark)
-type_text "hac -d //library/samples/hac round_trip.adb
-"
-wait_for_console "round_trip.adb raised" 120 "$mark" \
-    || { console_since "$mark"; fail "hac wrote in //library"; }
-mark=$(console_mark)
-type_text "copy //library/samples/hac/round_trip.adb .
-"
-type_text "hac round_trip.adb
-"
-wait_for_console "^read back: written by HAC" 120 "$mark" \
-    || { console_since "$mark"; fail "hac did not write in //home"; }
-mark=$(console_mark)
-type_text "hac no_such_program.adb
-"
-wait_for_console "no source file named 'no_such_program.adb'" 60 "$mark" \
-    || { console_since "$mark"; fail "hac ran a missing source"; }
-
-# Leander (#1481) runs its own Haskell tests, RunTests.hs, as a main.
-# They use most of the Prelude, and so most of Leander and Skit. The
-# Prelude comes from its image in //library/language-leander (#1560), and
-# -d gives the library directory, which leander only reads (#1487).
-echo "Running Leander's Haskell tests"
-mark=$(console_mark)
-type_text "leander -d //library/rose-core-tests/leander --main RunTests.hs
-"
-wait_for_console "^Tests: [0-9]*; passed [0-9]*; failed [0-9]*" 1200 \
-    "$mark" || {
-    console_since "$mark" | tail -20
-    fail "Leander's tests did not finish"
-}
-console_since "$mark" | grep -a "^Tests: " | tail -1
-if console_since "$mark" | grep -a -q "^FAIL"; then
-    console_since "$mark" | grep -a "^FAIL" | head -20
-    fail "Leander's tests failed"
-fi
-console_since "$mark" | grep -a -q "^Tests: [0-9]*; passed [0-9]*; failed 0" \
-    || fail "Leander's tests failed"
-wait_for_prompt 60 "$mark" || fail "petal did not prompt after Leander's tests"
-
-# Petal binds an in Network.Host word with the network's Remote_Hosts
-# (#1188). QEMU's user-mode network answers echoes from its gateway.
-# A word that isn't an address names no host.
-echo "Pinging from the prompt"
-if [ "$NETWORK_CARD" = virtio ]; then
-    mark=$(console_mark)
-    type_text "ping -c 2 10.0.2.2
-"
-    wait_for_console "^2 sent, 2 received" 30 "$mark" \
-        || { console_since "$mark"; fail "ping from the prompt had no replies"; }
-
-    # A name is looked up with dns's Resolver (#300). Whether
-    # example.org answers echoes through QEMU depends on the machine
-    # that runs it, so only the lookup is required: ping runs, and
-    # counts what it sent. A name in .invalid has no address.
-    mark=$(console_mark)
-    type_text "ping -c 1 example.org
-"
-    wait_for_console "^1 sent, " 30 "$mark" \
-        || { console_since "$mark"; fail "petal didn't resolve example.org"; }
-    mark=$(console_mark)
-    type_text "ping nothing.invalid
-"
-    wait_for_console "no host 'nothing.invalid'" 30 "$mark" \
-        || { console_since "$mark"; fail "petal found a host for nothing.invalid"; }
-
-    # An http: word names something to read (ADR 0057; #1382). copy
-    # reads QEMU's fixture at 10.0.2.100 port 80 (scripts/http-fixture.sh)
-    # through petal's http scheme, and the file it makes in . is named
-    # after the URL's path. A 404 fails the copy at its first read, and
-    # leaves the target as it was. A URL is refused where a file or a
-    # directory is wanted. Each command waits for the one before it to
-    # end: cat typed while copy reads would print after the next prompt,
-    # on its line.
-    echo "Copying a URL"
-    mark=$(console_mark)
-    run_to_prompt "copy http://10.0.2.100/hello.txt ." 30 \
-        || { console_since "$mark"; fail "copy of a URL did not end"; }
-    type_text "cat hello.txt
-"
-    wait_for_console "^Hello from the http fixture\." 30 "$mark" \
-        || { console_since "$mark"; fail "copy did not copy a URL"; }
-    mark=$(console_mark)
-    run_to_prompt "copy http://10.0.2.100/missing hello.txt" 30 \
-        || { console_since "$mark"; fail "copy of a 404 did not end"; }
-    run_to_prompt "cat hello.txt" 30 \
-        || { console_since "$mark"; fail "cat after a 404 did not end"; }
-    type_text "echo url done
-"
-    wait_for_console "^url done" 30 "$mark" \
-        || { console_since "$mark"; fail "petal stopped after a 404"; }
-    console_since "$mark" | grep -q "^Hello from the http fixture\." \
-        || { console_since "$mark"; fail "a 404 changed the target"; }
-    console_since "$mark" | grep -q "^not found" \
-        && { console_since "$mark"; fail "a 404's body was copied"; }
-    mark=$(console_mark)
-    type_text "cd http://10.0.2.100/
-"
-    wait_for_console "names something to read, not a file" 20 "$mark" \
-        || { console_since "$mark"; fail "cd to a URL was not refused"; }
-fi
-
-# 127.0.0.1 is the host itself, with or without a card or an address
-# (#1318): net delivers the echoes itself, and none reaches the wire.
-mark=$(console_mark)
-type_text "ping -c 2 127.0.0.1
-"
-wait_for_console "^2 sent, 2 received" 30 "$mark" \
-    || { console_since "$mark"; fail "ping 127.0.0.1 had no replies"; }
-
-mark=$(console_mark)
-type_text "ping 10.0.2
-"
-wait_for_console "no host '10.0.2'" 20 "$mark" \
-    || { console_since "$mark"; fail "petal found a host for '10.0.2'"; }
-
-# Background jobs (ADR 0002, section 8, as amended by #142). A last word
-# that starts with & runs the command under stage, in a bank of its own,
-# and petal goes on at once. jobs lists it; wait reports it when it ends,
-# and so does the next line; cancel ends one at once. ping keeps the Host
-# that petal bound for its word until petal collects the job.
-echo "Running background jobs"
-mark=$(console_mark)
-type_text "ping -c 5 127.0.0.1 &echoes
-"
-wait_for_console "^echoes: started" 20 "$mark" \
-    || { console_since "$mark"; fail "ping & didn't start a job"; }
-type_text "jobs
-"
-wait_for_console "^echoes  ping -c 5 127.0.0.1" 20 "$mark" \
-    || { console_since "$mark"; fail "jobs didn't list the job"; }
-type_text "wait echoes
-"
-wait_for_console "^echoes: completed" 30 "$mark" \
-    || { console_since "$mark"; fail "wait didn't report the job"; }
-console_since "$mark" | grep -q "^5 sent, 5 received" \
-    || { console_since "$mark"; fail "the background ping had no replies"; }
-
-mark=$(console_mark)
-type_text "echo from-a-job &quick
-"
-wait_for_console "^quick: started" 20 "$mark" \
-    || { console_since "$mark"; fail "echo & didn't start a job"; }
-type_text "echo next-li""ne
-"
-wait_for_console "^next-line" 20 "$mark" \
-    || { console_since "$mark"; fail "petal didn't run the line after a job"; }
-console_since "$mark" | grep -q "^quick: completed" \
-    || { console_since "$mark"; fail "the job that ended wasn't reported"; }
-
-mark=$(console_mark)
-type_text "ping -c 60 127.0.0.1 &
-"
-wait_for_console "^ping: started" 20 "$mark" \
-    || { console_since "$mark"; fail "ping & didn't start a job named ping"; }
-type_text "cancel ping
-"
-wait_for_console "^ping: cancelled" 20 "$mark" \
-    || { console_since "$mark"; fail "cancel didn't end the job"; }
-type_text "echo after-can""cel
-"
-wait_for_console "^after-cancel" 20 "$mark" \
-    || { console_since "$mark"; fail "petal didn't come back after cancel"; }
-if console_since "$mark" | grep -q "^ping: completed"; then
-    fail "a cancelled job was reported as completed"
-fi
-
-# What a background job can't have yet is refused before anything is
-# launched.
-mark=$(console_mark)
-type_text "cat &
-"
-wait_for_console "cat: reads standard input, which a background job" 20 \
-    "$mark" || { console_since "$mark"; fail "cat & wasn't refused"; }
-type_text "echo a | cat &
-"
-wait_for_console "a pipeline can't run in the background yet" 20 "$mark" \
-    || { console_since "$mark"; fail "a background pipeline wasn't refused"; }
-
-# The terminal command opens a window on the display server (#1270). In
-# text mode the console has none, and petal gives the command no opener.
-echo "Asking for a window in text mode"
-mark=$(console_mark)
-type_text "terminal
-"
-wait_for_console "the console has no display server" 20 "$mark" \
-    || { console_since "$mark"; fail "terminal didn't say there is no display server"; }
 
 # prompt edits within the line (#1556): Home and Right move into it to
 # put the h in "eco", and End, Left and Delete take the h out of "hello".

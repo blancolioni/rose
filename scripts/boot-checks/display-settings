@@ -1,0 +1,4 @@
+echo == display-settings
+cat //library/display/settings/background/colour
+cat //library/display/settings/background/placement
+list //library/display/settings/background

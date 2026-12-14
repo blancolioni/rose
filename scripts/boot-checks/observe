@@ -1,0 +1,12 @@
+echo == stats
+stats | cat
+echo == ps
+ps | cat
+echo == sudo-ps
+sudo observe ps | cat
+echo == inspect
+inspect petal | cat
+echo == sudo-inspect
+sudo observe inspect store | cat
+echo == holds
+holds | cat

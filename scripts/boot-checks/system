@@ -1,0 +1,17 @@
+echo == null
+list //system
+echo discarded > //system/null
+cat //system/null
+echo == version
+cat //system/version
+echo changed > //system/version
+cat //system/version
+echo == aragain
+aragain //system/version
+echo == library
+list //system
+list //library
+list //library/stories
+echo changed > //library/stories/zork1.z3
+echo added > //library/added
+list //library

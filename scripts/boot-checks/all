@@ -1,0 +1,11 @@
+run //library/rose-core-tests/boot-checks/self-tests
+run //library/rose-core-tests/boot-checks/records
+run //library/rose-core-tests/boot-checks/pipelines
+run //library/rose-core-tests/boot-checks/observe
+run //library/rose-core-tests/boot-checks/display-settings
+run //library/rose-core-tests/boot-checks/system
+run //library/rose-core-tests/boot-checks/files
+run //library/rose-core-tests/boot-checks/paths
+run //library/rose-core-tests/boot-checks/languages
+run //library/rose-core-tests/boot-checks/jobs
+echo == end
