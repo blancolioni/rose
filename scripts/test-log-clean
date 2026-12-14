@@ -1,31 +1,40 @@
 #!/bin/sh
-# The test of the memory server's cleaning of the checkpoint log (#952),
-# under QEMU.
+# The test of the memory server's choice of segments to clean (ADR 0064,
+# section 6), under QEMU.
 #
 #   scripts/test-log-clean [ISO]
 #
-# ISO is the install image, images/rose.iso by default. A test disk's log
-# is about half of the disk, which an idle system would take days to fill,
-# so the test makes it smaller:
+# ISO is the install image, images/rose.iso by default. The memory server
+# cleans the checkpoint log when fewer than Rose.Limits.Clean_Free_Segments
+# of its segments are free. It chooses the segments that give back the
+# most space for the least copying, by (1 - u) x age / (1 + u), where u is
+# the share of a segment's pages that are live. So a freed segment is
+# taken again whatever its place in the log, and a segment full of live
+# pages, which would give back nothing, is never chosen. The test:
 #
 #   1. installs Rose on a new disk;
-#   2. shrinks the log partition with set-log-size.py so that the install's
-#      entries fill FILL percent of it, past the level at which mem starts
-#      cleaning (Rose.Limits.Clean_Start_Percent), with room for cleaning
-#      to copy into.  The room is in proportion to the install, since what
-#      a boot writes grows with it: hold_pages (#975) writes a quarter of
-#      its 96 MiB again after each restore;
-#   3. boots from the disk, at most ROUNDS times, each of which has to
-#      restore the checkpoint that check-log.py says, with the shared pages
-#      it says, and show the login prompt, leaves the system idle for
-#      MINUTES minutes, and stops the machine wherever it is; then runs
-#      check-log.py, which has to find the log consistent.  The log must
-#      never fill up, which it can't recover from (#1029).  The boots stop
-#      once the log has both wrapped around and been cleaned.
+#   2. shrinks the log partition with set-log-size.py so that, after the
+#      install, it has half way between the reserve and Clean_Free_Segments
+#      free, so that mem cleans from the first boot but the log doesn't run
+#      low, which scripts/test-log-full tests;
+#   3. boots from the disk, at least MIN_ROUNDS and at most ROUNDS times,
+#      each of which has to restore the checkpoint that check-log.py says,
+#      with the shared pages it says, and show the login prompt, leaves
+#      the system idle for MINUTES minutes, and stops the machine
+#      wherever it is; then runs check-log.py -v, which has to find the
+#      log consistent, and which says which entry each segment holds and
+#      how many of its pages are live. The log must never fill up.
 #
-# At the end, the log has to start after location 1, which only cleaning
-# makes happen, and to have wrapped around: the system wrote more than the
-# log would have held without cleaning, and restored each time.
+# At the end:
+#
+#   * segments have been freed, so that the oldest entry that can be
+#     restored isn't the first (#953);
+#   * a segment has been taken again out of order: it held an entry newer
+#     than the oldest entry that a segment still holds at the end, so it
+#     was freed before that older segment;
+#   * a segment that was full of live pages at every check still holds
+#     the entry it held after the install: cleaning left it alone. There
+#     has to be at least one such segment.
 #
 # It takes about an hour, and needs qemu-system-i386, qemu-img and python3.
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
@@ -33,8 +42,8 @@
 
 ISO=${1:-images/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
-FILL=${FILL:-60}
-ROUNDS=${ROUNDS:-12}
+MIN_ROUNDS=${MIN_ROUNDS:-3}
+ROUNDS=${ROUNDS:-10}
 MINUTES=${MINUTES:-4}
 
 command -v qemu-system-i386 > /dev/null || {
@@ -43,43 +52,120 @@ command -v qemu-system-i386 > /dev/null || {
 }
 . "$HERE/qemu-test-lib.sh"
 
+# Rose.Limits.Log_Reserve_Segments and Clean_Free_Segments, worked out
+# from the source, so that the test follows them.
+limits="$HERE/../src/base/rose-limits.ads"
+limit () {
+    sed -n "s/^ *$1 *: constant := \([0-9_]*\);.*/\1/p" "$limits" | tr -d _
+}
+dirty=$(limit Max_Dirty_Pages)
+written=$(limit Checkpoint_Written_Pages)
+margin=$(limit Log_Table_Margin)
+segment=$(limit Segment_Pages)
+cleaning=$(limit Clean_Margin_Segments)
+[ -n "$dirty" ] && [ -n "$written" ] && [ -n "$margin" ] \
+    && [ -n "$segment" ] && [ -n "$cleaning" ] \
+    || { echo "cannot read the reserve from $limits"; exit 2; }
+grep -q "Clean_Free_Segments : constant := 2 \* Log_Reserve_Segments;" \
+     "$limits" \
+    || { echo "Clean_Free_Segments is no longer twice the reserve"; exit 2; }
+reserve=$(( (dirty + written + margin + segment - 2) / (segment - 1)
+            + cleaning + 1 ))
+clean_free=$((2 * reserve))
+
 check_log () {
-    # check_log WHEN: run check-log.py on the disk, and fail if it finds
-    # the log inconsistent
-    python3 "$HERE/check-log.py" "$DISK" > "$WORK/check-log.txt" 2>&1 \
+    # check_log WHEN: run check-log.py -v on the disk, fail if it finds
+    # the log inconsistent, and add its segments' use to usage.txt as
+    # "CHECK SEGMENT ENTRY LIVE", with a LIVE of -1 if it isn't known
+    python3 "$HERE/check-log.py" -v "$DISK" > "$WORK/check-log.txt" 2>&1 \
         || { cat "$WORK/check-log.txt"; fail "check-log.py: $1"; }
-    grep -E "^log|entries|wrapped|full|restore reads" "$WORK/check-log.txt" \
-        | tail -4
+    grep -E "^log|^segments|lists entries|restore reads" \
+         "$WORK/check-log.txt" | tail -4
+    awk -v check="$check" \
+        '/^segment [0-9]* holds entry/ {
+             live = $6; if (live == "?") live = -1
+             print check, $2, $5 + 0, live }' \
+        "$WORK/check-log.txt" >> "$WORK/usage.txt"
+    check=$((check + 1))
+}
+
+oldest () {
+    # oldest: the oldest entry that the last check_log says can be
+    # restored, which is after the first once a commit has freed segments
+    sed -n 's/^.*the oldest that can be restored is \([0-9]*\)$/\1/p' \
+        "$WORK/check-log.txt"
+}
+
+out_of_order () {
+    # out_of_order: print "SEGMENT FIRST OLDEST" for a segment that has
+    # held two entries, the first of them, FIRST, newer than OLDEST, the
+    # oldest entry that a segment holds at the last check; or nothing
+    awk -v last=$((check - 1)) '
+        { if (!(($2, $3) in pair)) {
+              pair[$2, $3] = 1
+              if (!($2 in first) || $3 < first[$2]) first[$2] = $3
+              count[$2]++ }
+          if ($1 == last && $3 > 0 && (oldest == "" || $3 < oldest))
+              oldest = $3 }
+        END {
+          for (s in count)
+              if (count[s] > 1 && first[s] > oldest) {
+                  print s, first[s], oldest; exit } }' "$WORK/usage.txt"
+}
+
+left_alone () {
+    # left_alone: print "KEPT MOVED" for the segments that were full of
+    # live pages at every check: how many still hold the entry they held
+    # after the install, and how many don't
+    awk -v last=$((check - 1)) '
+        $1 == 0 && $4 == 255 { entry[$2] = $3; full[$2] = 1 }
+        $1 > 0 && $4 != 255 { full[$2] = 0 }
+        $1 == last { now[$2] = $3; seen[$2] = 1 }
+        END {
+          kept = 0; moved = 0
+          for (s in full)
+              if (full[s] && seen[s] && now[s] == entry[s]) kept++
+              else if (full[s]) moved++
+          print kept, moved }' "$WORK/usage.txt"
 }
 
 install_rose "$ISO"
 
+check=0
+: > "$WORK/usage.txt"
 check_log "after the install"
-used=$(sed -n 's/^.*next entry at location \([0-9]*\).*$/\1/p' \
-           "$WORK/check-log.txt")
-[ -n "$used" ] || fail "check-log.py did not say where the next entry goes"
+total=$(sed -n 's/^log: .*, \([0-9]*\) segments, generation.*$/\1/p' \
+            "$WORK/check-log.txt")
+free=$(sed -n 's/^segments: \([0-9]*\) free.*$/\1/p' "$WORK/check-log.txt")
+[ -n "$total" ] && [ -n "$free" ] \
+    || fail "check-log.py did not say how the log's segments are used"
+grep -q "^segment [0-9]* holds entry [0-9]*, 255 live" \
+     "$WORK/check-log.txt" \
+    || fail "after the install, no segment is full of live pages"
+used=$((total - 1 - free))
 
-size=$((used * 100 / FILL))
-echo "Shrinking the log to $size pages, which the install's $used fill" \
-     "$FILL percent of"
-python3 "$HERE/set-log-size.py" "$DISK" $size \
+# The root's segment, the install's, and half way between the reserve and
+# where cleaning starts.
+target=$(( (reserve + clean_free) / 2 ))
+segments=$((1 + used + target))
+echo "Shrinking the log to $segments segments: the install's $used and" \
+     "$target free; the reserve is $reserve, and cleaning starts below" \
+     "$clean_free"
+python3 "$HERE/set-log-size.py" "$DISK" $((segments * segment)) \
     || fail "set-log-size.py could not shrink the log"
 
-cleaned () {
-    # cleaned: true if the last check_log found the log both wrapped
-    # around and started after location 1
-    start=$(sed -n 's/^log starts at location \([0-9]*\),.*/\1/p' \
-                "$WORK/check-log.txt")
-    [ -n "$start" ] && [ "$start" -gt 1 ] \
-        && grep -q "the log has wrapped around" "$WORK/check-log.txt"
+done_yet () {
+    # done_yet: true once MIN_ROUNDS boots have run, segments have been
+    # freed, and a segment has been taken again out of order
+    first=$(oldest)
+    [ $round -gt $MIN_ROUNDS ] \
+        && [ -n "$first" ] && [ "$first" -gt 1 ] \
+        && [ -n "$(out_of_order)" ]
 }
 
 round=1
-while [ $round -le $ROUNDS ] && ! cleaned; do
+while [ $round -le $ROUNDS ] && ! done_yet; do
     echo "Boot $round from the disk, which restores the last checkpoint"
-    # Restore has to choose the entry that check-log.py says, and load
-    # the shared pages it says, from entries on both sides of the wrap
-    # once the log has wrapped around (#953).
     checkpoint=$(sed -n 's/^restore reads the entry at \([0-9]*\).*/\1/p' \
                      "$WORK/check-log.txt")
     shared=$(sed -n 's/^restore reads .*loads \([0-9]*\) shared.*/\1/p' \
@@ -103,22 +189,30 @@ while [ $round -le $ROUNDS ] && ! cleaned; do
     echo "Leaving it idle for $MINUTES minutes, then stopping it"
     sleep $((MINUTES * 60))
     console_since "$mark" > "$WORK/boot.txt"
-    grep -E "log: .*(full|not committed|freed)" "$WORK/boot.txt" | head -3
+    grep -E "log: .*(full|not committed|reserve)" "$WORK/boot.txt" | head -3
     stop_qemu
     ! grep -q "log: log is full" "$WORK/boot.txt" \
-        || fail "boot $round: the log filled up, which it can't recover" \
-                "from (#1029)"
+        || fail "boot $round: the log filled up (#1029)"
     check_log "after boot $round"
     round=$((round + 1))
 done
 
-start=$(sed -n 's/^log starts at location \([0-9]*\),.*/\1/p' \
-            "$WORK/check-log.txt")
-[ -n "$start" ] && [ "$start" -gt 1 ] \
-    || fail "the log still starts at location 1: nothing was freed"
-grep -q "the log has wrapped around" "$WORK/check-log.txt" \
-    || fail "the log did not wrap around"
+first=$(oldest)
+[ -n "$first" ] && [ "$first" -gt 1 ] \
+    || fail "every entry can still be restored: no segment was freed"
+order=$(out_of_order)
+[ -n "$order" ] \
+    || fail "no segment was taken again before an older one was freed"
+set -- $order
+echo "Segment $1 held entry $2, and was taken again while a segment still" \
+     "holds entry $3"
+set -- $(left_alone)
+echo "Of the segments full of live pages at every check, $1 still hold" \
+     "the install's entry, and $2 don't"
+[ "$1" -gt 0 ] || fail "no segment stayed full of live pages"
+[ "$2" -eq 0 ] || fail "cleaning took $2 segments full of live pages"
 
-echo "PASS: the log was cleaned and wrapped around, and every boot restored"
+echo "PASS: cleaning took segments out of order, left full ones alone, and" \
+     "every boot restored"
 rm -rf "$WORK"
 exit 0
