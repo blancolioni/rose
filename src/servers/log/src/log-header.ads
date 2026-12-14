@@ -1,52 +1,69 @@
-with System.Storage_Elements;
-
 private package Log.Header is
 
-   Log_Magic   : constant Rose.Words.Word_64 := 16#8F8F_FFE0_FA39_FDF7#;
+   --  The layout of the segmented log (ADR 0064). The log partition is
+   --  divided into segments of Rose.Limits.Segment_Pages pages. Segment 0
+   --  holds the root, in two copies at log pages 0 and 1, and the other
+   --  segments hold entries. Each segment that holds entries starts with
+   --  a summary page (Rose.Checkpoints.Summary_Page).
+
+   Root_Magic  : constant Rose.Words.Word_64 := 16#524F_4F54_4C4F_4734#;
    Entry_Magic : constant Rose.Words.Word_64 := 16#7E75_3634_A356_8547#;
 
-   subtype Log_Reserved is
-     System.Storage_Elements.Storage_Array (1 .. 4064);
+   --  The root says where the log's entries are, and which segments are
+   --  free. A commit writes the copy that isn't the newest valid one, so
+   --  a write that a crash cuts short leaves the other copy, which names
+   --  the commit before. At start, the log server takes the valid copy
+   --  with the higher Sequence.
+   --
+   --  Generation goes up by one at each reset, so that entries written
+   --  before a reset are never taken for entries of the new log. Sequence
+   --  goes up by one at each commit. Last_Entry is the location of the
+   --  last committed entry's header, or 0 if there is none, and
+   --  Last_Sequence its sequence number. Oldest_Sequence is the oldest
+   --  entry that can be restored: the entry of the last commit that freed
+   --  segments, or the log's first entry (ADR 0064, section 7). Checksum
+   --  is the checksum of the whole page with Checksum as 0. Free (S) is
+   --  set if segment S is free; segment 0 never is, and nor is a segment
+   --  at or after Segment_Count.
 
-   --  Reset increments Generation, and an entry belongs to the log only
-   --  if its own Generation matches, so that entries written before a
-   --  reset are not found again.  A log header written before version 2
-   --  has zeroes here, so it reads as generation 0.
+   Max_Segments : constant := (Log_Page_Size - 64) * 8;
 
-   --  The log starts at First_Entry, whose entry has sequence number
-   --  First_Sequence; each entry after it has the next number (#951).
-   --  A header written before version 3 has zeroes in First_Sequence,
-   --  and its entries are of an older version, so its log is empty.
-   --  The two are in the header's last sector, so that a write of the
-   --  header that a crash cuts short can't change one without the
-   --  other.
+   type Segment_Bitmap is array (0 .. Max_Segments - 1) of Boolean
+     with Pack, Size => Max_Segments;
 
-   type Log_Header_Type is
+   type Log_Root_Type is
       record
-         Magic          : Rose.Words.Word_64 := Log_Magic;
-         Generation     : Rose.Words.Word_64 := 0;
-         Reserved       : Log_Reserved := (others => 0);
-         First_Sequence : Rose.Words.Word_64 := 1;
-         First_Entry    : Log_Location_Id := 1;
+         Magic           : Rose.Words.Word_64 := Root_Magic;
+         Version         : Rose.Words.Word_32 := Log_Version;
+         Copy            : Rose.Words.Word_32 := 0;
+         Generation      : Rose.Words.Word_64 := 0;
+         Sequence        : Rose.Words.Word_64 := 0;
+         Last_Entry      : Log_Location_Id := 0;
+         Last_Sequence   : Rose.Words.Word_64 := 0;
+         Oldest_Sequence : Rose.Words.Word_64 := 1;
+         Segment_Count   : Rose.Words.Word_32 := 0;
+         Checksum        : Rose.Words.Word_32 := 0;
+         Free            : Segment_Bitmap := (others => False);
       end record
      with Pack, Size => Log_Page_Bits;
 
-   subtype Entry_Reserved is
-     System.Storage_Elements.Storage_Array (1 .. 4040);
+   --  An entry is a chain of segments. Its pages are the pages of its
+   --  segments, in order, not counting their summaries: element J of
+   --  Segments is Segment * 256 + Count, where Count is how many of the
+   --  segment's pages after its summary are the entry's, from its page 1
+   --  on. The header is written at commit, as the page after the last
+   --  segment's pages, and names the header of the entry before, or 0.
+   --  Page_Count is the number of the entry's pages, not counting the
+   --  header.
+   --
+   --  Start_Sequence is the root's Oldest_Sequence once the entry is
+   --  committed (#953).
 
-   --  An entry's pages follow its header, and wrap around from the end
-   --  of the log to location 1, so Log_Last can be before the header.
-   --  Sequence is one more than the previous entry's: a header from an
-   --  earlier lap names the right location and generation, but not the
-   --  right sequence number.
+   Max_Entry_Segments : constant := (Log_Page_Size - 64) / 4;
 
-   --  Start_Sequence is the sequence number of the log's first entry
-   --  once the entry is committed (#953).  The memory server's index in
-   --  the entry names only pages from there on, so the entry can be
-   --  restored only while the log still starts there: an older entry's
-   --  index can name pages that cleaning has freed (#952).  It is 0 in
-   --  an entry written before it was recorded, which restores as it did
-   --  before.
+   type Segment_Entry_Array is
+     array (1 .. Max_Entry_Segments) of Rose.Words.Word_32
+     with Pack, Size => Max_Entry_Segments * 32;
 
    type Entry_Flags is new Rose.Words.Word_32;
 
@@ -54,15 +71,17 @@ private package Log.Header is
 
    type Entry_Header_Type is
       record
-         Magic     : Rose.Words.Word_64 := Entry_Magic;
-         Version   : Rose.Words.Word_32 := Log_Version;
-         Flags     : Entry_Flags := 0;
-         Generation : Rose.Words.Word_64 := 0;
-         Log_First : Log_Location_Id;
-         Log_Last  : Log_Location_Id;
-         Sequence  : Rose.Words.Word_64 := 0;
+         Magic          : Rose.Words.Word_64 := Entry_Magic;
+         Version        : Rose.Words.Word_32 := Log_Version;
+         Flags          : Entry_Flags := 0;
+         Generation     : Rose.Words.Word_64 := 0;
+         Sequence       : Rose.Words.Word_64 := 0;
+         Previous       : Log_Location_Id := 0;
+         Page_Count     : Rose.Words.Word_64 := 0;
          Start_Sequence : Rose.Words.Word_64 := 0;
-         Reserved  : Entry_Reserved := (others => 0);
+         Segment_Count  : Rose.Words.Word_32 := 0;
+         Reserved       : Rose.Words.Word_32 := 0;
+         Segments       : Segment_Entry_Array := (others => 0);
       end record
      with Pack, Size => Log_Page_Bits;
 

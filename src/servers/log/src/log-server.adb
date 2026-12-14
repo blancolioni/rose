@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Checkpoints;
 with Rose.Console_IO;
 with Rose.Invocation;
 with Rose.Limits;
@@ -19,11 +20,26 @@ with Log.Header;
 
 package body Log.Server is
 
+   --  The log is divided into segments (ADR 0064). Segment 0 holds the
+   --  root, and every other segment is free, or holds pages of one entry:
+   --  the open entry, or a committed one. A segment's first page is its
+   --  summary, which tags its other pages, and is written when the
+   --  segment fills or its entry commits. An entry is a chain of segments,
+   --  and its header, written at commit after its pages, lists them and
+   --  names the entry before. The root names the last entry, and says
+   --  which segments are free.
+
    use type System.Storage_Elements.Storage_Count;
+   use type Rose.Words.Word_32;
+   use type Rose.Words.Word_64;
 
    use Rose.Interfaces.Storage.Block_Array;
    subtype Block_Array_Client is
      Rose.Interfaces.Storage.Block_Array.Client.Block_Array_Client;
+
+   Segment_Pages : constant := Rose.Limits.Segment_Pages;
+   Usable_Pages  : constant := Segment_Pages - 1;
+   --  The pages of a segment after its summary.
 
    Max_Log_Devices : constant := 4;
 
@@ -39,10 +55,18 @@ package body Log.Server is
          Client         : Block_Array_Client;
          First_Location : Log_Location_Id;
          Last_Location  : Log_Location_Id;
+         First_Segment  : Natural;
+         Segment_Count  : Natural;
       end record;
+   --  A device's segments are aligned to its first location, and never
+   --  span two devices. The pages after its last whole segment are not
+   --  used.
 
    Log_Devices : array (Log_Device_Index) of Log_Device_Record;
    Last_Log_Device : Log_Device_Count := 0;
+
+   Total_Segments : Natural := 0;
+   --  The segments of every device, the root's segment 0 included.
 
    Log_Server   : Rose.Server.Server_Context;
 
@@ -69,10 +93,10 @@ package body Log.Server is
    --  this is over. Each is said once, and not at every checkpoint
    --  (#1029).
 
-   Checkpoint_Mark    : Log_Location_Id := 0;
-   --  The open entry's last location when the checkpoint being written
-   --  started, or 0 if no checkpoint is being written.  An entry with no
-   --  pages ends at its header, so a mark is never 0.
+   Checkpoint_Started : Boolean := False;
+   Checkpoint_Mark    : Natural := 0;
+   --  Whether a checkpoint is being written, and how many pages the open
+   --  entry had when it started.
 
    --  Nothing is reported to the console when a problem happens.  The
    --  kernel's Append and Create, and Page_Log, are on the checkpoint's
@@ -85,9 +109,10 @@ package body Log.Server is
    type Problem_Type is
      (No_Problem, No_Open_Entry, Bad_Page_Size, Log_Full,
       Failed_By_Memory_Server, No_Checkpoint_To_Fail,
-      Cannot_Write_Pages, Cannot_Write_Header, No_Checkpoint_Started,
+      Cannot_Write_Pages, Cannot_Write_Header, Cannot_Write_Root,
+      Entry_Too_Long, No_Checkpoint_Started,
       Unreported_Failed_Append, Bad_Read, Bad_Discard,
-      Discard_During_Checkpoint, Bad_Free, Cannot_Write_Log_Header);
+      Discard_During_Checkpoint, Bad_Free);
 
    Failure       : Problem_Type := No_Problem;
    --  Why the open entry or the checkpoint failed, if it did.
@@ -95,41 +120,57 @@ package body Log.Server is
    Other_Problem : Problem_Type := No_Problem;
    Problem_Page  : Log_Location_Id := 0;
    --  The first problem since the last commit that failed nothing, and
-   --  the log page it was about, or 0.
+   --  the log page or segment it was about, or 0.
 
-   Current_Log_Header : Log.Header.Entry_Header_Type;
-   Header             : Log.Header.Log_Header_Type;
-   Next_Log_Location  : Log_Location_Id;
-   Next_Sequence      : Rose.Words.Word_64 := 1;
-   --  Where the open entry's header goes, and its sequence number.
+   --  The root, in two copies. Roots (Current_Root) is the one on the
+   --  medium that names the last commit, and a commit writes the other.
 
-   First_Committed    : Log_Location_Id := 0;
-   Last_Committed     : Log_Location_Id := 0;
-   --  The locations of the first and last committed entries, or 0 if
-   --  there are none.  Readers only see entries in this range.  The log
-   --  header's First_Entry is First_Committed if there is a committed
-   --  entry, and otherwise where the first entry will go.
+   type Root_Index is range 0 .. 1;
 
-   New_First_Entry    : Log_Location_Id := 0;
-   New_First_Sequence : Rose.Words.Word_64 := 0;
-   --  The entry that Free_Before asked the next commit to start the log
-   --  at, and its sequence number, or 0.
+   Roots        : array (Root_Index) of Log.Header.Log_Root_Type;
+   Current_Root : Root_Index := 0;
 
-   First_Restorable   : Log_Location_Id := 0;
-   --  The first committed entry whose header's Start_Sequence is the
-   --  log's start, or 0 if there is none: only it and the entries after
-   --  it can be restored (Log_Reader.First_Checkpoint, #953).
+   Free_Map   : Log.Header.Segment_Bitmap := (others => False);
+   Free_Count : Natural := 0;
+   --  The segments that can be taken for the open entry: the root's free
+   --  segments, less those the open entry has taken already.
 
-   --  The log's locations run from 1 to the end of the last device, and
-   --  then wrap around to 1 (#951).  An entry is its header and the
-   --  pages after it, which can wrap.  Space is free from the open
-   --  entry's header up to the log header's First_Entry.
+   Pending_Free  : Log.Header.Segment_Bitmap := (others => False);
+   Pending_Count : Natural := 0;
+   --  The segments that Free_Segment asked the next commit to free.
 
-   Cached_Location    : Log_Location_Id := 0;
-   Cached_Header      : Log.Header.Entry_Header_Type;
-   --  The header of the committed entry at Cached_Location, if that is
-   --  not 0, so that reading an entry's pages doesn't read its header
-   --  each time.
+   Take_Cursor : Natural := 1;
+   --  Where the search for a free segment starts.
+
+   Open_Header  : Log.Header.Entry_Header_Type;
+   Open_Summary : Rose.Checkpoints.Summary_Page;
+   Open_Segment : Natural := 0;
+   Open_Slot    : Natural := 0;
+   --  The open entry's header, built as it grows, and the summary of the
+   --  segment it is writing, which is Open_Segment, or 0 if it has none
+   --  yet; Open_Slot is how many of that segment's pages are written.
+
+   Last_Header  : Log.Header.Entry_Header_Type;
+   --  The last committed entry's header, if Roots (Current_Root) names
+   --  one.
+
+   Max_Listed : constant := 2048;
+   Entry_List : array (1 .. Max_Listed) of Log_Location_Id :=
+                  (others => 0);
+   Listed     : Natural := 0;
+   --  The entries that Log_Reader reads, oldest first: those from the
+   --  root's Oldest_Sequence on, which can all be restored (ADR 0064,
+   --  section 7). If there are more than Max_Listed, the oldest are not
+   --  listed.
+
+   Cached_Location : Log_Location_Id := 0;
+   Cached_Header   : Log.Header.Entry_Header_Type;
+   Cursor_Segment  : Natural := 1;
+   Cursor_Before   : Natural := 0;
+   --  The header of the listed entry at Cached_Location, if that is not
+   --  0, so that reading an entry's pages doesn't read its header each
+   --  time; and where the last read was in its segments: Cursor_Before
+   --  is the number of its pages before segment Cursor_Segment.
 
    Log_Page_Buffer_Count : constant := 8;
    type Page_Buffer_Count is range 0 .. Log_Page_Buffer_Count;
@@ -141,207 +182,166 @@ package body Log.Server is
 
    Page_Buffer           : array (Page_Buffer_Index) of Log_Page;
    Page_Buffer_Last      : Page_Buffer_Count := 0;
-   Page_Buffer_Loc       : Log_Location_Id;
+   Page_Buffer_Loc       : Log_Location_Id := 0;
+   --  Pages of the open segment, at consecutive locations from
+   --  Page_Buffer_Loc, that are not on the disk yet.
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Log_Page_Buffer_Count * Log_Page_Size)
      with Alignment => 4096;
 
-   procedure Flush;
+   function Segment_Of_Entry (Value : Rose.Words.Word_32) return Natural
+   is (Natural (Value / Segment_Pages));
 
-   procedure Reset
-     (Id          : in     Rose.Objects.Capability_Identifier);
+   function Count_Of_Entry (Value : Rose.Words.Word_32) return Natural
+   is (Natural (Value mod Segment_Pages));
 
-   procedure Create
-     (Id          : in     Rose.Objects.Capability_Identifier);
-
-   procedure Commit
-     (Id          : in     Rose.Objects.Capability_Identifier);
-
-   procedure Append
-     (Id   : Rose.Objects.Capability_Identifier;
-      Data : System.Storage_Elements.Storage_Array);
-
-   function Append_Data
-     (Data : System.Storage_Elements.Storage_Array)
-      return Log_Location_Id;
-   --  Append Data to the open entry, and return the location it was
-   --  written to, or 0 if the entry has failed.
-
-   procedure Open_Entry;
-   --  Open the next entry, at Next_Log_Location.  An entry is open from
-   --  one commit to the next (ADR 0028, section 4), so that the memory
-   --  server can append pages between checkpoints.
-
-   function Append_Page
-     (Id   : Rose.Objects.Capability_Identifier;
-      Page : System.Storage_Elements.Storage_Array)
-      return Rose.Words.Word;
-   --  Page_Log.Append_Page.
-
-   procedure Append_Batch
-     (Id    : Rose.Objects.Capability_Identifier;
-      Pages : System.Storage_Elements.Storage_Array;
-      First : out Rose.Words.Word;
-      Wrap  : out Rose.Words.Word);
-   --  Page_Log.Append_Batch.
-
-   procedure Read_Log_Page
-     (Id       : Rose.Objects.Capability_Identifier;
-      Log_Page : Rose.Words.Word;
-      Page     : out System.Storage_Elements.Storage_Array);
-   --  Page_Log.Read_Page.
+   function Make_Entry
+     (Segment : Natural;
+      Count   : Natural)
+      return Rose.Words.Word_32
+   is (Rose.Words.Word_32 (Segment) * Segment_Pages
+       + Rose.Words.Word_32 (Count));
+   --  An element of an entry header's Segments.
 
    procedure Add_Log_Device
      (Id     : Rose.Objects.Capability_Identifier;
       Device : Rose.Capabilities.Capability);
 
-   function Get_Device_Index
-     (Location : Log_Location_Id)
-      return Log_Device_Count;
+   procedure Append
+     (Id   : Rose.Objects.Capability_Identifier;
+      Data : System.Storage_Elements.Storage_Array);
+   --  Kernel_Log.Append: a page of the kernel's tables, or the store's.
 
-   function Last_Location return Log_Location_Id
-   is (if Last_Log_Device = 0 then 0
-       else Log_Devices (Last_Log_Device).Last_Location);
-   --  The log's last location, after which it wraps around to 1.
-
-   function Is_Location (Location : Log_Location_Id) return Boolean
-   is (Location in 1 .. Last_Location);
-   --  True if Location is a page of the log other than its header.
-
-   function Next_Location
-     (Location : Log_Location_Id)
-      return Log_Location_Id
-   is (if Location >= Last_Location then 1 else Location + 1);
-
-   function Previous_Location
-     (Location : Log_Location_Id)
-      return Log_Location_Id
-   is (if Location <= 1 then Last_Location else Location - 1);
-
-   function Distance
-     (From, To : Log_Location_Id)
-      return Log_Location_Id
-   is (if To >= From then To - From else Last_Location - From + To);
-   --  How many locations To is after From, going forwards round the log.
-
-   function Advance
-     (Location : Log_Location_Id;
-      Count    : Log_Location_Id)
-      return Log_Location_Id
-   is (if Count <= Last_Location - Location then Location + Count
-       else Count - (Last_Location - Location));
-   --  The location Count after Location, going forwards round the log,
-   --  where Count is less than the log's size.  (A 64-bit mod would need
-   --  libgcc, which boot servers don't link.)
-
-   function In_Range
-     (Location    : Log_Location_Id;
-      First, Last : Log_Location_Id)
-      return Boolean
-   is (Is_Location (Location)
-       and then Distance (First, Location) <= Distance (First, Last));
-   --  True if Location is one of First .. Last, going forwards round the
-   --  log from First.
-
-   function Is_Log_Entry
-     (Location     : Log_Location_Id;
-      Entry_Header : Log.Header.Entry_Header_Type;
-      Sequence     : Rose.Words.Word_64)
-      return Boolean;
-   --  True if Entry_Header, read from Location, is an entry of this
-   --  generation of the log with sequence number Sequence, or with any
-   --  sequence number if Sequence is 0.
-
-   function Find_Entry
-     (Location : Log_Location_Id;
-      Found    : out Log_Location_Id;
-      Sequence : out Rose.Words.Word_64)
-      return Boolean;
-   --  If Location is a page of a committed entry, or of the open one,
-   --  set Found to that entry's location and Sequence to its sequence
-   --  number, and return True.
-
-   function Readable (Location : Log_Location_Id) return Boolean;
-   --  True if Location is a page of a committed entry or of the open
-   --  one.
-
-   procedure Free_Before
-     (Id       : Rose.Objects.Capability_Identifier;
-      Log_Page : Rose.Words.Word);
-   --  Page_Log.Free_Before.
-
-   procedure Get_Space
+   procedure Append_Batch
      (Id    : Rose.Objects.Capability_Identifier;
-      First : out Rose.Words.Word;
-      Open  : out Rose.Words.Word;
-      Last  : out Rose.Words.Word;
-      Free  : out Rose.Words.Word);
-   --  Page_Log.Get_Space.
+      Pages : System.Storage_Elements.Storage_Array;
+      First : out Rose.Words.Word);
+   --  Page_Log.Append_Batch.
 
-   function Free_Pages return Log_Location_Id;
-   --  How many pages can be appended before the log is full.
+   function Append_Data
+     (Data : System.Storage_Elements.Storage_Array;
+      Tag  : Rose.Checkpoints.Log_Tag)
+      return Log_Location_Id;
+   --  Append Data to the open entry, tagged with Tag, and return the
+   --  location it was written to, or 0 if it wasn't.
 
-   procedure Report_Space;
-   --  After a commit: say once that the log has room again after it was
-   --  full, and once when the free pages go below the reserve or back
-   --  above it (#1029).
-
-   function Entry_Last
-     (Id     : Rose.Objects.Capability_Identifier;
-      Header : Rose.Words.Word)
+   function Append_Page
+     (Id    : Rose.Objects.Capability_Identifier;
+      Page  : System.Storage_Elements.Storage_Array;
+      Kind  : Rose.Words.Word;
+      Owner : Rose.Words.Word;
+      Thing : Rose.Words.Word_64)
       return Rose.Words.Word;
-   --  Page_Log.Entry_Last.
+   --  Page_Log.Append_Page.
 
-   procedure Move_First_Entry;
-   --  Start the log at New_First_Entry, once the entry is committed.
+   function Checksum
+     (Root : Log.Header.Log_Root_Type)
+      return Rose.Words.Word_32;
+   --  The checksum of Root, as if its Checksum field were 0.
 
-   procedure Finish_Start
-     (Last_Start : Rose.Words.Word_64;
-      Run_First  : Log_Location_Id);
-   --  After the startup scan: Last_Start is the last committed entry's
-   --  Start_Sequence, and Run_First the first entry of the run that
-   --  ends with it, in which every Start_Sequence is Last_Start or 0.
-   --  If the log's header doesn't start at Last_Start yet, because the
-   --  system stopped between writing that entry's header and the log's
-   --  (#953), move it there now: the entry is on the medium, and its
-   --  pages are all from there on.  Then set First_Restorable.
+   procedure Close_Segment;
+   --  Write the open segment's summary, and leave the open entry with no
+   --  open segment: the next append takes a new one.
 
-   procedure Fail_Entry (Problem : Problem_Type);
-   --  Leave the whole open entry out of the log, because a write to the
-   --  disk failed.
+   procedure Commit
+     (Id          : in     Rose.Objects.Capability_Identifier);
 
-   procedure Fail_Append (Problem : Problem_Type);
-   --  Fail appends until the checkpoint commits or the memory server
-   --  discards its batch.
+   procedure Commit_Root
+     (Header_Location : Log_Location_Id;
+      Success         : out Boolean);
+   --  Write the copy of the root that isn't current, naming the open
+   --  entry, whose header is at Header_Location, as the last, and freeing
+   --  the segments in Pending_Free. If it reaches the medium, it becomes
+   --  the current root.
 
-   procedure Note_Problem
-     (Problem : Problem_Type;
-      Page    : Log_Location_Id := 0);
-   --  Keep Problem for Commit to report, if it is the first.
+   procedure Create
+     (Id          : in     Rose.Objects.Capability_Identifier);
 
-   procedure Put_Problem (Problem : Problem_Type);
-   --  Write a description of Problem, with no new line.
-
-   procedure Report_Problems;
-   --  Report the failure and the other problem, if any, and forget them.
-
-   procedure Discard_After (Last : Log_Location_Id);
-   --  Drop the open entry's pages after location Last, which is at or
-   --  after its header.
-
-   procedure Fail_Checkpoint
-     (Id : Rose.Objects.Capability_Identifier);
-   --  Page_Log.Fail_Checkpoint.
+   procedure Discard_After (Keep : Natural);
+   --  Drop the open entry's pages after its first Keep, and give back
+   --  the segments that it no longer uses.
 
    procedure Discard_Pages
      (Id   : Rose.Objects.Capability_Identifier;
       From : Rose.Words.Word);
    --  Page_Log.Discard_Pages.
 
-   procedure Sync_Devices;
-   --  Return when everything written to the log devices is on the medium,
-   --  and not only in a disk's write cache (#505).
+   procedure Fail_Append (Problem : Problem_Type);
+   --  Fail appends until the checkpoint commits or the memory server
+   --  discards its batch.
+
+   procedure Fail_Checkpoint
+     (Id : Rose.Objects.Capability_Identifier);
+   --  Page_Log.Fail_Checkpoint.
+
+   procedure Fail_Entry (Problem : Problem_Type);
+   --  Leave the whole open entry out of the log, because a write to the
+   --  disk failed.
+
+   function First_Checkpoint
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Words.Word_64;
+
+   function First_Entry
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Words.Word_64;
+
+   procedure Flush;
+   --  Write the buffered pages to the disk.
+
+   function Free_Pages return Log_Location_Id;
+   --  How many pages can be appended before the log is full, leaving a
+   --  page for the open entry's header.
+
+   procedure Free_Segment
+     (Id      : Rose.Objects.Capability_Identifier;
+      Segment : Rose.Words.Word);
+   --  Page_Log.Free_Segment.
+
+   procedure Get_Space
+     (Id            : Rose.Objects.Capability_Identifier;
+      Free_Segments : out Rose.Words.Word;
+      Open_Segment  : out Rose.Words.Word;
+      Segment_Count : out Rose.Words.Word;
+      Free_Pages    : out Rose.Words.Word);
+   --  Page_Log.Get_Space.
+
+   function Has_Segment
+     (Header  : Log.Header.Entry_Header_Type;
+      Segment : Natural)
+      return Boolean;
+   --  True if Segment is one of Header's segments.
+
+   function Last_Entry
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Words.Word_64;
+
+   procedure List_Entry (Location : Log_Location_Id);
+   --  Add the entry at Location to the end of the listed entries,
+   --  dropping the oldest if the list is full.
+
+   function Load_Entry (Location : Log_Location_Id) return Boolean;
+   --  If Location is a listed entry, put its header in Cached_Header and
+   --  return True.
+
+   procedure Load_Log;
+   --  At start: read the root, and list the entries from the last one
+   --  back to the oldest that can be restored. Reset the log if there is
+   --  no valid root.
+
+   function Locate (Index : Positive) return Log_Location_Id;
+   --  The location of page Index of the entry in Cached_Header, or 0.
+
+   function Next_Entry
+     (Id       : Rose.Objects.Capability_Identifier;
+      Location : Rose.Words.Word_64)
+      return Rose.Words.Word_64;
+
+   procedure Note_Problem
+     (Problem : Problem_Type;
+      Page    : Log_Location_Id := 0);
+   --  Keep Problem for Commit to report, if it is the first.
 
    procedure Notify_Mem_Committed;
    --  Tell the memory server that an entry is committed, without
@@ -351,37 +351,15 @@ package body Log.Server is
    procedure Notify_Store_Committed;
    --  Tell the store that the entry is committed, and wait for it.
 
-   function Load_Entry (Location : Log_Location_Id) return Boolean;
-   --  If Location is a committed entry, put its header in Cached_Header
-   --  and return True.
+   procedure Open_Entry;
+   --  Open the next entry.  An entry is open from one commit to the next
+   --  (ADR 0028, section 4), so that the memory server can append pages
+   --  between checkpoints. It takes its first segment at its first
+   --  append.
 
-   function First_Entry
-     (Id : Rose.Objects.Capability_Identifier)
-      return Rose.Words.Word_64;
-
-   function Last_Entry
-     (Id : Rose.Objects.Capability_Identifier)
-      return Rose.Words.Word_64;
-
-   function First_Checkpoint
-     (Id : Rose.Objects.Capability_Identifier)
-      return Rose.Words.Word_64;
-
-   function Next_Entry
-     (Id       : Rose.Objects.Capability_Identifier;
-      Location : Rose.Words.Word_64)
-      return Rose.Words.Word_64;
-
-   function Page_Count
-     (Id       : Rose.Objects.Capability_Identifier;
-      Location : Rose.Words.Word_64)
-      return Natural;
-
-   procedure Read_Page
-     (Id       : Rose.Objects.Capability_Identifier;
-      Location : Rose.Words.Word_64;
-      Index    : Positive;
-      Page     : out System.Storage_Elements.Storage_Array);
+   function Open_Index (Location : Log_Location_Id) return Natural;
+   --  If Location is a page of the open entry, its index in the entry
+   --  from 1, and otherwise 0.
 
    type Device_Operation is (Read, Write);
 
@@ -392,10 +370,75 @@ package body Log.Server is
       Page_Count : Natural;
       Success    : out Boolean);
 
+   function Page_Count
+     (Id       : Rose.Objects.Capability_Identifier;
+      Location : Rose.Words.Word_64)
+      return Natural;
+
+   procedure Put_Problem (Problem : Problem_Type);
+   --  Write a description of Problem, with no new line.
+
    procedure Read
      (Location : Log_Location_Id;
       Addr     : System.Address;
       Success  : out Boolean);
+
+   procedure Read_Log_Page
+     (Id       : Rose.Objects.Capability_Identifier;
+      Log_Page : Rose.Words.Word;
+      Page     : out System.Storage_Elements.Storage_Array);
+   --  Page_Log.Read_Page.
+
+   procedure Read_Page
+     (Id       : Rose.Objects.Capability_Identifier;
+      Location : Rose.Words.Word_64;
+      Index    : Positive;
+      Page     : out System.Storage_Elements.Storage_Array);
+   --  Log_Reader.Read_Page.
+
+   function Readable (Location : Log_Location_Id) return Boolean;
+   --  True if Location is a page of a segment in use: a summary, or a
+   --  page that has been written.
+
+   procedure Release_Open_Segments;
+   --  Give back every segment that the open entry has taken, as when it
+   --  fails: they were never committed.
+
+   procedure Report_Problems;
+   --  Report the failure and the other problem, if any, and forget them.
+
+   procedure Report_Space;
+   --  After a commit: say once that the log has room again after it was
+   --  full, and once when the free pages go below the reserve or back
+   --  above it (#1029).
+
+   procedure Reset
+     (Id          : in     Rose.Objects.Capability_Identifier);
+
+   function Segment_Location (Segment : Natural) return Log_Location_Id;
+   --  The location of Segment's first page, its summary.
+
+   procedure Segment_Of
+     (Location : Log_Location_Id;
+      Segment  : out Natural;
+      Slot     : out Natural);
+   --  The segment that Location is in, and its page in that segment; or
+   --  Segment 0 and Slot 0 if Location is not in one.
+
+   procedure Start_Segment (Segment : Natural);
+   --  Make Segment, taken from the free ones, the open segment, as the
+   --  open entry's next segment.
+
+   procedure Sync_Devices;
+   --  Return when everything written to the log devices is on the medium,
+   --  and not only in a disk's write cache (#505).
+
+   function Take_Segment return Natural;
+   --  Take a free segment for the open entry, or return 0 if none is
+   --  free.
+
+   function Valid_Root (Root : Log.Header.Log_Root_Type) return Boolean;
+   --  True if Root is a root of this version whose checksum is right.
 
    procedure Write
      (Location : Log_Location_Id;
@@ -415,12 +458,13 @@ package body Log.Server is
          Last_Log_Device := Last_Log_Device + 1;
 
          declare
-            Client      : Block_Array_Client;
-            Block_Count : Block_Address_Type;
-            Block_Size  : Block_Size_Type;
+            Client         : Block_Array_Client;
+            Block_Count    : Block_Address_Type;
+            Block_Size     : Block_Size_Type;
             First_Location : Log_Location_Id := 0;
             Last_Location  : Log_Location_Id := 0;
             Page_Count     : Log_Location_Id := 0;
+            Segment_Count  : Natural;
          begin
             Rose.Interfaces.Storage.Block_Array.Client.Open (Client, Device);
             Rose.Interfaces.Storage.Block_Array.Client.Get_Parameters
@@ -438,6 +482,11 @@ package body Log.Server is
 
             Last_Location := First_Location + Page_Count - 1;
 
+            Segment_Count :=
+              Natural'Min
+                (Natural (Page_Count) / Segment_Pages,
+                 Log.Header.Max_Segments - Total_Segments);
+
             Log_Devices (Last_Log_Device) :=
               Log_Device_Record'
                 (Block_Count    => Block_Count,
@@ -446,7 +495,26 @@ package body Log.Server is
                    Natural'Max (1, 4096 / Natural (Block_Size)),
                  Client         => Client,
                  First_Location => First_Location,
-                 Last_Location  => Last_Location);
+                 Last_Location  => Last_Location,
+                 First_Segment  => Total_Segments,
+                 Segment_Count  => Segment_Count);
+
+            --  A device added after the log has started brings free
+            --  segments, unless the root already counted them.
+
+            for Segment in Total_Segments
+              .. Total_Segments + Segment_Count - 1
+            loop
+               if Active
+                 and then Segment
+                   >= Natural (Roots (Current_Root).Segment_Count)
+               then
+                  Free_Map (Segment) := True;
+                  Free_Count := Free_Count + 1;
+               end if;
+            end loop;
+
+            Total_Segments := Total_Segments + Segment_Count;
 
             Rose.Console_IO.Put ("log: added device ");
             Rose.Console_IO.Put (Natural (Last_Log_Device));
@@ -460,101 +528,23 @@ package body Log.Server is
             Rose.Console_IO.Put (Natural (First_Location));
             Rose.Console_IO.Put ("..");
             Rose.Console_IO.Put (Natural (Last_Location));
+            Rose.Console_IO.Put ("; ");
+            Rose.Console_IO.Put (Segment_Count);
+            Rose.Console_IO.Put (" segments");
             Rose.Console_IO.New_Line;
 
          end;
 
          if Last_Log_Device = 1 then
 
-            declare
-               use type Rose.Words.Word_64;
-               Success    : Boolean;
-               Last_Start : Rose.Words.Word_64 := 0;
-               Run_First  : Log_Location_Id := 0;
-            begin
-               Read (0, Header'Address, Success);
-               --  A header from before version 3 has no sequence number,
-               --  and its entries are of an older version, so a new log
-               --  replaces it.
+            Load_Log;
+            if not Active then
+               Rose.Console_IO.Put_Line ("log: creating new log");
+               Reset (Id);
+            end if;
 
-               if Success
-                 and then Header.Magic = Log.Header.Log_Magic
-                 and then Header.First_Sequence /= 0
-                 and then Is_Location (Header.First_Entry)
-               then
-                  Rose.Console_IO.Put_Line ("log: found valid log device");
-
-                  --  The log starts at the header's First_Entry, and each
-                  --  entry is followed by the next, with the next sequence
-                  --  number, until a page that isn't.  A header from an
-                  --  earlier lap of the log has an older sequence number.
-
-                  Next_Log_Location := Header.First_Entry;
-                  Next_Sequence := Header.First_Sequence;
-                  loop
-                     Read (Next_Log_Location, Current_Log_Header'Address,
-                           Success);
-                     exit when not Success
-                       or else not Is_Log_Entry
-                         (Next_Log_Location, Current_Log_Header,
-                          Next_Sequence);
-
-                     Rose.Console_IO.Put
-                       ("log: skipping entry at location ");
-                     Rose.Console_IO.Put (Natural (Next_Log_Location));
-                     Rose.Console_IO.New_Line;
-
-                     if First_Committed = 0 then
-                        First_Committed := Next_Log_Location;
-                        Run_First := Next_Log_Location;
-                     end if;
-                     Last_Committed := Next_Log_Location;
-
-                     --  An entry with another start begins a new run;
-                     --  one that didn't record its start (0) carries on
-                     --  the run it is in.
-
-                     declare
-                        Start : constant Rose.Words.Word_64 :=
-                                  Current_Log_Header.Start_Sequence;
-                     begin
-                        if Start /= 0 then
-                           if Last_Start /= 0 and then Start /= Last_Start
-                           then
-                              Run_First := Next_Log_Location;
-                           end if;
-                           Last_Start := Start;
-                        end if;
-                     end;
-
-                     Next_Log_Location :=
-                       Next_Location (Current_Log_Header.Log_Last);
-                     Next_Sequence := Next_Sequence + 1;
-
-                     if Next_Log_Location = Header.First_Entry then
-                        Rose.Console_IO.Put_Line ("log: log is full");
-                        exit;
-                     end if;
-                  end loop;
-
-                  Rose.Console_IO.Put
-                    ("log: next log at location ");
-                  Rose.Console_IO.Put (Natural (Next_Log_Location));
-                  Rose.Console_IO.New_Line;
-
-                  Finish_Start (Last_Start, Run_First);
-
-               else
-
-                  Rose.Console_IO.Put_Line ("log: creating new log");
-                  Reset (Id);
-
-               end if;
-
-               Active := True;
-               Open_Entry;
-
-            end;
+            Active := True;
+            Open_Entry;
 
             declare
                use Rose.Interfaces.Checkpoints.Kernel_Log.Server;
@@ -587,7 +577,12 @@ package body Log.Server is
    begin
       --  A failed entry has said so already, and is left out when the
       --  checkpoint commits.
-      if Append_Data (Data) = 0 then
+      if Append_Data
+        (Data,
+         (Kind  => Rose.Checkpoints.Tag_Tables,
+          Owner => Rose.Checkpoints.Tables_Of_Kernel,
+          Item  => Open_Header.Sequence)) = 0
+      then
          null;
       end if;
    end Append;
@@ -599,64 +594,101 @@ package body Log.Server is
    procedure Append_Batch
      (Id    : Rose.Objects.Capability_Identifier;
       Pages : System.Storage_Elements.Storage_Array;
-      First : out Rose.Words.Word;
-      Wrap  : out Rose.Words.Word)
+      First : out Rose.Words.Word)
    is
       pragma Unreferenced (Id);
       use System.Storage_Elements;
-      use type Rose.Words.Word;
       Count : constant Storage_Count := Pages'Length / Log_Page_Size;
-      Start : constant Log_Location_Id := Current_Log_Header.Log_Last;
+      Start : constant Natural := Natural (Open_Header.Page_Count);
       --  Where the batch is dropped back to if an append fails.
       Location : Log_Location_Id;
    begin
       First := 0;
-      Wrap := 0;
 
       --  A checkpoint being written owns the end of the entry, and the
       --  memory server's batch waits for the next one. That is not a
       --  problem to report.
 
-      if not Writing or else Checkpoint_Mark /= 0 then
+      if not Writing or else Checkpoint_Started then
          return;
       end if;
 
-      if Count = 0 or else Pages'Length mod Log_Page_Size /= 0 then
+      if Count = 0 or else Count > Usable_Pages
+        or else Pages'Length mod Log_Page_Size /= 0
+      then
          Note_Problem (Bad_Page_Size);
          return;
       end if;
 
-      for Index in 0 .. Count - 1 loop
-         Location :=
-           Append_Data
-             (Pages (Pages'First + Index * Log_Page_Size
-                     .. Pages'First + (Index + 1) * Log_Page_Size - 1));
+      --  A batch never spans two segments, so that its pages are at
+      --  consecutive locations.
 
-         if Location = 0 then
+      if Open_Segment /= 0
+        and then Usable_Pages - Open_Slot < Natural (Count)
+      then
+         Close_Segment;
+      end if;
 
-            --  As Discard_Pages does: the batch is dropped, and its
-            --  failure fails nothing else, unless a write to the disk
-            --  failed, which fails the entry.
+      declare
+         Batch_Header : constant Rose.Checkpoints.Header_Page
+           with Import, Address => Pages'Address;
+      begin
+         for Index in 0 .. Count - 1 loop
+            declare
+               Tag : Rose.Checkpoints.Log_Tag :=
+                       (Kind  => Rose.Checkpoints.Tag_Listing,
+                        Owner => 0,
+                        Item  => 0);
+            begin
+               if Index > 0
+                 and then Rose.Words.Word_32 (Index) <= Batch_Header.Count
+               then
+                  declare
+                     Reference : Rose.Checkpoints.Page_Reference renames
+                                   Batch_Header.Pages
+                                     (Rose.Words.Word_32 (Index));
+                  begin
+                     Tag :=
+                       (Kind  => Rose.Checkpoints.Tag_Process_Page,
+                        Owner => Rose.Words.Word_32 (Reference.Process),
+                        Item  => Rose.Words.Word_64 (Reference.Page));
+                  end;
+               elsif Index > 0 then
+                  Tag := (Kind  => Rose.Checkpoints.Tag_Process_Page,
+                          Owner => 0,
+                          Item  => 0);
+               end if;
 
-            if Writing then
-               Discard_After (Start);
+               Location :=
+                 Append_Data
+                   (Pages (Pages'First + Index * Log_Page_Size
+                           .. Pages'First + (Index + 1) * Log_Page_Size - 1),
+                    Tag);
+            end;
+
+            if Location = 0 then
+
+               --  As Discard_Pages does: the batch is dropped, and its
+               --  failure fails nothing else, unless a write to the disk
+               --  failed, which fails the entry.
+
+               if Writing and then not Entry_Failed then
+                  Discard_After (Start);
+               end if;
+               if Append_Failed and then not Entry_Failed then
+                  Note_Problem (Failure);
+                  Failure := No_Problem;
+                  Append_Failed := False;
+               end if;
+               First := 0;
+               return;
             end if;
-            if Append_Failed and then not Entry_Failed then
-               Note_Problem (Failure);
-               Failure := No_Problem;
-               Append_Failed := False;
-            end if;
-            First := 0;
-            Wrap := 0;
-            return;
-         end if;
 
-         if Index = 0 then
-            First := Rose.Words.Word (Location);
-         elsif Location = 1 and then Wrap = 0 then
-            Wrap := Rose.Words.Word (Index);
-         end if;
-      end loop;
+            if Index = 0 then
+               First := Rose.Words.Word (Location);
+            end if;
+         end loop;
+      end;
    end Append_Batch;
 
    -----------------
@@ -664,9 +696,11 @@ package body Log.Server is
    -----------------
 
    function Append_Data
-     (Data : System.Storage_Elements.Storage_Array)
+     (Data : System.Storage_Elements.Storage_Array;
+      Tag  : Rose.Checkpoints.Log_Tag)
       return Log_Location_Id
    is
+      Location : Log_Location_Id;
    begin
       if not Writing then
          Note_Problem (No_Open_Entry);
@@ -682,47 +716,76 @@ package body Log.Server is
          return 0;
       end if;
 
-      declare
-         Location : constant Log_Location_Id :=
-                      Next_Location (Current_Log_Header.Log_Last);
-      begin
-         --  The space from the log's first entry on is still in use.
+      --  The entry's header needs a page when it commits: the last page
+      --  of the open segment, if no segment is free, is kept for it.
 
-         if Location = Header.First_Entry then
-            Fail_Append (Log_Full);
-            return 0;
-         end if;
+      if Open_Segment /= 0
+        and then Open_Slot = Usable_Pages - 1
+        and then Free_Count = 0
+      then
+         Fail_Append (Log_Full);
+         return 0;
+      end if;
 
-         Current_Log_Header.Log_Last := Location;
-
-         --  The buffer is written to the disk in one go, so its pages
-         --  have to be next to each other on one device: not on both
-         --  sides of where the log wraps around.
-
-         if Page_Buffer_Last = Log_Page_Buffer_Count
-           or else (Page_Buffer_Last > 0
-                    and then
-                      (Location
-                       /= Page_Buffer_Loc
-                       + Log_Location_Id (Page_Buffer_Last)
-                       or else Get_Device_Index (Location)
-                       /= Get_Device_Index (Page_Buffer_Loc)))
-         then
-            Flush;
+      if Open_Segment = 0 or else Open_Slot = Usable_Pages then
+         if Open_Segment /= 0 then
+            Close_Segment;
             if Entry_Failed then
                return 0;
             end if;
          end if;
 
-         if Page_Buffer_Last = 0 then
-            Page_Buffer_Loc := Location;
+         declare
+            Segment : constant Natural := Take_Segment;
+         begin
+            if Segment = 0 then
+               Fail_Append (Log_Full);
+               return 0;
+            end if;
+
+            if Natural (Open_Header.Segment_Count)
+              = Log.Header.Max_Entry_Segments
+            then
+               Free_Map (Segment) := True;
+               Free_Count := Free_Count + 1;
+               Fail_Append (Entry_Too_Long);
+               return 0;
+            end if;
+
+            Start_Segment (Segment);
+         end;
+      end if;
+
+      Open_Slot := Open_Slot + 1;
+      Location := Segment_Location (Open_Segment)
+        + Log_Location_Id (Open_Slot);
+      Open_Summary.Tags (Rose.Words.Word_32 (Open_Slot)) := Tag;
+      Open_Header.Segments (Natural (Open_Header.Segment_Count)) :=
+        Make_Entry (Open_Segment, Open_Slot);
+      Open_Header.Page_Count := Open_Header.Page_Count + 1;
+
+      --  The buffer is written to the disk in one go, so its pages have
+      --  to be next to each other in one segment.
+
+      if Page_Buffer_Last = Log_Page_Buffer_Count
+        or else (Page_Buffer_Last > 0
+                 and then Location
+                   /= Page_Buffer_Loc + Log_Location_Id (Page_Buffer_Last))
+      then
+         Flush;
+         if Entry_Failed then
+            return 0;
          end if;
-      end;
+      end if;
+
+      if Page_Buffer_Last = 0 then
+         Page_Buffer_Loc := Location;
+      end if;
 
       Page_Buffer_Last := Page_Buffer_Last + 1;
       Page_Buffer (Page_Buffer_Last) := Data;
 
-      return Current_Log_Header.Log_Last;
+      return Location;
    end Append_Data;
 
    -----------------
@@ -730,16 +793,73 @@ package body Log.Server is
    -----------------
 
    function Append_Page
-     (Id   : Rose.Objects.Capability_Identifier;
-      Page : System.Storage_Elements.Storage_Array)
+     (Id    : Rose.Objects.Capability_Identifier;
+      Page  : System.Storage_Elements.Storage_Array;
+      Kind  : Rose.Words.Word;
+      Owner : Rose.Words.Word;
+      Thing : Rose.Words.Word_64)
       return Rose.Words.Word
    is
       pragma Unreferenced (Id);
    begin
       --  A log page fits in a word: a partition of 2 ** 32 pages would be
       --  16 TiB.
-      return Rose.Words.Word (Append_Data (Page));
+      return Rose.Words.Word
+        (Append_Data
+           (Page,
+            (Kind  => Rose.Checkpoints.Log_Tag_Kind (Kind),
+             Owner => Owner,
+             Item  => Thing)));
    end Append_Page;
+
+   --------------
+   -- Checksum --
+   --------------
+
+   function Checksum
+     (Root : Log.Header.Log_Root_Type)
+      return Rose.Words.Word_32
+   is
+      Count : constant := Log_Page_Size / 4;
+      type Word_Array is array (1 .. Count) of Rose.Words.Word_32;
+      Words : constant Word_Array
+        with Import, Address => Root'Address;
+      Checksum_Word : constant := 16;
+      --  Checksum is the 16th word: after 60 bytes of other fields.
+      Hash : Rose.Words.Word_32 := 16#811C_9DC5#;
+   begin
+      --  FNV-1a over the page's words, which needs no 64-bit division.
+      for Index in Words'Range loop
+         Hash := (Hash xor (if Index = Checksum_Word then 0
+                            else Words (Index)))
+           * 16#0100_0193#;
+      end loop;
+      return Hash;
+   end Checksum;
+
+   -------------------
+   -- Close_Segment --
+   -------------------
+
+   procedure Close_Segment is
+      Success : Boolean;
+   begin
+      if Open_Segment = 0 then
+         return;
+      end if;
+
+      Flush;
+      if not Entry_Failed then
+         Write (Segment_Location (Open_Segment), Open_Summary'Address,
+                Success);
+         if not Success then
+            Fail_Entry (Cannot_Write_Pages);
+         end if;
+      end if;
+
+      Open_Segment := 0;
+      Open_Slot := 0;
+   end Close_Segment;
 
    ------------
    -- Commit --
@@ -749,6 +869,7 @@ package body Log.Server is
      (Id          : in     Rose.Objects.Capability_Identifier)
    is
       pragma Unreferenced (Id);
+      Freed : constant Boolean := Pending_Count > 0;
    begin
 
       if not Writing then
@@ -764,7 +885,7 @@ package body Log.Server is
       --  disk that failed still fails the whole entry.
 
       if Append_Failed and then not Entry_Failed then
-         if Checkpoint_Mark = 0 then
+         if not Checkpoint_Started then
             Fail_Entry (No_Checkpoint_Started);
          else
             declare
@@ -775,15 +896,15 @@ package body Log.Server is
             begin
                Discard_After (Checkpoint_Mark);
                Append_Failed := False;
+               Checkpoint_Started := False;
                Checkpoint_Mark := 0;
-               New_First_Entry := 0;
+               Pending_Free := (others => False);
+               Pending_Count := 0;
                Report_Problems;
                if not Repeated then
                   Rose.Console_IO.Put
                     ("log: checkpoint not committed; the open entry keeps ");
-                  Rose.Console_IO.Put
-                    (Natural (Current_Log_Header.Log_Last
-                     - Current_Log_Header.Log_First + 1));
+                  Rose.Console_IO.Put (Natural (Open_Header.Page_Count));
                   Rose.Console_IO.Put_Line (" pages");
                end if;
             end;
@@ -791,66 +912,92 @@ package body Log.Server is
          end if;
       end if;
 
-      --  The entry's pages go to the disk before its header, so that a
-      --  header is only ever found with all of its pages.  A disk can
-      --  report a write complete while it is still in its write cache, and
-      --  write the cache in any order, so the pages are flushed to the
-      --  medium before the header is written, and the header before the
-      --  entry counts as committed (#505).
+      --  The entry's header goes in the page after its last, in a new
+      --  segment if the open one is full. Append_Data always leaves room
+      --  for it.
 
-      if not Entry_Failed then
-         Flush;
-         Sync_Devices;
+      if not Entry_Failed
+        and then (Open_Segment = 0 or else Open_Slot = Usable_Pages)
+      then
+         Close_Segment;
+         if not Entry_Failed then
+            declare
+               Segment : constant Natural := Take_Segment;
+            begin
+               if Segment = 0
+                 or else Natural (Open_Header.Segment_Count)
+                   = Log.Header.Max_Entry_Segments
+               then
+                  if Segment /= 0 then
+                     Free_Map (Segment) := True;
+                     Free_Count := Free_Count + 1;
+                  end if;
+                  Fail_Entry (Log_Full);
+               else
+                  Start_Segment (Segment);
+               end if;
+            end;
+         end if;
       end if;
+
+      --  The entry's pages, its last summary and its header go to the
+      --  disk before the root that names it, so that the root only ever
+      --  names an entry that is all there. A disk can report a write
+      --  complete while it is still in its write cache, and write the
+      --  cache in any order, so they are flushed to the medium first,
+      --  and the root is too, before the entry counts as committed
+      --  (#505).
 
       if not Entry_Failed then
          declare
-            use type Rose.Words.Word_64;
-            Success : Boolean;
+            Header_Slot     : constant Natural := Open_Slot + 1;
+            Header_Location : constant Log_Location_Id :=
+                                Segment_Location (Open_Segment)
+                                + Log_Location_Id (Header_Slot);
+            Success         : Boolean;
          begin
-            --  The entry records where the log starts once it is
-            --  committed: a restore can use it only while the log starts
-            --  there (#953).
+            Open_Summary.Tags (Rose.Words.Word_32 (Header_Slot)) :=
+              (Kind  => Rose.Checkpoints.Tag_Entry_Header,
+               Owner => 0,
+               Item  => Open_Header.Sequence);
 
-            Current_Log_Header.Start_Sequence :=
-              (if New_First_Entry /= 0
-               then New_First_Sequence
-               else Header.First_Sequence);
+            Open_Header.Start_Sequence :=
+              (if Freed then Open_Header.Sequence
+               else Roots (Current_Root).Oldest_Sequence);
 
-            Write (Next_Log_Location, Current_Log_Header'Address, Success);
-            if Success then
-               Sync_Devices;
-               if First_Committed = 0 then
-                  First_Committed := Next_Log_Location;
+            Flush;
+            if not Entry_Failed then
+               Write (Segment_Location (Open_Segment),
+                      Open_Summary'Address, Success);
+               if Success then
+                  Write (Header_Location, Open_Header'Address, Success);
                end if;
-               if First_Restorable = 0 then
-                  First_Restorable := Next_Log_Location;
+               if Success then
+                  Sync_Devices;
+                  Commit_Root (Header_Location, Success);
                end if;
-               Last_Committed := Next_Log_Location;
-               Next_Log_Location :=
-                 Next_Location (Current_Log_Header.Log_Last);
-               Next_Sequence := Next_Sequence + 1;
-            else
-               Fail_Entry (Cannot_Write_Header);
+               if not Success then
+                  Fail_Entry (Cannot_Write_Header);
+               end if;
+            end if;
+
+            if not Entry_Failed then
+               Last_Header := Open_Header;
+               if Freed then
+                  Listed := 0;
+               end if;
+               List_Entry (Header_Location);
+               Cached_Location := 0;
             end if;
          end;
       end if;
 
-      --  The log's header moves its first entry only once the entry is
-      --  on the medium, so a crash before then leaves the log starting
-      --  where it did, and nothing has been overwritten yet.  A crash
-      --  between the two writes leaves an entry that starts later than
-      --  the log's header, and the next startup finishes the move
-      --  (Finish_Start).  From then on, the entries before this one can't
-      --  be restored.
-
-      if not Entry_Failed and then New_First_Entry /= 0 then
-         Move_First_Entry;
-         if Header.First_Entry = New_First_Entry then
-            First_Restorable := Last_Committed;
-         end if;
+      if Entry_Failed then
+         Release_Open_Segments;
       end if;
-      New_First_Entry := 0;
+
+      Pending_Free := (others => False);
+      Pending_Count := 0;
 
       Report_Problems;
 
@@ -862,6 +1009,7 @@ package body Log.Server is
 
       Page_Buffer_Last := 0;
       Writing := False;
+      Checkpoint_Started := False;
 
       --  The store holds the space it freed before the checkpoint until
       --  the entry is committed (ADR 0038, section 6).  It is told here,
@@ -873,8 +1021,7 @@ package body Log.Server is
       end if;
 
       --  The next entry opens now, not when the next checkpoint starts,
-      --  so that the memory server can append to it in between. After a
-      --  failed entry, it starts where that one did.
+      --  so that the memory server can append to it in between.
 
       Open_Entry;
 
@@ -888,6 +1035,59 @@ package body Log.Server is
       end if;
 
    end Commit;
+
+   -----------------
+   -- Commit_Root --
+   -----------------
+
+   procedure Commit_Root
+     (Header_Location : Log_Location_Id;
+      Success         : out Boolean)
+   is
+      Next : constant Root_Index := 1 - Current_Root;
+      Root : Log.Header.Log_Root_Type renames Roots (Next);
+      Old  : Log.Header.Log_Root_Type renames Roots (Current_Root);
+   begin
+      Root.Magic := Log.Header.Root_Magic;
+      Root.Version := Log_Version;
+      Root.Copy := Rose.Words.Word_32 (Next);
+      Root.Generation := Old.Generation;
+      Root.Sequence := Old.Sequence + 1;
+      Root.Last_Entry := Header_Location;
+      Root.Last_Sequence := Open_Header.Sequence;
+      Root.Oldest_Sequence := Open_Header.Start_Sequence;
+      Root.Segment_Count := Rose.Words.Word_32 (Total_Segments);
+
+      --  The open entry's segments were taken from Free_Map, so it is
+      --  the new root's map once the segments to be freed are added.
+
+      Root.Free := Free_Map;
+      for Segment in 1 .. Total_Segments - 1 loop
+         if Pending_Free (Segment) then
+            Root.Free (Segment) := True;
+         end if;
+      end loop;
+
+      Root.Checksum := Checksum (Root);
+
+      Write (Log_Location_Id (Next), Root'Address, Success);
+      if not Success then
+         return;
+      end if;
+
+      Sync_Devices;
+      Current_Root := Next;
+
+      --  The segments are free once the root that frees them is on the
+      --  medium.
+
+      for Segment in 1 .. Total_Segments - 1 loop
+         if Pending_Free (Segment) then
+            Free_Map (Segment) := True;
+            Free_Count := Free_Count + 1;
+         end if;
+      end loop;
+   end Commit_Root;
 
    ------------
    -- Create --
@@ -918,7 +1118,8 @@ package body Log.Server is
       --  here is one that it never discarded, and this checkpoint fails
       --  too.
 
-      Checkpoint_Mark := Current_Log_Header.Log_Last;
+      Checkpoint_Started := True;
+      Checkpoint_Mark := Natural (Open_Header.Page_Count);
 
       if Append_Failed then
          Note_Problem (Unreported_Failed_Append);
@@ -980,15 +1181,14 @@ package body Log.Server is
          Read_Page      => Read_Page'Access);
 
       Rose.Interfaces.Checkpoints.Page_Log.Server.Attach_Interface
-        (Server_Context => Log_Server,
-         Append_Page    => Append_Page'Access,
-         Append_Batch   => Append_Batch'Access,
-         Read_Page      => Read_Log_Page'Access,
+        (Server_Context  => Log_Server,
+         Append_Page     => Append_Page'Access,
+         Append_Batch    => Append_Batch'Access,
+         Read_Page       => Read_Log_Page'Access,
          Fail_Checkpoint => Fail_Checkpoint'Access,
-         Discard_Pages  => Discard_Pages'Access,
-         Free_Before    => Free_Before'Access,
-         Get_Space      => Get_Space'Access,
-         Entry_Last     => Entry_Last'Access);
+         Discard_Pages   => Discard_Pages'Access,
+         Free_Segment    => Free_Segment'Access,
+         Get_Space       => Get_Space'Access);
 
       for Page of Page_Buffer loop
          for Element of Page loop
@@ -1002,32 +1202,105 @@ package body Log.Server is
    -- Discard_After --
    -------------------
 
-   procedure Discard_After (Last : Log_Location_Id) is
-      Start : constant Log_Location_Id := Next_Log_Location;
-      --  The open entry's header.  Its pages are compared by how far
-      --  they are from it, since they can wrap around.
+   procedure Discard_After (Keep : Natural) is
+      Segment_Index : Natural := 0;
+      Before        : Natural := 0;
+      --  The segment of the open entry that holds its page Keep, and how
+      --  many of the entry's pages come before that segment.
    begin
-      if Distance (Start, Last)
-        >= Distance (Start, Current_Log_Header.Log_Last)
-      then
+      if Keep >= Natural (Open_Header.Page_Count) then
          return;
       end if;
 
-      Current_Log_Header.Log_Last := Last;
-
-      --  The buffer holds the entry's pages from Page_Buffer_Loc to its
-      --  last, next to each other on the disk.  Pages after Last that
-      --  were already written stay on the disk until later pages
-      --  overwrite them: nothing reads them, since the entry's header is
-      --  written last and names its end.
-
-      if Page_Buffer_Last = 0 then
-         null;
-      elsif Distance (Start, Last) < Distance (Start, Page_Buffer_Loc) then
-         Page_Buffer_Last := 0;
-      else
-         Page_Buffer_Last := Page_Buffer_Count (Last - Page_Buffer_Loc + 1);
+      if Keep > 0 then
+         for Index in 1 .. Natural (Open_Header.Segment_Count) loop
+            declare
+               Count : constant Natural :=
+                         Count_Of_Entry (Open_Header.Segments (Index));
+            begin
+               if Keep <= Before + Count then
+                  Segment_Index := Index;
+                  exit;
+               end if;
+               Before := Before + Count;
+            end;
+         end loop;
       end if;
+
+      --  The segments after it were taken since the last commit, so
+      --  nothing on the medium names them: they are free again at once.
+
+      for Index in Segment_Index + 1
+        .. Natural (Open_Header.Segment_Count)
+      loop
+         declare
+            Segment : constant Natural :=
+                        Segment_Of_Entry (Open_Header.Segments (Index));
+         begin
+            Free_Map (Segment) := True;
+            Free_Count := Free_Count + 1;
+            Open_Header.Segments (Index) := 0;
+         end;
+      end loop;
+
+      Open_Header.Segment_Count := Rose.Words.Word_32 (Segment_Index);
+      Open_Header.Page_Count := Rose.Words.Word_64 (Keep);
+
+      if Segment_Index = 0 then
+         Open_Segment := 0;
+         Open_Slot := 0;
+         Page_Buffer_Last := 0;
+         return;
+      end if;
+
+      declare
+         Segment : constant Natural :=
+                     Segment_Of_Entry (Open_Header.Segments (Segment_Index));
+         Count   : constant Natural := Keep - Before;
+         Success : Boolean;
+      begin
+         --  A segment that was closed has its summary on the disk, and
+         --  becomes the open segment again.
+
+         if Segment /= Open_Segment then
+            Page_Buffer_Last := 0;
+            Read (Segment_Location (Segment), Open_Summary'Address,
+                  Success);
+            if not Success then
+               Fail_Entry (Cannot_Write_Pages);
+            end if;
+            Open_Segment := Segment;
+         end if;
+
+         Open_Slot := Count;
+         Open_Header.Segments (Segment_Index) := Make_Entry (Segment, Count);
+         for Slot in Count + 1 .. Usable_Pages loop
+            Open_Summary.Tags (Rose.Words.Word_32 (Slot)) :=
+              (Kind => Rose.Checkpoints.Tag_Unused, Owner => 0, Item => 0);
+         end loop;
+
+         --  The buffer holds pages of the open segment only. Pages after
+         --  Keep that were written already stay on the disk until later
+         --  pages overwrite them: nothing reads them, since the summary
+         --  and the entry's header are written later, and name its end.
+
+         if Page_Buffer_Last > 0 then
+            declare
+               Last : constant Log_Location_Id :=
+                        Segment_Location (Segment)
+                        + Log_Location_Id (Count);
+            begin
+               if Page_Buffer_Loc > Last then
+                  Page_Buffer_Last := 0;
+               elsif Page_Buffer_Loc + Log_Location_Id (Page_Buffer_Last)
+                 > Last + 1
+               then
+                  Page_Buffer_Last :=
+                    Page_Buffer_Count (Last - Page_Buffer_Loc + 1);
+               end if;
+            end;
+         end if;
+      end;
    end Discard_After;
 
    -------------------
@@ -1049,21 +1322,24 @@ package body Log.Server is
       --  During a checkpoint, a failed append fails the checkpoint, and
       --  only Commit rolls it back.
 
-      if Checkpoint_Mark /= 0 then
+      if Checkpoint_Started then
          Note_Problem (Discard_During_Checkpoint);
          return;
       end if;
 
       if Location /= 0 then
-         if Location = Next_Log_Location
-           or else not In_Range
-             (Location, Next_Log_Location, Current_Log_Header.Log_Last)
-         then
-            Note_Problem (Bad_Discard, Location);
-            return;
-         end if;
+         declare
+            Index : constant Natural := Open_Index (Location);
+         begin
+            if Index = 0 then
+               Note_Problem (Bad_Discard, Location);
+               return;
+            end if;
 
-         Discard_After (Previous_Location (Location));
+            if not Entry_Failed then
+               Discard_After (Index - 1);
+            end if;
+         end;
       end if;
 
       --  After a failed write to the disk, the entry stays failed.
@@ -1077,25 +1353,6 @@ package body Log.Server is
 
       Append_Failed := False;
    end Discard_Pages;
-
-   ----------------
-   -- Entry_Last --
-   ----------------
-
-   function Entry_Last
-     (Id     : Rose.Objects.Capability_Identifier;
-      Header : Rose.Words.Word)
-      return Rose.Words.Word
-   is
-      pragma Unreferenced (Id);
-      Location : constant Log_Location_Id := Log_Location_Id (Header);
-   begin
-      if Is_Location (Location) and then Load_Entry (Location) then
-         return Rose.Words.Word (Cached_Header.Log_Last);
-      else
-         return 0;
-      end if;
-   end Entry_Last;
 
    -----------------
    -- Fail_Append --
@@ -1120,7 +1377,7 @@ package body Log.Server is
    is
       pragma Unreferenced (Id);
    begin
-      if Writing and then Checkpoint_Mark /= 0 then
+      if Writing and then Checkpoint_Started then
          Fail_Append (Failed_By_Memory_Server);
       else
          Note_Problem (No_Checkpoint_To_Fail);
@@ -1139,116 +1396,6 @@ package body Log.Server is
       end if;
    end Fail_Entry;
 
-   ----------------
-   -- Find_Entry --
-   ----------------
-
-   function Find_Entry
-     (Location : Log_Location_Id;
-      Found    : out Log_Location_Id;
-      Sequence : out Rose.Words.Word_64)
-      return Boolean
-   is
-      use type Rose.Words.Word_64;
-   begin
-      Found := 0;
-      Sequence := 0;
-
-      if not Is_Location (Location) then
-         return False;
-      end if;
-
-      if Writing and then not Entry_Failed
-        and then In_Range
-          (Location, Next_Log_Location, Current_Log_Header.Log_Last)
-      then
-         Found := Next_Log_Location;
-         Sequence := Next_Sequence;
-         return True;
-      end if;
-
-      if First_Committed = 0 then
-         return False;
-      end if;
-
-      declare
-         Current          : Log_Location_Id := First_Committed;
-         Current_Sequence : Rose.Words.Word_64 := Header.First_Sequence;
-      begin
-         while Load_Entry (Current) loop
-            if In_Range (Location, Current, Cached_Header.Log_Last) then
-               Found := Current;
-               Sequence := Current_Sequence;
-               return True;
-            end if;
-
-            exit when Current = Last_Committed;
-            Current := Next_Location (Cached_Header.Log_Last);
-            Current_Sequence := Current_Sequence + 1;
-         end loop;
-      end;
-
-      return False;
-   end Find_Entry;
-
-   ------------------
-   -- Finish_Start --
-   ------------------
-
-   procedure Finish_Start
-     (Last_Start : Rose.Words.Word_64;
-      Run_First  : Log_Location_Id)
-   is
-      use type Rose.Words.Word_64;
-   begin
-      First_Restorable := 0;
-      if Last_Committed = 0 then
-         return;
-      end if;
-
-      --  The last entry's start is between the header's and the last
-      --  entry itself if the header's write was cut short; anything else
-      --  is not a start that this log can move to.
-
-      if Last_Start > Header.First_Sequence
-        and then Last_Start < Next_Sequence
-      then
-         declare
-            Location : Log_Location_Id := First_Committed;
-            Sequence : Rose.Words.Word_64 := Header.First_Sequence;
-         begin
-            while Sequence /= Last_Start loop
-               exit when not Load_Entry (Location);
-               Location := Next_Location (Cached_Header.Log_Last);
-               Sequence := Sequence + 1;
-            end loop;
-
-            if Sequence = Last_Start then
-               New_First_Entry := Location;
-               New_First_Sequence := Last_Start;
-               Move_First_Entry;
-               New_First_Entry := 0;
-               Rose.Console_IO.Put
-                 ("log: the last entry's commit had moved the start to ");
-               Rose.Console_IO.Put (Natural (Header.First_Entry));
-               Rose.Console_IO.New_Line;
-               Report_Problems;
-            end if;
-         end;
-      end if;
-
-      --  The run's entries name pages from their start on, which are
-      --  still in the log if the log starts there or before.  An entry
-      --  before the run has an earlier start, which may have been freed.
-
-      if Last_Start = 0 or else Last_Start >= Header.First_Sequence then
-         First_Restorable := Run_First;
-      else
-         Rose.Console_IO.Put_Line
-           ("log: the last entry needs entries that were freed");
-      end if;
-   end Finish_Start;
-
    ----------------------
    -- First_Checkpoint --
    ----------------------
@@ -1257,9 +1404,10 @@ package body Log.Server is
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Words.Word_64
    is
-      pragma Unreferenced (Id);
    begin
-      return Rose.Words.Word_64 (First_Restorable);
+      --  Every listed entry can be restored: the list starts at the
+      --  root's Oldest_Sequence.
+      return First_Entry (Id);
    end First_Checkpoint;
 
    -----------------
@@ -1272,7 +1420,7 @@ package body Log.Server is
    is
       pragma Unreferenced (Id);
    begin
-      return Rose.Words.Word_64 (First_Committed);
+      return (if Listed = 0 then 0 else Rose.Words.Word_64 (Entry_List (1)));
    end First_Entry;
 
    -----------
@@ -1282,16 +1430,6 @@ package body Log.Server is
    procedure Flush is
    begin
       if Page_Buffer_Last > 0 then
-         --  Rose.Console_IO.Put ("log: writing ");
-         --  Rose.Console_IO.Put (Natural (Page_Buffer_Last));
-         --  Rose.Console_IO.Put (" page");
-         --  if Page_Buffer_Last /= 1 then
-         --     Rose.Console_IO.Put ("s");
-         --  end if;
-         --  Rose.Console_IO.Put (": location ");
-         --  Rose.Console_IO.Put (Natural (Page_Buffer_Loc));
-         --  Rose.Console_IO.New_Line;
-
          declare
             Success : Boolean;
          begin
@@ -1306,132 +1444,87 @@ package body Log.Server is
                Fail_Entry (Cannot_Write_Pages);
             end if;
          end;
-
-         --  Rose.Console_IO.Put_Line ("done");
-
       end if;
    end Flush;
-
-   -----------------
-   -- Free_Before --
-   -----------------
-
-   procedure Free_Before
-     (Id       : Rose.Objects.Capability_Identifier;
-      Log_Page : Rose.Words.Word)
-   is
-      pragma Unreferenced (Id);
-      Location : constant Log_Location_Id := Log_Location_Id (Log_Page);
-      Found    : Log_Location_Id;
-      Sequence : Rose.Words.Word_64;
-   begin
-      if not Find_Entry (Location, Found, Sequence) then
-         Note_Problem (Bad_Free, Location);
-      elsif Found = Header.First_Entry then
-         New_First_Entry := 0;
-      else
-         New_First_Entry := Found;
-         New_First_Sequence := Sequence;
-      end if;
-   end Free_Before;
 
    ----------------
    -- Free_Pages --
    ----------------
 
    function Free_Pages return Log_Location_Id is
-      Last_Used : constant Log_Location_Id :=
-                    (if Writing then Current_Log_Header.Log_Last
-                     else Previous_Location (Next_Log_Location));
-      --  The open entry's last page, or before where the next entry's
-      --  header goes.
+      Pages : constant Natural :=
+                Free_Count * Usable_Pages
+                + (if Open_Segment = 0 then 0
+                   else Usable_Pages - Open_Slot);
    begin
-      if Last_Log_Device = 0 then
+      if Last_Log_Device = 0 or else Pages = 0 then
          return 0;
-      elsif First_Committed = 0 then
-
-         --  Nothing is committed: only the open entry is in use.
-
-         return (if Writing
-                 then Last_Location - 1
-                   - Distance (Next_Log_Location, Last_Used)
-                 else Last_Location);
-      else
-
-         --  From the page after the last one in use up to the log's
-         --  first entry, which an append never reaches.
-
-         declare
-            Gap : constant Log_Location_Id :=
-                    Distance (Last_Used, Header.First_Entry);
-         begin
-            return (if Gap = 0 then 0 else Gap - 1);
-         end;
       end if;
+
+      --  A page for the open entry's header.
+      return Log_Location_Id (Pages - 1);
    end Free_Pages;
 
-   ----------------------
-   -- Get_Device_Index --
-   ----------------------
+   ------------------
+   -- Free_Segment --
+   ------------------
 
-   function Get_Device_Index
-     (Location : Log_Location_Id)
-      return Log_Device_Count
+   procedure Free_Segment
+     (Id      : Rose.Objects.Capability_Identifier;
+      Segment : Rose.Words.Word)
    is
+      pragma Unreferenced (Id);
+      S : constant Natural := Natural (Segment);
    begin
-      for Index in 1 .. Last_Log_Device loop
-         if Location <= Log_Devices (Index).Last_Location then
-            return Index;
-         end if;
-      end loop;
-      Rose.Console_IO.Put ("log: no device for location ");
-      Rose.Console_IO.Put (Natural (Location));
-      Rose.Console_IO.New_Line;
-
-      return 0;
-   end Get_Device_Index;
+      if S = 0 or else S >= Total_Segments
+        or else Free_Map (S)
+        or else Has_Segment (Open_Header, S)
+        or else (Roots (Current_Root).Last_Entry /= 0
+                 and then Has_Segment (Last_Header, S))
+      then
+         Note_Problem (Bad_Free, Log_Location_Id (Segment));
+      elsif not Pending_Free (S) then
+         Pending_Free (S) := True;
+         Pending_Count := Pending_Count + 1;
+      end if;
+   end Free_Segment;
 
    ---------------
    -- Get_Space --
    ---------------
 
    procedure Get_Space
-     (Id    : Rose.Objects.Capability_Identifier;
-      First : out Rose.Words.Word;
-      Open  : out Rose.Words.Word;
-      Last  : out Rose.Words.Word;
-      Free  : out Rose.Words.Word)
+     (Id            : Rose.Objects.Capability_Identifier;
+      Free_Segments : out Rose.Words.Word;
+      Open_Segment  : out Rose.Words.Word;
+      Segment_Count : out Rose.Words.Word;
+      Free_Pages    : out Rose.Words.Word)
    is
       pragma Unreferenced (Id);
    begin
-      Open := (if Writing then Rose.Words.Word (Next_Log_Location) else 0);
-      First :=
-        (if First_Committed = 0 then Open
-         else Rose.Words.Word (First_Committed));
-      Last := Rose.Words.Word (Last_Location);
-      Free := Rose.Words.Word (Free_Pages);
+      Free_Segments := Rose.Words.Word (Free_Count);
+      Open_Segment := Rose.Words.Word (Server.Open_Segment);
+      Segment_Count := Rose.Words.Word (Total_Segments);
+      Free_Pages := Rose.Words.Word (Server.Free_Pages);
    end Get_Space;
 
-   ------------------
-   -- Is_Log_Entry --
-   ------------------
+   -----------------
+   -- Has_Segment --
+   -----------------
 
-   function Is_Log_Entry
-     (Location     : Log_Location_Id;
-      Entry_Header : Log.Header.Entry_Header_Type;
-      Sequence     : Rose.Words.Word_64)
+   function Has_Segment
+     (Header  : Log.Header.Entry_Header_Type;
+      Segment : Natural)
       return Boolean
    is
-      use type Rose.Words.Word_32;
-      use type Rose.Words.Word_64;
    begin
-      return Entry_Header.Magic = Log.Header.Entry_Magic
-        and then Entry_Header.Version = Log_Version
-        and then Entry_Header.Generation = Header.Generation
-        and then (Sequence = 0 or else Entry_Header.Sequence = Sequence)
-        and then Entry_Header.Log_First = Next_Location (Location)
-        and then Is_Location (Entry_Header.Log_Last);
-   end Is_Log_Entry;
+      for Index in 1 .. Natural (Header.Segment_Count) loop
+         if Segment_Of_Entry (Header.Segments (Index)) = Segment then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Segment;
 
    ----------------
    -- Last_Entry --
@@ -1443,8 +1536,23 @@ package body Log.Server is
    is
       pragma Unreferenced (Id);
    begin
-      return Rose.Words.Word_64 (Last_Committed);
+      return (if Listed = 0 then 0
+              else Rose.Words.Word_64 (Entry_List (Listed)));
    end Last_Entry;
+
+   ----------------
+   -- List_Entry --
+   ----------------
+
+   procedure List_Entry (Location : Log_Location_Id) is
+   begin
+      if Listed = Max_Listed then
+         Entry_List (1 .. Max_Listed - 1) := Entry_List (2 .. Max_Listed);
+         Listed := Listed - 1;
+      end if;
+      Listed := Listed + 1;
+      Entry_List (Listed) := Location;
+   end List_Entry;
 
    ----------------
    -- Load_Entry --
@@ -1452,10 +1560,9 @@ package body Log.Server is
 
    function Load_Entry (Location : Log_Location_Id) return Boolean is
       Success : Boolean;
+      Found   : Boolean := False;
    begin
-      if First_Committed = 0
-        or else not In_Range (Location, First_Committed, Last_Committed)
-      then
+      if Location = 0 then
          return False;
       end if;
 
@@ -1463,41 +1570,165 @@ package body Log.Server is
          return True;
       end if;
 
+      for Item of Entry_List (1 .. Listed) loop
+         if Item = Location then
+            Found := True;
+            exit;
+         end if;
+      end loop;
+
+      if not Found then
+         return False;
+      end if;
+
       Cached_Location := 0;
       Read (Location, Cached_Header'Address, Success);
-      if Success and then Is_Log_Entry (Location, Cached_Header, 0) then
+      if Success
+        and then Cached_Header.Magic = Log.Header.Entry_Magic
+        and then Cached_Header.Version = Log_Version
+        and then Cached_Header.Generation
+          = Roots (Current_Root).Generation
+      then
          Cached_Location := Location;
+         Cursor_Segment := 1;
+         Cursor_Before := 0;
       end if;
 
       return Cached_Location /= 0;
    end Load_Entry;
 
-   ----------------------
-   -- Move_First_Entry --
-   ----------------------
+   --------------
+   -- Load_Log --
+   --------------
 
-   procedure Move_First_Entry is
-      Old_First    : constant Log_Location_Id := Header.First_Entry;
-      Old_Sequence : constant Rose.Words.Word_64 := Header.First_Sequence;
-      Success      : Boolean;
+   procedure Load_Log is
+      Valid   : array (Root_Index) of Boolean := (others => False);
+      Success : Boolean;
    begin
-      Header.First_Entry := New_First_Entry;
-      Header.First_Sequence := New_First_Sequence;
-      Write (0, Header'Address, Success);
+      for Index in Root_Index loop
+         Read (Log_Location_Id (Index), Roots (Index)'Address, Success);
+         Valid (Index) := Success and then Valid_Root (Roots (Index));
+      end loop;
 
-      --  The space before the new first entry can only be written again
-      --  once the header that frees it is on the medium.
-
-      if Success then
-         Sync_Devices;
-         First_Committed := New_First_Entry;
-         Cached_Location := 0;
-      else
-         Header.First_Entry := Old_First;
-         Header.First_Sequence := Old_Sequence;
-         Note_Problem (Cannot_Write_Log_Header);
+      if not Valid (0) and then not Valid (1) then
+         return;
       end if;
-   end Move_First_Entry;
+
+      Current_Root :=
+        (if not Valid (0) then 1
+         elsif not Valid (1) then 0
+         elsif Roots (1).Sequence > Roots (0).Sequence then 1
+         else 0);
+
+      declare
+         Root : Log.Header.Log_Root_Type renames Roots (Current_Root);
+      begin
+         Free_Count := 0;
+         for Segment in 1 .. Total_Segments - 1 loop
+            Free_Map (Segment) :=
+              Segment >= Natural (Root.Segment_Count)
+              or else Root.Free (Segment);
+            if Free_Map (Segment) then
+               Free_Count := Free_Count + 1;
+            end if;
+         end loop;
+
+         --  The entries from the last back to the oldest that can be
+         --  restored, each with the sequence number before the one
+         --  after it.
+
+         Listed := 0;
+         if Root.Last_Entry /= 0 then
+            declare
+               Location : Log_Location_Id := Root.Last_Entry;
+               Sequence : Rose.Words.Word_64 := Root.Last_Sequence;
+               Count    : Natural := 0;
+            begin
+               --  The list is built from its end back, then moved to its
+               --  start: a second list would be too large for the stack.
+
+               while Location /= 0
+                 and then Sequence >= Root.Oldest_Sequence
+                 and then Count < Max_Listed
+               loop
+                  Read (Location, Cached_Header'Address, Success);
+                  exit when not Success
+                    or else Cached_Header.Magic /= Log.Header.Entry_Magic
+                    or else Cached_Header.Version /= Log_Version
+                    or else Cached_Header.Generation /= Root.Generation
+                    or else Cached_Header.Sequence /= Sequence;
+
+                  if Count = 0 then
+                     Last_Header := Cached_Header;
+                  end if;
+
+                  Count := Count + 1;
+                  Entry_List (Max_Listed - Count + 1) := Location;
+                  Location := Cached_Header.Previous;
+                  Sequence := Sequence - 1;
+               end loop;
+
+               if Count = 0 then
+                  Rose.Console_IO.Put_Line
+                    ("log: the root's last entry is not an entry");
+                  return;
+               end if;
+
+               Entry_List (1 .. Count) :=
+                 Entry_List (Max_Listed - Count + 1 .. Max_Listed);
+               Listed := Count;
+               Cached_Location := 0;
+            end;
+         end if;
+
+         Rose.Console_IO.Put ("log: generation ");
+         Rose.Console_IO.Put (Natural (Root.Generation));
+         Rose.Console_IO.Put ("; ");
+         Rose.Console_IO.Put (Listed);
+         Rose.Console_IO.Put (" entries");
+         if Listed > 0 then
+            Rose.Console_IO.Put ("; last at ");
+            Rose.Console_IO.Put (Natural (Root.Last_Entry));
+            Rose.Console_IO.Put (", sequence ");
+            Rose.Console_IO.Put (Natural (Root.Last_Sequence));
+         end if;
+         Rose.Console_IO.Put ("; ");
+         Rose.Console_IO.Put (Free_Count);
+         Rose.Console_IO.Put (" segments free");
+         Rose.Console_IO.New_Line;
+      end;
+
+      Active := True;
+   end Load_Log;
+
+   ------------
+   -- Locate --
+   ------------
+
+   function Locate (Index : Positive) return Log_Location_Id is
+   begin
+      if Index <= Cursor_Before then
+         Cursor_Segment := 1;
+         Cursor_Before := 0;
+      end if;
+
+      while Cursor_Segment <= Natural (Cached_Header.Segment_Count) loop
+         declare
+            Value : constant Rose.Words.Word_32 :=
+                      Cached_Header.Segments (Cursor_Segment);
+            Count : constant Natural := Count_Of_Entry (Value);
+         begin
+            if Index <= Cursor_Before + Count then
+               return Segment_Location (Segment_Of_Entry (Value))
+                 + Log_Location_Id (Index - Cursor_Before);
+            end if;
+            Cursor_Before := Cursor_Before + Count;
+            Cursor_Segment := Cursor_Segment + 1;
+         end;
+      end loop;
+
+      return 0;
+   end Locate;
 
    ----------------
    -- Next_Entry --
@@ -1509,26 +1740,13 @@ package body Log.Server is
       return Rose.Words.Word_64
    is
       pragma Unreferenced (Id);
-      Current : constant Log_Location_Id := Log_Location_Id (Location);
    begin
-      if Current = Last_Committed or else not Load_Entry (Current) then
-         return 0;
-      end if;
-
-      --  The next entry has to have the next sequence number, or it is
-      --  left over from an earlier lap of the log.
-
-      declare
-         use type Rose.Words.Word_64;
-         Sequence : constant Rose.Words.Word_64 := Cached_Header.Sequence;
-         Next     : constant Log_Location_Id :=
-                      Next_Location (Cached_Header.Log_Last);
-      begin
-         return (if Load_Entry (Next)
-                 and then Cached_Header.Sequence = Sequence + 1
-                 then Rose.Words.Word_64 (Next)
-                 else 0);
-      end;
+      for Index in 1 .. Listed - 1 loop
+         if Entry_List (Index) = Log_Location_Id (Location) then
+            return Rose.Words.Word_64 (Entry_List (Index + 1));
+         end if;
+      end loop;
+      return 0;
    end Next_Entry;
 
    ------------------
@@ -1581,35 +1799,68 @@ package body Log.Server is
    ----------------
 
    procedure Open_Entry is
+      Root : Log.Header.Log_Root_Type renames Roots (Current_Root);
    begin
       Writing := True;
       Entry_Failed := False;
       Append_Failed := False;
+      Checkpoint_Started := False;
       Checkpoint_Mark := 0;
-      --  The startup scan reads into Current_Log_Header, so after a
-      --  restart it holds whatever page followed the last entry.  Set
-      --  each field, rather than assigning a whole header: that would
+
+      --  Set each field, rather than assigning a whole header: that would
       --  need a page-sized temporary on the stack.
-      Current_Log_Header.Magic := Log.Header.Entry_Magic;
-      Current_Log_Header.Version := Log_Version;
-      Current_Log_Header.Flags := Log.Header.Is_Active_Entry;
-      Current_Log_Header.Generation := Header.Generation;
-      Current_Log_Header.Log_First := Next_Location (Next_Log_Location);
-      Current_Log_Header.Log_Last := Next_Log_Location;
-      Current_Log_Header.Sequence := Next_Sequence;
+
+      Open_Header.Magic := Log.Header.Entry_Magic;
+      Open_Header.Version := Log_Version;
+      Open_Header.Flags := Log.Header.Is_Active_Entry;
+      Open_Header.Generation := Root.Generation;
+      Open_Header.Sequence := Root.Last_Sequence + 1;
+      Open_Header.Previous := Root.Last_Entry;
+      Open_Header.Page_Count := 0;
+      Open_Header.Start_Sequence := 0;
+      Open_Header.Segment_Count := 0;
+      Open_Header.Reserved := 0;
+      for Item of Open_Header.Segments loop
+         Item := 0;
+      end loop;
+
+      Open_Segment := 0;
+      Open_Slot := 0;
       Page_Buffer_Last := 0;
-      Page_Buffer_Loc := Current_Log_Header.Log_First;
 
-      --  The header can't go where the first committed entry is: the log
-      --  has wrapped around to it, and is full.
-
-      if Last_Log_Device = 0
-        or else (First_Committed /= 0
-                 and then Next_Log_Location = Header.First_Entry)
-      then
+      if Last_Log_Device = 0 then
          Fail_Append (Log_Full);
       end if;
    end Open_Entry;
+
+   ----------------
+   -- Open_Index --
+   ----------------
+
+   function Open_Index (Location : Log_Location_Id) return Natural is
+      Segment, Slot : Natural;
+      Before        : Natural := 0;
+   begin
+      Segment_Of (Location, Segment, Slot);
+      if Segment = 0 or else Slot = 0 then
+         return 0;
+      end if;
+
+      for Index in 1 .. Natural (Open_Header.Segment_Count) loop
+         declare
+            Value : constant Rose.Words.Word_32 :=
+                      Open_Header.Segments (Index);
+         begin
+            if Segment_Of_Entry (Value) = Segment then
+               return (if Slot <= Count_Of_Entry (Value)
+                       then Before + Slot else 0);
+            end if;
+            Before := Before + Count_Of_Entry (Value);
+         end;
+      end loop;
+
+      return 0;
+   end Open_Index;
 
    -------------
    -- Operate --
@@ -1622,10 +1873,18 @@ package body Log.Server is
       Page_Count : Natural;
       Success    : out Boolean)
    is
-      Device_Index : constant Log_Device_Count :=
-                       Get_Device_Index (Location);
+      Device_Index : Log_Device_Count := 0;
    begin
       Success := False;
+
+      for Index in 1 .. Last_Log_Device loop
+         if Location >= Log_Devices (Index).First_Location
+           and then Location <= Log_Devices (Index).Last_Location
+         then
+            Device_Index := Index;
+            exit;
+         end if;
+      end loop;
 
       if Device_Index = 0
         or else Location + Log_Location_Id (Page_Count) - 1
@@ -1656,22 +1915,11 @@ package body Log.Server is
                   Count  => Count,
                   Blocks => Data);
             when Write =>
-               --  Rose.Console_IO.Put ("Write_Blocks: start=");
-               --  Rose.Console_IO.Put (Natural (Start));
-               --  Rose.Console_IO.Put ("; count=");
-               --  Rose.Console_IO.Put (Count);
-               --  Rose.Console_IO.Put ("; bytes=");
-               --  Rose.Console_IO.Put (Natural (Data_Last));
-               --  Rose.Console_IO.New_Line;
-
                Rose.Interfaces.Storage.Block_Array.Client.Write_Blocks
                  (Item   => Device.Client,
                   Start  => Start,
                   Count  => Count,
                   Blocks => Data);
-
-               --  Rose.Console_IO.Put_Line ("finished writing");
-
          end case;
       end;
 
@@ -1688,10 +1936,9 @@ package body Log.Server is
       return Natural
    is
       pragma Unreferenced (Id);
-      Item : constant Log_Location_Id := Log_Location_Id (Location);
    begin
-      if Load_Entry (Item) then
-         return Natural (Distance (Item, Cached_Header.Log_Last));
+      if Load_Entry (Log_Location_Id (Location)) then
+         return Natural (Cached_Header.Page_Count);
       else
          return 0;
       end if;
@@ -1722,6 +1969,10 @@ package body Log.Server is
             Put ("cannot write entry pages");
          when Cannot_Write_Header =>
             Put ("cannot write entry header");
+         when Cannot_Write_Root =>
+            Put ("cannot write the log's root");
+         when Entry_Too_Long =>
+            Put ("the entry has too many segments");
          when No_Checkpoint_Started =>
             Put ("commit, but no checkpoint was started");
          when Unreported_Failed_Append =>
@@ -1733,9 +1984,7 @@ package body Log.Server is
          when Discard_During_Checkpoint =>
             Put ("discard during a checkpoint");
          when Bad_Free =>
-            Put ("free before a page outside the log");
-         when Cannot_Write_Log_Header =>
-            Put ("cannot write the log header; its first entry stays");
+            Put ("free of a segment that can't be freed");
       end case;
    end Put_Problem;
 
@@ -1770,6 +2019,7 @@ package body Log.Server is
       elsif not Active or else not Readable (Location) then
          Note_Problem (Bad_Read, Location);
       elsif Writing
+        and then Page_Buffer_Last > 0
         and then Location >= Page_Buffer_Loc
         and then Location
           < Page_Buffer_Loc + Log_Location_Id (Page_Buffer_Last)
@@ -1778,6 +2028,18 @@ package body Log.Server is
          Page :=
            Page_Buffer (Page_Buffer_Index (Location - Page_Buffer_Loc + 1));
          Success := True;
+      elsif Open_Segment /= 0
+        and then Location = Segment_Location (Open_Segment)
+      then
+         --  The open segment's summary, which isn't on the disk yet.
+         declare
+            Summary : System.Storage_Elements.Storage_Array
+              (1 .. Log_Page_Size)
+              with Import, Address => Open_Summary'Address;
+         begin
+            Page := Summary;
+            Success := True;
+         end;
       else
          Read (Location, Page'Address, Success);
       end if;
@@ -1798,19 +2060,22 @@ package body Log.Server is
       Page     : out System.Storage_Elements.Storage_Array)
    is
       pragma Unreferenced (Id);
-      Item    : constant Log_Location_Id := Log_Location_Id (Location);
       Success : Boolean := False;
    begin
       if Page'Length /= Log_Page_Size then
          Rose.Console_IO.Put_Line ("log: read: buffer is not one page");
-      elsif not Load_Entry (Item) then
+      elsif not Load_Entry (Log_Location_Id (Location)) then
          Rose.Console_IO.Put_Line ("log: read: not an entry");
-      elsif Log_Location_Id (Index) > Distance (Item, Cached_Header.Log_Last)
-      then
+      elsif Index > Natural (Cached_Header.Page_Count) then
          Rose.Console_IO.Put_Line ("log: read: no such page in entry");
       else
-         Read (Advance (Item, Log_Location_Id (Index)), Page'Address,
-               Success);
+         declare
+            Page_Location : constant Log_Location_Id := Locate (Index);
+         begin
+            if Page_Location /= 0 then
+               Read (Page_Location, Page'Address, Success);
+            end if;
+         end;
       end if;
 
       if not Success then
@@ -1823,19 +2088,40 @@ package body Log.Server is
    --------------
 
    function Readable (Location : Log_Location_Id) return Boolean is
-      Start : constant Log_Location_Id :=
-                (if First_Committed /= 0 then First_Committed
-                 else Next_Log_Location);
+      Segment, Slot : Natural;
    begin
-      if Writing and then not Entry_Failed then
-         return In_Range (Location, Start, Current_Log_Header.Log_Last);
-      elsif First_Committed /= 0 then
-         return In_Range
-           (Location, Start, Previous_Location (Next_Log_Location));
-      else
+      Segment_Of (Location, Segment, Slot);
+      if Segment = 0 or else Free_Map (Segment) then
          return False;
+      elsif Segment = Open_Segment then
+         return Writing and then not Entry_Failed and then Slot <= Open_Slot;
+      else
+         return True;
       end if;
    end Readable;
+
+   ---------------------------
+   -- Release_Open_Segments --
+   ---------------------------
+
+   procedure Release_Open_Segments is
+   begin
+      for Index in 1 .. Natural (Open_Header.Segment_Count) loop
+         declare
+            Segment : constant Natural :=
+                        Segment_Of_Entry (Open_Header.Segments (Index));
+         begin
+            if not Free_Map (Segment) then
+               Free_Map (Segment) := True;
+               Free_Count := Free_Count + 1;
+            end if;
+         end;
+      end loop;
+      Open_Header.Segment_Count := 0;
+      Open_Header.Page_Count := 0;
+      Open_Segment := 0;
+      Open_Slot := 0;
+   end Release_Open_Segments;
 
    ---------------------
    -- Report_Problems --
@@ -1858,7 +2144,9 @@ package body Log.Server is
          Rose.Console_IO.Put ("log: ");
          Put_Problem (Other_Problem);
          if Problem_Page /= 0 then
-            Rose.Console_IO.Put (": log page ");
+            Rose.Console_IO.Put
+              (if Other_Problem = Bad_Free then ": segment "
+               else ": log page ");
             Rose.Console_IO.Put (Natural (Problem_Page));
          end if;
          Rose.Console_IO.New_Line;
@@ -1908,58 +2196,136 @@ package body Log.Server is
      (Id          : in     Rose.Objects.Capability_Identifier)
    is
       pragma Unreferenced (Id);
-      Data   : System.Storage_Elements.Storage_Array (1 .. 4096);
-      pragma Import (Ada, Data);
-      for Data'Address use Header'Address;
    begin
       if Last_Log_Device = 0 then
          Rose.Console_IO.Put_Line ("log: reset: no log device");
-      else
-         declare
-            use type Rose.Words.Word_64;
-            Generation : constant Rose.Words.Word_64 :=
-                           (if Header.Magic = Log.Header.Log_Magic
-                            then Header.Generation + 1
-                            else 1);
+         return;
+      end if;
 
-            --  The new log starts where the old one did, which is
-            --  location 1 unless something moved it.  The test of a log
-            --  that wraps around (scripts/test-log-wrap) starts one near
-            --  the end of the partition, and an install resets it.
+      declare
+         Generation : constant Rose.Words.Word_64 :=
+                        (if Valid_Root (Roots (Current_Root))
+                         then Roots (Current_Root).Generation + 1
+                         else 1);
+         Success    : Boolean;
+      begin
+         --  Both copies are written, so that neither names an entry of
+         --  the old log.
 
-            Start      : constant Log_Location_Id :=
-                           (if Header.Magic = Log.Header.Log_Magic
-                            and then Is_Location (Header.First_Entry)
-                            then Header.First_Entry
-                            else 1);
-            Success    : Boolean;
-         begin
-            Header := (others => <>);
-            Header.Generation := Generation;
-            Header.First_Entry := Start;
-            Write (0, Header'Address, Success);
-            if not Success then
-               Rose.Console_IO.Put_Line ("log: reset: cannot write header");
-            end if;
-            Next_Log_Location := Header.First_Entry;
-            Next_Sequence := Header.First_Sequence;
-            First_Committed := 0;
-            Last_Committed := 0;
-            First_Restorable := 0;
-            Cached_Location := 0;
-            New_First_Entry := 0;
-         end;
+         Free_Count := 0;
+         for Segment in 1 .. Total_Segments - 1 loop
+            Free_Map (Segment) := True;
+            Free_Count := Free_Count + 1;
+         end loop;
 
-         --  An open entry is dropped, with anything appended to it, and
-         --  the first entry of the new log opens.
+         for Index in Root_Index loop
+            declare
+               Root : Log.Header.Log_Root_Type renames Roots (Index);
+            begin
+               Root.Magic := Log.Header.Root_Magic;
+               Root.Version := Log_Version;
+               Root.Copy := Rose.Words.Word_32 (Index);
+               Root.Generation := Generation;
+               Root.Sequence := Rose.Words.Word_64 (Index);
+               Root.Last_Entry := 0;
+               Root.Last_Sequence := 0;
+               Root.Oldest_Sequence := 1;
+               Root.Segment_Count := Rose.Words.Word_32 (Total_Segments);
+               Root.Free := Free_Map;
+               Root.Checksum := Checksum (Root);
+               Write (Log_Location_Id (Index), Root'Address, Success);
+               if not Success then
+                  Rose.Console_IO.Put_Line
+                    ("log: reset: cannot write the root");
+               end if;
+            end;
+         end loop;
 
-         Writing := False;
-         Page_Buffer_Last := 0;
-         if Active then
-            Open_Entry;
-         end if;
+         Sync_Devices;
+         Current_Root := 1;
+         Listed := 0;
+         Cached_Location := 0;
+         Pending_Free := (others => False);
+         Pending_Count := 0;
+         Take_Cursor := 1;
+      end;
+
+      --  An open entry is dropped, with anything appended to it, and
+      --  the first entry of the new log opens.
+
+      Writing := False;
+      Page_Buffer_Last := 0;
+      if Active then
+         Open_Entry;
       end if;
    end Reset;
+
+   ----------------------
+   -- Segment_Location --
+   ----------------------
+
+   function Segment_Location (Segment : Natural) return Log_Location_Id is
+   begin
+      for Device of Log_Devices (1 .. Last_Log_Device) loop
+         if Segment >= Device.First_Segment
+           and then Segment < Device.First_Segment + Device.Segment_Count
+         then
+            return Device.First_Location
+              + Log_Location_Id ((Segment - Device.First_Segment)
+                                 * Segment_Pages);
+         end if;
+      end loop;
+      return 0;
+   end Segment_Location;
+
+   ----------------
+   -- Segment_Of --
+   ----------------
+
+   procedure Segment_Of
+     (Location : Log_Location_Id;
+      Segment  : out Natural;
+      Slot     : out Natural)
+   is
+   begin
+      Segment := 0;
+      Slot := 0;
+      for Device of Log_Devices (1 .. Last_Log_Device) loop
+         if Location >= Device.First_Location
+           and then Location <= Device.Last_Location
+         then
+            declare
+               Offset : constant Natural :=
+                          Natural (Location - Device.First_Location);
+            begin
+               if Offset / Segment_Pages < Device.Segment_Count then
+                  Segment := Device.First_Segment + Offset / Segment_Pages;
+                  Slot := Offset mod Segment_Pages;
+               end if;
+            end;
+            return;
+         end if;
+      end loop;
+   end Segment_Of;
+
+   -------------------
+   -- Start_Segment --
+   -------------------
+
+   procedure Start_Segment (Segment : Natural) is
+   begin
+      Open_Segment := Segment;
+      Open_Slot := 0;
+      Open_Summary.Magic := Rose.Checkpoints.Summary_Magic;
+      Open_Summary.Sequence := Open_Header.Sequence;
+      for Tag of Open_Summary.Tags loop
+         Tag := (Kind => Rose.Checkpoints.Tag_Unused, Owner => 0, Item => 0);
+      end loop;
+
+      Open_Header.Segment_Count := Open_Header.Segment_Count + 1;
+      Open_Header.Segments (Natural (Open_Header.Segment_Count)) :=
+        Make_Entry (Segment, 0);
+   end Start_Segment;
 
    ------------------
    -- Start_Server --
@@ -1980,6 +2346,49 @@ package body Log.Server is
          Rose.Interfaces.Storage.Block_Array.Client.Flush (Device.Client);
       end loop;
    end Sync_Devices;
+
+   ------------------
+   -- Take_Segment --
+   ------------------
+
+   function Take_Segment return Natural is
+   begin
+      if Free_Count = 0 or else Total_Segments < 2 then
+         return 0;
+      end if;
+
+      --  Next fit, so that freed segments are reused in turn.
+
+      for Step in 0 .. Total_Segments - 2 loop
+         declare
+            Segment : constant Natural :=
+                        1 + (Take_Cursor - 1 + Step) mod (Total_Segments - 1);
+         begin
+            if Free_Map (Segment) then
+               Free_Map (Segment) := False;
+               Free_Count := Free_Count - 1;
+               Take_Cursor := Segment + 1;
+               if Take_Cursor >= Total_Segments then
+                  Take_Cursor := 1;
+               end if;
+               return Segment;
+            end if;
+         end;
+      end loop;
+
+      return 0;
+   end Take_Segment;
+
+   ----------------
+   -- Valid_Root --
+   ----------------
+
+   function Valid_Root (Root : Log.Header.Log_Root_Type) return Boolean is
+   begin
+      return Root.Magic = Log.Header.Root_Magic
+        and then Root.Version = Log_Version
+        and then Root.Checksum = Checksum (Root);
+   end Valid_Root;
 
    -----------
    -- Write --

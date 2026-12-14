@@ -7,7 +7,6 @@ with Rose.Limits;
 with Mem.Calls;
 with Mem.Change_Table;
 with Mem.Own_Pages;
-with Mem.Page_Log;
 with Mem.Page_Table;
 with Mem.Physical_Map;
 with Mem.Shared_Pages;
@@ -147,9 +146,8 @@ package body Mem.Log_Index is
    --  is one page.
 
    procedure Fill_Leaf
-     (Key         : Integer;
-      Batch_First : Word_32;
-      Batch_Wrap  : Word_32);
+     (Key   : Integer;
+      Batch : Mem.Page_Log.Batch_Map);
    --  Set the entries of Leaf for the pages of the batch in leaf Key.
 
    function Find_Slot (Log_Page : Word_32) return Slot_Count;
@@ -346,9 +344,8 @@ package body Mem.Log_Index is
    ---------------
 
    procedure Fill_Leaf
-     (Key         : Integer;
-      Batch_First : Word_32;
-      Batch_Wrap  : Word_32)
+     (Key   : Integer;
+      Batch : Mem.Page_Log.Batch_Map)
    is
       Index : Word_32 := 0;
 
@@ -371,12 +368,8 @@ package body Mem.Log_Index is
            (Mem.Page_Table.Physical_Address (Position))
          then
             if Key_Of (Mem.Page_Table.Process (Position), Page) = Key then
-               --  The pages after the log wraps around are from log
-               --  page 1 on.
                Leaf.Entries (Natural (Page mod Entries_Per_Page)) :=
-                 (if Batch_Wrap /= 0 and then Index >= Batch_Wrap
-                  then 1 + (Index - Batch_Wrap)
-                  else Batch_First + Index);
+                 Mem.Page_Log.Log_Page_Of (Batch, Index);
             end if;
             Index := Index + 1;
          end if;
@@ -810,9 +803,8 @@ package body Mem.Log_Index is
    -----------------
 
    procedure Write_Index
-     (Batch_First : Rose.Words.Word_32;
-      Batch_Wrap  : Rose.Words.Word_32;
-      Success     : out Boolean)
+     (Batch   : Mem.Page_Log.Batch_Map;
+      Success : out Boolean)
    is
       Log_Page : Word_32 := 0;
       --  Where the last page appended went.
@@ -821,9 +813,16 @@ package body Mem.Log_Index is
         (Process : Process_Id;
          Slot    : Word_16);
 
-      procedure Append (Buffer : System.Address);
+      procedure Append
+        (Buffer : System.Address;
+         Tag    : Rose.Checkpoints.Log_Tag);
 
       procedure Reset_Header;
+
+      Listing : constant Rose.Checkpoints.Log_Tag :=
+                  (Kind  => Rose.Checkpoints.Tag_Listing,
+                   Owner => 0,
+                   Item  => 0);
 
       -------------------
       -- Add_Reference --
@@ -835,7 +834,7 @@ package body Mem.Log_Index is
       is
       begin
          if Header.Count = Rose.Checkpoints.Max_Index_References then
-            Append (Header_Buffer'Address);
+            Append (Header_Buffer'Address, Listing);
             Reset_Header;
          end if;
 
@@ -848,10 +847,13 @@ package body Mem.Log_Index is
       -- Append --
       ------------
 
-      procedure Append (Buffer : System.Address) is
+      procedure Append
+        (Buffer : System.Address;
+         Tag    : Rose.Checkpoints.Log_Tag)
+      is
       begin
          if Success then
-            Log_Page := Mem.Page_Log.Append (Buffer);
+            Log_Page := Mem.Page_Log.Append (Buffer, Tag);
             if Log_Page = 0 then
                Success := False;
             end if;
@@ -896,7 +898,7 @@ package body Mem.Log_Index is
       end loop;
 
       Header.Flags := Header.Flags or Rose.Checkpoints.Is_Last_Header_Page;
-      Append (Header_Buffer'Address);
+      Append (Header_Buffer'Address, Listing);
 
       --  A leaf starts as a copy of the one it replaces, so it keeps the
       --  pages of its 4 MiB that the batch doesn't have. The directory
@@ -916,8 +918,12 @@ package body Mem.Log_Index is
          end if;
 
          Read_Page (Directory.Entries (Slot_Of (Key)), Leaf_Buffer'Address);
-         Fill_Leaf (Key, Batch_First, Batch_Wrap);
-         Append (Leaf_Buffer'Address);
+         Fill_Leaf (Key, Batch);
+         Append
+           (Leaf_Buffer'Address,
+            (Kind  => Rose.Checkpoints.Tag_Index_Page,
+             Owner => Word_32 (Process),
+             Item  => Word_64 (Slot_Of (Key))));
          Directory.Entries (Slot_Of (Key)) := Log_Page;
          if Success then
             Add_Pending (Log_Page, Leaf_Buffer'Address);
@@ -925,7 +931,11 @@ package body Mem.Log_Index is
 
          Next := Next_Key (Key);
          if Next = No_Key or else Process_Of (Next) /= Process then
-            Append (Directory_Buffer'Address);
+            Append
+              (Directory_Buffer'Address,
+               (Kind  => Rose.Checkpoints.Tag_Index_Page,
+                Owner => Word_32 (Process),
+                Item  => Word_64 (Rose.Checkpoints.Directory_Slot)));
             New_Directories (Process) := Log_Page;
             if Success then
                Add_Pending (Log_Page, Directory_Buffer'Address);

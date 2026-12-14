@@ -30,7 +30,9 @@ OBJECTS= \
 	$(BUILDDIR)/log-driver.o \
 	$(BUILDDIR)/log-server.o \
 	$(BUILDDIR)/rose.o \
+	$(BUILDDIR)/rose-addresses.o \
 	$(BUILDDIR)/rose-capabilities.o \
+	$(BUILDDIR)/rose-checkpoints.o \
 	$(BUILDDIR)/rose-console_io.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer.o \
 	$(BUILDDIR)/rose-interfaces-streams-writer-client.o \

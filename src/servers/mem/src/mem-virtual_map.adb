@@ -134,7 +134,6 @@ package body Mem.Virtual_Map is
       use type Rose.Words.Word_32;
       Count : constant Natural := Pages'Length;
       First : Rose.Words.Word_32;
-      Wrap  : Rose.Words.Word_32;
    begin
       Success := False;
 
@@ -172,7 +171,7 @@ package body Mem.Virtual_Map is
          end;
       end loop;
 
-      Mem.Page_Log.Append_Batch (Batch_Page (0), Count + 1, First, Wrap);
+      Mem.Page_Log.Append_Batch (Batch_Page (0), Count + 1, First);
 
       if First = 0 then
          Stopped := True;
@@ -189,10 +188,7 @@ package body Mem.Virtual_Map is
             Mem.Change_Table.Add
               (Process  => Item.Process,
                Page     => Item.Page,
-               Log_Page =>
-                 (if Wrap /= 0 and then Index >= Wrap
-                  then 1 + (Index - Wrap)
-                  else First + Index));
+               Log_Page => First + Index);
          end;
       end loop;
 
@@ -604,7 +600,6 @@ package body Mem.Virtual_Map is
 
       Position : Mem.Page_Table.Cursor;
       First    : Rose.Words.Word_32;
-      Wrap     : Rose.Words.Word_32;
 
    begin
       Success := False;
@@ -656,7 +651,7 @@ package body Mem.Virtual_Map is
            (Mem.Page_Table.Physical_Address (Batch (I)), Window (I));
       end loop;
 
-      Mem.Page_Log.Append_Batch (Window (0), Count + 1, First, Wrap);
+      Mem.Page_Log.Append_Batch (Window (0), Count + 1, First);
 
       for I in 1 .. Count loop
          Mem.Calls.Unload_Page
@@ -697,10 +692,7 @@ package body Mem.Virtual_Map is
             Mem.Change_Table.Add
               (Process  => Mem.Page_Table.Process (Item),
                Page     => Mem.Page_Table.Virtual_Address (Item),
-               Log_Page =>
-                 (if Wrap /= 0 and then Index >= Wrap
-                  then 1 + (Index - Wrap)
-                  else First + Index));
+               Log_Page => First + Index);
             Mem.Page_Table.Delete (Item);
             Mem.Physical_Map.Deallocate_Page (Physical);
          end;

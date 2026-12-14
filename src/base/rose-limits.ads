@@ -103,6 +103,13 @@ package Rose.Limits is
    --  header and the pages are lent to the log, and the kernel shares at
    --  most 8 pages with a process at once (Max_Shared_Pages).
 
+   Segment_Pages : constant := 256;
+   --  The checkpoint log is divided into segments of Segment_Pages pages,
+   --  1 MiB, each starting with a summary page that tags the others (ADR
+   --  0064, sections 1 and 2). A summary holds 255 tags of 16 bytes after
+   --  a 16-byte header, so this is the most that fits one page. A batch
+   --  never spans two segments.
+
    Clean_Start_Percent : constant := 50;
    Clean_Read_Limit    : constant := 256;
    Clean_Copy_Limit    : constant := 512;
