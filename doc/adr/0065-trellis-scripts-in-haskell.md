@@ -140,7 +140,7 @@ ADR 0059's section 6 holds, with Leander's means:
 
 ### 7. No values are kept through trellis
 
-A script's functions are pure, so a script has nothing of its own to keep between calls. `trellis-set!` and `trellis-get` (ADR 0059, section 8) have no counterpart, and handover format 7 isn't needed: #1478 makes a new handle at a takeover, and keeps format 6. A script whose layout needs a value between changes keeps it in a parameter of the workspace, which the core already keeps.
+A script's functions are pure, so a script has nothing of its own to keep between calls. `trellis-set!` and `trellis-get` (ADR 0059, section 8) have no counterpart, and the handover has no kept values. A new version that takes over loads the scripts again into a handle of its own, as at a start, and the handover keeps its format, 7 since #1479, which carries the workspaces with their layouts and parameters (#1478). A script whose layout needs a value between changes keeps it in a parameter of the workspace, which the core already keeps.
 
 A checkpoint keeps the handle with the rest of trellis's memory, as it kept Raven's machine, and nothing is loaded after a restore.
 
@@ -161,12 +161,12 @@ Trellis has no status text, and there is no bar. Observability (ADR 0054) covers
 - **Scripts are typed before they run.** A mistake Scheme would show when a procedure ran is a compile error at load, or a failed `Find`. Trying each layout is left to check the places.
 - **Layouts and keys are faster:** about 2.5 ms for a layout and 1 ms for a key, against Raven's 3 to 6 ms and 3 ms, measured the same way.
 - **Trellis grows by about 30 MB,** the Leander handle with the installed scripts, against Raven's 2 MB. After a few reloads it is about 35 MB, since the old handle is kept while the new one loads. This is the main cost (#1505).
-- **Loading takes longer than Raven's:** 4 to 5 seconds when trellis starts, and 1 to 2 seconds at a reload, on Rose under QEMU (#1505). A reload holds the display while it compiles. The library's modules are already compiled, and blancolioni/leander#290 is about the rest.
+- **Loading takes longer than Raven's:** 4 to 5 seconds when trellis starts, and 1 to 2 seconds at a reload, on Rose under QEMU (#1505). A reload holds the display while it compiles. A takeover takes about as long as a start, since the new version loads the scripts before the handover commits: 3.2 seconds against 3.4, with one small script, in the display self test (#1478). The library's modules are already compiled, and blancolioni/leander#290 is about the rest.
 - **The scripts read like xmonad's configuration,** in its own language, though without its multi-parameter classes, existential types or `Typeable` (#1505).
 - **Trellis loses Raven** and gains Leander and Skit.
 - **A user's Scheme scripts stop working** at the switch, and are reported (section 5).
 - **The boundary is one Haskell module,** `Trellis.Host`. Its Ada side is generated, so it can't drift from what the scripts are checked against.
-- **#1478 gets smaller:** no kept values, and no format 7.
+- **#1478 gets smaller:** no kept values, and no change to the handover's format.
 - **blancolioni/leander#281 isn't needed,** since nothing calls back into trellis. blancolioni/leander#280 is.
 
 ## Alternatives considered

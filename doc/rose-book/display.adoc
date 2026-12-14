@@ -259,6 +259,9 @@ The installed scripts take at most about 20,000 steps and 57,000 cells.
 Ctrl+Alt+Q reads the settings and scripts again.
 Loading the scripts takes a few seconds when trellis starts, and a second or two at a reload, which compiles only the scripts whose text has changed.
 
+A new version of trellis that takes over from a running one (ADR 0032) loads the scripts again, into a Leander handle of its own.
+The workspaces come through the handover, with their windows, layouts and parameters, so a value that a script keeps in a parameter survives, and nothing else of a script's needs to.
+
 == Closing a Window
 
 Closing is a request.
