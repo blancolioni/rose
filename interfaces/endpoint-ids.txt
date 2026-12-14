@@ -222,6 +222,11 @@
 16#C243_CF76_70EF_8AFE#  interface rose.interfaces.processes.heap_growth
 16#47D8_B86E_B944_D1DF#  rose.interfaces.processes.heap_growth.signal_growth(in word; in capability; in capability) return capability
 16#9BED_3317_2FB3_5663#  rose.interfaces.processes.heap_growth.map_heap(in word) return word
+16#0D47_8925_8403_EDBB#  interface rose.interfaces.processes.interrupt_probe
+16#E19C_1E6F_30A2_527E#  rose.interfaces.processes.interrupt_probe.call_server(in capability; in boolean)
+16#D1C8_459F_B4E6_B089#  rose.interfaces.processes.interrupt_probe.outcome return word_32
+16#A7AB_E570_9C29_5C02#  rose.interfaces.processes.interrupt_probe.buffer_state return word_32
+16#B7B3_1C60_EF06_04A8#  rose.interfaces.processes.interrupt_probe.interrupt_count return word_32
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault

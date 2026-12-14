@@ -364,6 +364,27 @@ package Rose.Kernel.Processes is
    --  Terminate end the process as its own exit does, so that mem frees
    --  it (Exit_Process). Restored is ignored, and Stop has no signal caps
    --  yet (#1622). A process that has ended is left as it is.
+   --
+   --  An Interrupt that the process handles also cuts short what it is
+   --  waiting for (#1076). A call it is blocked in is cancelled and
+   --  returns Interrupted, and the server's reply is dropped when it
+   --  comes. A receive that can't take the Signalled message returns
+   --  Interrupted. One that can gets the message, as a Rose.Server loop
+   --  expects. A process that isn't blocked has its next blocking call
+   --  or receive refused instead (Check_Interrupt).
+
+   procedure Check_Interrupt
+     (Pid    : Process_Id;
+      Cap    : Rose.Capabilities.Layout.Capability_Layout;
+      Params : Rose.Invocation.Invocation_Record;
+      Refuse : out Boolean);
+   --  Pid is invoking Cap with Params. Refuse is True if an Interrupt
+   --  that Pid handles arrived while it wasn't blocked, and this is a
+   --  blocking call, or a blocking receive that can't take the Signalled
+   --  message: the invocation is to fail with Interrupted. That, or a
+   --  receive that takes the message, uses up the interrupt. Replies,
+   --  sends that don't wait, and the kernel's caps go through, so that
+   --  the process can still answer its callers and exit (#1076).
 
    procedure Raise_Signal
      (Process : Process_Id;
@@ -791,7 +812,7 @@ private
       Interrupt_Resume, Message_Queued, Trace, Boot_Module,
       Persistent, Checkpoint_Page_Fault, Fault_Pending, Restore_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
-      Retired_Reply_Held, Call_Restart, Reply_Fault);
+      Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending);
    --  Flags are saved in a checkpoint by position, so new ones go last.
    --  Memory_Registered: mem was told about the process when it was
    --  loaded, so mem ends it when it exits. Exit_Pending: it has exited,
@@ -802,6 +823,9 @@ private
    --  page of its invocation record, and is given its reply when it
    --  resumes (#715). Retired_Reply_Held is never set: it held a reply
    --  until a checkpoint ended, until ADR 0030, and keeps its place.
+   --  Interrupt_Pending: an Interrupt that the process handles arrived
+   --  while it wasn't blocked, and its next blocking call or receive is
+   --  refused (Check_Interrupt, #1076).
 
    type Process_Flag_Array is array (Process_Flag) of Boolean;
 
@@ -881,7 +905,17 @@ private
       record
          Page : Virtual_Page_Address;
          Pid  : Process_Id;
+         Held   : Boolean := False;
+         Call   : Rose.Objects.Call_Number := 0;
+         Caller : Rose.Objects.Object_Id := 0;
       end record;
+   --  Pid is the caller whose buffer the slot maps, or 0 if the slot is
+   --  free. A held slot was for a call that was cancelled, or whose
+   --  caller has ended: it maps the process's own invocation page again,
+   --  and isn't given to another call until the server drops its reply
+   --  cap for call number Call of the process whose object id is Caller,
+   --  as its reply does. So a late write into the buffer reaches neither
+   --  the caller's next buffer nor a frame that mem has freed (#1076).
 
    Max_Shared_Pages : constant := 8;
    type Shared_Page_Count is range 0 .. Max_Shared_Pages;

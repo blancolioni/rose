@@ -28,7 +28,8 @@ package body Rose.Kernel.Capabilities.Reply is
       --  has gone on from, is dropped, and the server sees success, as it
       --  would if the caller had been given it (#1076). Nothing is
       --  unmapped for it: the server's slots for the caller may be its
-      --  next call's.
+      --  next call's. Slots held for the call it answers were freed when
+      --  the reply cap was deleted, before this.
 
       if To_Pid = Rose.Kernel.Processes.Null_Process_Id
         or else not Rose.Kernel.Processes.Is_Current_Call (To_Pid, Number)

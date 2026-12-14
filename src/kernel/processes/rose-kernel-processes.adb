@@ -75,6 +75,42 @@ package body Rose.Kernel.Processes is
    --  on one, and delete the reply cap that its call made there: the
    --  receiver never took the call.
 
+   procedure Leave_Waiting_Lists
+     (Pid   : Process_Id;
+      Found : out Boolean);
+   --  The same, and Found is True if Pid was on a list.
+
+   procedure Interrupt_Process (Pid : Process_Id);
+   --  Pid handles Interrupt, which has just been sent to it: cancel the
+   --  call it is blocked in, end its receive, or keep the interrupt for
+   --  its next blocking invocation (Send_Signal, #1076).
+
+   procedure Restore_Slot
+     (Pid  : Process_Id;
+      Page : Virtual_Page_Address);
+   --  Map Pid's shared slot at Page to Pid's own invocation page again,
+   --  or unmap it if Pid has none, as a boot module hasn't. A late write
+   --  into the slot then can't fault or reach a caller's memory (#1114).
+
+   procedure Hold_Invocation_Buffer
+     (Server : Process_Id;
+      Caller : Process_Id;
+      Number : Rose.Objects.Call_Number);
+   --  Caller's call number Number, which Server has received, has been
+   --  cancelled: restore the slots of Server that map Caller's buffer,
+   --  and hold them until Server drops the call's reply cap (#1076).
+
+   procedure Release_Held_Slots
+     (Server : Process_Id;
+      Reply  : Rose.Capabilities.Layout.Capability_Layout);
+   --  Server is deleting its reply cap Reply: free the slots that were
+   --  held for that call (#1076).
+
+   procedure Abandon_Call (Pid : Process_Id);
+   --  Pid is ending: hold the slots of any server that maps the buffer of
+   --  its call, so that the server's late write lands in its own page,
+   --  not in frames that mem frees (#1076).
+
    procedure Count_Page_Fault (Pid : Process_Id);
    --  Pid has a page fault: count it, for the system and for Pid.
 
@@ -242,6 +278,26 @@ package body Rose.Kernel.Processes is
    --  At library level, so that Add_Entry can keep what it allocates in
    --  Chunks.
 
+   ------------------
+   -- Abandon_Call --
+   ------------------
+
+   procedure Abandon_Call (Pid : Process_Id) is
+   begin
+
+      --  A caller has one call at a time, so every slot that names it is
+      --  this call's.
+
+      for Server in 1 .. Last_Pid loop
+         if Server /= Pid
+           and then Entry_Of (Server).State not in Available | Killed
+         then
+            Hold_Invocation_Buffer
+              (Server, Pid, Entry_Of (Pid).Call_Number);
+         end if;
+      end loop;
+   end Abandon_Call;
+
    ---------------
    -- Add_Entry --
    ---------------
@@ -295,7 +351,7 @@ package body Rose.Kernel.Processes is
          P.Oid := Rose.Objects.Null_Object_Id;
          P.State := Available;
          P.Name := (others => ' ');
-         P.Shared_Pages := (others => (0, 0));
+         P.Shared_Pages := (others => (Page => 0, Pid => 0, others => <>));
          Chunks (Index).Entries ((Pid - 1) mod Chunk_Entries) := P;
       end;
 
@@ -479,6 +535,38 @@ package body Rose.Kernel.Processes is
          end if;
       end loop;
    end Check_Buffer_Pages;
+
+   ---------------------
+   -- Check_Interrupt --
+   ---------------------
+
+   procedure Check_Interrupt
+     (Pid    : Process_Id;
+      Cap    : Rose.Capabilities.Layout.Capability_Layout;
+      Params : Rose.Invocation.Invocation_Record;
+      Refuse : out Boolean)
+   is
+      use type Rose.Capabilities.Layout.Capability_Type;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      Refuse := False;
+
+      if not P.Flags (Interrupt_Pending)
+        or else not Params.Control.Flags (Rose.Invocation.Block)
+      then
+         return;
+      end if;
+
+      if Cap.Header.Cap_Type = Rose.Capabilities.Layout.Endpoint_Cap then
+         Refuse := True;
+      elsif Cap.Header.Cap_Type = Rose.Capabilities.Layout.Receive_Cap then
+         Refuse := not Has_Pending_Signals (Pid, Cap.Header.Endpoint);
+      else
+         return;
+      end if;
+
+      P.Flags (Interrupt_Pending) := False;
+   end Check_Interrupt;
 
    ------------------------
    -- Check_Reply_Record --
@@ -891,8 +979,10 @@ package body Rose.Kernel.Processes is
          Virtual_Address_To_Page (Invocation_Buffer_Range_Bound));
 
       Proc.Shared_Pages :=
-        (1 => (Proc.Page_Ranges (Invocation_Range_Index).Base, 0),
-         others => (0, 0));
+        (1      => (Page   => Proc.Page_Ranges (Invocation_Range_Index).Base,
+                    Pid    => 0,
+                    others => <>),
+         others => (Page => 0, Pid => 0, others => <>));
 
       --  Each shared slot maps the process's own invocation page while
       --  no caller lends it a buffer there. A call the process kept from
@@ -1005,6 +1095,15 @@ package body Rose.Kernel.Processes is
                   Ep.Send_Cap := Rose.Capabilities.Null_Capability;
                end if;
             end loop;
+
+         --  The server is done with the call, so slots held since its
+         --  caller was interrupted can be used again (#1076). A reply
+         --  deletes the cap before it is handled, after the server has
+         --  written the buffer.
+
+         elsif Layout.Header.Cap_Type = Rose.Capabilities.Layout.Reply_Cap
+         then
+            Release_Held_Slots (Pid, Layout);
          end if;
       end if;
 
@@ -1267,6 +1366,7 @@ package body Rose.Kernel.Processes is
       --  The entry stays until mem kills the process, so it is not used
       --  again before mem has forgotten it.
 
+      Abandon_Call (Pid);
       Wake_Waiting_Processes (Pid);
       Set_Current_State (Pid, Killed);
 
@@ -1978,6 +2078,27 @@ package body Rose.Kernel.Processes is
    -- Hold_Memory --
    -----------------
 
+   procedure Hold_Invocation_Buffer
+     (Server : Process_Id;
+      Caller : Process_Id;
+      Number : Rose.Objects.Call_Number)
+   is
+      S : Kernel_Process_Entry renames Entry_Of (Server).all;
+   begin
+      for Rec of S.Shared_Pages loop
+         if Rec.Pid = Caller and then not Rec.Held then
+            Restore_Slot (Server, Rec.Page);
+            Rec.Held := True;
+            Rec.Call := Number;
+            Rec.Caller := Entry_Of (Caller).Oid;
+         end if;
+      end loop;
+   end Hold_Invocation_Buffer;
+
+   -----------------
+   -- Hold_Memory --
+   -----------------
+
    procedure Hold_Memory (Caller : Process_Id) is
    begin
       if not Have_Process_Handlers or else Memory_Held then
@@ -1989,6 +2110,82 @@ package body Rose.Kernel.Processes is
       Handover_Of (Mem_Process).Caller := Caller;
       Memory_Held := True;
    end Hold_Memory;
+
+   ----------------------------
+   -- Is_Blocked_On_Endpoint --
+   ----------------------------
+
+   procedure Interrupt_Process (Pid : Process_Id) is
+      use type Rose.Objects.Endpoint_Index;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+
+      --  A process that sends itself Interrupt is in an invocation of
+      --  its own, and one that isn't blocked is running or ready to run.
+      --  Either way, its next blocking call or receive is refused.
+
+      if Pid = Current_Process_Id or else P.State /= Blocked then
+         P.Flags (Interrupt_Pending) := True;
+         return;
+      end if;
+
+      case Current_Activity (Pid) is
+         when Receiving =>
+
+            --  A receive that can take the Signalled message gets it from
+            --  Raise_Signal, which runs next.
+
+            declare
+               Signal_Endpoint : constant Rose.Objects.Endpoint_Index :=
+                                   Find_Endpoint
+                                     (Pid,
+                                      Rose.Interfaces.Processes.Signalled
+                                        .Signal_Endpoint);
+            begin
+               if Signal_Endpoint = 0
+                 or else not Is_Blocked_On_Endpoint (Pid, Signal_Endpoint)
+               then
+                  Wake_With_Error (Pid, Rose.Invocation.Interrupted);
+               end if;
+            end;
+
+         when Calling =>
+            declare
+               Queued  : Boolean;
+               Ignored : Rose.Objects.Call_Number;
+            begin
+               Leave_Waiting_Lists (Pid, Queued);
+
+               --  Blocked in a call that is neither queued nor waiting
+               --  for its reply is waiting for the kernel, which resumes
+               --  it itself.
+
+               if not Queued and then not P.Flags (Wait_Reply) then
+                  P.Flags (Interrupt_Pending) := True;
+                  return;
+               end if;
+
+               --  A server that has received the call may write the
+               --  caller's buffer until it replies. Its slots go back to
+               --  its own page, and are held, so that the write lands
+               --  there.
+
+               if not Queued then
+                  Abandon_Call (Pid);
+               end if;
+
+               --  The next call number drops the reply when it comes.
+
+               P.Lent_Buffer_Pages := 0;
+               P.Pinned_Pages := 0;
+               Start_Call (Pid, Ignored);
+               Wake_With_Error (Pid, Rose.Invocation.Interrupted);
+            end;
+
+         when Other =>
+            P.Flags (Interrupt_Pending) := True;
+      end case;
+   end Interrupt_Process;
 
    ----------------------------
    -- Is_Blocked_On_Endpoint --
@@ -2293,6 +2490,7 @@ package body Rose.Kernel.Processes is
          Rose.Boot.Console.New_Line;
       end if;
 
+      Abandon_Call (Process);
       Wake_Waiting_Processes (Process);
       Handover_Of (Process).all := (others => <>);
 
@@ -2341,17 +2539,27 @@ package body Rose.Kernel.Processes is
    -------------------------
 
    procedure Leave_Waiting_Lists (Pid : Process_Id) is
+      Ignored : Boolean;
+   begin
+      Leave_Waiting_Lists (Pid, Ignored);
+   end Leave_Waiting_Lists;
+
+   procedure Leave_Waiting_Lists
+     (Pid   : Process_Id;
+      Found : out Boolean)
+   is
       Me : constant Kernel_Process_Access := Entry_Of (Pid);
    begin
+      Found := False;
       for Receiver_Pid in 1 .. Last_Pid loop
          declare
             Receiver : Kernel_Process_Entry renames
               Entry_Of (Receiver_Pid).all;
-            Found    : Boolean := False;
+            On_List  : Boolean := False;
          begin
             if Receiver.Waiting_First = Me then
                Receiver.Waiting_First := Me.Waiting_Next;
-               Found := True;
+               On_List := True;
             else
                declare
                   It : Kernel_Process_Access := Receiver.Waiting_First;
@@ -2361,12 +2569,13 @@ package body Rose.Kernel.Processes is
                   end loop;
                   if It /= null then
                      It.Waiting_Next := Me.Waiting_Next;
-                     Found := True;
+                     On_List := True;
                   end if;
                end;
             end if;
 
-            if Found then
+            if On_List then
+               Found := True;
                Me.Waiting_Next := null;
                if Me.Current_Params.Control.Flags
                  (Rose.Invocation.Create_Reply_Cap)
@@ -3207,6 +3416,28 @@ package body Rose.Kernel.Processes is
    -- Release_Memory --
    --------------------
 
+   procedure Release_Held_Slots
+     (Server : Process_Id;
+      Reply  : Rose.Capabilities.Layout.Capability_Layout)
+   is
+      use type Rose.Objects.Call_Number;
+      use type Rose.Objects.Object_Id;
+      S : Kernel_Process_Entry renames Entry_Of (Server).all;
+   begin
+      for Rec of S.Shared_Pages loop
+         if Rec.Held
+           and then Rec.Call = Rose.Capabilities.Layout.Call_Of (Reply)
+           and then Rec.Caller = Rose.Capabilities.Layout.Object_Of (Reply)
+         then
+            Rec := (Page => Rec.Page, Pid => Null_Process_Id, others => <>);
+         end if;
+      end loop;
+   end Release_Held_Slots;
+
+   --------------------
+   -- Release_Memory --
+   --------------------
+
    procedure Release_Memory is
    begin
       if Memory_Held then
@@ -3329,6 +3560,30 @@ package body Rose.Kernel.Processes is
       P.Lent_Buffer_Pages := 0;
       P.Pinned_Pages := 0;
    end Restart_Call;
+
+   ------------------
+   -- Return_Error --
+   ------------------
+
+   procedure Restore_Slot
+     (Pid  : Process_Id;
+      Page : Virtual_Page_Address)
+   is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if P.Invocation_Page /= 0 then
+         Map_Page
+           (Pid           => Pid,
+            Virtual_Page  => Page,
+            Physical_Page => P.Invocation_Page,
+            Readable      => True,
+            Writable      => True,
+            Executable    => False,
+            User          => True);
+      else
+         Unmap_Page (Pid, Page);
+      end if;
+   end Restore_Slot;
 
    ------------------
    -- Return_Error --
@@ -3989,6 +4244,15 @@ package body Rose.Kernel.Processes is
       end if;
 
       if Bit in Own_Signal or else Handles_Signal (Process, Bit) then
+
+         --  A handled Interrupt cuts short the process's call or receive
+         --  first, so that a receive that takes the Signalled message
+         --  gets it from Raise_Signal (#1076).
+
+         if Bit = Rose.Signals.Interrupt_Signal then
+            Interrupt_Process (Process);
+         end if;
+
          Raise_Signal (Process, Bit);
 
       elsif Bit in Rose.Signals.Interrupt_Signal
@@ -4371,7 +4635,25 @@ package body Rose.Kernel.Processes is
          Virtual_Page := Virtual_Page + 1;
       end loop;
 
+      --  A slot held for an interrupted call is taken only when none is
+      --  free. A late write could then reach this buffer, but a server
+      --  that never answers its interrupted calls would otherwise stop
+      --  the system when its slots run out (#1076).
+
       if P.Shared_Pages (Index).Pid /= 0 then
+         for Held_Index in Shared_Page_Index loop
+            if P.Shared_Pages (Held_Index).Held then
+               Index := Held_Index;
+               Virtual_Page := P.Shared_Pages (1).Page
+                 + Virtual_Page_Address (Held_Index) - 1;
+               exit;
+            end if;
+         end loop;
+      end if;
+
+      if P.Shared_Pages (Index).Pid /= 0
+        and then not P.Shared_Pages (Index).Held
+      then
          Rose.Boot.Console.Put ("share page ");
          Debug.Put (From_Process);
          Rose.Boot.Console.Put (" -> ");
@@ -4389,8 +4671,9 @@ package body Rose.Kernel.Processes is
       end if;
 
       P.Shared_Pages (Index) := Shared_Page_Record'
-        (Page => Virtual_Page,
-         Pid  => From_Process);
+        (Page   => Virtual_Page,
+         Pid    => From_Process,
+         others => <>);
       Shared := Virtual_Page;
 
       Map_Page
@@ -5019,7 +5302,11 @@ package body Rose.Kernel.Processes is
       --  Found : Boolean := False;
    begin
       for Rec of P.Shared_Pages loop
-         if Rec.Pid = To_Pid then
+
+         --  A slot held for an interrupted call of To_Pid stays held
+         --  until that call's reply cap goes (#1076).
+
+         if Rec.Pid = To_Pid and then not Rec.Held then
             if Log_Shared_Buffers
               or else P.Flags (Trace)
             then
@@ -5032,20 +5319,9 @@ package body Rose.Kernel.Processes is
 
             --  The slot goes back to the process's own page, not to
             --  nothing, so that a stale call that answers into it later
-            --  can't fault (#1114). A boot module has no page of its own.
+            --  can't fault (#1114).
 
-            if P.Invocation_Page /= 0 then
-               Map_Page
-                 (Pid           => From_Pid,
-                  Virtual_Page  => Rec.Page,
-                  Physical_Page => P.Invocation_Page,
-                  Readable      => True,
-                  Writable      => True,
-                  Executable    => False,
-                  User          => True);
-            else
-               Unmap_Page (From_Pid, Rec.Page);
-            end if;
+            Restore_Slot (From_Pid, Rec.Page);
             Rec.Pid := 0;
          end if;
       end loop;
@@ -5254,12 +5530,15 @@ package body Rose.Kernel.Processes is
      (Pid   : Process_Id;
       Error : Rose.Invocation.Invocation_Error)
    is
+      use type Rose.Invocation.Invocation_Error;
       W : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if Trace_Launch or else W.Flags (Trace) then
          Debug.Put (Pid);
          Rose.Boot.Console.Put_Line
-           (": woken: the process it waited on has gone");
+           (if Error = Rose.Invocation.Interrupted
+            then ": woken: interrupted"
+            else ": woken: the process it waited on has gone");
       end if;
 
       W.Flags (Wait_Reply) := False;

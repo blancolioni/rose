@@ -209,12 +209,27 @@ package body Rose.Kernel.Invocation is
             end if;
          end if;
 
-         if Cap.Header.Single_Use then
-            Rose.Kernel.Processes.Delete_Cap (Pid, Params.Cap);
-         end if;
+         --  An Interrupt that arrived while the process wasn't blocked
+         --  refuses its next blocking call or receive (#1076). It is
+         --  checked before a single-use cap goes.
 
-         Rose.Kernel.Capabilities.Handle
-           (Cap, Params);
+         declare
+            Refused : Boolean;
+         begin
+            Check_Interrupt (Pid, Cap, Params.all, Refused);
+
+            if Refused then
+               Rose.Kernel.Processes.Return_Error
+                 (Params, Rose.Invocation.Interrupted);
+            else
+               if Cap.Header.Single_Use then
+                  Rose.Kernel.Processes.Delete_Cap (Pid, Params.Cap);
+               end if;
+
+               Rose.Kernel.Capabilities.Handle
+                 (Cap, Params);
+            end if;
+         end;
       end if;
 
       if Params.Control.Flags (Rose.Invocation.Error) then

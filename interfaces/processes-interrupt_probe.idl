@@ -1,0 +1,24 @@
+--  A test interface, which process_probe serves for the self tests'
+--  Interrupt test (#1076). The probe calls an endpoint that the test
+--  gives it, with a writable buffer. The test receives the call, keeps it
+--  waiting, and sends the probe Interrupt.
+
+interface Processes.Interrupt_Probe : Common.Named is
+
+   procedure Call_Server (Server : Capability; Handle : Boolean);
+   --  Reply, and then call Server with a writable buffer of 256 bytes,
+   --  each 16#50#, and wait for the reply. If Handle is set, the probe
+   --  first starts to handle Interrupt.
+
+   function Outcome return Word_32;
+   --  The error that the probe's last call to a server returned, as its
+   --  position in Rose.Invocation.Invocation_Error: 0 if it succeeded.
+
+   function Buffer_State return Word_32;
+   --  0 if each byte of the buffer is still 16#50#, 1 if each is 16#AA#,
+   --  and 2 otherwise.
+
+   function Interrupt_Count return Word_32;
+   --  How many times the probe's Interrupt handler has run.
+
+end Processes.Interrupt_Probe;
