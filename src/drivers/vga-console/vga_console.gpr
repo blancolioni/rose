@@ -24,6 +24,8 @@ project vga_console is
        "text_console.ads",
        "text_console-cells.ads",
        "text_console-cells.adb",
+       "text_console-interrupts.ads",
+       "text_console-interrupts.adb",
        "text_console-line_discipline.ads",
        "text_console-line_discipline.adb",
        "text_console-screens.ads",

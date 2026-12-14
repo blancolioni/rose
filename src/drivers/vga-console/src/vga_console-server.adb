@@ -22,6 +22,7 @@ with Rose.Interfaces.Screens.Terminal.Server;
 with Text_Console;
 with Text_Console.Serial;
 
+with Text_Console.Interrupts;
 with VGA_Console.Line_Discipline;
 with VGA_Console.Screen;
 
@@ -101,6 +102,10 @@ package body VGA_Console.Server is
    overriding procedure Enable_Echo (Item : in out Console);
 
    overriding procedure Disable_Echo (Item : in out Console);
+
+   overriding procedure Set_Interrupt
+     (Item   : in out Console;
+      Signal : Rose.Capabilities.Capability);
 
    overriding function Take_Lock
      (Item : in out Console)
@@ -325,6 +330,7 @@ package body VGA_Console.Server is
          Session_Editing := VGA_Console.Line_Discipline.Editing;
          Session_Echo := VGA_Console.Line_Discipline.Echoing;
          Locked := True;
+         Text_Console.Interrupts.Hold (True);
       end if;
 
       VGA_Console.Line_Discipline.Set_Editing (True);
@@ -577,6 +583,22 @@ package body VGA_Console.Server is
       end if;
    end Set_Editing;
 
+   -------------------
+   -- Set_Interrupt --
+   -------------------
+
+   overriding procedure Set_Interrupt
+     (Item   : in out Console;
+      Signal : Rose.Capabilities.Capability)
+   is
+   begin
+      if Item.Screen = Text_Console.Session_Screen then
+         Text_Console.Interrupts.Set (Signal);
+      else
+         Text_Console.Interrupts.Drop (Signal);
+      end if;
+   end Set_Interrupt;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -703,6 +725,7 @@ package body VGA_Console.Server is
       --  the session doesn't read it.
 
       Locked := False;
+      Text_Console.Interrupts.Hold (False);
       VGA_Console.Line_Discipline.Discard_Input;
       VGA_Console.Line_Discipline.Set_Editing (Session_Editing);
       VGA_Console.Line_Discipline.Set_Echo (Session_Echo);

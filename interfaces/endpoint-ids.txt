@@ -376,6 +376,7 @@
 16#EF2B_475B_489F_C4B2#  rose.interfaces.screens.terminal.enable_line_editing
 16#A521_A70F_EB07_A849#  rose.interfaces.screens.terminal.enable_echo
 16#117A_77FD_4E9D_376E#  rose.interfaces.screens.terminal.disable_echo
+16#42FB_8800_0002_BF1D#  rose.interfaces.screens.terminal.set_interrupt(in capability)
 16#8104_CF93_4EBE_67C0#  interface rose.interfaces.screens.test_surface
 16#E88C_615B_4406_4284#  rose.interfaces.screens.test_surface.inject(in word; in word; in word; in word)
 16#9E71_D427_D1A3_36B4#  rose.interfaces.screens.test_surface.set_size(in word; in word)

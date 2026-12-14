@@ -47,6 +47,7 @@ with Text_Console;
 with Text_Console.Serial;
 
 with Surface_Console.Display;
+with Text_Console.Interrupts;
 with Surface_Console.Line_Discipline;
 with Surface_Console.Screen;
 with Surface_Console.Windows;
@@ -286,6 +287,10 @@ package body Surface_Console.Server is
 
    overriding procedure Disable_Echo (Item : in out Console);
 
+   overriding procedure Set_Interrupt
+     (Item   : in out Console;
+      Signal : Rose.Capabilities.Capability);
+
    overriding function Terminal_Cap
      (Item : in out Console)
       return Rose.Capabilities.Capability;
@@ -519,6 +524,7 @@ package body Surface_Console.Server is
          Session_Editing := Surface_Console.Line_Discipline.Editing;
          Session_Echo := Surface_Console.Line_Discipline.Echoing;
          Locked := True;
+         Text_Console.Interrupts.Hold (True);
       end if;
 
       Surface_Console.Line_Discipline.Set_Editing (True);
@@ -936,6 +942,22 @@ package body Surface_Console.Server is
       Surface_Console.Windows.Set_Http (Http.Http_Cap);
    end Set_Http;
 
+   -------------------
+   -- Set_Interrupt --
+   -------------------
+
+   overriding procedure Set_Interrupt
+     (Item   : in out Console;
+      Signal : Rose.Capabilities.Capability)
+   is
+   begin
+      if Item.Screen = Text_Console.Session_Screen then
+         Text_Console.Interrupts.Set (Signal);
+      else
+         Text_Console.Interrupts.Drop (Signal);
+      end if;
+   end Set_Interrupt;
+
    -----------------
    -- Set_Network --
    -----------------
@@ -1258,6 +1280,7 @@ package body Surface_Console.Server is
       --  the session doesn't read it.
 
       Locked := False;
+      Text_Console.Interrupts.Hold (False);
       Surface_Console.Line_Discipline.Discard_Input;
       Surface_Console.Line_Discipline.Set_Editing (Session_Editing);
       Surface_Console.Line_Discipline.Set_Echo (Session_Echo);

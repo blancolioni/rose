@@ -121,6 +121,9 @@ package Line_Editor_Fakes is
    overriding procedure Enable_Line_Editing (Item : in out Fake_Terminal);
    overriding procedure Enable_Echo (Item : in out Fake_Terminal);
    overriding procedure Disable_Echo (Item : in out Fake_Terminal);
+   overriding procedure Set_Interrupt
+     (Item   : in out Fake_Terminal;
+      Signal : Rose.Capabilities.Capability) is null;
 
    package Line_Vectors is
      new Ada.Containers.Indefinite_Vectors (Positive, String);

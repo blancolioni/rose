@@ -20,6 +20,7 @@ with Rose.Keys;
 
 with Text_Console;
 
+with Text_Console.Interrupts;
 with Surface_Console.Line_Discipline;
 with Surface_Console.Screen;
 
@@ -90,6 +91,10 @@ package body Terminal_Server is
    overriding procedure Enable_Echo (Item : in out Terminal_Object);
 
    overriding procedure Disable_Echo (Item : in out Terminal_Object);
+
+   overriding procedure Set_Interrupt
+     (Item   : in out Terminal_Object;
+      Signal : Rose.Capabilities.Capability);
 
    overriding function Terminal_Cap
      (Item : in out Terminal_Object)
@@ -521,6 +526,19 @@ package body Terminal_Server is
       Surface_Console.Screen.Operate
         ((Text_Console.Set_Attributes, (Bold, Reverse_Video)));
    end Set_Attributes;
+
+   -------------------
+   -- Set_Interrupt --
+   -------------------
+
+   overriding procedure Set_Interrupt
+     (Item   : in out Terminal_Object;
+      Signal : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Text_Console.Interrupts.Set (Signal);
+   end Set_Interrupt;
 
    ------------------
    -- Start_Server --

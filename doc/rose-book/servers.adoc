@@ -211,6 +211,11 @@ Used by:: Everything installed after it, as its standard output, through `exec`;
 * *It is the console's line discipline.*
   With line editing on, which is the default, it echoes what is typed, unless echo is off, and acts on backspace, Ctrl-U, Ctrl-W, Ctrl-C and Ctrl-D (ADR 0011).
   It buffers up to 4096 bytes, and a `Read` returns only whole lines: a `Read` that comes before a line is complete waits until it is.
+* *Ctrl-C with line editing on discards the line and invokes the signal cap set with `Set_Interrupt` (#1076).*
+  This is how the shell makes Ctrl-C send `Interrupt` to the foreground job (<<named-signals>>).
+  A new cap replaces the one before, and the null cap clears it.
+  While the console is locked, Ctrl-C at the lock screen sends nothing, and the lock screen's terminal ignores `Set_Interrupt`.
+  With line editing off, Ctrl-C is a key like any other, for `Read_Key`.
   Line editing uses only the keys that are ASCII characters, until the console is a stream of code points (#140).
 * *With line editing off, it gives each key to `Read_Key`.*
   `Disable_Line_Editing` turns it off: nothing is echoed, `Read_Key` returns the keys as they are typed, with their modifiers, and a `Read` returns the ones that are ASCII characters.
