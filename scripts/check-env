@@ -68,6 +68,10 @@ if command -v "$IDLE" >/dev/null 2>&1; then
     mkdir -p "$idle_dir/out"
     printf 'interface Check.Probe is\n   procedure Ping;\nend Check.Probe;\n' \
         > "$idle_dir/check-probe.idl"
+    printf '%s\n' 'interface Check.Reads is' '   procedure Read' \
+        '     (Buffer : out Stream_Element_Array;' \
+        '      Last   : out Stream_Element_Offset);' 'end Check.Reads;' \
+        > "$idle_dir/check-reads.idl"
     if ! "$IDLE" -o "$idle_dir/out" "$idle_dir/check-probe.idl" \
         > "$idle_dir/idle.log" 2>&1
     then
@@ -86,6 +90,17 @@ if command -v "$IDLE" >/dev/null 2>&1; then
     then
         # check-endpoint-ids lists the views, for //system/views (#1226).
         problem "$IDLE is too old: it has no --list-views; build idle from main (idle PR #148 or later)"
+    elif ! "$IDLE" -o "$idle_dir/out" "$idle_dir/check-reads.idl" \
+        > "$idle_dir/idle.log" 2>&1
+    then
+        problem "$IDLE fails on an interface with a Read; see $idle_dir/idle.log"
+    elif ! grep -q "Buffer'First - 1 +" \
+        "$idle_dir/out/rose-interfaces-check-reads-client.adb"
+    then
+        # A client's Read has to give Last as an index of the caller's
+        # array, not as the count read, or a read into a slice gets the
+        # wrong Last (idle#93, #1640).
+        problem "$IDLE is too old: a client's Read gives Last as a count, not an index; build idle from main (idle PR #172 or later)"
     fi
     rm -rf "$idle_dir"
 fi
