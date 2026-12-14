@@ -98,9 +98,10 @@ package Rose.Limits is
 
    Page_Out_Batch_Pages : constant := 7;
    --  The changed pages that the memory server pages out in one batch,
-   --  after a header page. It maps them next to each other to append
+   --  after a listing page, from which the log tags them without writing
+   --  it (ADR 0064, section 2). It maps them next to each other to append
    --  them in one call, in a window of its writable data (#974). The
-   --  header and the pages are lent to the log, and the kernel shares at
+   --  listing and the pages are lent to the log, and the kernel shares at
    --  most 8 pages with a process at once (Max_Shared_Pages).
 
    Segment_Pages : constant := 256;
