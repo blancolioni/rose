@@ -95,6 +95,15 @@ When a call asks for one, with the `Create_Reply_Cap` flag, the kernel gives the
 It is single-use: invoking it deletes it.
 A reply capability for a caller that is not waiting for a reply, because it was killed or has been replied to, does nothing.
 
+A reply capability is never rescinded, so the word that holds other capabilities' rescinded count holds the number of the call that it answers instead.
+Each call that makes a reply capability has a new number, and a reply is given to the caller only if the number is still that of the call it is waiting on.
+A reply to an earlier call is dropped, and the server that sends it sees success, as it does when the caller has gone (#1076).
+Rescinding a reply capability does nothing.
+
+==== Reply Capability Layout
+
+image::reply-cap.svg[Reply capability layout]
+
 === Copy Capabilities
 
 A copy capability holds the object id of a process.

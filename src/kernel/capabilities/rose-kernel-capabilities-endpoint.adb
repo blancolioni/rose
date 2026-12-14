@@ -117,12 +117,19 @@ package body Rose.Kernel.Capabilities.Endpoint is
 
          declare
             use Rose.Capabilities.Layout;
-            Reply_Layout : constant Capability_Layout :=
-                             Reply_Capability
-                               (To_Object_Id (Current_Process_Id),
-                                Identifier_Of (Cap));
+            Number : Rose.Objects.Call_Number;
          begin
-            Set_Cap (Pid, Params.Reply_Cap, Reply_Layout);
+
+            --  The reply cap is for this call only: a reply through it
+            --  after the caller has gone on to another call is dropped
+            --  (#1076).
+
+            Start_Call (Current_Process_Id, Number);
+            Set_Cap (Pid, Params.Reply_Cap,
+                     Reply_Capability
+                       (To_Object_Id (Current_Process_Id),
+                        Identifier_Of (Cap),
+                        Number));
 
             if Params.Control.Flags (Rose.Invocation.Block) then
                Wait_For_Reply (Rose.Kernel.Processes.Current_Process_Id);

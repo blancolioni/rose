@@ -117,10 +117,24 @@ is
 
    function Reply_Capability
      (Object_Id : Rose.Objects.Object_Id;
-      Cap_Id    : Rose.Objects.Capability_Identifier := 0)
+      Cap_Id    : Rose.Objects.Capability_Identifier;
+      Call      : Rose.Objects.Call_Number)
       return Capability_Layout
-   is ((Reply_Cap, Single_Use => True, others => <>),
+   is ((Cap_Type        => Reply_Cap,
+        Single_Use      => True,
+        Rescinded_Count => Rose.Objects.Rescinded_Count (Call),
+        others          => <>),
        Process_Payload (Object_Id, Cap_Id));
+   --  A reply capability for the call numbered Call of the process
+   --  Object_Id. A reply cap is never rescinded, so the second header
+   --  word holds the call's number (#1076): read it with Call_Of.
+
+   function Call_Of
+     (Layout : Capability_Layout)
+      return Rose.Objects.Call_Number
+   is (Rose.Objects.Call_Number (Layout.Header.Rescinded_Count))
+     with Pre => Layout.Header.Cap_Type = Reply_Cap;
+   --  The call that the reply capability Layout answers.
 
    function Receive_Capability
      (Oid      : Rose.Objects.Object_Id;

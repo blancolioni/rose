@@ -36,6 +36,12 @@ package Rose.Objects is
    --  It was 20 bits before #1228, and wrapped after about a million
    --  rescinds of one capability.
 
+   type Call_Number is mod 2 ** 32;
+   --  Which of a process's calls a reply capability answers. A reply cap
+   --  carries it where other capabilities have their rescinded count, and
+   --  a reply is delivered only if it is the caller's current call
+   --  (#1076).
+
    type Derivation_Id is mod 2 ** 16;
    --  The derivation record of a capability, or 0 if it was not derived
    --  (ADR 0001). The kernel's table is sized on its own

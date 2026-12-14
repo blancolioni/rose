@@ -213,10 +213,11 @@ package Rose.Checkpoints is
                             + Max_Saved_Shared * 16
                             + 4
                             + 5 * 8
+                            + 4
                             + 4;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
-   --  tables no longer fit a page. With 64 endpoints it is 2,220.
+   --  tables no longer fit a page. With 64 endpoints it is 2,224.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.
@@ -280,6 +281,10 @@ package Rose.Checkpoints is
          --  Bit N is set if the process handles the named signal N
          --  (Rose.Signals, #1075). A record saved before it was added has
          --  zero here: the process handles none.
+         Call_Number      : Rose.Words.Word_32 := 0;
+         --  The number of the process's latest call that made a reply
+         --  cap, which the cap carries (#1076). A record saved before it
+         --  was added has zero here, as have the reply caps saved with it.
          Reserved         : System.Storage_Elements.Storage_Array
                               (1 .. Rose.Limits.Page_Size
                                    - Process_Record_Bytes) :=

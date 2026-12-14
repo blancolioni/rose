@@ -75,14 +75,20 @@ package body Rose.Kernel.Processes.Snapshot is
 
    function Holds_Reply_Cap
      (Pid    : Process_Id;
-      Caller : Rose.Objects.Object_Id)
+      Caller : Rose.Objects.Object_Id;
+      Number : Rose.Objects.Call_Number)
       return Boolean;
-   --  True if Pid has a reply cap for Caller.
+   --  True if Pid has a reply cap for Caller's call Number. A reply cap
+   --  for an earlier call doesn't count: its reply would be dropped
+   --  (#1076).
 
    procedure Delete_Reply_Caps
      (Pid    : Process_Id;
-      Caller : Rose.Objects.Object_Id);
-   --  Delete the reply caps that Pid has for Caller.
+      Caller : Rose.Objects.Object_Id;
+      Number : Rose.Objects.Call_Number);
+   --  Delete the reply cap that Pid has for Caller's call Number. One for
+   --  an earlier call is kept: its reply is dropped, and the server may
+   --  still answer through it.
 
    procedure Delete_Orphan_Reply_Caps (Pid : Process_Id);
    --  Delete the reply caps that Pid has for callers that weren't
@@ -208,10 +214,12 @@ package body Rose.Kernel.Processes.Snapshot is
 
    procedure Delete_Reply_Caps
      (Pid    : Process_Id;
-      Caller : Rose.Objects.Object_Id)
+      Caller : Rose.Objects.Object_Id;
+      Number : Rose.Objects.Call_Number)
    is
       use Rose.Capabilities.Layout;
       use type Rose.Objects.Object_Id;
+      use type Rose.Objects.Call_Number;
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) loop
@@ -221,6 +229,7 @@ package body Rose.Kernel.Processes.Snapshot is
             begin
                if Layout.Header.Cap_Type = Reply_Cap
                  and then Object_Of (Layout) = Caller
+                 and then Call_Of (Layout) = Number
                then
                   Delete_Cap (Pid, Cap);
                end if;
@@ -235,11 +244,13 @@ package body Rose.Kernel.Processes.Snapshot is
 
    function Holds_Reply_Cap
      (Pid    : Process_Id;
-      Caller : Rose.Objects.Object_Id)
+      Caller : Rose.Objects.Object_Id;
+      Number : Rose.Objects.Call_Number)
       return Boolean
    is
       use Rose.Capabilities.Layout;
       use type Rose.Objects.Object_Id;
+      use type Rose.Objects.Call_Number;
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       for Cap in 1 .. Cap_Tables.Last_Cap (P.Caps) loop
@@ -249,6 +260,7 @@ package body Rose.Kernel.Processes.Snapshot is
             begin
                if Layout.Header.Cap_Type = Reply_Cap
                  and then Object_Of (Layout) = Caller
+                 and then Call_Of (Layout) = Number
                then
                   return True;
                end if;
@@ -527,6 +539,7 @@ package body Rose.Kernel.Processes.Snapshot is
          P.FPU_Valid := Item.FPU_Valid = 1;
          FPU_Bytes := Item.FPU_State;
          P.Signals := Item.Signals;
+         P.Call_Number := Rose.Objects.Call_Number (Item.Call_Number);
          P.Orphan_Reply_Count := 0;
          P.CPU_Ticks := Item.CPU_Ticks;
          P.Invocations := Item.Invocations;
@@ -869,9 +882,9 @@ package body Rose.Kernel.Processes.Snapshot is
         and then not Undelivered_Overflow
       then
          if Is_Undelivered (P.Oid) then
-            Delete_Reply_Caps (Server, P.Oid);
+            Delete_Reply_Caps (Server, P.Oid, P.Call_Number);
          else
-            Waiting := Holds_Reply_Cap (Server, P.Oid);
+            Waiting := Holds_Reply_Cap (Server, P.Oid, P.Call_Number);
          end if;
 
          --  The server's request has the address of the caller's buffer
@@ -888,7 +901,7 @@ package body Rose.Kernel.Processes.Snapshot is
                Debug.Put (Pid);
                Rose.Boot.Console.Put_Line
                  (": restore: cannot map its buffer again");
-               Delete_Reply_Caps (Server, P.Oid);
+               Delete_Reply_Caps (Server, P.Oid, P.Call_Number);
             end if;
          end if;
       end if;
@@ -1075,6 +1088,7 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.FPU_Valid := (if P.FPU_Valid then 1 else 0);
       Item.FPU_State := FPU_Bytes;
       Item.Signals := P.Signals;
+      Item.Call_Number := Rose.Words.Word_32 (P.Call_Number);
       Item.CPU_Ticks := P.CPU_Ticks;
       Item.Invocations := P.Invocations;
       Item.Received := P.Received;
