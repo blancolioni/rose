@@ -1,0 +1,20 @@
+echo == ping-local
+ping -c 2 127.0.0.1
+ping 10.0.2
+echo == jobs
+ping -c 5 127.0.0.1 &echoes
+jobs
+wait echoes
+echo == jobs-next
+echo from-a-job &quick
+ping -c 2 127.0.0.1
+echo next-line
+echo == jobs-cancel
+ping -c 60 127.0.0.1 &
+cancel ping
+echo after-cancel
+echo == jobs-refused
+cat &
+echo a | cat &
+echo == terminal
+terminal

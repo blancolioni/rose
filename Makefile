@@ -33,7 +33,8 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
 # The files of petal lines that test-boot runs with petal's run (#1642),
 # in rose-core-tests/boot-checks, copied from scripts/boot-checks.
-BOOT_CHECKS=paths
+BOOT_CHECKS=all network self-tests records pipelines observe \
+    display-settings system files paths languages jobs
 # Raven's Scheme libraries are in the directory of the package
 # Language.Raven, language-raven, which the library role
 # Language.Raven_Library binds (ADR 0062, #1524), copied from the raven

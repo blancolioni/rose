@@ -1,0 +1,11 @@
+echo == raven
+list //library/language-raven/scheme
+cat //library/language-raven/scheme/base.scm
+echo == hac
+hac -d //library/samples/hac greet.adb Rose
+hac -d //library/samples/hac round_trip.adb
+copy //library/samples/hac/round_trip.adb .
+hac round_trip.adb
+hac no_such_program.adb
+echo == leander
+leander -d //library/rose-core-tests/leander --main RunTests.hs

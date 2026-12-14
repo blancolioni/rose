@@ -1,0 +1,23 @@
+echo == copy
+copy //system/version version-copy
+cat version-copy
+copy no-such-file other-copy
+copy //system/version .
+cat version
+copy version-copy //system
+echo == text-files
+text_file_test tft
+text_file_test -f tft
+text_file_test -c tft
+echo == text-files-open
+text_file_test -l tft
+text_file_test -c tft
+echo == text-files-fixed
+cd //system
+text_file_test tft
+cd
+echo == directories
+directories_test adt
+echo == state
+state_test first
+state_test second

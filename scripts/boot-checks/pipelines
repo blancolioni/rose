@@ -1,0 +1,11 @@
+echo == pipe-text
+cat //system/version | cat
+echo == pipe-records
+list //library | sort -r name
+echo == pipe-canonical
+list //library | cat
+echo == pipe-refused
+cat //system/version | sort name
+echo == pipe-closed
+cat //library/stories/zork1.z3 | echo closed done
+echo after closed

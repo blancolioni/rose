@@ -1,3 +1,4 @@
+echo == paths
 cd //system
 pwd
 cat null
@@ -6,3 +7,5 @@ pwd
 cat system/null
 cd ..
 cat x:y
+echo == run-missing
+run no-such-file
