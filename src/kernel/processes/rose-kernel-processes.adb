@@ -92,6 +92,26 @@ package body Rose.Kernel.Processes is
    --  The record that Layout was derived from, if any, and the records
    --  above it have not been revoked.
 
+   function Has_Send_Cap
+     (Pid   : Process_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Boolean;
+   --  Whether the send cap recorded for Pid's endpoint Index is still
+   --  there: an endpoint cap in Pid's table for that endpoint, naming Pid.
+   --  Delete_Cap clears the record when the cap goes, but a slot that it
+   --  names is checked anyway, since what is in it now decides whether
+   --  calls are valid (#1638).
+
+   function Send_Layout
+     (Pid   : Process_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Rose.Capabilities.Layout.Capability_Layout;
+   --  The send cap of Pid's endpoint Index, which endpoint caps for it are
+   --  checked against (Cap_Tables.Same_Count). If it has none
+   --  (Has_Send_Cap), the layout that one that was never rescinded would
+   --  have, with a count of zero, which is what an empty slot gave before
+   --  #1638.
+
    function Is_Repeated_Single_Use
      (Pid       : Process_Id;
       Params    : Rose.Invocation.Invocation_Record;
@@ -957,11 +977,26 @@ package body Rose.Kernel.Processes is
      (Pid : Process_Id;
       Cap : Rose.Capabilities.Capability)
    is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Capabilities.Layout.Capability_Type;
       Layout : constant Rose.Capabilities.Layout.Capability_Layout :=
                  Cap_Tables.Layout (Entry_Of (Pid).Caps, Cap);
    begin
       if Cap_Tables.Is_Active (Entry_Of (Pid).Caps, Cap) then
          Drop_Reference (Layout);
+
+         --  The slot goes back to the table, and may hold any cap next.
+         --  An endpoint that recorded it as its send cap has none now
+         --  (#1638).
+
+         if Layout.Header.Cap_Type = Rose.Capabilities.Layout.Endpoint_Cap
+         then
+            for Ep of Entry_Of (Pid).Endpoints loop
+               if Ep.Send_Cap = Cap then
+                  Ep.Send_Cap := Rose.Capabilities.Null_Capability;
+               end if;
+            end loop;
+         end if;
       end if;
 
       Cap_Tables.Delete (Entry_Of (Pid).Caps, Cap);
@@ -1813,6 +1848,38 @@ package body Rose.Kernel.Processes is
                          .Restored_Endpoint));
    end Has_Restore_Notice;
 
+   ------------------
+   -- Has_Send_Cap --
+   ------------------
+
+   function Has_Send_Cap
+     (Pid   : Process_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Boolean
+   is
+      use Rose.Capabilities.Layout;
+      use type Rose.Capabilities.Capability;
+      use type Rose.Objects.Object_Id;
+      use type Rose.Objects.Endpoint_Index;
+      P   : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Cap : constant Rose.Capabilities.Capability :=
+              P.Endpoints (Index).Send_Cap;
+   begin
+      if Cap = Rose.Capabilities.Null_Capability
+        or else not Has_Cap (Pid, Cap)
+      then
+         return False;
+      end if;
+
+      declare
+         Layout : constant Capability_Layout := Cap_Layout (Pid, Cap);
+      begin
+         return Layout.Header.Cap_Type = Endpoint_Cap
+           and then Layout.Header.Endpoint = Index
+           and then Object_Of (Layout) = P.Oid;
+      end;
+   end Has_Send_Cap;
+
    ---------------------------
    -- Have_Process_Handlers --
    ---------------------------
@@ -2168,14 +2235,9 @@ package body Rose.Kernel.Processes is
       if Endpoint in To.Endpoints'Range
         and then To.Endpoints (Endpoint).Endpoint /= 0
       then
-         declare
-            Send_Cap : constant Rose.Capabilities.Capability :=
-                         To.Endpoints (Endpoint).Send_Cap;
-         begin
-            return Cap_Tables.Same_Count
-              (Source_Cap, Cap_Layout (Destination_Process, Send_Cap))
-              and then Is_Valid_Derivation (Source_Cap);
-         end;
+         return Cap_Tables.Same_Count
+           (Source_Cap, Send_Layout (Destination_Process, Endpoint))
+           and then Is_Valid_Derivation (Source_Cap);
       end if;
       return False;
    end Is_Valid_Entry;
@@ -3585,6 +3647,24 @@ package body Rose.Kernel.Processes is
          Params          => Params);
    end Send_Heap_Request;
 
+   -----------------
+   -- Send_Layout --
+   -----------------
+
+   function Send_Layout
+     (Pid   : Process_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Rose.Capabilities.Layout.Capability_Layout
+   is
+   begin
+      if Has_Send_Cap (Pid, Index) then
+         return Cap_Layout (Pid, Entry_Of (Pid).Endpoints (Index).Send_Cap);
+      else
+         return Rose.Capabilities.Layout.Endpoint_Capability
+           (Entry_Of (Pid).Oid, Index, 0);
+      end if;
+   end Send_Layout;
+
    ---------------------
    -- Send_Page_Fault --
    ---------------------
@@ -4545,8 +4625,7 @@ package body Rose.Kernel.Processes is
 
       for I in Registered_Endpoint_Index loop
          if Old_Has (I)
-           and then New_Entry.Endpoints (Source (I)).Send_Cap
-             = Rose.Capabilities.Null_Capability
+           and then not Has_Send_Cap (New_Pid, Source (I))
          then
             Needed := Needed + 1;
          end if;
@@ -4558,7 +4637,10 @@ package body Rose.Kernel.Processes is
 
          New_Send   : array (Registered_Endpoint_Index)
            of Capability_Layout;
-         --  The layouts of New_Pid's endpoint caps before they change.
+         New_Has    : array (Registered_Endpoint_Index) of Boolean;
+         --  The layouts of New_Pid's endpoint caps before they change, and
+         --  whether it still has each (Has_Send_Cap), which it can't tell
+         --  once its caps name Old_Oid.
 
          function Take_Spare return Rose.Capabilities.Capability;
 
@@ -4584,8 +4666,8 @@ package body Rose.Kernel.Processes is
          --  Nothing fails from here on.
 
          for J in Registered_Endpoint_Index loop
-            New_Send (J) :=
-              Cap_Layout (New_Pid, New_Entry.Endpoints (J).Send_Cap);
+            New_Send (J) := Send_Layout (New_Pid, J);
+            New_Has (J) := Has_Send_Cap (New_Pid, J);
          end loop;
 
          --  New_Pid's caps to its own endpoints follow them to their new
@@ -4613,9 +4695,7 @@ package body Rose.Kernel.Processes is
                         then
                            declare
                               Old_Send : constant Capability_Layout :=
-                                Cap_Layout
-                                  (Old_Pid,
-                                   Old_Entry.Endpoints (Map (J)).Send_Cap);
+                                Send_Layout (Old_Pid, Map (J));
                            begin
                               Layout.Header.Rescinded_Count :=
                                 (if Cap_Tables.Same_Count
@@ -4655,7 +4735,10 @@ package body Rose.Kernel.Processes is
                   J : constant Rose.Objects.Endpoint_Index := Source (I);
                begin
                   Table (I).Receive_Cap := New_Entry.Endpoints (J).Receive_Cap;
-                  Table (I).Send_Cap := New_Entry.Endpoints (J).Send_Cap;
+                  Table (I).Send_Cap :=
+                    (if New_Has (J)
+                     then New_Entry.Endpoints (J).Send_Cap
+                     else Rose.Capabilities.Null_Capability);
 
                   if Old_Has (I) then
                      if Table (I).Send_Cap = Rose.Capabilities.Null_Capability
@@ -4664,8 +4747,7 @@ package body Rose.Kernel.Processes is
                      end if;
                      Set_Cap
                        (New_Pid, Table (I).Send_Cap,
-                        Cap_Layout
-                          (Old_Pid, Old_Entry.Endpoints (I).Send_Cap));
+                        Send_Layout (Old_Pid, I));
                   end if;
                end;
             end if;
