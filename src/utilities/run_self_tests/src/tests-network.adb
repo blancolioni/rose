@@ -99,9 +99,16 @@ package body Tests.Network is
 
             Connection.Write (Message);
             while Got < Reply'Last loop
-               Connection.Read (Reply (Got + 1 .. Reply'Last), Last);
-               exit when Last <= Got;
-               Got := Last;
+               declare
+                  Part : Stream_Element_Array (1 .. Reply'Last - Got)
+                    with Import, Address => Reply (Got + 1)'Address;
+                  --  Part starts at 1, so Last is the number of bytes
+                  --  read, whatever idle gives for a slice (idle#93).
+               begin
+                  Connection.Read (Part, Last);
+               end;
+               exit when Last < 1;
+               Got := Got + Last;
             end loop;
 
             Check ("the echo gave" & Natural'Image (Natural (Got))
@@ -592,6 +599,13 @@ package body Tests.Network is
          Check ("hello.txt is '" & To_String (Got) & "'", Got = Hello);
          Check ("hello.txt can't be read a second time",
                 Read_All (Scheme, Fixture & "/hello.txt", Got)
+                and then Got = Hello);
+
+         --  The same response in parts, so that the head takes two reads
+         --  and ends where a read ends (#1640, idle#93).
+
+         Check ("split isn't hello.txt",
+                Read_All (Scheme, Fixture & "/split", Got)
                 and then Got = Hello);
          Check ("HTTP://...:80/hello.txt#top isn't hello.txt",
                 Read_All (Scheme, "HTTP://" & Echo_Server

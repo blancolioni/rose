@@ -5,6 +5,10 @@
 # it, and ends, which closes the connection.
 #
 #   /hello.txt  a line, with a Content-Length
+#   /split      the same, sent in three parts with a pause before each of
+#               the last two: the status line, the rest of the head, and
+#               the body.  The reader gets the head in two reads, and the
+#               head ends where a read ends (#1640)
 #   /big        500 lines of 40 bytes, 20000 in all, with no Content-Length,
 #               so that the body ends when the connection closes
 #   anything    else 404, with a short body
@@ -22,12 +26,14 @@ while read -r line; do
 done
 
 case "$target" in
-    /hello.txt)
+    /hello.txt | /split)
         text='Hello from the http fixture.'
         printf 'HTTP/1.1 200 OK\r\n'
+        [ "$target" = /split ] && sleep 0.2
         printf 'Content-Type: text/plain\r\n'
         printf 'Content-Length: %d\r\n' $((${#text} + 1))
         printf 'Connection: close\r\n\r\n'
+        [ "$target" = /split ] && sleep 0.2
         printf '%s\n' "$text"
         ;;
     /big)

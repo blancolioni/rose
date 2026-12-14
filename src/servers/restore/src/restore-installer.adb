@@ -1429,9 +1429,14 @@ package body Restore.Installer is
             Chunk_Last : constant Storage_Count :=
                            Storage_Count'Min
                              (Last + List_Transfer'Length, List_Text'Last);
+            Part       : Storage_Array (1 .. Chunk_Last - Last)
+              with Import, Address => List_Text (Last + 1)'Address;
             Count      : Storage_Offset;
+            --  Part starts at 1, so its Last is the number of bytes read,
+            --  whether idle gives Last as a count or as an index of the
+            --  array passed (idle#93, #1640).
          begin
-            Read (Reader, List_Text (Last + 1 .. Chunk_Last), Count);
+            Read (Reader, Part, Count);
             if Rose.Interfaces.Streams.Releasable_Reader.Client.Has_Error
               or else Count < 0
               or else Count > Chunk_Last - Last

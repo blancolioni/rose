@@ -318,11 +318,20 @@ package body Http_Reader_Server is
                Fail ("the response's head is too long");
             end if;
 
-            Connection.Read (Head_Buffer (Count + 1 .. Head_Buffer'Last), Got);
-            if Got <= Count then
+            declare
+               Part : Stream_Element_Array (1 .. Head_Buffer'Last - Count)
+                 with Import, Address => Head_Buffer (Count + 1)'Address;
+               --  Part starts at 1, so Got is the number of bytes read,
+               --  whether idle gives Last as a count or as an index of
+               --  the array passed (idle#93). Before, a head that came
+               --  in two reads failed here (#1640).
+            begin
+               Connection.Read (Part, Got);
+            end;
+            if Got < 1 then
                Fail ("the connection closed before the head ended");
             end if;
-            Count := Got;
+            Count := Count + Got;
          else
             Item := Parse_Head (Head_Buffer (1 .. Ends));
             if Item.Failure /= None then
