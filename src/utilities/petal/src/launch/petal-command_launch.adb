@@ -265,6 +265,12 @@ package body Petal.Command_Launch is
    Max_Job_Name : constant := 32;
    Max_Job_Line : constant := 80;
 
+   Max_Run_Depth : constant := 8;
+   Run_Depth     : Natural := 0;
+   --  How many files run is running, one inside another (#1642). Each
+   --  holds a reader and a line on petal's stack, so a file that runs
+   --  itself is stopped at Max_Run_Depth.
+
    Job_End_Endpoint : constant Rose.Objects.Endpoint_Id :=
      16#88CB_D420_7BA5_AC55#;
    --  Petal's own endpoint, which only the stages of its jobs call.
@@ -3466,6 +3472,7 @@ package body Petal.Command_Launch is
       Offer ("jobs");
       Offer ("logout");
       Offer ("pwd");
+      Offer ("run");
       Offer ("sudo");
       Offer ("wait");
 
@@ -3822,7 +3829,8 @@ package body Petal.Command_Launch is
 
       function Is_Built_In (Name : String) return Boolean
       is (Name = "cd" or else Name = "pwd" or else Name = "jobs"
-          or else Name = "wait" or else Name = "cancel");
+          or else Name = "wait" or else Name = "cancel"
+          or else Name = "run");
 
       procedure Start
         (Command : Word_Array;
@@ -4055,6 +4063,33 @@ package body Petal.Command_Launch is
             Cancel_Job (Word_Text (2));
          end if;
 
+      --  run is built in: a file's lines are petal's own, run as if typed
+      --  here, so a cd in the file changes petal's current directory
+      --  (#1642).
+
+      elsif First_Word = "run" then
+         if Count /= 2 then
+            Error ("Usage: run FILE");
+         elsif Run_Depth = Max_Run_Depth then
+            Error ("run: files nested more than"
+                   & Natural'Image (Max_Run_Depth) & " deep");
+         else
+            declare
+               Found : Boolean;
+            begin
+               Run_Depth := Run_Depth + 1;
+               Petal.Session.Run_File (Word_Text (2), Found);
+               Run_Depth := Run_Depth - 1;
+               if not Found then
+                  Error ("run: no file at " & Word_Text (2));
+               end if;
+            exception
+               when others =>
+                  Run_Depth := Run_Depth - 1;
+                  raise;
+            end;
+         end if;
+
       else
          Start (Words, Count, "");
       end if;
@@ -4263,7 +4298,7 @@ package body Petal.Command_Launch is
       end case;
 
       --  cd and pwd are petal's own, and change or write its current
-      --  directory, not a stream.
+      --  directory, not a stream. run runs petal's own lines (#1642).
 
       for Index in 1 .. Stage_Count loop
          declare
@@ -4271,7 +4306,7 @@ package body Petal.Command_Launch is
               Lower (Line (Words (Stages (Index).First).First
                            .. Words (Stages (Index).First).Last));
          begin
-            if First = "cd" or else First = "pwd" then
+            if First = "cd" or else First = "pwd" or else First = "run" then
                Error (First & " can't be part of a pipeline");
                Stage_Count := 0;
                return;

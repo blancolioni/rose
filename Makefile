@@ -31,6 +31,9 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
 # The state test's files are in its package's directory, rose-core-tests
 # (ADR 0060), copied from the test's source directory.
 STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
+# The files of petal lines that test-boot runs with petal's run (#1642),
+# in rose-core-tests/boot-checks, copied from scripts/boot-checks.
+BOOT_CHECKS=paths
 # Raven's Scheme libraries are in the directory of the package
 # Language.Raven, language-raven, which the library role
 # Language.Raven_Library binds (ADR 0062, #1524), copied from the raven
@@ -65,6 +68,7 @@ TRELLIS_IMAGES=$(TRELLIS_MODULES:.hs=.skix)
 TRELLIS_HOST_BINDING_DIR=build/trellis-host
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
+    $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
     rose-core-tests/leander/RunTests.hs \
@@ -487,6 +491,10 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 	python3 ./scripts/png-to-qoi.py $< $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/boot-checks/%: scripts/boot-checks/%
 	mkdir -p $(dir $@)
 	cp $< $@
 

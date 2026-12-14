@@ -693,43 +693,39 @@ wait_for_console "cannot write '//system/version-copy'" 20 "$mark" \
 
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.
-echo "Using paths"
+# Then a path without // starts from the current directory, so
+# system/null in //home is not the special file; .. above a named
+# directory, and a scheme, are errors.
+# The lines are in a file that petal's run runs (#1642), as if typed:
+# the cd in the file changes petal's current directory, and a line that
+# fails doesn't stop the next. Nothing is echoed, so what the checks find
+# is petal's output, not the line that was typed.
+echo "Using paths, run from a file"
 mark=$(console_mark)
-type_text "cd //system
+type_text "run //library/rose-core-tests/boot-checks/paths
 "
-type_text "pwd
-"
-wait_for_console "^//system" 20 "$mark" \
-    || fail "pwd did not write //system after cd //system"
-type_text "cat null
-"
-type_text "cd
-"
-type_text "pwd
-"
-wait_for_console "^//home" 20 "$mark" \
-    || fail "cd with no argument did not go back to //home"
-if console_since "$mark" | grep -q "petal: "; then
-    console_since "$mark"
+wait_for_console "knows no scheme" 30 "$mark" \
+    || { console_since "$mark"; fail "run did not reach the last line"; }
+paths_out=$(console_since "$mark")
+echo "$paths_out" | grep -q "^//system" \
+    || { echo "$paths_out"; fail "pwd did not write //system after cd //system"; }
+echo "$paths_out" | grep -q "^//home" \
+    || { echo "$paths_out"; fail "cd with no argument did not go back to //home"; }
+if echo "$paths_out" | sed -n '1,/^\/\/home/p' | grep -q "petal: "; then
+    echo "$paths_out"
     fail "petal refused a path"
 fi
+echo "$paths_out" | grep -q "no directory named 'system'" \
+    || { echo "$paths_out"; fail "system/null was not a path from //home"; }
+echo "$paths_out" | grep -q "has no parent" \
+    || { echo "$paths_out"; fail "cd .. went above //home"; }
 
-# A path without // starts from the current directory, so system/null
-# in //home is not the special file; .. above a named directory, and a
-# scheme, are errors.
+# run says so when there is no file to run, which .petalrc doesn't.
 mark=$(console_mark)
-type_text "cat system/null
+type_text "run no-such-file
 "
-wait_for_console "no directory named 'system'" 20 "$mark" \
-    || fail "system/null was not a path from //home"
-type_text "cd ..
-"
-wait_for_console "has no parent" 20 "$mark" \
-    || fail "cd .. went above //home"
-type_text "cat x:y
-"
-wait_for_console "knows no scheme" 20 "$mark" \
-    || fail "petal did not refuse a scheme"
+wait_for_console "run: no file at no-such-file" 20 "$mark" \
+    || { console_since "$mark"; fail "run did not refuse a missing file"; }
 
 # Ada.Text_IO opens files by name in the current directory (ADR 0045,
 # #1124). text_file_test creates, writes, adds to and reads back a file,

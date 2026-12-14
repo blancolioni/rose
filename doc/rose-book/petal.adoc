@@ -82,7 +82,7 @@ Then:
 
 * a line with an unquoted `|` is a pipeline;
 * a last word that starts with `&` runs the command in the background (see <<Background Jobs>>);
-* `sudo`, `cd`, `pwd`, `jobs`, `wait` and `cancel` are built in;
+* `sudo`, `cd`, `pwd`, `jobs`, `wait`, `cancel` and `run` are built in;
 * any other first word is the name of a command.
 
 Command names are not case sensitive, so `LIST` and `list` are the same command.
@@ -95,10 +95,12 @@ Command names are not case sensitive, so `LIST` and `list` are the same command.
 `jobs`:: Lists the background jobs, with their command lines.
 `wait [NAME]`:: Waits for the job NAME to end, or for every job if no NAME is given.
 `cancel NAME`:: Ends the job NAME at once.
+`run FILE`:: Runs each line of FILE as if it had been typed, as petal runs `.petalrc`, but says so if there is no such file (#1642). Lines are not echoed. A line that fails doesn't stop the rest, and what a line changes, such as the current directory, stays changed for the next line and after `run`. A file can run another, up to eight deep.
 
 `cd` and `pwd` are petal's own because the current directory is petal's: a command can't change it.
 `jobs`, `wait` and `cancel` are petal's own because the jobs are.
-`cd` and `pwd` can't be part of a pipeline, and no built-in command can run in the background.
+`run` is petal's own because the lines run in petal's session, as typed lines do.
+`cd`, `pwd` and `run` can't be part of a pipeline, and no built-in command can run in the background.
 
 === Paths
 
