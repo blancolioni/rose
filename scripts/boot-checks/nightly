@@ -1,0 +1,7 @@
+echo == self-tests 2
+run_self_tests
+echo == self-tests 3
+run_self_tests
+echo == leander-suite
+leander -d //library/rose-core-tests/leander --main RunTests.hs
+echo == end
