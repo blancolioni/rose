@@ -407,6 +407,7 @@ Handwritten libraries are either for one target, because they use its generated 
   A failed call raises `Rose.Interfaces.Objects.Invocation_Error`, where the kernel target sets `Has_Error`.
   A method that raises an exception in the server fails its call this way: the generated server replies with the error `Rose.Invocation.Exception_Raised` instead of the results, with no name or message for the exception, and the client raises `Invocation_Error`.
   An operation can then fail by raising on both sides of the call.
+  A call that an `Interrupt` cancels or refuses, in a program that handles `Interrupt`, raises `Rose.Interfaces.Objects.Interrupted` instead (<<named-signals>>), so that a handler for `Invocation_Error` does not swallow Ctrl-C.
 
 ==== Generated packages
 

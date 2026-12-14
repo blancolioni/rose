@@ -21,4 +21,10 @@ interface Processes.Interrupt_Probe : Common.Named is
    function Interrupt_Count return Word_32;
    --  How many times the probe's Interrupt handler has run.
 
+   procedure Call_Named (Server : Capability);
+   --  Reply, and then, handling Interrupt, ask Server's Name through a
+   --  generated Common.Named client. Outcome is then 16#100# if the
+   --  client raised Rose.Interfaces.Objects.Interrupted, 16#101# if it
+   --  raised Invocation_Error, and 0 if it returned.
+
 end Processes.Interrupt_Probe;

@@ -7,6 +7,8 @@ with Rose.Signals;
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Interfaces.Common.Named.Client;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Interrupt_Probe.Server;
 
 package body Probe_Server is
@@ -43,6 +45,16 @@ package body Probe_Server is
    --  The server that Call_Server asked the probe to call, once it has
    --  replied.
 
+   Pending_Named : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The server that Call_Named asked the probe to call through a
+   --  client, once it has replied.
+
+   Client_Interrupted : constant := 16#100#;
+   Client_Failed      : constant := 16#101#;
+   --  Outcome after Call_Named, when the client raised Interrupted or
+   --  Invocation_Error.
+
    Handling_Interrupt : Boolean := False;
    --  The probe has registered its Interrupt handler.
 
@@ -61,6 +73,13 @@ package body Probe_Server is
    procedure Call_Pending_Server;
    --  Call Pending_Server with Buffer, wait for the reply, and record
    --  what the call returned.
+
+   procedure Call_Pending_Named;
+   --  Ask Pending_Named's Name through a generated client, and record
+   --  what the client raised.
+
+   procedure Handle_Interrupt;
+   --  Start to handle Interrupt, unless the probe does already.
 
    type Probe_Object is
      limited new Rose.Interfaces.Processes.Interrupt_Probe.Server
@@ -101,6 +120,10 @@ package body Probe_Server is
       return Rose.Words.Word_32
    is (Interrupts);
 
+   overriding procedure Call_Named
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability);
+
    Probe : aliased Probe_Object;
 
    ------------------
@@ -121,6 +144,46 @@ package body Probe_Server is
          return 2;
       end if;
    end Buffer_State;
+
+   ----------------
+   -- Call_Named --
+   ----------------
+
+   overriding procedure Call_Named
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Handle_Interrupt;
+      Pending_Named := Server;
+   end Call_Named;
+
+   ------------------------
+   -- Call_Pending_Named --
+   ------------------------
+
+   procedure Call_Pending_Named is
+      Client : Rose.Interfaces.Common.Named.Client.Named_Client;
+   begin
+      Client.Open (Pending_Named);
+      begin
+         declare
+            Name : constant String := Client.Name;
+            pragma Unreferenced (Name);
+         begin
+            Last_Error := 0;
+         end;
+      exception
+         when Rose.Interfaces.Objects.Interrupted =>
+            Last_Error := Client_Interrupted;
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Last_Error := Client_Failed;
+      end;
+
+      Rose.System_Calls.Delete_Cap (Pending_Named);
+      Pending_Named := Rose.Capabilities.Null_Capability;
+   end Call_Pending_Named;
 
    -------------------------
    -- Call_Pending_Server --
@@ -155,14 +218,25 @@ package body Probe_Server is
    is
       pragma Unreferenced (Item);
    begin
-      if Handle and then not Handling_Interrupt then
-         Rose.Server.Set_Signal_Handler
-           (Context, Rose.Signals.Interrupt_Signal, On_Interrupt'Access);
-         Handling_Interrupt := True;
+      if Handle then
+         Handle_Interrupt;
       end if;
 
       Pending_Server := Server;
    end Call_Server;
+
+   ----------------------
+   -- Handle_Interrupt --
+   ----------------------
+
+   procedure Handle_Interrupt is
+   begin
+      if not Handling_Interrupt then
+         Rose.Server.Set_Signal_Handler
+           (Context, Rose.Signals.Interrupt_Signal, On_Interrupt'Access);
+         Handling_Interrupt := True;
+      end if;
+   end Handle_Interrupt;
 
    ----------
    -- Name --
@@ -220,6 +294,10 @@ package body Probe_Server is
 
          if Pending_Server /= Rose.Capabilities.Null_Capability then
             Call_Pending_Server;
+         end if;
+
+         if Pending_Named /= Rose.Capabilities.Null_Capability then
+            Call_Pending_Named;
          end if;
 
          exit when Done;
