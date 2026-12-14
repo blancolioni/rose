@@ -1,7 +1,7 @@
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
-with "../../library/raven/raven.gpr";
+with "../../library/leander/leander.gpr";
 
 project Trellis is
 
@@ -20,6 +20,7 @@ project Trellis is
    for Source_Dirs use
       ("src",
        "build/generated",
+       "../../../build/trellis-host",
        "../../library/drawing",
        "../../library/replacement");
    for Object_Dir use "./build/obj";
@@ -33,8 +34,15 @@ project Trellis is
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatVa", "-gnatyabcefhiklmnoprst", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
+      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatwJ", "-gnatVa", "-gnatyabcefhiklmnoprst", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
         & Checks.Optimisation_Switches;
+
+      --  The binding of Trellis.Host (ADR 0065), which leander_binding
+      --  generates in build/trellis-host at the top, is compiled without
+      --  the style checks.
+
+      for Switches ("trellis_host_binding.ads") use ("-g", "-gnatwae", "-gnatVa", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches & Checks.Optimisation_Switches;
+      for Switches ("trellis_host_binding.adb") use ("-g", "-gnatwae", "-gnatVa", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches & Checks.Optimisation_Switches;
    end Compiler;
 
    package Binder is

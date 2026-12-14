@@ -284,11 +284,11 @@ package body Init.Run is
       -----------------------
 
       procedure Run_Install_Tests is
-         Raven_Library : constant Rose.Capabilities.Capability :=
-           Init.Library.Package_Directory ("language-raven");
-         --  The self tests' library role (ADR 0062, #1523). There is no
-         --  system directory yet, so no null directory to give if the
-         --  library has no language-raven, and the test of the role
+         Leander_Library : constant Rose.Capabilities.Capability :=
+           Init.Library.Package_Directory ("language-leander");
+         --  The self tests' library role (ADR 0062, ADR 0065). There is
+         --  no system directory yet, so no null directory to give if the
+         --  library has no language-leander, and the test of the role
          --  fails then.
       begin
          --  The self tests run as a command, and init waits for them to
@@ -462,13 +462,13 @@ package body Init.Run is
             Network_Status  => Network_Status_Cap,
             Resolver        => Network_Resolver_Cap,
             Http            => Http_Cap,
-            Raven_Library   => Raven_Library)
+            Leander_Library => Leander_Library)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);
          end if;
-         if Raven_Library /= Rose.Capabilities.Null_Capability then
-            Rose.System_Calls.Delete_Cap (Raven_Library);
+         if Leander_Library /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Leander_Library);
          end if;
 
          --  A persistent holder of a user server that init replaces, which

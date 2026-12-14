@@ -45,7 +45,7 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Http_Cap            : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
-   Raven_Library_Cap   : Rose.Capabilities.Capability :=
+   Leander_Library_Cap : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
 
    Shared_Bank     : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
@@ -354,6 +354,15 @@ package body Tests.Registry is
       return Launcher (Name).Launch_Cap;
    end Launcher_Cap;
 
+   ---------------------
+   -- Leander_Library --
+   ---------------------
+
+   function Leander_Library return Rose.Capabilities.Capability is
+   begin
+      return Leander_Library_Cap;
+   end Leander_Library;
+
    --------------------
    -- Network_Status --
    --------------------
@@ -387,15 +396,6 @@ package body Tests.Registry is
       end if;
       return Shared_Own_Bank'Access;
    end Own_Bank_Client;
-
-   -------------------
-   -- Raven_Library --
-   -------------------
-
-   function Raven_Library return Rose.Capabilities.Capability is
-   begin
-      return Raven_Library_Cap;
-   end Raven_Library;
 
    ------------------
    -- Remote_Hosts --
@@ -528,6 +528,17 @@ package body Tests.Registry is
       Shared_Http.Open (Http);
    end Set_Http;
 
+   -------------------------
+   -- Set_Leander_Library --
+   -------------------------
+
+   procedure Set_Leander_Library
+     (Library : Rose.Capabilities.Capability)
+   is
+   begin
+      Leander_Library_Cap := Library;
+   end Set_Leander_Library;
+
    ------------------------
    -- Set_Network_Status --
    ------------------------
@@ -537,15 +548,6 @@ package body Tests.Registry is
       Network_Status_Cap := Status;
       Shared_Status.Open (Status);
    end Set_Network_Status;
-
-   -----------------------
-   -- Set_Raven_Library --
-   -----------------------
-
-   procedure Set_Raven_Library (Library : Rose.Capabilities.Capability) is
-   begin
-      Raven_Library_Cap := Library;
-   end Set_Raven_Library;
 
    ----------------------
    -- Set_Remote_Hosts --

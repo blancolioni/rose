@@ -12,10 +12,16 @@ with Trellis_Workspaces;         use Trellis_Workspaces;
 
 procedure Test_Trellis_Scripts is
 
-   --  The tests of trellis's scripts (#1475), run on the host: the
-   --  installed scripts, a layout that loops, scripts that fail to load,
-   --  and on-key. Each check is reported, and the exit status is 1 if
-   --  any failed.
+   --  The tests of trellis's scripts (#1475, ADR 0065), run on the host
+   --  with Leander built for it: the installed scripts, layouts that
+   --  loop or fail, scripts that fail to load, and onKey. Each check is
+   --  reported, and the exit status is 1 if any failed.
+   --
+   --     test_trellis_scripts SHARE
+   --
+   --  SHARE is the directory of Leander's library with its images, which
+   --  the build makes in build/leander-images: "make test-trellis-host"
+   --  at the top builds and runs this test.
 
    use Ada.Strings.Unbounded;
    use type Trellis_Layout.Rectangle;
@@ -25,15 +31,15 @@ procedure Test_Trellis_Scripts is
    Settings : constant String := "../../../../display/settings/";
    --  The installed settings, from the tests' directory.
 
-   Raven_Libraries : constant String :=
-                       "../../../library/raven/raven/share/raven/libraries";
-   --  Raven's scheme library, from the tests' directory, which on Rose
-   --  is installed in //library/language-raven.
-
    Area : constant Trellis_Workspaces.Rectangle := (0, 0, 1024, 768);
 
    Chord : constant Word_32 := Rose.Keys.Control + Rose.Keys.Alt;
    Shift : constant Word_32 := Rose.Keys.Shift;
+
+   Header : constant String :=
+              "import Trellis" & LF
+              & "import qualified Trellis.Host as Host" & LF & LF;
+   --  What a script imports, after its module line.
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
@@ -41,6 +47,8 @@ procedure Test_Trellis_Scripts is
    Reports      : Natural := 0;
    Last_Report  : Unbounded_String;
    All_Reports  : Unbounded_String;
+
+   Share : Unbounded_String;
 
    procedure Check (Name : String; Ok : Boolean);
 
@@ -57,27 +65,36 @@ procedure Test_Trellis_Scripts is
    --  A display with Windows windows on the shown workspace, the last
    --  focused, with Layout.
 
-   procedure Key
-     (D      : Display;
-      Code   : Word_32;
-      State  : Word_32;
-      Result : out Key_Result);
+   function Exporting
+     (Module : String;
+      Export : String;
+      Body_Text : String)
+      return String;
+   --  A layout script: the module Module, with Body_Text, which defines
+   --  the layout f, exported as Export.
 
    procedure Load_Installed (Loaded : out Boolean);
    --  Load the installed scripts in the order trellis does: the library,
    --  the layouts by name, then the keys.
 
-   function Read_File (Path : String) return String;
+   procedure Load_Texts
+     (First  : String;
+      Second : String;
+      Loaded : out Boolean);
+   --  Load the script First, and then Second if it isn't empty.
 
-   procedure Load_Text (Texts : String; Loaded : out Boolean);
-   --  Load one script, Texts.
+   procedure Load_Text (Text : String; Loaded : out Boolean);
+
+   function Read_File (Path : String) return String;
 
    procedure Test_Failed_Loads;
    procedure Test_Installed_Keys;
    procedure Test_Installed_Layouts;
+   procedure Test_Long_Names;
    procedure Test_Looping;
    procedure Test_No_Machine;
    procedure Test_On_Key_Failures;
+   procedure Test_Reload;
 
    -----------
    -- Check --
@@ -124,19 +141,24 @@ procedure Test_Trellis_Scripts is
       return D;
    end Display_Of;
 
-   ---------
-   -- Key --
-   ---------
+   ---------------
+   -- Exporting --
+   ---------------
 
-   procedure Key
-     (D      : Display;
-      Code   : Word_32;
-      State  : Word_32;
-      Result : out Key_Result)
+   function Exporting
+     (Module : String;
+      Export : String;
+      Body_Text : String)
+      return String
    is
    begin
-      On_Key (D, Code, State, Result);
-   end Key;
+      return "module " & Module & " where" & LF & LF & Header
+        & Body_Text & LF
+        & "hostF :: Host.Layout" & LF
+        & "hostF = layout f" & LF
+        & "foreign export skit """ & Export & """ hostF :: Host.Layout"
+        & LF;
+   end Exporting;
 
    --------------------
    -- Load_Installed --
@@ -145,7 +167,7 @@ procedure Test_Trellis_Scripts is
    procedure Load_Installed (Loaded : out Boolean) is
       D : constant Display := Display_Of (0);
    begin
-      Start_Load (D, Library_Path => Raven_Libraries);
+      Start_Load (D, Library_Path => To_String (Share));
       Load_Script ("scripts/library/layouts",
                    Read_File (Settings & "scripts/library/layouts"));
       for Name of Name_Array'(To_Name ("full"), To_Name ("grid"),
@@ -163,13 +185,29 @@ procedure Test_Trellis_Scripts is
    -- Load_Text --
    ---------------
 
-   procedure Load_Text (Texts : String; Loaded : out Boolean) is
+   procedure Load_Text (Text : String; Loaded : out Boolean) is
+   begin
+      Load_Texts (Text, "", Loaded);
+   end Load_Text;
+
+   ----------------
+   -- Load_Texts --
+   ----------------
+
+   procedure Load_Texts
+     (First  : String;
+      Second : String;
+      Loaded : out Boolean)
+   is
       D : constant Display := Display_Of (0);
    begin
-      Start_Load (D, Library_Path => Raven_Libraries);
-      Load_Script ("test", Texts);
+      Start_Load (D, Library_Path => To_String (Share));
+      Load_Script ("test/first", First);
+      if Second /= "" then
+         Load_Script ("test/second", Second);
+      end if;
       Finish_Load (D, Area, Loaded);
-   end Load_Text;
+   end Load_Texts;
 
    ---------------
    -- Read_File --
@@ -193,43 +231,66 @@ procedure Test_Trellis_Scripts is
 
    procedure Test_Failed_Loads is
       Loaded : Boolean;
+      Kept   : constant String :=
+                 Exporting ("Kept", "kept",
+                            "f :: Layout" & LF
+                            & "f _ x y w h n = if n == 0 then []"
+                            & " else [(1, x, y, w, h)]" & LF);
    begin
-      Load_Text ("(import (scheme base))" & LF
-                 & "(define-layout 'kept (lambda (x y w h n)" & LF
-                 & "  (if (= n 0) '() (list (list 1 x y w h)))))" & LF,
-                 Loaded);
-      Check ("a script with a layout loads", Loaded);
       Set_Layout_Names ("kept full");
+      Load_Text (Kept, Loaded);
+      Check ("a script with a layout loads", Loaded);
 
       Reports := 0;
-      Load_Text ("(define-layout 'other (lambda (x y w h n) '()))" & LF
-                 & "(no-such-procedure 1)" & LF,
+      Load_Text ("module Other where" & LF & Header
+                 & "other :: Int" & LF
+                 & "other = noSuchFunction 1" & LF,
                  Loaded);
       Check ("a script with an undefined name doesn't load",
-             not Loaded and then Reports > 0);
-      Check ("and the machine loaded before stays",
+             not Loaded and then Reports > 1);
+      Check ("and the error names the script and its line",
+             Contains (To_String (All_Reports), "test/first:6:"));
+      Check ("and the handle loaded before stays",
              Is_Loaded and then Layouts'Length = 2
              and then Image (Layouts (1)) = "kept");
 
-      Load_Text ("(import (scheme base))" & LF & "(car 1)" & LF, Loaded);
-      Check ("a script with an error doesn't load", not Loaded);
-
-      Load_Text ("(import (scheme base))" & LF & "(focus-next)" & LF,
+      Load_Text ("module Typed where" & LF & Header
+                 & "typed :: Int" & LF & "typed = ""text""" & LF,
                  Loaded);
-      Check ("an action outside on-key fails the load", not Loaded);
+      Check ("a script with a type error doesn't load", not Loaded);
 
-      Load_Text ("(import (scheme base))" & LF
-                 & "(define-layout 'a-name-that-is-too-long car)" & LF,
-                 Loaded);
-      Check ("a name too long fails the load", not Loaded);
+      Load_Text ("typed = 1" & LF, Loaded);
+      Check ("a script with no module header doesn't load", not Loaded);
 
-      Load_Text ("(import (scheme base))" & LF
-                 & "(define (f) (f))" & LF & "(f)" & LF,
-                 Loaded);
-      Check ("a script that loops fails the load at the budget",
+      Load_Texts (Kept, Kept, Loaded);
+      Check ("two scripts that are the same module don't load",
              not Loaded);
 
-      Check ("the machine loaded before still stays",
+      Load_Text ("module Trellis.Scripts where" & LF, Loaded);
+      Check ("a script can't be trellis's own module", not Loaded);
+
+      Reports := 0;
+      Load_Text ("module Wrong where" & LF & Header
+                 & "wrong :: Int -> Int" & LF & "wrong n = n" & LF
+                 & "foreign export skit ""kept"" wrong :: Int -> Int" & LF,
+                 Loaded);
+      Check ("a layout of the setting exported with the wrong type"
+             & " fails the load",
+             not Loaded
+             and then Contains (To_String (All_Reports), "not of type"));
+
+      Load_Text ("module Wrong where" & LF & Header
+                 & "wrong :: Int -> Int" & LF & "wrong n = n" & LF
+                 & "foreign export skit ""onKey"" wrong :: Int -> Int" & LF,
+                 Loaded);
+      Check ("onKey exported with the wrong type fails the load",
+             not Loaded);
+
+      Fail_Load ("test: a script that couldn't be read");
+      Finish_Load (Display_Of (0), Area, Loaded);
+      Check ("Fail_Load without a load started fails it", not Loaded);
+
+      Check ("the handle loaded before still stays",
              Is_Loaded and then Image (Layouts (1)) = "kept");
    end Test_Failed_Loads;
 
@@ -250,41 +311,54 @@ procedure Test_Trellis_Scripts is
           and then Result.Actions (1).Workspace = Workspace);
 
    begin
-      Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Rose.Keys.Down, Chord, Result);
       Check ("keys: Ctrl+Alt+Down focuses the next window",
              Gives (Focus_Next));
-      Key (D, Rose.Keys.Up, Chord + Shift, Result);
+      On_Key (D, Rose.Keys.Up, Chord + Shift, Result);
       Check ("keys: Ctrl+Alt+Shift+Up swaps with the previous",
              Gives (Swap_Previous));
-      Key (D, 13, Chord, Result);
+      On_Key (D, 13, Chord, Result);
       Check ("keys: Ctrl+Alt+Return asks for a terminal",
              Gives (New_Terminal));
-      Key (D, 13, Chord + Shift, Result);
+      On_Key (D, 13, Chord + Shift, Result);
       Check ("keys: Ctrl+Alt+Shift+Return swaps with the master",
              Gives (Swap_Master));
-      Key (D, Character'Pos (' '), Chord, Result);
-      Check ("keys: Ctrl+Alt+Space is the next layout", Gives (Next_Layout));
-      Key (D, Character'Pos ('3'), Chord, Result);
+      On_Key (D, Character'Pos (' '), Chord, Result);
+      Check ("keys: Ctrl+Alt+Space is the next layout",
+             Gives (Next_Layout));
+      On_Key (D, Character'Pos ('3'), Chord, Result);
       Check ("keys: Ctrl+Alt+3 views workspace 3", Gives (View, 3));
-      Key (D, Character'Pos ('#'), Chord + Shift, Result);
+      On_Key (D, Character'Pos ('#'), Chord + Shift, Result);
       Check ("keys: Ctrl+Alt+Shift+3 moves to workspace 3",
              Gives (Shift_To, 3));
-      Key (D, 23, Chord, Result);
+      On_Key (D, 23, Chord, Result);
       Check ("keys: Ctrl+Alt+W, as its control code, closes",
              Gives (Close));
-      Key (D, Character'Pos ('q'), Chord, Result);
+      On_Key (D, Character'Pos ('q'), Chord, Result);
       Check ("keys: Ctrl+Alt+Q reloads", Gives (Reload));
 
-      Key (D, Character'Pos (']'), Chord, Result);
+      On_Key (D, Character'Pos (']'), Chord, Result);
       Check ("keys: Ctrl+Alt+] sets the ratio to 55",
              Gives (Set_Parameter)
              and then Image (Result.Actions (1).Key) = "ratio"
              and then Result.Actions (1).Value = 55);
 
-      Key (D, Character'Pos ('x'), Chord, Result);
+      declare
+         Narrow : Display := D;
+      begin
+         Apply (Narrow, (Kind => Set_Parameter, Key => Ratio, Value => 12,
+                         others => <>),
+                Built_In_Layouts);
+         On_Key (Narrow, Character'Pos ('['), Chord, Result);
+         Check ("keys: Ctrl+Alt+[ at a ratio of 12 sets it to 10",
+                Gives (Set_Parameter)
+                and then Result.Actions (1).Value = 10);
+      end;
+
+      On_Key (D, Character'Pos ('x'), Chord, Result);
       Check ("keys: Ctrl+Alt+X passes", Result.Pass
              and then Result.Count = 0);
-      Key (D, Character'Pos ('a'), 0, Result);
+      On_Key (D, Character'Pos ('a'), 0, Result);
       Check ("keys: a key without the chord passes",
              Result.Pass and then Result.Count = 0);
    end Test_Installed_Keys;
@@ -339,6 +413,19 @@ procedure Test_Trellis_Scripts is
       end;
 
       declare
+         D      : Display := Display_Of (2, "tall");
+         Result : Places;
+      begin
+         Apply (D, (Kind => Set_Parameter, Key => Ratio, Value => 60,
+                    others => <>),
+                Built_In_Layouts);
+         Lay_Out (D, Shown (D), Area, Result);
+         Check ("tall gives the master the workspace's ratio",
+                Result.Items (1).Window = 1
+                and then Result.Items (1).Area = (0, 0, 612, 768));
+      end;
+
+      declare
          D      : constant Display := Display_Of (3, "full");
          Result : Places;
       begin
@@ -364,6 +451,24 @@ procedure Test_Trellis_Scripts is
       end;
    end Test_Installed_Layouts;
 
+   ---------------------
+   -- Test_Long_Names --
+   ---------------------
+
+   procedure Test_Long_Names is
+      Loaded : Boolean;
+   begin
+      Reports := 0;
+      Set_Layout_Names ("");
+      Load_Text (Exporting ("Long", "a_name_that_is_too_long",
+                            "f :: Layout" & LF & "f _ _ _ _ _ _ = []" & LF),
+                 Loaded);
+      Check ("a layout whose name is too long is left out",
+             Loaded
+             and then Contains (To_String (Last_Report), "left out")
+             and then Layouts = Built_In_Layouts);
+   end Test_Long_Names;
+
    ------------------
    -- Test_Looping --
    ------------------
@@ -374,25 +479,48 @@ procedure Test_Trellis_Scripts is
       Set_Budget (100_000);
 
       Reports := 0;
-      Load_Text ("(import (scheme base))" & LF
-                 & "(define-layout 'spin" & LF
-                 & "  (lambda (x y w h n) (let loop () (loop))))" & LF
-                 & "(define-layout 'later" & LF
-                 & "  (lambda (x y w h n)" & LF
-                 & "    (if (> n 3)" & LF
-                 & "        (let loop () (loop))" & LF
-                 & "        (if (= n 0) '() (list (list 1 x y w h))))))"
-                 & LF
-                 & "(define-layout 'wrong" & LF
-                 & "  (lambda (x y w h n) (list (list 1 x y 10 10))))"
-                 & LF,
-                 Loaded);
-      Set_Layout_Names ("spin later wrong full");
+      All_Reports := Null_Unbounded_String;
+      Load_Text
+        ("module Loops where" & LF & Header
+         & "spin :: Layout" & LF
+         & "spin env x y w h n = spin env x y w h n" & LF
+         & "later :: Layout" & LF
+         & "later env x y w h n" & LF
+         & "  | n > 3     = spin env x y w h n" & LF
+         & "  | n == 0    = []" & LF
+         & "  | otherwise = [(1, x, y, w, h)]" & LF
+         & "wrong :: Layout" & LF
+         & "wrong _ x y _ _ _ = [(1, x, y, 10, 10)]" & LF
+         & "failing :: Layout" & LF
+         & "failing _ _ _ _ _ _ = error ""no places""" & LF
+         & "outside :: Layout" & LF
+         & "outside _ x y w h _ = [(9, x, y, w, h)]" & LF
+         & "hostSpin, hostLater, hostWrong, hostFailing, hostOutside"
+         & " :: Host.Layout" & LF
+         & "hostSpin = layout spin" & LF
+         & "hostLater = layout later" & LF
+         & "hostWrong = layout wrong" & LF
+         & "hostFailing = layout failing" & LF
+         & "hostOutside = layout outside" & LF
+         & "foreign export skit ""spin"" hostSpin :: Host.Layout" & LF
+         & "foreign export skit ""later"" hostLater :: Host.Layout" & LF
+         & "foreign export skit ""wrong"" hostWrong :: Host.Layout" & LF
+         & "foreign export skit ""failing"" hostFailing :: Host.Layout"
+         & LF
+         & "foreign export skit ""outside"" hostOutside :: Host.Layout"
+         & LF,
+         Loaded);
+      Set_Layout_Names ("spin later wrong failing outside full");
       Check ("a layout that loops is left out at the load",
              Loaded and then Contains (To_String (All_Reports),
                                        "layout spin left out"));
       Check ("as is one whose places fail the checks",
              Contains (To_String (All_Reports), "layout wrong left out"));
+      Check ("as is one that fails",
+             Contains (To_String (All_Reports), "layout failing left out")
+             and then Contains (To_String (All_Reports), "no places"));
+      Check ("as is one that places a window that isn't there",
+             Contains (To_String (All_Reports), "layout outside left out"));
       Check ("and the layouts are the ones that work",
              Layouts'Length = 2 and then Image (Layouts (1)) = "later");
 
@@ -421,7 +549,7 @@ procedure Test_Trellis_Scripts is
       Result : Key_Result;
       Placed : Places;
    begin
-      Check ("no machine before a load", not Is_Loaded);
+      Check ("no handle before a load", not Is_Loaded);
 
       On_Key (D, Rose.Keys.Down, Chord, Result);
       Check ("the built-in keys without one",
@@ -450,45 +578,106 @@ procedure Test_Trellis_Scripts is
    --------------------------
 
    procedure Test_On_Key_Failures is
-      D      : constant Display := Display_Of (2);
+      D      : Display := Display_Of (2);
       Loaded : Boolean;
       Result : Key_Result;
    begin
-      Load_Text ("(import (scheme base))" & LF
-                 & "(define (on-key key modifiers)" & LF
-                 & "  (cond ((= key 1) (focus-next) (car 1))" & LF
-                 & "        ((= key 2) (let loop () (loop)))" & LF
-                 & "        ((= key 3) (define-layout 'x car))" & LF
-                 & "        ((= key 4) (focus-next) (pass))" & LF
-                 & "        ((= key 5) (view 10))" & LF
-                 & "        (else #f)))" & LF,
-                 Loaded);
-      Check ("a script with on-key loads", Loaded);
+      --  onKey written against Trellis.Host, to give trellis what the
+      --  library module Trellis never would.
+
+      Load_Text
+        ("module RawKeys where" & LF & Header
+         & "raw :: Host.OnKey" & LF
+         & "raw ps w name count focused key mods" & LF
+         & "  | key == 1 = [(1, """", 0), (99, """", 0)]" & LF
+         & "  | key == 2 = [(1, """", length [1 ..])]" & LF
+         & "  | key == 3 = replicate 17 (1, """", 0)" & LF
+         & "  | key == 4 = [(1, """", 0), (16, """", 0)]" & LF
+         & "  | key == 5 = [(7, """", 10)]" & LF
+         & "  | key == 6 = []" & LF
+         & "  | key == 7 = [(10, ""a_name_that_is_too_long"", 0)]" & LF
+         & "  | key == 8 = [ (11, ""w"", w), (11, ""n"", count)" & LF
+         & "             , (11, ""f"", focused), (11, ""l"", length name)"
+         & LF
+         & "             , (11, ""r"", maybe 0 id (lookup ""ratio"" ps))"
+         & LF
+         & "             , (11, ""k"", key), (11, ""m"", mods) ]" & LF
+         & "  | otherwise = error ""no binding""" & LF
+         & "foreign export skit ""onKey"" raw :: Host.OnKey" & LF,
+         Loaded);
+      Check ("a script with onKey loads", Loaded);
 
       Reports := 0;
-      Key (D, 1, Chord, Result);
-      Check ("on-key that fails after an action applies none",
+      On_Key (D, 1, Chord, Result);
+      Check ("an unknown action after one applies none",
              Result.Count = 0 and then not Result.Pass and then Reports > 0);
-      Key (D, 2, Chord, Result);
-      Check ("on-key that loops is stopped, and does nothing",
+
+      Set_Budget (100_000);
+      On_Key (D, 2, Chord, Result);
+      Check ("onKey that loops is stopped, and does nothing",
+             Result.Count = 0 and then not Result.Pass
+             and then Contains (To_String (Last_Report), "STEP_LIMIT"));
+      Set_Budget (Default_Budget);
+
+      On_Key (D, 3, Chord, Result);
+      Check ("more than Max_Actions actions is an error",
              Result.Count = 0 and then not Result.Pass);
-      Key (D, 3, Chord, Result);
-      Check ("define-layout in on-key is an error",
-             Result.Count = 0 and then not Result.Pass);
-      Key (D, 4, Chord, Result);
+      On_Key (D, 4, Chord, Result);
       Check ("an action and a pass",
              Result.Count = 1 and then Result.Pass);
-      Key (D, 5, Chord, Result);
+      On_Key (D, 5, Chord, Result);
       Check ("a workspace that isn't one is an error",
              Result.Count = 0 and then not Result.Pass);
-      Key (D, 6, Chord, Result);
-      Check ("on-key that does nothing passes",
+      On_Key (D, 6, Chord, Result);
+      Check ("onKey that gives nothing passes",
              Result.Count = 0 and then Result.Pass);
+      On_Key (D, 7, Chord, Result);
+      Check ("a name too long is an error",
+             Result.Count = 0 and then not Result.Pass);
+      On_Key (D, 9, Chord, Result);
+      Check ("onKey that fails does nothing",
+             Result.Count = 0 and then not Result.Pass
+             and then Contains (To_String (Last_Report), "no binding"));
+
+      Apply (D, (Kind => Set_Parameter, Key => Ratio, Value => 60,
+                 others => <>),
+             Built_In_Layouts);
+      On_Key (D, 8, Chord + Shift, Result);
+      Check ("onKey is told the state",
+             Result.Count = 7
+             and then Result.Actions (1).Value = 1
+             and then Result.Actions (2).Value = 2
+             and then Result.Actions (3).Value = Focus (D, Shown (D))
+             and then Result.Actions (4).Value = 4
+             and then Result.Actions (5).Value = 60
+             and then Result.Actions (6).Value = 8
+             and then Result.Actions (7).Value =
+               Integer (Chord + Shift));
    end Test_On_Key_Failures;
+
+   -----------------
+   -- Test_Reload --
+   -----------------
+
+   procedure Test_Reload is
+      Loaded : Boolean;
+   begin
+      Load_Installed (Loaded);
+      Check ("the installed scripts load again", Loaded);
+      Load_Installed (Loaded);
+      Check ("and again, unchanged", Loaded and then Layouts'Length = 4);
+   end Test_Reload;
 
    Loaded : Boolean;
 
 begin
+   if Ada.Command_Line.Argument_Count /= 1 then
+      Ada.Text_IO.Put_Line ("usage: test_trellis_scripts SHARE");
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+      return;
+   end if;
+   Share := To_Unbounded_String (Ada.Command_Line.Argument (1));
+
    Set_Report (Collect'Unrestricted_Access);
 
    Test_No_Machine;
@@ -502,6 +691,10 @@ begin
    Test_Looping;
    Test_Failed_Loads;
    Test_On_Key_Failures;
+   Test_Long_Names;
+
+   Set_Layout_Names (Read_File (Settings & "layouts"));
+   Test_Reload;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

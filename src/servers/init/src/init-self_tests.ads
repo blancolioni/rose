@@ -17,7 +17,7 @@ package Init.Self_Tests is
       Network_Status  : Rose.Capabilities.Capability;
       Resolver        : Rose.Capabilities.Capability;
       Http            : Rose.Capabilities.Capability;
-      Raven_Library   : Rose.Capabilities.Capability)
+      Leander_Library : Rose.Capabilities.Capability)
       return Boolean;
    --  Run the run_self_tests command, found through the command
    --  registry's Find_Cap, and wait for it to finish (#460). It is called
@@ -37,9 +37,10 @@ package Init.Self_Tests is
    --  its Remote_Hosts_Service and Status_Service roles (#297), and
    --  Resolver, dns's Resolver or the null cap, for its
    --  Resolver_Service role (#300), and Http, http's Network.HTTP or the
-   --  null cap, for its HTTP_Service role (#1382), and Raven_Library,
-   --  the library's language-raven, or the null cap if it has none, for
-   --  its library role Language.Raven_Library (ADR 0062, #1523).
+   --  null cap, for its HTTP_Service role (#1382), and Leander_Library,
+   --  the library's language-leander, or the null cap if it has none,
+   --  for its library role Language.Leander_Library (ADR 0062, ADR
+   --  0065).
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
 

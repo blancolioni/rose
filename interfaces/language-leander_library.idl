@@ -1,0 +1,11 @@
+--  Leander's standard library, the Prelude and the rest, as installed
+--  in library/language-leander with the modules' images (ADR 0062).
+--  A program that links Leander and isn't the leander command, which
+--  has its package's own state, declares this role: petal binds it to
+--  that directory, read-only, and the run-time system names it
+--  //library/language-leander, where the program tells Leander to
+--  find its modules (Leander.Resources.Set_Resource_Path). Trellis's
+--  scripts are its first (ADR 0065).
+
+role Language.Leander_Library : Files.Directory
+  with Library => "Language.Leander";

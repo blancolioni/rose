@@ -1,5 +1,5 @@
 command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
-  Caps.Cap_Set_Service, Language.Raven_Library
+  Caps.Cap_Set_Service, Language.Leander_Library
   with Summary     => "Serve a display on a surface.",
        Description => """
           Trellis is the display server (ADR 0022, #583): the lattice a
@@ -18,18 +18,20 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           one. A surface that the layout doesn't place isn't drawn, and
           keeps its size.
 
-          The layouts and the key bindings are Scheme scripts in the
-          Settings tree, run by Raven in one machine (ADR 0059, #1475):
-          scripts/library, scripts/layouts and scripts/keys, loaded in
-          that order. A script registers a layout with define-layout;
-          the layouts setting names the ones that Ctrl+Alt+Space goes
-          through, and scripts/budget and scripts/heap limit a call and
-          the machine. The installed scripts have tall, where the first
+          The layouts and the key bindings are Haskell modules in the
+          Settings tree, run by Leander in one handle (ADR 0065, #1505):
+          scripts/library, scripts/layouts and scripts/keys, given to
+          Leander in that order. A script's module exports each layout
+          under its name, and the key bindings as onKey, with the types
+          of Trellis.Host; the layouts setting names the ones that
+          Ctrl+Alt+Space goes through, and scripts/budget and
+          scripts/heap limit a call, in steps, and the handle, in
+          cells. The installed scripts have tall, where the first
           surface, the master, is on the left and the others share the
           right, one above the other; wide, with the master along the
           top; full, where the focused surface has the whole root; and
           grid. Tiles have a stippled gutter between them. A script that
-          fails to load leaves the machine loaded before, or else the
+          fails to compile leaves the handle loaded before, or else the
           built-in tall and full and the bindings below; a layout that
           fails is reported on serial, and full is used in its place.
 
@@ -83,10 +85,10 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           again when the root has a new size, or the settings are read
           again.
 
-          The scripts import Raven's libraries, such as (scheme base),
-          from //library/language-raven, which the library role
-          Language.Raven_Library gives (ADR 0062, #1523). A new version
-          that takes over keeps the old version's.
+          The scripts import Leander's library, the Prelude and the
+          module Trellis among it, from //library/language-leander,
+          which the library role Language.Leander_Library gives (ADR
+          0062). A new version that takes over keeps the old version's.
 
           A new version of the program can take over from a running one
           (ADR 0032). The buffers are reserved from a bank below

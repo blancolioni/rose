@@ -97,6 +97,7 @@ library project Leander is
 
    package Naming is
       for Spec ("Leander.Resources") use "leander_resources_rose.ads";
+      for Body ("Leander.Resources") use "leander_resources_rose.adb";
    end Naming;
 
    package Builder is

@@ -1,4 +1,12 @@
-;; The master along the top, and the others side by side below it: tall
-;; on its side.
+-- The master along the top, and the others side by side below it: tall
+-- on its side.
+module Layouts.Wide where
 
-(define-layout 'wide (mirror tall-layout))
+import Trellis
+import qualified Trellis.Host as Host
+import Layouts (tall)
+
+hostWide :: Host.Layout
+hostWide = layout (mirror tall)
+
+foreign export skit "wide" hostWide :: Host.Layout

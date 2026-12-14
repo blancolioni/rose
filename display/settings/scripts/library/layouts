@@ -1,46 +1,31 @@
-;; What the installed layouts share (ADR 0059, section 3).
-;;
-;; A layout is a procedure (layout x y width height count) that returns
-;; a list of places, each (index x y width height), where index is a
-;; window's position in the shown workspace's list, from 1 at the
-;; master. Trellis loads the scripts in scripts/library before the
-;; ones in scripts/layouts, so these are there for them.
+-- What the installed layouts share (ADR 0065, section 5).
+--
+-- A layout is a function of what trellis tells it, Env, and the area's
+-- x, y, width and height and the number of windows, which gives a place
+-- for each window it shows: (index, x, y, width, height), where index is
+-- the window's position in the shown workspace, from 1 at the master
+-- (the library module Trellis). Trellis loads the scripts in
+-- scripts/library before the ones in scripts/layouts, and a layout
+-- imports this module by its name, Layouts.
+module Layouts (gutter, tall) where
 
-(import (scheme base) (scheme cxr))
+import Trellis
 
-;; The pixels between two windows. Trellis adds none of its own.
+-- The pixels between two windows. Trellis adds none of its own.
+gutter :: Int
+gutter = 4
 
-(define gutter 4)
-
-;; The master on the left, (parameter 'ratio 50) hundredths of the
-;; width, and the others one above the other on the right.
-
-(define (tall-layout x y width height count)
-  (let* ((master (quotient (* (- width gutter) (parameter 'ratio 50)) 100))
-         (each (if (> count 1)
-                   (quotient (- height (* (- count 2) gutter)) (- count 1))
-                   height)))
-    (cond ((= count 0) '())
-          ((= count 1) (list (list 1 x y width height)))
-          (else
-           (cons (list 1 x y master height)
-                 (let loop ((i 2))
-                   (if (> i count)
-                       '()
-                       (cons (list i
-                                   (+ x master gutter)
-                                   (+ y (* (- i 2) (+ each gutter)))
-                                   (- width master gutter)
-                                   each)
-                             (loop (+ i 1))))))))))
-
-;; A layout on its side: what it would put across, mirror puts down,
-;; so (mirror tall-layout) has the master along the top.
-
-(define (mirror layout)
-  (lambda (x y width height count)
-    (map (lambda (place)
-           (list (car place)
-                 (caddr place) (cadr place)
-                 (car (cddddr place)) (cadddr place)))
-         (layout y x height width count))))
+-- The master on the left, (parameter env "ratio" 50) hundredths of the
+-- width, and the others one above the other on the right.
+tall :: Layout
+tall env x y width height count
+  | count == 0 = []
+  | count == 1 = [(1, x, y, width, height)]
+  | otherwise  =
+      (1, x, y, master, height)
+        : [ (i, x + master + gutter, y + (i - 2) * (each + gutter),
+             width - master - gutter, each)
+          | i <- [2 .. count] ]
+  where
+    master = ((width - gutter) * parameter env "ratio" 50) `quot` 100
+    each   = (height - (count - 2) * gutter) `quot` (count - 1)

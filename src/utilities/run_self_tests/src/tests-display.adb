@@ -1381,21 +1381,21 @@ package body Tests.Display is
    function Library_Role_Test return Boolean is
       use Ada.Streams;
       Path     : constant String :=
-                   "//library/language-raven/scheme/base.scm";
-      Expected : constant String := "(define-library (scheme base)";
+                   "//library/language-leander/modules/Prelude.hs";
+      Expected : constant String := "module Prelude";
       File     : Ada.Streams.Stream_IO.File_Type;
       Buffer   : Stream_Element_Array (1 .. 1024);
       Last     : Stream_Element_Offset;
    begin
       Ada.Text_IO.Put ("Library role test");
 
-      if Tests.Registry.Raven_Library
+      if Tests.Registry.Leander_Library
         = Rose.Capabilities.Null_Capability
       then
-         return Fail ("no directory for Language.Raven_Library");
+         return Fail ("no directory for Language.Leander_Library");
       end if;
 
-      --  The library's first form is a little way in, after a comment.
+      --  The Prelude's module line may come after a comment.
 
       Ada.Streams.Stream_IO.Open
         (File, Ada.Streams.Stream_IO.In_File, Path);
@@ -1519,7 +1519,7 @@ package body Tests.Display is
                   Create_Endpoint => Null_Cap,
                   Create_Signal   => Null_Cap,
                   Cap_Set_Service => Null_Cap,
-                  Raven_Library   => Null_Cap,
+                  Leander_Library => Null_Cap,
                   Root            => Null_Cap,
                   Settings        => Null_Cap,
                   Served          => Served,
@@ -1566,7 +1566,7 @@ package body Tests.Display is
          Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
          Cap_Set_Service => Tests.Registry.Cap_Sets,
-         Raven_Library   => Tests.Registry.Raven_Library,
+         Leander_Library => Tests.Registry.Leander_Library,
          Root            => Root,
          Root_Selector   => Selector,
          Settings        => Settings,
