@@ -190,6 +190,11 @@ kilo               bin      save
 # an interpreter (#1576).
 
 prompt             bin      save
+
+# The script front end as a command (#1575), which runs lines through an
+# interpreter that petal launches for it (#1632).
+
+script             bin      save
 hac                bin      save
 scheme             bin      save
 leander            bin      save

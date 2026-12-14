@@ -9,7 +9,10 @@ command Rose.Core.Prompt : Screens.Console
           Ctrl-U and Ctrl-W delete, Ctrl-C throws the line away, Ctrl-D on
           an empty line ends the input, and Tab completes the word before
           the cursor, or lists the choices when pressed twice. A session
-          launches it with the interpreter (#1576); petal can't give one.
+          launches it with the interpreter (#1576). Petal launches it for
+          a command that completes with an interpreter, such as scheme,
+          and for "prompt --interpreter NAME" it launches NAME to serve
+          one (#1632).
           """
 is
    Interpreter : in Commands.Interpreter

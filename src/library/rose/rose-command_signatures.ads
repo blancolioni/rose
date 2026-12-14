@@ -91,11 +91,31 @@ package Rose.Command_Signatures is
          Is_View         : Boolean := False;
          --  The argument that the shell passes a bound's view in. It is
          --  never given on the command line (idle#142).
+         Result_Cap      : Natural := 0;
+         --  For an out argument, the cap of the reply that returns it.
+         As_Interface    : Boolean := False;
+         --  An argument that defaults to Standard_Output, which the shell
+         --  gives as the interface of where the output goes, and not as
+         --  its Write cap (#1632).
       end record;
    --  A command's argument. One with a short name is an option, given by
    --  name; the others are positional, in declaration order.
 
    type Argument_Array is array (1 .. Max_Arguments) of Argument_Record;
+
+   Max_Results : constant := 4;
+
+   type Result_Record is
+      record
+         Name           : Slice;
+         Interface_Name : Slice;
+         Cap_Index      : Natural := 0;
+      end record;
+   --  An out argument of an interface (ADR 0012): the command returns it
+   --  as cap Cap_Index of the reply to its launch call, and nobody gives
+   --  it to the command.
+
+   type Result_Array is array (1 .. Max_Results) of Result_Record;
 
    type Stream_Kind is (Input_Stream, Output_Stream, Error_Stream);
 
@@ -211,6 +231,11 @@ package Rose.Command_Signatures is
          Description    : Slice;
          Argument_Count : Natural := 0;
          Arguments      : Argument_Array;
+         Result_Count   : Natural := 0;
+         Results        : Result_Array;
+         --  The command's out arguments of an interface. Parse keeps them
+         --  out of Arguments, which are what a launcher gives, and drops
+         --  any other out argument.
          Stream_Count   : Natural := 0;
          Streams        : Stream_Array;
          Role_Cap_Count : Natural := 0;

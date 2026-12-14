@@ -1,0 +1,36 @@
+command Rose.Core.Script
+  with Summary     => "Run lines through an interpreter.",
+       Description => """
+          Script is the script front end (ADR 0063, #1575), as prompt is
+          the terminal front end. It reads INPUT a line at a time, and
+          gives each line to INTERPRETER, which runs it, and writes what
+          it writes to OUTPUT. A line that fails stops script, unless
+          KEEP_GOING, and so does a line that is interrupted; script then
+          fails with the line's number. It also fails if INPUT ends inside
+          a form, or has a line longer than 2000 bytes. With ECHO, each
+          line is written to OUTPUT after its prompt, before what it
+          writes, as a transcript.
+
+          Petal gives INTERPRETER by launching the command that its word
+          names, which serves one, and ends that command when script
+          ends, as in "script --interpreter scheme program.scm" (#1632).
+          OUTPUT is passed on to the interpreter, so petal gives it as the
+          writer of the console or of the file named, which a pipe can't
+          be yet.
+          """,
+       Name        => "script"
+is
+   Interpreter : in Commands.Interpreter
+     with Help => "the command whose interpreter runs the lines";
+   Input : in Streams.Reader := Streams.Standard_Input
+     with Help => "the lines to run (default: standard input)";
+   Output : in Streams.Writer := Streams.Standard_Output
+     with As_Interface => True,
+          Help         => "where the lines write (default: standard output)";
+   Keep_Going : Boolean := False
+     with Short_Name => 'k',
+          Help       => "run the lines after one that fails";
+   Echo : Boolean := False
+     with Short_Name => 'e',
+          Help       => "write each prompt and line before what it writes";
+end Rose.Core.Script;

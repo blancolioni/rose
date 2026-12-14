@@ -829,7 +829,7 @@ A list is only for `in` arguments, and only on the user-mode target.
   Each is the command's end of a pipe, and a command has at most one of each, and not together with the role of the same stream.
   Not given, petal passes the job's standard input or output: the console, or the file that `>` names.
   Given, petal opens the file named: a reader on it, or for an output a new version that replaces it and is committed when the command completes, as for `> FILE`.
-  The command receives the stream's `Read` or `Write` cap, as for the role.
+  The command receives the stream's `Read` or `Write` cap, as for the role, unless an output has the aspect `As_Interface`.
   A stream argument can name what it carries, `Streams.Reader (Core.Files.File_Info)`, and is then passed a cursor or writer of `Rose.Lists`, as a stream role that names a record is.
 * *Generic commands.* `command Rose.Core.Sort (T)` declares a type parameter, and `(T as Core.Units.Dated)` one bounded by a record (idle#142).
   An input that defaults to `Standard_Input` carries `T`, `Input : in Streams.Reader (T) := Streams.Standard_Input`, and its list's header says what `T` is; an output of `T` is started with the same header, so the record passes through.
@@ -848,6 +848,7 @@ A list is only for `in` arguments, and only on the user-mode target.
 | `Help` | A one-line description of the argument itself, shown by `--help`. It describes the argument, not its short option: the shell shows the options that set it. Without it, the argument's name followed by "(no help)" is used: `New_Line (no help)`.
 | `Short_Name` | A character that gives a short option, such as `+'n'+` for `-n`.
 | `Short_Value` | The value a short option gives a `Boolean` argument. Without it, the short option sets `True`.
+| `As_Interface` | `True` for an `in Streams.Writer` that defaults to `Streams.Standard_Output`: the command receives the interface of the writer, which it can pass on to another process, in place of its `Write` cap (#1632). `script` passes it to its interpreter. Petal gives the console's writer, or the file's, and refuses the command before a pipe.
 |===
 
 ==== How arguments are given

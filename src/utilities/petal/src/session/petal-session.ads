@@ -182,6 +182,11 @@ package Petal.Session is
    --  special file, Output is its writer, and nothing is committed (ADR
    --  0035, section 5). Result is as for New_Version.
 
+   function Redirection_Writer return Rose.Capabilities.Capability;
+   --  The Writer interface of the writer that Redirect_Output made, for a
+   --  command that passes its output on to another process (#1632), or
+   --  the null cap if there is none.
+
    procedure End_Redirection (Completed : Boolean);
    --  The command whose output Redirect_Output redirected has ended:
    --  release the writer, commit the version if the command Completed,

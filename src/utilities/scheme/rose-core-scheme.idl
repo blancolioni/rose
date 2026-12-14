@@ -1,26 +1,27 @@
 command Rose.Core.Scheme
   : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
-    Screens.Console, Language.Raven_Library
+    Caps.Create_Endpoint, Language.Raven_Library
   with Summary     => "Read, evaluate and print Scheme, with Raven.",
        Description => """
           Scheme is a read-eval-print loop for R7RS-small Scheme, in
-          Raven, a Scheme machine written in Ada (#1037). It reads forms
-          at the console, with the terminal front end (ADR 0063),
-          evaluates each one, and writes its value, unless the value is
-          the empty list, which is what display and the like give. A form
-          may take several lines, with ". " as the prompt until it ends,
-          and a line may hold several forms. An error is reported, and
-          the loop goes on. A #!fold-case directive holds until
+          Raven, a Scheme machine written in Ada (#1037). It evaluates
+          each form it is given, and writes its value, unless the value
+          is the empty list, which is what display and the like give. A
+          form may take several lines, with ". " as the prompt until it
+          ends, and a line may hold several forms. An error is reported,
+          and the loop goes on. A #!fold-case directive holds until
           #!no-fold-case.
 
-          The line can be edited, and Up brings back earlier lines. Tab
-          completes the name before the cursor from the names that the
-          top level can write: what has been defined there, and what the
-          libraries imported there give. Ctrl-C throws away a form that
-          isn't finished, and Ctrl-D on an empty line ends scheme. The
-          loop is the Commands.Interpreter that scheme serves, in the
-          same process as the front end until sessions start the two
-          apart (#1576).
+          The loop is a Commands.Interpreter (ADR 0063), which scheme
+          completes with, and then serves. At the petal prompt, petal
+          runs prompt, the terminal front end, with it, as for
+          "prompt --interpreter scheme", and "script --interpreter scheme
+          FILE" runs a file through it (#1632). At the prompt, the line
+          can be edited, and Up brings back earlier lines. Tab completes
+          the name before the cursor from the names that the top level
+          can write: what has been defined there, and what the libraries
+          imported there give. Ctrl-C throws away a form that isn't
+          finished, and Ctrl-D on an empty line ends scheme.
 
           What is defined stays in the machine, which is in scheme's
           memory. A scheme that is left running survives a restart of
@@ -42,9 +43,11 @@ command Rose.Core.Scheme
           errors, for a program on standard input, as in
           "cat program.scm | scheme -q". A form that fails doesn't stop
           the rest. Scheme fails if the input ends inside a form, or if a
-          line is longer than 2000 bytes.
+          line is longer than 2000 bytes, and completes with no
+          interpreter.
           """,
-       Name        => "scheme"
+       Name        => "scheme",
+       Server      => Scheme_Server.Start_Server
 is
    Heap : Natural := 1048576
      with Short_Name => 'h',
@@ -55,4 +58,6 @@ is
    Quiet : Boolean := False
      with Short_Name => 'q',
           Help       => "write no prompt and no values";
+   Interpreter : out Commands.Interpreter
+     with Help => "the loop, for a front end, unless quiet";
 end Rose.Core.Scheme;
