@@ -370,6 +370,7 @@ The layout of a capability that was derived holds the number of its record, in `
 A record is 16 bits in a layout, in `Derivation`, and nothing else in an invocation changes.
 
 A call is valid if its rescinded count is that of the serving process's capability, which is what makes rescinding the server's own capability revoke every copy, and if its record, and each record above it, has not been revoked.
+If the server has deleted its own capability, a call is checked as if that capability had never been rescinded, with a count of zero: the kernel forgets which slot held it, so that another capability in that slot later decides nothing (#1638).
 That is at most nine reads, and the kernel allocates nothing.
 
 === Rescinding a derived capability
