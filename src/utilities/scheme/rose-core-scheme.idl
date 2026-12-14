@@ -1,15 +1,26 @@
 command Rose.Core.Scheme
   : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
-    Language.Raven_Library
+    Screens.Console, Language.Raven_Library
   with Summary     => "Read, evaluate and print Scheme, with Raven.",
        Description => """
           Scheme is a read-eval-print loop for R7RS-small Scheme, in
           Raven, a Scheme machine written in Ada (#1037). It reads forms
-          from standard input, evaluates each one, and writes its value,
-          unless the value is the empty list, which is what display and
-          the like give. A form may take several lines, and a line may
-          hold several forms. An error is reported, and the loop goes on.
-          A #!fold-case directive holds until #!no-fold-case.
+          at the console, with the terminal front end (ADR 0063),
+          evaluates each one, and writes its value, unless the value is
+          the empty list, which is what display and the like give. A form
+          may take several lines, with ". " as the prompt until it ends,
+          and a line may hold several forms. An error is reported, and
+          the loop goes on. A #!fold-case directive holds until
+          #!no-fold-case.
+
+          The line can be edited, and Up brings back earlier lines. Tab
+          completes the name before the cursor from the names that the
+          top level can write: what has been defined there, and what the
+          libraries imported there give. Ctrl-C throws away a form that
+          isn't finished, and Ctrl-D on an empty line ends scheme. The
+          loop is the Commands.Interpreter that scheme serves, in the
+          same process as the front end until sessions start the two
+          apart (#1576).
 
           What is defined stays in the machine, which is in scheme's
           memory. A scheme that is left running survives a restart of
@@ -25,9 +36,10 @@ command Rose.Core.Scheme
           STEP_LIMIT of the machine's steps is stopped, so that a loop
           that never ends gives the prompt back; 0 is no limit.
 
-          With QUIET, scheme writes no prompt and no values, only what
-          the forms write and the errors, for a program on standard
-          input, as in "cat program.scm | scheme -q".
+          With QUIET, scheme reads the forms from standard input instead,
+          and writes no prompt and no values, only what the forms write
+          and the errors, for a program on standard input, as in
+          "cat program.scm | scheme -q".
           """,
        Name        => "scheme"
 is
