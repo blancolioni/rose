@@ -27,4 +27,14 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  client raised Rose.Interfaces.Objects.Interrupted, 16#101# if it
    --  raised Invocation_Error, and 0 if it returned.
 
+   procedure Compute (Server : Capability);
+   --  Reply, and then, handling Interrupt, loop without calling anything
+   --  but Take_Interrupt until it returns True, or for a long time. Then
+   --  call Server as Call_Server does, which sets Outcome, and take an
+   --  Interrupt once more (#1664).
+
+   function Took return Word_32;
+   --  After Compute: bit 0 is set if Take_Interrupt returned True in the
+   --  loop, and bit 1 if it returned True again after the call.
+
 end Processes.Interrupt_Probe;

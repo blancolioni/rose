@@ -282,6 +282,52 @@ package body Tests.Interrupts is
             Control.Destroy;
          end;
 
+         --  A probe that handles Interrupt and computes without making
+         --  calls takes it with Take_Interrupt, and its calls afterwards
+         --  aren't refused. Its handler isn't told again (#1664).
+
+         declare
+            Control : Rose.Interfaces.Processes.Process_Control
+              .Process_Control_Object'Class := Launch_Probe;
+            Probe   : Probes.Interrupt_Probe_Client;
+            Signal  : constant Rose.Capabilities.Capability :=
+                        Control.Signal_Cap (Rose.Signals.Interrupt_Signal);
+            Call    : Received_Call;
+         begin
+            Probe.Open (Control.Published_Interface);
+            Probe.Compute (Entry_Cap);
+            Send (Signal);
+            Call := Receive (Receive_Cap);
+
+            if Call.Reply = Rose.Capabilities.Null_Capability then
+               return Fail ("no call from the computing probe");
+            end if;
+
+            Fill (Call, Reply_Fill);
+
+            if not Reply (Call) then
+               return Fail ("the reply to the computing probe failed");
+            end if;
+
+            if Probe.Outcome /= 0 then
+               return Fail ("the call after Take_Interrupt returned"
+                            & Rose.Words.Word_32'Image (Probe.Outcome));
+            end if;
+
+            if Probe.Took /= 1 then
+               return Fail ("Take_Interrupt gave"
+                            & Rose.Words.Word_32'Image (Probe.Took)
+                            & ", not 1");
+            end if;
+
+            if Probe.Interrupt_Count /= 0 then
+               return Fail ("the handler ran after Take_Interrupt");
+            end if;
+
+            Rose.System_Calls.Delete_Cap (Signal);
+            Control.Destroy;
+         end;
+
          return True;
       end Run;
 

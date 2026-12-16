@@ -16,8 +16,15 @@ package Rose.Kernel.Capabilities.Meta is
    --  Make a signal cap for one of the caller's own signal bits, 8 to 31,
    --  which is data word 0 (ADR 0006, #708).
    Handle_Signal_Endpoint          : constant Endpoint_Index := 12;
-   --  The caller handles the named signal that is data word 0 (ADR 0006,
-   --  section 2; #1075). Only Terminate, for now.
+   --  Data word 0 is a named signal (ADR 0006, section 2), Interrupt or
+   --  Terminate for now. Data word 1, if it is sent, is the operation:
+   --  Handle_Signal_Operation, the same as leaving it out, means that the
+   --  caller handles the signal (#1075). Take_Signal_Operation, for
+   --  Interrupt only, replies with one word: 1 if an Interrupt was
+   --  pending, which is cleared, and 0 if not (#1664).
+
+   Handle_Signal_Operation         : constant := 0;
+   Take_Signal_Operation           : constant := 1;
    Receive_On_Caps                 : constant Endpoint_Index := 16;
    Receive_On_Any_Cap              : constant Endpoint_Index := 17;
    Enable_Kernel_Debug             : constant Endpoint_Index := 28;

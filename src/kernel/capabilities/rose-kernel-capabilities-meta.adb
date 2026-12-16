@@ -418,9 +418,33 @@ package body Rose.Kernel.Capabilities.Meta is
          return;
       end if;
 
-      Rose.Kernel.Processes.Handle_Signal
-        (Process_Id, Rose.Signals.Named_Signal (Params.Data (0)));
-      Params.Control.Flags := (Reply => True, others => False);
+      if Params.Control.Last_Sent_Word >= 1
+        and then Params.Data (1) /= Handle_Signal_Operation
+      then
+
+         --  A process that is computing asks whether an Interrupt has
+         --  come, and takes it (#1664). Only Interrupt is left pending.
+
+         if Params.Data (1) /= Take_Signal_Operation
+           or else Params.Data (0)
+             /= Rose.Words.Word (Rose.Signals.Interrupt_Signal)
+         then
+            Rose.Kernel.Processes.Return_Error (Params, Request_Error);
+            return;
+         end if;
+
+         declare
+            Taken : constant Boolean :=
+                      Rose.Kernel.Processes.Take_Interrupt (Process_Id);
+         begin
+            Params.Control.Flags := (Reply => True, others => False);
+            Rose.Invocation.Send_Word (Params.all, (if Taken then 1 else 0));
+         end;
+      else
+         Rose.Kernel.Processes.Handle_Signal
+           (Process_Id, Rose.Signals.Named_Signal (Params.Data (0)));
+         Params.Control.Flags := (Reply => True, others => False);
+      end if;
       Rose.Kernel.Processes.Set_Current_State
         (Process_Id, Rose.Kernel.Processes.Ready);
    end Handle_Named_Signal;
