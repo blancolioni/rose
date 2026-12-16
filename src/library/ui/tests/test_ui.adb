@@ -8,6 +8,8 @@ with Rose.UI.Css;                use Rose.UI.Css;
 with Rose.UI.Css_Parser;
 with Rose.UI.Documents;          use Rose.UI.Documents;
 with Rose.UI.Html;
+with Rose.UI.Pages;
+with Rose.UI.Styles;
 with Rose.UI.Text;
 
 procedure Test_UI is
@@ -24,6 +26,13 @@ procedure Test_UI is
 
    function Contains (Text, Part : String) return Boolean
    is (Ada.Strings.Fixed.Index (Text, Part) > 0);
+
+   function Shade (Item : Colour) return String
+   is (Image (Value'(Colour_Value, Item)));
+   --  A colour as CSS writes it.
+
+   procedure Write_File (Path, Text : String);
+   --  Make the file Path, holding Text.
 
    function Count_Of
      (Items : Declaration_List;
@@ -149,6 +158,18 @@ procedure Test_UI is
             end if;
          end;
    end Refused;
+
+   ----------------
+   -- Write_File --
+   ----------------
+
+   procedure Write_File (Path, Text : String) is
+      File : Ada.Text_IO.File_Type;
+   begin
+      Ada.Text_IO.Create (File, Ada.Text_IO.Out_File, Path);
+      Ada.Text_IO.Put (File, Text);
+      Ada.Text_IO.Close (File);
+   end Write_File;
 
 begin
 
@@ -744,6 +765,212 @@ begin
              and then D (1).Line = 7);
       Check ("a style attribute's warnings have its line",
              Has_Warning (Warnings, "page:7: float isn't a property"));
+   end;
+
+   --  The cascade (#1672)
+
+   declare
+      Text : constant String :=
+        "<html><head><style>" & LF
+        & "p { color: red }" & LF
+        & "#x { color: blue }" & LF
+        & ".c { color: lime }" & LF
+        & "p.c { color: green }" & LF
+        & "b { font-weight: normal }" & LF
+        & "span { color: yellow }" & LF
+        & "span { color: aqua }" & LF
+        & "div > span.k { color: navy }" & LF
+        & "div span.d { color: teal }" & LF
+        & "button:hover { color: red }" & LF
+        & "button:hover span { color: blue }" & LF
+        & "input:checked { background-color: red }" & LF
+        & ".on { padding: 1.5px }" & LF
+        & "#bd { border: 1px solid; color: maroon }" & LF
+        & "#h { display: flex }" & LF
+        & "p.w { width: 50%; margin: auto; float: left }" & LF
+        & "</style></head>" & LF
+        & "<body style=""color: purple"">" & LF
+        & "<p id=""x"" class=""c"">one <b>two</b></p>" & LF
+        & "<span id=""s"">three</span>" & LF
+        & "<div><span id=""k1"" class=""k"">four</span>"
+        & "<p><span id=""k2"" class=""k d"">five</span></p></div>" & LF
+        & "<button id=""go"">go <span id=""now"">now</span></button>" & LF
+        & "<input type=""checkbox"" checked id=""box"">"
+        & "<input type=""checkbox"" id=""box2"" disabled>" & LF
+        & "<div id=""hid"" hidden></div><div id=""h"" hidden></div>" & LF
+        & "<div id=""bd"">x</div>" & LF
+        & "<p id=""w"" class=""w"" style=""color: olive; cursor: pointer"">"
+        & "six</p>" & LF
+        & "<textarea id=""ta""></textarea>" & LF
+        & "</body></html>" & LF;
+      Page : Rose.UI.Pages.Page;
+
+      function Id (Name : String) return Node_Id
+      is (Page.Element_By_Id (Name));
+
+      function Colour_Of (Name : String) return String
+      is (Shade (Page.Style (Id (Name)).Color));
+
+   begin
+      Page.Load_String (Text, "page");
+
+      Check ("an id beats classes and elements",
+             Colour_Of ("x") = "#0000ff");
+      Check ("the page beats the default stylesheet",
+             Page.Style (Page.Doc.First_Child (Id ("x"))).Color
+               = Page.Style (Id ("x")).Color
+             and then Page.Style
+               (Page.Doc.Next_Sibling (Page.Doc.First_Child (Id ("x"))))
+               .Font_Weight = Normal);
+      Check ("a text node inherits its element's style",
+             Shade (Page.Style (Page.Doc.First_Child (Id ("x"))).Color)
+               = "#0000ff"
+             and then Page.Style (Page.Doc.First_Child (Id ("x")))
+               .Background_Color = Transparent);
+      Check ("a style attribute beats every rule",
+             Shade (Page.Style (Page.Doc.Child_Element
+                    (Page.Doc.Root, Body_Element)).Color) = "#800080"
+             and then Colour_Of ("w") = "#808000");
+      Check ("of the same specificity, the later rule",
+             Colour_Of ("s") = "#00ffff");
+      Check ("a child combinator",
+             Colour_Of ("k1") = "#000080");
+      Check ("a descendant combinator",
+             Colour_Of ("k2") = "#008080");
+      Check ("color is inherited",
+             Colour_Of ("go") = "#800080"
+             and then Colour_Of ("now") = "#00ffff");
+
+      Page.Set_State (Id ("go"), Hover, True);
+      Check (":hover restyles the element and its descendants",
+             Page.State (Id ("go"), Hover)
+             and then Colour_Of ("go") = "#ff0000"
+             and then Colour_Of ("now") = "#0000ff");
+      Page.Set_State (Id ("go"), Hover, False);
+      Check ("and back",
+             Colour_Of ("go") = "#800080"
+             and then Colour_Of ("now") = "#00ffff");
+
+      Check (":checked from the checked attribute",
+             Page.State (Id ("box"), Checked)
+             and then Shade (Page.Style (Id ("box")).Background_Color)
+               = "#ff0000"
+             and then not Page.State (Id ("box2"), Checked)
+             and then Shade (Page.Style (Id ("box2")).Background_Color)
+               = "#ffffff");
+      Check (":disabled from the disabled attribute",
+             Page.State (Id ("box2"), Disabled)
+             and then Colour_Of ("box2") = "#808080"
+             and then not Page.State (Id ("box"), Disabled));
+
+      Check ("hidden is display: none",
+             Page.Style (Id ("hid")).Display = None);
+      Check ("which the page can override",
+             Page.Style (Id ("h")).Display = Flex);
+      Check ("<head> isn't shown",
+             Page.Style (Page.Doc.Child_Element
+               (Page.Doc.Root, Head_Element)).Display = None);
+
+      declare
+         Box : constant Rose.UI.Styles.Computed_Style :=
+           Page.Style (Id ("bd"));
+      begin
+         Check ("a border is currentcolor, the element's color",
+             (for all S in Rose.UI.Styles.Side =>
+                Box.Border_Width (S) = 1
+                and then Shade (Box.Border_Color (S)) = "#800000"));
+      end;
+
+      Check ("a border with no style has no width",
+             (for all S in Rose.UI.Styles.Side =>
+                Page.Style (Id ("ta")).Border_Width (S) = 1
+                and then Page.Style (Id ("x")).Border_Width (S) = 0));
+      Check ("the default stylesheet's white space",
+             Page.Style (Id ("ta")).White_Space = Pre
+             and then Page.Style (Id ("x")).White_Space = Normal);
+      Check ("percentages and auto are kept",
+             Rose.UI.Styles.Image (Page.Style (Id ("w")).Width) = "50%"
+             and then Rose.UI.Styles.Image
+               (Page.Style (Id ("w")).Margin (Rose.UI.Styles.Left))
+               = "auto"
+             and then Rose.UI.Styles.Image
+               (Page.Style (Id ("w")).Max_Width) = "none"
+             and then Rose.UI.Styles.Image
+               (Page.Style (Id ("x")).Width) = "auto");
+
+      Page.Add_Class (Id ("s"), "on");
+      Check ("a class added restyles the element",
+             Page.Doc.Attribute (Id ("s"), Class_Attribute) = "on"
+             and then Rose.UI.Styles.Image
+               (Page.Style (Id ("s")).Padding (Rose.UI.Styles.Top))
+               = "2px");
+      Page.Add_Class (Id ("x"), "on");
+      Page.Remove_Class (Id ("x"), "c");
+      Check ("a class removed restyles the element",
+             Page.Doc.Attribute (Id ("x"), Class_Attribute) = "on"
+             and then Colour_Of ("x") = "#0000ff"
+             and then Rose.UI.Styles.Image
+               (Page.Style (Id ("x")).Padding (Rose.UI.Styles.Top))
+               = "2px");
+      Page.Remove_Class (Id ("s"), "on");
+      Check ("and the last class",
+             Page.Doc.Attribute (Id ("s"), Class_Attribute) = ""
+             and then Rose.UI.Styles.Image
+               (Page.Style (Id ("s")).Padding (Rose.UI.Styles.Top))
+               = "0px");
+
+      Check ("a <style>'s warnings have the page's lines",
+             Has_Warning (Page.Warnings, "page:17: float isn't a "
+                          & "property"));
+      Check ("a style attribute's warnings have its line",
+             Has_Warning (Page.Warnings, "page:27: cursor: pointer"));
+      Check ("the default stylesheet has no warnings",
+             not Has_Warning (Page.Warnings, "default stylesheet"));
+   end;
+
+   declare
+      Page : Rose.UI.Pages.Page;
+   begin
+      Write_File ("build/page-1672.css",
+                  "p { color: red }" & LF & "q { color: red }" & LF);
+      Write_File ("build/page-1672.html",
+                  "<html><head>" & LF
+                  & "<link rel=""stylesheet"" href=""page-1672.css"">"
+                  & LF & "</head><body><p id=""p"">x</p></body></html>");
+      Page.Load ("build/page-1672.html");
+      Check ("a linked stylesheet, relative to the page",
+             Shade (Page.Style (Page.Element_By_Id ("p")).Color)
+               = "#ff0000");
+      Check ("its warnings name it",
+             Has_Warning (Page.Warnings, "build/page-1672.css:2: "));
+   end;
+
+   declare
+      Page : Rose.UI.Pages.Page;
+   begin
+      Page.Load_String
+        ("<html><head>" & LF
+         & "<link rel=""stylesheet"" href=""none.css""></head>"
+         & "<body></body></html>",
+         "page", Base => "build");
+      Check ("a stylesheet that can't be opened (refused)", False);
+   exception
+      when E : Load_Error =>
+         Check ("a stylesheet that can't be opened",
+                Ada.Exceptions.Exception_Message (E)
+                = "page:2: build/none.css can't be opened");
+   end;
+
+   declare
+      Page : Rose.UI.Pages.Page;
+   begin
+      Page.Load ("build/none.html");
+      Check ("a page that can't be opened (refused)", False);
+   exception
+      when E : Load_Error =>
+         Check ("a page that can't be opened",
+                Ada.Exceptions.Exception_Message (E)
+                = "build/none.html: the page can't be opened");
    end;
 
    Ada.Text_IO.Put_Line
