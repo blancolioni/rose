@@ -1,3 +1,4 @@
+with Rose.UI.Boxes;
 with Rose.UI.Css;
 with Rose.UI.Documents;
 with Rose.UI.Styles;
@@ -8,7 +9,10 @@ private with Rose.UI.Cascade;
 package Rose.UI.Pages is
 
    --  A page (ADR 0066, section 1, #1672): its document, its stylesheets,
-   --  each element's state, and each node's computed style.
+   --  each element's state, each node's computed style, and, once it has
+   --  a size, each node's box (#1673). Every change restyles and lays
+   --  out what it affects, and adds the rectangles of the surface that
+   --  have to be drawn again to the page's damage.
 
    type Page is tagged limited private;
 
@@ -80,11 +84,61 @@ package Rose.UI.Pages is
    --  Take the class Name from Node, if it has it, and restyle it and its
    --  descendants.
 
-private
+   procedure Set_Text
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      Text : String);
+   --  Replace the text of the text node Node with Text, which is UTF-8.
 
-   package Style_Vectors is
-     new Ada.Containers.Vectors
-       (Positive, Rose.UI.Styles.Computed_Style, Rose.UI.Styles."=");
+   procedure Set_Size
+     (Item   : in out Page;
+      Width  : Natural;
+      Height : Natural);
+   --  Lay the page out in Width by Height pixels, as for a surface of that
+   --  size, and damage all of it. Nothing is laid out until the page has
+   --  a size; a Load keeps the size, and lays the new page out in it.
+
+   function Width (Item : Page) return Natural;
+   function Height (Item : Page) return Natural;
+   --  The size given to Set_Size, or 0.
+
+   function Box
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.UI.Boxes.Box;
+   --  Where Node was laid out, before scrolling (Rose.UI.Boxes). A node
+   --  that isn't shown, or a page with no size, has an empty box.
+
+   function Screen_Box
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.UI.Boxes.Rectangle;
+   --  Where Node is on the surface, after scrolling, and cut to what can
+   --  be seen (Rose.UI.Layout.Screen_Box).
+
+   function Element_At
+     (Item : Page;
+      X, Y : Integer)
+      return Rose.UI.Documents.Node_Id;
+   --  The element at X, Y on the surface, or No_Node
+   --  (Rose.UI.Layout.Element_At).
+
+   procedure Scroll
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      X, Y : Integer);
+   --  Scroll the element Node, which clips (overflow: auto or hidden, or a
+   --  list box), to X, Y, cut to the range its contents allow, and damage
+   --  it if it moved.
+
+   procedure Take_Damage
+     (Item   : in out Page;
+      Damage : out Rose.UI.Boxes.Rectangle_List);
+   --  The rectangles of the surface that have changed since the last
+   --  Take_Damage, which forgets them. They are cut to the page's size,
+   --  and a long list is merged into the rectangle around it.
+
+private
 
    package Inline_Vectors is
      new Ada.Containers.Vectors
@@ -97,8 +151,13 @@ private
       Author   : Rose.UI.Css.Stylesheet;
       Inline   : Inline_Vectors.Vector;
       States   : Rose.UI.Cascade.State_List;
-      Styles   : Style_Vectors.Vector;
+      Styles   : Rose.UI.Styles.Style_List;
       Warnings : Warning_List;
+      Boxes    : Rose.UI.Boxes.Box_List;
+      Width    : Natural := 0;
+      Height   : Natural := 0;
+      Laid_Out : Boolean := False;
+      Damage   : Rose.UI.Boxes.Rectangle_List;
    end record;
 
 end Rose.UI.Pages;

@@ -3,7 +3,10 @@ with Ada.Exceptions;
 with Ada.Strings.Fixed;
 with Ada.Text_IO;
 
+with Ada.Strings.Unbounded;
+
 with Rose.UI;                    use Rose.UI;
+with Rose.UI.Boxes;
 with Rose.UI.Css;                use Rose.UI.Css;
 with Rose.UI.Css_Parser;
 with Rose.UI.Documents;          use Rose.UI.Documents;
@@ -59,6 +62,18 @@ procedure Test_UI is
 
    procedure Refused (Name, Text, Expected : String);
    --  Text must be refused, with a message that contains Expected.
+
+   function Pieces
+     (Item : Rose.UI.Pages.Page;
+      Node : Node_Id)
+      return String;
+   --  The fragments of the text node Node, each as "X,Y WxH:text;".
+
+   function Rect
+     (Item : Rose.UI.Pages.Page;
+      Id   : String)
+      return String;
+   --  The border box of the element Id, as "X,Y WxH".
 
    function Sheet
      (Text     : String;
@@ -133,6 +148,40 @@ procedure Test_UI is
       end loop;
       return False;
    end Has_Warning;
+
+   ------------
+   -- Pieces --
+   ------------
+
+   function Pieces
+     (Item : Rose.UI.Pages.Page;
+      Node : Node_Id)
+      return String
+   is
+      Result : Ada.Strings.Unbounded.Unbounded_String;
+   begin
+      for F of Item.Box (Node).Fragments loop
+         Ada.Strings.Unbounded.Append
+           (Result,
+            Rose.UI.Boxes.Image (Rose.UI.Boxes.Bounds (F)) & ":"
+            & Ada.Strings.Unbounded.To_String (F.Text) & ";");
+      end loop;
+      return Ada.Strings.Unbounded.To_String (Result);
+   end Pieces;
+
+   ----------
+   -- Rect --
+   ----------
+
+   function Rect
+     (Item : Rose.UI.Pages.Page;
+      Id   : String)
+      return String
+   is
+   begin
+      return Rose.UI.Boxes.Image
+        (Item.Box (Item.Element_By_Id (Id)).Border_Box);
+   end Rect;
 
    -------------
    -- Refused --
@@ -971,6 +1020,311 @@ begin
          Check ("a page that can't be opened",
                 Ada.Exceptions.Exception_Message (E)
                 = "build/none.html: the page can't be opened");
+   end;
+
+   --  Layout (#1673)
+
+   declare
+      P      : Rose.UI.Pages.Page;
+      Damage : Rose.UI.Boxes.Rectangle_List;
+
+      function Root_Box return String
+      is (Rose.UI.Boxes.Image (P.Box (P.Doc.Root).Border_Box));
+
+   begin
+      P.Load_String
+        ("<html><body><div id=""a"" style=""height: 20px""></div>"
+         & "<div id=""b"" style=""margin: 5px; padding: 3px; "
+         & "border: 2px solid; height: 10px""></div>"
+         & "<div id=""c"" style=""width: 50%; margin: 0 auto; "
+         & "height: 4px""></div></body></html>", "blocks");
+      Check ("nothing is laid out before the page has a size",
+             not P.Box (P.Element_By_Id ("a")).Shown);
+
+      P.Set_Size (200, 100);
+      P.Take_Damage (Damage);
+      Check ("a size damages the whole page",
+             Natural (Damage.Length) = 1
+             and then Rose.UI.Boxes.Image (Damage (1)) = "0,0 200x100");
+      Check ("the root is as high as the surface",
+             Root_Box = "0,0 200x100");
+      Check ("a block is as high as its contents",
+             Rose.UI.Boxes.Image
+               (P.Box (P.Doc.Child_Element (P.Doc.Root, Body_Element))
+                .Border_Box) = "0,0 200x54");
+      Check ("blocks are stacked, as wide as their parent",
+             Rect (P, "a") = "0,0 200x20");
+      Check ("margins, borders and padding",
+             Rect (P, "b") = "5,25 190x20"
+             and then Rose.UI.Boxes.Image
+               (Rose.UI.Boxes.Content_Box (P.Box (P.Element_By_Id ("b"))))
+               = "10,30 180x10");
+      Check ("a percentage width, centred by auto margins",
+             Rect (P, "c") = "50,50 100x4");
+
+      P.Set_Size (100, 50);
+      Check ("a new size lays the page out again",
+             Rect (P, "c") = "25,50 50x4" and then Root_Box = "0,0 100x50");
+   end;
+
+   declare
+      P : Rose.UI.Pages.Page;
+
+      function Text_Of (Id : String) return Node_Id
+      is (P.Doc.First_Child (P.Element_By_Id (Id)));
+
+   begin
+      P.Load_String
+        ("<html><body>"
+         & "<p id=""p"" style=""width: 80px"">one two three four</p>"
+         & "<p id=""q"" style=""width: 100px; text-align: center"">"
+         & "ab <b id=""bb"">cd</b><br>e</p>"
+         & "<p id=""pre"" style=""white-space: pre"">a  b" & LF & "c</p>"
+         & "</body></html>", "text");
+      P.Set_Size (200, 100);
+
+      Check ("text wraps between words",
+             Pieces (P, Text_Of ("p"))
+               = "0,0 56x16:one two;0,16 80x16:three four;"
+             and then Rect (P, "p") = "0,0 80x32");
+      Check ("an inline element's text is on the line, centred",
+             Pieces (P, Text_Of ("q")) = "30,32 16x16:ab;"
+             and then Pieces (P, Text_Of ("bb")) = "54,32 16x16:cd;"
+             and then Rect (P, "bb") = "54,32 16x16");
+      Check ("<br> starts a line",
+             Pieces (P, P.Doc.Last_Child (P.Element_By_Id ("q")))
+               = "46,48 8x16:e;"
+             and then Rect (P, "q") = "0,32 100x32");
+      Check ("white-space: pre keeps spaces and line breaks",
+             Pieces (P, Text_Of ("pre")) = "0,64 32x16:a  b;0,80 8x16:c;");
+      Check ("the element at a point, in text",
+             P.Element_At (40, 36) = P.Element_By_Id ("q")
+             and then P.Element_At (60, 36) = P.Element_By_Id ("bb")
+             and then P.Element_At (5, 5) = P.Element_By_Id ("p"));
+      Check ("the element at a point, in blocks",
+             P.Element_At (150, 5)
+               = P.Doc.Child_Element (P.Doc.Root, Body_Element)
+             and then P.Element_At (150, 99) = P.Doc.Root
+             and then P.Element_At (150, 150) = No_Node);
+   end;
+
+   declare
+      P : Rose.UI.Pages.Page;
+   begin
+      P.Load_String
+        ("<html><body>" & LF
+         & "<div id=""row"" style=""display: flex; gap: 10px; "
+         & "width: 300px"">"
+         & "<div id=""r1"" style=""width: 50px; height: 20px""></div>"
+         & "<div id=""r2"" style=""flex-grow: 1; height: 10px""></div>"
+         & "<div id=""r3"" style=""width: 40px; flex-grow: 1""></div>"
+         & "</div>" & LF
+         & "<div id=""jc"" style=""display: flex; "
+         & "justify-content: center; align-items: center; width: 100px; "
+         & "height: 40px"">"
+         & "<div id=""j1"" style=""width: 20px; height: 10px""></div>"
+         & "</div>" & LF
+         & "<div id=""sb"" style=""display: flex; "
+         & "justify-content: space-between; width: 100px"">"
+         & "<span id=""s1"">ab</span> <span id=""s2"">cd</span></div>" & LF
+         & "<div id=""col"" style=""display: flex; flex-direction: column; "
+         & "height: 100px; width: 50px"">"
+         & "<div id=""c1"" style=""height: 30px""></div>"
+         & "<div id=""c2"" style=""flex-grow: 1""></div></div>" & LF
+         & "<div id=""ma"" style=""display: flex; width: 100px"">"
+         & "<div id=""m1"" style=""width: 10px; height: 5px""></div>"
+         & "<div id=""m2"" style=""width: 10px; height: 5px; "
+         & "margin-left: auto""></div></div>" & LF
+         & "<div id=""sh"" style=""display: flex; width: 100px"">"
+         & "<div id=""h1"" style=""width: 80px; height: 1px""></div>"
+         & "<div id=""h2"" style=""width: 120px; height: 1px; "
+         & "flex-shrink: 3""></div></div>" & LF
+         & "</body></html>", "flex");
+      P.Set_Size (400, 300);
+
+      Check ("a flex row: sizes, gaps and grow",
+             Rect (P, "r1") = "0,0 50x20"
+             and then Rect (P, "r2") = "60,0 95x10"
+             and then Rect (P, "r3") = "165,0 135x20"
+             and then Rect (P, "row") = "0,0 300x20");
+      Check ("justify-content and align-items: center",
+             Rect (P, "j1") = "40,35 20x10");
+      Check ("space-between, with the space between the items ignored",
+             Rect (P, "s1") = "0,60 16x16"
+             and then Rect (P, "s2") = "84,60 16x16");
+      Check ("a flex column: grow, and stretch across",
+             Rect (P, "c1") = "0,76 50x30"
+             and then Rect (P, "c2") = "0,106 50x70"
+             and then Rect (P, "col") = "0,76 50x100");
+      Check ("an auto margin takes the free space",
+             Rect (P, "m1") = "0,176 10x5"
+             and then Rect (P, "m2") = "90,176 10x5");
+      Check ("flex-shrink, weighted by the base size",
+             Rect (P, "h1") = "0,181 62x1"
+             and then Rect (P, "h2") = "62,181 38x1");
+   end;
+
+   declare
+      P      : Rose.UI.Pages.Page;
+      Damage : Rose.UI.Boxes.Rectangle_List;
+
+      function Id (Name : String) return Node_Id
+      is (P.Element_By_Id (Name));
+
+   begin
+      P.Load_String
+        ("<html><body>"
+         & "<p id=""ctl""><button id=""bt"">OK</button> <input id=""in"">"
+         & "</p>"
+         & "<label id=""lb""><input type=""checkbox"" id=""cb""> Wrap"
+         & "</label>"
+         & "<div><canvas id=""cv"" width=""30"" height=""20""></canvas>"
+         & "<canvas id=""cd""></canvas></div>"
+         & "<select id=""dd""><option id=""d1"">One</option>"
+         & "<option>Three</option></select>"
+         & "<select id=""lbx"" size=""2""><option id=""o1"">a</option>"
+         & "<option id=""o2"">b</option><option id=""o3"">c</option>"
+         & "</select></body></html>", "controls");
+      P.Set_Size (800, 600);
+
+      Check ("a button is sized by its text, a field by its size",
+             Rect (P, "bt") = "0,0 26x22"
+             and then Rect (P, "in") = "34,0 170x22"
+             and then Rect (P, "ctl") = "0,0 800x22");
+      Check ("a check box in a label, and text centred on the line",
+             Rect (P, "cb") = "0,22 22x18"
+             and then Pieces (P, P.Doc.Last_Child (Id ("lb")))
+               = "30,23 32x16:Wrap;"
+             and then Rect (P, "lb") = "0,22 62x18");
+      Check ("a canvas, with and without its size",
+             Rect (P, "cv") = "0,105 30x20"
+             and then Rect (P, "cd") = "30,40 300x150");
+      Check ("a drop-down is as wide as its widest option",
+             Rect (P, "dd") = "0,198 66x22"
+             and then not P.Box (Id ("d1")).Shown);
+      Check ("a list box is size lines high, with a scroll bar",
+             Rect (P, "lbx") = "66,190 30x38"
+             and then P.Box (Id ("lbx")).Vertical_Bar
+             and then not P.Box (Id ("lbx")).Horizontal_Bar
+             and then Rect (P, "o1") = "71,193 8x16"
+             and then Rect (P, "o3") = "71,225 8x16");
+
+      P.Take_Damage (Damage);
+      P.Scroll (Id ("lbx"), 0, 100);
+      Check ("scrolling stops at the end of the contents",
+             P.Box (Id ("lbx")).Scroll_Y = 16
+             and then P.Box (Id ("lbx")).Scroll_X = 0);
+      Check ("a scrolled box is moved, and cut to what can be seen",
+             Rose.UI.Boxes.Image (P.Screen_Box (Id ("o3"))) = "71,209 8x16"
+             and then Rose.UI.Boxes.Image (P.Screen_Box (Id ("o1")))
+               = "71,191 8x2");
+      Check ("the element at a point, scrolled",
+             P.Element_At (72, 215) = Id ("o3"));
+      P.Take_Damage (Damage);
+      Check ("scrolling damages the box",
+             Natural (Damage.Length) = 1
+             and then Rose.UI.Boxes.Image (Damage (1)) = "66,190 30x38");
+   end;
+
+   declare
+      P : Rose.UI.Pages.Page;
+
+      function Id (Name : String) return Node_Id
+      is (P.Element_By_Id (Name));
+
+      Body_Node : Node_Id;
+   begin
+      P.Load_String
+        ("<html><body>"
+         & "<div id=""sc"" style=""height: 32px; overflow: auto"">"
+         & "<p>a</p><p id=""sb"">b</p><p>c</p></div>"
+         & "<div id=""none"" hidden><p id=""inner"">x</p></div>"
+         & "<div id=""vis"" style=""visibility: hidden; height: 5px"">"
+         & "</div>"
+         & "<div id=""ov"" style=""width: 20px; height: 10px; "
+         & "overflow: hidden""><p id=""wide"" style=""width: 50px"">x</p>"
+         & "</div></body></html>", "overflow");
+      P.Set_Size (200, 100);
+      Body_Node := P.Doc.Child_Element (P.Doc.Root, Body_Element);
+
+      Check ("overflow: auto gives a scroll bar when it is needed",
+             Rect (P, "sc") = "0,0 200x32"
+             and then P.Box (Id ("sc")).Vertical_Bar
+             and then not P.Box (Id ("sc")).Horizontal_Bar
+             and then Rect (P, "sb") = "0,16 188x16"
+             and then Rose.UI.Boxes.Max_Scroll_Y (P.Box (Id ("sc"))) = 16);
+      P.Scroll (Id ("sc"), 0, 5);
+      Check ("scrolling moves the contents",
+             Rose.UI.Boxes.Image (P.Screen_Box (Id ("sb"))) = "0,11 188x16");
+      Check ("display: none takes no space",
+             not P.Box (Id ("none")).Shown
+             and then not P.Box (Id ("inner")).Shown
+             and then Rect (P, "vis") = "0,32 200x5");
+      Check ("visibility: hidden keeps its space, but isn't found",
+             P.Element_At (10, 34) = Body_Node);
+      Check ("overflow: hidden cuts, with no scroll bar",
+             Rose.UI.Boxes.Image (P.Screen_Box (Id ("wide"))) = "0,37 20x10"
+             and then not P.Box (Id ("ov")).Vertical_Bar
+             and then not P.Box (Id ("ov")).Horizontal_Bar
+             and then P.Element_At (30, 40) = Body_Node);
+   end;
+
+   declare
+      P      : Rose.UI.Pages.Page;
+      Damage : Rose.UI.Boxes.Rectangle_List;
+
+      function Id (Name : String) return Node_Id
+      is (P.Element_By_Id (Name));
+
+      function Images return String;
+
+      ------------
+      -- Images --
+      ------------
+
+      function Images return String is
+         Result : Ada.Strings.Unbounded.Unbounded_String;
+      begin
+         for Area of Damage loop
+            Ada.Strings.Unbounded.Append
+              (Result, Rose.UI.Boxes.Image (Area) & ";");
+         end loop;
+         return Ada.Strings.Unbounded.To_String (Result);
+      end Images;
+
+   begin
+      P.Load_String
+        ("<html><head><style>.red { color: red }</style></head><body>"
+         & "<p id=""d1"">one</p><p id=""d2"">two</p></body></html>",
+         "damage");
+      P.Set_Size (100, 200);
+      P.Take_Damage (Damage);
+
+      P.Add_Class (Id ("d1"), "red");
+      P.Take_Damage (Damage);
+      Check ("a restyle damages the element", Images = "0,0 100x16;");
+
+      P.Set_Text (P.Doc.First_Child (Id ("d1")), "ONE");
+      P.Take_Damage (Damage);
+      Check ("new text of the same size damages only the text",
+             Images = "0,0 24x16;");
+
+      P.Set_Text (P.Doc.First_Child (Id ("d1")),
+                  "one two three four five six seven");
+      P.Take_Damage (Damage);
+      Check ("longer text lays out again, and damages what moved",
+             Rect (P, "d1") = "0,0 100x64"
+             and then Rect (P, "d2") = "0,64 100x16"
+             and then Images = "0,0 100x80;");
+
+      P.Take_Damage (Damage);
+      Check ("damage is taken once", Damage.Is_Empty);
+
+      P.Load_String ("<html><body><p>x</p></body></html>", "again");
+      P.Take_Damage (Damage);
+      Check ("a page loaded keeps the size, and is damaged",
+             P.Width = 100 and then P.Height = 200
+             and then Images = "0,0 100x200;");
    end;
 
    Ada.Text_IO.Put_Line

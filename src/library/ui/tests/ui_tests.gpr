@@ -31,7 +31,13 @@ project UI_Tests is
       "rose-ui-cascade.adb",
       "rose-ui-default_stylesheet.ads",
       "rose-ui-pages.ads",
-      "rose-ui-pages.adb");
+      "rose-ui-pages.adb",
+      "rose-ui-fonts.ads",
+      "rose-ui-fonts.adb",
+      "rose-ui-boxes.ads",
+      "rose-ui-boxes.adb",
+      "rose-ui-layout.ads",
+      "rose-ui-layout.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_ui.adb");

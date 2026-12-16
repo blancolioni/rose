@@ -1,3 +1,5 @@
+with Ada.Containers.Vectors;
+
 with Rose.UI.Css;                use Rose.UI.Css;
 
 package Rose.UI.Styles is
@@ -112,5 +114,11 @@ package Rose.UI.Styles is
    --  The initial style, with the inherited properties of Parent: color,
    --  font-weight, font-style, text-align, white-space, cursor and
    --  visibility. A text node's style is its element's, inherited so.
+
+   package Style_Vectors is
+     new Ada.Containers.Vectors (Positive, Computed_Style);
+
+   subtype Style_List is Style_Vectors.Vector;
+   --  A style for each node of a page, indexed by Node_Id.
 
 end Rose.UI.Styles;
