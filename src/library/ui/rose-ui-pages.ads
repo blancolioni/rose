@@ -27,7 +27,11 @@ package Rose.UI.Pages is
    --  which is a QOI file (Rose.Images.QOI). An href or a src is relative
    --  to the page's directory, unless it starts with "/". Raises
    --  Load_Error if the page isn't in the subset, if a file can't be
-   --  opened, or if an image isn't a QOI image.
+   --  opened, or if an image isn't a QOI image. Below the page's own
+   --  stylesheets is default.css, from the directory that
+   --  Rose.UI.Library names (ADR 0066, section 5): if it can't be opened,
+   --  the UI.Html library isn't installed, and Load raises Load_Error
+   --  saying so.
 
    procedure Load_String
      (Item   : in out Page;

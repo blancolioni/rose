@@ -77,7 +77,8 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
     $(addprefix language-leander/modules/,$(LEANDER_IMAGES)) \
     $(addprefix language-leander/modules/,$(TRELLIS_MODULES)) \
-    $(addprefix language-leander/modules/,$(TRELLIS_IMAGES))
+    $(addprefix language-leander/modules/,$(TRELLIS_IMAGES)) \
+    ui-html/default.css
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -514,6 +515,13 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/raven/test-suite.scm: \
 
 $(GENERATED_LIBRARY_DIR)/language-raven/%: \
     src/library/raven/raven/share/raven/libraries/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+# Rose.UI's default stylesheet, in the directory of the package UI.Html,
+# which the library role UI.Html_Library binds (ADR 0066, #1676).
+
+$(GENERATED_LIBRARY_DIR)/ui-html/%: src/library/ui/share/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
