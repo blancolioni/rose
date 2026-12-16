@@ -20,7 +20,11 @@ project UI_Tests is
       "rose-ui-documents.ads",
       "rose-ui-documents.adb",
       "rose-ui-html.ads",
-      "rose-ui-html.adb");
+      "rose-ui-html.adb",
+      "rose-ui-css.ads",
+      "rose-ui-css.adb",
+      "rose-ui-css_parser.ads",
+      "rose-ui-css_parser.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_ui.adb");

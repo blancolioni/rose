@@ -4,6 +4,8 @@ with Ada.Strings.Fixed;
 with Ada.Text_IO;
 
 with Rose.UI;                    use Rose.UI;
+with Rose.UI.Css;                use Rose.UI.Css;
+with Rose.UI.Css_Parser;
 with Rose.UI.Documents;          use Rose.UI.Documents;
 with Rose.UI.Html;
 with Rose.UI.Text;
@@ -23,6 +25,24 @@ procedure Test_UI is
    function Contains (Text, Part : String) return Boolean
    is (Ada.Strings.Fixed.Index (Text, Part) > 0);
 
+   function Count_Of
+     (Items : Declaration_List;
+      Name  : Property)
+      return Natural;
+   --  The declarations of Name in Items.
+
+   function Find
+     (Items : Declaration_List;
+      Name  : Property)
+      return String;
+   --  The image of the last value of Name in Items, or "none".
+
+   function Has_Warning
+     (Warnings : Warning_List;
+      Part     : String)
+      return Boolean;
+   --  True if a warning's image contains Part.
+
    function Page (Content : String) return String
    is ("<!DOCTYPE html><html><head><title>t</title></head><body>"
        & Content & "</body></html>");
@@ -30,6 +50,12 @@ procedure Test_UI is
 
    procedure Refused (Name, Text, Expected : String);
    --  Text must be refused, with a message that contains Expected.
+
+   function Sheet
+     (Text     : String;
+      Warnings : in out Warning_List)
+      return Stylesheet
+   is (Rose.UI.Css_Parser.Parse_Stylesheet (Text, "sheet", Warnings));
 
    -----------
    -- Check --
@@ -43,6 +69,61 @@ procedure Test_UI is
       end if;
       Ada.Text_IO.Put_Line ((if Ok then "ok:   " else "FAIL: ") & Name);
    end Check;
+
+   --------------
+   -- Count_Of --
+   --------------
+
+   function Count_Of
+     (Items : Declaration_List;
+      Name  : Property)
+      return Natural
+   is
+      Result : Natural := 0;
+   begin
+      for Item of Items loop
+         if Item.Name = Name then
+            Result := Result + 1;
+         end if;
+      end loop;
+      return Result;
+   end Count_Of;
+
+   ----------
+   -- Find --
+   ----------
+
+   function Find
+     (Items : Declaration_List;
+      Name  : Property)
+      return String
+   is
+   begin
+      for Index in reverse 1 .. Items.Last_Index loop
+         if Items (Index).Name = Name then
+            return Image (Items (Index).Item);
+         end if;
+      end loop;
+      return "none";
+   end Find;
+
+   -----------------
+   -- Has_Warning --
+   -----------------
+
+   function Has_Warning
+     (Warnings : Warning_List;
+      Part     : String)
+      return Boolean
+   is
+   begin
+      for Item of Warnings loop
+         if Contains (Image (Item), Part) then
+            return True;
+         end if;
+      end loop;
+      return False;
+   end Has_Warning;
 
    -------------
    -- Refused --
@@ -394,6 +475,275 @@ begin
    begin
       Check ("a label for a control",
              Doc.Element_By_Id ("a") /= No_Node);
+   end;
+
+   --  Selectors
+
+   declare
+      Warnings : Warning_List;
+      Rules    : constant Stylesheet :=
+        Sheet ("#a .b:hover button { color: red }" & LF
+               & "* { color: blue }" & LF
+               & "nav > button.primary.big:focus:disabled { color: lime }"
+               & LF
+               & "h1, h2,h3 { margin: 0 }",
+               Warnings);
+   begin
+      Check ("four selectors read, no warnings",
+             Natural (Rules.Length) = 6 and then Warnings.Is_Empty);
+      Check ("specificity of an id, a class and a pseudo-class, and an "
+             & "element",
+             Rules (1).Weight = (1, 2, 1));
+      Check ("specificity of *", Rules (2).Weight = (0, 0, 0));
+      Check ("specificity of a compound",
+             Rules (3).Weight = (0, 4, 2));
+      Check ("a selector's image",
+             Image (Rules (3).Match) =
+               "nav > button.primary.big:focus:disabled"
+             and then Image (Rules (1).Match) = "#a .b:hover button"
+             and then Image (Rules (2).Match) = "*");
+      Check ("a child combinator",
+             Rules (3).Match (2).Relation = Child
+             and then Rules (1).Match (2).Relation = Descendant);
+      Check ("a list of selectors shares its declarations",
+             Image (Rules (4).Match) = "h1"
+             and then Image (Rules (6).Match) = "h3"
+             and then Count_Of (Rules (5).Declarations, Margin_Left) = 1);
+      Check ("rules keep their lines",
+             Rules (1).Line = 1 and then Rules (4).Line = 4);
+      Check ("specificities compare",
+             Rules (2).Weight < Rules (3).Weight
+             and then Rules (3).Weight < Rules (1).Weight
+             and then not (Rules (1).Weight < Rules (1).Weight));
+   end;
+
+   declare
+      Warnings : Warning_List;
+      Rules    : constant Stylesheet :=
+        Sheet ("a:hover { color: red }" & LF
+               & "ul > li { color: red }" & LF
+               & "p::before { color: red }" & LF
+               & "input[type] { color: red }" & LF
+               & "p + p { color: red }" & LF
+               & "p:first-child { color: red }" & LF
+               & "p, table { color: red }" & LF
+               & "p { color: red }" & LF,
+               Warnings);
+   begin
+      Check ("rules outside the subset are dropped",
+             Natural (Rules.Length) = 1
+             and then Image (Rules (1).Match) = "p");
+      Check ("an unknown element",
+             Has_Warning (Warnings, "sheet:1: a:hover: <a> isn't an "
+                          & "element"));
+      Check ("an element outside the subset",
+             Has_Warning (Warnings, "sheet:2: ul > li: <ul>"));
+      Check ("a pseudo-element",
+             Has_Warning (Warnings, "sheet:3: p::before: pseudo-elements"));
+      Check ("an attribute selector",
+             Has_Warning (Warnings, "sheet:4: input[type]: attribute"));
+      Check ("a + combinator",
+             Has_Warning (Warnings, "sheet:5: p + p: the + combinator"));
+      Check ("an unknown pseudo-class",
+             Has_Warning (Warnings, "sheet:6: p:first-child: "
+                          & ":first-child isn't a pseudo-class"));
+      Check ("a list with one bad selector is dropped",
+             Has_Warning (Warnings, "sheet:7: p, table: <table>"));
+   end;
+
+   --  Declarations
+
+   declare
+      Warnings : Warning_List;
+      Rules    : constant Stylesheet :=
+        Sheet ("div {" & LF
+               & "  margin: 1px 2px 3px 4px;" & LF
+               & "  padding: 5px 10%;" & LF
+               & "  border: 1px solid red;" & LF
+               & "  border-top: 2px;" & LF
+               & "  border-color: #abc #A0B0C0 rgb(1, 2, 3) rgb(4 5 6);"
+               & LF
+               & "  gap: 4px 8px;" & LF
+               & "  WIDTH: 50%;" & LF
+               & "  max-height: none;" & LF
+               & "  min-width: 0;" & LF
+               & "  display: flex;" & LF
+               & "  justify-content: space-between;" & LF
+               & "  flex-grow: 1.5;" & LF
+               & "  flex-basis: auto;" & LF
+               & "  color: transparent;" & LF
+               & "  background-color: Navy;" & LF
+               & "  cursor: text;" & LF
+               & "  font-family: monospace;" & LF
+               & "  font-size: 16px;" & LF
+               & "  margin-left: -4px;" & LF
+               & "  margin-right: auto" & LF
+               & "}",
+               Warnings);
+      D : constant Declaration_List := Rules (1).Declarations;
+   begin
+      Check ("no warnings for declarations in the subset",
+             Warnings.Is_Empty);
+      Check ("margin with four values",
+             Find (D, Margin_Top) = "1px" and then Find (D, Margin_Bottom)
+               = "3px");
+      Check ("padding with two values",
+             Find (D, Padding_Top) = "5px"
+             and then Find (D, Padding_Right) = "10%"
+             and then Find (D, Padding_Bottom) = "5px"
+             and then Find (D, Padding_Left) = "10%");
+      Check ("border sets every side",
+             Count_Of (D, Border_Left_Width) = 1
+             and then Find (D, Border_Left_Style) = "solid");
+      Check ("border-top leaves out style and colour",
+             Find (D, Border_Top_Width) = "2px"
+             and then Find (D, Border_Top_Style) = "none"
+             and then Count_Of (D, Border_Top_Color) = 3);
+      Check ("colours",
+             Find (D, Border_Top_Color) = "#aabbcc"
+             and then Find (D, Border_Right_Color) = "#a0b0c0"
+             and then Find (D, Border_Bottom_Color) = "#010203"
+             and then Find (D, Border_Left_Color) = "#040506");
+      Check ("gap with two values",
+             Find (D, Row_Gap) = "4px" and then Find (D, Column_Gap)
+               = "8px");
+      Check ("names in any case",
+             Find (D, Width) = "50%"
+             and then Find (D, Background_Color) = "#000080");
+      Check ("keywords",
+             Find (D, Max_Height) = "none"
+             and then Find (D, Display) = "flex"
+             and then Find (D, Justify_Content) = "space-between"
+             and then Find (D, Flex_Basis) = "auto"
+             and then Find (D, Cursor) = "text"
+             and then Find (D, Margin_Right) = "auto");
+      Check ("numbers and lengths",
+             Find (D, Min_Width) = "0px"
+             and then Find (D, Flex_Grow) = "1.5"
+             and then Find (D, Margin_Left) = "-4px");
+      Check ("transparent", Find (D, Color) = "transparent");
+      Check ("the one font", Find (D, Font_Size) = "16px"
+             and then Find (D, Font_Family) = "monospace");
+      Check ("declarations keep their lines",
+             D (1).Line = 2 and then D (D.Last_Index).Line = 21);
+   end;
+
+   declare
+      Warnings : Warning_List;
+      Rules    : constant Stylesheet :=
+        Sheet ("p {" & LF
+               & "  float: left;" & LF
+               & "  color: red !important;" & LF
+               & "  display: inline;" & LF
+               & "  padding: -1px;" & LF
+               & "  font-size: 14px;" & LF
+               & "  font-family: serif;" & LF
+               & "  color: #ab;" & LF
+               & "  color: rgb(300, 0, 0);" & LF
+               & "  --main: red;" & LF
+               & "  width;" & LF
+               & "  flex-grow: -1;" & LF
+               & "  width: 3em;" & LF
+               & "  margin: 1px 2px 3px 4px 5px;" & LF
+               & "  border: 1px 2px;" & LF
+               & "  gap: 1px 2px 3px;" & LF
+               & "  height:;" & LF
+               & "  color: blue" & LF
+               & "}" & LF
+               & "}" & LF
+               & "@media screen { p { color: red } }" & LF
+               & "/* a comment" & LF
+               & "over lines */ h1 { color: lime }" & LF
+               & "h2 { color: navy",
+               Warnings);
+      D : constant Declaration_List := Rules (1).Declarations;
+   begin
+      Check ("only what is in the subset is kept",
+             Natural (D.Length) = 1 and then Find (D, Color) = "#0000ff");
+      Check ("an unknown property",
+             Has_Warning (Warnings, "sheet:2: float isn't a property"));
+      Check ("!important",
+             Has_Warning (Warnings, "sheet:3: color: !important"));
+      Check ("a keyword outside the subset",
+             Has_Warning (Warnings, "sheet:4: display: inline isn't a "
+                          & "value"));
+      Check ("a negative padding",
+             Has_Warning (Warnings, "sheet:5: padding: -1px"));
+      Check ("a font size",
+             Has_Warning (Warnings, "sheet:6: font-size: only 16px"));
+      Check ("a font family",
+             Has_Warning (Warnings, "sheet:7: font-family: only "
+                          & "monospace"));
+      Check ("a short hex colour",
+             Has_Warning (Warnings, "sheet:8: color: #ab"));
+      Check ("an rgb channel too large",
+             Has_Warning (Warnings, "sheet:9: color: rgb(300, 0, 0)"));
+      Check ("a custom property",
+             Has_Warning (Warnings, "sheet:10: --main: custom"));
+      Check ("a declaration with no colon",
+             Has_Warning (Warnings, "sheet:11: ""width"" is no "
+                          & "declaration"));
+      Check ("a negative flex-grow",
+             Has_Warning (Warnings, "sheet:12: flex-grow: -1"));
+      Check ("a unit outside the subset",
+             Has_Warning (Warnings, "sheet:13: width: 3em"));
+      Check ("five values for margin",
+             Has_Warning (Warnings, "sheet:14: margin:"));
+      Check ("two widths for a border",
+             Has_Warning (Warnings, "sheet:15: border: 1px 2px"));
+      Check ("three values for gap",
+             Has_Warning (Warnings, "sheet:16: gap:"));
+      Check ("an empty value",
+             Has_Warning (Warnings, "sheet:17: height has no value"));
+      Check ("a } that closes nothing",
+             Has_Warning (Warnings, "sheet:20: a } closes nothing"));
+      Check ("an at-rule is skipped, block and all",
+             Has_Warning (Warnings, "sheet:21: @media rules aren't")
+             and then Natural (Rules.Length) = 3);
+      Check ("a comment over lines keeps the lines",
+             Rules (2).Line = 23
+             and then Image (Rules (2).Match) = "h1");
+      Check ("a rule never closed is read, with a warning",
+             Has_Warning (Warnings, "sheet:24: the rule is never closed")
+             and then Find (Rules (3).Declarations, Color) = "#000080");
+   end;
+
+   declare
+      Warnings : Warning_List;
+      Rules    : constant Stylesheet :=
+        Rose.UI.Css_Parser.Parse_Stylesheet
+          ("p { color: red }" & LF & "/* never ends", "page", Warnings,
+           First_Line => 10);
+   begin
+      Check ("a stylesheet that starts on a later line",
+             Rules (1).Line = 10
+             and then Has_Warning (Warnings, "page:11: a comment never "
+                                   & "ends"));
+   end;
+
+   declare
+      Warnings : Warning_List;
+      Rules    : constant Stylesheet :=
+        Sheet ("p { content: ""a;b}""; color: red }", Warnings);
+   begin
+      Check ("quotes keep ; and } in a value",
+             Natural (Rules.Length) = 1
+             and then Find (Rules (1).Declarations, Color) = "#ff0000"
+             and then Has_Warning (Warnings, "content isn't a property"));
+   end;
+
+   declare
+      Warnings : Warning_List;
+      D        : constant Declaration_List :=
+        Rose.UI.Css_Parser.Parse_Declarations
+          ("color: red; margin: 4px; float: left", "page", 7, Warnings);
+   begin
+      Check ("a style attribute's declarations",
+             Natural (D.Length) = 5
+             and then Find (D, Margin_Left) = "4px"
+             and then D (1).Line = 7);
+      Check ("a style attribute's warnings have its line",
+             Has_Warning (Warnings, "page:7: float isn't a property"));
    end;
 
    Ada.Text_IO.Put_Line
