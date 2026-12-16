@@ -281,6 +281,9 @@ Petal gives each role from what it holds itself:
 | `Create_Endpoint`, `Rescind_Cap`
 | The capabilities to create endpoints and rescind capabilities, which a server needs.
 
+| `Handle_Signal`
+| Petal's handle-signal capability, with which a command handles or ignores `Interrupt` (#1663).
+
 | `Find_Command`
 | The command registry.
 

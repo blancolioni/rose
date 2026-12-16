@@ -1,5 +1,6 @@
-command Rose.Core.Editors.Kilo : Screens.Console
+command Rose.Core.Editors.Kilo : Screens.Console, Caps.Handle_Signal
   with Summary     => "Edit a text file.",
+       Ignores     => Interrupt,
        Description => """
           Kilo is a full-screen editor for FILE, a file in the current
           directory, which is made if it doesn't exist. It is ported from

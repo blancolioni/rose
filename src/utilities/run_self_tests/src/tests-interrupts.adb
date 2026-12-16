@@ -328,6 +328,66 @@ package body Tests.Interrupts is
             Control.Destroy;
          end;
 
+         --  A probe that ignores Interrupt isn't ended by it, and the call
+         --  it is waiting in isn't cancelled. Terminate can't be ignored
+         --  (#1663).
+
+         declare
+            Control : Rose.Interfaces.Processes.Process_Control
+              .Process_Control_Object'Class := Launch_Probe;
+            Probe   : Probes.Interrupt_Probe_Client;
+            Signal  : constant Rose.Capabilities.Capability :=
+                        Control.Signal_Cap (Rose.Signals.Interrupt_Signal);
+            Call    : Received_Call;
+         begin
+            Probe.Open (Control.Published_Interface);
+
+            if Probe.Ignore
+                 (Rose.Words.Word_32 (Rose.Signals.Terminate_Signal)) /= 0
+            then
+               return Fail ("the probe could ignore Terminate");
+            end if;
+
+            if Probe.Ignore
+                 (Rose.Words.Word_32 (Rose.Signals.Interrupt_Signal)) /= 1
+            then
+               return Fail ("the probe could not ignore Interrupt");
+            end if;
+
+            Probe.Call_Server (Entry_Cap, Handle => False);
+            Call := Receive (Receive_Cap);
+
+            if Call.Reply = Rose.Capabilities.Null_Capability
+              or else Call.Length = 0
+            then
+               return Fail ("no call with a buffer from the ignoring probe");
+            end if;
+
+            Send (Signal);
+            Fill (Call, Reply_Fill);
+
+            if not Reply (Call) then
+               return Fail ("the reply to the ignoring probe failed");
+            end if;
+
+            if Probe.Outcome /= 0 then
+               return Fail ("the ignoring probe's call returned"
+                            & Rose.Words.Word_32'Image (Probe.Outcome));
+            end if;
+
+            if Probe.Buffer_State /= 1 then
+               return Fail ("the ignoring probe's buffer is wrong:"
+                            & Rose.Words.Word_32'Image (Probe.Buffer_State));
+            end if;
+
+            if Probe.Interrupt_Count /= 0 then
+               return Fail ("the ignoring probe was told of Interrupt");
+            end if;
+
+            Rose.System_Calls.Delete_Cap (Signal);
+            Control.Destroy;
+         end;
+
          return True;
       end Run;
 

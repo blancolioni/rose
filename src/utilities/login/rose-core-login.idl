@@ -1,5 +1,5 @@
 command Rose.Core.Login
-  : Screens.Console, Caps.Create_Endpoint, Caps.Create_Signal,
+  : Screens.Console, Caps.Create_Endpoint, Caps.Create_Signal, Caps.Handle_Signal,
     Time.Timer_Service
   with Summary     => "Log a user in at the console.",
        Description => """

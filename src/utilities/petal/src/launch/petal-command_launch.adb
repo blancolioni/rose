@@ -3405,6 +3405,9 @@ package body Petal.Command_Launch is
                when Create_Signal_Cap =>
                   Caps (Role.Cap_Index + 1) :=
                     Rose.System_Calls.Create_Signal_Capability;
+               when Handle_Signal_Cap =>
+                  Caps (Role.Cap_Index + 1) :=
+                    Rose.System_Calls.Handle_Signal_Capability;
                when Storage_Service_Cap =>
                   Caps (Role.Cap_Index + 1) := New_Command_Bank;
                when Package_State_Cap =>
@@ -5156,6 +5159,8 @@ package body Petal.Command_Launch is
                   Given := Rose.System_Calls.Rescind_Cap_Capability;
                when Create_Signal_Cap =>
                   Given := Rose.System_Calls.Create_Signal_Capability;
+               when Handle_Signal_Cap =>
+                  Given := Rose.System_Calls.Handle_Signal_Capability;
                when Delete_Cap | Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap
                =>

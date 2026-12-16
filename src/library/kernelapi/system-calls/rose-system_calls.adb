@@ -493,6 +493,13 @@ package body Rose.System_Calls is
       return not Params.Control.Flags (Rose.Invocation.Error);
    end Handle_Named_Signal;
 
+   ------------------------------
+   -- Handle_Signal_Capability --
+   ------------------------------
+
+   function Handle_Signal_Capability return Rose.Capabilities.Capability
+   is (Local_Handle_Signal);
+
    -----------------
    -- Have_Buffer --
    -----------------
@@ -501,6 +508,32 @@ package body Rose.System_Calls is
    begin
       return Have_Invoke_Buffer;
    end Have_Buffer;
+
+   -------------------------
+   -- Ignore_Named_Signal --
+   -------------------------
+
+   function Ignore_Named_Signal
+     (Bit : Natural)
+      return Boolean
+   is
+      use type Rose.Capabilities.Capability;
+      Ignore_Operation : constant Rose.Words.Word := 2;
+      --  The Handle_Signal cap's second word for ignoring a signal
+      --  (Rose.Kernel.Capabilities.Meta.Ignore_Signal_Operation).
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Local_Handle_Signal = 0 or else Bit > 7 then
+         return False;
+      end if;
+
+      Initialize_Send (Params, Local_Handle_Signal);
+      Send_Word (Params, Rose.Words.Word (Bit));
+      Send_Word (Params, Ignore_Operation);
+      Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error);
+   end Ignore_Named_Signal;
 
    ------------------------
    -- Initialize_Receive --

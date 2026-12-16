@@ -17,7 +17,10 @@ package Surface_Console with Pure is
    --  copies if one is added on a framebuffer.
    Rescind_Cap         : constant Rose.Capabilities.Capability := 7;
    --  To rescind a session's Window_Opener when the session ends (#1270).
-   Surface_Cap         : constant Rose.Capabilities.Capability := 8;
+   Handle_Signal_Cap   : constant Rose.Capabilities.Capability := 8;
+   --  Given to window-terminal and the sessions, which give it to the
+   --  commands that ignore Interrupt (#1663).
+   Surface_Cap         : constant Rose.Capabilities.Capability := 9;
    --  The screen driver's surface, which the installer gives after the
    --  caps of surface-console.driver.
 
