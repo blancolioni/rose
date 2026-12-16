@@ -65,7 +65,7 @@ fi
 if command -v "$IDLE" >/dev/null 2>&1; then
     idle_dir=build/check-env-idle
     rm -rf "$idle_dir"
-    mkdir -p "$idle_dir/out"
+    mkdir -p "$idle_dir/out" "$idle_dir/user"
     printf 'interface Check.Probe is\n   procedure Ping;\nend Check.Probe;\n' \
         > "$idle_dir/check-probe.idl"
     printf '%s\n' 'interface Check.Reads is' '   procedure Read' \
@@ -101,6 +101,17 @@ if command -v "$IDLE" >/dev/null 2>&1; then
         # array, not as the count read, or a read into a slice gets the
         # wrong Last (idle#93, #1640).
         problem "$IDLE is too old: a client's Read gives Last as a count, not an index; build idle from main (idle PR #172 or later)"
+    elif ! "$IDLE" --target user -o "$idle_dir/user" \
+        "$idle_dir/check-probe.idl" > "$idle_dir/idle.log" 2>&1
+    then
+        problem "$IDLE fails on a one-operation interface for the user target; see $idle_dir/idle.log"
+    elif ! grep -q "Rose.Interfaces.Objects.Interrupted" \
+        "$idle_dir/user/rose-interfaces-check-probe-client.adb"
+    then
+        # A user-target client raises Interrupted for a call that an
+        # Interrupt cancels (#1076). Without it, the self tests' Interrupt
+        # test fails with "the probe's client gave 257".
+        problem "$IDLE is too old: a user-target client doesn't raise Interrupted for a cancelled call; build idle from main (idle PR #174 or later)"
     fi
     rm -rf "$idle_dir"
 fi
