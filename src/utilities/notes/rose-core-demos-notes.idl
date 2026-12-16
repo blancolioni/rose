@@ -1,0 +1,17 @@
+command Rose.Core.Demos.Notes
+  : Screens.Surface_Service, UI.Html_Library, Files.Package_Library
+  with Summary     => "Keep short notes in a window.",
+       Description => """
+          Notes keeps a list of short notes in a window of the display
+          server, as a demonstration of Rose.UI: a page in HTML and CSS
+          that the program loads into a tree of controls (ADR 0066,
+          #1677). Type a title and press Enter, or Add, to add a note,
+          choose one in the list to show its text, and Pinned to mark
+          it. The square on the right is for a sketch. The page and its
+          stylesheet are notes.html and notes.css in the package's
+          library directory, //state. Notes ends when the window is
+          closed, with Ctrl+Alt+W; the notes are kept only while it
+          runs. It fails if the console isn't on the display server.
+          """
+is
+end Rose.Core.Demos.Notes;

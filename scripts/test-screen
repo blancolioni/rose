@@ -25,7 +25,9 @@
 #      pointer-trace on the kernel's command line: so the mouse works
 #      after a restore, which sets it up again (#588); then types
 #      Ctrl+Alt+D, which moves the console onto the display server, and
-#      a command there, opens windows, more than a session's eight slots
+#      a command there, runs notes, a page of HTML and CSS, whose
+#      stylesheet's colours have to be drawn and a typed note shown
+#      (ADR 0066, #1677), opens windows, more than a session's eight slots
 #      in all (#1388), and Ctrl+Alt+D again, which moves it back (#655);
 #   3. in the middle of 2, once the console is on the display server and
 #      dial's window has the focus, resizes the two windows forty times,
@@ -70,6 +72,18 @@ face_pixels () {
     # The number of pixels on the screen in the colour of dial's face
     # (#1330), which nothing else draws.
     python3 "$HERE/fb-count.py" "$MONITOR" 232 228 216
+}
+
+notes_header () {
+    # The number of pixels in the colour of the header of notes's page,
+    # #2f5d50 in its notes.css (#1677), which nothing else draws.
+    python3 "$HERE/fb-count.py" "$MONITOR" 47 93 80
+}
+
+notes_chosen () {
+    # The number of pixels in the colour of a chosen note in notes's list,
+    # #8b2252 in its notes.css, which nothing else draws.
+    python3 "$HERE/fb-count.py" "$MONITOR" 139 34 82
 }
 
 second_hand () {
@@ -496,6 +510,43 @@ face=$(face_pixels)
 type_text "echo after-di""al
 "
 wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
+
+# A window that is a page of HTML and CSS (ADR 0066, #1677). Notes loads
+# notes.html and notes.css from its package's library, and draws them
+# with Rose.UI's default stylesheet below. Its header is in a colour that
+# only notes.css uses, and a chosen note in another. The title field has
+# the focus, so a title and Enter add a note, which the list shows chosen.
+echo "Running notes, a page of HTML and CSS"
+mark=$(console_mark)
+type_text "notes
+"
+wait_for_console "^window: surface open\$" 30 "$mark" \
+    || fail "notes didn't get a surface"
+sleep 5
+header=$(notes_header)
+[ "${header:-0}" -ge 1000 ] \
+    || fail "notes's header isn't on the screen (${header:-no} pixels)"
+chosen=$(notes_chosen)
+[ "${chosen:-1}" -eq 0 ] \
+    || fail "notes shows a chosen note before one is added (${chosen:-no} pixels)"
+
+echo "Adding a note"
+type_text "milk
+"
+sleep 3
+chosen=$(notes_chosen)
+[ "${chosen:-0}" -ge 200 ] \
+    || fail "notes didn't show the note it added (${chosen:-no} pixels)"
+
+echo "Closing notes with Ctrl+Alt+W"
+monitor "sendkey ctrl-alt-w"
+sleep 5
+header=$(notes_header)
+[ "${header:-1}" -eq 0 ] \
+    || fail "notes's header is still on the screen (${header:-no} pixels)"
+type_text "echo after-no""tes
+"
+wait_for "^after-notes" 20 || fail "petal didn't come back after notes"
 
 # dial in the background (#142). Petal goes back to the prompt with the
 # face on the screen. Ctrl+Alt+W, in dial's window, which has the focus,

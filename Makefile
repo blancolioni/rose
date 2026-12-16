@@ -78,7 +78,9 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix language-leander/modules/,$(LEANDER_IMAGES)) \
     $(addprefix language-leander/modules/,$(TRELLIS_MODULES)) \
     $(addprefix language-leander/modules/,$(TRELLIS_IMAGES)) \
-    ui-html/default.css
+    ui-html/default.css \
+    rose-core-demos/notes.html \
+    rose-core-demos/notes.css
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -534,6 +536,14 @@ $(GENERATED_LIBRARY_DIR)/ui-html/%: src/library/ui/share/%
 	mkdir -p $(dir $@)
 	cp $< $@
 
+# The page and stylesheet of notes, Rose.UI's demonstration (#1677), in
+# the directory of its package, Rose.Core.Demos, which its
+# Package_Library role binds.
+
+$(GENERATED_LIBRARY_DIR)/rose-core-demos/%: src/utilities/notes/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
 # Leander's own Haskell tests, which test-boot runs with the leander
 # command (#1487).
 
@@ -643,6 +653,7 @@ ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
 scheme: raven-library
+notes: ui-library
 leander: leander-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version

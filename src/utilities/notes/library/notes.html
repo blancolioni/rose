@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<link rel="stylesheet" href="notes.css">
+</head>
+<body>
+<header>Notes</header>
+<main>
+<section class="list">
+<select id="notes" size="8" data-action="pick"></select>
+<div class="row">
+<input type="checkbox" id="pinned">
+<label for="pinned">Pinned</label>
+</div>
+<button id="delete">Delete</button>
+</section>
+<section class="note">
+<div class="row">
+<input type="text" id="title" data-action="add" maxlength="40" placeholder="A new note">
+<button id="add">Add</button>
+</div>
+<textarea id="text"></textarea>
+</section>
+<section class="sketch">
+<canvas id="sketch" width="96" height="96"></canvas>
+<button id="clear">Clear</button>
+</section>
+</main>
+</body>
+</html>

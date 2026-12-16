@@ -2079,6 +2079,54 @@ begin
              Ev.Decode (9, 0, 0, 0).Kind = Ev.Other_Input);
    end;
 
+   --  The page of notes, Rose.UI's demonstration (#1677): it loads with
+   --  no warnings, has each control that notes looks up, and lays out
+   --  in a window and in a strip as low as the toolbar's (ADR 0058).
+
+   declare
+      P : Rose.UI.Pages.Page;
+
+      function Id (Name : String) return Node_Id
+      is (P.Element_By_Id (Name));
+
+      function Screen (Name : String) return Rose.UI.Boxes.Rectangle
+      is (P.Screen_Box (Id (Name)));
+
+   begin
+      P.Load ("../../../utilities/notes/library/notes.html");
+      Check ("notes.html loads with no warnings", P.Warnings.Is_Empty);
+      for Item of P.Warnings loop
+         Ada.Text_IO.Put_Line ("  " & Image (Item));
+      end loop;
+
+      Check ("notes.html has notes's controls",
+             P.Text_Input ("title").Id = "title"
+             and then P.Text_Area ("text").Id = "text"
+             and then P.Select_Box ("notes").Option_Count = 0
+             and then P.Check_Box ("pinned").Id = "pinned"
+             and then P.Button ("add").Id = "add"
+             and then P.Button ("delete").Id = "delete"
+             and then P.Button ("clear").Id = "clear"
+             and then P.Canvas ("sketch").Pixels.Width = 96);
+
+      P.Set_Size (640, 400);
+      Check ("notes.html in a window: list, text and sketch side by side",
+             Screen ("notes").X + Screen ("notes").Width <= Screen ("text").X
+             and then Screen ("text").X + Screen ("text").Width
+                        <= Screen ("sketch").X
+             and then Screen ("sketch").X + Screen ("sketch").Width <= 640);
+      Check ("notes.html in a window: the text fills the height",
+             Screen ("text").Y + Screen ("text").Height > 300);
+
+      P.Set_Size (240, 32);
+      Check ("notes.html in a toolbar's strip",
+             P.Width = 240 and then P.Height = 32);
+   exception
+      when E : others =>
+         Check ("notes.html: " & Ada.Exceptions.Exception_Message (E),
+                False);
+   end;
+
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)
       & " checks passed");
