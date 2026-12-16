@@ -379,7 +379,11 @@ Petal then releases what it opened for the command: files, directories, versions
 
 Petal waits for one command at a time in the foreground.
 A command run with `&` runs beside it, as a job (see <<Background Jobs>>).
-There is no way yet to stop a command in the foreground from the console.
+Ctrl-C stops the command in the foreground (#1076).
+The console sends it `Interrupt` (see <<named-signals>>), which ends a command that doesn't handle it, and petal reports that the command was interrupted and goes back to the prompt.
+A command that handles `Interrupt` gets the chance to tidy up first.
+In a pipeline, Ctrl-C goes to the last command, and the others end with the pipeline's bank.
+Background jobs never get it.
 
 == Redirection
 
@@ -498,7 +502,7 @@ Only the last command can redirect its output, and the file changes only if ever
   Without adapters, a pipeline of _n_ commands uses 3__n__ − 2 processes, and every process counts towards the system's limit.
 * Each write goes through the pipe, so it is copied twice.
 * The first command reads the console, so `cat | sort` reads what is typed, until Ctrl+D.
-* A command that never ends holds the prompt, as a single command does.
+* A command that never ends holds the prompt, as a single command does, until Ctrl-C.
 * A pipeline can't run in the background yet.
 
 == Background Jobs
