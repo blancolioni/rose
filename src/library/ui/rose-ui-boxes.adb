@@ -51,6 +51,51 @@ package body Rose.UI.Boxes is
                  0));
    end Content_Box;
 
+   ----------------------
+   -- Horizontal_Thumb --
+   ----------------------
+
+   function Horizontal_Thumb (Item : Box) return Rectangle is
+      Track : constant Rectangle := Horizontal_Track (Item);
+   begin
+      if Is_Empty (Track) then
+         return Empty;
+      end if;
+
+      declare
+         Client : constant Rectangle := Client_Box (Item);
+         Size   : constant Natural :=
+           Natural'Min
+             (Natural'Max
+                (Min_Thumb,
+                 Track.Width * Client.Width
+                 / Natural'Max (Item.Scroll_Width, 1)),
+              Track.Width);
+         Start  : constant Integer :=
+           Track.X
+           + (if Max_Scroll_X (Item) > 0
+              then (Track.Width - Size) * Item.Scroll_X / Max_Scroll_X (Item)
+              else 0);
+      begin
+         return (Start, Track.Y + 2, Size, Scroll_Bar_Size - 4);
+      end;
+   end Horizontal_Thumb;
+
+   ----------------------
+   -- Horizontal_Track --
+   ----------------------
+
+   function Horizontal_Track (Item : Box) return Rectangle is
+      Inner  : constant Rectangle := Padding_Box (Item);
+      Client : constant Rectangle := Client_Box (Item);
+   begin
+      if not Item.Horizontal_Bar then
+         return Empty;
+      end if;
+      return (Inner.X, Client.Y + Client.Height, Client.Width,
+              Scroll_Bar_Size);
+   end Horizontal_Track;
+
    -----------
    -- Image --
    -----------
@@ -136,5 +181,51 @@ package body Rose.UI.Boxes is
          return (X1, Y1, X2 - X1, Y2 - Y1);
       end;
    end Union;
+
+   --------------------
+   -- Vertical_Thumb --
+   --------------------
+
+   function Vertical_Thumb (Item : Box) return Rectangle is
+      Track : constant Rectangle := Vertical_Track (Item);
+   begin
+      if Is_Empty (Track) then
+         return Empty;
+      end if;
+
+      declare
+         Client : constant Rectangle := Client_Box (Item);
+         Size   : constant Natural :=
+           Natural'Min
+             (Natural'Max
+                (Min_Thumb,
+                 Track.Height * Client.Height
+                 / Natural'Max (Item.Scroll_Height, 1)),
+              Track.Height);
+         Top    : constant Integer :=
+           Track.Y
+           + (if Max_Scroll_Y (Item) > 0
+              then (Track.Height - Size) * Item.Scroll_Y
+                   / Max_Scroll_Y (Item)
+              else 0);
+      begin
+         return (Track.X + 2, Top, Scroll_Bar_Size - 4, Size);
+      end;
+   end Vertical_Thumb;
+
+   --------------------
+   -- Vertical_Track --
+   --------------------
+
+   function Vertical_Track (Item : Box) return Rectangle is
+      Inner  : constant Rectangle := Padding_Box (Item);
+      Client : constant Rectangle := Client_Box (Item);
+   begin
+      if not Item.Vertical_Bar then
+         return Empty;
+      end if;
+      return (Client.X + Client.Width, Inner.Y, Scroll_Bar_Size,
+              Client.Height);
+   end Vertical_Track;
 
 end Rose.UI.Boxes;

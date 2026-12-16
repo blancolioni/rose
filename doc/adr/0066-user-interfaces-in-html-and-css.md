@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-16
 - **Related:** #1668 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server: clients draw their own surfaces), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0059](0059-scripted-layouts.md) (trellis never evaluates a client's text), [ADR 0062](0062-library-roles.md) (library roles), #1554 (line editing)
-- **Amended by:** #1671, where a page may say that it is UTF-8 and name its language, an image may have a text alternative, and the subset of CSS has `auto`, `none` and `currentcolor` where CSS gives them (sections 2 and 3); #1673, where layout is simpler than CSS's in four places (section 3)
+- **Amended by:** #1671, where a page may say that it is UTF-8 and name its language, an image may have a text alternative, and the subset of CSS has `auto`, `none` and `currentcolor` where CSS gives them (sections 2 and 3); #1673, where layout is simpler than CSS's in four places (section 3); #1675, where a window on a surface is a `Rose.UI.Windows.Window`, built only for Rose, and a page takes its events as values on any host (section 6)
 
 ## Context
 
@@ -130,6 +130,13 @@ Amended by #1673. Layout is simpler than CSS's in four places, each of which a p
 - **A Size event lays the whole tree out again** in the new size, and draws it all. Any other change draws only the controls that changed, and tells the surface with `Damage`.
 - **The surface's cursor follows the control under the pointer,** from its `cursor` property.
 - **The same tree runs on any surface,** a tile or a toolbar surface (ADR 0058), at whatever size the display gives it.
+
+Amended by #1675. A page is built and tested on the development host, where there is no surface, so the part that reads a surface is a separate type:
+
+- **`Rose.UI.Windows.Window` is a `Page` with a surface,** and is built only for Rose. `Window.Run (Surface)` attaches to the surface, mapping its buffer, and reads events until the surface is closed, as `Page.Run (Surface)` above was to. A server calls `Window.Attach (Surface)`, then `Window.Handle_Events` after each of its surface's signals. `Window.Detach` lets the surface go.
+- **`Page.Handle (Event)` takes an event as a value,** from `Rose.UI.Events`: a key, the pointer, the wheel, focus, a size or a close. A `Window` decodes the surface's events into these, and the host tests give them directly. Damage that a change leaves is collected by the page and sent to the surface by the `Window`.
+- **There is a typed lookup for each kind of control:** `Button`, `Text_Input`, `Text_Area`, `Check_Box`, `Select_Box`, `Image` and `Canvas`, and `Element` for any element. The `<select>` lookup is `Select_Box`, since `select` is a reserved word in Ada.
+- **A text field edits its value with `Rose.Line_Editors.Lines`,** the editing of one line that the terminal's line editor also uses, moved into a child package so that a field needs no terminal. A `<textarea>` edits several lines with the same operations, and moves between lines with the up and down arrows.
 
 ### 7. One font, for now
 

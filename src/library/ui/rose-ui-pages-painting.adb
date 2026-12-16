@@ -22,7 +22,6 @@ package body Rose.UI.Pages.Painting is
    Track_Colour       : constant Pixel := Rose.Drawing.RGB (224, 224, 224);
    Thumb_Colour       : constant Pixel := Rose.Drawing.RGB (160, 160, 160);
    Placeholder_Colour : constant Pixel := Rose.Drawing.RGB (128, 128, 128);
-   Min_Thumb          : constant := 8;
    Arrow_Width        : constant := 7;
 
    function To_Pixel (Item : Css.Colour) return Pixel
@@ -91,9 +90,6 @@ package body Rose.UI.Pages.Painting is
       return Integer;
    --  The number Text, such as "0.5" or "40", in hundredths, or Default if
    --  it isn't a number.
-
-   function Is_List_Box (Doc : Document; Node : Node_Id) return Boolean;
-   --  Node, a <select>, has a size of 2 or more.
 
    procedure Plot
      (Target : Rose.Drawing.Bitmap;
@@ -267,18 +263,33 @@ package body Rose.UI.Pages.Painting is
                                    Ink, Bold, Italic);
                      end if;
                   end;
-                  Caret (Content.X + Rose.UI.Fonts.Width (Value), Text_Y);
+                  Caret
+                    (Content.X
+                     + Rose.UI.Fonts.Width
+                         (Value (Value'First
+                                 .. Value'First - 1
+                                    + Natural'Min
+                                        (Item.Caret, Value'Length))),
+                     Text_Y);
                end if;
             end;
 
          when Textarea_Element =>
             declare
-               Text  : constant String := Element_Text (Item.Doc, Node);
-               First : Positive := Text'First;
-               Y     : Integer := Content.Y;
-               X     : Integer := Content.X;
+               Text      : constant String := Element_Text (Item.Doc, Node);
+               At_Caret  : constant Natural :=
+                 Text'First - 1 + Natural'Min (Item.Caret, Text'Length);
+               First     : Positive := Text'First;
+               Y         : Integer := Content.Y;
+               Caret_X   : Integer := Content.X;
+               Caret_Y   : Integer := Content.Y;
             begin
                for I in Text'Range loop
+                  if I = At_Caret + 1 then
+                     Caret_X := Content.X
+                       + Rose.UI.Fonts.Width (Text (First .. At_Caret));
+                     Caret_Y := Y;
+                  end if;
                   if Text (I) = ASCII.LF then
                      Draw_Text (Target, Inner, Content.X, Y,
                                 Text (First .. I - 1), Ink, Bold, Italic);
@@ -288,8 +299,12 @@ package body Rose.UI.Pages.Painting is
                end loop;
                Draw_Text (Target, Inner, Content.X, Y,
                           Text (First .. Text'Last), Ink, Bold, Italic);
-               X := X + Rose.UI.Fonts.Width (Text (First .. Text'Last));
-               Caret (X, Y);
+               if At_Caret = Text'Last then
+                  Caret_X := Content.X
+                    + Rose.UI.Fonts.Width (Text (First .. Text'Last));
+                  Caret_Y := Y;
+               end if;
+               Caret (Caret_X, Caret_Y);
             end;
 
          when Select_Element =>
@@ -532,59 +547,20 @@ package body Rose.UI.Pages.Painting is
       DX, DY : Integer;
       Clip   : Rectangle)
    is
-      Inner  : constant Rectangle := Translate (Padding_Box (Item), DX, DY);
       Client : constant Rectangle := Translate (Client_Box (Item), DX, DY);
    begin
       if Item.Vertical_Bar then
-         declare
-            Track : constant Rectangle :=
-              (Client.X + Client.Width, Inner.Y, Scroll_Bar_Size,
-               Client.Height);
-            Size  : constant Natural :=
-              Natural'Min
-                (Natural'Max
-                   (Min_Thumb,
-                    Track.Height * Client.Height
-                    / Natural'Max (Item.Scroll_Height, 1)),
-                 Track.Height);
-            Top   : constant Integer :=
-              Track.Y
-              + (if Max_Scroll_Y (Item) > 0
-                 then (Track.Height - Size) * Item.Scroll_Y
-                      / Max_Scroll_Y (Item)
-                 else 0);
-         begin
-            Fill (Target, Clip, Track, Track_Colour);
-            Fill (Target, Clip,
-                  (Track.X + 2, Top, Scroll_Bar_Size - 4, Size),
-                  Thumb_Colour);
-         end;
+         Fill (Target, Clip, Translate (Vertical_Track (Item), DX, DY),
+               Track_Colour);
+         Fill (Target, Clip, Translate (Vertical_Thumb (Item), DX, DY),
+               Thumb_Colour);
       end if;
 
       if Item.Horizontal_Bar then
-         declare
-            Track : constant Rectangle :=
-              (Inner.X, Client.Y + Client.Height, Client.Width,
-               Scroll_Bar_Size);
-            Size  : constant Natural :=
-              Natural'Min
-                (Natural'Max
-                   (Min_Thumb,
-                    Track.Width * Client.Width
-                    / Natural'Max (Item.Scroll_Width, 1)),
-                 Track.Width);
-            Start : constant Integer :=
-              Track.X
-              + (if Max_Scroll_X (Item) > 0
-                 then (Track.Width - Size) * Item.Scroll_X
-                      / Max_Scroll_X (Item)
-                 else 0);
-         begin
-            Fill (Target, Clip, Track, Track_Colour);
-            Fill (Target, Clip,
-                  (Start, Track.Y + 2, Size, Scroll_Bar_Size - 4),
-                  Thumb_Colour);
-         end;
+         Fill (Target, Clip, Translate (Horizontal_Track (Item), DX, DY),
+               Track_Colour);
+         Fill (Target, Clip, Translate (Horizontal_Thumb (Item), DX, DY),
+               Thumb_Colour);
       end if;
 
       if Item.Vertical_Bar and then Item.Horizontal_Bar then
@@ -761,18 +737,6 @@ package body Rose.UI.Pages.Painting is
       end loop;
       return Result;
    end Hundredths_Of;
-
-   -----------------
-   -- Is_List_Box --
-   -----------------
-
-   function Is_List_Box (Doc : Document; Node : Node_Id) return Boolean is
-      Text : constant String := Doc.Attribute (Node, Size_Attribute);
-   begin
-      return Text'Length in 1 .. 6
-        and then (for all Ch of Text => Ch in '0' .. '9')
-        and then Natural'Value (Text) > 1;
-   end Is_List_Box;
 
    ----------
    -- Plot --

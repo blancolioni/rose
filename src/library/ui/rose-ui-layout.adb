@@ -2009,6 +2009,31 @@ package body Rose.UI.Layout is
       return Result;
    end Screen_Box;
 
+   -------------------
+   -- Scroll_Offset --
+   -------------------
+
+   procedure Scroll_Offset
+     (Doc    : Rose.UI.Documents.Document;
+      Boxes  : Rose.UI.Boxes.Box_List;
+      Node   : Rose.UI.Documents.Node_Id;
+      DX, DY : out Integer)
+   is
+      Ancestor : Node_Id := Doc.Parent (Node);
+   begin
+      DX := 0;
+      DY := 0;
+      while Ancestor /= No_Node
+        and then Integer (Ancestor) <= Boxes.Last_Index
+      loop
+         if Boxes (Positive (Ancestor)).Clips then
+            DX := DX - Boxes (Positive (Ancestor)).Scroll_X;
+            DY := DY - Boxes (Positive (Ancestor)).Scroll_Y;
+         end if;
+         Ancestor := Doc.Parent (Ancestor);
+      end loop;
+   end Scroll_Offset;
+
    ---------------
    -- Scroll_To --
    ---------------

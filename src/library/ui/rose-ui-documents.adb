@@ -8,6 +8,9 @@ package body Rose.UI.Documents is
    --  Append Item to the document, as the last child of Parent, if Parent
    --  isn't No_Node.
 
+   procedure Forget_Ids (Doc : in out Document; Node : Node_Id);
+   --  Forget the ids of Node and the elements in it.
+
    --------------------
    -- Append_Element --
    --------------------
@@ -158,6 +161,25 @@ package body Rose.UI.Documents is
       Kind := Element_Kind'First;
    end Find_Element;
 
+   ----------------
+   -- Forget_Ids --
+   ----------------
+
+   procedure Forget_Ids (Doc : in out Document; Node : Node_Id) is
+      Child : Node_Id := Doc.Nodes (Node).First_Child;
+   begin
+      if Doc.Nodes (Node).Element
+        and then Doc.Nodes (Node).Present (Id_Attribute)
+      then
+         Doc.Ids.Exclude (To_String (Doc.Nodes (Node).Values (Id_Attribute)));
+      end if;
+
+      while Child /= No_Node loop
+         Forget_Ids (Doc, Child);
+         Child := Doc.Nodes (Child).Next_Sibling;
+      end loop;
+   end Forget_Ids;
+
    ---------------
    -- Has_Class --
    ---------------
@@ -203,6 +225,23 @@ package body Rose.UI.Documents is
       return False;
    end Has_Class;
 
+   ----------------
+   -- Is_In_Tree --
+   ----------------
+
+   function Is_In_Tree (Doc : Document; Node : Node_Id) return Boolean is
+      Current : Node_Id := Node;
+   begin
+      if Node = No_Node or else Node > Doc.Last_Node then
+         return False;
+      end if;
+
+      while Doc.Nodes (Current).Parent /= No_Node loop
+         Current := Doc.Nodes (Current).Parent;
+      end loop;
+      return Current = Doc.Root;
+   end Is_In_Tree;
+
    ----------
    -- Link --
    ----------
@@ -232,6 +271,83 @@ package body Rose.UI.Documents is
          end;
       end if;
    end Link;
+
+   ------------
+   -- Remove --
+   ------------
+
+   procedure Remove
+     (Doc  : in out Document;
+      Node : Node_Id)
+   is
+      Parent : constant Node_Id := Doc.Nodes (Node).Parent;
+   begin
+      if Parent = No_Node then
+         return;
+      end if;
+
+      Forget_Ids (Doc, Node);
+
+      declare
+         Next     : constant Node_Id := Doc.Nodes (Node).Next_Sibling;
+         Previous : Node_Id := No_Node;
+         Child    : Node_Id := Doc.Nodes (Parent).First_Child;
+      begin
+         while Child /= Node loop
+            Previous := Child;
+            Child := Doc.Nodes (Child).Next_Sibling;
+         end loop;
+
+         if Previous = No_Node then
+            Doc.Nodes (Parent).First_Child := Next;
+         else
+            Doc.Nodes (Previous).Next_Sibling := Next;
+         end if;
+
+         if Doc.Nodes (Parent).Last_Child = Node then
+            Doc.Nodes (Parent).Last_Child := Previous;
+         end if;
+      end;
+
+      Doc.Nodes (Node).Parent := No_Node;
+      Doc.Nodes (Node).Next_Sibling := No_Node;
+   end Remove;
+
+   ----------------------
+   -- Remove_Attribute --
+   ----------------------
+
+   procedure Remove_Attribute
+     (Doc       : in out Document;
+      Node      : Node_Id;
+      Attribute : Attribute_Kind)
+   is
+   begin
+      if not Doc.Nodes (Node).Present (Attribute) then
+         return;
+      end if;
+
+      if Attribute = Id_Attribute then
+         Doc.Ids.Exclude (To_String (Doc.Nodes (Node).Values (Id_Attribute)));
+      end if;
+
+      Doc.Nodes (Node).Present (Attribute) := False;
+      Doc.Nodes (Node).Values (Attribute) := Null_Unbounded_String;
+   end Remove_Attribute;
+
+   ---------------------
+   -- Remove_Children --
+   ---------------------
+
+   procedure Remove_Children
+     (Doc  : in out Document;
+      Node : Node_Id)
+   is
+   begin
+      while Doc.Nodes (Node).First_Child /= No_Node loop
+         Remove (Doc, Doc.Nodes (Node).First_Child);
+      end loop;
+   end Remove_Children;
 
    -------------------
    -- Set_Attribute --

@@ -6,17 +6,22 @@ with Ada.Text_IO;
 with Ada.Strings.Unbounded;
 
 with Rose.Drawing;
+with Rose.Keys;
 with Rose.UI;                    use Rose.UI;
 with Rose.UI.Boxes;
 with Rose.UI.Css;                use Rose.UI.Css;
 with Rose.UI.Css_Parser;
+with Rose.UI.Controls;
 with Rose.UI.Documents;          use Rose.UI.Documents;
+with Rose.UI.Events;
 with Rose.UI.Html;
 with Rose.UI.Library;
 with Rose.UI.Pages;
 with Rose.UI.Pages.Painting;
 with Rose.UI.Styles;
 with Rose.UI.Text;
+
+with UI_Test_Handlers;
 
 procedure Test_UI is
 
@@ -29,6 +34,23 @@ procedure Test_UI is
    Checks   : Natural := 0;
 
    procedure Check (Name : String; Ok : Boolean);
+
+   procedure Center
+     (Item : Rose.UI.Pages.Page;
+      Node : Node_Id;
+      X, Y : out Integer);
+   --  The middle of Node's box on the surface.
+
+   procedure Click_On
+     (Item : in out Rose.UI.Pages.Page;
+      Node : Node_Id);
+   --  Move the pointer to the middle of Node, and press and release the
+   --  first button there.
+
+   procedure Type_Text
+     (Item : in out Rose.UI.Pages.Page;
+      Text : String);
+   --  Give the page a key for each character of Text.
 
    type Pixel_Buffer is array (Natural range <>) of Rose.Drawing.Pixel;
 
@@ -99,6 +121,21 @@ procedure Test_UI is
       return Stylesheet
    is (Rose.UI.Css_Parser.Parse_Stylesheet (Text, "sheet", Warnings));
 
+   ------------
+   -- Center --
+   ------------
+
+   procedure Center
+     (Item : Rose.UI.Pages.Page;
+      Node : Node_Id;
+      X, Y : out Integer)
+   is
+      Area : constant Rose.UI.Boxes.Rectangle := Item.Screen_Box (Node);
+   begin
+      X := Area.X + Area.Width / 2;
+      Y := Area.Y + Area.Height / 2;
+   end Center;
+
    -----------
    -- Check --
    -----------
@@ -111,6 +148,22 @@ procedure Test_UI is
       end if;
       Ada.Text_IO.Put_Line ((if Ok then "ok:   " else "FAIL: ") & Name);
    end Check;
+
+   --------------
+   -- Click_On --
+   --------------
+
+   procedure Click_On
+     (Item : in out Rose.UI.Pages.Page;
+      Node : Node_Id)
+   is
+      X, Y : Integer;
+   begin
+      Center (Item, Node, X, Y);
+      Item.Handle (Rose.UI.Events.Pointer (X, Y, 0));
+      Item.Handle (Rose.UI.Events.Pointer (X, Y, 1));
+      Item.Handle (Rose.UI.Events.Pointer (X, Y, 0));
+   end Click_On;
 
    -----------
    -- Count --
@@ -248,6 +301,21 @@ procedure Test_UI is
             end if;
          end;
    end Refused;
+
+   ---------------
+   -- Type_Text --
+   ---------------
+
+   procedure Type_Text
+     (Item : in out Rose.UI.Pages.Page;
+      Text : String)
+   is
+   begin
+      for Ch of Text loop
+         Item.Handle
+           (Rose.UI.Events.Key (Rose.Keys.Key_Code (Character'Pos (Ch))));
+      end loop;
+   end Type_Text;
 
    ----------------
    -- Write_File --
@@ -1619,6 +1687,396 @@ begin
                 Ada.Exceptions.Exception_Message (E)
                 = "the UI.Html library isn't installed: "
                 & "build/no-library/default.css can't be opened");
+   end;
+
+   --  Controls, focus, keys, the pointer and handlers (#1675)
+
+   declare
+      package Ev renames Rose.UI.Events;
+      package Log renames UI_Test_Handlers;
+      use type Ev.Input;
+      use type Ev.Input_Kind;
+      use type Rose.UI.Boxes.Rectangle;
+
+      P : Rose.UI.Pages.Page;
+
+      function Id (Name : String) return Node_Id
+      is (P.Element_By_Id (Name));
+
+      function Is_Set
+        (Name  : String;
+         Which : Pseudo_Class)
+         return Boolean
+      is (P.State (Id (Name), Which));
+
+      function Repeat (Text : String; Count : Natural) return String
+      is (if Count = 0 then "" else Text & Repeat (Text, Count - 1));
+
+   begin
+      P.Load_String
+        ("<!DOCTYPE html><html><head><title>t</title><style>" & LF
+         & "#scroller { overflow: auto; height: 40px; width: 100px }" & LF
+         & "#tall { height: 200px }" & LF
+         & "canvas { width: 20px; height: 20px }" & LF
+         & "</style></head><body>" & LF
+         & "<label for=""title"">Title</label>" & LF
+         & "<input id=""title"" maxlength=""5"">" & LF
+         & "<textarea id=""body""></textarea>" & LF
+         & "<input type=""checkbox"" id=""done"">"
+         & "<label for=""done"">Done</label>" & LF
+         & "<input type=""radio"" name=""size"" id=""small"" checked>" & LF
+         & "<input type=""radio"" name=""size"" id=""large"">" & LF
+         & "<select id=""notes"" size=""3""><option>One</option>"
+         & "<option value=""2"">Two</option></select>" & LF
+         & "<button id=""save"">Save</button>" & LF
+         & "<button id=""go"" data-action=""run"">Go</button>" & LF
+         & "<canvas id=""cv"" width=""10"" height=""10""></canvas>" & LF
+         & "<div id=""scroller""><div id=""tall"">x</div></div>" & LF
+         & "</body></html>", "controls");
+      P.Set_Size (400, 400);
+      P.Connect ("title", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("body", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("done", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("small", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("large", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("notes", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("save", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("run", UI_Test_Handlers.Record_Event'Access);
+      P.Connect ("cv", UI_Test_Handlers.Record_Event'Access);
+
+      --  Finding controls
+
+      Check ("a control by id", P.Button ("save").Text = "Save");
+
+      begin
+         Check ("another kind of control (refused)",
+                P.Button ("title").Text = "");
+      exception
+         when E : Control_Error =>
+            Check ("another kind of control",
+                   Ada.Exceptions.Exception_Message (E)
+                   = "the element whose id is ""title"" is "
+                   & "<input type=""text"">, not a button");
+      end;
+
+      begin
+         Check ("an id that isn't there (refused)",
+                P.Element ("none").Id = "");
+      exception
+         when E : Control_Error =>
+            Check ("an id that isn't there",
+                   Ada.Exceptions.Exception_Message (E)
+                   = "no element has the id ""none""");
+      end;
+
+      --  Changing controls
+
+      P.Text_Input ("title").Set_Text ("Notes");
+      Check ("a text field's value",
+             P.Text_Input ("title").Text = "Notes"
+             and then P.Doc.Attribute (Id ("title"), Value_Attribute)
+                      = "Notes");
+      P.Text_Input ("title").Set_Text ("");
+
+      P.Check_Box ("large").Set_Checked;
+      Check ("checking a radio button clears the others of its group",
+             P.Check_Box ("large").Is_Checked
+             and then not P.Check_Box ("small").Is_Checked);
+      P.Check_Box ("small").Set_Checked;
+
+      declare
+         Notes : constant Rose.UI.Controls.Select_Box :=
+           P.Select_Box ("notes");
+      begin
+         Check ("a select's options",
+                Notes.Option_Count = 2 and then Notes.Selected = 0
+                and then Notes.Selected_Value = "");
+         Notes.Set_Selected (2);
+         Check ("choosing an option",
+                Notes.Selected = 2 and then Notes.Selected_Value = "2");
+         Notes.Set_Selected (0);
+
+         Notes.Append_Html ("<option id=""three"">Three</option>");
+         Check ("an option added from a fragment",
+                Notes.Option_Count = 3
+                and then P.Box (Id ("three")).Shown
+                and then P.Element ("three").Text = "Three");
+
+         begin
+            Notes.Append_Html ("<div>x</div>");
+            Check ("a fragment outside the subset (refused)", False);
+         exception
+            when E : Load_Error =>
+               Check ("a fragment outside the subset",
+                      Contains (Ada.Exceptions.Exception_Message (E),
+                                "fragment:1:")
+                      and then Notes.Option_Count = 3);
+         end;
+
+         begin
+            Notes.Append_Html ("<option id=""save"">x</option>");
+            Check ("a fragment with an id that is on the page (refused)",
+                   False);
+         exception
+            when E : Load_Error =>
+               Check ("a fragment with an id that is on the page",
+                      Contains (Ada.Exceptions.Exception_Message (E),
+                                "already on")
+                      and then Notes.Option_Count = 3);
+         end;
+
+         declare
+            Damage : Rose.UI.Boxes.Rectangle_List;
+         begin
+            P.Take_Damage (Damage);
+            P.Element ("three").Remove;
+            P.Take_Damage (Damage);
+            Check ("removing a control",
+                   Notes.Option_Count = 2
+                   and then Id ("three") = No_Node
+                   and then not Damage.Is_Empty);
+         end;
+      end;
+
+      P.Button ("go").Set_Disabled;
+      Check ("disabling a control",
+             P.Button ("go").Is_Disabled and then Is_Set ("go", Disabled));
+      P.Button ("go").Set_Disabled (False);
+      Check ("enabling it again", not Is_Set ("go", Disabled));
+
+      P.Element ("tall").Set_Hidden;
+      Check ("hiding an element", not P.Box (Id ("tall")).Shown);
+      P.Element ("tall").Set_Hidden (False);
+      Check ("showing it again", P.Box (Id ("tall")).Shown);
+
+      P.Button ("go").Set_Text ("Run");
+      Check ("a button's text", P.Button ("go").Text = "Run");
+
+      --  The focus and keys
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      Check ("Tab focuses the first control",
+             P.Focus = Id ("title") and then Is_Set ("title", Focus));
+      P.Handle (Ev.Key (9));
+      Check ("Tab moves the focus on",
+             P.Focus = Id ("body") and then not Is_Set ("title", Focus));
+      P.Handle (Ev.Key (9, Rose.Keys.Shift));
+      Check ("Shift+Tab moves it back", P.Focus = Id ("title"));
+
+      Type_Text (P, "Hello!");
+      Check ("typing in a text field, to its maxlength",
+             P.Text_Input ("title").Text = "Hello"
+             and then Log.Log = Repeat ("title:TEXT_CHANGED;", 5));
+
+      P.Handle (Ev.Key (Rose.Keys.Left));
+      P.Handle (Ev.Key (8));
+      Check ("editing a text field",
+             P.Text_Input ("title").Text = "Helo" and then P.Caret = 3);
+
+      declare
+         Damage : Rose.UI.Boxes.Rectangle_List;
+         Field  : constant Rose.UI.Boxes.Rectangle :=
+           P.Screen_Box (Id ("title"));
+      begin
+         P.Take_Damage (Damage);
+         Type_Text (P, "a");
+         P.Take_Damage (Damage);
+         Check ("typing damages only the field",
+                not Damage.Is_Empty
+                and then (for all Area of Damage =>
+                            Rose.UI.Boxes.Intersection (Area, Field)
+                            = Area));
+      end;
+
+      Log.Clear;
+      P.Handle (Ev.Key (10));
+      Check ("Enter in a text field", Log.Log = "title:ENTER;");
+
+      P.Text_Input ("title").Set_Text ("");
+      P.Handle (Ev.Key (16#E9#));
+      Check ("a character outside ASCII",
+             P.Text_Input ("title").Text = Rose.UI.Text.Encode (16#E9#));
+      P.Handle (Ev.Key (8));
+      Check ("rubbing it out", P.Text_Input ("title").Text = "");
+
+      P.Handle (Ev.Key (9));
+      Type_Text (P, "ab");
+      P.Handle (Ev.Key (10));
+      Type_Text (P, "c");
+      Check ("typing lines in a text area",
+             P.Text_Area ("body").Text = "ab" & LF & "c"
+             and then P.Caret = 4);
+      P.Handle (Ev.Key (Rose.Keys.Up));
+      Check ("Up in a text area keeps the column", P.Caret = 1);
+      Type_Text (P, "x");
+      Check ("typing in the line above",
+             P.Text_Area ("body").Text = "axb" & LF & "c");
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      P.Handle (Ev.Key (32));
+      Check ("Space toggles a check box",
+             P.Check_Box ("done").Is_Checked
+             and then Log.Log = "done:TOGGLED;");
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      P.Handle (Ev.Key (Rose.Keys.Down));
+      Check ("an arrow chooses the next radio button",
+             P.Focus = Id ("large")
+             and then P.Check_Box ("large").Is_Checked
+             and then not P.Check_Box ("small").Is_Checked
+             and then Log.Log = "large:TOGGLED;");
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      P.Handle (Ev.Key (Rose.Keys.Down));
+      P.Handle (Ev.Key (Rose.Keys.Down));
+      Check ("arrows choose among a select's options",
+             P.Focus = Id ("notes")
+             and then P.Select_Box ("notes").Selected = 2
+             and then Log.Log = Repeat ("notes:SELECTION_CHANGED;", 2));
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      P.Handle (Ev.Key (10));
+      P.Handle (Ev.Key (32));
+      Check ("Enter and Space click a button",
+             Log.Log = "save:CLICK;save:CLICK;");
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      P.Handle (Ev.Key (10));
+      Check ("a button's action is its data-action", Log.Log = "run:CLICK;");
+
+      Log.Clear;
+      P.Handle (Ev.Key (9));
+      Type_Text (P, "a");
+      Check ("a canvas gets keys", Log.Log = "cv:CANVAS_KEY 97;");
+
+      P.Handle (Ev.Key (9));
+      Check ("Tab goes round the page", P.Focus = Id ("title"));
+
+      P.Handle (Ev.Focus (False));
+      Check ("the surface loses the keyboard",
+             P.Focus = Id ("title") and then not Is_Set ("title", Focus));
+      P.Handle (Ev.Focus (True));
+      Check ("and has it again", Is_Set ("title", Focus));
+
+      --  The pointer
+
+      declare
+         X, Y : Integer;
+      begin
+         Center (P, Id ("save"), X, Y);
+         P.Handle (Ev.Pointer (X, Y));
+         Check (":hover, on what the pointer is over and around it",
+                Is_Set ("save", Hover)
+                and then P.State (P.Doc.Parent (Id ("save")), Hover)
+                and then not Is_Set ("go", Hover));
+
+         P.Handle (Ev.Pointer (X, Y, 1));
+         Check (":active while a button is down on a control",
+                Is_Set ("save", Active) and then P.Focus = Id ("save"));
+
+         Log.Clear;
+         P.Handle (Ev.Pointer (399, 399, 1));
+         P.Handle (Ev.Pointer (399, 399, 0));
+         Check ("a release somewhere else doesn't click",
+                not Is_Set ("save", Active) and then not Is_Set ("save", Hover)
+                and then Log.Log = "");
+      end;
+
+      Log.Clear;
+      Click_On (P, Id ("save"));
+      Check ("a click", Log.Log = "save:CLICK;");
+
+      Log.Clear;
+      Click_On (P, P.Doc.Next_Sibling (Id ("done")));
+      Check ("a click on a label clicks its control",
+             not P.Check_Box ("done").Is_Checked
+             and then P.Focus = Id ("done")
+             and then Log.Log = "done:TOGGLED;");
+
+      Log.Clear;
+      Click_On (P, P.Doc.First_Child (Id ("notes")));
+      Check ("a click on an option chooses it",
+             P.Select_Box ("notes").Selected = 1
+             and then Log.Log = "notes:SELECTION_CHANGED;");
+
+      Click_On (P, Id ("title"));
+      Check ("a click on a field puts the cursor there",
+             P.Focus = Id ("title") and then P.Caret = 0
+             and then P.Cursor = Rose.UI.Css.Text);
+
+      declare
+         Canvas : constant Rose.UI.Boxes.Rectangle :=
+           P.Screen_Box (Id ("cv"));
+         X      : constant Integer := Canvas.X + 4;
+         Y      : constant Integer := Canvas.Y + 6;
+      begin
+         Log.Clear;
+         P.Handle (Ev.Pointer (X, Y));
+         P.Handle (Ev.Pointer (X, Y, 1));
+         P.Handle (Ev.Pointer (X + 26, Y, 1));
+         P.Handle (Ev.Pointer (X + 26, Y, 0));
+         Check ("a canvas gets the pointer, in its own pixels",
+                Log.Log = "cv:CANVAS_POINTER 2,3 0;cv:CANVAS_POINTER 2,3 1;"
+                & "cv:CANVAS_POINTER 15,3 1;cv:CANVAS_POINTER 15,3 0;"
+                and then P.Focus = Id ("cv"));
+      end;
+
+      declare
+         X, Y : Integer;
+      begin
+         Center (P, Id ("scroller"), X, Y);
+         P.Handle (Ev.Pointer (X - 20, Y));
+         P.Handle (Ev.Wheel (1));
+         Check ("the wheel scrolls", P.Box (Id ("scroller")).Scroll_Y = 48);
+         P.Handle (Ev.Wheel (-5));
+         Check ("and back, to the top",
+                P.Box (Id ("scroller")).Scroll_Y = 0);
+      end;
+
+      declare
+         B     : constant Rose.UI.Boxes.Box := P.Box (Id ("scroller"));
+         Thumb : constant Rose.UI.Boxes.Rectangle :=
+           Rose.UI.Boxes.Vertical_Thumb (B);
+         Room  : constant Integer :=
+           Rose.UI.Boxes.Vertical_Track (B).Height - Thumb.Height;
+         X     : constant Integer := Thumb.X + Thumb.Width / 2;
+         Y     : constant Integer := Thumb.Y + Thumb.Height / 2;
+      begin
+         P.Handle (Ev.Pointer (X, Y, 1));
+         P.Handle (Ev.Pointer (X, Y + 10, 1));
+         P.Handle (Ev.Pointer (X, Y + 10, 0));
+         Check ("dragging a scroll bar's thumb",
+                P.Box (Id ("scroller")).Scroll_Y
+                = 10 * Rose.UI.Boxes.Max_Scroll_Y (B) / Room
+                and then P.Box (Id ("scroller")).Scroll_Y > 0);
+      end;
+
+      P.Handle (Ev.Size (300, 200));
+      Check ("a Size event", P.Width = 300 and then P.Height = 200);
+
+      Log.Clear;
+      P.Connect ("save", UI_Test_Handlers.Remove_Control'Access);
+      P.Handle (Ev.Pointer (0, 0));
+      Click_On (P, Id ("save"));
+      Check ("a handler that changes the page",
+             Log.Log = "save:CLICK;" and then Id ("save") = No_Node);
+
+      Check ("not closed", not P.Is_Closed);
+      P.Handle (Ev.Close);
+      Check ("a Close event", P.Is_Closed);
+
+      Check ("a key from the surface's words",
+             Ev.Decode (1, 65, 1, 0) = Ev.Key (65, Rose.Keys.Shift));
+      Check ("a pointer from the surface's words",
+             Ev.Decode (2, 16#FFFF_FFFF#, 5, 1) = Ev.Pointer (-1, 5, 1));
+      Check ("an event of a kind Rose.UI doesn't know",
+             Ev.Decode (9, 0, 0, 0).Kind = Ev.Other_Input);
    end;
 
    Ada.Text_IO.Put_Line
