@@ -846,7 +846,9 @@ ech"
 sleep 1
 type_text "o typed again
 "
-wait_for_console "^typed ahead" 60 "$mark" \
+# On a slow machine, the ech typed after that line can come while its
+# echo runs, and the console echoes it before the echo's output (#1626).
+wait_for_console "^e\{0,1\}c\{0,1\}h\{0,1\}typed ahead" 60 "$mark" \
     || { console_since "$mark" | tail; fail "a line typed ahead was lost"; }
 wait_for_console "^typed again" 60 "$mark" \
     || { console_since "$mark" | tail; fail "part of a line typed ahead was lost"; }
