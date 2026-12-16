@@ -4268,6 +4268,10 @@ package body Rose.Kernel.Processes is
             Leave_Waiting_Lists (Process);
          end if;
 
+         if Bit = Rose.Signals.Interrupt_Signal then
+            Entry_Of (Process).Flags (Ended_By_Interrupt) := True;
+         end if;
+
          Exit_Process (Process);
       end if;
    end Send_Signal;
@@ -5483,8 +5487,14 @@ package body Rose.Kernel.Processes is
 
    procedure Wake_Waiting_Processes (Pid : Process_Id) is
       use type Rose.Capabilities.Layout.Capability_Type;
-      P    : Kernel_Process_Entry renames Entry_Of (Pid).all;
-      Next : Kernel_Process_Access := P.Waiting_First;
+      P     : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Next  : Kernel_Process_Access := P.Waiting_First;
+      Error : constant Rose.Invocation.Invocation_Error :=
+        (if P.Flags (Ended_By_Interrupt)
+         then Rose.Invocation.Interrupted
+         else Rose.Invocation.Closed);
+      --  A process that Interrupt ended was interrupted, not closed: its
+      --  callers can tell (#1076).
    begin
       P.Waiting_First := null;
       while Next /= null loop
@@ -5493,7 +5503,7 @@ package body Rose.Kernel.Processes is
          begin
             Next := Sender.Waiting_Next;
             Sender.Waiting_Next := null;
-            Wake_With_Error (Sender.Pid, Rose.Invocation.Closed);
+            Wake_With_Error (Sender.Pid, Error);
          end;
       end loop;
 
@@ -5513,7 +5523,7 @@ package body Rose.Kernel.Processes is
                        Waiting_Caller (Pid, Layout);
                   begin
                      if Caller /= Null_Process_Id then
-                        Wake_With_Error (Caller, Rose.Invocation.Closed);
+                        Wake_With_Error (Caller, Error);
                      end if;
                   end;
                end if;

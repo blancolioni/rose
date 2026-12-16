@@ -338,6 +338,7 @@ Replies, sends that don't wait and the kernel's capabilities go through, so that
 * *One that it doesn't handle has its default action,* and its bit isn't set.
   `Interrupt` and `Terminate` end the process as its own exit does, so that the memory server frees it.
   A call to a process that has ended fails at once, even before the memory server has freed it.
+  The calls waiting for a process that `Interrupt` ended fail with `Interrupted`, and those for one that ended any other way with `Closed`, so that a shell can tell Ctrl-C from a crash (#1076).
 * *Whoever holds the process's kernel capability makes the signal capabilities for its named signals,* with `Kernel_Process.Signal_Cap`.
   That is the memory server, which gives them to the process's launcher through `Process_Control.Signal_Cap`.
   There are capabilities only for `Interrupt` and `Terminate`.
@@ -479,7 +480,7 @@ A boot test with it shows any reader that goes past what was sent.
 | 15 | Next_Slot | Reply with the least capability number above the invoked one that the caller holds, in word 0, or 0 if there is none, instead of invoking it; the invoked number needn't be held, and the rest of the record is ignored (#1038)
 |===
 
-An invocation fails with an `Invocation_Error`, in `Error`: `Invalid_Capability` (the capability is null, has no handler, or is not valid), `Out_Of_Capabilities`, `Out_Of_Endpoints`, `Unknown_Request`, `Request_Error`, `No_Access`, `Request_Would_Block`, `Closed`, `Invalid_Endpoint`, `Invalid_Operation`, `Invalid_Object`, `Operation_Not_Implemented`, `Missing_Data`, `Unknown_Error`, `Undefined_Error` and `Interrupted` (an `Interrupt` that the process handles cancelled the call or the receive, or refused it; see <<named-signals>>).
+An invocation fails with an `Invocation_Error`, in `Error`: `Invalid_Capability` (the capability is null, has no handler, or is not valid), `Out_Of_Capabilities`, `Out_Of_Endpoints`, `Unknown_Request`, `Request_Error`, `No_Access`, `Request_Would_Block`, `Closed`, `Invalid_Endpoint`, `Invalid_Operation`, `Invalid_Object`, `Operation_Not_Implemented`, `Missing_Data`, `Unknown_Error`, `Undefined_Error` and `Interrupted` (an `Interrupt` that the process handles cancelled the call or the receive, or refused it, or an `Interrupt` ended the process it called; see <<named-signals>>).
 [#continued-calls]
 A call that needs more than four capabilities, as a command launch can (#234), is sent in parts: each part but the last has the `Continued` flag and carries up to four capabilities, and the receiver keeps them and replies with nothing; the last part carries the remaining capabilities, the words and the buffer, and gets the real reply.
 `Rose.System_Calls.Send_Caps` sends the parts, and `Rose.Command_Line.Launch.Receive` collects them.

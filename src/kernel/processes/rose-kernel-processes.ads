@@ -812,7 +812,8 @@ private
       Interrupt_Resume, Message_Queued, Trace, Boot_Module,
       Persistent, Checkpoint_Page_Fault, Fault_Pending, Restore_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
-      Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending);
+      Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending,
+      Ended_By_Interrupt);
    --  Flags are saved in a checkpoint by position, so new ones go last.
    --  Memory_Registered: mem was told about the process when it was
    --  loaded, so mem ends it when it exits. Exit_Pending: it has exited,
@@ -825,7 +826,10 @@ private
    --  until a checkpoint ended, until ADR 0030, and keeps its place.
    --  Interrupt_Pending: an Interrupt that the process handles arrived
    --  while it wasn't blocked, and its next blocking call or receive is
-   --  refused (Check_Interrupt, #1076).
+   --  refused (Check_Interrupt, #1076). Ended_By_Interrupt: Interrupt's
+   --  default action ended the process, and the calls waiting for it fail
+   --  with Interrupted, not Closed, so that a shell can tell Ctrl-C from
+   --  a crash (#1076).
 
    type Process_Flag_Array is array (Process_Flag) of Boolean;
 

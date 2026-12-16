@@ -11,4 +11,11 @@ package body Petal.Read is
       Petal.Command_Launch.Run (Line);
    end Execute;
 
+   -----------------
+   -- Interrupted --
+   -----------------
+
+   function Interrupted return Boolean
+   is (Petal.Command_Launch.Interrupted);
+
 end Petal.Read;

@@ -93,6 +93,12 @@ package body Exec.Server is
 
    overriding function Metadata (Item : in out Exec_Object) return String;
 
+   overriding procedure Launch_Command_With_Interrupt
+     (Item      : in out Exec_Object;
+      Bank      : Rose.Capabilities.Capability;
+      Endpoint  : out Rose.Capabilities.Capability;
+      Interrupt : out Rose.Capabilities.Capability);
+
    type Program_Object is
      new Rose.Interfaces.Processes.Launch.Server.Launch_Interface with
       record
@@ -116,6 +122,21 @@ package body Exec.Server is
       return Rose.Capabilities.Capability;
 
    overriding function Metadata (Item : in out Program_Object) return String;
+
+   overriding procedure Launch_Command_With_Interrupt
+     (Item      : in out Program_Object;
+      Bank      : Rose.Capabilities.Capability;
+      Endpoint  : out Rose.Capabilities.Capability;
+      Interrupt : out Rose.Capabilities.Capability);
+
+   function Launch_Program_Command
+     (Item          : Program_Object'Class;
+      Bank          : Rose.Capabilities.Capability;
+      Ask_Interrupt : Boolean)
+      return Rose.Capabilities.Capability;
+   --  Launch Item's newest version as a command, and return its endpoint
+   --  cap. If Ask_Interrupt, Last_Interrupt is then the signal cap for
+   --  its Interrupt (#1076).
 
    type Program_Access is access Program_Object;
 
@@ -159,9 +180,10 @@ package body Exec.Server is
    --  (idle#127): its processes are never saved in a checkpoint.
 
    function Start_Launched
-     (Params : Rose.Invocation.Invocation_Record;
-      Id     : Rose.Objects.Capability_Identifier;
-      Caps   : Rose.Capabilities.Capability_Array)
+     (Params        : Rose.Invocation.Invocation_Record;
+      Id            : Rose.Objects.Capability_Identifier;
+      Caps          : Rose.Capabilities.Capability_Array;
+      Ask_Interrupt : Boolean := False)
       return Rose.Capabilities.Capability;
    --  Params is the reply to the ELF server's Launch or Launch_Command,
    --  which has made a process of program Id but not started it (#234):
@@ -169,7 +191,9 @@ package body Exec.Server is
    --  gives, or null if the launch failed. That is kept until the next
    --  launch, because the reply to the launch sends it, and then
    --  deleted. A process that starts is added to Exec.Library's, with
-   --  its bank (#875).
+   --  its bank (#875). If Ask_Interrupt, the process is a command, and
+   --  Last_Interrupt is set to the signal cap for its Interrupt, which is
+   --  kept and deleted as the result is (#1076).
 
    Max_Install_Caps : constant := 16;
 
@@ -189,6 +213,12 @@ package body Exec.Server is
 
    Last_Result : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
+
+   Last_Interrupt : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The Interrupt cap of the last command launched with
+   --  Launch_Command_With_Interrupt, kept, as Last_Result is, until the
+   --  next launch, because the reply sends it (#1076).
 
    Standard_Output : Rose.Capabilities.Capability := Console_Cap;
    --  Given to every program exec launches.  It starts as the boot
@@ -393,26 +423,39 @@ package body Exec.Server is
      (Item : in out Program_Object;
       Bank : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability
+   is (Launch_Program_Command (Item, Bank, Ask_Interrupt => False));
+
+   -----------------------------------
+   -- Launch_Command_With_Interrupt --
+   -----------------------------------
+
+   overriding procedure Launch_Command_With_Interrupt
+     (Item      : in out Exec_Object;
+      Bank      : Rose.Capabilities.Capability;
+      Endpoint  : out Rose.Capabilities.Capability;
+      Interrupt : out Rose.Capabilities.Capability)
    is
-      use Rose.System_Calls;
-      Id     : constant Rose.Objects.Capability_Identifier :=
-        Newest (Item.Id);
-      Params : aliased Rose.Invocation.Invocation_Record;
+      pragma Unreferenced (Item, Bank);
    begin
+      Endpoint := Rose.Capabilities.Null_Capability;
+      Interrupt := Rose.Capabilities.Null_Capability;
+      Not_A_Program;
+   end Launch_Command_With_Interrupt;
 
-      --  A command has only the caps it is given (ADR 0002): no install
-      --  caps, and no console.
+   -----------------------------------
+   -- Launch_Command_With_Interrupt --
+   -----------------------------------
 
-      Rose.Trace.Event ("launch command, program ", Natural (Id));
-      Initialize_Send (Params, Launch_Command_Cap);
-      Send_Launch_Arguments (Params, Id, Bank);
-      Receive_Caps (Params, 1);
-      Invoke_Capability (Params);
-      Rose.Trace.Event ("command launched");
-      Delete_Cap (Bank);
-
-      return Start_Launched (Params, Id, (1 .. 0 => 0));
-   end Launch_Command;
+   overriding procedure Launch_Command_With_Interrupt
+     (Item      : in out Program_Object;
+      Bank      : Rose.Capabilities.Capability;
+      Endpoint  : out Rose.Capabilities.Capability;
+      Interrupt : out Rose.Capabilities.Capability)
+   is
+   begin
+      Endpoint := Launch_Program_Command (Item, Bank, Ask_Interrupt => True);
+      Interrupt := Last_Interrupt;
+   end Launch_Command_With_Interrupt;
 
    ---------------
    -- Launch_Of --
@@ -460,6 +503,37 @@ package body Exec.Server is
         (Rose.Interfaces.Processes.Launch.Server.Cap_Of
            (Context, Programs (Positive (Id)).all));
    end Launch_Of;
+
+   ----------------------------
+   -- Launch_Program_Command --
+   ----------------------------
+
+   function Launch_Program_Command
+     (Item          : Program_Object'Class;
+      Bank          : Rose.Capabilities.Capability;
+      Ask_Interrupt : Boolean)
+      return Rose.Capabilities.Capability
+   is
+      use Rose.System_Calls;
+      Id     : constant Rose.Objects.Capability_Identifier :=
+        Newest (Item.Id);
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+
+      --  A command has only the caps it is given (ADR 0002): no install
+      --  caps, and no console.
+
+      Rose.Trace.Event ("launch command, program ", Natural (Id));
+      Initialize_Send (Params, Launch_Command_Cap);
+      Send_Launch_Arguments (Params, Id, Bank);
+      Receive_Caps (Params, 1);
+      Invoke_Capability (Params);
+      Rose.Trace.Event ("command launched");
+      Delete_Cap (Bank);
+
+      return Start_Launched
+        (Params, Id, (1 .. 0 => 0), Ask_Interrupt => Ask_Interrupt);
+   end Launch_Program_Command;
 
    --------------
    -- Metadata --
@@ -617,9 +691,10 @@ package body Exec.Server is
    --------------------
 
    function Start_Launched
-     (Params : Rose.Invocation.Invocation_Record;
-      Id     : Rose.Objects.Capability_Identifier;
-      Caps   : Rose.Capabilities.Capability_Array)
+     (Params        : Rose.Invocation.Invocation_Record;
+      Id            : Rose.Objects.Capability_Identifier;
+      Caps          : Rose.Capabilities.Capability_Array;
+      Ask_Interrupt : Boolean := False)
       return Rose.Capabilities.Capability
    is
       use type Rose.Capabilities.Capability;
@@ -633,6 +708,11 @@ package body Exec.Server is
       if Last_Result /= Rose.Capabilities.Null_Capability then
          Delete_Cap (Last_Result);
          Last_Result := Rose.Capabilities.Null_Capability;
+      end if;
+
+      if Last_Interrupt /= Rose.Capabilities.Null_Capability then
+         Delete_Cap (Last_Interrupt);
+         Last_Interrupt := Rose.Capabilities.Null_Capability;
       end if;
 
       if Params.Control.Flags (Rose.Invocation.Error)
@@ -671,6 +751,18 @@ package body Exec.Server is
       --  bank, and the registration goes with it.
 
       Exec.Library.Add_Process (Id, Bank);
+
+      --  A command's Interrupt cap is asked for before Start too, while
+      --  elf still has the process's Process_Control.
+
+      if Ask_Interrupt then
+         begin
+            Last_Interrupt := Starting.Interrupt_Cap;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Last_Interrupt := Rose.Capabilities.Null_Capability;
+         end;
+      end if;
 
       Last_Result := Starting.Start;
       Rose.Interfaces.Processes.Starting_Process.Client.Close (Starting);

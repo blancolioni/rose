@@ -5,4 +5,7 @@ package Petal.Read is
    --  the startup file, or one that a front end sent petal's interpreter
    --  (Petal_Interpreter).
 
+   function Interrupted return Boolean;
+   --  True if Ctrl-C interrupted the line that Execute ran last (#1076).
+
 end Petal.Read;
