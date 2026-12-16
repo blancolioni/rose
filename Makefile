@@ -622,7 +622,7 @@ $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
-ui-library: $(USER_RTS_LIB)
+ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
 scheme: raven-library

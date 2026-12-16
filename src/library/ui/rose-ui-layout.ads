@@ -1,3 +1,5 @@
+with Ada.Containers.Vectors;
+
 with Rose.UI.Boxes;
 with Rose.UI.Documents;
 with Rose.UI.Styles;
@@ -41,22 +43,38 @@ package Rose.UI.Layout is
    --  button 12 by 12; a text area 20 characters by two lines; a drop-down
    --  as wide as its widest option, and an arrow, by a line; a list box as
    --  wide as its widest option, and a scroll bar, by size lines; a
-   --  progress bar 160 by a line; <img> and <canvas> their width and height
-   --  attributes, which for a canvas are 300 and 150 if it hasn't them.
+   --  progress bar 160 by a line; <img> its picture's size (Images), or
+   --  0 by 0 if it has none; <canvas> its width and height attributes,
+   --  or 300 and 150. A width or height in CSS scales them.
    --  Their contents are theirs to draw, and take no space, except a list
    --  box's options, which are a line each. A button is sized by its
    --  contents, which are laid out as any element's.
 
+   type Image_Size is record
+      Known  : Boolean := False;
+      Width  : Natural := 0;
+      Height : Natural := 0;
+   end record;
+   --  The size of an <img>'s picture, if it is Known.
+
+   package Image_Size_Vectors is
+     new Ada.Containers.Vectors (Positive, Image_Size);
+
+   subtype Image_Size_List is Image_Size_Vectors.Vector;
+   --  Indexed by Node_Id. It may be shorter than the page, or empty.
+
    procedure Lay_Out
      (Doc    : Rose.UI.Documents.Document;
       Styles : Rose.UI.Styles.Style_List;
+      Images : Image_Size_List;
       Width  : Natural;
       Height : Natural;
       Boxes  : in out Rose.UI.Boxes.Box_List);
-   --  Lay Doc out, with the computed style of each node in Styles, in
-   --  Width by Height pixels. Boxes is replaced with a box for each node,
-   --  except that each element keeps the scroll offsets it had in Boxes,
-   --  cut to what its new contents allow.
+   --  Lay Doc out, with the computed style of each node in Styles, and
+   --  the size of each <img>'s picture in Images, in Width by Height
+   --  pixels. Boxes is replaced with a box for each node, except that
+   --  each element keeps the scroll offsets it had in Boxes, cut to what
+   --  its new contents allow.
 
    function Screen_Box
      (Doc   : Rose.UI.Documents.Document;

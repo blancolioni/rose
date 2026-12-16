@@ -1,12 +1,15 @@
+with Ada.Exceptions;
 with Ada.IO_Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
 with Ada.Strings.Unbounded;
+with Ada.Unchecked_Deallocation;
+
+with Rose.Images.QOI;
 
 with Rose.UI.Css_Parser;
 with Rose.UI.Default_Stylesheet;
 with Rose.UI.Html;
-with Rose.UI.Layout;
 
 package body Rose.UI.Pages is
 
@@ -16,6 +19,37 @@ package body Rose.UI.Pages is
 
    Max_Damage : constant := 32;
    --  The most rectangles that damage keeps apart.
+
+   Max_Canvas_Side : constant := 4096;
+   --  The widest and tallest canvas, as for an image.
+
+   White : constant Rose.Drawing.Pixel := 16#FF_FFFF#;
+
+   procedure Free is
+     new Ada.Unchecked_Deallocation (Raster, Raster_Access);
+
+   function Attribute_Number
+     (Doc       : Document;
+      Node      : Node_Id;
+      Attribute : Attribute_Kind;
+      Default   : Natural)
+      return Natural;
+   --  Node's attribute as a whole number, or Default if it hasn't it, or
+   --  it isn't one.
+
+   procedure Clear_Rasters (Item : in out Page);
+   --  Free the pixels of the page's images and canvases, and forget them.
+
+   procedure Load_Image
+     (Item   : in out Page;
+      Node   : Node_Id;
+      Path   : String;
+      Source : String);
+   --  Read the QOI image in the file Path for the <img> Node, which is on
+   --  a line of Source.
+
+   procedure New_Canvas (Item : in out Page; Node : Node_Id);
+   --  White pixels for the <canvas> Node.
 
    procedure Add_Damage (Item : in out Page; Area : Rectangle);
    --  Add Area, cut to the page, to its damage.
@@ -122,6 +156,33 @@ package body Rose.UI.Pages is
       end if;
    end Add_Damage;
 
+   ----------------------
+   -- Attribute_Number --
+   ----------------------
+
+   function Attribute_Number
+     (Doc       : Document;
+      Node      : Node_Id;
+      Attribute : Attribute_Kind;
+      Default   : Natural)
+      return Natural
+   is
+      Text   : constant String := Doc.Attribute (Node, Attribute);
+      Result : Natural := 0;
+   begin
+      if Text'Length = 0 or else Text'Length > 6 then
+         return Default;
+      end if;
+
+      for Ch of Text loop
+         if Ch not in '0' .. '9' then
+            return Default;
+         end if;
+         Result := Result * 10 + Character'Pos (Ch) - Character'Pos ('0');
+      end loop;
+      return Result;
+   end Attribute_Number;
+
    ---------
    -- Box --
    ---------
@@ -139,6 +200,45 @@ package body Rose.UI.Pages is
       return Item.Boxes (Positive (Node));
    end Box;
 
+   ------------
+   -- Canvas --
+   ------------
+
+   function Canvas
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.Drawing.Bitmap
+   is
+   begin
+      if Node = No_Node or else not Item.Rasters.Contains (Node)
+        or else Item.Doc.Kind (Node) /= Canvas_Element
+      then
+         raise Constraint_Error with "not a canvas";
+      end if;
+
+      declare
+         Picture : constant Raster_Access := Item.Rasters.Element (Node);
+      begin
+         if Picture.Size = 0 then
+            return (others => <>);
+         end if;
+         return Rose.Drawing.To_Bitmap
+           (Picture.Pixels (1)'Address, Picture.Width, Picture.Height);
+      end;
+   end Canvas;
+
+   --------------------
+   -- Canvas_Changed --
+   --------------------
+
+   procedure Canvas_Changed
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id)
+   is
+   begin
+      Add_Damage (Item, Screen_Box (Item, Node));
+   end Canvas_Changed;
+
    -------------
    -- Changed --
    -------------
@@ -153,7 +253,8 @@ package body Rose.UI.Pages is
          Old : constant Box_List := Item.Boxes;
       begin
          Rose.UI.Layout.Lay_Out
-           (Item.Doc, Item.Styles, Item.Width, Item.Height, Item.Boxes);
+           (Item.Doc, Item.Styles, Item.Images, Item.Width, Item.Height,
+            Item.Boxes);
 
          if Node = No_Node then
             Add_Damage (Item, (0, 0, Item.Width, Item.Height));
@@ -178,6 +279,22 @@ package body Rose.UI.Pages is
          end loop;
       end;
    end Changed;
+
+   -------------------
+   -- Clear_Rasters --
+   -------------------
+
+   procedure Clear_Rasters (Item : in out Page) is
+   begin
+      for Picture of Item.Rasters loop
+         declare
+            Old : Raster_Access := Picture;
+         begin
+            Free (Old);
+         end;
+      end loop;
+      Item.Rasters.Clear;
+   end Clear_Rasters;
 
    ------------------
    -- Directory_Of --
@@ -231,6 +348,15 @@ package body Rose.UI.Pages is
    begin
       return Item.Doc.Element_By_Id (Id);
    end Element_By_Id;
+
+   --------------
+   -- Finalize --
+   --------------
+
+   overriding procedure Finalize (Item : in out Page) is
+   begin
+      Clear_Rasters (Item);
+   end Finalize;
 
    ------------
    -- Height --
@@ -319,6 +445,9 @@ package body Rose.UI.Pages is
       Item.States := Rose.UI.Cascade.State_Vectors.To_Vector
         ((others => False), Count);
       Item.Styles := Style_Vectors.To_Vector (Initial, Count);
+      Clear_Rasters (Item);
+      Item.Images := Rose.UI.Layout.Image_Size_Vectors.To_Vector
+        ((others => <>), Count);
 
       for Node in 1 .. Doc.Last_Node loop
          if Doc.Is_Element (Node) then
@@ -350,6 +479,15 @@ package body Rose.UI.Pages is
                           (Ada.Strings.Unbounded.To_String (Sheet), Path,
                            Item.Warnings));
                   end;
+
+               elsif Kind = Img_Element then
+                  Load_Image
+                    (Item, Node,
+                     Join (Base, Doc.Attribute (Node, Src_Attribute)),
+                     Source);
+
+               elsif Kind = Canvas_Element then
+                  New_Canvas (Item, Node);
 
                elsif Kind = Style_Element
                  and then Doc.First_Child (Node) /= No_Node
@@ -397,6 +535,114 @@ package body Rose.UI.Pages is
       Changed (Item, No_Node);
    end Load_Document;
 
+   ----------------
+   -- Load_Image --
+   ----------------
+
+   procedure Load_Image
+     (Item   : in out Page;
+      Node   : Node_Id;
+      Path   : String;
+      Source : String)
+   is
+      use Ada.Streams;
+
+      Where    : constant String :=
+        Source & ":" & Image (Item.Doc.Line (Node)) & ": " & Path;
+      Data     : Ada.Strings.Unbounded.Unbounded_String;
+      Position : Natural := 0;
+      Picture  : Raster_Access;
+
+      procedure Put_Row
+        (Y   : Natural;
+         Row : Rose.Images.QOI.Pixel_Row);
+
+      procedure Read
+        (Buffer : out Stream_Element_Array;
+         Last   : out Stream_Element_Offset);
+
+      procedure Start (Header : Rose.Images.QOI.Image_Header);
+
+      procedure Decode is
+        new Rose.Images.QOI.Decode (Read, Start, Put_Row);
+
+      -------------
+      -- Put_Row --
+      -------------
+
+      procedure Put_Row
+        (Y   : Natural;
+         Row : Rose.Images.QOI.Pixel_Row)
+      is
+      begin
+         for X in Row'Range loop
+            Picture.Pixels (Y * Picture.Width + X + 1) :=
+              Rose.Drawing.Pixel (Row (X));
+         end loop;
+      end Put_Row;
+
+      ----------
+      -- Read --
+      ----------
+
+      procedure Read
+        (Buffer : out Stream_Element_Array;
+         Last   : out Stream_Element_Offset)
+      is
+         Count : constant Natural :=
+           Natural'Min
+             (Buffer'Length,
+              Ada.Strings.Unbounded.Length (Data) - Position);
+      begin
+         for I in 1 .. Count loop
+            Buffer (Buffer'First + Stream_Element_Offset (I - 1)) :=
+              Stream_Element'Val
+                (Character'Pos
+                   (Ada.Strings.Unbounded.Element (Data, Position + I)));
+         end loop;
+         Position := Position + Count;
+         Last := Buffer'First + Stream_Element_Offset (Count) - 1;
+      end Read;
+
+      -----------
+      -- Start --
+      -----------
+
+      procedure Start (Header : Rose.Images.QOI.Image_Header) is
+      begin
+         Picture := new Raster (Header.Width * Header.Height);
+         Picture.Width := Header.Width;
+         Picture.Height := Header.Height;
+         Picture.Alpha := True;
+      end Start;
+
+   begin
+      begin
+         Data := Ada.Strings.Unbounded.To_Unbounded_String
+           (Read_File (Path));
+      exception
+         when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+            | Ada.IO_Exceptions.Device_Error =>
+            raise Load_Error with Where & " can't be opened";
+      end;
+
+      begin
+         Decode;
+      exception
+         when E : Rose.Images.QOI.Format_Error =>
+            if Picture /= null then
+               Free (Picture);
+            end if;
+            raise Load_Error with
+              Where & " isn't a QOI image: "
+              & Ada.Exceptions.Exception_Message (E);
+      end;
+
+      Item.Rasters.Insert (Node, Picture);
+      Item.Images.Replace_Element
+        (Positive (Node), (True, Picture.Width, Picture.Height));
+   end Load_Image;
+
    -----------------
    -- Load_String --
    -----------------
@@ -410,6 +656,29 @@ package body Rose.UI.Pages is
    begin
       Load_Document (Item, Text, Source, Base);
    end Load_String;
+
+   ----------------
+   -- New_Canvas --
+   ----------------
+
+   procedure New_Canvas (Item : in out Page; Node : Node_Id) is
+      Width   : constant Natural :=
+        Natural'Min
+          (Attribute_Number (Item.Doc, Node, Width_Attribute, 300),
+           Max_Canvas_Side);
+      Height  : constant Natural :=
+        Natural'Min
+          (Attribute_Number (Item.Doc, Node, Height_Attribute, 150),
+           Max_Canvas_Side);
+      Picture : constant Raster_Access := new Raster (Width * Height);
+   begin
+      Picture.Width := Width;
+      Picture.Height := Height;
+      for P of Picture.Pixels loop
+         P := White;
+      end loop;
+      Item.Rasters.Insert (Node, Picture);
+   end New_Canvas;
 
    ---------------
    -- Read_File --
