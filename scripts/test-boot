@@ -851,6 +851,26 @@ wait_for_console "^typed ahead" 60 "$mark" \
 wait_for_console "^typed again" 60 "$mark" \
     || { console_since "$mark" | tail; fail "part of a line typed ahead was lost"; }
 
+# Ctrl-C interrupts the foreground command (ADR 0006, section 4; #1076).
+# cat waits for a line at the console, and doesn't handle Interrupt, so
+# Interrupt ends it: petal says it was interrupted, and prompts again.
+# The console fails the read that cat left, so the next line isn't lost.
+echo "Interrupting a command with Ctrl-C"
+mark=$(console_mark)
+type_text "cat
+"
+sleep 3
+press ctrl-c
+wait_for_console "interrupted" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "Ctrl-C did not interrupt cat"; }
+wait_for_prompt 60 "$mark" \
+    || { console_since "$mark" | tail; fail "no prompt after Ctrl-C"; }
+mark=$(console_mark)
+type_text "echo after the interrupt
+"
+wait_for_console "^after the interrupt" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "the line after Ctrl-C was lost"; }
+
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 

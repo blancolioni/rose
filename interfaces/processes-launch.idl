@@ -27,4 +27,14 @@ interface Processes.Launch is
 
    function Metadata return String;
 
+   --  As Launch_Command, and also give a signal cap for the command's
+   --  Interrupt (ADR 0006, #1076), which the shell gives the console
+   --  while the command runs in the foreground, so that Ctrl-C reaches
+   --  it.
+
+   procedure Launch_Command_With_Interrupt
+     (Bank      : Capability;
+      Endpoint  : out Capability;
+      Interrupt : out Capability);
+
 end Processes.Launch;

@@ -22,4 +22,10 @@ interface Processes.Starting_Process is
 
    function Bank return interface Storage.Bank;
 
+   function Interrupt_Cap return Capability;
+   --  For a command, a signal cap for its Interrupt (ADR 0006, #1076),
+   --  which the shell gives the console while the command runs in the
+   --  foreground; the null cap for any other process, whose launcher has
+   --  its Process_Control. Asked before Start.
+
 end Processes.Starting_Process;

@@ -75,6 +75,10 @@ package Petal.Command_Launch is
    --  the console, and files that petal opens for the command are refused
    --  in the background.
 
+   function Interrupted return Boolean;
+   --  True if the foreground command of the line that Run ran last was
+   --  interrupted, by Ctrl-C at the console (#1076).
+
    procedure Collect_Jobs;
    --  Report each job that has ended since the last call, and release
    --  what petal kept for it. Run does this before each line; the reader

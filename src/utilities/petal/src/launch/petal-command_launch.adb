@@ -70,6 +70,14 @@ package body Petal.Command_Launch is
    Console : Rose.Interfaces.Screens.Terminal.Client.Terminal_Client;
    --  The same Terminal, opened, if there is one.
 
+   Line_Interrupted : Boolean := False;
+   --  The foreground command of the line that Run is running, or ran
+   --  last, was interrupted (#1076).
+
+   procedure Set_Interrupt (Signal : Rose.Capabilities.Capability);
+   --  Have Ctrl-C at the console invoke Signal, or nothing if it is the
+   --  null cap, if petal has a console.
+
    Clock_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The clock's Clock interface, for the Clock_Service role (ADR 0020).
@@ -955,6 +963,12 @@ package body Petal.Command_Launch is
       end loop;
       return 0;
    end Interpreter_Result;
+
+   -----------------
+   -- Interrupted --
+   -----------------
+
+   function Interrupted return Boolean is (Line_Interrupted);
 
    ---------------------
    -- Job_End_Handler --
@@ -2803,6 +2817,10 @@ package body Petal.Command_Launch is
          Buffer_Last : Storage_Count := 0;
          Endpoint    : Rose.Capabilities.Capability :=
            Rose.Capabilities.Null_Capability;
+         Interrupt   : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         --  The signal cap for the command's Interrupt, which the console
+         --  invokes on Ctrl-C while it runs in the foreground (#1076).
 
          Runner      : Rose.Capabilities.Capability :=
            Rose.Capabilities.Null_Capability;
@@ -2903,7 +2921,16 @@ package body Petal.Command_Launch is
                Pipeline_Completed := False;
             end if;
 
-            if Reply.Control.Flags (Rose.Invocation.Error) then
+            if Reply.Control.Flags (Rose.Invocation.Error)
+              and then Rose.Invocation."="
+                         (Reply.Control.Error, Rose.Invocation.Interrupted)
+            then
+
+               --  Interrupt ended the command (#1076).
+
+               Line_Interrupted := True;
+               Fail ("interrupted");
+            elsif Reply.Control.Flags (Rose.Invocation.Error) then
                Fail ("the launch call failed");
             elsif Reply.Control.Flags (Rose.Invocation.Send_Words)
               and then Reply.Data (0) /= 0
@@ -2918,6 +2945,14 @@ package body Petal.Command_Launch is
                      Message : String (1 .. Length)
                        with Import, Address => Argument_Buffer'Address;
                   begin
+
+                     --  A command that handles Interrupt fails with
+                     --  "interrupted" when its main catches
+                     --  Rose.Interfaces.Objects.Interrupted (#1076).
+
+                     if Message = "interrupted" then
+                        Line_Interrupted := True;
+                     end if;
                      Fail (Message);
                   end;
                else
@@ -3625,15 +3660,22 @@ package body Petal.Command_Launch is
          end if;
 
          begin
-            Endpoint := Client.Launch_Command
-              (if Serving = 0 then Rose.System_Calls.Own_Bank.Cap
-               else New_Server_Bank (H));
+            Client.Launch_Command_With_Interrupt
+              (Bank      =>
+                 (if Serving = 0 then Rose.System_Calls.Own_Bank.Cap
+                  else New_Server_Bank (H)),
+               Endpoint  => Endpoint,
+               Interrupt => Interrupt);
          exception
             when Invocation_Error =>
                Endpoint := Rose.Capabilities.Null_Capability;
+               Interrupt := Rose.Capabilities.Null_Capability;
          end;
          Rose.Trace.Event ("launched");
          if Endpoint = Rose.Capabilities.Null_Capability then
+            if Interrupt /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Interrupt);
+            end if;
             Fail ("cannot launch");
             if Stage > 0 then
                Pipeline_Completed := False;
@@ -3648,7 +3690,15 @@ package body Petal.Command_Launch is
             return;
          end if;
 
+         --  Ctrl-C reaches the command, and only while it runs in the
+         --  foreground (ADR 0006, section 4; #1076). For a pipeline, this
+         --  is its last stage: when it ends, the pipeline's teardown
+         --  ends the rest.
+
+         Set_Interrupt (Interrupt);
          Send_Call (Params, Endpoint);
+         Set_Interrupt (Rose.Capabilities.Null_Capability);
+         Rose.System_Calls.Delete_Cap (Interrupt);
          Rose.Trace.Event ("reply received");
          End_Render;
          Finish (Params);
@@ -4258,6 +4308,7 @@ package body Petal.Command_Launch is
       end Start;
 
    begin
+      Line_Interrupted := False;
       --  The jobs that have ended are reported before the line runs,
       --  whether it was typed or is from a script (#142).
 
@@ -4801,6 +4852,20 @@ package body Petal.Command_Launch is
       Rose.Server.Register_Handler
         (Context.all, Job_End_Endpoint, Job_End_Handler'Access);
    end Serve_Job_Ends;
+
+   -------------------
+   -- Set_Interrupt --
+   -------------------
+
+   procedure Set_Interrupt (Signal : Rose.Capabilities.Capability) is
+   begin
+      if Terminal_Cap /= Rose.Capabilities.Null_Capability then
+         Console.Set_Interrupt (Signal);
+      end if;
+   exception
+      when Invocation_Error =>
+         Error ("cannot set the console's interrupt");
+   end Set_Interrupt;
 
    ------------------
    -- Set_Registry --

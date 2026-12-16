@@ -1,4 +1,5 @@
 with Rose.Capabilities;
+with Rose.Objects;
 
 package Text_Console.Interrupts is
 
@@ -20,8 +21,15 @@ package Text_Console.Interrupts is
    --  While Held, Send does nothing: the console is locked, and Ctrl-C is
    --  typed at the lock screen, not to the session.
 
+   procedure Set_Reader (Identifier : Rose.Objects.Capability_Identifier);
+   --  The session's terminal is the object Identifier of the console's
+   --  server.
+
    procedure Send;
    --  Invoke the cap, unless there is none, or it is held. Invoking a
-   --  signal cap never waits.
+   --  signal cap never waits. Then fail the reads that the session's
+   --  terminal holds with Closed: they are the foreground job's, which
+   --  Interrupt has ended or cut short, so none waits for them, and a
+   --  read held for an ended job would take the next line typed (#1076).
 
 end Text_Console.Interrupts;

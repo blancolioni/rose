@@ -615,6 +615,9 @@ package body VGA_Console.Server is
       The_Lock_Terminal.Screen := Text_Console.Lock_Screen;
 
       Terminal_Server.Publish (Server_Context, The_Console'Access);
+      Text_Console.Interrupts.Set_Reader
+        (Terminal_Server.Identifier_Of
+           (Server_Context, The_Console'Access));
       Lock_Terminal_Server.Attach (Server_Context, The_Lock_Terminal'Access);
       Lock_Server.Attach (Server_Context, The_Lock'Access);
       Rose.Interfaces.Devices.Event_Listener.Server.Attach

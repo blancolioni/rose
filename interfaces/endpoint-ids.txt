@@ -236,6 +236,7 @@
 16#1476_1949_6120_178C#  rose.interfaces.processes.launch.launch(in capability) return interface rose.interfaces.processes.process_control
 16#EAB4_B9B0_535F_2A88#  rose.interfaces.processes.launch.launch_command(in capability) return capability
 16#BB1B_7FDF_38D4_76A7#  rose.interfaces.processes.launch.metadata return string
+16#02B8_C83C_A60D_300B#  rose.interfaces.processes.launch.launch_command_with_interrupt(in capability; out capability; out capability)
 16#6677_ED47_797E_0AE8#  interface rose.interfaces.processes.memory
 16#8F68_7223_1F2E_9696#  rose.interfaces.processes.memory.new_process(in interface rose.interfaces.processes.kernel_process; in interface rose.interfaces.storage.bank; in boolean) return interface rose.interfaces.processes.process
 16#EB00_31EE_EC68_A6E4#  rose.interfaces.processes.memory.register_process(in interface rose.interfaces.processes.process; in word; in word; in word; in word; in word; in word; in word; in word)
@@ -297,6 +298,7 @@
 16#C2DE_3307_4855_4505#  rose.interfaces.processes.starting_process.add_cap(in capability)
 16#85CC_015E_7E38_3EB0#  rose.interfaces.processes.starting_process.start return capability
 16#5C1D_A9E9_B9ED_FF7F#  rose.interfaces.processes.starting_process.bank return interface rose.interfaces.storage.bank
+16#2D96_3DE2_850E_52D2#  rose.interfaces.processes.starting_process.interrupt_cap return capability
 16#A739_3199_76AA_4EF4#  interface rose.interfaces.processes.system_statistics
 16#85A6_C467_1FB2_D77E#  rose.interfaces.processes.system_statistics.get_times(out word_64; out word_64)
 16#78C1_F9BF_39BD_9C9C#  rose.interfaces.processes.system_statistics.get_processes(out word; out word; out word)

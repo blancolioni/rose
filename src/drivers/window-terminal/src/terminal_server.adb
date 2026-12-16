@@ -199,6 +199,9 @@ package body Terminal_Server is
       Surface_Console.Screen.Open_On (Surface);
 
       Terminal_Server_Interface.Publish (Context, The_Terminal'Access);
+      Text_Console.Interrupts.Set_Reader
+        (Terminal_Server_Interface.Identifier_Of
+           (Context, The_Terminal'Access));
       Rose.Interfaces.Common.Resource.Server.Attach
         (Context, The_Window'Access);
 

@@ -213,6 +213,7 @@ Used by:: Everything installed after it, as its standard output, through `exec`;
   It buffers up to 4096 bytes, and a `Read` returns only whole lines: a `Read` that comes before a line is complete waits until it is.
 * *Ctrl-C with line editing on discards the line and invokes the signal cap set with `Set_Interrupt` (#1076).*
   This is how the shell makes Ctrl-C send `Interrupt` to the foreground job (<<named-signals>>).
+  The reads that the session's terminal holds then fail: they are the foreground job's, and none waits for them any more.
   A new cap replaces the one before, and the null cap clears it.
   While the console is locked, Ctrl-C at the lock screen sends nothing, and the lock screen's terminal ignores `Set_Interrupt`.
   With line editing off, Ctrl-C is a key like any other, for `Read_Key`.

@@ -3,6 +3,7 @@ with System.Storage_Elements;
 with Rose.Invocation;
 with Rose.Objects;
 with Rose.Server;
+with Rose.Signals;
 with Rose.System_Calls;
 with Rose.Words;
 
@@ -64,6 +65,10 @@ package body Elf.Server is
          --  (Bank), and closed when the process starts, since the reply
          --  to Bank sends its cap.
          Start          : Rose.Words.Word := 0;
+         Interrupt_Cap  : Rose.Capabilities.Capability := 0;
+         --  For a command, the signal cap for its Interrupt, once the
+         --  caller has asked for it (Interrupt_Cap), deleted when the
+         --  process starts, since the reply to Interrupt_Cap sends it.
       end record;
 
    Starting : array (Starting_Index) of Starting_Record;
@@ -113,6 +118,12 @@ package body Elf.Server is
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Capability;
    --  The starting process's own bank (#875), or null if it has none.
+
+   function Interrupt_Cap
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Capabilities.Capability;
+   --  For a starting command, a signal cap for its Interrupt (#1076), or
+   --  null for any other process.
 
    function Is_Starting
      (Id : Rose.Objects.Capability_Identifier)
@@ -293,6 +304,7 @@ package body Elf.Server is
          Add_Cap        => Add_Cap'Access,
          Start          => Start'Access,
          Bank           => Bank'Access,
+         Interrupt_Cap  => Interrupt_Cap'Access,
          Instanced      => True);
       Rose.Interfaces.Processes.Memory.Client.Open (Memory_Client, Memory_Cap);
    end Create_Server;
@@ -340,6 +352,46 @@ package body Elf.Server is
          end if;
       end if;
    end Encode_Name;
+
+   -------------------
+   -- Interrupt_Cap --
+   -------------------
+
+   function Interrupt_Cap
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      if not Is_Starting (Id) then
+         return 0;
+      end if;
+
+      declare
+         Item : Starting_Record renames Starting (Starting_Index (Id));
+      begin
+         if not Item.Command then
+            return 0;
+         end if;
+
+         if Item.Interrupt_Cap = 0 then
+            declare
+               Control : Rose.Interfaces.Processes.Process_Control.Client
+                 .Process_Control_Client :=
+                   Rose.Interfaces.Processes.Process.Client.Control_Cap
+                     (Item.Process_Client);
+            begin
+               Item.Interrupt_Cap :=
+                 Rose.Interfaces.Processes.Process_Control.Client.Signal_Cap
+                   (Control, Rose.Signals.Interrupt_Signal);
+               Rose.Interfaces.Processes.Process_Control.Client.Close
+                 (Control);
+            end;
+         end if;
+
+         return Item.Interrupt_Cap;
+      end;
+   end Interrupt_Cap;
 
    ------------
    -- Launch --
@@ -631,6 +683,7 @@ package body Elf.Server is
          Delete_Cap (Item.Interface_Cap);
          Delete_Cap (Item.Start_Cap);
          Delete_Cap (Item.Initial_Cap);
+         Delete_Cap (Item.Interrupt_Cap);
          Rose.Interfaces.Storage.Bank.Client.Close (Item.Bank_Client);
 
          if Item.Command then

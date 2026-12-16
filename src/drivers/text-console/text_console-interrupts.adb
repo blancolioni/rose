@@ -1,4 +1,5 @@
 with Rose.Invocation;
+with Rose.Server;
 with Rose.System_Calls;
 
 package body Text_Console.Interrupts is
@@ -8,6 +9,7 @@ package body Text_Console.Interrupts is
    Interrupt_Cap : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
    Is_Held       : Boolean := False;
+   Reader        : Rose.Objects.Capability_Identifier := 0;
 
    ----------
    -- Drop --
@@ -41,6 +43,7 @@ package body Text_Console.Interrupts is
       then
          Rose.System_Calls.Initialize_Send (Params, Interrupt_Cap);
          Rose.System_Calls.Invoke_Capability (Params);
+         Rose.Server.Close_Deferred_Calls (Reader);
       end if;
    end Send;
 
@@ -55,5 +58,16 @@ package body Text_Console.Interrupts is
       end if;
       Interrupt_Cap := Signal;
    end Set;
+
+   ----------------
+   -- Set_Reader --
+   ----------------
+
+   procedure Set_Reader
+     (Identifier : Rose.Objects.Capability_Identifier)
+   is
+   begin
+      Reader := Identifier;
+   end Set_Reader;
 
 end Text_Console.Interrupts;

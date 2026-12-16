@@ -332,7 +332,13 @@ package body Petal_Interpreter is
 
       Petal.Read.Execute (Text);
       Restore;
-      return Interpreters.Done;
+
+      --  Only an interrupted line is told apart: a line that fails
+      --  returns Done, so that a script goes on after it, as it always
+      --  has (#1076).
+
+      return (if Petal.Read.Interrupted then Interpreters.Interrupted
+              else Interpreters.Done);
 
    exception
       when others =>
