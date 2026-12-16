@@ -3,6 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-16
 - **Related:** #1668 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server: clients draw their own surfaces), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0059](0059-scripted-layouts.md) (trellis never evaluates a client's text), [ADR 0062](0062-library-roles.md) (library roles), #1554 (line editing)
+- **Amended by:** #1671, where a page may say that it is UTF-8 and name its language, an image may have a text alternative, and the subset of CSS has `auto`, `none` and `currentcolor` where CSS gives them (sections 2 and 3)
 
 ## Context
 
@@ -63,6 +64,12 @@ The attributes are `id`, `class`, `style`, `disabled`, `hidden`, `title`, `data-
 - **Text is UTF-8,** with the entities `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&nbsp;` and numeric ones (`&#233;`, `&#xE9;`). The font has glyphs for Latin-1 only (`Rose.Drawing.Text.Font`), and draws any other character as a box until there is a font with more.
 - **`<canvas>` is Rose's way out of the subset.** A control that the page can't describe, such as a graph or a game board, is a canvas, and the program draws it, then tells the page which part changed. The page draws everything around it, and sends the canvas's pointer and key events to the program's handler.
 
+Amended by #1671. Most HTML files, and every validator, expect a page to say what it is written in, and an image to have a text alternative, so the subset has them too:
+
+- **`<meta charset="utf-8">`** may be in `<head>`, and no other `<meta>`: a page is UTF-8 whether it says so or not.
+- **`<html lang="...">`** names the page's language.
+- **`<img alt="...">`** is the image's text alternative.
+
 ### 3. A subset of CSS
 
 - **Selectors:** `*`, type (`button`), `.class`, `#id`, compounds of these (`button.primary`), descendant (`nav a`) and child (`ul > li`) combinators, lists separated by commas, and the pseudo-classes `:hover`, `:focus`, `:active`, `:disabled` and `:checked`. Specificity and the order of rules work as in CSS.
@@ -82,6 +89,12 @@ The attributes are `id`, `class`, `style`, `disabled`, `hidden`, `title`, `data-
 - **Bold is drawn by striking each glyph twice,** a pixel apart, and italic by slanting it, because there is one font (section 7).
 - **A declaration outside the subset is dropped, with a warning.** CSS itself drops what it can't read, and a stylesheet stays usable when a declaration is only for browsers. `Load` returns the warnings, and the host tests treat any warning as a failure.
 - **Not in the subset:** `position`, `float`, `grid`, `transform`, transitions and animations, `@media`, `@import`, `@font-face`, `::before` and `::after`, custom properties, and units other than `px` and `%`.
+
+Amended by #1671. Some properties need a keyword that CSS gives them, so the subset has these too:
+
+- **`auto`** for `width`, `height`, `min-width`, `min-height`, `flex-basis` and the margins. It is their initial value, and `margin: auto` is how a flex item is centred or pushed to one end.
+- **`none`** for `max-width` and `max-height`, their initial value.
+- **`currentcolor`** as a colour: the element's own `color`. It is what `border` gives a border whose colour it doesn't name.
 
 ### 4. Handlers are connected by name, never by script
 
