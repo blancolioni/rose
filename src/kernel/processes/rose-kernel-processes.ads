@@ -404,6 +404,14 @@ package Rose.Kernel.Processes is
       return Boolean;
    --  True if Process handles the named signal Bit.
 
+   function Take_Interrupt
+     (Process : Process_Id)
+      return Boolean;
+   --  True if an Interrupt has reached Process since it last took one:
+   --  its Interrupt_Pending flag or its Interrupt signal bit is set. Both
+   --  are cleared, so that its next blocking invocation isn't refused,
+   --  and its handler isn't told again at its next receive (#1664).
+
    function Has_Pending_Signals
      (Process  : Process_Id;
       Endpoint : Rose.Objects.Endpoint_Index)

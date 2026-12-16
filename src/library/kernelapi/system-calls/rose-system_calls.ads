@@ -323,7 +323,15 @@ package Rose.System_Calls is
    --  for it sets the bit instead of taking its default action. True if
    --  the kernel agrees; False if the process has no Handle_Signal cap,
    --  or the kernel refuses, as it does for every named signal but
-   --  Terminate for now.
+   --  Interrupt and Terminate for now.
+
+   function Take_Interrupt return Boolean;
+   --  True if an Interrupt has reached the process since it last took
+   --  one, and take it: its next blocking invocation isn't refused with
+   --  Interrupted, and its handler isn't told at its next receive. It
+   --  never waits. A process that handles Interrupt and computes without
+   --  invoking anything calls it now and then, to stop cleanly (ADR 0006,
+   --  section 4; #1664). False if the process has no Handle_Signal cap.
 
    procedure Use_Buffer
      (Buffer_Address : System.Address;

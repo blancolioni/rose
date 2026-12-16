@@ -58,6 +58,17 @@ package body Probe_Server is
    Handling_Interrupt : Boolean := False;
    --  The probe has registered its Interrupt handler.
 
+   Pending_Compute : Rose.Capabilities.Capability :=
+                       Rose.Capabilities.Null_Capability;
+   --  The server that Compute asked the probe to call once it has taken
+   --  an Interrupt, once it has replied.
+
+   Compute_Limit : constant := 10_000_000;
+   --  How many times Compute asks for an Interrupt before it gives up.
+
+   Took_Bits : Rose.Words.Word_32 := 0;
+   --  What Compute saw (Took).
+
    Last_Error : Rose.Words.Word_32 := 0;
    --  What the last call to a server returned (Outcome).
 
@@ -80,6 +91,10 @@ package body Probe_Server is
 
    procedure Handle_Interrupt;
    --  Start to handle Interrupt, unless the probe does already.
+
+   procedure Compute_Until_Interrupt;
+   --  Ask for an Interrupt until one comes, then call Pending_Compute,
+   --  and ask once more.
 
    type Probe_Object is
      limited new Rose.Interfaces.Processes.Interrupt_Probe.Server
@@ -123,6 +138,15 @@ package body Probe_Server is
    overriding procedure Call_Named
      (Item   : in out Probe_Object;
       Server : Rose.Capabilities.Capability);
+
+   overriding procedure Compute
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability);
+
+   overriding function Took
+     (Item : in out Probe_Object)
+      return Rose.Words.Word_32
+   is (Took_Bits);
 
    Probe : aliased Probe_Object;
 
@@ -225,6 +249,47 @@ package body Probe_Server is
       Pending_Server := Server;
    end Call_Server;
 
+   -------------
+   -- Compute --
+   -------------
+
+   overriding procedure Compute
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Handle_Interrupt;
+      Pending_Compute := Server;
+   end Compute;
+
+   -----------------------------
+   -- Compute_Until_Interrupt --
+   -----------------------------
+
+   procedure Compute_Until_Interrupt is
+      use type Rose.Words.Word_32;
+   begin
+      Took_Bits := 0;
+
+      for I in 1 .. Compute_Limit loop
+         if Rose.System_Calls.Take_Interrupt then
+            Took_Bits := 1;
+            exit;
+         end if;
+      end loop;
+
+      --  The Interrupt is taken, so this call isn't refused.
+
+      Pending_Server := Pending_Compute;
+      Pending_Compute := Rose.Capabilities.Null_Capability;
+      Call_Pending_Server;
+
+      if Rose.System_Calls.Take_Interrupt then
+         Took_Bits := Took_Bits or 2;
+      end if;
+   end Compute_Until_Interrupt;
+
    ----------------------
    -- Handle_Interrupt --
    ----------------------
@@ -298,6 +363,10 @@ package body Probe_Server is
 
          if Pending_Named /= Rose.Capabilities.Null_Capability then
             Call_Pending_Named;
+         end if;
+
+         if Pending_Compute /= Rose.Capabilities.Null_Capability then
+            Compute_Until_Interrupt;
          end if;
 
          exit when Done;

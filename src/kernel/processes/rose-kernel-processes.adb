@@ -5217,6 +5217,25 @@ package body Rose.Kernel.Processes is
       FPU_Owner := Current_Process;
    end Switch_FPU_State;
 
+   --------------------
+   -- Take_Interrupt --
+   --------------------
+
+   function Take_Interrupt
+     (Process : Process_Id)
+      return Boolean
+   is
+      use type Rose.Words.Word_32;
+      P   : Kernel_Process_Entry renames Entry_Of (Process).all;
+      Bit : constant Rose.Words.Word_32 := 2 ** Rose.Signals.Interrupt_Signal;
+      Had : constant Boolean :=
+              P.Flags (Interrupt_Pending) or else (P.Signals and Bit) /= 0;
+   begin
+      P.Flags (Interrupt_Pending) := False;
+      P.Signals := P.Signals and not Bit;
+      return Had;
+   end Take_Interrupt;
+
    ------------------------
    -- Take_Pending_Fault --
    ------------------------

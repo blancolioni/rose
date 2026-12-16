@@ -1,3 +1,5 @@
+with Rose.Signals;
+
 package body Rose.System_Calls is
 
    Default_32_Bit : constant Boolean :=
@@ -1207,6 +1209,32 @@ package body Rose.System_Calls is
          Report_No_Buffer (Params);
       end if;
    end Start_Items;
+
+   --------------------
+   -- Take_Interrupt --
+   --------------------
+
+   function Take_Interrupt return Boolean is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word;
+      Take_Operation : constant Rose.Words.Word := 1;
+      --  The Handle_Signal cap's second word for taking a pending
+      --  signal (Rose.Kernel.Capabilities.Meta.Take_Signal_Operation).
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Local_Handle_Signal = 0 then
+         return False;
+      end if;
+
+      Initialize_Send (Params, Local_Handle_Signal);
+      Send_Word (Params, Rose.Words.Word (Rose.Signals.Interrupt_Signal));
+      Send_Word (Params, Take_Operation);
+      Receive_Words (Params, 1);
+      Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Data (0) /= 0;
+   end Take_Interrupt;
 
    ----------------
    -- Use_Buffer --

@@ -73,6 +73,7 @@ There is no exit code to set: a command that returns has completed.
 A call to another server that fails raises `Rose.Interfaces.Objects.Invocation_Error` (see <<user-mode-target>>).
 A command that handles `Interrupt` gets `Rose.Interfaces.Objects.Interrupted` from the call it is blocked in when an `Interrupt` comes (<<named-signals>>).
 It can catch it to tidy up; if it doesn't, the main fails the command with the message "interrupted".
+A command that computes for a long time without making calls asks `Rose.System_Calls.Take_Interrupt` now and then instead, and stops cleanly when it returns `True`.
 A command that doesn't handle `Interrupt` is ended instead.
 
 === What idle generates
