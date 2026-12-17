@@ -351,7 +351,7 @@ So a restore does about the same work however long the log is, and memory fills 
 
 Shared pages have no index, so for them `restore` reads every entry that can be restored, from `First_Checkpoint` up to the checkpoint, and keeps the newest copy of each: a page that was saved in an older entry and not changed since is only there.
 It follows the entries in the order `log` lists them (`Log_Reader.Next_Entry`), since an entry's segments can be anywhere in the partition.
-It can keep track of at most 4,096 different shared pages (`Max_Sources`); past that, the restore fails.
+It keeps them in a hash table in its heap, sized by a first pass over the same entries that counts the pages they save, so there is no fixed limit on how many window buffers a restore can load (#1694).
 Cleaning keeps this short: the checkpoint that frees segments saves every written shared page again, and starts the entries that can be restored.
 
 A checkpoint whose memory tables don't have `Mem_Has_Index`, written before the index (#949), isn't restored.
