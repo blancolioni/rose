@@ -8,8 +8,8 @@ with Ada.Unchecked_Deallocation;
 with Rose.Images.QOI;
 
 with Rose.UI.Css_Parser;
-with Rose.UI.Default_Stylesheet;
 with Rose.UI.Html;
+with Rose.UI.Library;
 
 package body Rose.UI.Pages is
 
@@ -429,17 +429,29 @@ package body Rose.UI.Pages is
       Source : String;
       Base   : String)
    is
-      Count : Ada.Containers.Count_Type;
-      Doc   : Document renames Item.Doc;
+      Count    : Ada.Containers.Count_Type;
+      Doc      : Document renames Item.Doc;
+      Defaults : Ada.Strings.Unbounded.Unbounded_String;
    begin
       Doc := Rose.UI.Html.Parse (Text, Source);
+
+      begin
+         Defaults := Ada.Strings.Unbounded.To_Unbounded_String
+           (Read_File (Rose.UI.Library.Default_Stylesheet));
+      exception
+         when Ada.IO_Exceptions.Name_Error | Ada.IO_Exceptions.Use_Error
+            | Ada.IO_Exceptions.Device_Error =>
+            raise Load_Error with
+              "the UI.Html library isn't installed: "
+              & Rose.UI.Library.Default_Stylesheet & " can't be opened";
+      end;
       Count := Ada.Containers.Count_Type (Doc.Last_Node);
 
       Item.Warnings.Clear;
       Item.Author.Clear;
       Item.Defaults := Rose.UI.Css_Parser.Parse_Stylesheet
-        (Rose.UI.Default_Stylesheet.Text, Rose.UI.Default_Stylesheet.Source,
-         Item.Warnings);
+        (Ada.Strings.Unbounded.To_String (Defaults),
+         Rose.UI.Library.Default_Stylesheet, Item.Warnings);
       Item.Inline := Inline_Vectors.To_Vector
         (Rose.UI.Css.Declaration_Vectors.Empty_Vector, Count);
       Item.States := Rose.UI.Cascade.State_Vectors.To_Vector

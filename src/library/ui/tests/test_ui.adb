@@ -12,6 +12,7 @@ with Rose.UI.Css;                use Rose.UI.Css;
 with Rose.UI.Css_Parser;
 with Rose.UI.Documents;          use Rose.UI.Documents;
 with Rose.UI.Html;
+with Rose.UI.Library;
 with Rose.UI.Pages;
 with Rose.UI.Pages.Painting;
 with Rose.UI.Styles;
@@ -261,6 +262,11 @@ procedure Test_UI is
    end Write_File;
 
 begin
+
+   --  Rose.UI's files are in the source tree's share directory, as
+   --  ADR 0062, section 5, lets a host program say.
+
+   Rose.UI.Library.Set_Directory ("../share");
 
    --  UTF-8
 
@@ -1014,7 +1020,7 @@ begin
       Check ("a style attribute's warnings have its line",
              Has_Warning (Page.Warnings, "page:27: cursor: pointer"));
       Check ("the default stylesheet has no warnings",
-             not Has_Warning (Page.Warnings, "default stylesheet"));
+             not Has_Warning (Page.Warnings, "default.css"));
    end;
 
    declare
@@ -1586,6 +1592,33 @@ begin
          Check ("an image that isn't QOI",
                 Contains (Ada.Exceptions.Exception_Message (E),
                           "page:2: build/page-1674.html isn't a QOI image"));
+   end;
+
+   --  The default stylesheet, default.css (#1676)
+
+   declare
+      P : Rose.UI.Pages.Page;
+   begin
+      P.Load_String ("<html><body><p>x</p></body></html>", "page");
+      Check ("default.css loads with no warnings", P.Warnings.Is_Empty);
+      Check ("default.css is read from the library's directory",
+             Rose.UI.Library.Default_Stylesheet = "../share/default.css");
+   end;
+
+   declare
+      P : Rose.UI.Pages.Page;
+   begin
+      Rose.UI.Library.Set_Directory ("build/no-library");
+      P.Load_String ("<html><body></body></html>", "page");
+      Rose.UI.Library.Set_Directory ("../share");
+      Check ("a page with no UI.Html library (refused)", False);
+   exception
+      when E : Load_Error =>
+         Rose.UI.Library.Set_Directory ("../share");
+         Check ("a page with no UI.Html library",
+                Ada.Exceptions.Exception_Message (E)
+                = "the UI.Html library isn't installed: "
+                & "build/no-library/default.css can't be opened");
    end;
 
    Ada.Text_IO.Put_Line

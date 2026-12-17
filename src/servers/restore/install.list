@@ -297,6 +297,12 @@ language-raven/scheme/write.scm          library  copy
 language-raven/raven/base.scm            library  copy
 language-raven/raven/base-impl.scm       library  copy
 
+# Rose.UI's default stylesheet, below every page, in the directory of the
+# package UI.Html (ADR 0066, #1676). A command that links Rose.UI declares
+# the library role UI.Html_Library and reads it from //library/ui-html.
+
+ui-html/default.css                      library  copy
+
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR
 # 0060, #1483). The files are Leander's share/leander/modules, each with
