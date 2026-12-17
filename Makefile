@@ -26,6 +26,8 @@ LIBRARY=stories/zork1.z3 samples/files.list display/README \
     display/settings/scripts/layouts/wide \
     display/settings/toolbar/edge \
     display/settings/toolbar/height \
+    display/settings/sign-in/width \
+    display/settings/sign-in/height \
     $(wildcard samples/hac/*.ad[sb])
 # The library's files that the build makes, each at its library path below
 # build/library-generated: the display's default image is GRUB's splash,
@@ -380,8 +382,8 @@ test-heap-blocks:
 	    && ./build/test_heap_blocks
 
 # The tests of the surfaces' event queue, of the display server's
-# layout (#583) and workspaces (#1474), and of where it draws a
-# background image (#705), built
+# layout (#583) and workspaces (#1474), of where it draws a
+# background image (#705) and the sign-in surface (#1700), built
 # and run on the host, in a few seconds.  CI runs them.
 test-surfaces:
 	cd src/library/surface_events_tests \
@@ -396,6 +398,9 @@ test-surfaces:
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_toolbar_tests.gpr \
 	    && ./build/test_trellis_toolbar
+	cd src/drivers/trellis/tests \
+	    && gprbuild -q -P trellis_sign_in_tests.gpr \
+	    && ./build/test_trellis_sign_in
 	cd src/drivers/trellis/tests \
 	    && gprbuild -q -P trellis_background_tests.gpr \
 	    && ./build/test_trellis_background
