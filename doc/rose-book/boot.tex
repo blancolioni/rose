@@ -279,6 +279,11 @@ When the programs are installed, \code{restore-install} writes GRUB to hd0, so t
 The build makes the files for it with \code{scripts/make-boot-disk}, and puts them on the install media in \code{/rose/install/boot}:
 
 \begin{longtable}{@{}L{0.13}L{0.27}L{0.53}@{}}
+\caption{Boot loader files on the install media}\\
+\toprule
+\textbf{File} & \textbf{Written to} & \textbf{Holds} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{File} & \textbf{Written to} & \textbf{Holds} \\
 \midrule
@@ -290,7 +295,6 @@ The build makes the files for it with \code{scripts/make-boot-disk}, and puts th
 \code{grub-a.cfg}, \code{grub-b.cfg} & \code{rose-boot}'s menu, by an update & The menu with this build's set in slot \code{a} or \code{b}, and an entry for the previous set in the other \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A new install writes the first three through the install media's three extra partition servers.
 A file that is missing, or doesn't fit its partition, is reported and left out.

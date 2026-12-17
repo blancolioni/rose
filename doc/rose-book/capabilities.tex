@@ -192,6 +192,11 @@ A process capability is used to communicate with a running process.
 Its endpoints are:
 
 \begin{longtable}{@{}L{0.16}L{0.80}@{}}
+\caption{Process capability endpoints}\\
+\toprule
+\textbf{Endpoint} & \textbf{Description} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Endpoint} & \textbf{Description} \\
 \midrule
@@ -206,7 +211,6 @@ Command endpoint & Creates the endpoint of a new process that runs a command (\a
 Signal & Sets the process's signal bit that is the capability's identifier, and never waits: a signal capability (see Section~\ref{signals}) \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 Process capabilities are normally given to the parent process by the kernel when the child is launched.
 The parent can then query the child, or send it capabilities.
@@ -313,6 +317,11 @@ This capability allows a process to execute the equivalent of \code{out addr, re
 The possible endpoints are as follows.
 
 \begin{longtable}{@{}L{0.12}L{0.23}L{0.58}@{}}
+\caption{Port IO capability endpoints}\\
+\toprule
+\textbf{Endpoint} & \textbf{Op} & \textbf{Description} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Endpoint} & \textbf{Op} & \textbf{Description} \\
 \midrule
@@ -323,7 +332,6 @@ The possible endpoints are as follows.
 4 & port in range & Invocation data specifies port offsets, result written to received words \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 The payload's low word has the first port, in bits 0 to 15, and the size of each access, as its base 2 logarithm (\code{Sz}), in bits 16 and 17; its high word has the last port.
 Init holds a port capability for the whole range of ports, and derives from it a capability for the range that a driver needs, which cannot be widened.
@@ -395,6 +403,11 @@ The first handler attaches \code{Signalled} to the server, and a server with non
 Bits 0 to 7 are the named signals, each defined once, with its bit, in \code{Rose.Signals} (\adr{0006}, section 2; \issue{1075}).
 
 \begin{longtable}{@{}L{0.19}L{0.19}L{0.56}@{}}
+\caption{Named signals}\\
+\toprule
+\textbf{Signal} & \textbf{If not handled} & \textbf{Meaning} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Signal} & \textbf{If not handled} & \textbf{Meaning} \\
 \midrule
@@ -405,7 +418,6 @@ Bits 0 to 7 are the named signals, each defined once, with its bit, in \code{Ros
 \code{Restored} & ignore & The process has been restored. Not sent yet (\issue{1077}). \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 The other named bits are reserved.
 

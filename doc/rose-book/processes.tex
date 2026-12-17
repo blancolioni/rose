@@ -246,6 +246,11 @@ Each row is a \code{Core.Processes.Process\_Info} record.
 The observer reads each field when \code{ps} asks for it, from the kernel, \code{mem} or the store, so the list is never a copy that has gone stale.
 
 \begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{Fields that \code{ps} shows}\\
+\toprule
+\textbf{Field} & \textbf{What it is} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Field} & \textbf{What it is} \\
 \midrule
@@ -264,7 +269,6 @@ The observer reads each field when \code{ps} asks for it, from the kernel, \code
 \code{persistent} & Whether it is in the checkpoints. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A process that ends while \code{ps} reads it is left out.
 At the console the records are a table, through \code{render} (see Section~\ref{_typed_streams}).
@@ -356,6 +360,11 @@ process  process_name  slot  kind      read   write  execute  single_use  valid 
 (Petal holds about 230 caps. This shows a few of them.)
 
 \begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{Fields of an inspected cap}\\
+\toprule
+\textbf{Field} & \textbf{What it is} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Field} & \textbf{What it is} \\
 \midrule
@@ -371,7 +380,6 @@ process  process_name  slot  kind      read   write  execute  single_use  valid 
 \code{identifier} & The identifier of the server's object that the cap reaches. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 The observer sees only the processes in its bank, and a cap whose server is outside them shows only its interface: its \code{server} and \code{identifier} are 0.
 Petal's own launch endpoint is served by petal, which the session's observer sees.

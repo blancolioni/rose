@@ -53,6 +53,11 @@ The groups are one level below \code{Rose.Interfaces}, and each is an empty pack
 \adr{0034} says which interface is in which group, and why:
 
 \begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{Interface groups}\\
+\toprule
+\textbf{Group} & \textbf{Interfaces and roles} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Group} & \textbf{Interfaces and roles} \\
 \midrule
@@ -71,7 +76,6 @@ The groups are one level below \code{Rose.Interfaces}, and each is an empty pack
 \code{Screens} & \code{Terminal}, \code{Surface}; the roles \code{Console} and \code{Screen\_Service} \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 From 0.4.1, an interface can't move to another group within a release series, since its endpoint ids hash its full name.
 A new interface goes in an existing group, or in a new one.
@@ -201,6 +205,11 @@ The grammar also allows a list of constraints after an interface name, but no in
 \label{_predefined_types}
 
 \begin{longtable}{@{}L{0.23}L{0.35}L{0.35}@{}}
+\caption{Predefined IDL types}\\
+\toprule
+\textbf{IDL type} & \textbf{Ada type} & \textbf{How it is passed} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{IDL type} & \textbf{Ada type} & \textbf{How it is passed} \\
 \midrule
@@ -221,7 +230,6 @@ The grammar also allows a list of constraints after an interface name, but no in
 \code{interface G.X} & \code{Rose.Interfaces.G.X.Client.X\_Client} & One capability, the interface capability (see Section~\ref{kernel-target}) \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 Types derived from these, such as \code{type Block\_Address\_Type is new Word\_64}, are passed in the same way.
 How the words, capabilities and buffer of an invocation are filled is described under Section~\ref{encoding}.
@@ -295,6 +303,11 @@ Its output uses the subset of Ada available to kernel-level code: no tagged type
 For an interface \code{G.X}, in the group \code{G}, declared in \code{g-x.idl}, it writes the group's package, \code{Rose.Interfaces.G}, which declares nothing, and three packages:
 
 \begin{longtable}{@{}L{0.23}L{0.23}L{0.46}@{}}
+\caption{Packages generated for the kernel target}\\
+\toprule
+\textbf{Package} & \textbf{File} & \textbf{Contents} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Package} & \textbf{File} & \textbf{Contents} \\
 \midrule
@@ -304,7 +317,6 @@ For an interface \code{G.X}, in the group \code{G}, declared in \code{g-x.idl}, 
 \code{Rose.Interfaces.G.X.Server} & \code{rose-interfaces-g-x-server.ad[sb]} & One handler access type per method, and procedures to register handlers with a \code{Rose.Server} context. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \subsubsection{Invoking an interface capability}
 \label{interface-capability-pages}
@@ -453,6 +465,11 @@ A call that an \code{Interrupt} cancels or refuses, in a program that handles \c
 For an interface \code{G.X}, the user-mode target writes the same three packages as the kernel target, and the group's package:
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Packages generated for the user-mode target}\\
+\toprule
+\textbf{Package} & \textbf{Contents} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Package} & \textbf{Contents} \\
 \midrule
@@ -462,7 +479,6 @@ For an interface \code{G.X}, the user-mode target writes the same three packages
 \code{Rose.Interfaces.G.X.Server} & \code{type X\_Interface is limited interface and X\_Object}, for implementations in the program itself. \code{Attach (Context, Object)} registers an object of any type that implements \code{X\_Interface} with a \code{Rose.Server} context, as an instanced interface (see Section~\ref{kernel-target}), under an identifier of its own. \code{Publish} attaches the object and publishes its interface capability as the server's public interface. \code{Cap\_Of (Context, Object)} gives an attached object's capability, for its cap functions. The generated handlers look the object up in the context that received the call, and make a dispatching call to its primitive. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A server package keeps nothing of its own: the objects attached to a context are in a table that the context holds, one for each server package (\issue[idle]{108}, \issue{940}).
 The package extends \code{Rose.Server.Interface\_Table} with its table, and the first \code{Attach} to a context adds it with \code{Rose.Server.Add\_Table} and registers the package's handlers there with \code{Rose.Server.Register\_Context\_Handler}.
@@ -561,6 +577,11 @@ Rose.Interfaces.Processes.Restorable.Server.Attach (Context, Screen'Access);
 Where the user-mode target differs from the kernel target:
 
 \begin{longtable}{@{}L{0.21}L{0.31}L{0.41}@{}}
+\caption{Types on the kernel and user-mode targets}\\
+\toprule
+\textbf{IDL} & \textbf{Kernel target} & \textbf{User-mode target} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{IDL} & \textbf{Kernel target} & \textbf{User-mode target} \\
 \midrule
@@ -573,7 +594,6 @@ Where the user-mode target differs from the kernel target:
 \code{out interface X} & an \code{out} capability & \code{in out X\_Client}, opened by the subprogram \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A limited class-wide result is returned on the secondary stack, so it needs no allocator.
 A program that calls a function with an interface result, or serves an interface that has one, cannot have the restriction \code{No\_Secondary\_Stack}.
@@ -825,6 +845,11 @@ Because each declaration ends with its own \code{;}, an argument's aspects canno
 No aspect is required: anything a declaration must have is part of its syntax, and every aspect has a default.
 
 \begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{Command aspects}\\
+\toprule
+\textbf{Aspect} & \textbf{Meaning} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Aspect} & \textbf{Meaning} \\
 \midrule
@@ -838,7 +863,6 @@ No aspect is required: anything a declaration must have is part of its syntax, a
 \code{Replaceable} & A package of a server command whose new versions can take over from it (\adr{0032}, \issue{865}). The command also needs \code{Server} and the \code{Cap\_Set\_Service} role. It is given the version that it replaces as an argument, \code{Previous}, or no cap for a fresh start. Every argument of a replaceable command has a default (the null cap, \code{""}, zero or \code{False}), so that an updater can launch a new version with \code{Previous} alone, and a cap argument left null in a handover is the old version's. The generated main reads that version's state with the package's \code{Read\_State} before it calls the command (see Section~\ref{replaceable-servers}). \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \subsubsection{Arguments}
 \label{_arguments}
@@ -878,6 +902,11 @@ At most one argument may do this.
 \end{itemize}
 
 \begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{Argument aspects}\\
+\toprule
+\textbf{Argument aspect} & \textbf{Meaning} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Argument aspect} & \textbf{Meaning} \\
 \midrule
@@ -888,7 +917,6 @@ At most one argument may do this.
 \code{As\_Interface} & \code{True} for an \code{in Streams.Writer} that defaults to \code{Streams.Standard\_Output}: the command receives the interface of the writer, which it can pass on to another process, in place of its \code{Write} cap (\issue{1632}). \code{script} passes it to its interpreter. Petal gives the console's writer, or the file's, and refuses the command before a pipe. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \subsubsection{How arguments are given}
 \label{_how_arguments_are_given}

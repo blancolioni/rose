@@ -258,6 +258,11 @@ An entry holds these parts, in order (\code{Rose.Checkpoints}).
 The summaries' tags say which part each page belongs to.
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Parts of a checkpoint log entry}\\
+\toprule
+\textbf{Part} & \textbf{Contents} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Part} & \textbf{Contents} \\
 \midrule
@@ -271,7 +276,6 @@ Memory tables & A header page, which says whether shared pages follow, and wheth
 Shared pages & If the memory tables say so: header pages that list the pages of shared segments by page object id, each saved once however many processes map it, then the pages (\adr{0025}). A page that was written back to its region is listed as released, so that a restore uses the region's copy. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A reader finds the kernel's and \code{mem}'s tables by their tags, with \code{Log\_Reader.Find\_Tables}, which reads the summary of each of the entry's segments (\code{Restore.Entries}).
 The store's tables come through the kernel's log interface too, and follow the kernel's: the tables' own header pages count their pages.
@@ -476,6 +480,11 @@ hd0 has a GPT partition table, with a protective MBR, and four partitions, each 
 \code{scan} creates them on a blank disk (see Table~\ref{boot-modules}).
 
 \begin{longtable}{@{}L{0.21}L{0.21}L{0.52}@{}}
+\caption{Partitions of the system disk}\\
+\toprule
+\textbf{Partition} & \textbf{Size} & \textbf{Contents} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Partition} & \textbf{Size} & \textbf{Contents} \\
 \midrule
@@ -486,7 +495,6 @@ hd0 has a GPT partition table, with a protective MBR, and four partitions, each 
 \code{rose-log} & The rest & The checkpoint log, which \code{log} writes in 4K pages, in segments of 1 MiB (see Section~\ref{_the_checkpoint_log}). \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \code{restore-install} writes GRUB to block 0 and the two boot partitions, so that the disk boots without the install media (\issue{322}; see Section~\ref{writing-the-boot-loader}).
 From then on, GRUB boots from \code{rose-boot}, and the boot disk's \code{restore} restores the last checkpoint.

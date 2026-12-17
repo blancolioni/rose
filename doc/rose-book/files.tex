@@ -50,6 +50,11 @@ Each server is written as an independent process, which talks to others only thr
 A file or directory comes in two forms, and the type of a cap says which right it gives (\adr{0002}, \adr{0003}):
 
 \begin{longtable}{@{}L{0.23}L{0.23}L{0.46}@{}}
+\caption{File and directory interfaces, by right}\\
+\toprule
+\textbf{Interface} & \textbf{Parent} & \textbf{Adds} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Interface} & \textbf{Parent} & \textbf{Adds} \\
 \midrule
@@ -67,7 +72,6 @@ A file or directory comes in two forms, and the type of a cap says which right i
 \code{Writable\_Directory} & \code{Fixed\_Directory} & \code{Get\_Writable\_Directory}, \code{Create\_File}, \code{Create\_Directory}, \code{Rename}, \code{Delete\_File}, \code{Delete\_Directory} \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \begin{itemize}
 \item \textbf{Narrowing is free.}
@@ -285,6 +289,11 @@ A version that was being written is saved too, in the file's memory, and comes b
 A command says in its signature whether it wants a file or a version (see Section~\ref{commands}), and petal binds the argument to match (\adr{0026}, section 3):
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{File and version arguments}\\
+\toprule
+\textbf{Argument} & \textbf{Petal binds} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Argument} & \textbf{Petal binds} \\
 \midrule
@@ -294,7 +303,6 @@ A command says in its signature whether it wants a file or a version (see Sectio
 \code{in Transactional\_Writable\_File} & A version of the file, which the command commits. Petal creates the file first if there is none. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 Each has a text form, \code{in Text.Lines}, \code{in Text.Writable\_Lines} and \code{in Text.Transactional\_Lines}, which petal binds as it binds the file's.
 \code{head} reads its file as \code{Text.Lines}.
@@ -358,6 +366,11 @@ Reading needs any view, writing an existing file needs \code{Fixed\_Directory} o
 What each operation does, with the interfaces of this chapter:
 
 \begin{longtable}{@{}L{0.21}L{0.31}L{0.41}@{}}
+\caption{Operations on files by name}\\
+\toprule
+\textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
 \midrule
@@ -371,7 +384,6 @@ What each operation does, with the interfaces of this chapter:
 \code{Delete} &  & Raises \code{Use\_Error}. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \begin{itemize}
 \item \textbf{The program commits on its own \code{Close},} as a command commits its own versions (see Section~\ref{_commands_and_versions}).
@@ -400,6 +412,11 @@ The rights follow the name: a default directory under \code{//.} has the granted
 \end{itemize}
 
 \begin{longtable}{@{}L{0.21}L{0.31}L{0.41}@{}}
+\caption{Operations of \code{Ada.Directories}}\\
+\toprule
+\textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
 \midrule
@@ -413,7 +430,6 @@ The rights follow the name: a default directory under \code{//.} has the granted
 \code{Copy\_File} & \code{Fixed\_Directory} to replace, \code{Writable\_Directory} to create & Reads the source, writes a new version of the target, and commits it once, when the copy is complete. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \begin{itemize}
 \item \textbf{A missing right raises \code{Use\_Error},} tested by the type of the cap the run-time system holds, as for \code{Ada.Text\_IO}.
@@ -535,6 +551,11 @@ Layers are joined leaf by leaf: an override of \code{background/colour} hides on
 \item \textbf{Each kind of value has one spelling:}
 
 \begin{longtable}{@{}L{0.19}L{0.37}L{0.37}@{}}
+\caption{Spellings of setting values}\\
+\toprule
+\textbf{Getter} & \textbf{Spelling} & \textbf{Example} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Getter} & \textbf{Spelling} & \textbf{Example} \\
 \midrule
@@ -546,7 +567,6 @@ Layers are joined leaf by leaf: an override of \code{background/colour} hides on
 \code{Get\_Choice} & one of a list of words & \code{fill} \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 Letters may be in either case, except in a string.
 \item \textbf{Defaults belong to the program.}

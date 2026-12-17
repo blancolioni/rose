@@ -12,6 +12,11 @@ The IDL for commands is in Section~\ref{commands}, and this chapter doesn't repe
 It is in \code{src/utilities/touch}:
 
 \begin{longtable}{@{}L{0.24}L{0.72}@{}}
+\caption{Files of \code{touch}}\\
+\toprule
+\textbf{File} & \textbf{What it is} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{File} & \textbf{What it is} \\
 \midrule
@@ -25,7 +30,6 @@ It is in \code{src/utilities/touch}:
 \code{touch.caps} & The caps that the program asks for when it is installed. A command's is usually empty. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 \subsection{The declaration}
 \label{_the_declaration}
@@ -178,6 +182,11 @@ A Rose program has no ambient authority: nothing that every process can reach, s
 Everything it uses is given to it, through its roles and arguments.
 
 \begin{longtable}{@{}L{0.32}L{0.64}@{}}
+\caption{Facilities on POSIX or Windows, and on Rose}\\
+\toprule
+\textbf{On POSIX or Windows} & \textbf{On Rose} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{On POSIX or Windows} & \textbf{On Rose} \\
 \midrule
@@ -194,7 +203,6 @@ Tasks, protected objects and \code{delay} & Not yet: the run-time system has \co
 The heap and the stack & A 1 MiB heap and a 256 KiB stack, with no stack checking. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 What works as it does elsewhere: tagged types, allocators, finalization, exceptions with their messages, \code{Ada.Strings} and unbounded strings, the containers, \code{Ada.Numerics} with the random number generators, \code{Ada.Text\_IO} on the standard streams and on files the program opens by name, with \code{Integer\_IO}, \code{Enumeration\_IO} and \code{Float\_IO}, \code{Ada.Streams.Stream\_IO}, and \code{Ada.Directories}.
 

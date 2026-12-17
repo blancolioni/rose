@@ -230,6 +230,11 @@ petal: list: no file named 'notes'
 What petal does with a word depends on the argument's type:
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Words as arguments, by argument type}\\
+\toprule
+\textbf{Argument} & \textbf{The word is} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Argument} & \textbf{The word is} \\
 \midrule
@@ -249,7 +254,6 @@ What petal does with a word depends on the argument's type:
 \code{in Network.Service} & A host and a port, as \code{HOST:PORT}. \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A word for a network argument is never a path, and a word for a file argument is never an address.
 
@@ -271,6 +275,11 @@ A command's roles (see Section~\ref{roles}) are the capabilities it gets without
 Petal gives each role from what it holds itself:
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Roles that petal gives a command}\\
+\toprule
+\textbf{Role} & \textbf{What the command gets} \\
+\midrule
+\endfirsthead
 \toprule
 \textbf{Role} & \textbf{What the command gets} \\
 \midrule
@@ -293,7 +302,6 @@ A library role, such as \code{Language.Raven\_Library} & The directory \code{//l
 A role with a category & A grant from the rights broker, if the user may have it. For an optional role without a \code{sudo} that covers it, a null capability (see Section~\ref{sudo}). \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A role that petal doesn't know, and that has no category, can't be given, and the command doesn't run.
 
@@ -425,8 +433,13 @@ Petal binds every command of the pipeline before any of them starts, so a mistak
 It checks each \code{|} too, from what the commands' metadata says they write and read:
 
 \begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Joining commands in a pipeline}\\
 \toprule
-\textbf{Before the \code{\textbackslash{}|} $\rightarrow$ after it} & \textbf{Petal} \\
+\textbf{Before the \code{|} $\rightarrow$ after it} & \textbf{Petal} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Before the \code{|} $\rightarrow$ after it} & \textbf{Petal} \\
 \midrule
 \endhead
 Text $\rightarrow$ text, or the same record $\rightarrow$ the same record & Puts a pipe between them. \\
@@ -435,7 +448,6 @@ Text $\rightarrow$ records & Refuses the line. \\
 One record $\rightarrow$ another & Refuses the line, for now (\issue{1343}). \\
 \bottomrule
 \end{longtable}
-\addtocounter{table}{-1}
 
 A generic command such as \code{sort} reads the records of the command before it, and writes the same records to the command after it (\issue[idle]{142}).
 
