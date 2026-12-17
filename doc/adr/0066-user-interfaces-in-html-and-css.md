@@ -1,6 +1,6 @@
 # 66. User interfaces in HTML and CSS, loaded into a tree of controls
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Related:** #1668 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server: clients draw their own surfaces), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0059](0059-scripted-layouts.md) (trellis never evaluates a client's text), [ADR 0062](0062-library-roles.md) (library roles), #1554 (line editing)
 - **Amended by:** #1671, where a page may say that it is UTF-8 and name its language, an image may have a text alternative, and the subset of CSS has `auto`, `none` and `currentcolor` where CSS gives them (sections 2 and 3); #1673, where layout is simpler than CSS's in four places (section 3); #1675, where a window on a surface is a `Rose.UI.Windows.Window`, built only for Rose, and a page takes its events as values on any host (section 6)

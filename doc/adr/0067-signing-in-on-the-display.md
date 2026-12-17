@@ -1,6 +1,6 @@
 # 67. Signing in on the display
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-16
 - **Related:** #1679 (this decision), project 54 (Display server), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore, #507), [ADR 0022](0022-display-server.md) (the display server), [ADR 0051](0051-display-configuration.md) (display configuration, the background), [ADR 0052](0052-launch-arguments-by-name.md) (launch arguments by name), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0062](0062-library-roles.md) (library roles), [ADR 0066](0066-user-interfaces-in-html-and-css.md) (user interfaces in HTML and CSS, #1668), #526 (the supervisor), #655 (switching to the display server)
 - **Amends:** [ADR 0022](0022-display-server.md), section 1 (console mode is what is installed), and [ADR 0018](0018-credentials-after-restore.md), section 5 (how the lock is built)
