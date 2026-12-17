@@ -1,4 +1,7 @@
 with Rose.Capabilities;
+with Rose.Words;
+
+with Rose.Interfaces.Screens.Toolbar_Display;
 
 package Surface_Console.Windows is
 
@@ -83,6 +86,14 @@ package Surface_Console.Windows is
    --  It counts as one of the session's windows. The console keeps a copy
    --  of Surface_Cap, and releases the surface when the session ends, if
    --  the command's launcher hasn't. It fails as Open does.
+
+   procedure Open_Toolbar_Surface
+     (Width       : Rose.Words.Word;
+      At_End      : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End;
+      Surface_Cap : out Rose.Capabilities.Capability);
+   --  As Open_Surface, but in the display server's toolbar, Width pixels
+   --  wide, at At_End (ADR 0058, #1462). It fails as Open_Surface does,
+   --  and if the toolbar hasn't room for Width.
 
    procedure Open_Window;
    --  Ctrl+Alt+Return, from the display server: Open, and ignore a

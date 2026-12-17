@@ -1,4 +1,7 @@
 with Rose.Capabilities;
+with Rose.Words;
+
+with Rose.Interfaces.Screens.Toolbar_Display;
 
 package Surface_Console.Display is
 
@@ -56,6 +59,14 @@ package Surface_Console.Display is
    --  A new surface of the display server, asked for as big as the screen,
    --  which the layout cuts down (#586, #1330). It raises if the console
    --  isn't on the display server, or if the server has no room.
+
+   procedure Create_Toolbar_Surface
+     (Width       : Rose.Words.Word;
+      At_End      : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End;
+      Surface_Cap : out Rose.Capabilities.Capability);
+   --  A new surface in the display server's toolbar, Width pixels wide, at
+   --  At_End (ADR 0058). It raises as Create_Surface does, and if the
+   --  toolbar hasn't room for Width.
 
    procedure Set_Requests (Signal : Rose.Capabilities.Capability);
    --  Signal is the console's signal cap for Ctrl+Alt+Return (#586),

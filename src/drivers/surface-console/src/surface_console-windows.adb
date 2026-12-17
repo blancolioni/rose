@@ -1,5 +1,4 @@
 with Rose.System_Calls;
-with Rose.Words;
 
 with Rose.Core.Session_Client;
 with Rose.Core.Window_Terminal_Client;
@@ -351,6 +350,37 @@ package body Surface_Console.Windows is
          Text_Console.Serial.Trace ("window: the display made no surface");
          raise Program_Error with "the display server made no surface";
    end Open_Surface;
+
+   --------------------------
+   -- Open_Toolbar_Surface --
+   --------------------------
+
+   procedure Open_Toolbar_Surface
+     (Width       : Rose.Words.Word;
+      At_End      : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End;
+      Surface_Cap : out Rose.Capabilities.Capability)
+   is
+      Slot : Window_Slot;
+   begin
+      Surface_Cap := Null_Cap;
+      Take_Slot (Slot);
+      Surface_Console.Display.Create_Toolbar_Surface
+        (Width, At_End, Surface_Cap);
+
+      Rose.Interfaces.Screens.Surface.Client.Open
+        (Opened (Slot), Surface_Cap);
+
+      Text_Console.Serial.Trace ("window: toolbar surface open");
+
+   exception
+      when Program_Error =>
+         raise;
+      when others =>
+         Text_Console.Serial.Trace
+           ("window: the display made no toolbar surface");
+         raise Program_Error
+           with "the display server made no toolbar surface";
+   end Open_Toolbar_Surface;
 
    -----------------
    -- Open_Window --

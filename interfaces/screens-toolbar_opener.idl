@@ -1,0 +1,19 @@
+--  The console's surface opening for a session, with surfaces in the
+--  display server's toolbar (ADR 0058, #1462). The console serves it on
+--  the session's opener object, so the Surface_Opener and Window_Opener
+--  caps that a session holds are this one too, and the rescind at
+--  sign-out ends it with them.
+
+interface Screens.Toolbar_Opener : Screens.Surface_Opener is
+
+   function Open_Toolbar_Surface
+     (Width  : Word;
+      At_End : Screens.Toolbar_Display.Toolbar_End)
+      return interface Screens.Surface;
+   --  As Open_Surface, but in the toolbar: Width pixels wide and the
+   --  toolbar's height, at the left or the right end. It counts towards
+   --  the session's windows, and the caller releases it. It fails as
+   --  Open_Surface does, and as Create_Toolbar_Surface does: if Width is
+   --  0, or if the toolbar hasn't room for it.
+
+end Screens.Toolbar_Opener;
