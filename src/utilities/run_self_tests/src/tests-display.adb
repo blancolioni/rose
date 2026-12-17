@@ -32,6 +32,8 @@ with Rose.Interfaces.Screens.Display.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Test_Surface.Client;
+with Rose.Interfaces.Screens.Toolbar_Display;
+with Rose.Interfaces.Screens.Toolbar_Display.Client;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Storage.Region_Access;
@@ -90,6 +92,14 @@ package body Tests.Display is
    --  Start trellis in In_Bank on a test surface, with a layout script,
    --  and test that a new version that takes over loads it again, and
    --  keeps the workspace's layout and parameters (ADR 0065, #1478).
+
+   function Toolbar_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Start trellis in In_Bank on a test surface, with toolbar settings,
+   --  and test its toolbar (ADR 0058, #1462): the strip, the packing from
+   --  each end, the keys, a reload that moves the strip, and a new
+   --  version that takes over with it.
 
    procedure Draw
      (Surface    : in out Surface_Class;
@@ -1344,6 +1354,10 @@ package body Tests.Display is
          Passed := Scripts_Takeover_Test (In_Bank);
       end if;
 
+      if Passed then
+         Passed := Toolbar_Test (In_Bank);
+      end if;
+
       Test_Bank.Destroy;
       return Passed;
    end Display_Test;
@@ -1909,6 +1923,416 @@ package body Tests.Display is
          Rose.System_Calls.Delete_Cap (Lock);
       end if;
    end Start_Trellis;
+
+   ------------------
+   -- Toolbar_Test --
+   ------------------
+
+   function Toolbar_Test
+     (In_Bank : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use Ada.Streams;
+      use Rose.Surface_Events;
+      use all type Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End;
+
+      package Directory_Client renames
+        Rose.Interfaces.Files.Writable_Directory.Client;
+
+      package Toolbar_Client renames
+        Rose.Interfaces.Screens.Toolbar_Display.Client;
+
+      subtype Directory_Class is
+        Rose.Interfaces.Files.Writable_Directory
+          .Writable_Directory_Object'Class;
+
+      LF : constant Character := Character'Val (10);
+
+      Low_Strip  : constant := 24;
+      High_Strip : constant := 40;
+      --  The strip's height: from the settings at start, along the
+      --  bottom, and after they change, along the top.
+
+      Low_Tiles  : constant := Height - Low_Strip - Gutter;
+      High_Tiles : constant := Height - High_Strip - Gutter;
+      --  The tiles' height beside each.
+
+      Clock_Width : constant := 48;
+      Fill_Width  : constant := Width - Clock_Width - Gutter;
+      --  A surface at the right end, and the most that the left end then
+      --  has room for.
+
+      Surfaces : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+                   renames Tests.Registry.Launcher ("memory_surface").all;
+      Settings : Directory_Client.Writable_Directory_Client;
+      Root     : Rose.Interfaces.Screens.Test_Surface.Client
+        .Test_Surface_Client;
+      Served   : Rose.Capabilities.Capability;
+      Control  : Rose.Capabilities.Capability;
+      Display  : Rose.Interfaces.Screens.Display.Client.Display_Client;
+      Bar      : Toolbar_Client.Toolbar_Display_Client;
+      Passed   : Boolean := True;
+
+      function Bytes (Item : String) return Stream_Element_Array;
+      --  Item, as bytes.
+
+      procedure Chord (Code : Word);
+      --  Type Code with Control and Alt, as the root's keyboard.
+
+      function Refused
+        (W      : Word;
+         At_End : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End)
+         return Boolean;
+      --  True if a toolbar surface W wide at At_End is refused. One that
+      --  isn't is released.
+
+      function Sized
+        (Surface : in out Surface_Class;
+         W, H    : Word)
+         return Boolean;
+      --  True if one of Surface's next few events is a Size event for W
+      --  by H, and Get_Size agrees. The events before it are read and
+      --  left.
+
+      procedure Write
+        (Directory : in out Directory_Class;
+         Name      : String;
+         Data      : String);
+      --  Make a file Name in Directory that holds Data.
+
+      -----------
+      -- Bytes --
+      -----------
+
+      function Bytes (Item : String) return Stream_Element_Array is
+         Result : Stream_Element_Array (1 .. Item'Length);
+      begin
+         for I in Item'Range loop
+            Result (Stream_Element_Offset (I - Item'First + 1)) :=
+              Character'Pos (Item (I));
+         end loop;
+         return Result;
+      end Bytes;
+
+      -----------
+      -- Chord --
+      -----------
+
+      procedure Chord (Code : Word) is
+      begin
+         Root.Inject (Key_Event, Code, Rose.Keys.Control + Rose.Keys.Alt, 0);
+      end Chord;
+
+      -------------
+      -- Refused --
+      -------------
+
+      function Refused
+        (W      : Word;
+         At_End : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End)
+         return Boolean
+      is
+      begin
+         declare
+            Surface : Surface_Class := Bar.Create_Toolbar_Surface (W, At_End);
+         begin
+            Surface.Release;
+            return False;
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            return True;
+      end Refused;
+
+      -----------
+      -- Sized --
+      -----------
+
+      function Sized
+        (Surface : in out Surface_Class;
+         W, H    : Word)
+         return Boolean
+      is
+         Events : Rose.Interfaces.Streams.Reader.Reader_Object'Class :=
+                    Surface.Events;
+         Buffer : Stream_Element_Array (1 .. Event_Bytes);
+         Last   : Stream_Element_Offset;
+         Got_W  : Word;
+         Got_H  : Word;
+      begin
+         for Event in 1 .. 8 loop
+            Events.Read (Buffer, Last);
+            exit when Last /= Buffer'Last;
+            if Word_At (Buffer, 1) = Size_Event
+              and then Word_At (Buffer, 5) = W
+              and then Word_At (Buffer, 9) = H
+            then
+               Surface.Get_Size (Got_W, Got_H);
+               return Got_W = W and then Got_H = H;
+            end if;
+         end loop;
+         return False;
+      end Sized;
+
+      -----------
+      -- Write --
+      -----------
+
+      procedure Write
+        (Directory : in out Directory_Class;
+         Name      : String;
+         Data      : String)
+      is
+         File : Rose.Interfaces.Files.Writable_File
+           .Writable_File_Object'Class := Directory.Create_File (Name);
+      begin
+         Tests.Files.Append (File, Bytes (Data));
+         Rose.Interfaces.Files.Writable_File.Client.Close
+           (Rose.Interfaces.Files.Writable_File.Client
+              .Writable_File_Client (File));
+      end Write;
+
+   begin
+      Settings.Open (Tests.Registry.Launch_Directory (In_Bank));
+      if Settings.Writable_Directory_Cap
+        = Rose.Capabilities.Null_Capability
+      then
+         return Fail ("no directory server");
+      end if;
+
+      declare
+         Toolbar : Directory_Class := Settings.Create_Directory ("toolbar");
+         Process : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class := Surfaces.Launch (In_Bank);
+      begin
+         Write (Toolbar, "edge", "bottom" & LF);
+         Write (Toolbar, "height", "24" & LF);
+
+         Rose.Interfaces.Screens.Test_Surface.Client.Open
+           (Root, Process.Published_Interface);
+         Start_Trellis
+           (Root.Surface_Cap, In_Bank, Served, Control,
+            Settings => Settings.Tree_Cap);
+
+         if Served = Rose.Capabilities.Null_Capability
+           or else Control = Rose.Capabilities.Null_Capability
+         then
+            Passed := Fail ("trellis didn't start for the toolbar");
+         else
+            Rose.Interfaces.Screens.Display.Client.Open (Display, Served);
+            Toolbar_Client.Open (Bar, Served);
+
+            declare
+               Root_Buffer  : Rose.Interfaces.Storage.Region_Access
+                 .Region_Access_Object'Class := Root.Get_Buffer;
+               Root_Address : constant System.Address :=
+                                Rose.Shared_Regions.Map (Root_Buffer);
+               Screen       : Pixel_Array
+                 with Import, Address => Root_Address;
+
+               A : Surface_Class := Display.Create_Surface (1, 1);
+               T : Surface_Class :=
+                     Bar.Create_Toolbar_Surface (Clock_Width, Right);
+               W, H : Word;
+            begin
+
+               --  Step 31: A is first alone, with the focus. T takes the
+               --  strip along the bottom, the settings' 24 pixels high and
+               --  as wide as it asked, at the right end; A has the rest
+               --  above it and its gutter, and keeps the focus (ADR 0058,
+               --  sections 1 and 2). The rest of the strip, and the gutter,
+               --  show the background.
+
+               T.Get_Size (W, H);
+               if not Next_Event (A, Focus_Event, 1, 0)
+                 or else not Sized (A, Width, Low_Tiles)
+               then
+                  Passed := Fail ("the strip didn't take the bottom");
+               elsif W /= Clock_Width or else H /= Low_Strip then
+                  Passed := Fail ("the toolbar surface's size is wrong");
+               else
+                  Draw (T, 0, 0, Clock_Width, Low_Strip, Drawn);
+                  Draw (A, 0, 0, Width, Low_Tiles, Other);
+                  if Screen (Width * Height - 1) /= Drawn
+                    or else Screen ((Height - Low_Strip) * Width
+                                    + Width - Clock_Width) /= Drawn
+                  then
+                     Passed := Fail ("the toolbar surface isn't bottom right");
+                  elsif Screen ((Height - 1) * Width + 10)
+                    /= Weave (10, Height - 1)
+                  then
+                     Passed := Fail ("the strip isn't the background");
+                  elsif Screen ((Low_Tiles + 1) * Width + 10)
+                    /= Weave (10, Low_Tiles + 1)
+                  then
+                     Passed := Fail ("the gutter isn't the background");
+                  elsif Screen ((Low_Tiles - 1) * Width + 10) /= Other then
+                     Passed := Fail ("the tile doesn't reach the gutter");
+                  end if;
+               end if;
+
+               --  Step 32: a key goes to A. A button going down over T
+               --  gives it the keys, and A loses the focus; T has the
+               --  pointer's events in its own pixels, and the next key.
+
+               if Passed then
+                  Root.Inject (Key_Event, 16#78#, 0, 0);
+                  Root.Inject (Pointer_Event, Width - 8, Height - 8, 1);
+                  Root.Inject (Pointer_Event, Width - 8, Height - 8, 0);
+                  Root.Inject (Key_Event, 16#79#, 0, 0);
+                  if not Next_Event (A, Key_Event, 16#78#, 0)
+                    or else not Next_Event (A, Focus_Event, 0, 0)
+                  then
+                     Passed := Fail ("the click didn't take A's focus");
+                  elsif not Next_Event (T, Focus_Event, 1, 0)
+                    or else not Next_Event
+                      (T, Pointer_Event, Clock_Width - 8, Low_Strip - 8)
+                    or else not Next_Event
+                      (T, Pointer_Event, Clock_Width - 8, Low_Strip - 8)
+                  then
+                     Passed := Fail ("the click didn't reach T");
+                  elsif not Next_Event (T, Key_Event, 16#79#, 0) then
+                     Passed := Fail ("the key didn't follow the click");
+                  end if;
+               end if;
+
+               --  Step 33: Ctrl+Alt+W asks T's client to close it, since T
+               --  has the keys. Ctrl+Alt+Down moves the focus on the
+               --  workspace, and gives the keys back to A.
+
+               if Passed then
+                  Chord (Character'Pos ('w'));
+                  Chord (Rose.Keys.Down);
+                  if not Next_Event (T, Close_Event, 0, 0) then
+                     Passed := Fail ("Ctrl+Alt+W didn't ask T to close");
+                  elsif not Next_Event (T, Focus_Event, 0, 0)
+                    or else not Next_Event (A, Focus_Event, 1, 0)
+                  then
+                     Passed := Fail ("Ctrl+Alt+Down didn't give A the keys");
+                  end if;
+               end if;
+
+               --  Step 34: a width of 0 is refused, as is one that the
+               --  strip hasn't room for. One that fits exactly goes at the
+               --  left end, and then the strip is full.
+
+               if Passed then
+                  if not Refused (0, Left) then
+                     Passed := Fail ("a width of 0 wasn't refused");
+                  elsif not Refused (Fill_Width + 1, Left) then
+                     Passed := Fail ("a width with no room wasn't refused");
+                  end if;
+               end if;
+
+               if Passed then
+                  declare
+                     L : Surface_Class :=
+                           Bar.Create_Toolbar_Surface (Fill_Width, Left);
+                  begin
+                     L.Get_Size (W, H);
+                     if W /= Fill_Width or else H /= Low_Strip then
+                        Passed := Fail ("the left surface's size is wrong");
+                     elsif not Refused (1, Right) then
+                        Passed := Fail ("a full strip took another");
+                     else
+                        Draw (L, 0, 0, Fill_Width, Low_Strip, Other);
+                        if Screen ((Height - 1) * Width) /= Other then
+                           Passed := Fail ("the left surface isn't left");
+                        end if;
+                     end if;
+
+                     --  Step 35: the settings change to 40 pixels along
+                     --  the top, and Ctrl+Alt+Q reads them again: the strip
+                     --  moves at once, T and L take its height, and A the
+                     --  rest below it (ADR 0058, section 5).
+
+                     if Passed then
+                        Toolbar.Delete_File ("edge");
+                        Toolbar.Delete_File ("height");
+                        Write (Toolbar, "edge", "top" & LF);
+                        Write (Toolbar, "height", "40" & LF);
+                        Chord (Character'Pos ('q'));
+                        if not Sized (T, Clock_Width, High_Strip)
+                          or else not Sized (L, Fill_Width, High_Strip)
+                          or else not Sized (A, Width, High_Tiles)
+                        then
+                           Passed := Fail ("a reload didn't move the strip");
+                        else
+                           Draw (T, 0, 0, Clock_Width, High_Strip, Drawn);
+                           Draw (A, 0, 0, Width, High_Tiles, Other);
+                           if Screen (Width - 1) /= Drawn then
+                              Passed := Fail ("the strip isn't at the top");
+                           elsif Screen ((High_Strip + Gutter) * Width)
+                             /= Other
+                           then
+                              Passed := Fail ("the tiles aren't below it");
+                           end if;
+                        end if;
+                     end if;
+
+                     --  Step 36: a new version takes over with the toolbar
+                     --  (format 8). T keeps its size and its place, and the
+                     --  keys stay with A.
+
+                     if Passed
+                       and then Tests.Registry.Replacer
+                         = Rose.Capabilities.Null_Capability
+                     then
+                        Ada.Text_IO.Put
+                          (" (toolbar not taken over: no Replacer)");
+                     elsif Passed then
+                        if not Replace_Trellis (Control) then
+                           Passed := Fail
+                             ("the new version didn't take the toolbar over");
+                        else
+                           T.Get_Size (W, H);
+                           Draw (T, 0, 0, Clock_Width, High_Strip, Other);
+                           Root.Inject (Key_Event, 16#7A#, 0, 0);
+                           if W /= Clock_Width or else H /= High_Strip then
+                              Passed := Fail ("the handover changed T's size");
+                           elsif Screen (Width - 1) /= Other then
+                              Passed := Fail ("the new version lost T");
+                           elsif not Next_Event (A, Key_Event, 16#7A#, 0) then
+                              Passed := Fail ("the handover moved the keys");
+                           end if;
+                        end if;
+                     end if;
+
+                     L.Release;
+                  end;
+               end if;
+
+               --  Step 37: when its last surface goes, the strip goes,
+               --  and A has the whole root again.
+
+               T.Release;
+               if Passed and then not Sized (A, Width, Height) then
+                  Passed := Fail ("the strip didn't go with its last surface");
+               end if;
+
+               A.Release;
+               Rose.Shared_Regions.Unmap (Root_Address);
+               Rose.Interfaces.Storage.Region_Access.Client.Close
+                 (Rose.Interfaces.Storage.Region_Access.Client
+                    .Region_Access_Client (Root_Buffer));
+            end;
+
+            Toolbar_Client.Close (Bar);
+            Rose.Interfaces.Screens.Display.Client.Close (Display);
+            Rose.System_Calls.Delete_Cap (Control);
+         end if;
+
+         Directory_Client.Close
+           (Directory_Client.Writable_Directory_Client (Toolbar));
+         Rose.Interfaces.Screens.Test_Surface.Client.Close (Root);
+         Rose.Interfaces.Processes.Process_Control.Client.Close
+           (Rose.Interfaces.Processes.Process_Control.Client
+              .Process_Control_Client (Process));
+      end;
+
+      Directory_Client.Close (Settings);
+      return Passed;
+   end Toolbar_Test;
 
    -----------
    -- Weave --
