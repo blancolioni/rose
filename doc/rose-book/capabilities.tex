@@ -192,7 +192,7 @@ A process capability is used to communicate with a running process.
 Its endpoints are:
 
 \begin{longtable}{@{}L{0.16}L{0.80}@{}}
-\caption{Process capability endpoints}\\
+\caption{Process capability endpoints}\label{process-endpoints}\\
 \toprule
 \textbf{Endpoint} & \textbf{Description} \\
 \midrule
@@ -402,7 +402,7 @@ The first handler attaches \code{Signalled} to the server, and a server with non
 
 Bits 0 to 7 are the named signals, each defined once, with its bit, in \code{Rose.Signals} (\adr{0006}, section 2; \issue{1075}).
 
-\begin{longtable}{@{}L{0.19}L{0.19}L{0.56}@{}}
+\begin{longtable}{@{}L{0.15}L{0.19}L{0.60}@{}}
 \caption{Named signals}\\
 \toprule
 \textbf{Signal} & \textbf{If not handled} & \textbf{Meaning} \\
@@ -412,14 +412,16 @@ Bits 0 to 7 are the named signals, each defined once, with its bit, in \code{Ros
 \textbf{Signal} & \textbf{If not handled} & \textbf{Meaning} \\
 \midrule
 \endhead
-\code{Interrupt} & end the process & Ctrl-C: stop what you are doing. \\
-\code{Terminate} & end the process & Please exit. \\
+\code{Interrupt} & end the process & Ctrl-C: stop what you are doing. It is urgent: it cuts short a call that the process is waiting in. \\
+\code{Terminate} & end the process & Please exit. A process that handles it finishes what it is doing, tidies up and exits. \\
 \code{Stop} & suspend the process & Ctrl-Z. Not sent yet (\issue{1622}). \\
 \code{Restored} & ignore & The process has been restored. Not sent yet (\issue{1077}). \\
 \bottomrule
 \end{longtable}
 
 The other named bits are reserved.
+A process that handles \code{Interrupt} needn't exit: it can give up what it was doing and carry on, as a shell goes back to its prompt.
+Ending a process that won't exit is not a signal: it is the Kill endpoint of its process capability (Table~\ref{process-endpoints}), which the process can't see, handle or refuse (\adr{0006}, section 3).
 
 \begin{itemize}
 \item \textbf{A process says which named signals it handles} with the meta capability's Handle Signal endpoint, whose capability init grants for \code{handle-signal}.
