@@ -6,11 +6,24 @@ with Ada.Strings.Unbounded;
 with Rose.UI.Css_Parser;
 with Rose.UI.Default_Stylesheet;
 with Rose.UI.Html;
+with Rose.UI.Layout;
 
 package body Rose.UI.Pages is
 
+   use Rose.UI.Boxes;
    use Rose.UI.Documents;
    use Rose.UI.Styles;
+
+   Max_Damage : constant := 32;
+   --  The most rectangles that damage keeps apart.
+
+   procedure Add_Damage (Item : in out Page; Area : Rectangle);
+   --  Add Area, cut to the page, to its damage.
+
+   procedure Changed (Item : in out Page; Node : Node_Id);
+   --  Lay the page out again, if it has a size, after a change to Node
+   --  and its descendants, or to the whole page if Node is No_Node, and
+   --  damage what moved or changed.
 
    function Directory_Of (Path : String) return String;
    --  The directory of the file Path, or "" if Path has no "/".
@@ -32,6 +45,10 @@ package body Rose.UI.Pages is
    function Read_File (Path : String) return String;
    --  The contents of the file Path. Raises Name_Error, Use_Error or
    --  Device_Error if it can't be read.
+
+   function Is_Within (Doc : Document; Node, Ancestor : Node_Id)
+      return Boolean;
+   --  Node is Ancestor or one of its descendants.
 
    procedure Restyle (Item : in out Page; Node : Node_Id);
    --  Compute the style of Node and its descendants again.
@@ -56,7 +73,111 @@ package body Rose.UI.Pages is
         (Node, Class_Attribute,
          (if Classes = "" then Name else Classes & " " & Name));
       Restyle (Item, Node);
+      Changed (Item, Node);
    end Add_Class;
+
+   ----------------
+   -- Add_Damage --
+   ----------------
+
+   procedure Add_Damage (Item : in out Page; Area : Rectangle) is
+      Cut : constant Rectangle :=
+        Intersection (Area, (0, 0, Item.Width, Item.Height));
+   begin
+      if Is_Empty (Cut) then
+         return;
+      end if;
+
+      for Old of Item.Damage loop
+         if Intersection (Old, Cut) = Cut then
+            return;
+         end if;
+      end loop;
+
+      declare
+         Index : Positive := 1;
+      begin
+         while Index <= Item.Damage.Last_Index loop
+            if Intersection (Item.Damage (Index), Cut) = Item.Damage (Index)
+            then
+               Item.Damage.Delete (Index);
+            else
+               Index := Index + 1;
+            end if;
+         end loop;
+      end;
+
+      if Natural (Item.Damage.Length) >= Max_Damage then
+         declare
+            All_Of : Rectangle := Cut;
+         begin
+            for Old of Item.Damage loop
+               All_Of := Union (All_Of, Old);
+            end loop;
+            Item.Damage.Clear;
+            Item.Damage.Append (All_Of);
+         end;
+      else
+         Item.Damage.Append (Cut);
+      end if;
+   end Add_Damage;
+
+   ---------
+   -- Box --
+   ---------
+
+   function Box
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.UI.Boxes.Box
+   is
+   begin
+      if not Item.Laid_Out or else Integer (Node) > Item.Boxes.Last_Index
+      then
+         return (others => <>);
+      end if;
+      return Item.Boxes (Positive (Node));
+   end Box;
+
+   -------------
+   -- Changed --
+   -------------
+
+   procedure Changed (Item : in out Page; Node : Node_Id) is
+   begin
+      if not Item.Laid_Out then
+         return;
+      end if;
+
+      declare
+         Old : constant Box_List := Item.Boxes;
+      begin
+         Rose.UI.Layout.Lay_Out
+           (Item.Doc, Item.Styles, Item.Width, Item.Height, Item.Boxes);
+
+         if Node = No_Node then
+            Add_Damage (Item, (0, 0, Item.Width, Item.Height));
+            return;
+         end if;
+
+         for N in 1 .. Item.Boxes.Last_Index loop
+            if N > Old.Last_Index
+              or else Old (N) /= Item.Boxes (N)
+              or else Is_Within (Item.Doc, Node_Id (N), Node)
+            then
+               if N <= Old.Last_Index then
+                  Add_Damage
+                    (Item,
+                     Rose.UI.Layout.Screen_Box (Item.Doc, Old, Node_Id (N)));
+               end if;
+               Add_Damage
+                 (Item,
+                  Rose.UI.Layout.Screen_Box
+                    (Item.Doc, Item.Boxes, Node_Id (N)));
+            end if;
+         end loop;
+      end;
+   end Changed;
 
    ------------------
    -- Directory_Of --
@@ -81,6 +202,23 @@ package body Rose.UI.Pages is
       return (Element => Item.Doc'Access);
    end Doc;
 
+   ----------------
+   -- Element_At --
+   ----------------
+
+   function Element_At
+     (Item : Page;
+      X, Y : Integer)
+      return Rose.UI.Documents.Node_Id
+   is
+   begin
+      if not Item.Laid_Out then
+         return No_Node;
+      end if;
+      return Rose.UI.Layout.Element_At
+        (Item.Doc, Item.Styles, Item.Boxes, X, Y);
+   end Element_At;
+
    -------------------
    -- Element_By_Id --
    -------------------
@@ -93,6 +231,33 @@ package body Rose.UI.Pages is
    begin
       return Item.Doc.Element_By_Id (Id);
    end Element_By_Id;
+
+   ------------
+   -- Height --
+   ------------
+
+   function Height (Item : Page) return Natural is
+   begin
+      return Item.Height;
+   end Height;
+
+   ---------------
+   -- Is_Within --
+   ---------------
+
+   function Is_Within (Doc : Document; Node, Ancestor : Node_Id)
+      return Boolean
+   is
+      Current : Node_Id := Node;
+   begin
+      while Current /= No_Node loop
+         if Current = Ancestor then
+            return True;
+         end if;
+         Current := Doc.Parent (Current);
+      end loop;
+      return False;
+   end Is_Within;
 
    ----------
    -- Join --
@@ -227,6 +392,9 @@ package body Rose.UI.Pages is
       end loop;
 
       Restyle (Item, Doc.Root);
+      Item.Boxes.Clear;
+      Item.Damage.Clear;
+      Changed (Item, No_Node);
    end Load_Document;
 
    -----------------
@@ -319,6 +487,7 @@ package body Rose.UI.Pages is
 
       Item.Doc.Set_Attribute (Node, Class_Attribute, To_String (Result));
       Restyle (Item, Node);
+      Changed (Item, Node);
    end Remove_Class;
 
    -------------
@@ -349,6 +518,67 @@ package body Rose.UI.Pages is
       end loop;
    end Restyle;
 
+   ----------------
+   -- Screen_Box --
+   ----------------
+
+   function Screen_Box
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.UI.Boxes.Rectangle
+   is
+   begin
+      if not Item.Laid_Out then
+         return Empty;
+      end if;
+      return Rose.UI.Layout.Screen_Box (Item.Doc, Item.Boxes, Node);
+   end Screen_Box;
+
+   ------------
+   -- Scroll --
+   ------------
+
+   procedure Scroll
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      X, Y : Integer)
+   is
+   begin
+      if not Item.Laid_Out or else not Item.Boxes (Positive (Node)).Clips
+      then
+         return;
+      end if;
+
+      declare
+         Old_X : constant Natural := Item.Boxes (Positive (Node)).Scroll_X;
+         Old_Y : constant Natural := Item.Boxes (Positive (Node)).Scroll_Y;
+      begin
+         Rose.UI.Layout.Scroll_To (Item.Boxes, Node, X, Y);
+         if Item.Boxes (Positive (Node)).Scroll_X /= Old_X
+           or else Item.Boxes (Positive (Node)).Scroll_Y /= Old_Y
+         then
+            Add_Damage (Item, Screen_Box (Item, Node));
+         end if;
+      end;
+   end Scroll;
+
+   --------------
+   -- Set_Size --
+   --------------
+
+   procedure Set_Size
+     (Item   : in out Page;
+      Width  : Natural;
+      Height : Natural)
+   is
+   begin
+      Item.Width := Width;
+      Item.Height := Height;
+      Item.Laid_Out := True;
+      Item.Damage.Clear;
+      Changed (Item, No_Node);
+   end Set_Size;
+
    ---------------
    -- Set_State --
    ---------------
@@ -366,8 +596,23 @@ package body Rose.UI.Pages is
          States (Which) := On;
          Item.States.Replace_Element (Positive (Node), States);
          Restyle (Item, Node);
+         Changed (Item, Node);
       end if;
    end Set_State;
+
+   --------------
+   -- Set_Text --
+   --------------
+
+   procedure Set_Text
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      Text : String)
+   is
+   begin
+      Item.Doc.Set_Text (Node, Text);
+      Changed (Item, Node);
+   end Set_Text;
 
    -----------
    -- State --
@@ -396,6 +641,19 @@ package body Rose.UI.Pages is
       return Item.Styles (Positive (Node));
    end Style;
 
+   -----------------
+   -- Take_Damage --
+   -----------------
+
+   procedure Take_Damage
+     (Item   : in out Page;
+      Damage : out Rose.UI.Boxes.Rectangle_List)
+   is
+   begin
+      Damage := Item.Damage;
+      Item.Damage.Clear;
+   end Take_Damage;
+
    --------------
    -- Warnings --
    --------------
@@ -404,5 +662,14 @@ package body Rose.UI.Pages is
    begin
       return Item.Warnings;
    end Warnings;
+
+   -----------
+   -- Width --
+   -----------
+
+   function Width (Item : Page) return Natural is
+   begin
+      return Item.Width;
+   end Width;
 
 end Rose.UI.Pages;

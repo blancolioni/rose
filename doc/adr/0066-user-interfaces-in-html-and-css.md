@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-16
 - **Related:** #1668 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server: clients draw their own surfaces), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0059](0059-scripted-layouts.md) (trellis never evaluates a client's text), [ADR 0062](0062-library-roles.md) (library roles), #1554 (line editing)
-- **Amended by:** #1671, where a page may say that it is UTF-8 and name its language, an image may have a text alternative, and the subset of CSS has `auto`, `none` and `currentcolor` where CSS gives them (sections 2 and 3)
+- **Amended by:** #1671, where a page may say that it is UTF-8 and name its language, an image may have a text alternative, and the subset of CSS has `auto`, `none` and `currentcolor` where CSS gives them (sections 2 and 3); #1673, where layout is simpler than CSS's in four places (section 3)
 
 ## Context
 
@@ -95,6 +95,13 @@ Amended by #1671. Some properties need a keyword that CSS gives them, so the sub
 - **`auto`** for `width`, `height`, `min-width`, `min-height`, `flex-basis` and the margins. It is their initial value, and `margin: auto` is how a flex item is centred or pushed to one end.
 - **`none`** for `max-width` and `max-height`, their initial value.
 - **`currentcolor`** as a colour: the element's own `color`. It is what `border` gives a border whose colour it doesn't name.
+
+Amended by #1673. Layout is simpler than CSS's in four places, each of which a page can work around:
+
+- **Controls are boxes in the lines of text,** as `display: inline-block` makes them in CSS, since the subset has no `inline-block`. A button and a field side by side are on one line, and `display: flex` makes any element a block.
+- **Inline elements have no box of their own.** The margins, borders and padding of `<span>`, `<b>`, `<i>` and `<label>` are ignored, and their text is centred on the line with the controls beside it.
+- **Margins don't collapse.** Two blocks one above the other are as far apart as both their margins.
+- **A flex item's minimum size is its `min-width` or `min-height`, or 0,** where CSS's is its content's smallest size. An item shrinks until it reaches its minimum, and its text may then be cut.
 
 ### 4. Handlers are connected by name, never by script
 

@@ -259,6 +259,21 @@ package body Rose.UI.Documents is
    end Set_Attribute;
 
    --------------
+   -- Set_Text --
+   --------------
+
+   procedure Set_Text
+     (Doc  : in out Document;
+      Node : Node_Id;
+      Text : String)
+   is
+      Item : Node_Record := Doc.Nodes (Node);
+   begin
+      Item.Text := To_Unbounded_String (Text);
+      Doc.Nodes.Replace_Element (Node, Item);
+   end Set_Text;
+
+   --------------
    -- Tag_Name --
    --------------
 

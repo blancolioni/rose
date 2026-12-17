@@ -168,6 +168,13 @@ package Rose.UI.Documents is
    --  Give Node the attribute, with Value, which is "" for a boolean
    --  attribute. An id must not be another element's.
 
+   procedure Set_Text
+     (Doc  : in out Document;
+      Node : Node_Id;
+      Text : String)
+     with Pre => not Is_Element (Doc, Node);
+   --  Replace the text of the text node Node with Text, which is UTF-8.
+
 private
 
    use Ada.Strings.Unbounded;
