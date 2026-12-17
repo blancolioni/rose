@@ -112,6 +112,19 @@ package Rose.UI.Boxes is
    function Max_Scroll_X (Item : Box) return Natural;
    function Max_Scroll_Y (Item : Box) return Natural;
 
+   Min_Thumb : constant := 8;
+   --  The shortest thumb of a scroll bar.
+
+   function Vertical_Track (Item : Box) return Rectangle;
+   function Vertical_Thumb (Item : Box) return Rectangle;
+   function Horizontal_Track (Item : Box) return Rectangle;
+   function Horizontal_Thumb (Item : Box) return Rectangle;
+   --  Where a scroll bar's track is, and where its thumb is drawn in it,
+   --  as Border_Box is, before any element around this one scrolls.
+   --  Empty if the element hasn't that scroll bar. A thumb is as long, of
+   --  the track, as the client box is of the contents, but at least
+   --  Min_Thumb, and as far along it as the element is scrolled.
+
    package Box_Vectors is
      new Ada.Containers.Vectors (Positive, Box);
 

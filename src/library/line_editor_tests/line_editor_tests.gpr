@@ -25,6 +25,8 @@ project Line_Editor_Tests is
       for Switches ("line_editor_fakes.adb") use Checked;
       for Switches ("rose-line_editors.ads") use Checked;
       for Switches ("rose-line_editors.adb") use Checked;
+      for Switches ("rose-line_editors-lines.ads") use Checked;
+      for Switches ("rose-line_editors-lines.adb") use Checked;
       for Switches ("test_script_runner.adb") use Checked;
       for Switches ("rose-script_runners.ads") use Checked;
       for Switches ("rose-script_runners.adb") use Checked;

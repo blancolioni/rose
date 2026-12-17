@@ -3,6 +3,7 @@ with Ada.Unchecked_Deallocation;
 
 with Rose.Interfaces.Streams.Writer;
 with Rose.Keys;
+with Rose.Line_Editors.Lines;
 with Rose.Words;
 
 package body Rose.Line_Editors is
@@ -18,24 +19,20 @@ package body Rose.Line_Editors is
    --  The keys, as Read_Key gives them: a control character for Ctrl
    --  with a letter (ADR 0011), Return as a line feed, and Backspace as
    --  Ctrl-H (Rose.Keys). Some terminals send DEL for Backspace, so it
-   --  rubs out too; the Delete key is a named key.
+   --  rubs out too; the Delete key is a named key. The keys that edit the
+   --  line are Rose.Line_Editors.Lines's (#1675); these are the rest, and
+   --  the ones that a search reads.
 
-   Ctrl_A          : constant Rose.Words.Word := 1;
-   Ctrl_C          : constant Rose.Words.Word := 3;
-   Ctrl_D          : constant Rose.Words.Word := 4;
-   Ctrl_E          : constant Rose.Words.Word := 5;
-   Ctrl_G          : constant Rose.Words.Word := 7;
-   Backspace       : constant Rose.Words.Word := 8;
-   Tab             : constant Rose.Words.Word := 9;
-   Line_Feed       : constant Rose.Words.Word := 10;
-   Carriage_Return : constant Rose.Words.Word := 13;
-   Ctrl_N          : constant Rose.Words.Word := 14;
-   Ctrl_P          : constant Rose.Words.Word := 16;
-   Ctrl_R          : constant Rose.Words.Word := 18;
-   Ctrl_U          : constant Rose.Words.Word := 21;
-   Ctrl_W          : constant Rose.Words.Word := 23;
-   Escape          : constant Rose.Words.Word := 27;
-   DEL             : constant Rose.Words.Word := 127;
+   Ctrl_C    : constant Rose.Words.Word := 3;
+   Ctrl_D    : constant Rose.Words.Word := 4;
+   Ctrl_G    : constant Rose.Words.Word := 7;
+   Backspace : constant Rose.Words.Word := 8;
+   Tab       : constant Rose.Words.Word := 9;
+   Ctrl_N    : constant Rose.Words.Word := 14;
+   Ctrl_P    : constant Rose.Words.Word := 16;
+   Ctrl_R    : constant Rose.Words.Word := 18;
+   Escape    : constant Rose.Words.Word := 27;
+   DEL       : constant Rose.Words.Word := 127;
 
    BS : constant Character := Character'Val (8);
    LF : constant Character := Character'Val (10);
@@ -85,9 +82,7 @@ package body Rose.Line_Editors is
 
    type Editor_State is
       record
-         Line          : String (1 .. Max_Line_Length);
-         Last          : Natural := 0;
-         Cursor        : Natural := 0;
+         Edited        : Lines.Line_Buffer (Max_Line_Length);
          Tabs          : Natural := 0;
          Prompt        : String (1 .. Max_Prompt_Length);
          Prompt_Last   : Natural := 0;
@@ -101,15 +96,27 @@ package body Rose.Line_Editors is
          Failed        : Boolean := False;
          Before_Cursor : Natural := 0;
       end record;
-   --  The line typed so far, Line (1 .. Last), with the cursor after
-   --  Line (Cursor), and how many times Tab has been pressed since the
-   --  last other key. Lead_Length characters are shown before the line:
-   --  the prompt, or the search's while one is shown.
+   --  The line typed so far, and its cursor (Rose.Line_Editors.Lines), and
+   --  how many times Tab has been pressed since the last other key.
+   --  Lead_Length characters are shown before the line: the prompt, or
+   --  the search's while one is shown.
    --
    --  Position is the line of the history being shown, or Count + 1 for
    --  the line being typed. While Searching, Search (1 .. Search_Last) is
    --  the text to find, Found the newest line that has it, or 0 before
    --  one is found, and Failed tells whether the last key found none.
+
+   function Line_Of (State : Editor_State) return String
+   is (Lines.Text (State.Edited));
+   --  The line typed so far, indexed from 1.
+
+   function Last_Of (State : Editor_State) return Natural
+   is (Lines.Length (State.Edited));
+   --  The length of the line.
+
+   function Cursor_Of (State : Editor_State) return Natural
+   is (Lines.Cursor (State.Edited));
+   --  The cursor is after Line_Of (State) (1 .. Cursor_Of (State)).
 
    type Key_Action is (Keep_Reading, Run_Line, Cancel_Line, End_Input);
    --  What a key asks the front end to do next.
@@ -257,10 +264,6 @@ package body Rose.Line_Editors is
       Cursor   : Natural);
    --  Show the prompt and Text, with the cursor after Text (Cursor).
 
-   function Word_Start (State : Editor_State) return Natural;
-   --  Where the word before the cursor starts, for Ctrl-W: after the last
-   --  space before it, skipping the spaces just before the cursor.
-
    --------------------
    -- Add_To_History --
    --------------------
@@ -325,15 +328,15 @@ package body Rose.Line_Editors is
       State       : in out Editor_State)
    is
       Count : constant Natural :=
-                Interpreter.Complete (State.Line (1 .. State.Last),
-                                      State.Cursor);
+                Interpreter.Complete (Line_Of (State),
+                                      Cursor_Of (State));
       Start : Natural;
    begin
       if Count = 0 then
          return;
       end if;
 
-      Start := Natural'Min (Interpreter.Completion_Start, State.Cursor);
+      Start := Natural'Min (Interpreter.Completion_Start, Cursor_Of (State));
 
       if Count = 1 then
          Replace_Word
@@ -371,7 +374,7 @@ package body Rose.Line_Editors is
             end;
          end loop;
 
-         if Prefix_Last > State.Cursor - Start then
+         if Prefix_Last > Cursor_Of (State) - Start then
             Replace_Word (Terminal, State, Start, Prefix (1 .. Prefix_Last));
          elsif State.Tabs >= 2 then
             List_Candidates (Terminal, Interpreter, State, Count);
@@ -418,9 +421,7 @@ package body Rose.Line_Editors is
       end if;
 
       Move_To (Terminal, State, From);
-      State.Line (From + 1 .. State.Last - Count) :=
-        State.Line (From + Count + 1 .. State.Last);
-      State.Last := State.Last - Count;
+      Lines.Delete (State.Edited, From, Count);
       Draw_Tail (Terminal, State, Count);
    end Delete;
 
@@ -435,9 +436,9 @@ package body Rose.Line_Editors is
    is
    begin
       Put (Terminal,
-           State.Line (State.Cursor + 1 .. State.Last)
+           Line_Of (State) (Cursor_Of (State) + 1 .. Last_Of (State))
            & (1 .. Erased => ' '));
-      Back (Terminal, State.Last - State.Cursor + Erased);
+      Back (Terminal, Last_Of (State) - Cursor_Of (State) + Erased);
    end Draw_Tail;
 
    ----------
@@ -481,24 +482,12 @@ package body Rose.Line_Editors is
          return;
       end if;
 
-      if Key = Rose.Keys.Left then
-         if State.Cursor > 0 then
-            Move_To (Terminal, State, State.Cursor - 1);
-         end if;
-      elsif Key = Rose.Keys.Right then
-         if State.Cursor < State.Last then
-            Move_To (Terminal, State, State.Cursor + 1);
-         end if;
-      elsif Key = Rose.Keys.Home or else Key = Ctrl_A then
-         Move_To (Terminal, State, 0);
-      elsif Key = Rose.Keys.End_Key or else Key = Ctrl_E then
-         Move_To (Terminal, State, State.Last);
-      elsif Key = Rose.Keys.Up or else Key = Ctrl_P then
+      if Key = Rose.Keys.Up or else Key = Ctrl_P then
          if State.Position > 1 then
             if State.Position = Newest then
-               State.History.Typed (1 .. State.Last) :=
-                 State.Line (1 .. State.Last);
-               State.History.Typed_Last := State.Last;
+               State.History.Typed (1 .. Last_Of (State)) :=
+                 Line_Of (State);
+               State.History.Typed_Last := Last_Of (State);
             end if;
             Recall (Terminal, State, State.Position - 1);
          end if;
@@ -506,50 +495,26 @@ package body Rose.Line_Editors is
          if State.Position < Newest then
             Recall (Terminal, State, State.Position + 1);
          end if;
-      elsif Key = Rose.Keys.Delete then
-         if State.Cursor < State.Last then
-            Delete (Terminal, State, State.Cursor, 1);
-         end if;
-      elsif Rose.Keys.Is_Named (Key) then
-         null;
-      elsif Key in 32 .. 126 then
-         if (Modifiers and Rose.Keys.Control) = 0 then
-            Insert (Terminal, State, (1 => Character'Val (Key)));
-         end if;
-      elsif Key = Line_Feed or else Key = Carriage_Return then
-         Action := Run_Line;
-      elsif Key = Backspace or else Key = DEL then
-         if State.Cursor > 0 then
-            Delete (Terminal, State, State.Cursor - 1, 1);
-         end if;
-      elsif Key = Ctrl_U then
-         Delete (Terminal, State, 0, State.Cursor);
-      elsif Key = Ctrl_W then
-         declare
-            Start : constant Natural := Word_Start (State);
-         begin
-            Delete (Terminal, State, Start, State.Cursor - Start);
-         end;
       elsif Key = Ctrl_R then
 
          --  The line being typed is kept, as Up keeps it, so that Down
          --  brings it back after a line that was found.
 
          if State.Position = Newest then
-            State.History.Typed (1 .. State.Last) :=
-              State.Line (1 .. State.Last);
-            State.History.Typed_Last := State.Last;
+            State.History.Typed (1 .. Last_Of (State)) :=
+              Line_Of (State);
+            State.History.Typed_Last := Last_Of (State);
          end if;
-         State.History.Before (1 .. State.Last) :=
-           State.Line (1 .. State.Last);
-         State.History.Before_Last := State.Last;
-         State.Before_Cursor := State.Cursor;
+         State.History.Before (1 .. Last_Of (State)) :=
+           Line_Of (State);
+         State.History.Before_Last := Last_Of (State);
+         State.Before_Cursor := Cursor_Of (State);
          State.Searching := True;
          State.Search_Last := 0;
          State.Found := 0;
          State.Failed := False;
          Show (Terminal, State, Search_Lead (State),
-               State.Line (1 .. State.Last), State.Cursor);
+               Line_Of (State), Cursor_Of (State));
       elsif Key = Ctrl_C then
          Action := Cancel_Line;
       elsif Key = Ctrl_D then
@@ -558,9 +523,59 @@ package body Rose.Line_Editors is
          --  typed doesn't end the input. It isn't a line break either,
          --  since the line isn't given to anything until Return.
 
-         if State.Last = 0 then
+         if Last_Of (State) = 0 then
             Action := End_Input;
          end if;
+      else
+         declare
+            Command   : constant Lines.Command :=
+              Lines.Command_Of (Key, Modifiers);
+            At_Cursor : constant Natural := Cursor_Of (State);
+         begin
+            case Command is
+               when Lines.No_Command =>
+                  null;
+
+               --  Only printable ASCII goes in the line, until the console
+               --  is a stream of code points (#140).
+
+               when Lines.Insert_Character =>
+                  if Key in 32 .. 126 then
+                     Insert (Terminal, State, (1 => Character'Val (Key)));
+                  end if;
+               when Lines.Move_Left =>
+                  Move_To (Terminal, State,
+                           Lines.Previous (State.Edited, At_Cursor));
+               when Lines.Move_Right =>
+                  Move_To (Terminal, State,
+                           Lines.Next (State.Edited, At_Cursor));
+               when Lines.Move_Home =>
+                  Move_To (Terminal, State, 0);
+               when Lines.Move_End =>
+                  Move_To (Terminal, State, Last_Of (State));
+               when Lines.Delete_Back =>
+                  declare
+                     Start : constant Natural :=
+                       Lines.Previous (State.Edited, At_Cursor);
+                  begin
+                     Delete (Terminal, State, Start, At_Cursor - Start);
+                  end;
+               when Lines.Delete_Forward =>
+                  Delete (Terminal, State, At_Cursor,
+                          Lines.Next (State.Edited, At_Cursor) - At_Cursor);
+               when Lines.Delete_To_Start =>
+                  Delete (Terminal, State, 0, At_Cursor);
+               when Lines.Delete_Word =>
+                  declare
+                     Start : constant Natural :=
+                       Lines.Word_Start (State.Edited);
+                  begin
+                     Delete (Terminal, State, Start, At_Cursor - Start);
+                  end;
+               when Lines.Accept_Line =>
+                  Action := Run_Line;
+            end case;
+         end;
       end if;
    end Edit;
 
@@ -577,8 +592,8 @@ package body Rose.Line_Editors is
       if State.Found > 0 then
          State.Position := State.Found;
       end if;
-      Show_Prompt (Terminal, State, State.Line (1 .. State.Last),
-                   State.Cursor);
+      Show_Prompt (Terminal, State, Line_Of (State),
+                   Cursor_Of (State));
    end End_Search;
 
    -------------
@@ -646,20 +661,15 @@ package body Rose.Line_Editors is
       State    : in out Editor_State;
       Text     : String)
    is
-      Count     : constant Natural :=
-                    Natural'Min (Text'Length, Max_Line_Length - State.Last);
-      At_Cursor : constant Natural := State.Cursor;
+      At_Cursor : constant Natural := Cursor_Of (State);
+      Count     : Natural;
    begin
+      Lines.Insert (State.Edited, Text);
+      Count := Cursor_Of (State) - At_Cursor;
       if Count = 0 then
          return;
       end if;
 
-      State.Line (At_Cursor + Count + 1 .. State.Last + Count) :=
-        State.Line (At_Cursor + 1 .. State.Last);
-      State.Line (At_Cursor + 1 .. At_Cursor + Count) :=
-        Text (Text'First .. Text'First + Count - 1);
-      State.Last := State.Last + Count;
-      State.Cursor := At_Cursor + Count;
       Put (Terminal, Text (Text'First .. Text'First + Count - 1));
       Draw_Tail (Terminal, State, 0);
    end Insert;
@@ -701,7 +711,8 @@ package body Rose.Line_Editors is
 
       --  The list starts below the whole line, wherever the cursor is.
 
-      Put (Terminal, State.Line (State.Cursor + 1 .. State.Last) & LF);
+      Put (Terminal,
+           Line_Of (State) (Cursor_Of (State) + 1 .. Last_Of (State)) & LF);
       for Index in 1 .. Count loop
          declare
             Candidate : constant String := Interpreter.Candidate (Index);
@@ -718,8 +729,8 @@ package body Rose.Line_Editors is
       end loop;
 
       Put (Terminal, State.Prompt (1 .. State.Prompt_Last));
-      Put (Terminal, State.Line (1 .. State.Last));
-      Back (Terminal, State.Last - State.Cursor);
+      Put (Terminal, Line_Of (State));
+      Back (Terminal, Last_Of (State) - Cursor_Of (State));
    end List_Candidates;
 
    -------------
@@ -732,12 +743,12 @@ package body Rose.Line_Editors is
       Position : Natural)
    is
    begin
-      if Position < State.Cursor then
-         Back (Terminal, State.Cursor - Position);
+      if Position < Cursor_Of (State) then
+         Back (Terminal, Cursor_Of (State) - Position);
       else
-         Put (Terminal, State.Line (State.Cursor + 1 .. Position));
+         Put (Terminal, Line_Of (State) (Cursor_Of (State) + 1 .. Position));
       end if;
-      State.Cursor := Position;
+      Lines.Move_To (State.Edited, Position);
    end Move_To;
 
    ---------
@@ -805,14 +816,15 @@ package body Rose.Line_Editors is
       --  Only the part after what is already typed is redrawn, so that a
       --  completion that extends the word just adds to it.
 
-      while Start + Same < State.Cursor
+      while Start + Same < Cursor_Of (State)
         and then Same < Text'Length
-        and then State.Line (Start + Same + 1) = Text (Text'First + Same)
+        and then Line_Of (State) (Start + Same + 1) = Text (Text'First + Same)
       loop
          Same := Same + 1;
       end loop;
 
-      Delete (Terminal, State, Start + Same, State.Cursor - (Start + Same));
+      Delete (Terminal, State, Start + Same,
+              Cursor_Of (State) - (Start + Same));
       Insert (Terminal, State, Text (Text'First + Same .. Text'Last));
    end Replace_Word;
 
@@ -843,8 +855,7 @@ package body Rose.Line_Editors is
          end;
          Put (Terminal, State.Prompt (1 .. State.Prompt_Last));
          State.Lead_Length := State.Prompt_Last;
-         State.Last := 0;
-         State.Cursor := 0;
+         Lines.Clear (State.Edited);
          State.Tabs := 0;
          State.Position := State.History.Count + 1;
          State.Searching := False;
@@ -864,7 +875,7 @@ package body Rose.Line_Editors is
          --  Whatever is written next goes after the whole line, wherever
          --  the cursor was in it.
 
-         Move_To (Terminal, State, State.Last);
+         Move_To (Terminal, State, Last_Of (State));
 
          case Action is
             when Keep_Reading =>
@@ -872,9 +883,8 @@ package body Rose.Line_Editors is
 
             when Run_Line =>
                Put (Terminal, (1 => LF));
-               Add_To_History (State.History, State.Line (1 .. State.Last));
-               Result :=
-                 Execute (Terminal, Interpreter, State.Line (1 .. State.Last));
+               Add_To_History (State.History, Line_Of (State));
+               Result := Execute (Terminal, Interpreter, Line_Of (State));
                exit when Result = Finished;
                In_Form := Result = More;
 
@@ -930,7 +940,7 @@ package body Rose.Line_Editors is
             end;
          else
             Show (Terminal, State, Search_Lead (State),
-                  State.Line (1 .. State.Last), State.Cursor);
+                  Line_Of (State), Cursor_Of (State));
          end if;
       end Show_Found;
 
@@ -1020,17 +1030,15 @@ package body Rose.Line_Editors is
       Text     : String;
       Cursor   : Natural)
    is
-      Shown  : constant Natural := State.Lead_Length + State.Last;
+      Shown  : constant Natural := State.Lead_Length + Last_Of (State);
       Length : constant Natural := Lead'Length + Text'Length;
       Blanks : constant Natural :=
                  (if Shown > Length then Shown - Length else 0);
    begin
-      Back (Terminal, State.Lead_Length + State.Cursor);
+      Back (Terminal, State.Lead_Length + Cursor_Of (State));
       Put (Terminal, Lead & Text & (1 .. Blanks => ' '));
       Back (Terminal, Blanks + Text'Length - Cursor);
-      State.Line (1 .. Text'Length) := Text;
-      State.Last := Text'Length;
-      State.Cursor := Cursor;
+      Lines.Set (State.Edited, Text, Cursor);
       State.Lead_Length := Lead'Length;
    end Show;
 
@@ -1048,21 +1056,5 @@ package body Rose.Line_Editors is
       Show (Terminal, State, State.Prompt (1 .. State.Prompt_Last),
             Text, Cursor);
    end Show_Prompt;
-
-   ----------------
-   -- Word_Start --
-   ----------------
-
-   function Word_Start (State : Editor_State) return Natural is
-      Last : Natural := State.Cursor;
-   begin
-      while Last > 0 and then State.Line (Last) = ' ' loop
-         Last := Last - 1;
-      end loop;
-      while Last > 0 and then State.Line (Last) /= ' ' loop
-         Last := Last - 1;
-      end loop;
-      return Last;
-   end Word_Start;
 
 end Rose.Line_Editors;

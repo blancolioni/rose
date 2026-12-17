@@ -98,6 +98,14 @@ package Rose.UI.Layout is
    --  visibility: hidden isn't found, but its children may be. No_Node
    --  if there is none.
 
+   procedure Scroll_Offset
+     (Doc    : Rose.UI.Documents.Document;
+      Boxes  : Rose.UI.Boxes.Box_List;
+      Node   : Rose.UI.Documents.Node_Id;
+      DX, DY : out Integer);
+   --  How far the elements around Node that clip it have moved it by
+   --  scrolling: its box is drawn at Border_Box moved by DX, DY.
+
    procedure Scroll_To
      (Boxes : in out Rose.UI.Boxes.Box_List;
       Node  : Rose.UI.Documents.Node_Id;

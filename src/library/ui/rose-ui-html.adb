@@ -73,6 +73,14 @@ package body Rose.UI.Html is
    function Lower (Text : String) return String
      renames Ada.Characters.Handling.To_Lower;
 
+   procedure Read
+     (Doc    : in out Document;
+      Into   : Node_Id;
+      Text   : String;
+      Source : String);
+   --  Read Text into Doc: a whole page if Into is No_Node, otherwise a
+   --  fragment, as more content of Into.
+
    -------------
    -- Allowed --
    -------------
@@ -190,11 +198,43 @@ package body Rose.UI.Html is
       Source : String)
       return Rose.UI.Documents.Document
    is
-      Doc     : Document;
+      Doc : Document;
+   begin
+      Read (Doc, No_Node, Text, Source);
+      return Doc;
+   end Parse;
+
+   --------------------
+   -- Parse_Fragment --
+   --------------------
+
+   procedure Parse_Fragment
+     (Doc    : in out Rose.UI.Documents.Document;
+      Parent : Rose.UI.Documents.Node_Id;
+      Text   : String;
+      Source : String)
+   is
+      Copy : Document := Doc;
+   begin
+      Read (Copy, Parent, Text, Source);
+      Doc := Copy;
+   end Parse_Fragment;
+
+   ----------
+   -- Read --
+   ----------
+
+   procedure Read
+     (Doc    : in out Document;
+      Into   : Node_Id;
+      Text   : String;
+      Source : String)
+   is
       Pos     : Positive := Text'First;
       Line    : Positive := 1;
-      Current : Node_Id := No_Node;
-      --  The innermost element that is open, or No_Node outside <html>.
+      Current : Node_Id := Into;
+      --  The innermost element that is open: Into, or No_Node outside
+      --  <html> for a whole page.
 
       procedure Advance (Count : Positive := 1);
       --  Move past Count characters, counting the lines.
@@ -973,7 +1013,7 @@ package body Rose.UI.Html is
                Fail ("unknown element </" & Name & ">");
             elsif Is_Void (Kind) then
                Fail (Tag (Kind) & " has no end tag");
-            elsif Current = No_Node then
+            elsif Current = Into then
                Fail ("</" & Name & "> closes nothing");
             elsif Doc.Kind (Current) /= Kind then
                if Has_Ancestor (Kind) then
@@ -1159,7 +1199,7 @@ package body Rose.UI.Html is
          Skip_Space;
       end loop;
 
-      if Looking_At ("<!doctype") then
+      if Into = No_Node and then Looking_At ("<!doctype") then
          Advance (9);
          Skip_Space;
          if not Looking_At ("html") then
@@ -1190,9 +1230,11 @@ package body Rose.UI.Html is
          end if;
       end loop;
 
-      if Current /= No_Node then
+      if Current /= Into then
          Fail_At (Doc.Line (Current), Tag (Doc.Kind (Current))
                   & " is never closed");
+      elsif Into /= No_Node then
+         null;
       elsif Doc.Root = No_Node then
          Fail ("a page has an <html> element");
       elsif Doc.Child_Element (Doc.Root, Body_Element) = No_Node then
@@ -1200,7 +1242,6 @@ package body Rose.UI.Html is
       end if;
 
       Check_Labels;
-      return Doc;
-   end Parse;
+   end Read;
 
 end Rose.UI.Html;

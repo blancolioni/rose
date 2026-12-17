@@ -23,4 +23,19 @@ package Rose.UI.Html is
    --  name, or something that says what the string is. Raises Load_Error
    --  if Text isn't a page in the subset.
 
+   procedure Parse_Fragment
+     (Doc    : in out Rose.UI.Documents.Document;
+      Parent : Rose.UI.Documents.Node_Id;
+      Text   : String;
+      Source : String)
+     with Pre => Doc.Is_Element (Parent)
+     and then not Rose.UI.Documents.Is_Void (Doc.Kind (Parent))
+     and then not Rose.UI.Documents.Is_Raw_Text (Doc.Kind (Parent));
+   --  Read Text, a fragment of a page, as more content of the element
+   --  Parent, after what it has (ADR 0066, section 1, #1675): elements
+   --  and text, with the same rules as a page, as if they were written
+   --  at the end of Parent. Every element that the fragment opens, it
+   --  closes. Raises Load_Error, and leaves Doc as it was, if Text isn't
+   --  in the subset there, or if an id in it is already on the page.
+
 end Rose.UI.Html;

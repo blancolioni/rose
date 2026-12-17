@@ -2,7 +2,6 @@ with Ada.Exceptions;
 with Ada.IO_Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Strings.Fixed;
-with Ada.Strings.Unbounded;
 with Ada.Unchecked_Deallocation;
 
 with Rose.Images.QOI;
@@ -10,6 +9,7 @@ with Rose.Images.QOI;
 with Rose.UI.Css_Parser;
 with Rose.UI.Html;
 with Rose.UI.Library;
+with Rose.UI.Pages.Interaction;
 
 package body Rose.UI.Pages is
 
@@ -28,15 +28,6 @@ package body Rose.UI.Pages is
    procedure Free is
      new Ada.Unchecked_Deallocation (Raster, Raster_Access);
 
-   function Attribute_Number
-     (Doc       : Document;
-      Node      : Node_Id;
-      Attribute : Attribute_Kind;
-      Default   : Natural)
-      return Natural;
-   --  Node's attribute as a whole number, or Default if it hasn't it, or
-   --  it isn't one.
-
    procedure Clear_Rasters (Item : in out Page);
    --  Free the pixels of the page's images and canvases, and forget them.
 
@@ -50,14 +41,6 @@ package body Rose.UI.Pages is
 
    procedure New_Canvas (Item : in out Page; Node : Node_Id);
    --  White pixels for the <canvas> Node.
-
-   procedure Add_Damage (Item : in out Page; Area : Rectangle);
-   --  Add Area, cut to the page, to its damage.
-
-   procedure Changed (Item : in out Page; Node : Node_Id);
-   --  Lay the page out again, if it has a size, after a change to Node
-   --  and its descendants, or to the whole page if Node is No_Node, and
-   --  damage what moved or changed.
 
    function Directory_Of (Path : String) return String;
    --  The directory of the file Path, or "" if Path has no "/".
@@ -84,8 +67,36 @@ package body Rose.UI.Pages is
       return Boolean;
    --  Node is Ancestor or one of its descendants.
 
-   procedure Restyle (Item : in out Page; Node : Node_Id);
-   --  Compute the style of Node and its descendants again.
+   type Control_Kind is
+     (Any_Control, Button_Control, Text_Control, Area_Control,
+      Check_Control, Select_Control, Image_Control, Canvas_Control);
+   --  What a lookup by id wants.
+
+   procedure Dispatch (Item : in out Page'Class);
+   --  Give each pending event to its control's handler, if it has one.
+
+   procedure Forget_Removed (Item : in out Page);
+   --  After nodes are removed: forget the focus, the pointer's targets
+   --  and the pixels of what is no longer on the page.
+
+   procedure Grow (Item : in out Page);
+   --  Give each node that was added a place in the page's lists.
+
+   function Lookup
+     (Item : Page;
+      Id   : String;
+      Kind : Control_Kind)
+      return Node_Id;
+   --  The element whose id is Id, if it is a Kind control. Raises
+   --  Control_Error otherwise.
+
+   procedure Prepare
+     (Item     : in out Page;
+      From, To : Node_Id;
+      Source   : String;
+      Base     : String);
+   --  Read the stylesheets, style attributes, images and canvases of the
+   --  elements from From to To, and give them their first states.
 
    ---------------
    -- Add_Class --
@@ -156,6 +167,41 @@ package body Rose.UI.Pages is
       end if;
    end Add_Damage;
 
+   -----------------
+   -- Append_Html --
+   -----------------
+
+   procedure Append_Html
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      Html : String)
+   is
+      Old_Last : constant Node_Id := Item.Doc.Last_Node;
+      Previous : constant Node_Id := Item.Doc.Last_Child (Node);
+   begin
+      Rose.UI.Html.Parse_Fragment (Item.Doc, Node, Html, "fragment");
+      Grow (Item);
+
+      begin
+         Prepare (Item, Old_Last + 1, Item.Doc.Last_Node,
+                  Ada.Strings.Unbounded.To_String (Item.Source),
+                  Ada.Strings.Unbounded.To_String (Item.Base));
+      exception
+         when Load_Error =>
+
+            --  An image in the fragment can't be read: take the fragment
+            --  away again.
+
+            while Item.Doc.Last_Child (Node) /= Previous loop
+               Item.Doc.Remove (Item.Doc.Last_Child (Node));
+            end loop;
+            Forget_Removed (Item);
+            raise;
+      end;
+
+      Restyle (Item, Node);
+      Changed (Item, Node);
+   end Append_Html;
    ----------------------
    -- Attribute_Number --
    ----------------------
@@ -201,6 +247,19 @@ package body Rose.UI.Pages is
    end Box;
 
    ------------
+   -- Button --
+   ------------
+
+   function Button
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Button
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Button_Control));
+   end Button;
+   ------------
    -- Canvas --
    ------------
 
@@ -227,6 +286,19 @@ package body Rose.UI.Pages is
       end;
    end Canvas;
 
+   ------------
+   -- Canvas --
+   ------------
+
+   function Canvas
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Canvas
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Canvas_Control));
+   end Canvas;
    --------------------
    -- Canvas_Changed --
    --------------------
@@ -239,11 +311,45 @@ package body Rose.UI.Pages is
       Add_Damage (Item, Screen_Box (Item, Node));
    end Canvas_Changed;
 
+   -----------
+   -- Caret --
+   -----------
+
+   function Caret (Item : Page) return Natural is
+   begin
+      return Item.Caret;
+   end Caret;
    -------------
    -- Changed --
    -------------
 
-   procedure Changed (Item : in out Page; Node : Node_Id) is
+   procedure Changed
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id)
+   is
+      Nodes : Node_Vectors.Vector;
+   begin
+      if Node = No_Node then
+         if Item.Laid_Out then
+            Rose.UI.Layout.Lay_Out
+              (Item.Doc, Item.Styles, Item.Images, Item.Width, Item.Height,
+               Item.Boxes);
+            Add_Damage (Item, (0, 0, Item.Width, Item.Height));
+         end if;
+      else
+         Nodes.Append (Node);
+         Changed_Nodes (Item, Nodes);
+      end if;
+   end Changed;
+
+   -------------------
+   -- Changed_Nodes --
+   -------------------
+
+   procedure Changed_Nodes
+     (Item  : in out Page;
+      Nodes : Node_Vectors.Vector)
+   is
    begin
       if not Item.Laid_Out then
          return;
@@ -256,15 +362,11 @@ package body Rose.UI.Pages is
            (Item.Doc, Item.Styles, Item.Images, Item.Width, Item.Height,
             Item.Boxes);
 
-         if Node = No_Node then
-            Add_Damage (Item, (0, 0, Item.Width, Item.Height));
-            return;
-         end if;
-
          for N in 1 .. Item.Boxes.Last_Index loop
             if N > Old.Last_Index
               or else Old (N) /= Item.Boxes (N)
-              or else Is_Within (Item.Doc, Node_Id (N), Node)
+              or else (for some Node of Nodes =>
+                         Is_Within (Item.Doc, Node_Id (N), Node))
             then
                if N <= Old.Last_Index then
                   Add_Damage
@@ -278,8 +380,21 @@ package body Rose.UI.Pages is
             end if;
          end loop;
       end;
-   end Changed;
+   end Changed_Nodes;
 
+   ---------------
+   -- Check_Box --
+   ---------------
+
+   function Check_Box
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Check_Box
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Check_Control));
+   end Check_Box;
    -------------------
    -- Clear_Rasters --
    -------------------
@@ -296,6 +411,35 @@ package body Rose.UI.Pages is
       Item.Rasters.Clear;
    end Clear_Rasters;
 
+   -------------
+   -- Connect --
+   -------------
+
+   procedure Connect
+     (Item     : in out Page;
+      Action   : String;
+      Callback : Handler)
+   is
+   begin
+      if Callback = null then
+         Item.Handlers.Exclude (Action);
+      else
+         Item.Handlers.Include (Action, Callback);
+      end if;
+   end Connect;
+   ------------
+   -- Cursor --
+   ------------
+
+   function Cursor (Item : Page) return Rose.UI.Css.Keyword is
+      Node : constant Node_Id :=
+        Item.Element_At (Item.Pointer_X, Item.Pointer_Y);
+   begin
+      if Node = No_Node then
+         return Rose.UI.Css.Default;
+      end if;
+      return Item.Styles (Positive (Node)).Cursor;
+   end Cursor;
    ------------------
    -- Directory_Of --
    ------------------
@@ -310,6 +454,34 @@ package body Rose.UI.Pages is
       return "";
    end Directory_Of;
 
+   --------------
+   -- Dispatch --
+   --------------
+
+   procedure Dispatch (Item : in out Page'Class) is
+   begin
+      while not Item.Pending.Is_Empty loop
+         declare
+            Next : constant Pending_Event := Item.Pending.First_Element;
+         begin
+            Item.Pending.Delete_First;
+            if Item.Doc.Is_In_Tree (Next.Node) then
+               declare
+                  Control : constant Rose.UI.Controls.Element :=
+                    Rose.UI.Controls.Make
+                      (Item'Unchecked_Access, Next.Node);
+                  Action  : constant String := Control.Action;
+               begin
+                  if Action /= "" and then Item.Handlers.Contains (Action)
+                  then
+                     Item.Handlers.Element (Action).all
+                       (Item, Control, Next.Event);
+                  end if;
+               end;
+            end if;
+         end;
+      end loop;
+   end Dispatch;
    ---------
    -- Doc --
    ---------
@@ -319,6 +491,19 @@ package body Rose.UI.Pages is
       return (Element => Item.Doc'Access);
    end Doc;
 
+   -------------
+   -- Element --
+   -------------
+
+   function Element
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Element
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Any_Control));
+   end Element;
    ----------------
    -- Element_At --
    ----------------
@@ -349,6 +534,43 @@ package body Rose.UI.Pages is
       return Item.Doc.Element_By_Id (Id);
    end Element_By_Id;
 
+   ------------------
+   -- Element_Text --
+   ------------------
+
+   function Element_Text
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return String
+   is
+      Result : Ada.Strings.Unbounded.Unbounded_String;
+
+      procedure Add (Current : Node_Id);
+      --  Add the text in Current to Result.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Current : Node_Id) is
+         Child : Node_Id;
+      begin
+         if not Item.Doc.Is_Element (Current) then
+            Ada.Strings.Unbounded.Append (Result, Item.Doc.Text (Current));
+            return;
+         end if;
+
+         Child := Item.Doc.First_Child (Current);
+         while Child /= No_Node loop
+            Add (Child);
+            Child := Item.Doc.Next_Sibling (Child);
+         end loop;
+      end Add;
+
+   begin
+      Add (Node);
+      return Ada.Strings.Unbounded.To_String (Result);
+   end Element_Text;
    --------------
    -- Finalize --
    --------------
@@ -358,6 +580,105 @@ package body Rose.UI.Pages is
       Clear_Rasters (Item);
    end Finalize;
 
+   -----------
+   -- Focus --
+   -----------
+
+   function Focus (Item : Page) return Rose.UI.Documents.Node_Id is
+   begin
+      return Item.Focused;
+   end Focus;
+   --------------------
+   -- Forget_Removed --
+   --------------------
+
+   procedure Forget_Removed (Item : in out Page) is
+      Gone : Node_Vectors.Vector;
+   begin
+      if not Item.Doc.Is_In_Tree (Item.Focused) then
+         Item.Focused := No_Node;
+      end if;
+      if not Item.Doc.Is_In_Tree (Item.Pressed) then
+         Item.Pressed := No_Node;
+      end if;
+      if not Item.Doc.Is_In_Tree (Item.Captured) then
+         Item.Captured := No_Node;
+      end if;
+      if not Item.Doc.Is_In_Tree (Item.Dragged) then
+         Item.Dragged := No_Node;
+      end if;
+
+      --  The elements around one that was under the pointer are still in
+      --  :hover: take it away from all of them, and let the next pointer
+      --  event find what is under it.
+
+      if not Item.Doc.Is_In_Tree (Item.Hovered) then
+         Item.Hovered := No_Node;
+         for Index in 1 .. Item.States.Last_Index loop
+            if Item.States (Index) (Rose.UI.Css.Hover) then
+               declare
+                  States : Rose.UI.Css.Pseudo_Class_Set :=
+                    Item.States (Index);
+               begin
+                  States (Rose.UI.Css.Hover) := False;
+                  Item.States.Replace_Element (Index, States);
+               end;
+            end if;
+         end loop;
+         Restyle (Item, Item.Doc.Root);
+      end if;
+
+      for Position in Item.Rasters.Iterate loop
+         if not Item.Doc.Is_In_Tree (Raster_Maps.Key (Position)) then
+            Gone.Append (Raster_Maps.Key (Position));
+         end if;
+      end loop;
+
+      for Node of Gone loop
+         declare
+            Old : Raster_Access := Item.Rasters.Element (Node);
+         begin
+            Free (Old);
+            Item.Rasters.Delete (Node);
+         end;
+      end loop;
+   end Forget_Removed;
+   ----------
+   -- Grow --
+   ----------
+
+   procedure Grow (Item : in out Page) is
+      use type Ada.Containers.Count_Type;
+      Count : constant Ada.Containers.Count_Type :=
+        Ada.Containers.Count_Type (Item.Doc.Last_Node);
+   begin
+      if Item.Inline.Length < Count then
+         Item.Inline.Append
+           (Rose.UI.Css.Declaration_Vectors.Empty_Vector,
+            Count - Item.Inline.Length);
+      end if;
+      if Item.States.Length < Count then
+         Item.States.Append ((others => False), Count - Item.States.Length);
+      end if;
+      if Item.Styles.Length < Count then
+         Item.Styles.Append (Initial, Count - Item.Styles.Length);
+      end if;
+      if Item.Images.Length < Count then
+         Item.Images.Append ((others => <>), Count - Item.Images.Length);
+      end if;
+   end Grow;
+   ------------
+   -- Handle --
+   ------------
+
+   procedure Handle
+     (Item  : in out Page;
+      Input : Rose.UI.Events.Input)
+   is
+   begin
+      Rose.UI.Pages.Interaction.Handle (Item, Input);
+      Dispatch (Page'Class (Item));
+   end Handle;
    ------------
    -- Height --
    ------------
@@ -367,6 +688,27 @@ package body Rose.UI.Pages is
       return Item.Height;
    end Height;
 
+   -----------
+   -- Image --
+   -----------
+
+   function Image
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Image
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Image_Control));
+   end Image;
+   ---------------
+   -- Is_Closed --
+   ---------------
+
+   function Is_Closed (Item : Page) return Boolean is
+   begin
+      return Item.Closed;
+   end Is_Closed;
    ---------------
    -- Is_Within --
    ---------------
@@ -461,85 +803,19 @@ package body Rose.UI.Pages is
       Item.Images := Rose.UI.Layout.Image_Size_Vectors.To_Vector
         ((others => <>), Count);
 
-      for Node in 1 .. Doc.Last_Node loop
-         if Doc.Is_Element (Node) then
-            declare
-               Kind  : constant Element_Kind := Doc.Kind (Node);
-               Index : constant Positive := Positive (Node);
-            begin
-               if Kind = Link_Element then
-                  declare
-                     Href : constant String :=
-                       Doc.Attribute (Node, Href_Attribute);
-                     Path : constant String := Join (Base, Href);
-                     Sheet : Ada.Strings.Unbounded.Unbounded_String;
-                  begin
-                     begin
-                        Sheet := Ada.Strings.Unbounded.To_Unbounded_String
-                          (Read_File (Path));
-                     exception
-                        when Ada.IO_Exceptions.Name_Error
-                           | Ada.IO_Exceptions.Use_Error
-                           | Ada.IO_Exceptions.Device_Error =>
-                           raise Load_Error with
-                             Source & ":" & Image (Doc.Line (Node)) & ": "
-                             & Path & " can't be opened";
-                     end;
+      Item.Source := Ada.Strings.Unbounded.To_Unbounded_String (Source);
+      Item.Base := Ada.Strings.Unbounded.To_Unbounded_String (Base);
+      Item.Pending.Clear;
+      Item.Focused := No_Node;
+      Item.Hovered := No_Node;
+      Item.Pressed := No_Node;
+      Item.Captured := No_Node;
+      Item.Dragged := No_Node;
+      Item.Closed := False;
+      Item.Caret := 0;
+      Rose.Line_Editors.Lines.Clear (Item.Field);
 
-                     Item.Author.Append
-                       (Rose.UI.Css_Parser.Parse_Stylesheet
-                          (Ada.Strings.Unbounded.To_String (Sheet), Path,
-                           Item.Warnings));
-                  end;
-
-               elsif Kind = Img_Element then
-                  Load_Image
-                    (Item, Node,
-                     Join (Base, Doc.Attribute (Node, Src_Attribute)),
-                     Source);
-
-               elsif Kind = Canvas_Element then
-                  New_Canvas (Item, Node);
-
-               elsif Kind = Style_Element
-                 and then Doc.First_Child (Node) /= No_Node
-               then
-                  declare
-                     Content : constant Node_Id := Doc.First_Child (Node);
-                  begin
-                     Item.Author.Append
-                       (Rose.UI.Css_Parser.Parse_Stylesheet
-                          (Doc.Text (Content), Source, Item.Warnings,
-                           First_Line => Doc.Line (Content)));
-                  end;
-               end if;
-
-               if Doc.Has_Attribute (Node, Style_Attribute) then
-                  Item.Inline.Replace_Element
-                    (Index,
-                     Rose.UI.Css_Parser.Parse_Declarations
-                       (Doc.Attribute (Node, Style_Attribute), Source,
-                        Doc.Line (Node), Item.Warnings));
-               end if;
-
-               declare
-                  States : Rose.UI.Css.Pseudo_Class_Set := (others => False);
-               begin
-                  States (Rose.UI.Css.Disabled) :=
-                    Kind in Button_Element | Input_Element
-                      | Textarea_Element | Select_Element | Option_Element
-                    and then Doc.Has_Attribute (Node, Disabled_Attribute);
-                  States (Rose.UI.Css.Checked) :=
-                    (Kind = Input_Element
-                     and then Doc.Has_Attribute (Node, Checked_Attribute))
-                    or else
-                      (Kind = Option_Element
-                       and then Doc.Has_Attribute (Node, Selected_Attribute));
-                  Item.States.Replace_Element (Index, States);
-               end;
-            end;
-         end if;
-      end loop;
+      Prepare (Item, 1, Doc.Last_Node, Source, Base);
 
       Restyle (Item, Doc.Root);
       Item.Boxes.Clear;
@@ -669,6 +945,61 @@ package body Rose.UI.Pages is
       Load_Document (Item, Text, Source, Base);
    end Load_String;
 
+   ------------
+   -- Lookup --
+   ------------
+
+   function Lookup
+     (Item : Page;
+      Id   : String;
+      Kind : Control_Kind)
+      return Node_Id
+   is
+      Doc  : Document renames Item.Doc;
+      Node : constant Node_Id := Doc.Element_By_Id (Id);
+   begin
+      if Node = No_Node then
+         raise Control_Error with "no element has the id """ & Id & """";
+      end if;
+
+      declare
+         Element : constant Element_Kind := Doc.Kind (Node);
+         Is_Input : constant Boolean := Element = Input_Element;
+         Matches : constant Boolean :=
+           (case Kind is
+               when Any_Control    => True,
+               when Button_Control => Element = Button_Element,
+               when Text_Control   => Is_Text_Field (Doc, Node),
+               when Area_Control   => Element = Textarea_Element,
+               when Check_Control  =>
+                  Is_Input
+                    and then Input_Type (Doc, Node) in "checkbox" | "radio",
+               when Select_Control => Element = Select_Element,
+               when Image_Control  => Element = Img_Element,
+               when Canvas_Control => Element = Canvas_Element);
+         Wanted : constant String :=
+           (case Kind is
+               when Any_Control    => "an element",
+               when Button_Control => "a button",
+               when Text_Control   => "a text field",
+               when Area_Control   => "a text area",
+               when Check_Control  => "a check box or radio button",
+               when Select_Control => "a select",
+               when Image_Control  => "an image",
+               when Canvas_Control => "a canvas");
+      begin
+         if not Matches then
+            raise Control_Error with
+              "the element whose id is """ & Id & """ is <"
+              & Tag_Name (Element)
+              & (if Is_Input
+                 then " type=""" & Input_Type (Doc, Node) & """"
+                 else "")
+              & ">, not " & Wanted;
+         end if;
+      end;
+      return Node;
+   end Lookup;
    ----------------
    -- New_Canvas --
    ----------------
@@ -692,6 +1023,131 @@ package body Rose.UI.Pages is
       Item.Rasters.Insert (Node, Picture);
    end New_Canvas;
 
+   -------------
+   -- Prepare --
+   -------------
+
+   procedure Prepare
+     (Item     : in out Page;
+      From, To : Node_Id;
+      Source   : String;
+      Base     : String)
+   is
+      Doc : Document renames Item.Doc;
+   begin
+      for Node in From .. To loop
+         if Doc.Is_Element (Node) then
+            declare
+               Kind  : constant Element_Kind := Doc.Kind (Node);
+               Index : constant Positive := Positive (Node);
+            begin
+               if Kind = Link_Element then
+                  declare
+                     Href : constant String :=
+                       Doc.Attribute (Node, Href_Attribute);
+                     Path : constant String := Join (Base, Href);
+                     Sheet : Ada.Strings.Unbounded.Unbounded_String;
+                  begin
+                     begin
+                        Sheet := Ada.Strings.Unbounded.To_Unbounded_String
+                          (Read_File (Path));
+                     exception
+                        when Ada.IO_Exceptions.Name_Error
+                           | Ada.IO_Exceptions.Use_Error
+                           | Ada.IO_Exceptions.Device_Error =>
+                           raise Load_Error with
+                             Source & ":" & Image (Doc.Line (Node)) & ": "
+                             & Path & " can't be opened";
+                     end;
+
+                     Item.Author.Append
+                       (Rose.UI.Css_Parser.Parse_Stylesheet
+                          (Ada.Strings.Unbounded.To_String (Sheet), Path,
+                           Item.Warnings));
+                  end;
+
+               elsif Kind = Img_Element then
+                  Load_Image
+                    (Item, Node,
+                     Join (Base, Doc.Attribute (Node, Src_Attribute)),
+                     Source);
+
+               elsif Kind = Canvas_Element then
+                  New_Canvas (Item, Node);
+
+               elsif Kind = Style_Element
+                 and then Doc.First_Child (Node) /= No_Node
+               then
+                  declare
+                     Content : constant Node_Id := Doc.First_Child (Node);
+                  begin
+                     Item.Author.Append
+                       (Rose.UI.Css_Parser.Parse_Stylesheet
+                          (Doc.Text (Content), Source, Item.Warnings,
+                           First_Line => Doc.Line (Content)));
+                  end;
+               end if;
+
+               if Doc.Has_Attribute (Node, Style_Attribute) then
+                  Item.Inline.Replace_Element
+                    (Index,
+                     Rose.UI.Css_Parser.Parse_Declarations
+                       (Doc.Attribute (Node, Style_Attribute), Source,
+                        Doc.Line (Node), Item.Warnings));
+               end if;
+
+               declare
+                  States : Rose.UI.Css.Pseudo_Class_Set := (others => False);
+               begin
+                  States (Rose.UI.Css.Disabled) :=
+                    Kind in Button_Element | Input_Element
+                      | Textarea_Element | Select_Element | Option_Element
+                    and then Doc.Has_Attribute (Node, Disabled_Attribute);
+                  States (Rose.UI.Css.Checked) :=
+                    (Kind = Input_Element
+                     and then Doc.Has_Attribute (Node, Checked_Attribute))
+                    or else
+                      (Kind = Option_Element
+                       and then Doc.Has_Attribute (Node, Selected_Attribute));
+                  Item.States.Replace_Element (Index, States);
+               end;
+            end;
+         end if;
+      end loop;
+   end Prepare;
+   ---------------
+   -- Put_State --
+   ---------------
+
+   procedure Put_State
+     (Item    : in out Page;
+      Node    : Rose.UI.Documents.Node_Id;
+      Which   : Rose.UI.Css.Pseudo_Class;
+      On      : Boolean;
+      Changed : in out Node_Vectors.Vector)
+   is
+      States : Rose.UI.Css.Pseudo_Class_Set :=
+        Item.States (Positive (Node));
+   begin
+      if States (Which) /= On then
+         States (Which) := On;
+         Item.States.Replace_Element (Positive (Node), States);
+         Restyle (Item, Node);
+         Changed.Append (Node);
+      end if;
+   end Put_State;
+   -----------
+   -- Queue --
+   -----------
+
+   procedure Queue
+     (Item  : in out Page;
+      Node  : Rose.UI.Documents.Node_Id;
+      Event : Rose.UI.Events.Event)
+   is
+   begin
+      Item.Pending.Append ((Node, Event));
+   end Queue;
    ---------------
    -- Read_File --
    ---------------
@@ -723,6 +1179,19 @@ package body Rose.UI.Pages is
          raise;
    end Read_File;
 
+   ------------
+   -- Remove --
+   ------------
+
+   procedure Remove
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id)
+   is
+   begin
+      Item.Doc.Remove (Node);
+      Forget_Removed (Item);
+      Changed (Item, Node);
+   end Remove;
    ------------------
    -- Remove_Class --
    ------------------
@@ -843,6 +1312,229 @@ package body Rose.UI.Pages is
       end;
    end Scroll;
 
+   ----------------
+   -- Select_Box --
+   ----------------
+
+   function Select_Box
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Select_Box
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Select_Control));
+   end Select_Box;
+   -------------------
+   -- Select_Option --
+   -------------------
+
+   procedure Select_Option
+     (Item   : in out Page;
+      Node   : Rose.UI.Documents.Node_Id;
+      Option : Rose.UI.Documents.Node_Id)
+   is
+      Changed : Node_Vectors.Vector;
+      Child   : Node_Id := Item.Doc.First_Child (Node);
+   begin
+      while Child /= No_Node loop
+         if Item.Doc.Is_Element (Child)
+           and then Item.Doc.Kind (Child) = Option_Element
+         then
+            Put_State (Item, Child, Rose.UI.Css.Checked, Child = Option,
+                       Changed);
+         end if;
+         Child := Item.Doc.Next_Sibling (Child);
+      end loop;
+      Changed_Nodes (Item, Changed);
+   end Select_Option;
+   ---------------------
+   -- Selected_Option --
+   ---------------------
+
+   function Selected_Option
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.UI.Documents.Node_Id
+   is
+      Child : Node_Id := Item.Doc.First_Child (Node);
+   begin
+      while Child /= No_Node loop
+         if Item.Doc.Is_Element (Child)
+           and then Item.Doc.Kind (Child) = Option_Element
+           and then Item.States (Positive (Child)) (Rose.UI.Css.Checked)
+         then
+            return Child;
+         end if;
+         Child := Item.Doc.Next_Sibling (Child);
+      end loop;
+      return No_Node;
+   end Selected_Option;
+   -----------------
+   -- Set_Checked --
+   -----------------
+
+   procedure Set_Checked
+     (Item    : in out Page;
+      Node    : Rose.UI.Documents.Node_Id;
+      Checked : Boolean)
+   is
+      Changed : Node_Vectors.Vector;
+      Name    : constant String := Item.Doc.Attribute (Node, Name_Attribute);
+   begin
+      if Checked and then Input_Type (Item.Doc, Node) = "radio"
+        and then Name /= ""
+      then
+         for Other in 1 .. Item.Doc.Last_Node loop
+            if Other /= Node
+              and then Item.Doc.Is_Element (Other)
+              and then Item.Doc.Kind (Other) = Input_Element
+              and then Input_Type (Item.Doc, Other) = "radio"
+              and then Item.Doc.Attribute (Other, Name_Attribute) = Name
+              and then Item.Doc.Is_In_Tree (Other)
+            then
+               Put_State (Item, Other, Rose.UI.Css.Checked, False, Changed);
+            end if;
+         end loop;
+      end if;
+
+      Put_State (Item, Node, Rose.UI.Css.Checked, Checked, Changed);
+      Changed_Nodes (Item, Changed);
+   end Set_Checked;
+   -----------------
+   -- Set_Content --
+   -----------------
+
+   procedure Set_Content
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      Text : String)
+   is
+      First : constant Node_Id := Item.Doc.First_Child (Node);
+   begin
+      if Is_Void (Item.Doc.Kind (Node))
+        or else Item.Doc.Kind (Node) = Select_Element
+      then
+         raise Constraint_Error with
+           Tag_Name (Item.Doc.Kind (Node)) & " has no text";
+      end if;
+
+      --  An element that holds just one text node keeps it, so that a
+      --  text area that is typed in doesn't add a node for each key.
+
+      if First /= No_Node and then not Item.Doc.Is_Element (First)
+        and then Item.Doc.Next_Sibling (First) = No_Node
+      then
+         Item.Doc.Set_Text (First, Text);
+      else
+         Item.Doc.Remove_Children (Node);
+         Forget_Removed (Item);
+         if Text /= "" then
+            Item.Doc.Append_Text (Node, Text, Item.Doc.Line (Node));
+            Grow (Item);
+         end if;
+      end if;
+
+      if Item.Focused = Node then
+         Item.Caret := Text'Length;
+      end if;
+
+      Restyle (Item, Node);
+      Changed (Item, Node);
+   end Set_Content;
+   ------------------
+   -- Set_Disabled --
+   ------------------
+
+   procedure Set_Disabled
+     (Item     : in out Page;
+      Node     : Rose.UI.Documents.Node_Id;
+      Disabled : Boolean)
+   is
+      Changed : Node_Vectors.Vector;
+   begin
+      if Disabled then
+         Item.Doc.Set_Attribute (Node, Disabled_Attribute, "");
+      else
+         Item.Doc.Remove_Attribute (Node, Disabled_Attribute);
+      end if;
+
+      if Item.Doc.Kind (Node) in Button_Element | Input_Element
+        | Textarea_Element | Select_Element | Option_Element
+      then
+         Put_State (Item, Node, Rose.UI.Css.Disabled, Disabled, Changed);
+         Changed_Nodes (Item, Changed);
+      end if;
+
+      if Disabled and then Item.Focused /= No_Node
+        and then Is_Within (Item.Doc, Item.Focused, Node)
+      then
+         Set_Focus (Item, No_Node);
+      end if;
+   end Set_Disabled;
+   ---------------
+   -- Set_Focus --
+   ---------------
+
+   procedure Set_Focus
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id)
+   is
+      Target  : constant Node_Id :=
+        (if Takes_Focus (Item, Node) then Node else No_Node);
+      Changed : Node_Vectors.Vector;
+   begin
+      if Target = Item.Focused then
+         return;
+      end if;
+
+      if Item.Focused /= No_Node then
+         Put_State (Item, Item.Focused, Rose.UI.Css.Focus, False, Changed);
+      end if;
+
+      Item.Focused := Target;
+      Item.Caret := 0;
+
+      if Target /= No_Node then
+         if Item.Has_Keyboard then
+            Put_State (Item, Target, Rose.UI.Css.Focus, True, Changed);
+         end if;
+
+         if Is_Text_Field (Item.Doc, Target) then
+            Rose.Line_Editors.Lines.Set
+              (Item.Field, Item.Value (Target), Natural'Last);
+            Item.Caret := Rose.Line_Editors.Lines.Cursor (Item.Field);
+         elsif Item.Doc.Kind (Target) = Textarea_Element then
+            Item.Caret := Item.Element_Text (Target)'Length;
+         end if;
+      end if;
+
+      Changed_Nodes (Item, Changed);
+   end Set_Focus;
+   ----------------
+   -- Set_Hidden --
+   ----------------
+
+   procedure Set_Hidden
+     (Item   : in out Page;
+      Node   : Rose.UI.Documents.Node_Id;
+      Hidden : Boolean)
+   is
+   begin
+      if Hidden then
+         Item.Doc.Set_Attribute (Node, Hidden_Attribute, "");
+      else
+         Item.Doc.Remove_Attribute (Node, Hidden_Attribute);
+      end if;
+      Restyle (Item, Node);
+      Changed (Item, Node);
+
+      if Hidden and then Item.Focused /= No_Node
+        and then Is_Within (Item.Doc, Item.Focused, Node)
+      then
+         Set_Focus (Item, No_Node);
+      end if;
+   end Set_Hidden;
    --------------
    -- Set_Size --
    --------------
@@ -860,6 +1552,41 @@ package body Rose.UI.Pages is
       Changed (Item, No_Node);
    end Set_Size;
 
+   ----------------
+   -- Set_Source --
+   ----------------
+
+   procedure Set_Source
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      Path : String)
+   is
+      Old : Raster_Access := null;
+   begin
+      if Item.Rasters.Contains (Node) then
+         Old := Item.Rasters.Element (Node);
+         Item.Rasters.Delete (Node);
+      end if;
+
+      begin
+         Load_Image
+           (Item, Node,
+            Join (Ada.Strings.Unbounded.To_String (Item.Base), Path),
+            Ada.Strings.Unbounded.To_String (Item.Source));
+      exception
+         when Load_Error =>
+            if Old /= null then
+               Item.Rasters.Insert (Node, Old);
+            end if;
+            raise;
+      end;
+
+      if Old /= null then
+         Free (Old);
+      end if;
+      Item.Doc.Set_Attribute (Node, Src_Attribute, Path);
+      Changed (Item, Node);
+   end Set_Source;
    ---------------
    -- Set_State --
    ---------------
@@ -895,6 +1622,23 @@ package body Rose.UI.Pages is
       Changed (Item, Node);
    end Set_Text;
 
+   ---------------
+   -- Set_Value --
+   ---------------
+
+   procedure Set_Value
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id;
+      Text : String)
+   is
+   begin
+      Item.Doc.Set_Attribute (Node, Value_Attribute, Text);
+      if Item.Focused = Node then
+         Rose.Line_Editors.Lines.Set (Item.Field, Text, Natural'Last);
+         Item.Caret := Rose.Line_Editors.Lines.Cursor (Item.Field);
+      end if;
+      Changed (Item, Node);
+   end Set_Value;
    -----------
    -- State --
    -----------
@@ -935,6 +1679,64 @@ package body Rose.UI.Pages is
       Item.Damage.Clear;
    end Take_Damage;
 
+   -----------------
+   -- Takes_Focus --
+   -----------------
+
+   function Takes_Focus
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Boolean
+   is
+   begin
+      return Node /= No_Node
+        and then Item.Doc.Is_In_Tree (Node)
+        and then Item.Doc.Is_Element (Node)
+        and then Item.Doc.Kind (Node) in Button_Element | Input_Element
+                   | Textarea_Element | Select_Element | Canvas_Element
+        and then not Item.States (Positive (Node)) (Rose.UI.Css.Disabled)
+        and then (not Item.Laid_Out
+                  or else (Integer (Node) <= Item.Boxes.Last_Index
+                           and then Item.Boxes (Positive (Node)).Shown));
+   end Takes_Focus;
+   ---------------
+   -- Text_Area --
+   ---------------
+
+   function Text_Area
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Text_Area
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Area_Control));
+   end Text_Area;
+   ----------------
+   -- Text_Input --
+   ----------------
+
+   function Text_Input
+     (Item : in out Page;
+      Id   : String)
+      return Rose.UI.Controls.Text_Input
+   is
+   begin
+      return Rose.UI.Controls.Make
+        (Item'Unchecked_Access, Lookup (Item, Id, Text_Control));
+   end Text_Input;
+   -----------
+   -- Value --
+   -----------
+
+   function Value
+     (Item : Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return String
+   is
+   begin
+      return Item.Doc.Attribute (Node, Value_Attribute);
+   end Value;
    --------------
    -- Warnings --
    --------------

@@ -203,10 +203,19 @@ test-drawing:
 	    && ./build/test_drawing
 
 # The tests of Rose.UI, user interfaces in HTML and CSS (ADR 0066,
-# #1671): its HTML and CSS parsers, built and run on the host, in a
-# few seconds.  CI runs them.
+# #1668), built and run on the host.  Rose.UI's text fields edit with
+# Rose.Line_Editors.Lines (#1675), whose parent needs the user target's
+# interface packages, which idle generates first, as for
+# test-line-editor.  CI runs them.
+
+UI_TESTS=src/library/ui/tests
+
 test-ui:
-	cd src/library/ui/tests && gprbuild -q -p -P ui_tests.gpr \
+	rm -rf $(UI_TESTS)/build/generated
+	mkdir -p $(UI_TESTS)/build/generated
+	$(IDLE) --target user -I interfaces \
+	    -o $(UI_TESTS)/build/generated interfaces/*.idl
+	cd $(UI_TESTS) && gprbuild -q -p -P ui_tests.gpr \
 	    && ./build/test_ui
 
 # The tests of the names of a launch call (ADR 0052, #1324), built and

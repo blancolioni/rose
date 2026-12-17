@@ -17,6 +17,11 @@ package Rose.UI is
    --  message is "SOURCE:LINE: what is wrong", where SOURCE is the file's
    --  name, or what the caller called a string.
 
+   Control_Error : exception;
+   --  A program asked a page for a control that it hasn't: an id that no
+   --  element has, or one whose element is another kind of control (ADR
+   --  0066, section 1). The message names the id.
+
    type Warning is record
       Source  : Ada.Strings.Unbounded.Unbounded_String;
       Line    : Positive;

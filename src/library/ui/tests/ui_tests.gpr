@@ -1,54 +1,18 @@
+with "ui_tests_support.gpr";
+
 project UI_Tests is
 
    --  The tests of Rose.UI, user interfaces in HTML and CSS (ADR 0066,
    --  #1668), built and run on the host with its own GNAT and run-time
-   --  system:
-   --
-   --     gprbuild -P ui_tests.gpr && ./build/test_ui
-   --
-   --  or "make test-ui" at the top. The library needs the root package
-   --  Rose, Rose.Drawing, Rose.Images.QOI and the standard library.
+   --  system, by "make test-ui" at the top, which first generates the
+   --  interface packages that ui_tests_support.gpr needs. Rose.UI's
+   --  units, Rose.Drawing's and the tests' are compiled with Rose's style
+   --  checks. Rose.UI.Windows, which needs a surface, is built only for
+   --  Rose (ui.gpr).
 
-   for Source_Dirs use (".", "..", "../..", "../../drawing", "../../rose");
-   for Source_Files use
-     ("test_ui.adb",
-      "rose.ads",
-      "rose-ui.ads",
-      "rose-ui.adb",
-      "rose-ui-text.ads",
-      "rose-ui-text.adb",
-      "rose-ui-documents.ads",
-      "rose-ui-documents.adb",
-      "rose-ui-html.ads",
-      "rose-ui-html.adb",
-      "rose-ui-css.ads",
-      "rose-ui-css.adb",
-      "rose-ui-css_parser.ads",
-      "rose-ui-css_parser.adb",
-      "rose-ui-styles.ads",
-      "rose-ui-styles.adb",
-      "rose-ui-cascade.ads",
-      "rose-ui-cascade.adb",
-      "rose-ui-library.ads",
-      "rose-ui-library.adb",
-      "rose-ui-pages.ads",
-      "rose-ui-pages.adb",
-      "rose-ui-fonts.ads",
-      "rose-ui-fonts.adb",
-      "rose-ui-boxes.ads",
-      "rose-ui-boxes.adb",
-      "rose-ui-layout.ads",
-      "rose-ui-layout.adb",
-      "rose-ui-pages-painting.ads",
-      "rose-ui-pages-painting.adb",
-      "rose-drawing.ads",
-      "rose-drawing.adb",
-      "rose-drawing-text.ads",
-      "rose-drawing-text.adb",
-      "rose-drawing-text-font.ads",
-      "rose-images.ads",
-      "rose-images-qoi.ads",
-      "rose-images-qoi.adb");
+   for Source_Dirs use (".", "..", "../../drawing");
+   for Excluded_Source_Files use
+     ("rose-ui-windows.ads", "rose-ui-windows.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_ui.adb");

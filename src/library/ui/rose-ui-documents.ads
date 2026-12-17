@@ -175,6 +175,31 @@ package Rose.UI.Documents is
      with Pre => not Is_Element (Doc, Node);
    --  Replace the text of the text node Node with Text, which is UTF-8.
 
+   procedure Remove_Attribute
+     (Doc       : in out Document;
+      Node      : Node_Id;
+      Attribute : Attribute_Kind)
+     with Pre => Is_Element (Doc, Node);
+   --  Take the attribute from Node, if it has it.
+
+   procedure Remove
+     (Doc  : in out Document;
+      Node : Node_Id)
+     with Pre => Node /= No_Node and then Node /= Root (Doc);
+   --  Take Node, and everything in it, out of the tree (#1675). Its
+   --  Node_Ids are never used again, and it keeps its own children, but
+   --  it has no parent, and no id of an element in it is found any more.
+
+   procedure Remove_Children
+     (Doc  : in out Document;
+      Node : Node_Id)
+     with Pre => Is_Element (Doc, Node);
+   --  Remove each child of Node.
+
+   function Is_In_Tree (Doc : Document; Node : Node_Id) return Boolean;
+   --  True if Node is the root or inside it: it hasn't been removed, nor
+   --  has an element that contains it.
+
 private
 
    use Ada.Strings.Unbounded;
