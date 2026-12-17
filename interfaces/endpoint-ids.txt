@@ -230,6 +230,7 @@
 16#3636_0AB6_2951_0D96#  rose.interfaces.processes.interrupt_probe.call_named(in capability)
 16#9458_A62A_C373_9077#  rose.interfaces.processes.interrupt_probe.compute(in capability)
 16#39C9_FB3E_ACE6_43C5#  rose.interfaces.processes.interrupt_probe.took return word_32
+16#EE62_EDBA_49A3_C813#  rose.interfaces.processes.interrupt_probe.ignore(in word_32) return word_32
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault
@@ -384,6 +385,8 @@
 16#8104_CF93_4EBE_67C0#  interface rose.interfaces.screens.test_surface
 16#E88C_615B_4406_4284#  rose.interfaces.screens.test_surface.inject(in word; in word; in word; in word)
 16#9E71_D427_D1A3_36B4#  rose.interfaces.screens.test_surface.set_size(in word; in word)
+16#BD86_0E77_FD2C_D1D8#  interface rose.interfaces.screens.toolbar_display
+16#6D59_6149_5413_573C#  rose.interfaces.screens.toolbar_display.create_toolbar_surface(in word; in rose.interfaces.screens.toolbar_display.toolbar_end) return interface rose.interfaces.screens.surface
 16#092B_68C6_F5B9_982A#  interface rose.interfaces.screens.window_opener
 16#B235_7801_DE99_8A8B#  rose.interfaces.screens.window_opener.open_window
 16#E0C5_8BA1_30EC_B5E1#  interface rose.interfaces.storage.bank

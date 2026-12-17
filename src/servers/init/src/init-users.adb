@@ -854,6 +854,7 @@ package body Init.Users is
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Handle_Signal");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Console_Lock");
@@ -862,6 +863,7 @@ package body Init.Users is
         (Params,
          (Create_Endpoint,
           Rose.Init_Capabilities.Create_Signal_Cap,
+          Rose.Init_Capabilities.Handle_Signal_Cap,
           Commands,
           Timer,
           Console_Lock,
@@ -1153,6 +1155,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Rescind_Cap");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Handle_Signal");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
@@ -1175,6 +1178,7 @@ package body Init.Users is
           Create_Endpoint,
           Rescind_Cap,
           Rose.Init_Capabilities.Create_Signal_Cap,
+          Rose.Init_Capabilities.Handle_Signal_Cap,
           Commands,
           Timer,
           Clock,

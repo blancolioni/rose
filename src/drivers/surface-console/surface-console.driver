@@ -4,3 +4,4 @@ port-out-8         760      # COM2's data, for serial-console (#904)
 port-in-8          765      # COM2's line status
 boot-tag           1        # the kernel's command line
 rescind-endpoint            # to rescind a session's Window_Opener (#1270)
+handle-signal               # for the sessions it launches (#1663)

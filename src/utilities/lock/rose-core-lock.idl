@@ -1,5 +1,5 @@
 command Rose.Core.Lock
-  : Caps.Create_Endpoint, Caps.Create_Signal, Commands.Find_Command,
+  : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Handle_Signal, Commands.Find_Command,
     Time.Timer_Service
   with Summary     => "Lock the console at a restore.",
        Description => """

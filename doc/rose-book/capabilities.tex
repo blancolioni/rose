@@ -441,6 +441,10 @@ Replies, sends that don't wait and the kernel's capabilities go through, so that
 It returns \code{True} if an \code{Interrupt} has come since the process last took one, and takes it: the next blocking invocation isn't refused, and the handler isn't told at the next receive.
 The kernel's side is a second word sent to the Handle Signal endpoint: 1 asks for \code{Interrupt}, and the reply's word is 1 if one was pending.
 \end{itemize}
+\item \textbf{A named signal that the process ignores is dropped} when it is sent (\issue{1663}): nothing is cancelled, nothing is left pending, and the process isn't told.
+The process says so with a third word value, 2, sent to the Handle Signal endpoint, which \code{Rose.System\_Calls.Ignore\_Named\_Signal} sends.
+The kernel accepts only \code{Interrupt}: \code{Terminate} can never be ignored, so that a shutdown still ends every process.
+The ignored set is saved in checkpoints, and ignoring wins over handling.
 \item \textbf{One that it doesn't handle has its default action,} and its bit isn't set.
 \code{Interrupt} and \code{Terminate} end the process as its own exit does, so that the memory server frees it.
 A call to a process that has ended fails at once, even before the memory server has freed it.

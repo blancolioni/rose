@@ -306,6 +306,11 @@ package Rose.System_Calls is
    function Create_Signal_Capability return Rose.Capabilities.Capability;
    --  The Create_Signal cap given to Use_Capabilities, or null.
 
+   function Handle_Signal_Capability return Rose.Capabilities.Capability;
+   --  The Handle_Signal cap given to Use_Capabilities, or null, which a
+   --  launcher gives to the commands that have the Handle_Signal role
+   --  (#1663).
+
    function Create_Signal_Cap
      (Bit : Natural)
       return Rose.Capabilities.Capability;
@@ -324,6 +329,17 @@ package Rose.System_Calls is
    --  the kernel agrees; False if the process has no Handle_Signal cap,
    --  or the kernel refuses, as it does for every named signal but
    --  Interrupt and Terminate for now.
+
+   function Ignore_Named_Signal
+     (Bit : Natural)
+      return Boolean;
+   --  Tell the kernel that the process ignores the named signal Bit
+   --  (#1663): a signal cap for it does nothing, so that it neither ends
+   --  the process nor cuts short its calls. True if the kernel agrees;
+   --  False if the process has no Handle_Signal cap, or the kernel
+   --  refuses, as it does for every named signal but Interrupt for now.
+   --  Terminate can never be ignored. A command asks for this with the
+   --  Ignores aspect, and its generated main calls it.
 
    function Take_Interrupt return Boolean;
    --  True if an Interrupt has reached the process since it last took

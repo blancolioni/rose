@@ -288,6 +288,7 @@ Petal gives each role from what it holds itself:
 \code{Console} & The console's \code{Terminal} (\issue{454}). When the command ends, petal turns line editing and echo back on, and the text attributes off, whatever the command left (\issue{734}). \\
 \code{Clock\_Service}, \code{Timer\_Service}, \code{Create\_Signal} & The clock, the timer, and petal's create-signal capability, so that the command can tell the time and wait (\issue{1280}). \\
 \code{Create\_Endpoint}, \code{Rescind\_Cap} & The capabilities to create endpoints and rescind capabilities, which a server needs. \\
+\code{Handle\_Signal} & Petal's handle-signal capability, with which a command handles or ignores \code{Interrupt} (\issue{1663}). \\
 \code{Find\_Command} & The command registry. \\
 \code{Storage\_Service} & A new bank below petal's, which petal destroys when the command ends, so everything the command reserved is released (\issue{517}). \\
 \code{Package\_State} & The directory \code{//home/package-state/PACKAGE}, made if it isn't there, where the command's package keeps its state (\adr{0040}). \\

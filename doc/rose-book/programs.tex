@@ -69,6 +69,7 @@ A command that handles \code{Interrupt} gets \code{Rose.Interfaces.Objects.Inter
 It can catch it to tidy up; if it doesn't, the main fails the command with the message ``interrupted''.
 A command that computes for a long time without making calls asks \code{Rose.System\_Calls.Take\_Interrupt} now and then instead, and stops cleanly when it returns \code{True}.
 A command that doesn't handle \code{Interrupt} is ended instead.
+A command that mustn't be stopped by Ctrl-C at all, such as \code{kilo}, which reads Ctrl-C as a key, declares \code{Ignores => Interrupt} and the \code{Caps.Handle\_Signal} role: its main tells the kernel to drop \code{Interrupt} before the command starts (\issue{1663}).
 
 \subsection{What idle generates}
 \label{_what_idle_generates}

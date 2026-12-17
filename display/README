@@ -18,4 +18,8 @@ settings/background/colour is black, which shows wherever the image
 doesn't reach, and settings/background/placement is fill, which scales
 the image to cover the display and cuts off what overhangs.
 
+settings/toolbar/edge is top, and settings/toolbar/height is 32: the
+toolbar, while it holds anything, is a strip 32 pixels high along the
+top of the display (ADR 0058).
+
 These are the same for everyone, and nobody can change them here.

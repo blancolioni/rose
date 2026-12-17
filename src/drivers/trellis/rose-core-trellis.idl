@@ -49,12 +49,28 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           Each is the installed scripts/keys's, which a user's own
           script can change.
 
+          It has a toolbar (ADR 0058, #1462): a strip of the root, its
+          full width, along its top or bottom edge, which is there only
+          while it holds a surface. Toolbar_Display's
+          Create_Toolbar_Surface gives one, the strip's height and the
+          width asked for, packed from the left or the right end after
+          those already there; a width it hasn't room for is refused. A
+          toolbar surface is on no workspace, and is shown on each; the
+          layouts have the rest of the root, beside a stippled gutter.
+          The settings toolbar/edge, top or bottom, and toolbar/height,
+          from 16 pixels to a quarter of the root's height, place it;
+          without them it is along the top, 32 pixels high. Reading the
+          settings again moves the strip at once.
+
           It takes its input from the root's events: keys go to the
           focused surface, and to no other (#584). A new surface takes
           the focus, as does a surface that a button goes down over;
           each is told with a Focus event when it gains or loses it. A
-          nested trellis's surfaces lose the focus with its root. The
-          pointer and the
+          toolbar surface takes the keys only when a button goes down
+          over it, and gives them back when the focus moves on the
+          workspace or another is shown; while it has them, Control and
+          Alt with W ask its client to close it. A nested trellis's
+          surfaces lose the focus with its root. The pointer and the
           wheel go to the surface under the pointer, in its pixels; a
           button that goes down over a surface keeps the pointer's events
           for it until every button is up (#589). If the root is the
@@ -105,7 +121,7 @@ is
      with Help => "the surface it draws on: the screen, or a window";
    Settings : in Common.Tree
      with Help => "its background, layouts and key bindings";
-   Served : out Screens.Display
+   Served : out Screens.Toolbar_Display
      with Help => "the display, which gives each client a surface";
    Lock : out Screens.Display_Lock
      with Help => "the display's lock, for whoever started it";

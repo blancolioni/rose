@@ -37,4 +37,8 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  After Compute: bit 0 is set if Take_Interrupt returned True in the
    --  loop, and bit 1 if it returned True again after the call.
 
+   function Ignore (Signal : Word_32) return Word_32;
+   --  Ask the kernel to ignore the named signal Signal (Rose.Signals):
+   --  1 if it agrees, and 0 if it refuses (#1663).
+
 end Processes.Interrupt_Probe;

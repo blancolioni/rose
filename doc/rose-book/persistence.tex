@@ -399,7 +399,7 @@ So a restore does about the same work however long the log is, and memory fills 
 
 Shared pages have no index, so for them \code{restore} reads every entry that can be restored, from \code{First\_Checkpoint} up to the checkpoint, and keeps the newest copy of each: a page that was saved in an older entry and not changed since is only there.
 It follows the entries in the order \code{log} lists them (\code{Log\_Reader.Next\_Entry}), since an entry's segments can be anywhere in the partition.
-It can keep track of at most 4,096 different shared pages (\code{Max\_Sources}); past that, the restore fails.
+It keeps them in a hash table in its heap, sized by a first pass over the same entries that counts the pages they save, so there is no fixed limit on how many window buffers a restore can load (\issue{1694}).
 Cleaning keeps this short: the checkpoint that frees segments saves every written shared page again, and starts the entries that can be restored.
 
 A checkpoint whose memory tables don't have \code{Mem\_Has\_Index}, written before the index (\issue{949}), isn't restored.

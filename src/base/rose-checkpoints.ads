@@ -214,6 +214,7 @@ package Rose.Checkpoints is
                             + 4
                             + 5 * 8
                             + 4
+                            + 4
                             + 4;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
@@ -285,6 +286,10 @@ package Rose.Checkpoints is
          --  The number of the process's latest call that made a reply
          --  cap, which the cap carries (#1076). A record saved before it
          --  was added has zero here, as have the reply caps saved with it.
+         Ignored_Signals  : Rose.Words.Word_32 := 0;
+         --  Bit N is set if the process ignores the named signal N
+         --  (#1663). A record saved before it was added has zero here: the
+         --  process ignores none.
          Reserved         : System.Storage_Elements.Storage_Array
                               (1 .. Rose.Limits.Page_Size
                                    - Process_Record_Bytes) :=

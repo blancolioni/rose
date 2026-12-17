@@ -22,7 +22,8 @@ with Rose.Words;
 
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
-with Rose.Interfaces.Screens.Display.Server;
+with Rose.Interfaces.Screens.Toolbar_Display;
+with Rose.Interfaces.Screens.Toolbar_Display.Server;
 with Rose.Interfaces.Screens.Display_Lock.Server;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Surface.Server;
@@ -40,6 +41,7 @@ with Trellis_Cursors;
 with Trellis_Cursors.Rose;
 with Trellis_Layout;
 with Trellis_Scripts;
+with Trellis_Toolbar;
 with Trellis_Workspaces;
 
 package body Trellis_Server is
@@ -50,7 +52,8 @@ package body Trellis_Server is
    use type Interfaces.Integer_32;
    use type Interfaces.Integer_64;
 
-   package Display_Server renames Rose.Interfaces.Screens.Display.Server;
+   package Display_Server renames
+     Rose.Interfaces.Screens.Toolbar_Display.Server;
    package Lock_Server renames Rose.Interfaces.Screens.Display_Lock.Server;
    package Restorable_Server renames
      Rose.Interfaces.Processes.Restorable.Server;
@@ -155,8 +158,10 @@ package body Trellis_Server is
       return Rose.Capabilities.Capability;
 
    type Display_Object is limited new
-     Rose.Interfaces.Screens.Display.Server.Display_Interface
+     Display_Server.Toolbar_Display_Interface
      with null record;
+   --  The display, with its toolbar (ADR 0058, #1462). The console holds
+   --  it as a Toolbar_Display, and its Display cap is the same object's.
 
    overriding function Create_Surface
      (Item   : in out Display_Object;
@@ -164,7 +169,17 @@ package body Trellis_Server is
       Height : Rose.Words.Word)
       return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
 
+   overriding function Create_Toolbar_Surface
+     (Item   : in out Display_Object;
+      Width  : Rose.Words.Word;
+      At_End : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+
    overriding function Display_Cap
+     (Item : in out Display_Object)
+      return Rose.Capabilities.Capability;
+
+   overriding function Toolbar_Display_Cap
      (Item : in out Display_Object)
       return Rose.Capabilities.Capability;
 
@@ -307,7 +322,7 @@ package body Trellis_Server is
    --  The identifiers of the objects in the version that this one took
    --  over from, if it did.
 
-   Format : constant Rose.Words.Word_32 := 7;
+   Format : constant Rose.Words.Word_32 := 8;
    --  The version of trellis's part of the state (ADR 0032):
    --
    --    the Display's identifier
@@ -332,6 +347,9 @@ package body Trellis_Server is
    --    doesn't change with Max_Windows, #1479)
    --    the Display_Lock's identifier, the lock surface's window, and
    --    whether the display is locked (from format 5)
+   --    the toolbar, as Trellis_Toolbar.Write_Toolbar writes it, and the
+   --    toolbar surface that has the keys, or 0 (from format 8; a version
+   --    that takes over from an older one starts with an empty toolbar)
    --
    --  Before format 6, the windows were the tiles of a tree (#585), or
    --  before format 4, at most two side by side: a version that takes over
@@ -412,12 +430,40 @@ package body Trellis_Server is
    --  The signal cap that Notify_Requests gave, which Ctrl+Alt+Return
    --  invokes (#586), or null.
 
+   Bar : Trellis_Toolbar.Toolbar;
+   --  The toolbar's surfaces (ADR 0058, #1462), which are on no
+   --  workspace. The strip is there only while it holds one.
+
+   Toolbar_Edge    : Trellis_Toolbar.Edge := Trellis_Toolbar.Default_Edge;
+   Toolbar_Setting : Integer := Trellis_Toolbar.Default_Height;
+   --  The settings toolbar/edge and toolbar/height, read at start and at
+   --  each reload. The height is checked against the root's whenever the
+   --  windows are laid out (Strip_Height).
+
+   Toolbar_Keys : Object_Index := 0;
+   --  The toolbar surface that has the keys, or 0 if the shown workspace's
+   --  focused window has them (ADR 0058, section 3). Only a button going
+   --  down over a toolbar surface gives it them. A focus action, a view,
+   --  a new tile or the surface's release gives them back.
+
    function Focused return Object_Index
-   is (Trellis_Workspaces.Focused (Spaces));
-   --  The window that has the keyboard, or 0 if there is none (#584): the
-   --  shown workspace's focused window. A new window takes the focus, as
-   --  does one that a button goes down over. When the focused window
-   --  goes, the next on its workspace takes it, or else the one before.
+   is (if Toolbar_Keys /= 0 then Toolbar_Keys
+       else Trellis_Workspaces.Focused (Spaces));
+   --  The window that has the keyboard, or 0 if there is none (#584): a
+   --  toolbar surface that was clicked, or else the shown workspace's
+   --  focused window. A new tile takes the focus, as does one that a
+   --  button goes down over. When the focused window goes, the next on
+   --  its workspace takes it, or else the one before.
+
+   function Strip_Height return Natural
+   is (Trellis_Toolbar.Height_Of (Toolbar_Setting, Root_Height));
+   --  The toolbar strip's height on the root as it is now.
+
+   function Tiles_Area return Trellis_Layout.Rectangle
+   is (Trellis_Toolbar.Tile_Area
+         (Bar, Root_Width, Root_Height, Strip_Height, Toolbar_Edge));
+   --  Where the shown workspace's layout places its windows: the root,
+   --  without the strip and its gutter while the toolbar holds a surface.
 
    Lock_Window : Object_Index := 0;
    --  The window of the lock surface, which Create_Lock_Surface gave, or
@@ -594,15 +640,27 @@ package body Trellis_Server is
    --  Reserve a buffer the size of Area from trellis's own bank, and map
    --  it.
 
-   function New_Window return Window_Index;
-   --  Lay out a new window, and attach its surface and its events. It
-   --  takes the focus. Raises if there is no room for it.
+   function New_Window
+     (In_Toolbar : Boolean := False;
+      Width      : Positive := 1;
+      At_End     : Trellis_Toolbar.Toolbar_End := Trellis_Toolbar.Left)
+      return Window_Index;
+   --  Lay out a new window, and attach its surface and its events. A tile
+   --  goes on the shown workspace, and takes the focus; one In_Toolbar
+   --  goes at At_End of the toolbar, Width pixels wide, and doesn't
+   --  (ADR 0058). Raises if there is no room for it.
+
+   procedure Read_Toolbar_Settings;
+   --  Read toolbar/edge and toolbar/height from the settings (ADR 0058,
+   --  section 5). A leaf that is missing takes its default; one that can't
+   --  be read, doesn't parse or is out of range does too, and the reason
+   --  goes to serial.
 
    procedure Lay_Out;
-   --  Give each window its tile of the root. A window that moves or
-   --  changes size gets a new buffer, and a Size event. Then draw the
-   --  root again: the background, and the windows whose clients have
-   --  their buffers.
+   --  Give each window its tile of the root, and each toolbar surface its
+   --  place in the strip. A window that moves or changes size gets a new
+   --  buffer, and a Size event. Then draw the root again: the background,
+   --  and the windows whose clients have their buffers.
 
    procedure Map_Buffer (Item : in out Buffer);
    --  Map Item, if it is a buffer.
@@ -891,6 +949,7 @@ package body Trellis_Server is
 
       Rose.Configuration.Add_Layer (Config, Settings);
       Map_Root;
+      Read_Toolbar_Settings;
 
       --  The pointer starts in the middle of the root, as the screen's
       --  does, until the root's first pointer event.
@@ -981,7 +1040,7 @@ package body Trellis_Server is
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Service_Cap);
 
-      Served := The_Display.Display_Cap;
+      Served := The_Display.Toolbar_Display_Cap;
       Lock := The_Lock.Display_Lock_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
 
@@ -1010,6 +1069,43 @@ package body Trellis_Server is
       return Rose.Interfaces.Screens.Surface.Client.From_Cap
         (Surfaces (Index).Surface_Cap);
    end Create_Surface;
+
+   ----------------------------
+   -- Create_Toolbar_Surface --
+   ----------------------------
+
+   overriding function Create_Toolbar_Surface
+     (Item   : in out Display_Object;
+      Width  : Rose.Words.Word;
+      At_End : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item);
+      use all type Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End;
+      Index : Window_Index;
+   begin
+      --  A surface is never narrowed to fit (ADR 0058, section 2).
+
+      if Width = 0 then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "a toolbar surface needs a width";
+      elsif Strip_Height = 0 then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "the root has no room for a toolbar";
+      elsif not Trellis_Toolbar.Has_Room (Bar, Width, Root_Width) then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "the toolbar hasn't room for" & Width'Image & " pixels";
+      end if;
+
+      Index := New_Window
+        (In_Toolbar => True,
+         Width      => Positive (Width),
+         At_End     => (case At_End is
+                           when Left  => Trellis_Toolbar.Left,
+                           when Right => Trellis_Toolbar.Right));
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap
+        (Surfaces (Index).Surface_Cap);
+   end Create_Toolbar_Surface;
 
    ------------
    -- Damage --
@@ -1095,7 +1191,9 @@ package body Trellis_Server is
    overriding function Display_Cap
      (Item : in out Display_Object)
       return Rose.Capabilities.Capability
-   is (Rose.Interfaces.Screens.Display.Server.Cap_Of (Context, Item));
+   is (Display_Server.Cap_Of
+         (Context, Item,
+          Rose.Interfaces.Screens.Toolbar_Display.Display_Interface));
 
    ----------------------
    -- Display_Lock_Cap --
@@ -1298,6 +1396,9 @@ package body Trellis_Server is
    procedure Lay_Out is
       Root_Area : constant Trellis_Layout.Rectangle :=
                     (0, 0, Root_Width, Root_Height);
+      Strip     : constant Trellis_Layout.Rectangle :=
+                    Trellis_Toolbar.Strip
+                      (Root_Width, Root_Height, Strip_Height, Toolbar_Edge);
       Number    : constant Trellis_Workspaces.Workspace_Number :=
                     Trellis_Workspaces.Shown (Spaces);
       Places    : Trellis_Workspaces.Places;
@@ -1306,7 +1407,29 @@ package body Trellis_Server is
       Fresh     : array (Window_Index) of Boolean := (others => False);
       --  The windows that are new, whose buffers have nothing in them.
    begin
-      Trellis_Scripts.Lay_Out (Spaces, Number, Root_Area, Places);
+      --  The layout has the root without the toolbar's strip (ADR 0058,
+      --  section 1), whose surfaces are packed from each end, whichever
+      --  workspace is shown. One that the strip has no room for, after the
+      --  root has narrowed, isn't shown, as a tile that the layout doesn't
+      --  place.
+
+      Trellis_Scripts.Lay_Out (Spaces, Number, Tiles_Area, Places);
+
+      for At_End in Trellis_Toolbar.Toolbar_End loop
+         for I in 1 .. Trellis_Toolbar.Count (Bar, At_End) loop
+            declare
+               Index : constant Window_Index :=
+                         Trellis_Toolbar.Window_At (Bar, At_End, I);
+               Area  : constant Trellis_Layout.Rectangle :=
+                         Trellis_Toolbar.Place (Bar, Index, Strip);
+            begin
+               if not Trellis_Layout.Is_Empty (Area) then
+                  Areas (Index) := Area;
+                  Placed (Index) := True;
+               end if;
+            end;
+         end loop;
+      end loop;
 
       for I in 1 .. Places.Count loop
          declare
@@ -1608,8 +1731,7 @@ package body Trellis_Server is
       declare
          Loaded : Boolean;
       begin
-         Trellis_Scripts.Finish_Load
-           (Spaces, (0, 0, Root_Width, Root_Height), Loaded);
+         Trellis_Scripts.Finish_Load (Spaces, Tiles_Area, Loaded);
          if Loaded then
             Ada.Text_IO.Put_Line ("trellis: scripts loaded");
          end if;
@@ -1745,18 +1867,32 @@ package body Trellis_Server is
    -- New_Window --
    ----------------
 
-   function New_Window return Window_Index is
+   function New_Window
+     (In_Toolbar : Boolean := False;
+      Width      : Positive := 1;
+      At_End     : Trellis_Toolbar.Toolbar_End := Trellis_Toolbar.Left)
+      return Window_Index
+   is
    begin
       for Index in Window_Index loop
          if not Used (Index) then
 
-            --  The new window goes on the shown workspace, in front of the
-            --  focused one, and takes the focus: the client asked for the
-            --  surface to use it. It has no area yet, so Lay_Out gives it
-            --  a buffer with no Size event, and moves the others.
+            --  A new tile goes on the shown workspace, in front of the
+            --  focused one, and takes the focus, from a toolbar surface
+            --  too: the client asked for the surface to use it. A new
+            --  toolbar surface goes after the others at its end, and
+            --  takes nothing: a clock shouldn't take the keys from the
+            --  terminal being typed in (ADR 0058, section 3). The window
+            --  has no area yet, so Lay_Out gives it a buffer with no Size
+            --  event, and moves the others.
 
             Windows.Insert (Index, (others => <>));
-            Trellis_Workspaces.Add (Spaces, Index);
+            if In_Toolbar then
+               Trellis_Toolbar.Add (Bar, Index, Width, At_End);
+            else
+               Trellis_Workspaces.Add (Spaces, Index);
+               Toolbar_Keys := 0;
+            end if;
             Lay_Out;
 
             Surface_Server.Attach (Context, Surfaces (Index)'Access);
@@ -1814,13 +1950,19 @@ package body Trellis_Server is
       Target : Object_Index;
    begin
       --  A button going down over a window grabs the pointer for it,
-      --  and gives it the focus. Its Focus event comes before the
-      --  pointer's.
+      --  and gives it the focus: a toolbar surface's the keys, while its
+      --  workspace keeps its own focused window (ADR 0058, section 3).
+      --  Its Focus event comes before the pointer's.
 
       if Pointer_Buttons = 0 and then Buttons /= 0 then
          Grab := Window_At (X, Y);
          if Grab /= 0 and then Grab /= Focused then
-            Trellis_Workspaces.Set_Focus (Spaces, Grab);
+            if Trellis_Toolbar.Contains (Bar, Grab) then
+               Toolbar_Keys := Grab;
+            else
+               Toolbar_Keys := 0;
+               Trellis_Workspaces.Set_Focus (Spaces, Grab);
+            end if;
             Update_Focus;
          end if;
       end if;
@@ -2180,10 +2322,106 @@ package body Trellis_Server is
          Boolean'Read (Stream, Locked);
       end if;
 
+      --  From format 8, the toolbar (ADR 0058, section 4). Its windows are
+      --  used, and on no workspace; the one with the keys is one of them.
+
+      if Version >= 8 then
+         Trellis_Toolbar.Read_Toolbar (Stream, Bar);
+         Object_Index'Read (Stream, Toolbar_Keys);
+
+         for At_End in Trellis_Toolbar.Toolbar_End loop
+            for I in 1 .. Trellis_Toolbar.Count (Bar, At_End) loop
+               declare
+                  Index : constant Window_Index :=
+                            Trellis_Toolbar.Window_At (Bar, At_End, I);
+               begin
+                  if not Used (Index)
+                    or else Trellis_Workspaces.Contains (Spaces, Index)
+                  then
+                     raise Rose.Replacement.Bad_State
+                       with "trellis: bad toolbar window";
+                  end if;
+               end;
+            end loop;
+         end loop;
+
+         if Toolbar_Keys /= 0
+           and then not Trellis_Toolbar.Contains (Bar, Toolbar_Keys)
+         then
+            raise Rose.Replacement.Bad_State
+              with "trellis: the keys are on no toolbar window";
+         end if;
+      end if;
+
       Rose.Interfaces.Streams.Reader.Client.Open
         (Root_Events, Root_Events_Cap);
       Taken_Over := True;
    end Read_State;
+
+   ---------------------------
+   -- Read_Toolbar_Settings --
+   ---------------------------
+
+   procedure Read_Toolbar_Settings is
+      Edge_Path   : constant String := "toolbar/edge";
+      Height_Path : constant String := "toolbar/height";
+
+      procedure Trace (Path, Message : String);
+      --  Say on serial that Path takes its default, and why.
+
+      -----------
+      -- Trace --
+      -----------
+
+      procedure Trace (Path, Message : String) is
+      begin
+         Ada.Text_IO.Put_Line
+           ("trellis: " & Path & " takes its default: " & Message);
+      end Trace;
+
+   begin
+      Toolbar_Edge := Trellis_Toolbar.Default_Edge;
+      Toolbar_Setting := Trellis_Toolbar.Default_Height;
+
+      if Rose.Configuration.Layer_Count (Config) = 0 then
+         return;
+      end if;
+
+      begin
+         Toolbar_Edge := Trellis_Toolbar.Edge'Val
+           (Rose.Configuration.Get_Choice
+              (Config, Edge_Path, "top bottom", 1) - 1);
+      exception
+         when E : others =>
+            Trace (Edge_Path, Ada.Exceptions.Exception_Message (E));
+            Toolbar_Edge := Trellis_Toolbar.Default_Edge;
+      end;
+
+      --  A height that is out of range for this root is kept, and
+      --  Strip_Height uses the default in its place, so that it is used if
+      --  the root grows (#1461).
+
+      declare
+         Value : Interfaces.Integer_64;
+      begin
+         Value := Rose.Configuration.Get_Integer
+           (Config, Height_Path,
+            Interfaces.Integer_64 (Trellis_Toolbar.Default_Height));
+         if Value not in 1 .. Interfaces.Integer_64 (Integer'Last) then
+            Trace (Height_Path, "out of range");
+         else
+            Toolbar_Setting := Integer (Value);
+            if not Trellis_Toolbar.Is_Valid_Height
+              (Toolbar_Setting, Root_Height)
+            then
+               Trace (Height_Path, "out of range");
+            end if;
+         end if;
+      exception
+         when E : others =>
+            Trace (Height_Path, Ada.Exceptions.Exception_Message (E));
+      end;
+   end Read_Toolbar_Settings;
 
    ----------------
    -- Reader_Cap --
@@ -2247,6 +2485,15 @@ package body Trellis_Server is
       Windows.Delete (Item.Index);
       Trellis_Workspaces.Remove (Spaces, Item.Index);
 
+      --  A toolbar surface's neighbours close up, and the last one takes
+      --  the strip away. If it had the keys, they go back to the shown
+      --  workspace.
+
+      Trellis_Toolbar.Remove (Bar, Item.Index);
+      if Toolbar_Keys = Item.Index then
+         Toolbar_Keys := 0;
+      end if;
+
       --  Without its lock surface, the display no longer locks, and the
       --  workspace that was shown before it locked is shown again.
 
@@ -2269,6 +2516,12 @@ package body Trellis_Server is
    procedure Reload_Settings is
    begin
       Compose_Background;
+
+      --  A new edge or height moves the strip at once: Lay_Out gives each
+      --  toolbar surface the new height, with a Size event if it changed,
+      --  and lays the workspace out in its new area (ADR 0058, section 5).
+
+      Read_Toolbar_Settings;
       Load_Scripts;
       Lay_Out;
       Update_Focus;
@@ -2534,8 +2787,9 @@ package body Trellis_Server is
 
                when Trellis_Workspaces.Close =>
 
-                  --  The focused surface's client is asked to release it;
-                  --  the window stays until it does.
+                  --  The client of the surface that has the keys, a tile
+                  --  or a toolbar surface, is asked to release it; the
+                  --  window stays until it does.
 
                   if Focused /= 0 then
                      Rose.Surface_Events.Add
@@ -2555,6 +2809,19 @@ package body Trellis_Server is
                   Trellis_Workspaces.Apply
                     (Spaces, Item, Trellis_Scripts.Layouts);
                   Changed := True;
+
+                  --  The actions that move the focus give the keys back
+                  --  from a toolbar surface to the shown workspace's
+                  --  focused window. The others act on the workspace, and
+                  --  leave the keys where they are (ADR 0058, section 3).
+
+                  if Item.Kind in Trellis_Workspaces.Focus_Next
+                                | Trellis_Workspaces.Focus_Previous
+                                | Trellis_Workspaces.Focus_Master
+                                | Trellis_Workspaces.View
+                  then
+                     Toolbar_Keys := 0;
+                  end if;
             end case;
          end;
       end loop;
@@ -2566,6 +2833,15 @@ package body Trellis_Server is
          Update_Focus;
       end if;
    end Take_Chord;
+
+   -------------------------
+   -- Toolbar_Display_Cap --
+   -------------------------
+
+   overriding function Toolbar_Display_Cap
+     (Item : in out Display_Object)
+      return Rose.Capabilities.Capability
+   is (Display_Server.Cap_Of (Context, Item));
 
    ------------
    -- Unlock --
@@ -2746,7 +3022,7 @@ package body Trellis_Server is
       Interfaces.Integer_32'Write (Stream, Pointer_Y);
       Rose.Words.Word_32'Write (Stream, Pointer_Buttons);
       Object_Index'Write (Stream, Grab);
-      Object_Index'Write (Stream, Focused);
+      Object_Index'Write (Stream, Trellis_Workspaces.Focused (Spaces));
       Boolean'Write (Stream, Root_Focused);
       Trellis_Workspaces.Write_Display (Stream, Spaces);
       Trellis_Workspaces.Workspace_Number'Write (Stream, Before_Lock);
@@ -2754,6 +3030,8 @@ package body Trellis_Server is
         (Stream, Lock_Server.Identifier_Of (Context, The_Lock'Access));
       Object_Index'Write (Stream, Lock_Window);
       Boolean'Write (Stream, Locked);
+      Trellis_Toolbar.Write_Toolbar (Stream, Bar);
+      Object_Index'Write (Stream, Toolbar_Keys);
 
       Add ("Buffers", Buffers);
       Add ("Root_Events", Root_Events_Cap);

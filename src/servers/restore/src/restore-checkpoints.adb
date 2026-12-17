@@ -96,8 +96,6 @@ package body Restore.Checkpoints is
    function Find_Restored (Oid : Rose.Words.Word_64) return Natural;
    --  The index in Restored of the process Oid, or zero.
 
-   Max_Sources : constant := 4096;
-
    type Shared_Source is
       record
          Page     : Rose.Words.Word_64;
@@ -106,18 +104,36 @@ package body Restore.Checkpoints is
       end record;
    --  The newest saved contents of the shared store page Page are page
    --  Index of the entry at Location. A page whose newest record is
-   --  released has no source: the memory server wrote it back to its
-   --  region, which has its contents (ADR 0025). Released pages are never
-   --  kept, so the table holds only the pages that the restore loads, and
-   --  not every page that windows' buffers have had since the log was
-   --  cleaned (#1368).
+   --  released has no source, and Index is zero: the memory server wrote
+   --  it back to its region, which has its contents (ADR 0025). Location
+   --  is zero in an unused slot: no entry is at location zero.
 
-   Shared_Sources      : array (1 .. Max_Sources) of Shared_Source;
-   Shared_Source_Count : Natural := 0;
+   Max_Shared_Slots : constant := 2 ** 20;
+   --  More slots than any log can fill: a bad record can't ask for more.
 
-   Too_Many_Shared : Boolean := False;
-   --  True if the entries save more shared pages than Shared_Sources
-   --  holds.
+   type Shared_Source_Array is
+     array (Rose.Words.Word_32 range 0 .. Max_Shared_Slots - 1)
+     of Shared_Source;
+
+   package Shared_Source_Pointers is
+     new System.Address_To_Access_Conversions (Shared_Source_Array);
+
+   Shared_Sources : Shared_Source_Pointers.Object_Pointer;
+   Shared_Slots   : Rose.Words.Word_32 := 0;
+   --  A hash table of the shared pages, by page, in the heap, with
+   --  Shared_Slots slots, a power of two. It is sized for twice the saved
+   --  records of the entries up to the checkpoint, which are at least as
+   --  many as the pages they save, so it is never more than half full.
+   --  Every window buffer the log saves can be restored, however many
+   --  there are (#1368, #1694).
+
+   function Find_Slot (Page : Rose.Words.Word_64) return Rose.Words.Word_32;
+   --  The slot of Page in Shared_Sources, or the unused slot where it
+   --  goes.
+
+   function Reserve_Shared_Sources (Saved : Natural) return Boolean;
+   --  Make Shared_Sources, with no pages in it, with room for Saved
+   --  saved pages. False, after saying why, if there is no room for it.
 
    function Read
      (Reader   : Log_Reader_Client;
@@ -127,13 +143,17 @@ package body Restore.Checkpoints is
    --  Read page Index of the entry at Location into Page.
 
    procedure Add_Shared_Pages
-     (Reader   : Log_Reader_Client;
-      Location : Rose.Words.Word_64;
-      Success  : out Boolean);
+     (Reader     : Log_Reader_Client;
+      Location   : Rose.Words.Word_64;
+      Count_Only : Boolean;
+      Saved      : in out Natural;
+      Success    : out Boolean);
    --  Record the shared pages saved in the entry at Location in
    --  Shared_Sources, as the newest contents of those pages so far. The
    --  memory server reads each process's own pages from the log when it
-   --  faults on them, by its index (ADR 0028, section 9).
+   --  faults on them, by its index (ADR 0028, section 9). If Count_Only,
+   --  add the number of pages the entry saves to Saved instead, to size
+   --  Shared_Sources.
 
    procedure Fail (Message : String);
 
@@ -151,9 +171,11 @@ package body Restore.Checkpoints is
    ----------------------
 
    procedure Add_Shared_Pages
-     (Reader   : Log_Reader_Client;
-      Location : Rose.Words.Word_64;
-      Success  : out Boolean)
+     (Reader     : Log_Reader_Client;
+      Location   : Rose.Words.Word_64;
+      Count_Only : Boolean;
+      Saved      : in out Natural;
+      Success    : out Boolean)
    is
       use type Rose.Checkpoints.Header_Page_Flags;
       use type Entries.Layout_Status;
@@ -203,40 +225,34 @@ package body Restore.Checkpoints is
 
                for I in 1 .. Shared_Header.Count loop
                   declare
-                     Page  : constant Rose.Words.Word_64 :=
-                               Shared_Header.Pages (I).Page;
-                     Saved : constant Boolean :=
-                               Shared_Header.Pages (I).Flags
-                                 = Rose.Checkpoints.Shared_Page_Saved;
-                     Found : Natural := 0;
+                     Page     : constant Rose.Words.Word_64 :=
+                                  Shared_Header.Pages (I).Page;
+                     Is_Saved : constant Boolean :=
+                                  Shared_Header.Pages (I).Flags
+                                    = Rose.Checkpoints.Shared_Page_Saved;
                   begin
-                     for Source in 1 .. Shared_Source_Count loop
-                        if Shared_Sources (Source).Page = Page then
-                           Found := Source;
-                           exit;
+                     if Count_Only then
+                        if Is_Saved then
+                           Saved := Saved + 1;
                         end if;
-                     end loop;
+                     else
+                        declare
+                           Source : Shared_Source renames
+                                      Shared_Sources (Find_Slot (Page));
+                        begin
+                           if Is_Saved then
+                              Source := (Page, Location, Index);
+                              Index := Index + 1;
 
-                     if Saved then
-                        if Found = 0 then
-                           if Shared_Source_Count = Max_Sources then
-                              Too_Many_Shared := True;
-                              return;
+                           --  A released page's region has its contents:
+                           --  an older entry's copy is dropped. Its slot
+                           --  is kept, for a later entry that saves it
+                           --  again.
+
+                           elsif Source.Location /= 0 then
+                              Source.Index := 0;
                            end if;
-                           Shared_Source_Count := Shared_Source_Count + 1;
-                           Found := Shared_Source_Count;
-                        end if;
-                        Shared_Sources (Found) := (Page, Location, Index);
-                        Index := Index + 1;
-
-                     --  A released page's region has its contents: an
-                     --  older entry's copy is dropped, by moving the last
-                     --  source into its place.
-
-                     elsif Found /= 0 then
-                        Shared_Sources (Found) :=
-                          Shared_Sources (Shared_Source_Count);
-                        Shared_Source_Count := Shared_Source_Count - 1;
+                        end;
                      end if;
                   end;
                end loop;
@@ -340,6 +356,29 @@ package body Restore.Checkpoints is
       return Rose.Capabilities.Null_Capability;
    end Find_Server;
 
+   ---------------
+   -- Find_Slot --
+   ---------------
+
+   function Find_Slot (Page : Rose.Words.Word_64) return Rose.Words.Word_32 is
+      Mask : constant Rose.Words.Word_32 := Shared_Slots - 1;
+      Slot : Rose.Words.Word_32 :=
+               ((Rose.Words.Word_32 (Page mod 2 ** 32)
+                xor Rose.Words.Word_32 (Page / 2 ** 32))
+                * 16#9E37_79B9#)
+               and Mask;
+   begin
+      --  The table is never more than half full, so there is an unused
+      --  slot to stop at.
+
+      while Shared_Sources (Slot).Location /= 0
+        and then Shared_Sources (Slot).Page /= Page
+      loop
+         Slot := (Slot + 1) and Mask;
+      end loop;
+      return Slot;
+   end Find_Slot;
+
    -----------------------
    -- Get_Restored_Name --
    -----------------------
@@ -396,6 +435,43 @@ package body Restore.Checkpoints is
       return not Has_Error;
    end Read;
 
+   ----------------------------
+   -- Reserve_Shared_Sources --
+   ----------------------------
+
+   function Reserve_Shared_Sources (Saved : Natural) return Boolean is
+      Slots    : Natural := 16;
+      Table    : System.Address;
+      Reserved : Boolean;
+   begin
+      if Saved > Max_Shared_Slots / 2 then
+         Fail ("the log saves too many shared pages");
+         return False;
+      end if;
+
+      while Slots < 2 * Saved loop
+         Slots := Slots * 2;
+      end loop;
+
+      Heap.Reserve
+        (Slots * (Shared_Source_Array'Component_Size / System.Storage_Unit),
+         Table, Reserved);
+      if not Reserved then
+         Fail ("no room in the heap for the shared pages");
+         return False;
+      end if;
+
+      Shared_Sources := Shared_Source_Pointers.To_Pointer (Table);
+      Shared_Slots := Rose.Words.Word_32 (Slots);
+
+      --  The heap's pages hold whatever was last written to them.
+
+      for Slot in 0 .. Shared_Slots - 1 loop
+         Shared_Sources (Slot).Location := 0;
+      end loop;
+      return True;
+   end Reserve_Shared_Sources;
+
    -------------
    -- Restore --
    -------------
@@ -434,7 +510,7 @@ package body Restore.Checkpoints is
    begin
       Success := False;
       Restored_Count := 0;
-      Shared_Source_Count := 0;
+      Shared_Slots := 0;
 
       Open (Reader, Reader_Cap);
       Open (Store, Store_Restore_Cap);
@@ -814,25 +890,32 @@ package body Restore.Checkpoints is
       --  checkpoint can be at a lower location than the first entry
       --  (#953).
 
+      --  The entries are read twice: first to count the pages they save,
+      --  which sizes the table, then to fill it (#1694).
+
       declare
-         Location : Rose.Words.Word_64 := First_Entry (Reader);
-         Added    : Boolean;
+         Saved : Natural := 0;
       begin
-         while Location /= 0 loop
-            Add_Shared_Pages (Reader, Location, Added);
-            if Too_Many_Shared then
+         for Count_Only in reverse Boolean loop
+            declare
+               Location : Rose.Words.Word_64 := First_Entry (Reader);
+               Added    : Boolean;
+            begin
+               while Location /= 0 loop
+                  Add_Shared_Pages
+                    (Reader, Location, Count_Only, Saved, Added);
+                  if not Added then
+                     Fail ("cannot read the pages of an entry");
+                     return;
+                  end if;
+                  exit when Location = Checkpoint;
+                  Location := Next_Entry (Reader, Location);
+               end loop;
+            end;
 
-               --  Max_Sources: more of the windows' buffers than the
-               --  restore can load (#1368).
-
-               Fail ("more than 4096 saved shared pages to restore");
-               return;
-            elsif not Added then
-               Fail ("cannot read the pages of an entry");
+            if Count_Only and then not Reserve_Shared_Sources (Saved) then
                return;
             end if;
-            exit when Location = Checkpoint;
-            Location := Next_Entry (Reader, Location);
          end loop;
       end;
 
@@ -840,8 +923,8 @@ package body Restore.Checkpoints is
       --  when they run. A page that was written back to its region is
       --  read from there again.
 
-      for Source of Shared_Sources (1 .. Shared_Source_Count) loop
-         if Source.Index /= 0 then
+      for Source of Shared_Sources (0 .. Shared_Slots - 1) loop
+         if Source.Location /= 0 and then Source.Index /= 0 then
             if not Read (Reader, Source.Location, Source.Index) then
                Fail ("cannot read a saved shared page");
                return;

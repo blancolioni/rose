@@ -419,7 +419,7 @@ It completes its launch call, with its \code{Supervisor} interface, so that \cod
 After that, it runs \code{login} and the users' sessions, one after the other, for as long as the system runs:
 
 \begin{itemize}
-\item it launches \code{login}, a transient command (\issue{524}), with the console, its create-signal capability, the timer and \code{auth}, and waits in the launch call;
+\item it launches \code{login}, a transient command (\issue{524}), with the console, its create-signal and handle-signal capabilities, the timer and \code{auth}, and waits in the launch call;
 \item \code{login} asks for a user name and a password, checks them with \code{auth}, and completes with the user's \code{User} interface. For a wrong name or password, it waits three seconds, says \code{Login failed}, and asks again;
 \item \code{supervisor} launches the user's first program, \code{User.First\_Process} (\issue{525}), which is \code{petal}, as a command, against a new session bank, with the console's streams, the system caps, the command registry, the console's \code{Terminal}, and the user, whose home directory is \code{petal}'s. A user with no first program is refused;
 \item the call to \code{petal} returns when \code{petal} logs out, at the end of its input (\issue{458}). \code{supervisor} destroys the session's bank, and launches \code{login} again.

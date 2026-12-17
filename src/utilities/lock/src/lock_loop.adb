@@ -196,6 +196,7 @@ package body Lock_Loop is
          Console         => Terminal_Cap,
          Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
+         Handle_Signal   => Rose.System_Calls.Handle_Signal_Capability,
          Timer_Service   => Timer_Interface_Cap,
          Auth            => Auth_Interface_Cap,
          User_Name       => User_Name (1 .. Name_Last),

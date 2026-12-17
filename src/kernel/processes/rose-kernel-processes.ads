@@ -404,6 +404,13 @@ package Rose.Kernel.Processes is
       return Boolean;
    --  True if Process handles the named signal Bit.
 
+   procedure Ignore_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal);
+   --  From now on, Process ignores the named signal Bit: Send_Signal
+   --  drops it, so that nothing is cancelled and the process sees nothing
+   --  (#1663). The caller refuses Terminate. Saved in checkpoints.
+
    function Take_Interrupt
      (Process : Process_Id)
       return Boolean;
@@ -1023,6 +1030,9 @@ private
          Handled_Signals   : Rose.Words.Word_32 := 0;
          --  Bit N is set if the process handles the named signal N
          --  (Handle_Signal, #1075).
+         Ignored_Signals   : Rose.Words.Word_32 := 0;
+         --  Bit N is set if the process ignores the named signal N
+         --  (Ignore_Signal, #1663). It is checked before Handled_Signals.
          Call_Number       : Rose.Objects.Call_Number := 0;
          --  The number of the process's latest call that made a reply
          --  cap. The cap carries it, and a reply is delivered only if

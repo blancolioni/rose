@@ -148,6 +148,11 @@ package body Probe_Server is
       return Rose.Words.Word_32
    is (Took_Bits);
 
+   overriding function Ignore
+     (Item   : in out Probe_Object;
+      Signal : Rose.Words.Word_32)
+      return Rose.Words.Word_32;
+
    Probe : aliased Probe_Object;
 
    ------------------
@@ -302,6 +307,24 @@ package body Probe_Server is
          Handling_Interrupt := True;
       end if;
    end Handle_Interrupt;
+
+   ------------
+   -- Ignore --
+   ------------
+
+   overriding function Ignore
+     (Item   : in out Probe_Object;
+      Signal : Rose.Words.Word_32)
+      return Rose.Words.Word_32
+   is
+      pragma Unreferenced (Item);
+      use type Rose.Words.Word_32;
+   begin
+      return (if Signal <= 7
+                and then Rose.System_Calls.Ignore_Named_Signal
+                           (Natural (Signal))
+              then 1 else 0);
+   end Ignore;
 
    ----------
    -- Name --

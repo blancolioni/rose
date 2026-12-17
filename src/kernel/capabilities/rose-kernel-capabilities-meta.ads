@@ -22,9 +22,13 @@ package Rose.Kernel.Capabilities.Meta is
    --  caller handles the signal (#1075). Take_Signal_Operation, for
    --  Interrupt only, replies with one word: 1 if an Interrupt was
    --  pending, which is cleared, and 0 if not (#1664).
+   --  Ignore_Signal_Operation, for Interrupt only, means that the caller
+   --  ignores the signal: the kernel drops it (#1663). Terminate can't be
+   --  ignored, so that a shutdown still ends every process.
 
    Handle_Signal_Operation         : constant := 0;
    Take_Signal_Operation           : constant := 1;
+   Ignore_Signal_Operation         : constant := 2;
    Receive_On_Caps                 : constant Endpoint_Index := 16;
    Receive_On_Any_Cap              : constant Endpoint_Index := 17;
    Enable_Kernel_Debug             : constant Endpoint_Index := 28;

@@ -1,6 +1,6 @@
 command Rose.Core.Supervisor
   : Screens.Console, Caps.Create_Endpoint, Caps.Rescind_Cap,
-    Caps.Create_Signal, Commands.Find_Command, Time.Timer_Service, Time.Clock_Service,
+    Caps.Create_Signal, Caps.Handle_Signal, Commands.Find_Command, Time.Timer_Service, Time.Clock_Service,
     Users.Rights_Service, Files.System_Directory,
     Network.Remote_Hosts_Service, Network.Status_Service,
     Network.Resolver_Service, Network.HTTP_Service,
