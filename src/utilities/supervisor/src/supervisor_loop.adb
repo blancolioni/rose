@@ -329,6 +329,7 @@ package body Supervisor_Loop is
          Console         => Console.Terminal_Cap,
          Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
+         Handle_Signal   => Rose.System_Calls.Handle_Signal_Capability,
          Timer_Service   => Timer_Interface_Cap,
          Auth            => Auth_Interface_Cap,
          User            => User);
@@ -453,6 +454,8 @@ package body Supervisor_Loop is
                  Rose.System_Calls.Rescind_Cap_Capability,
                Create_Signal        =>
                  Rose.System_Calls.Create_Signal_Capability,
+               Handle_Signal        =>
+                 Rose.System_Calls.Handle_Signal_Capability,
                Find_Command         => Commands.Lookup_Cap,
                Console              => Console.Terminal_Cap,
                Clock_Service        => Clock_Interface_Cap,

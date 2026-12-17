@@ -921,6 +921,7 @@ package body Rose.Kernel.Processes is
       Proc.FPU_Valid := False;
       Proc.Signals := 0;
       Proc.Handled_Signals := 0;
+      Proc.Ignored_Signals := 0;
       Proc.Orphan_Reply_Count := 0;
       Proc.CPU_Ticks := 0;
       Proc.Invocations := 0;
@@ -2110,6 +2111,20 @@ package body Rose.Kernel.Processes is
       Handover_Of (Mem_Process).Caller := Caller;
       Memory_Held := True;
    end Hold_Memory;
+
+   -------------------
+   -- Ignore_Signal --
+   -------------------
+
+   procedure Ignore_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal)
+   is
+      use type Rose.Words.Word_32;
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
+   begin
+      P.Ignored_Signals := P.Ignored_Signals or 2 ** Bit;
+   end Ignore_Signal;
 
    ----------------------------
    -- Is_Blocked_On_Endpoint --
@@ -4238,8 +4253,19 @@ package body Rose.Kernel.Processes is
      (Process : Process_Id;
       Bit     : Signal_Bit)
    is
+      use type Rose.Words.Word_32;
    begin
       if Entry_Of (Process).State in Available | Killed then
+         return;
+      end if;
+
+      --  An ignored named signal is dropped before anything else: no call
+      --  is cancelled, no flag or bit is set, and its default action
+      --  isn't taken (#1663).
+
+      if Bit in Named_Signal
+        and then (Entry_Of (Process).Ignored_Signals and 2 ** Bit) /= 0
+      then
          return;
       end if;
 

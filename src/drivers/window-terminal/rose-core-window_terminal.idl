@@ -1,5 +1,5 @@
 command Rose.Core.Window_Terminal
-  : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Rescind_Cap,
+  : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Handle_Signal, Caps.Rescind_Cap,
     Commands.Find_Command, Time.Clock_Service, Time.Timer_Service,
     Users.Rights_Service, Files.System_Directory,
     Network.Remote_Hosts_Service, Network.Status_Service,

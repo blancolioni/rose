@@ -134,7 +134,8 @@ package Rose.Command_Signatures is
    type Role_Cap_Kind is
      (Create_Endpoint_Cap, Delete_Cap, Rescind_Cap, Find_Command_Cap,
       Console_Cap, Clock_Service_Cap, Storage_Service_Cap,
-      Screen_Service_Cap, Create_Signal_Cap, Cap_Set_Service_Cap,
+      Screen_Service_Cap, Create_Signal_Cap, Handle_Signal_Cap,
+      Cap_Set_Service_Cap,
       Package_State_Cap, Package_Library_Cap,
       Current_Directory_Cap, Current_Fixed_Directory_Cap,
       Current_Writable_Directory_Cap,
@@ -150,7 +151,9 @@ package Rose.Command_Signatures is
    --  for the Screen_Service role, which petal gives as the null cap
    --  (#582), the cap set server for the Cap_Set_Service role, which
    --  petal gives as the null cap as well (#825), petal's own cap that
-   --  makes signal caps for the Create_Signal role (#708, #1280), the
+   --  makes signal caps for the Create_Signal role (#708, #1280), petal's
+   --  own Handle_Signal cap for that role, with which a command ignores
+   --  Interrupt (#1663), the
    --  command registry's Commands interface for the Find_Command role
    --  (#460), the console's Terminal for the Console role (#454), the
    --  null cap for the Replace_Process role, since petal holds no

@@ -155,6 +155,7 @@ package body Session_Run is
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
             Rescind_Cap      => Rose.System_Calls.Rescind_Cap_Capability,
             Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
+            Handle_Signal    => Rose.System_Calls.Handle_Signal_Capability,
             Find_Command     => Commands_Cap,
             Console          => Console_Cap,
             Clock_Service    => Clock_Cap,

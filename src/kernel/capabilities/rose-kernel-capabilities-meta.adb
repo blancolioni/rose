@@ -21,7 +21,9 @@ package body Rose.Kernel.Capabilities.Meta is
 
    procedure Handle_Named_Signal
      (Params : Rose.Invocation.Invocation_Access);
-   --  The caller handles the named signal in data word 0 (#1075).
+   --  The caller handles the named signal in data word 0 (#1075), takes
+   --  a pending Interrupt (#1664), or ignores the signal (#1663), as data
+   --  word 1 says.
 
    ---------------------
    -- Create_Endpoint --
@@ -419,6 +421,24 @@ package body Rose.Kernel.Capabilities.Meta is
       end if;
 
       if Params.Control.Last_Sent_Word >= 1
+        and then Params.Data (1) = Ignore_Signal_Operation
+      then
+
+         --  Only Interrupt can be ignored for now: Terminate never can,
+         --  and Stop waits for #1622 (#1663).
+
+         if Params.Data (0)
+           /= Rose.Words.Word (Rose.Signals.Interrupt_Signal)
+         then
+            Rose.Kernel.Processes.Return_Error (Params, Request_Error);
+            return;
+         end if;
+
+         Rose.Kernel.Processes.Ignore_Signal
+           (Process_Id, Rose.Signals.Interrupt_Signal);
+         Params.Control.Flags := (Reply => True, others => False);
+
+      elsif Params.Control.Last_Sent_Word >= 1
         and then Params.Data (1) /= Handle_Signal_Operation
       then
 

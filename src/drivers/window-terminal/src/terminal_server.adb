@@ -231,6 +231,7 @@ package body Terminal_Server is
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
             Rescind_Cap      => Rose.System_Calls.Rescind_Cap_Capability,
             Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
+            Handle_Signal    => Rose.System_Calls.Handle_Signal_Capability,
             Find_Command     => Commands,
             Console          => The_Terminal.Terminal_Cap,
             Clock_Service    => Clock,

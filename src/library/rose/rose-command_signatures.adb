@@ -245,6 +245,9 @@ package body Rose.Command_Signatures is
                            then Delete_Cap
                            elsif Key = "system" and then Name = "rescind-cap"
                            then Rescind_Cap
+                           elsif Key = "system"
+                             and then Name = "handle-signal"
+                           then Handle_Signal_Cap
                            elsif Key = "cap" and then Name = "Find_Command"
                            then Find_Command_Cap
                            elsif Key = "cap" and then Name = "Console"
