@@ -1,0 +1,82 @@
+\chapter{Memory}
+\label{_memory}
+
+Each process runs in its own flat address space, starting at zero, divided into pages of 4096 bytes.
+The memory manager, \code{mem}, decides what each page of each process holds, and maps it to physical memory when the process first uses it.
+The mapping from virtual to physical pages is not persisted; what persists is the storage behind each page.
+
+\section{Segments}
+\label{_segments}
+
+A process's address space is made of \emph{segments}.
+A segment maps a range of virtual pages onto a region of storage from \code{store}, with flags that say whether the pages can be read, written or executed.
+
+\code{elf} builds a process's segments when it launches the program:
+
+\begin{itemize}
+\item \textbf{Each loadable segment of the ELF executable} becomes a segment of the process.
+
+\begin{itemize}
+\item A read-only segment is mapped straight from the program's image.
+Every process running the program maps the same storage, and, once a page is in memory, the same physical page.
+\item A writable segment gets storage of its own: \code{elf} reserves a new region, copies the segment's contents from the image into it, and marks the segment \emph{private}, so that its storage is released when the process is gone.
+The part of the segment beyond the contents of the file, such as \code{.bss}, reads as zeroes.
+\end{itemize}
+\item \textbf{The heap} is a private, writable segment from \code{4000\_0000} up to \code{C000\_0000}, 2 GB.
+It starts empty, and the run-time grows it with the \code{Heap} interface when an allocation needs more room.
+An allocation that would take it past \code{C000\_0000} raises \code{Storage\_Error}.
+\item \textbf{The stack} is a private, writable segment of 256 KB, from \code{DFFC\_0000} up to \code{E000\_0000}.
+\end{itemize}
+
+\code{elf} reserves a region from the process's bank for each private segment.
+Reserving costs nothing on the backing stores: a page gets space on a device only when it is first written, so a large heap that is mostly unused costs only the pages the program writes.
+
+The addresses from \code{C000\_0000} up to \code{D000\_0000} are kept for shared regions, which a program maps with \code{Rose.Shared\_Regions}.
+
+\begin{note}
+\code{elf} copies the last page of a writable segment from the image in full, so the part of that page beyond the contents of the file holds whatever follows the segment in the file, not zeroes (\issue{265}).
+\end{note}
+
+\section{Page Faults}
+\label{_page_faults}
+
+A process's pages are not mapped when it starts.
+The first access to a page faults, and the kernel passes the fault to \code{mem}, which checks it against the process's segments.
+
+\begin{itemize}
+\item \textbf{An access that its segment does not allow}, or to an address outside every segment, is a protection fault, and stops the process.
+\item \textbf{A page of a read-only segment that is already in memory} is mapped to the same physical page, without reading storage.
+\code{mem} keeps these pages in a cache, and counts how many mappings each one has; a page that nothing maps stays cached until its memory is needed (\issue{200}).
+\item \textbf{Any other page} gets a free physical page, filled from the segment's region, or with zeroes if the segment has no region.
+If there is no free page, \code{mem} reclaims one; if it cannot, the process is stopped as out of memory.
+\item \textbf{A write to a page that is mapped read-only}, in a writable segment, makes the page writable and marks it dirty, so that the next checkpoint saves it (see Chapter~\ref{_persistence}).
+\end{itemize}
+
+\code{mem} gets physical memory from the kernel's memory map when it starts, and keeps track of which physical pages are free.
+
+\section{Example}
+\label{_example_2}
+
+The \code{echo} command has three loadable segments.
+When it runs, its address space is:
+
+\begin{longtable}{@{}L{0.16}L{0.16}L{0.16}L{0.41}@{}}
+\caption{The address space of \code{echo}}\label{echo-memory}\\
+\toprule
+\textbf{Start} & \textbf{Size} & \textbf{Access} & \textbf{Storage} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Start} & \textbf{Size} & \textbf{Access} & \textbf{Storage} \\
+\midrule
+\endhead
+\code{0000\_0000} & 48 KB & Read, execute & The code, from \code{echo}'s image, shared by every \code{echo} process \\
+\code{0000\_D000} & 25 KB & Read & Constants, from the image, shared \\
+\code{0001\_4000} & 105 KB & Read, write & Data and \code{.bss}, in a private region. The file holds only the 460 bytes of \code{.data}, so \code{elf} copies one page from the image; the rest is \code{.bss}, which reads as zeroes \\
+\code{4000\_0000} & Up to 2 GB & Read, write & The heap, in a private region. It is empty until \code{echo} allocates \\
+\code{DFFC\_0000} & 256 KB & Read, write & The stack, in a private region \\
+\bottomrule
+\end{longtable}
+
+The first time \code{echo} runs, each page it uses faults and is read from storage.
+The next \code{echo} finds the pages of its code and constants already in memory, and maps them without reading storage; only its data and stack pages are new.

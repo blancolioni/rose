@@ -6,31 +6,69 @@ LAYOUT_CHECK := --check \
 
 PROCESS_DIAGRAM := python3 $(ROSE)/scripts/process-diagram.py -o build/layouts
 
+# The book, as PDF (pdflatex) and HTML (make4ht).  rose-book.tex
+# includes the chapters.  The packages, on Fedora: texlive-scheme-basic,
+# texlive-collection-latexrecommended, texlive-make4ht, texlive-tex4ht,
+# texlive-upquote, and librsvg2-tools for rsvg-convert.
+#
+# This only builds the book.  The website's copy is published from the
+# main branch by the rose-book timer in the rose-os.org repository.
+
+all: pdf html
+
+pdf: build/rose-book.pdf
+
+html: build/html/rose-book.html
+
+# The diagrams are drawn as SVG, which the HTML shows, and converted to
+# PDF for pdflatex.
 layouts:
 	$(BITLAYOUT) layouts/*.yaml
 	$(PROCESS_DIAGRAM) diagrams/processes.yaml
+	for f in build/layouts/*.svg; do \
+	  rsvg-convert -f pdf -o $${f%.svg}.pdf $$f || exit 1; \
+	done
 
 check-layouts:
 	$(BITLAYOUT) $(LAYOUT_CHECK) layouts/*.yaml
 
-# The book, as HTML, PDF and EPUB.  rose-book.adoc includes the chapters.
-# asciidoctor-epub3 is not packaged by Fedora; install it with
-# "gem install --user-install asciidoctor-epub3".
-BOOK := rose-book.adoc
-ADOC_ATTRS := -a imagesdir=build/layouts
+# The file of each ADR, for \adr: \adrfile{0044}{0044-petal-paths-....md}.
+build/adrs.tex: $(wildcard ../adr/[0-9]*.md)
+	mkdir -p build
+	for f in $^; do \
+	  b=$$(basename $$f); echo "\\adrfile{$${b%%-*}}{$$b}"; \
+	done > $@
 
-# lib/rose-links.rb makes each ADR and issue reference a link.
-ADOC_EXTENSIONS := -r ./lib/rose-links.rb
+# Each ADR that the book names, with no file in doc/adr.
+check-refs: build/adrs.tex
+	@grep -ohE '\\adr\{[0-9]{4}\}' *.tex | sort -u | \
+	  sed -E 's/\\adr\{([0-9]{4})\}/\1/' | while read -r n; do \
+	    grep -q "{$$n}" build/adrs.tex || echo "no file for ADR $$n"; \
+	  done
 
-# This only builds the book.  The website's copy is published from the
-# main branch by the rose-book timer in the rose-os.org repository.
+# pdflatex runs until the cross-references and table widths settle.
+build/rose-book.pdf: layouts build/adrs.tex $(wildcard *.tex)
+	for i in 1 2 3 4; do \
+	  pdflatex -interaction=nonstopmode -halt-on-error \
+	    -output-directory build rose-book.tex > /dev/null || \
+	    { tail -30 build/rose-book.log; exit 1; }; \
+	  grep -q 'Rerun' build/rose-book.log || break; \
+	done
+	@grep -h 'Warning' build/rose-book.log | grep -v 'Rerun' || true
 
-adoc: layouts
-	asciidoctor $(ADOC_EXTENSIONS) $(ADOC_ATTRS) -a data-uri -D build $(BOOK)
-	asciidoctor-pdf $(ADOC_EXTENSIONS) $(ADOC_ATTRS) -D build $(BOOK)
-	asciidoctor-epub3 $(ADOC_EXTENSIONS) $(ADOC_ATTRS) -D build $(BOOK)
+# make4ht writes its own copy of the book, one page for the whole book,
+# with the SVG diagrams (see rose-book.cfg).
+build/html/rose-book.html: layouts build/adrs.tex rose-book.cfg $(wildcard *.tex)
+	mkdir -p build/html build/html-tmp
+	cp build/layouts/*.svg build/html/
+	make4ht -a warning -f html5-common_domfilters -c rose-book.cfg \
+	  -B build/html-tmp rose-book.tex
+	sed -e 's|src="build/layouts/|src="|' -e 's|alt="PIC"|alt=""|' \
+	  -e '/^width="[0-9]*" height="[0-9]*" *\/>/s|^width="[0-9]*" height="[0-9]*"||' \
+	  build/html-tmp/rose-book.html > build/html/rose-book.html
+	cp build/html-tmp/rose-book.css build/html/
 
-.PHONY: layouts check-layouts adoc
+.PHONY: all pdf html layouts check-layouts check-refs
 
 clean:
 	rm -rf build

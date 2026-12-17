@@ -1,0 +1,50 @@
+\chapter{Architecture Specifics}
+\label{_architecture_specifics}
+
+\section{i686}
+\label{_i686}
+
+\subsection{Invocation Record}
+\label{_invocation_record_2}
+
+A process passes its invocation record to the kernel by address, not in registers.
+\code{Rose.System\_Calls.Enter\_Kernel} jumps to the system call page at \code{FFFF\_0000}, with the address of the record on the stack, and the page enters the kernel with \code{sysenter} (\code{src/asm/i686/mp.s}).
+
+\begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\caption{i686 registers on a system call}\label{i686-invocation}\\
+\toprule
+\textbf{Register} & \textbf{Use} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Register} & \textbf{Use} \\
+\midrule
+\endhead
+\code{eax} & The address of the invocation record, in the caller's memory \\
+\code{ecx} & The caller's stack pointer, for \code{sysexit} \\
+\code{edx} & The return address in the system call page, for \code{sysexit} \\
+\code{ebx}, \code{esi}, \code{edi}, \code{ebp} & Saved, and restored when the process resumes \\
+\bottomrule
+\end{longtable}
+
+The kernel copies in the first two words of the record, the control word and the capability, and then what the control word says was sent: the words up to \code{SW} if \code{Send\_Words} is set, the capabilities up to \code{SC} if \code{Send\_Caps} is set, and the buffer's address and length if \code{Send\_Buffer} or \code{Writable\_Buffer} is set (\issue{892}).
+It never reads the caller's \code{Reply Capability}, \code{Endpoint Id} or \code{Identifier}.
+When it resumes the process with a reply, it copies out the six header words, which it writes on every delivery, and what the reply sent, to the same address, past any write protection, which is why the kernel first copies a page that a checkpoint has yet to save (see Section~\ref{_checkpoint_mode}).
+The copy reads the flags and counts by their bit positions, which the representation clause of \code{Rose.Invocation.Control\_Word} fixes; \code{mp.s} names the same positions.
+
+Passing words 0 and 1 in registers, which are free on \code{sysenter}, would save the copy and the validity check for calls that need nothing else.
+It isn't done: \issue{698} found it not worth the change to the system call page.
+Copying only what was sent made a call that the kernel answers itself about 11\% faster in QEMU, and a round trip to another process about 1\% faster.
+
+\subsection{Page Table}
+\label{_page_table}
+
+Uses 4K pages.
+Per-process virtual memory is 3G.
+Page object ids are 64 bits on every architecture: the top byte is \code{FF}, and the low 56 bits are the page (see Chapter~\ref{_persistence}).
+
+\subsection{Persistence}
+\label{_persistence_2}
+
+\section{x64}
+\label{_x64}

@@ -32,11 +32,13 @@ To test under Bochs too, install bochs and run `sh bochs/run-bochs.sh`, or
 `scripts/test-bochs`, which installs Rose from `images/rose.iso` under Bochs
 with no display, logs in and runs the self tests (about half an hour).
 
-`clean-build.sh --book` also builds the book, which needs:
+`clean-build.sh --book` also builds the book, as PDF with pdflatex and as
+HTML with make4ht, which needs:
 
 ```
-sudo dnf install asciidoctor rubygem-asciidoctor-pdf
-gem install --user-install asciidoctor-epub3
+sudo dnf install texlive-latex texlive-lm texlive-tools texlive-booktabs \
+    texlive-xcolor texlive-hyperref texlive-listings texlive-upquote \
+    texlive-make4ht texlive-tex4ht librsvg2-tools
 ```
 
 ## Build

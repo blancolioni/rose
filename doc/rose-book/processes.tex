@@ -1,0 +1,406 @@
+\chapter{Processes}
+\label{_processes}
+
+\begin{note}
+This chapter describes the launch model of \adr{0002}, which is proposed and not yet implemented.
+The work is tracked in \issue{143} (launch), \issue{156} (\code{Rose.Command\_Line}), \issue{162} (system caps) and \issue{138} (Petal).
+Notes marked \emph{Today} say what the code does now.
+\end{note}
+
+Object ids in the range 1 to 2\textsuperscript{32} $-$ 1 represent processes.
+
+Process id 1 is used to refer to the Kernel.
+It is the idle process's id, and invocations sent to it go to the kernel.
+
+The ids up to 255 belong to boot modules.
+Init has id 2, and init chooses an id for each boot module it launches, so that a boot server has the same id on every boot, whichever other modules are launched.
+The caps that restored processes hold for a boot server still name it after a restart.
+
+Other processes have ids from 256 up, given out in order and never used again, so a cap that names a process that has gone cannot reach a later one.
+A process's id does not depend on the entry it has in the kernel's process table.
+A checkpoint records the next id, and a restore carries on from there.
+
+A process started by the shell runs a \emph{command}: an Ada procedure whose typed signature is declared in IDL (see Section~\ref{commands}).
+The shell reads the signature before the command runs, binds the user's arguments to it, and starts the process with exactly the capabilities those arguments call for.
+
+\section{Capabilities as the Sandbox}
+\label{_capabilities_as_the_sandbox}
+
+A command's signature is its sandbox manifest.
+The command receives exactly the capabilities its arguments resolve to, and nothing else.
+There is no ambient authority to fall back on: anything else a command needs, such as network access or the right to launch other programs, must appear in its signature as an argument.
+
+The mode of a file or directory argument decides which capability the command receives.
+
+\begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Capabilities received for each kind of argument}\label{argument-caps}\\
+\toprule
+\textbf{Argument} & \textbf{The command receives} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Argument} & \textbf{The command receives} \\
+\midrule
+\endhead
+\code{in File} & A read-only file cap \\
+\code{out File} & A write cap on a new, unnamed file, which the shell names only if the command succeeds \\
+\code{in out File} & A read-write cap on a copy-on-write version of an existing file \\
+\code{in Directory} & A lookup-only directory cap for that subtree \\
+\code{in out Directory} & A directory cap that can also create and modify entries \\
+\code{out} of any other type & Nothing; the value is a typed result that the shell binds to a variable \\
+\bottomrule
+\end{longtable}
+
+Argument types are IDL interfaces, so \code{in File} accepts any object that implements \code{File}: a pipe, a synthesised object or a remote resource can be passed wherever a file is expected.
+
+\section{Initial Capabilities}
+\label{_initial_capabilities}
+
+A command process starts with a single capability: a receive cap for its \emph{command endpoint}.
+Everything else, including the standard streams, arrives in the launch invocation (see Section~\ref{launch-sequence}).
+
+Capabilities that are not arguments are granted through \emph{roles} (see Section~\ref{roles}).
+A command inherits the roles it needs, and receives each role's members as arguments, ahead of its own.
+A command that inherits no role gets no capability beyond its arguments.
+
+\begin{longtable}{@{}L{0.21}L{0.21}L{0.52}@{}}
+\caption{Standard roles}\label{standard-roles}\\
+\toprule
+\textbf{Role} & \textbf{Interface} & \textbf{Gives the command} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Role} & \textbf{Interface} & \textbf{Gives the command} \\
+\midrule
+\endhead
+\code{Standard\_Input} & \code{Reader} & Standard input \\
+\code{Standard\_Output} & \code{Writer} & Standard output \\
+\code{Standard\_Error} & \code{Writer} & Standard error \\
+\code{Standard\_IO} &  & All three streams \\
+\code{Create\_Endpoint} & Kernel interface (\issue{162}) & Creating further endpoints \\
+\code{Delete\_Cap} & Kernel interface (\issue{162}) & Nothing: it is retired, and given as a null cap (\issue{1023}), since a command deletes its own caps with the \code{Delete} flag (\issue{1022}) \\
+\code{Rescind\_Cap} & Kernel interface (\issue{162}) & Rescinding caps \\
+\code{Create\_Cap\_Set} & \code{Constructor} & Creating cap sets \\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}
+\item \textbf{The generated main hands the streams to the run-time system}, so a command uses them through \code{Ada.Text\_IO}.
+A command that inherits none of the stream roles is compiled with \code{pragma Restrictions (No\_Dependence => Ada.Text\_IO)}, so I/O is a compile-time error.
+\item \textbf{The generated main passes the system caps to \code{Rose.System\_Calls.Use\_Capabilities}}, so library code that needs them works unchanged.
+Most commands need none of them, since the command endpoint exists before the command starts.
+\end{itemize}
+
+\emph{Today}, every launched process receives the same caps by position: cap 2 is a cap set whose entries hold the standard streams, followed by system caps such as rescind and create endpoint, and the run-time system reads them from fixed indices.
+\code{Rose.Capabilities.Standard} documents the convention.
+
+\section{Launch Sequence}
+\label{launch-sequence}
+
+A command receives its arguments by invocation, not when its process is created.
+
+\begin{enumerate}
+\item \textbf{The shell binds the arguments.}
+It finds the command in its registry, resolves each actual argument against the signature, and applies defaults.
+Type errors, missing files and missing permissions are reported before anything starts, naming the argument that failed.
+\item \textbf{The launcher starts the process.}
+The shell invokes the command's launch capability, from the registry.
+The new process holds only the receive cap for its command endpoint, and the launcher gives the shell the matching endpoint cap.
+\item \textbf{The command waits.}
+The generated main calls \code{Rose.Command\_Line.Launch.Receive}, which waits for the shell's invocation.
+\item \textbf{The shell calls the command endpoint} with a reply cap.
+The invocation carries the arguments, encoded as for any IDL method call: scalars in words, strings and lists in the shared buffer, and files, directories and streams as caps (see Section~\ref{encoding}).
+It also carries the caps of the command's roles.
+Its first buffer item is a manifest, which names each cap, data word and string that the call sends, in the order they are sent (\adr{0052}): a role's cap by its role's full name, such as \code{Streams.Standard\_Output}, and an argument by its own name, such as \code{User}.
+An invocation carries at most four caps, so a call with more is sent in parts: each part but the last carries four of them, with the \code{Continued} flag, and \code{Receive} keeps them, in order, and replies to it with nothing (\issue{234}, see Section~\ref{continued-calls}).
+A launch call can carry 64 caps, and one with more fails.
+The send blocks until the process is ready, so there is no race.
+\item \textbf{The main binds the call by name.}
+Before \code{Receive}, the generated main declares each of the command's names, with the place where it reads it, and its default.
+\code{Receive} finds each name in the manifest, wherever it is in the call, and puts its value in its place.
+\item \textbf{The main runs the command.}
+It decodes each argument into an Ada value, so a cap becomes a client object of the argument's interface type, then calls the command's procedure.
+\item \textbf{The main replies} with \code{Complete} or \code{Fail} (see Section~\ref{completion}).
+\end{enumerate}
+
+For a command \code{Echo}, the IDL compiler generates the main program:
+
+\begin{lstlisting}[language=Ada]
+with Rose.Command_Line.Launch;
+with Echo;
+procedure Echo_Main is
+   use Rose.Command_Line.Launch;
+   Call : Launch_Call := Receive;   --  the one invocation the shell sends
+begin
+   Echo (New_Line  => Boolean_Argument (Call, 1),
+         Arguments => String_List_Argument (Call, 2));
+   Complete (Call);                 --  success: the shell commits out files
+exception
+   when E : others =>
+      Fail (Call, E);               --  structured error: the shell discards outputs
+end Echo_Main;
+\end{lstlisting}
+
+Petal applies defaults, so it sends every argument, but another launcher need not.
+\code{Receive} binds names as \code{Rose.Launch\_Manifests} describes:
+
+\begin{itemize}
+\item \textbf{A cap that isn't sent} is the null cap.
+\item \textbf{An argument that isn't sent} takes its default.
+If it has none, the launch fails with a message such as \code{missing argument User}, and the command doesn't run.
+Every argument of a replaceable server has a default (the null cap, \code{""}, zero or \code{False}), because an updater launches a new version with \code{Previous} alone (see Section~\ref{replaceable-servers}).
+\item \textbf{A name the command doesn't declare} is ignored, and its cap is deleted.
+This is how a newer launcher launches an older command.
+\item \textbf{A name sent twice} fails the launch.
+\end{itemize}
+
+So a command can gain a role, or an argument with a default, anywhere in its declaration, and every launcher that doesn't know about it still works, including a persistent one, such as the supervisor, that an update doesn't replace.
+Renaming or retyping an argument breaks its launchers, and so does adding one without a default (\adr{0052}, section 5).
+
+\code{out} parameters are locals in the main, and their values are returned by \code{Complete}.
+
+Arguments arrive by invocation so that there is one encoding for them, shared with every other IDL method call and decoded by the same generated server code.
+The reply cap gives the shell its completion signal without a separate result cap.
+The cost is one extra round trip for each launch.
+
+Petal does not launch external commands yet: its \code{Execute} prints \code{launching:} with the command's launch cap and returns.
+
+\section{Completion and Failure}
+\label{completion}
+
+\code{Complete} and \code{Fail} are the reply to the launch invocation.
+
+\begin{itemize}
+\item \textbf{\code{Complete}} returns the command's \code{out} values.
+The shell then commits its files: it binds each \code{out File} to its target name, and commits each \code{in out File} version.
+\item \textbf{\code{Fail}} returns a structured error, which the shell can display.
+An unhandled exception becomes a \code{Fail} rather than a crash with an exit code.
+The shell discards the command's file outputs, so a failed command cannot leave half-written output behind.
+\end{itemize}
+
+Since \code{Fail} is a reply, a command without standard error can still report an error.
+Standard error is for diagnostic text only.
+
+\section{Jobs}
+\label{_jobs}
+
+Each command runs as a job inside its own membrane (\adr{0001}, \issue{118}, \issue{119}).
+Its arguments, and every capability it obtains through them, such as a file looked up through a directory grant, cross that membrane.
+Ending or killing the job revokes the membrane, which takes away everything the job reached.
+
+\begin{itemize}
+\item \textbf{Background jobs are explicit.}
+A command runs in the background only when asked, and starting one returns a handle that can be awaited, piped from, queried or cancelled.
+\item \textbf{Outliving the session is a capability.}
+A job that should keep running after the session ends needs an explicit grant, so long-lived processes cannot happen by accident.
+\end{itemize}
+
+Processes and their capabilities survive a restore, so anything granted to a long-running job stays granted until it is revoked.
+
+\section{Observing Processes}
+\label{observing}
+
+What a process can see of others comes from the banks it holds (\adr{0054}, \issue{198}).
+A bank gives a token, from \code{Storage.Bank.Observer\_Token}, and the \code{observe} server turns the token into a \code{Processes.Observer} (see Section~\ref{observe}).
+That observer sees the processes in the bank and its sub-banks, and nothing else.
+Whoever holds a bank can already end everything under it, so seeing it grants nothing new.
+
+Petal gives each command with the role \code{Session\_Observer\_Service} a new observer of petal's own bank.
+So \code{ps} lists the session: petal, and the commands it runs.
+A terminal window's session is below the console session's bank, so at the console that includes the windows' processes.
+A window's own session holds only its own.
+
+\code{ps -u} lists every session of the user's, through the role \code{User\_Observer\_Service} (\issue{1446}).
+Petal doesn't hold the user's bank, which the \code{user} server keeps, so it asks the session's \code{User} for the bank's token, and \code{observe} for an observer of it.
+
+\begin{lstlisting}
+petal> ps
+process  name    state    priority  cpu_time  invocations  received  faults  resident  reserved     bank  parent_bank  started              persistent
+    576  petal   calling        15     50 ms          885         5     324   732 KiB    36 KiB   655444       786515  2026-12-08 12:05:29  true
+    966  render  blocked        15     20 ms           20         2     173   600 KiB    12 KiB  1376341      1376309  2026-12-08 12:07:59  true
+    967  ps      calling        15     10 ms           30         1     126   412 KiB    12 KiB  1179734       655444  2026-12-08 12:07:59  true
+\end{lstlisting}
+
+Seeing every process is an administrator's authority.
+\code{ps} also takes the system observer, which the rights broker holds, as an optional role in the category \code{observe} (see Section~\ref{sudo}).
+Under \code{sudo observe} it is given that observer, which sees everything under the store's root bank, and it lists every process:
+
+\begin{lstlisting}
+petal> sudo observe ps
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+process  name          state    priority  cpu_time  invocations  received  faults  resident  reserved     bank  parent_bank  started              persistent
+      1  idle          ready          16     132 s            0         0       0       0 B       0 B        0            0  2026-12-08 12:04:59  false
+      3  console       blocked        12     20 ms         1136        91       0       0 B       0 B        0            0  2026-12-08 12:04:59  false
+      4  mem           blocked         2      21 s      1191237      9801       0       0 B       0 B        0            0  2026-12-08 12:04:59  false
+      7  store         blocked         5     6.5 s       470442    115763     512   1.0 MiB       0 B        0            0  2026-12-08 12:04:59  false
+    256  exec          blocked        15     2.4 s       117452      1446     843   380 KiB   8.0 KiB        3            2  2026-12-08 12:01:33  true
+    290  observe       blocked        15    140 ms         4038      1041     441   388 KiB    12 KiB       49            2  2026-12-08 12:03:10  true
+    508  rights        calling        15    100 ms         2897       946     389   388 KiB    12 KiB   917573            2  2026-12-08 12:04:23  true
+    576  petal         calling        15     50 ms          991         5     343   732 KiB    36 KiB   655444       786515  2026-12-08 12:05:29  true
+    973  ps            calling        15     20 ms          507         1     127   416 KiB    12 KiB  1310806       655444  2026-12-08 12:08:14  true
+\end{lstlisting}
+
+(The full list has about seventy rows. This shows a few of them.)
+
+Each row is a \code{Core.Processes.Process\_Info} record.
+The observer reads each field when \code{ps} asks for it, from the kernel, \code{mem} or the store, so the list is never a copy that has gone stale.
+
+\begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\toprule
+\textbf{Field} & \textbf{What it is} \\
+\midrule
+\endhead
+\code{process} & The process's object id. \\
+\code{name} & The name of its program. \\
+\code{state} & \code{starting}, \code{ready}, \code{running}, \code{blocked}, \code{interrupted}, \code{faulted} or \code{killed}. A blocked process that is waiting to receive, waiting in a call or waiting for a page is \code{receiving}, \code{calling} or \code{paging}. \\
+\code{priority} & The kernel's priority for it. \\
+\code{cpu\_time} & The time it has run, in whole ticks of 10 ms. \\
+\code{invocations}, \code{received} & The calls it has made, and the messages sent to it. Replies aren't counted. \\
+\code{faults} & Its page faults. \\
+\code{resident} & The memory mapped for it now, from \code{mem}. \\
+\code{reserved} & The storage reserved for it, from the store. \\
+\code{bank}, \code{parent\_bank} & The store's numbers for its bank and that bank's parent. A boot server isn't in a bank, so its numbers are 0. \\
+\code{started} & When it was created. A boot server starts again at every boot. A persistent process keeps the time it was first started, through each restore. \\
+\code{persistent} & Whether it is in the checkpoints. \\
+\bottomrule
+\end{longtable}
+\addtocounter{table}{-1}
+
+A process that ends while \code{ps} reads it is left out.
+At the console the records are a table, through \code{render} (see Section~\ref{_typed_streams}).
+Through \code{cat} they are in canonical form, one JSON object each, with times in nanoseconds and sizes in bytes.
+This also shows the pipeline's own processes, \code{pipe} and \code{stage}:
+
+\begin{lstlisting}
+petal> ps | cat
+{"process":576,"name":"petal","state":"calling","priority":15,"cpu_time":50000000,"invocations":1069,"received":5,"faults":348,"resident":749568,"reserved":57344,"bank":655444,"parent_bank":786515,"started":1796731529492929500,"persistent":true}
+{"process":975,"name":"pipe","state":"blocked","priority":15,"cpu_time":0,"invocations":28,"received":3,"faults":175,"resident":622592,"reserved":8192,"bank":1572949,"parent_bank":1769525,"started":1796731702052929500,"persistent":true}
+...
+\end{lstlisting}
+
+\code{stats} writes the whole system's totals, a \code{Core.Statistics.Totals} record, through the public role \code{System\_Statistics\_Service}.
+They are totals only, with no process names and no counts for each process, so anyone can have them.
+
+\begin{lstlisting}
+petal> stats
+   up   idle  processes  ready  process_limit  memory  free_memory  dirty_memory   stored  regions     read  written
+187 s  124 s         71      1             96  60 MiB       23 MiB       404 KiB  131 MiB      226  248 MiB  7.6 MiB
+\end{lstlisting}
+
+Each field is read at the time:
+
+\begin{itemize}
+\item \code{up} and \code{idle} are the time since this boot, and the part of it when no process ran.
+\item \code{processes} is how many processes there are, \code{ready} how many are ready to run or running, and \code{process\_limit} the most there can be.
+\item \code{memory} is the physical memory that \code{mem} manages. \code{free\_memory} is how much of it is free, and \code{dirty\_memory} how much has been written since the last checkpoint.
+\item \code{stored} is what has been reserved from the store's root bank, in \code{regions} regions.
+\item \code{read} and \code{written} are what has gone to and from the backing stores since this boot.
+\end{itemize}
+
+\subsection{What a Process Holds}
+\label{holding}
+
+A command holds only what its declaration asks for (see Section~\ref{_capabilities_as_the_sandbox}).
+\code{holds} shows that for itself (\issue{1038}).
+It writes a \code{Core.Processes.Held\_Cap} record for each cap in its own table, and what it was told each one is:
+
+\begin{lstlisting}
+petal> holds
+slot  origin             name                     interface_name
+   1  process_interface
+   2  command_endpoint
+   3  launch_reply
+   4  run_time
+   5  run_time
+   6  run_time
+   7  run_time
+   8  declared           Streams.Standard_Output  Streams.Writer
+\end{lstlisting}
+
+The slots in use come from the kernel's \code{Next\_Slot} flag (Table~\ref{invocation-flags}), which says which numbers are in use and nothing more.
+The rest is what \code{holds} already knows:
+
+\begin{itemize}
+\item \code{process\_interface} and \code{command\_endpoint} are slots 1 and 2, which every command starts with (\code{Rose.Capabilities.Standard}).
+\item \code{launch\_reply} is the reply cap of the call that launched it.
+\item \code{declared} caps are the ones the launch call sent for the names that \code{holds} declared, with the interface its declaration gives them. \code{holds} declares only its standard output, so that is the only one.
+\item \code{run\_time} caps are the ones it got as it ran, such as the endpoint caps of an interface that it opened, or its heap's.
+\end{itemize}
+
+A process can't tell a cap it got at run time from one it wasn't meant to have, since that would mean asking what the cap is.
+What another process's caps really are is shown by \code{inspect}.
+
+\subsection{Inspecting Caps}
+\label{inspecting}
+
+A process can't ask what its own caps are: it can invoke them, and that is all (see Section~\ref{_capabilities_as_the_sandbox}).
+If it could, it would learn which process serves each one, and could see through a proxy by comparing them.
+\code{caps} (\issue{1038}) shows a process only what its declaration says its caps are.
+
+What a cap really is can be read by an observer that sees the process, and the process isn't told (\adr{0054}, section 3; \issue{1266}).
+\code{inspect PROCESS} writes a \code{Core.Processes.Cap\_Info} record for each cap that the process holds.
+PROCESS is an object id, as \code{ps} gives it, or a name, which inspects every process of that name.
+\code{inspect} takes the same observers as \code{ps}: the session's, the user's with \code{-u}, and every process under \code{sudo observe}.
+
+\begin{lstlisting}
+petal> inspect petal
+process  process_name  slot  kind      read   write  execute  single_use  valid  index              endpoint  operation                                 server  server_name  identifier
+    837  petal            1  endpoint  false  false  false    false       true      14  14074680281912670073  interface processes.process                    0                        0
+    837  petal            2  receive   false  false  false    false       true       1   7131654368623924423  commands.command_endpoint.launch             837  petal                 0
+    837  petal            3  reply     false  false  false    true        true       0                     0                                                 0                        0
+    837  petal            8  endpoint  false  false  false    false       true       6   1158182793182254397  streams.reader.read(out stream_element_…       0                        0
+    837  petal           30  endpoint  false  false  false    false       true       5  10590190273096495101  users.user.home_directory return interf…       0                        0
+    837  petal           34  endpoint  false  false  false    false       true      10   3456540592662468657  interface files.kinded_writable_directo…       0                        0
+\end{lstlisting}
+
+(Petal holds about 230 caps. This shows a few of them.)
+
+\begin{longtable}{@{}L{0.19}L{0.77}@{}}
+\toprule
+\textbf{Field} & \textbf{What it is} \\
+\midrule
+\endhead
+\code{process}, \code{process\_name} & The process inspected, and its name. \\
+\code{slot} & The slot in which it holds the cap. \\
+\code{kind} & The kernel's kind of cap: \code{endpoint}, \code{receive}, \code{reply}, \code{process}, \code{kernel}, \code{meta} and so on (see Section~\ref{_capability_types}). \\
+\code{read}, \code{write}, \code{execute}, \code{single\_use} & The cap's access. \\
+\code{valid} & False for a cap that has been rescinded, or whose server has ended. \\
+\code{index} & The endpoint index in the cap's header. For a kernel cap, it says which of the kernel's endpoints the cap is. \\
+\code{endpoint}, \code{operation} & For an endpoint or receive cap, its endpoint id, and the interface or operation that the id names in \code{interfaces/endpoint-ids.txt}. The ids of a program's own interfaces aren't listed there, and have no name. \\
+\code{server}, \code{server\_name} & The process that the cap reaches, for a cap that names one. \\
+\code{identifier} & The identifier of the server's object that the cap reaches. \\
+\bottomrule
+\end{longtable}
+\addtocounter{table}{-1}
+
+The observer sees only the processes in its bank, and a cap whose server is outside them shows only its interface: its \code{server} and \code{identifier} are 0.
+Petal's own launch endpoint is served by petal, which the session's observer sees.
+Its home directory is served from outside the session's bank, so the session sees that petal holds a \code{files.kinded\_writable\_directory}, but not which process serves it.
+Under \code{sudo observe}, every server is seen:
+
+\begin{lstlisting}
+petal> sudo observe inspect store | cat
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+{"process":7,"process_name":"store","slot":9,"kind":"endpoint","read":false,"write":false,"execute":false,"single_use":false,"valid":true,"index":29,"endpoint":7065893111403832073,"operation":"processes.heap.request_new_bound(in word)","server":4,"server_name":"mem","identifier":7}
+{"process":7,"process_name":"store","slot":16,"kind":"endpoint","read":false,"write":false,"execute":false,"single_use":false,"valid":true,"index":1,"endpoint":11989766714083434079,"operation":"interface storage.store","server":7,"server_name":"store","identifier":0}
+...
+\end{lstlisting}
+
+\section{Example}
+\label{_example}
+
+Consider the following command at the Petal prompt:
+
+\begin{lstlisting}
+echo -n Welcome to Rose
+\end{lstlisting}
+
+\begin{enumerate}
+\item The shell finds \code{echo} in its registry: it is \code{Rose.Core.Echo}, visible through the implicit \code{use Rose.Core;}.
+\item It binds the words to the signature: \code{-n} is the short option for \code{New\_Line}, so \code{New\_Line => False}, and the remaining words form the list argument, \code{Arguments => ["Welcome", "to", "Rose"]}.
+\item \code{Echo} inherits only the role \code{Standard\_Output}, so the shell supplies the job's standard output, and nothing else.
+\item The launcher starts the process and returns its endpoint cap, and the shell calls it with the three arguments.
+\item \code{Echo} writes \code{Welcome to Rose} without a line break, and its main replies with \code{Complete}.
+\end{enumerate}
+
+\code{Echo} holds no standard input, no standard error and no directory, so it can do nothing except write to the stream it was given.

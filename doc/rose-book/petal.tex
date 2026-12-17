@@ -1,0 +1,574 @@
+\chapter{Petal}
+\label{petal}
+
+Petal is Rose's shell.
+It reads command lines, finds each command in the command registry, binds the words of the line to the command's declared arguments, and calls the command with exactly the capabilities those arguments and its roles call for (\adr{0002}).
+A command can reach only what petal gives it, so petal decides what every command it runs can touch.
+
+Petal has no language of its own: no variables, no control flow and no expansion of the words it reads.
+A line is a command and its arguments, a pipeline of them, or one of petal's built-in commands.
+A line can also run its command in the background, as a job.
+
+This chapter describes petal as it is now, and ends with what it doesn't do yet.
+The command declarations that petal reads are described in Section~\ref{commands}, and the way a command is launched in Section~\ref{launch-sequence}.
+
+\section{A Session}
+\label{_a_session}
+
+\code{supervisor} runs one petal for each user who logs in at the console, as the user's first program (see Section~\ref{_starting_the_shell}).
+Each terminal window runs one too, for the user signed in at the console, and so does the user's display start script (see Chapter~\ref{display}).
+Petal is a command like any other, \code{Rose.Core.Petal}.
+Its arguments are:
+
+\begin{itemize}
+\item \code{User}, the user's \code{User} interface;
+\item \code{Startup}, the file to run first, as a path from home, \code{.petalrc} unless it is given;
+\item \code{Interactive}, whether to serve command lines afterwards, \code{True} unless it is given.
+\end{itemize}
+
+Interactive, its launch completes with a result, \code{Interpreter}, the \code{Commands.Interpreter} it serves (\adr{0063}).
+
+Its roles give it what it passes on to the commands it runs:
+
+\begin{itemize}
+\item the console's standard streams, and its \code{Terminal};
+\item the command registry (\code{Find\_Command});
+\item the clock, the timer and the create-signal capability, for commands that tell the time or wait;
+\item the rights broker, for commands with privileged roles (see Section~\ref{sudo});
+\item the system directory (\adr{0035});
+\item the network's \code{Remote\_Hosts} and \code{Status}, \code{dns}'s \code{Resolver}, and \code{http}'s \code{Network.HTTP}, which are null when there is no network;
+\item the console's \code{Window\_Opener}, which is null when the console has no display server.
+\end{itemize}
+
+When it starts, petal says
+
+\begin{lstlisting}
+Rose petal, version 1.0.0
+\end{lstlisting}
+
+runs each line of \code{.petalrc} in the user's home directory, if there is one, as if it had been typed but without echoing it, and then completes its launch with its interpreter.
+Petal doesn't read the terminal itself.
+\code{supervisor}, or the terminal window's \code{session}, launches \code{prompt}, the terminal front end, in the session's bank, with the console and petal's interpreter, and waits in its call (\issue{1576}).
+Prompt shows petal's prompt:
+
+\begin{lstlisting}
+petal>
+\end{lstlisting}
+
+Prompt edits the line, and sends it to petal when Return is pressed (\issue{1554}).
+Petal runs it, with its own output and the command's sent to the writer that prompt gives it, the console's.
+A line can be up to 2,000 characters long.
+\code{logout}, or an end of input, Ctrl+D on an empty line, ends the session: petal says \code{logout}, prompt's call completes, and \code{supervisor} asks for the next user (\issue{458}).
+Ending the session ends its bank, and petal with it.
+
+Not interactive, petal says nothing when it starts, runs the \code{Startup} file, and serves no interpreter.
+Jobs belong to the session and end with it, so it then waits for the jobs that the file started, as \code{wait} does, and its call completes, with no interpreter.
+The console runs the user's display start script this way (\issue{1327}).
+
+\subsection{Named Directories}
+\label{_named_directories}
+
+Petal holds a small table of named directories, which are the roots of every path it reads (\adr{0044}):
+
+\begin{description}
+\item[{\code{home}}] The user's home directory (\adr{0003}). It is the first current directory.
+\item[{\code{system}}] The system directory (\adr{0035}), read-only. Nothing in it can be added, renamed or deleted, and a command is given it, or a directory in it, only as a read-only \code{Directory}.
+\item[{\code{library}}] The \code{library} directory of \code{system}, which holds what comes with Rose, such as \code{//library/stories/zork1.z3} (\adr{0050}). It is read-only in the same way. A system installed before the library has no \code{//library}.
+\end{description}
+
+There is no global namespace: a path names something only through one of these directories, and a command sees none of them unless petal gives it one.
+
+\section{Command Lines}
+\label{_command_lines}
+
+Petal splits a line into words at spaces.
+A word in double quotes can contain spaces, and the quotes are not part of it.
+There is no other quoting, and no escape character.
+A line can have up to 64 words.
+An unquoted \code{|} is a word of its own, with or without spaces around it, and makes the line a pipeline (see Section~\ref{_pipelines}).
+
+Then:
+
+\begin{itemize}
+\item a line with an unquoted \code{|} is a pipeline;
+\item a last word that starts with \code{\&} runs the command in the background (see Section~\ref{_background_jobs});
+\item \code{sudo}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel} and \code{run} are built in;
+\item any other first word is the name of a command.
+\end{itemize}
+
+Command names are not case sensitive, so \code{LIST} and \code{list} are the same command.
+
+\subsection{Built-in Commands}
+\label{_built_in_commands}
+
+\begin{description}
+\item[{\code{cd [PATH]}}] Makes the directory at PATH the current directory, or \code{//home} if no PATH is given (\issue{342}). If there is no directory at PATH, petal says why, and the current directory stays as it was.
+\item[{\code{pwd}}] Writes the current directory as a path that petal accepts anywhere, such as \code{//home/docs} (\issue{343}).
+\item[{\code{sudo CATEGORIES COMMAND [ARGUMENT]...}}] Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see Section~\ref{sudo}).
+\item[{\code{jobs}}] Lists the background jobs, with their command lines.
+\item[{\code{wait [NAME]}}] Waits for the job NAME to end, or for every job if no NAME is given.
+\item[{\code{cancel NAME}}] Ends the job NAME at once.
+\item[{\code{run FILE}}] Runs each line of FILE as if it had been typed, as petal runs \code{.petalrc}, but says so if there is no such file (\issue{1642}). Lines are not echoed. A line that fails doesn't stop the rest, and what a line changes, such as the current directory, stays changed for the next line and after \code{run}. A file can run another, up to eight deep.
+\end{description}
+
+\code{cd} and \code{pwd} are petal's own because the current directory is petal's: a command can't change it.
+\code{jobs}, \code{wait} and \code{cancel} are petal's own because the jobs are.
+\code{run} is petal's own because the lines run in petal's session, as typed lines do.
+\code{cd}, \code{pwd} and \code{run} can't be part of a pipeline, and no built-in command can run in the background.
+
+\subsection{Paths}
+\label{_paths}
+
+Every path that petal reads is a URI reference (\adr{0044}):
+
+\begin{itemize}
+\item \code{//name/path} starts from the named directory \code{name}, so \code{//home/docs} is \code{docs} in the home directory;
+\item \code{/path} starts from the root of the current directory: \code{/docs} is \code{//home/docs} while the current directory is anywhere in \code{home};
+\item any other path starts from the current directory;
+\item \code{.} is the directory itself, and \code{..} the one before it on the path.
+\end{itemize}
+
+A directory doesn't know its parent, so petal keeps the directories on the path to the current directory, and \code{..} goes back along that path.
+These are errors, and petal says which:
+
+\begin{itemize}
+\item \code{..} above a named directory;
+\item an empty name between two \code{/};
+\item a name that isn't in the table of named directories;
+\item a \code{:} before the first \code{/}, which names a URI scheme, when the scheme isn't in petal's table of schemes.
+\end{itemize}
+
+Petal's table of schemes (\adr{0057}) has \code{http}, which petal makes at start from \code{http}'s \code{Network.HTTP}, its own \code{Remote\_Hosts} and its own \code{Resolver}, when there is a network.
+A word with a scheme in the table is a URL, which is accepted only for an \code{in Streams.Reader} argument: petal asks the scheme's cap for it, opens a reader on what it gives, and releases the reader when the command ends.
+Anywhere a path is wanted, a URL is refused with \code{names something to read, not a file} (see the files chapter).
+
+\subsection{Completion}
+\label{_completion}
+
+Tab at the prompt completes the word before the cursor (\issue{791}).
+Prompt asks petal's interpreter what could go there, and petal answers by what the word is:
+
+\begin{itemize}
+\item the first word of a command, which is also the word after a \code{|} and after \code{sudo CATEGORIES}, is a command's name: petal's own, then the registry's;
+\item a word that starts with \code{-{}-} is an option of the command, by the name that \code{-{}-help} gives it;
+\item \code{//} and a name is a named directory;
+\item any other word is a path, and its last name is an entry of the directory that the rest of the path names, or of the current directory.
+\end{itemize}
+
+One match replaces the word, followed by a space, or by \code{/} for a directory, or by \code{=} for an option that takes a value.
+Several matches are completed as far as they agree, and a second Tab lists them.
+A word in double quotes, a job's name after \code{\&}, a short option, and the categories after \code{sudo} don't complete: there is no list of categories to complete them from.
+A \code{no-} option is offered for a Boolean option only once \code{-{}-no-} is typed.
+
+Petal finds a command's names in the registry's \code{Commands.Lookup}, which gives them in order: \code{First\_Position} gives the position of the first name that is the prefix or after it, and \code{Name\_At} the name at each position from there.
+The registry keeps nothing for the caller between the two.
+An option comes from the command's metadata, as \code{-{}-help} does, and an entry from petal's own clients of the directories on the path, which it closes when it has the names.
+
+\section{Finding a Command}
+\label{_finding_a_command}
+
+Petal asks the command registry for the command by its name.
+The registry answers a name that it doesn't have with a null capability, and petal says
+
+\begin{lstlisting}
+petal: frob: command not found
+\end{lstlisting}
+
+The command's metadata is its signature, generated by idle from its IDL declaration (see Section~\ref{commands}).
+Petal reads it before anything runs.
+
+\code{-{}-help} and \code{-{}-version}, anywhere before a \code{-{}-} word, are answered from the metadata, and launch nothing:
+
+\begin{lstlisting}
+petal> sort --help
+Usage: sort [OPTION]... KEY [INPUT] [OUTPUT]
+Sort a list of records by one of their fields.
+
+      --key=VALUE
+        the field to sort by
+      --input=VALUE
+        the list to sort, or standard input
+      --output=VALUE
+        the file to write, or standard output
+  -r, --[no-]descending
+        largest first
+      --help     display this help and exit
+      --version  output version information and exit
+...
+\end{lstlisting}
+
+\section{Binding Arguments}
+\label{_binding_arguments}
+
+Petal binds each word of the line to one of the command's arguments, then supplies the defaults, so the command always receives every argument it declares.
+
+Options come first in meaning, though not necessarily in position:
+
+\begin{itemize}
+\item \code{-{}-name VALUE} and \code{-{}-name=VALUE} give the argument \code{name} a value.
+An argument's long name is its IDL name in lower case, with \code{-} for \code{\_}.
+\item \code{-{}-name} alone sets a \code{Boolean} argument to \code{True}, and \code{-{}-no-name} sets it to \code{False}.
+\item \code{-x} is an argument's short name, if it declares one.
+Short Boolean options can be run together, as \code{-rv}, and a short option that takes a value takes the rest of the word, or the next word: \code{-n5} or \code{-n 5}.
+\item \code{-{}-} ends the options: every word after it is positional, even one that starts with \code{-}.
+\item A word that starts with \code{-} and a digit, such as \code{-5}, is positional, not an option.
+\end{itemize}
+
+Every other word is positional, and binds to the next argument that hasn't been given, in the order they are declared.
+A \code{String\_List} argument takes all the words that are left.
+
+A word that petal can't bind is an error, and nothing runs: \code{unknown option -{}-frob}, \code{extra operand \textquotesingle{}x\textquotesingle{}}, \code{missing argument KEY}.
+Errors name the command:
+
+\begin{lstlisting}
+petal: list: no file named 'notes'
+\end{lstlisting}
+
+\subsection{Values}
+\label{_values}
+
+What petal does with a word depends on the argument's type:
+
+\begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\toprule
+\textbf{Argument} & \textbf{The word is} \\
+\midrule
+\endhead
+\code{Boolean} & \code{True} or \code{False}, in any case. \\
+\code{Natural}, \code{Positive} & Decimal digits, up to nine of them. A \code{Positive} can't be 0. \\
+\code{String} & Its text, as it is in the line. \\
+\code{in Files.Directory} & A path to a directory. The command gets a read-only grant of it: the directory's \code{Directory} interface, which can only look names up (\adr{0003}). If it isn't given, it is the current directory. \\
+\code{in Files.Writable\_Directory} & A path to a directory, whose \code{Writable\_Directory} interface the command gets, so its changes take effect as it makes them (\adr{0012}). There is none in \code{system}. \\
+\code{in Files.File}, \code{in Text.Lines} & A path to an ordinary file, whose read-only interface the command gets. \\
+\code{in Files.Writable\_File}, \code{in Text.Writable\_Lines} & A path to an existing file, whose writable interface the command gets, and whose changes take effect as it makes them. \\
+\code{in Files.Transactional\_Writable\_File}, \code{in Text.Transactional\_Lines} & A path to a file, of which petal makes a new version for the command, which the command commits (\adr{0026}). If there is no such file, petal creates it first, so a command that fails leaves it empty (\adr{0027}). \\
+\code{in Streams.Reader := Standard\_Input} & A path to a file, which the command reads from the start with a reader of its own (\adr{0009}), or a special file's reader (\adr{0035}). If it isn't given, it is standard input. \\
+\code{in Streams.Writer := Standard\_Output} & A path to a file, which petal writes as \code{> PATH} would (see Section~\ref{_redirection}). If it isn't given, it is standard output. With \code{As\_Interface}, the command gets the writer's interface, the console's or the file's, so that it can pass it on, as \code{script} passes it to its interpreter; such a command can't write to a pipe yet (\issue{1632}). \\
+\code{in Commands.Interpreter} & The name of a command that serves an interpreter, such as \code{scheme}: one that completes with an \code{out Commands.Interpreter}. Petal launches it with its defaults and petal's own streams, in a bank below petal's, and passes the interpreter it completes with. When the command ends, whether it completed or failed, petal destroys the bank, which ends the interpreter's command (\issue{1632}). That command can't have the console, or a role that petal gets for each command, such as a bank or a grant, and a pipeline or a background job can't be given an interpreter yet. \\
+\code{in Network.Host} & An address in the network's set, or a name, which \code{dns} resolves (\issue{300}), as in \code{ping github.com}. \\
+\code{in Network.Service} & A host and a port, as \code{HOST:PORT}. \\
+\bottomrule
+\end{longtable}
+\addtocounter{table}{-1}
+
+A word for a network argument is never a path, and a word for a file argument is never an address.
+
+An argument whose type is a list of interfaces (\adr{0012}, section 6) is bound once: petal looks the path up at the most it can get, and passes the last interface of the list that the result can be, with a selector that says which.
+An argument of any other interface type can't be given at the prompt, and petal says which kinds it can bind.
+
+A command that completes with an interpreter, such as \code{scheme}, runs in a bank below petal's own.
+If it completes with one, petal runs \code{prompt} with it at the console, as a session does with petal's interpreter, and when the user ends the input with Ctrl+D, petal destroys the bank, which ends the command (\issue{1632}).
+So \code{scheme} at the prompt is the same as \code{prompt -{}-interpreter scheme}.
+Such a command can end a pipeline, as \code{scheme -q} does, as long as it completes with no interpreter, but it can't write to a pipe or be a background job.
+
+A file or directory that petal opens for an argument is petal's until the command has ended, and petal then deletes its capabilities, so the command keeps nothing it wasn't meant to.
+A version that the command didn't commit is dropped.
+
+\subsection{Roles}
+\label{petal-roles}
+
+A command's roles (see Section~\ref{roles}) are the capabilities it gets without naming them on the line.
+Petal gives each role from what it holds itself:
+
+\begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\toprule
+\textbf{Role} & \textbf{What the command gets} \\
+\midrule
+\endhead
+\code{Standard\_Input}, \code{Standard\_Output}, \code{Standard\_Error} & Petal's own streams, a pipe in a pipeline, or the file that standard output is redirected to. \\
+\code{Console} & The console's \code{Terminal} (\issue{454}). When the command ends, petal turns line editing and echo back on, and the text attributes off, whatever the command left (\issue{734}). \\
+\code{Clock\_Service}, \code{Timer\_Service}, \code{Create\_Signal} & The clock, the timer, and petal's create-signal capability, so that the command can tell the time and wait (\issue{1280}). \\
+\code{Create\_Endpoint}, \code{Rescind\_Cap} & The capabilities to create endpoints and rescind capabilities, which a server needs. \\
+\code{Find\_Command} & The command registry. \\
+\code{Storage\_Service} & A new bank below petal's, which petal destroys when the command ends, so everything the command reserved is released (\issue{517}). \\
+\code{Package\_State} & The directory \code{//home/package-state/PACKAGE}, made if it isn't there, where the command's package keeps its state (\adr{0040}). \\
+\code{Package\_Library} & The directory \code{//library/PACKAGE}, read-only, which holds the files installed with the command's package, or the null directory if there are none (\adr{0060}). PACKAGE is named as for \code{Package\_State}. The program reads the two together as \code{//state} (see Section~\ref{_package_state_and_the_library}). \\
+A library role, such as \code{Language.Raven\_Library} & The directory \code{//library/PACKAGE} of the package that the role's \code{Library} aspect names, read-only, or the null directory if that package has nothing in the library (\adr{0062}). The program reads it as \code{//library/PACKAGE} (see Section~\ref{_files_installed_with_a_library}). \\
+\code{Remote\_Hosts\_Service}, \code{Status\_Service}, \code{Resolver\_Service}, \code{HTTP\_Service} & The network's interfaces, \code{dns}'s and \code{http}'s, or null if there is no network (\issue{1188}, \issue{1382}). \\
+\code{Window\_Service} & The console's \code{Window\_Opener} for the session, or null if the console has no display server (\issue{1270}). \\
+\code{Surface\_Service} & A window of the command's own, which petal asks the console for before the command runs, and releases when the command ends, so no tile is left behind (\issue{1330}). \\
+\code{Session\_Observer\_Service} & A new observer of petal's own bank, from \code{observe}, which sees petal and its commands. Petal releases it when the command ends (see Section~\ref{observing}). \\
+\code{User\_Observer\_Service} & A new observer of the user's bank, which sees every session of the user's. Petal gets it from \code{observe}, for the token that the session's \code{User} gives, and releases it when the command ends (see Section~\ref{observing}). \\
+\code{System\_Statistics\_Service} & The whole system's totals, from \code{observe} (see Section~\ref{observing}). \\
+A role with a category & A grant from the rights broker, if the user may have it. For an optional role without a \code{sudo} that covers it, a null capability (see Section~\ref{sudo}). \\
+\bottomrule
+\end{longtable}
+\addtocounter{table}{-1}
+
+A role that petal doesn't know, and that has no category, can't be given, and the command doesn't run.
+
+\subsection{\code{sudo} and Privileged Roles}
+\label{sudo}
+
+A role whose interface has a category, such as \code{Clock\_Admin\_Service} in \code{time}, or \code{Local\_Ports\_Service} in \code{network}, gives authority that not every user has (\adr{0021}).
+Petal doesn't hold those capabilities.
+It asks the rights broker, \code{rights}, for each one, on behalf of the session's user, and the broker's policy for that user and category decides:
+
+\begin{itemize}
+\item \code{none}: never;
+\item \code{elevate}: only when the user asks for the category with \code{sudo};
+\item \code{granted}: always.
+\end{itemize}
+
+So the clock is set with
+
+\begin{lstlisting}
+petal> sudo time set_date 2026-12-03T12:00:00Z
+\end{lstlisting}
+
+and without \code{sudo}, \code{set\_date} doesn't run:
+
+\begin{lstlisting}
+petal: set_date: needs elevation (time)
+\end{lstlisting}
+
+A category covers the categories below it (\code{hardware} covers \code{hardware.ports}), and \code{*} covers them all.
+\code{sudo} with a category that the command doesn't need runs the command, with a warning:
+
+\begin{lstlisting}
+petal> sudo time ps
+petal: warning: ps does not need time
+\end{lstlisting}
+
+A command can take a categorised role as \emph{optional} (see Section~\ref{roles}).
+Petal asks for an optional role only when \code{sudo} names a category that covers it.
+Otherwise it gives the command a null capability, without asking the broker, and the command checks for it.
+\code{ps} takes the system observer, in the category \code{observe}, in this way.
+A plain \code{ps} lists the session, and under \code{sudo observe} it lists every process (see Section~\ref{observing}):
+
+\begin{lstlisting}
+petal> sudo observe ps
+rights: alice asked for System_Observer_Service (observe) with sudo: granted
+\end{lstlisting}
+
+An optional role isn't asked for without \code{sudo}, even when the user's policy for its category is \code{granted}.
+
+A grant is a proxy that the broker serves, not the capability itself.
+When the command ends, petal ends each grant, and the proxy answers nothing from then on, so a command can't keep authority it was lent.
+A restore ends every grant too, since authority comes from an authentication, and a restore ends that (\adr{0018}).
+
+\section{Running a Command}
+\label{_running_a_command}
+
+Once every argument and role is bound, petal launches the command through the registry, in petal's own bank, and calls the command's endpoint with them (see Section~\ref{launch-sequence}).
+The call names what it sends, so a command finds its arguments by name, not by position (\adr{0052}).
+
+Petal waits in that call until the command ends.
+The reply is the command's result: it completed, or it failed, with a message, which petal writes.
+Petal then releases what it opened for the command: files, directories, versions, grants, the command's bank and its window.
+
+Petal waits for one command at a time in the foreground.
+A command run with \code{\&} runs beside it, as a job (see Section~\ref{_background_jobs}).
+Ctrl-C stops the command in the foreground (\issue{1076}).
+The console sends it \code{Interrupt} (see Section~\ref{named-signals}), which ends a command that doesn't handle it, and petal reports that the command was interrupted and goes back to the prompt.
+A command that handles \code{Interrupt} gets the chance to tidy up first.
+In a pipeline, Ctrl-C goes to the last command, and the others end with the pipeline's bank.
+Background jobs never get it.
+
+\section{Redirection}
+\label{_redirection}
+
+\code{> PATH} sends the command's standard output to the file at PATH, replacing what it held, and \code{>{}> PATH} adds to it (\issue{338}).
+The space after \code{>} is optional, and the file is created if there is none.
+
+The command doesn't know about the file: it writes to standard output as usual.
+Petal writes into a new version of the file, and commits it only if the command completes (\adr{0026}), so a command that fails leaves the file as it was.
+
+\code{//system/null} is a special file (\adr{0035}): what is written to it is dropped, and there is no version to commit.
+
+An output argument that defaults to standard output, given a file, is the same redirection.
+Standard output can only be redirected once, and a command with no standard output can't be redirected at all.
+
+\section{Typed Streams}
+\label{_typed_streams}
+
+A command's standard streams can carry records, as well as text (\adr{0013}, \issue{1216}).
+\code{list} writes a \code{Core.Files.File\_Info} record for each entry in a directory, and \code{sort} reads a list of any record and writes it in order.
+
+The console shows text, so a list of records sent to the console goes through \code{render}, the text adapter (\issue{1217}).
+Render writes the list as a table, in its display form (\adr{0049}):
+
+\begin{lstlisting}
+petal> list //library
+name     kind       size
+stories  directory   0 B
+display  directory   0 B
+samples  directory   0 B
+\end{lstlisting}
+
+Units are scaled to three significant figures, times are written in UTC, and a string longer than 40 characters is cut, with \code{\ldots{}} at the end.
+Render needs every row before it knows the widths of the columns, so the table appears when the command ends.
+
+Text can't become records, so a command that reads records from the console is refused before it starts:
+
+\begin{lstlisting}
+petal: sort: reads records, and the console gives text
+\end{lstlisting}
+
+A list redirected to a file is written to the file as it is, in its list encoding.
+
+\section{Pipelines}
+\label{_pipelines}
+
+\code{first | second} runs both commands at once, with the standard output of \code{first} as the standard input of \code{second} (\issue{341}, \adr{0055}).
+A pipeline can have up to eight commands:
+
+\begin{lstlisting}
+petal> list //library | sort -r name
+name     kind       size
+stories  directory   0 B
+samples  directory   0 B
+display  directory   0 B
+\end{lstlisting}
+
+Petal binds every command of the pipeline before any of them starts, so a mistake anywhere in the line is reported, and nothing runs.
+It checks each \code{|} too, from what the commands' metadata says they write and read:
+
+\begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\toprule
+\textbf{Before the \code{\textbackslash{}|} $\rightarrow$ after it} & \textbf{Petal} \\
+\midrule
+\endhead
+Text $\rightarrow$ text, or the same record $\rightarrow$ the same record & Puts a pipe between them. \\
+Records $\rightarrow$ text & Puts a pipe between them, with \code{render -{}-canonical} writing into it, so the command after reads one JSON object to a line (\adr{0049}). \\
+Text $\rightarrow$ records & Refuses the line. \\
+One record $\rightarrow$ another & Refuses the line, for now (\issue{1343}). \\
+\bottomrule
+\end{longtable}
+\addtocounter{table}{-1}
+
+A generic command such as \code{sort} reads the records of the command before it, and writes the same records to the command after it (\issue[idle]{142}).
+
+\code{list //library | cat} shows the canonical form:
+
+\begin{lstlisting}
+petal> list //library | cat
+{"name":"stories","kind":"directory","size":0}
+{"name":"display","kind":"directory","size":0}
+{"name":"samples","kind":"directory","size":0}
+\end{lstlisting}
+
+\subsection{How a Pipeline Runs}
+\label{_how_a_pipeline_runs}
+
+A pipe is a process, \code{pipe}, with a bounded buffer: a write to a full pipe waits until there is room, and a read from an empty one waits until something is written.
+
+Petal calls a command and waits for its reply, and a process can wait in only one call at a time (\adr{0006}), so petal can't call every command of a pipeline itself.
+For each command but the last, petal starts a \code{stage}, a small process that makes the command's call, and waits in it, in petal's place.
+Petal calls the last command itself, as it calls any command.
+
+\begin{itemize}
+\item \textbf{Starting:} petal starts the pipes, the adapters and the stages, from left to right, in a bank of the pipeline's own, and then calls the last command.
+\item \textbf{Ending:} when the last command ends, petal closes the pipe before it, and waits for that stage, then the one before, from right to left.
+When a command ends, its stage releases its end of the pipe, and the command after it reads the end of the stream.
+\item \textbf{Cleaning up:} when the pipeline has ended, petal destroys its bank, which ends the pipes, the adapters and the stages, and anything else that was left in it.
+\end{itemize}
+
+\subsection{Results}
+\label{_results}
+
+Petal reports the failure of each command that failed, in the order of the commands.
+
+A command whose output was closed under it, because the command after it ended first, fails its next write.
+That only means that the rest of its output wasn't wanted, so petal doesn't report it:
+
+\begin{lstlisting}
+petal> cat //library/stories/zork1.z3 | echo done
+done
+\end{lstlisting}
+
+Only the last command can redirect its output, and the file changes only if every command completed.
+
+\subsection{Limits}
+\label{_limits}
+
+\begin{itemize}
+\item A pipeline costs processes: each command, a pipe and a stage for each \code{|}, and a \code{render} for each \code{|} from records to text.
+Without adapters, a pipeline of \emph{n} commands uses 3\emph{n} $-$ 2 processes, and every process counts towards the system's limit.
+\item Each write goes through the pipe, so it is copied twice.
+\item The first command reads the console, so \code{cat | sort} reads what is typed, until Ctrl+D.
+\item A command that never ends holds the prompt, as a single command does, until Ctrl-C.
+\item A pipeline can't run in the background yet.
+\end{itemize}
+
+\section{Background Jobs}
+\label{_background_jobs}
+
+A last word that starts with \code{\&} runs the command in the background, as a job, and petal goes back to the prompt at once (\adr{0002}, section 8, as amended by \issue{142}):
+
+\begin{lstlisting}
+petal> dial &clock
+clock: started
+petal> ping -c 60 127.0.0.1 &
+ping: started
+\end{lstlisting}
+
+The rest of the word names the job.
+A bare \code{\&} names it after its command: \code{ping}, then \code{ping-2} while the first is still listed.
+A name that is already in use is refused.
+The name is the job's handle, for \code{jobs}, \code{wait} and \code{cancel} (see Section~\ref{_built_in_commands}).
+
+Petal reports a job when it ends: \code{clock: completed}, or \code{clock: failed:} and the command's message, or \code{clock: cancelled}.
+It looks before each line it runs, typed or from a script, and while it waits in \code{wait}.
+A job that ends while the user is typing a line, or while petal is waiting for a command in the foreground, is reported at the next line.
+
+\subsection{How a Job Runs}
+\label{_how_a_job_runs}
+
+A job runs under \code{stage}, as a pipeline's commands do, and both are in a bank of the job's own, below petal's.
+Stage makes the launch call in petal's place, which is why petal can go back to the prompt.
+
+Petal has one endpoint for the ends of its jobs, and gives each job's stage a cap for it whose identifier is the job's.
+When the command ends, stage calls that cap with the command's reply, and waits in the call until petal receives it.
+The kernel tells petal which cap was called, so petal knows which job ended, and a job can't speak for another.
+The kernel's queue of callers waiting on that endpoint is the list of jobs that have ended: petal needs no signal, and no query, to find them.
+
+What petal got for the command stays with the job until petal collects it or cancels it: its window (for a command with the \code{Surface\_Service} role, such as \code{dial}), its grants, its network hosts and its bank.
+Cancelling destroys the job's bank, which ends the command, its stage, and everything the command started.
+
+\subsection{What a Job Can't Have Yet}
+\label{_what_a_job_can_t_have_yet}
+
+Petal refuses each of these when the line is run, before it launches anything:
+
+\begin{itemize}
+\item a pipeline, or a redirection, whose commit has to wait for the command (\adr{0055}, section 4);
+\item standard input, which would take the user's keys;
+\item the \code{Console} role;
+\item records written to the console, which need the text adapter;
+\item files that petal opens for the command, such as the file \code{cat FILE} reads, because petal releases them when the launch call returns.
+\end{itemize}
+
+Text that a job writes goes to the console, mixed with whatever runs in the foreground.
+Petal has no limit of its own on jobs.
+Each is two processes, and the kernel's limit on processes comes first.
+Jobs belong to the session, and end with it.
+
+\section{After a Restore}
+\label{_after_a_restore}
+
+Petal is in the session's bank, which a checkpoint saves with everything else, so a restore brings the session back as it was: the current directory, the named directories, and the prompt (see Chapter~\ref{_persistence}).
+
+\begin{itemize}
+\item The console locks at every restore, and stays locked until the user gives their password (\adr{0018}).
+On the display, the whole display locks with it (\issue{507}; see Section~\ref{_locked_after_a_restore}).
+\item What was typed before the checkpoint, and not yet read, is dropped (\issue{523}).
+\item Every grant from the rights broker has ended, so a command that was given one has lost it.
+\item A command that was running when the checkpoint was taken is restored, still running, and petal is still waiting for it.
+\item Jobs are restored with petal: their stages, and the stages of jobs that had ended but weren't yet collected, which petal reports at the next line.
+\end{itemize}
+
+\section{Not Yet}
+\label{_not_yet}
+
+\begin{itemize}
+\item \textbf{Standard input from a file} (\code{< PATH}) (\issue{339}), and \textbf{standard error} (\code{2>}, \code{2>\&1}) (\issue{340}).
+\item \textbf{More for jobs:} a job that outlives the session, a pipeline or a redirection in the background, piping from a job once it has started, and hearing of a job's end while petal is reading a line (\adr{0002}, section 8).
+\item \textbf{Membranes}: each command in a membrane that its end revokes (\issue{119}).
+\item \textbf{Views} between two record types in a pipeline (\issue{1343}).
+\item \textbf{Record files}: \code{>} writes a list into a file as bytes; it should make a record file (\issue{1317}).
+\item \textbf{Packages and \code{use}}: command names are flat (\issue{1105}).
+\item \textbf{Completing categories} after \code{sudo}: nothing lists the categories that a user may have (\issue{791}).
+\item \textbf{Reasons:} petal can't always say why a file can't be written (\issue{752}).
+\item \textbf{Stopping a command:} a job can be cancelled, but a command in the foreground can't be stopped from the console, and nothing asks a command to stop before it is ended (\adr{0006}'s \code{Terminate}).
+\end{itemize}

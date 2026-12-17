@@ -7,7 +7,8 @@ for the format).  One SVG is written for each variant, called
 processes-VARIANT.svg.
 
 The SVGs use only plain attributes, with no CSS or markers, so that
-asciidoctor-pdf can draw them as well as browsers.
+rsvg-convert, which turns them into the PDFs that pdflatex includes,
+draws them as well as browsers.
 
 Usage: process-diagram.py -o OUTDIR FILE.yaml
 """

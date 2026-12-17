@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build from scratch.  --book builds the book as well, which needs
-# asciidoctor; see the README.
+# LaTeX and make4ht; see the README.
 set -e
 book=no
 for arg in "$@"
@@ -14,5 +14,5 @@ make check-env
 make clean
 make -j"${JOBS:-`nproc`}"
 if [ $book = yes ]; then
-    (cd doc/rose-book/; make adoc)
+    (cd doc/rose-book/; make)
 fi
