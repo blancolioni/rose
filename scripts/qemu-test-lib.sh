@@ -470,10 +470,13 @@ check_install () {
 
     # Init's page test fills more memory than the machine has, so mem drops
     # clean pages, and skips those of the buffer that the test holds in a
-    # call (#972, #973).
-    grep -a "unmap refused" "$WORK/serial" | tail -1
-    grep -a -q "unmap refused" "$WORK/serial" \
-        || { echo "FAIL: init's page test did not meet a pinned page"; exit 1; }
+    # call (#972, #973). Its probes hold 160 MiB, so with more memory than
+    # 128 MB nothing is dropped and there is no pinned page to meet (#1690).
+    if [ "$QEMU_MEMORY" -le 128 ]; then
+        grep -a "unmap refused" "$WORK/serial" | tail -1
+        grep -a -q "unmap refused" "$WORK/serial" \
+            || { echo "FAIL: init's page test did not meet a pinned page"; exit 1; }
+    fi
 
     # The install's run of the self tests is the one that has the cap set
     # server, which petal doesn't give (#825).
