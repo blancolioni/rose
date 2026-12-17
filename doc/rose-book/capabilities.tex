@@ -62,7 +62,7 @@ A capability structure is 16 bytes long.
 The particular layout depends on the capability type.
 Common fields are as follows.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{capability}
 \caption{Generic capability layout}
@@ -98,7 +98,7 @@ A call through a capability that is not valid fails with \code{Invalid\_Capabili
 \subsubsection{Endpoint Capability Layout}
 \label{_endpoint_capability_layout}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{endpoint-cap}
 \caption{Endpoint capability layout}
@@ -132,7 +132,7 @@ A server whose slots are all held gives a new call a held one, rather than fail 
 \subsubsection{Reply Capability Layout}
 \label{_reply_capability_layout}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{reply-cap}
 \caption{Reply capability layout}
@@ -156,7 +156,7 @@ Three endpoints are implemented: \code{Identity\_Map\_Page}, which maps the page
 \subsubsection{Page Object Capability Layout}
 \label{_page_object_capability_layout}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{page-object-cap}
 \caption{Page object capability layout}
@@ -215,7 +215,7 @@ For example, when the Petal shell executes a program, it uses the process capabi
 \subsubsection{Process Capability Layout}
 \label{_process_capability_layout}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{process-cap}
 \caption{Process capability layout}
@@ -286,7 +286,7 @@ Launch Boot Module & Module index, caps \\
 \subsubsection{Boot Capability Layout}
 \label{_boot_capability_layout}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{boot-cap}
 \caption{Boot capability layout}
@@ -304,7 +304,7 @@ Some examples are shown below.
 
 This capability allows a process to execute the equivalent of \code{out addr, reg} and \code{in addr} instructions.
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{port-io-cap}
 \caption{Port IO capability layout}
@@ -536,7 +536,7 @@ A capability is invoked by making a system call using an \emph{invocation record
 \subsection{Invocation Record}
 \label{_invocation_record}
 
-\begin{figure}[htbp]
+\begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{invocation-record}
 \caption{Invocation record}
