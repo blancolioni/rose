@@ -359,6 +359,115 @@ Leander's sources are the git submodule `src/library/leander/leander`, built as 
 The command is `src/utilities/leander`: its main calls `Leander.Run`, as Leander's own driver does, or serves a `Leander.Repl` session as a `Commands.Interpreter` to the terminal front end, `Rose.Line_Editors`, in the same process (#1578).
 `scripts/test-leander` tests it in QEMU.
 
+[#writing-a-window]
+== Writing a Window: `notes`
+
+A program with a window gets a surface from the display server (see <<display>>): a buffer of pixels that it shares with the display server, and a stream of events.
+Rather than drawing buttons and fields itself, it can describe its window as a page of HTML and CSS, which `Rose.UI` loads into a tree of controls, lays out in the surface's size, draws, and runs, as GtkBuilder does with a Glade file (https://github.com/blancolioni/rose/blob/main/doc/adr/0066-user-interfaces-in-html-and-css.md[ADR 0066], #1668).
+`notes`, in `src/utilities/notes`, is the example: a list of short notes, with a title field, a text area, a check box, buttons and a canvas for a sketch.
+
+[source]
+----
+petal> notes
+----
+
+=== The page
+
+The page is plain HTML, in a strict subset: every element is closed, and an element or attribute outside the subset fails the load, naming the file, the line and the name.
+`notes`'s page is `library/notes.html`:
+
+[source,html]
+----
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<link rel="stylesheet" href="notes.css">
+</head>
+<body>
+<header>Notes</header>
+<main>
+<section class="list">
+<select id="notes" size="8" data-action="pick"></select>
+...
+<input type="text" id="title" data-action="add" maxlength="40" placeholder="A new note">
+<button id="add">Add</button>
+...
+<canvas id="sketch" width="96" height="96"></canvas>
+...
+</main>
+</body>
+</html>
+----
+
+The elements are the containers (`div`, `section`, `header`, `footer`, `nav`, `main`), text (`p`, `h1` to `h3`, `span`, `b`, `i`, `br`, `label`), and the controls: `button`, `input` of type `text`, `password`, `checkbox` and `radio`, `textarea`, `select` with its `option`s, `progress`, `img`, which shows a QOI image, and `canvas`, whose pixels the program draws.
+A page never runs code: `onclick` and the other `on` attributes are refused.
+A control's `data-action`, or its `id` if it has none, names the handler that the program connects to it.
+
+=== The stylesheet
+
+The stylesheet, `library/notes.css`, is a subset of CSS: selectors by type, class and `id`, the descendant and child combinators, and `:hover`, `:focus`, `:active`, `:disabled` and `:checked`; boxes, `display: block` and `display: flex`, `overflow: auto` with a scroll bar, colours, and `cursor`.
+A declaration outside the subset is dropped, with a warning that `Warnings` returns.
+
+[source,css]
+----
+body {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+option:checked {
+  color: white;
+  background-color: #8b2252;
+}
+----
+
+Below every page is `Rose.UI`'s default stylesheet, `//library/ui-html/default.css`, which gives each control its look, so a page styles only what it wants to differ.
+`body` is as high as what is in it, as in CSS, unless the page makes it the surface's height, as `notes` does.
+
+=== The program
+
+The program loads the page, connects its handlers by action, and runs the window on its surface:
+
+[source,ada]
+----
+The_Window : Rose.UI.Windows.Window;
+...
+The_Window.Load ("//state/notes.html");
+The_Window.Connect ("add", On_Add'Access);
+The_Window.Connect ("pick", On_Pick'Access);
+...
+The_Window.Text_Input ("title").Focus;
+The_Window.Run (Surface);
+----
+
+* *Controls are found by `id`,* with a function for each kind: `Button`, `Text_Input`, `Text_Area`, `Check_Box`, `Select_Box`, `Image` and `Canvas`, or `Element` for any element. An `id` that the page doesn't have, or an element of another kind, raises `Control_Error`, so a page and its program can't drift apart without the first run saying so.
+* *A handler gets the page, the control and the event:* a click, a change of text, Enter in a field, a toggle, a change of selection, or the pointer or a key on a canvas. `notes`'s `On_Add` adds an `<option>` to the list with `Append_Html`, chooses it, and empties the title.
+* *The program changes controls through the tree:* text, values, `disabled`, `hidden` and classes. Each change restyles, lays out and draws only what changed, and the window tells the surface with `Damage`.
+* *`Run` reads the surface's events until it is closed.* Tab moves the focus, Enter and Space press buttons, the arrows move in lists and radio groups, and fields and text areas are edited as the terminal edits a line, with `Rose.Line_Editors.Lines`. A program that is a server, and can't wait in a `Read`, calls `Attach`, then `Handle_Events` after each of its surface's signals.
+
+=== Its files and roles
+
+[source,ada]
+----
+command Rose.Core.Demos.Notes
+  : Screens.Surface_Service, UI.Html_Library, Files.Package_Library
+----
+
+`Screens.Surface_Service` is the surface, which petal opens for the command, and releases when it ends.
+`UI.Html_Library` gives `Rose.UI`'s own files, as `//library/ui-html`, and `Files.Package_Library` the command's package's directory, `library/rose-core-demos`, as `//state` (ADR 0060, ADR 0062).
+The page and the stylesheet are installed there: the top-level `Makefile` copies `library/notes.html` and `library/notes.css` into `rose-core-demos`, and the install list names them.
+A page reads only what its program could open itself.
+The project, `notes.gpr`, withs `src/library/ui/ui.gpr`, which brings `Rose.Drawing` too, and the top-level `Makefile` builds the library first, with `notes: ui-library`.
+
+=== Testing a page
+
+`Rose.UI` is built for the host as well, so a page can be tested without booting Rose: `make test-ui` loads pages, gives them events with `Page.Handle`, and checks the controls, the boxes and the pixels that `Rose.UI.Pages.Painting` draws.
+It checks that `notes.html` loads with no warnings, has every control that `notes` looks up, and lays out in a window.
+On Rose, `scripts/test-screen` runs `notes` and counts the pixels of two colours that only `notes.css` uses: the header's, and a chosen note's, which appears when a title and Enter are typed.
+
 [#testing-on-the-host]
 == Testing on the Host
 

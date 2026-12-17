@@ -148,6 +148,7 @@ inspect            bin      save
 holds              bin      save
 ping               bin      save
 dial               bin      save
+notes              bin      save
 user               bin      save
 auth               bin      save
 rights             bin      save
@@ -302,6 +303,13 @@ language-raven/raven/base-impl.scm       library  copy
 # the library role UI.Html_Library and reads it from //library/ui-html.
 
 ui-html/default.css                      library  copy
+
+# The page and stylesheet of notes, Rose.UI's demonstration (#1677), in
+# the directory of its package, Rose.Core.Demos, which notes reads as
+# //state.
+
+rose-core-demos/notes.html               library  copy
+rose-core-demos/notes.css                library  copy
 
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR
