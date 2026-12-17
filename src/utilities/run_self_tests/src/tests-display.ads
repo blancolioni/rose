@@ -19,6 +19,8 @@ package Tests.Display is
    --  back. Then trellis's workspaces, and a new version that takes over
    --  from one with a layout script, which loads the script again and
    --  keeps the workspace's layout and parameters (ADR 0065, #1478).
+   --  Last, the toolbar (ADR 0058, #1462): a surface at each end of the
+   --  strip, the keys, a reload that moves the strip, and a takeover.
 
    function Library_Role_Test return Boolean;
    --  The library role Language.Leander_Library (ADR 0062, ADR 0065),

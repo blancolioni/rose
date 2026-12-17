@@ -1,0 +1,23 @@
+--  A display server with a toolbar (ADR 0058, #1462): a strip along the
+--  top or the bottom of its root, which exists only while it holds a
+--  surface, with surfaces packed from its left and right ends. Trellis
+--  serves it; the console, which holds it, opens toolbar surfaces for a
+--  session with Screens.Toolbar_Opener.
+
+interface Screens.Toolbar_Display : Screens.Display is
+
+   type Toolbar_End is (Left, Right);
+
+   function Create_Toolbar_Surface
+     (Width  : Word;
+      At_End : Toolbar_End)
+      return interface Screens.Surface;
+   --  A new surface in the toolbar, Width pixels wide and the toolbar's
+   --  height, at the left or the right end: after the surfaces already
+   --  there, in the order they were created. It is on no workspace, and
+   --  doesn't take the keys. Fails if Width is 0, if the toolbar hasn't
+   --  room for Width between what is already at each end, or if the
+   --  server has no room for another surface. A surface is never narrowed
+   --  to fit.
+
+end Screens.Toolbar_Display;
