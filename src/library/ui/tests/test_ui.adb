@@ -5,6 +5,7 @@ with Ada.Text_IO;
 
 with Ada.Strings.Unbounded;
 
+with Rose.Drawing;
 with Rose.UI;                    use Rose.UI;
 with Rose.UI.Boxes;
 with Rose.UI.Css;                use Rose.UI.Css;
@@ -12,6 +13,7 @@ with Rose.UI.Css_Parser;
 with Rose.UI.Documents;          use Rose.UI.Documents;
 with Rose.UI.Html;
 with Rose.UI.Pages;
+with Rose.UI.Pages.Painting;
 with Rose.UI.Styles;
 with Rose.UI.Text;
 
@@ -26,6 +28,21 @@ procedure Test_UI is
    Checks   : Natural := 0;
 
    procedure Check (Name : String; Ok : Boolean);
+
+   type Pixel_Buffer is array (Natural range <>) of Rose.Drawing.Pixel;
+
+   function Count
+     (Target : Rose.Drawing.Bitmap;
+      Area   : Rose.UI.Boxes.Rectangle;
+      Colour : Rose.Drawing.Pixel)
+      return Natural;
+   --  The pixels of Area in Target that are Colour.
+
+   function At_Pixel_Of
+     (Target : Rose.Drawing.Bitmap;
+      X, Y   : Natural)
+      return Rose.Drawing.Pixel
+   is (Rose.Drawing.Get (Target, X, Y));
 
    function Contains (Text, Part : String) return Boolean
    is (Ada.Strings.Fixed.Index (Text, Part) > 0);
@@ -93,6 +110,29 @@ procedure Test_UI is
       end if;
       Ada.Text_IO.Put_Line ((if Ok then "ok:   " else "FAIL: ") & Name);
    end Check;
+
+   -----------
+   -- Count --
+   -----------
+
+   function Count
+     (Target : Rose.Drawing.Bitmap;
+      Area   : Rose.UI.Boxes.Rectangle;
+      Colour : Rose.Drawing.Pixel)
+      return Natural
+   is
+      use type Rose.Drawing.Pixel;
+      Result : Natural := 0;
+   begin
+      for Y in Area.Y .. Area.Y + Area.Height - 1 loop
+         for X in Area.X .. Area.X + Area.Width - 1 loop
+            if Rose.Drawing.Get (Target, X, Y) = Colour then
+               Result := Result + 1;
+            end if;
+         end loop;
+      end loop;
+      return Result;
+   end Count;
 
    --------------
    -- Count_Of --
@@ -1325,6 +1365,227 @@ begin
       Check ("a page loaded keeps the size, and is damaged",
              P.Width = 100 and then P.Height = 200
              and then Images = "0,0 100x200;");
+   end;
+
+   --  Drawing (#1674)
+
+   declare
+      use type Rose.Drawing.Pixel;
+
+      Width  : constant := 120;
+      Height : constant := 80;
+      Pixels : aliased Pixel_Buffer (0 .. Width * Height - 1) :=
+        (others => 0);
+      Target : constant Rose.Drawing.Bitmap :=
+        Rose.Drawing.To_Bitmap (Pixels'Address, Width, Height);
+      P      : Rose.UI.Pages.Page;
+      Drawn  : Rose.UI.Boxes.Rectangle_List;
+      Red    : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (255, 0, 0);
+      Blue   : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (0, 0, 255);
+      Lime   : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (0, 255, 0);
+      Navy   : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (0, 0, 128);
+      Back   : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (16, 32, 48);
+      Old    : constant Rose.Drawing.Pixel := 16#12_3456#;
+
+      function At_Pixel (X, Y : Natural) return Rose.Drawing.Pixel
+      is (Rose.Drawing.Get (Target, X, Y));
+
+   begin
+      P.Load_String
+        ("<html><head><style>.on { background-color: navy }</style>"
+         & "</head>"
+         & "<body style=""background-color: #102030"">"
+         & "<div style=""width: 20px; height: 10px; border: 2px solid red; "
+         & "background-color: blue""></div>"
+         & "<p id=""t"" style=""color: lime; height: 16px"">H</p>"
+         & "<p style=""color: lime; font-weight: bold; height: 16px"">H</p>"
+         & "<div style=""width: 20px; height: 10px; overflow: hidden"">"
+         & "<div style=""width: 50px; height: 10px; "
+         & "background-color: red""></div></div>"
+         & "<p style=""color: navy"">&#x20AC;</p>"
+         & "</body></html>", "drawing");
+      P.Set_Size (Width, Height);
+      Rose.UI.Pages.Painting.Redraw (P, Target, Drawn);
+
+      Check ("the whole page is drawn at first",
+             Natural (Drawn.Length) = 1
+             and then Rose.UI.Boxes.Image (Drawn (1)) = "0,0 120x80");
+      Check ("the body's background is the page's",
+             At_Pixel (100, 78) = Back and then At_Pixel (100, 0) = Back);
+      Check ("a border and a background",
+             At_Pixel (0, 0) = Red and then At_Pixel (23, 13) = Red
+             and then At_Pixel (2, 2) = Blue
+             and then At_Pixel (21, 11) = Blue
+             and then At_Pixel (24, 0) = Back);
+      Check ("text in its colour",
+             Count (Target, (0, 14, 8, 16), Lime) > 10);
+      Check ("bold text strikes each glyph twice",
+             Count (Target, (0, 30, 10, 16), Lime)
+               > Count (Target, (0, 14, 10, 16), Lime));
+      Check ("overflow: hidden cuts its contents",
+             At_Pixel (5, 50) = Red and then At_Pixel (25, 50) = Back);
+      Check ("a character outside Latin-1 is a box",
+             At_Pixel (1, 58) = Navy and then At_Pixel (1, 69) = Navy
+             and then At_Pixel (3, 62) = Back);
+
+      Pixels := (others => Old);
+      P.Add_Class (P.Element_By_Id ("t"), "on");
+      Rose.UI.Pages.Painting.Redraw (P, Target, Drawn);
+      Check ("a change redraws only what changed",
+             Natural (Drawn.Length) = 1
+             and then Rose.UI.Boxes.Image (Drawn (1)) = "0,14 120x16"
+             and then Count (Target, (0, 14, 8, 16), Lime) > 10
+             and then At_Pixel (100, 20) = Navy
+             and then At_Pixel (100, 13) = Old
+             and then At_Pixel (100, 30) = Old);
+   end;
+
+   declare
+      use type Rose.Drawing.Pixel;
+
+      Width  : constant := 300;
+      Height : constant := 40;
+      Pixels : aliased Pixel_Buffer (0 .. Width * Height - 1) :=
+        (others => 0);
+      Target : constant Rose.Drawing.Bitmap :=
+        Rose.Drawing.To_Bitmap (Pixels'Address, Width, Height);
+      P      : Rose.UI.Pages.Page;
+      Black  : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (0, 0, 0);
+      White  : constant Rose.Drawing.Pixel :=
+        Rose.Drawing.RGB (255, 255, 255);
+   begin
+      P.Load_String
+        ("<html><body><input type=""checkbox"" id=""c1"" checked>"
+         & "<input type=""checkbox"" id=""c2"">"
+         & "<progress id=""pg"" value=""50"" max=""100""></progress>"
+         & "<select id=""dd""><option>ab</option><option selected>cd"
+         & "</option></select></body></html>", "controls");
+      P.Set_Size (Width, Height);
+      Rose.UI.Pages.Painting.Draw (P, Target, (0, 0, Width, Height));
+
+      Check ("controls are laid out for drawing",
+             Rect (P, "c1") = "0,2 22x18"
+             and then Rect (P, "pg") = "44,3 160x16"
+             and then Rect (P, "dd") = "204,0 42x22");
+      Check ("a check box's tick, when it is checked",
+             Count (Target, (5, 5, 12, 12), Black) > 0
+             and then Count (Target, (27, 5, 12, 12), Black) = 0);
+      Check ("a progress bar's fill",
+             Count (Target, (44, 3, 80, 16), Black) = 80 * 16
+             and then At_Pixel_Of (Target, 150, 10) = White);
+      Check ("a drop-down's option and arrow",
+             Count (Target, (209, 3, 16, 16), Black) > 0
+             and then At_Pixel_Of (Target, 235, 9) = Black);
+   end;
+
+   declare
+      use type Rose.Drawing.Pixel;
+
+      Width  : constant := 64;
+      Height : constant := 50;
+      Pixels : aliased Pixel_Buffer (0 .. Width * Height - 1) :=
+        (others => 0);
+      Target : constant Rose.Drawing.Bitmap :=
+        Rose.Drawing.To_Bitmap (Pixels'Address, Width, Height);
+      P      : Rose.UI.Pages.Page;
+      Track  : constant Rose.Drawing.Pixel :=
+        Rose.Drawing.RGB (224, 224, 224);
+      Thumb  : constant Rose.Drawing.Pixel :=
+        Rose.Drawing.RGB (160, 160, 160);
+      Ignored : Rose.UI.Boxes.Rectangle_List;
+   begin
+      P.Load_String
+        ("<html><body><div id=""sc"" style=""height: 32px; width: 60px; "
+         & "overflow: auto""><p>a</p><p>b</p><p>c</p><p>d</p></div>"
+         & "</body></html>", "scroll bars");
+      P.Set_Size (Width, Height);
+      Rose.UI.Pages.Painting.Redraw (P, Target, Ignored);
+      Check ("a scroll bar: its track and its thumb",
+             At_Pixel_Of (Target, 49, 20) = Track
+             and then At_Pixel_Of (Target, 52, 5) = Thumb
+             and then At_Pixel_Of (Target, 52, 20) = Track);
+
+      P.Scroll (P.Element_By_Id ("sc"), 0, 100);
+      Rose.UI.Pages.Painting.Redraw (P, Target, Ignored);
+      Check ("the thumb follows the scroll offset",
+             At_Pixel_Of (Target, 52, 20) = Thumb
+             and then At_Pixel_Of (Target, 52, 5) = Track);
+   end;
+
+   declare
+      use type Rose.Drawing.Pixel;
+
+      NUL    : constant Character := Character'Val (0);
+      Width  : constant := 40;
+      Height : constant := 20;
+      Pixels : aliased Pixel_Buffer (0 .. Width * Height - 1) :=
+        (others => 0);
+      Target : constant Rose.Drawing.Bitmap :=
+        Rose.Drawing.To_Bitmap (Pixels'Address, Width, Height);
+      P      : Rose.UI.Pages.Page;
+      Drawn  : Rose.UI.Boxes.Rectangle_List;
+      Red    : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (255, 0, 0);
+      Lime   : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (0, 255, 0);
+      Blue   : constant Rose.Drawing.Pixel := Rose.Drawing.RGB (0, 0, 255);
+      White  : constant Rose.Drawing.Pixel :=
+        Rose.Drawing.RGB (255, 255, 255);
+   begin
+      --  A QOI image two pixels wide and one high, red then lime, each
+      --  written whole (QOI_OP_RGB), and the end marker.
+
+      Write_File
+        ("build/pic-1674.qoi",
+         "qoif" & NUL & NUL & NUL & Character'Val (2)
+         & NUL & NUL & NUL & Character'Val (1)
+         & Character'Val (3) & NUL
+         & Character'Val (16#FE#) & Character'Val (255) & NUL & NUL
+         & Character'Val (16#FE#) & NUL & Character'Val (255) & NUL
+         & NUL & NUL & NUL & NUL & NUL & NUL & NUL & Character'Val (1));
+      Write_File
+        ("build/page-1674.html",
+         "<html><body><img id=""im"" src=""pic-1674.qoi"">"
+         & "<img id=""big"" src=""pic-1674.qoi"" "
+         & "style=""width: 4px; height: 2px"">"
+         & "<canvas id=""cv"" width=""3"" height=""3""></canvas>"
+         & "</body></html>");
+      P.Load ("build/page-1674.html");
+      P.Set_Size (Width, Height);
+      Rose.UI.Pages.Painting.Redraw (P, Target, Drawn);
+
+      Check ("an image is its picture's size, unless CSS says",
+             Rect (P, "im") = "0,7 2x1" and then Rect (P, "big") = "2,7 4x2");
+      Check ("an image's pixels",
+             At_Pixel_Of (Target, 0, 7) = Red
+             and then At_Pixel_Of (Target, 1, 7) = Lime);
+      Check ("an image scaled to its box",
+             At_Pixel_Of (Target, 3, 7) = Red
+             and then At_Pixel_Of (Target, 4, 8) = Lime);
+      Check ("a canvas starts white",
+             Rect (P, "cv") = "6,6 3x3"
+             and then At_Pixel_Of (Target, 7, 7) = White);
+
+      Rose.Drawing.Fill
+        (P.Canvas (P.Element_By_Id ("cv")), (0, 0, 3, 3), Blue);
+      P.Canvas_Changed (P.Element_By_Id ("cv"));
+      Rose.UI.Pages.Painting.Redraw (P, Target, Drawn);
+      Check ("a canvas's pixels, once the program has drawn them",
+             Natural (Drawn.Length) = 1
+             and then Rose.UI.Boxes.Image (Drawn (1)) = "6,6 3x3"
+             and then At_Pixel_Of (Target, 7, 7) = Blue);
+   end;
+
+   declare
+      P : Rose.UI.Pages.Page;
+   begin
+      P.Load_String
+        ("<html><body>" & LF & "<img src=""page-1674.html""></body></html>",
+         "page", Base => "build");
+      Check ("an image that isn't QOI (refused)", False);
+   exception
+      when E : Load_Error =>
+         Check ("an image that isn't QOI",
+                Contains (Ada.Exceptions.Exception_Message (E),
+                          "page:2: build/page-1674.html isn't a QOI image"));
    end;
 
    Ada.Text_IO.Put_Line

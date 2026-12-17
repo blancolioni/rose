@@ -1,10 +1,15 @@
+with Rose.Drawing;
+
 with Rose.UI.Boxes;
 with Rose.UI.Css;
 with Rose.UI.Documents;
 with Rose.UI.Styles;
 
+private with Ada.Containers.Ordered_Maps;
 private with Ada.Containers.Vectors;
+private with Ada.Finalization;
 private with Rose.UI.Cascade;
+private with Rose.UI.Layout;
 
 package Rose.UI.Pages is
 
@@ -18,9 +23,11 @@ package Rose.UI.Pages is
 
    procedure Load (Item : in out Page; Path : String);
    --  Read the page in the file Path, then its stylesheets: each <link>
-   --  and <style>, in document order. A <link>'s href is relative to the
-   --  page's directory, unless it starts with "/". Raises Load_Error if
-   --  the page isn't in the subset, or a file can't be opened.
+   --  and <style>, in document order, and its images: each <img>'s src,
+   --  which is a QOI file (Rose.Images.QOI). An href or a src is relative
+   --  to the page's directory, unless it starts with "/". Raises
+   --  Load_Error if the page isn't in the subset, if a file can't be
+   --  opened, or if an image isn't a QOI image.
 
    procedure Load_String
      (Item   : in out Page;
@@ -131,6 +138,21 @@ package Rose.UI.Pages is
    --  list box), to X, Y, cut to the range its contents allow, and damage
    --  it if it moved.
 
+   function Canvas
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id)
+      return Rose.Drawing.Bitmap;
+   --  The pixels of the <canvas> Node: as many as its width and height
+   --  attributes say, or 300 by 150, white when the page is loaded. The
+   --  program draws in them with Rose.Drawing, then calls Canvas_Changed.
+   --  They stay where they are until the page is loaded again or ends.
+   --  Raises Constraint_Error if Node isn't a canvas.
+
+   procedure Canvas_Changed
+     (Item : in out Page;
+      Node : Rose.UI.Documents.Node_Id);
+   --  The program has drawn in the canvas Node: damage it.
+
    procedure Take_Damage
      (Item   : in out Page;
       Damage : out Rose.UI.Boxes.Rectangle_List);
@@ -145,7 +167,25 @@ private
        (Positive, Rose.UI.Css.Declaration_List,
         Rose.UI.Css.Declaration_Vectors."=");
 
-   type Page is tagged limited record
+   type Pixel_Array is array (Positive range <>) of Rose.Drawing.Pixel;
+
+   type Raster (Size : Natural) is record
+      Width  : Natural := 0;
+      Height : Natural := 0;
+      Alpha  : Boolean := False;
+      Pixels : Pixel_Array (1 .. Size);
+   end record;
+   --  An image's or a canvas's pixels, row by row from the top left. An
+   --  image's have alpha in the top byte, as Rose.Images.QOI gives it; a
+   --  canvas's top byte is unused.
+
+   type Raster_Access is access Raster;
+
+   package Raster_Maps is
+     new Ada.Containers.Ordered_Maps
+       (Rose.UI.Documents.Node_Id, Raster_Access, Rose.UI.Documents."<");
+
+   type Page is new Ada.Finalization.Limited_Controlled with record
       Doc      : aliased Rose.UI.Documents.Document;
       Defaults : Rose.UI.Css.Stylesheet;
       Author   : Rose.UI.Css.Stylesheet;
@@ -158,6 +198,11 @@ private
       Height   : Natural := 0;
       Laid_Out : Boolean := False;
       Damage   : Rose.UI.Boxes.Rectangle_List;
+      Rasters  : Raster_Maps.Map;
+      Images   : Rose.UI.Layout.Image_Size_List;
    end record;
+
+   overriding procedure Finalize (Item : in out Page);
+   --  Free the pixels of the page's images and canvases.
 
 end Rose.UI.Pages;

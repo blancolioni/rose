@@ -1,4 +1,3 @@
-with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
 with Rose.UI.Css;
@@ -35,7 +34,8 @@ package body Rose.UI.Layout is
 
    type Context
      (Doc    : not null access constant Document;
-      Styles : not null access constant Style_List)
+      Styles : not null access constant Style_List;
+      Images : not null access constant Image_Size_List)
    is limited record
       Boxes : Box_List;
    end record;
@@ -347,8 +347,15 @@ package body Rose.UI.Layout is
             Height := Line;
 
          when Img_Element =>
-            Width := Attribute_Number (C, Node, Width_Attribute, 0);
-            Height := Attribute_Number (C, Node, Height_Attribute, 0);
+            declare
+               Picture : constant Image_Size :=
+                 (if Integer (Node) <= C.Images.Last_Index
+                  then C.Images.Element (Positive (Node))
+                  else (others => <>));
+            begin
+               Width := Picture.Width;
+               Height := Picture.Height;
+            end;
 
          when Canvas_Element =>
             Width := Attribute_Number
@@ -1037,11 +1044,14 @@ package body Rose.UI.Layout is
    procedure Lay_Out
      (Doc    : Rose.UI.Documents.Document;
       Styles : Rose.UI.Styles.Style_List;
+      Images : Image_Size_List;
       Width  : Natural;
       Height : Natural;
       Boxes  : in out Rose.UI.Boxes.Box_List)
    is
-      C    : Context (Doc'Unchecked_Access, Styles'Unchecked_Access);
+      C    : Context
+        (Doc'Unchecked_Access, Styles'Unchecked_Access,
+         Images'Unchecked_Access);
       Root : constant Node_Id := Doc.Root;
    begin
       C.Boxes := Box_Vectors.To_Vector

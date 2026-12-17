@@ -6,10 +6,10 @@ project UI_Tests is
    --
    --     gprbuild -P ui_tests.gpr && ./build/test_ui
    --
-   --  or "make test-ui" at the top. The library needs only the root
-   --  package Rose and the standard library.
+   --  or "make test-ui" at the top. The library needs the root package
+   --  Rose, Rose.Drawing, Rose.Images.QOI and the standard library.
 
-   for Source_Dirs use (".", "..", "../..");
+   for Source_Dirs use (".", "..", "../..", "../../drawing", "../../rose");
    for Source_Files use
      ("test_ui.adb",
       "rose.ads",
@@ -37,7 +37,17 @@ project UI_Tests is
       "rose-ui-boxes.ads",
       "rose-ui-boxes.adb",
       "rose-ui-layout.ads",
-      "rose-ui-layout.adb");
+      "rose-ui-layout.adb",
+      "rose-ui-pages-painting.ads",
+      "rose-ui-pages-painting.adb",
+      "rose-drawing.ads",
+      "rose-drawing.adb",
+      "rose-drawing-text.ads",
+      "rose-drawing-text.adb",
+      "rose-drawing-text-font.ads",
+      "rose-images.ads",
+      "rose-images-qoi.ads",
+      "rose-images-qoi.adb");
    for Object_Dir use "build";
    for Exec_Dir use "build";
    for Main use ("test_ui.adb");
