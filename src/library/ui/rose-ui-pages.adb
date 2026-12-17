@@ -411,6 +411,15 @@ package body Rose.UI.Pages is
       Item.Rasters.Clear;
    end Clear_Rasters;
 
+   -----------
+   -- Close --
+   -----------
+
+   procedure Close (Item : in out Page) is
+   begin
+      Item.Closed := True;
+   end Close;
+
    -------------
    -- Connect --
    -------------

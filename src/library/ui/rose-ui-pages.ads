@@ -389,7 +389,13 @@ package Rose.UI.Pages is
    --  cursor: Default, Text, Crosshair or Wait.
 
    function Is_Closed (Item : Page) return Boolean;
-   --  True once Handle has had a Close event, until the next Load.
+   --  True once Handle has had a Close event, or the program has called
+   --  Close, until the next Load.
+
+   procedure Close (Item : in out Page);
+   --  Close the page, as a Close event does, from a handler: a window's
+   --  Run and Handle_Events return once what changed is drawn, as login
+   --  does when someone signs in (ADR 0067). The surface stays.
 
 private
 

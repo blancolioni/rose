@@ -316,6 +316,12 @@ ui-html/default.css                      library  copy
 rose-core-demos/notes.html               library  copy
 rose-core-demos/notes.css                library  copy
 
+# The sign-in page of login and its stylesheet (ADR 0067, #1702), in the
+# directory of its package, Rose.Core, which login reads as //state.
+
+rose-core/login.html                     library  copy
+rose-core/login.css                      library  copy
+
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR
 # 0060, #1483). The files are Leander's share/leander/modules, each with

@@ -14,7 +14,8 @@ package Rose.UI.Pages.Painting is
    --  * an element's background-color over its border box, and its
    --    borders;
    --  * the parts of a control that CSS doesn't describe, in its content
-   --    box, in its color: a text field's value (as * for a password), or
+   --    box, in its color: a text field's value (as a middle dot
+   --    for each character of a password), or
    --    its placeholder in grey, and a caret at its end when it has the
    --    focus; a text area's text and caret; a check box's tick and a
    --    radio button's dot when checked; a drop-down's chosen option and

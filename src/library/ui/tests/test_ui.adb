@@ -2127,6 +2127,128 @@ begin
                 False);
    end;
 
+   --  A program closes its page from a handler, as login does when
+   --  someone signs in (ADR 0067), and a window stops reading.
+
+   declare
+      P : Rose.UI.Pages.Page;
+   begin
+      P.Load_String ("<html><body><p>Hi</p></body></html>", "close");
+      Check ("a page is open after it loads", not P.Is_Closed);
+      P.Close;
+      Check ("a program closes its page", P.Is_Closed);
+      P.Load_String ("<html><body><p>Hi</p></body></html>", "close");
+      Check ("a page is open again after a load", not P.Is_Closed);
+   end;
+
+   --  A password field is drawn as a middle dot for each character
+   --  (ADR 0067, section 4): the same pixels as a text field that holds
+   --  the dots themselves.
+
+   declare
+      use type Rose.Drawing.Pixel;
+
+      Width  : constant := 200;
+      Height : constant := 80;
+      Pixels : aliased Pixel_Buffer (0 .. Width * Height - 1) :=
+        (others => 0);
+      Target : constant Rose.Drawing.Bitmap :=
+        Rose.Drawing.To_Bitmap (Pixels'Address, Width, Height);
+      P      : Rose.UI.Pages.Page;
+      Drawn  : Rose.UI.Boxes.Rectangle_List;
+      Same   : Boolean := True;
+   begin
+      P.Load_String
+        ("<html><body style=""background-color: white"">"
+         & "<div><input type=""password"" id=""p"" value=""abc""></div>"
+         & "<div><input type=""text"" id=""t"" value=""&#183;&#183;&#183;"">"
+         & "</div></body></html>", "password");
+      P.Set_Size (Width, Height);
+      Rose.UI.Pages.Painting.Redraw (P, Target, Drawn);
+
+      declare
+         Box_P : constant Rose.UI.Boxes.Rectangle :=
+                   P.Screen_Box (P.Element_By_Id ("p"));
+         Box_T : constant Rose.UI.Boxes.Rectangle :=
+                   P.Screen_Box (P.Element_By_Id ("t"));
+      begin
+         Check ("a password field and a text field of the same size",
+                Box_P.Width = Box_T.Width and then Box_P.Height = Box_T.Height
+                and then Box_P.Width > 0 and then Box_P.Y /= Box_T.Y);
+         for Y in 0 .. Box_P.Height - 1 loop
+            for X in 0 .. Box_P.Width - 1 loop
+               if At_Pixel_Of (Target, Box_P.X + X, Box_P.Y + Y)
+                 /= At_Pixel_Of (Target, Box_T.X + X, Box_T.Y + Y)
+               then
+                  Same := False;
+               end if;
+            end loop;
+         end loop;
+      end;
+
+      Check ("a password is drawn as a middle dot for each character",
+             Same);
+      Check ("a password field keeps its characters",
+             P.Value (P.Element_By_Id ("p")) = "abc");
+   end;
+
+   --  The sign-in page of login (ADR 0067, #1702): it loads with no
+   --  warnings, has each control that login looks up, and lays out on a
+   --  sign-in surface of the default size, 480 by 240.
+
+   declare
+      P : Rose.UI.Pages.Page;
+
+      function Id (Name : String) return Node_Id
+      is (P.Element_By_Id (Name));
+
+      function Screen (Name : String) return Rose.UI.Boxes.Rectangle
+      is (P.Screen_Box (Id (Name)));
+
+      function Inside (Name : String) return Boolean
+      is (Screen (Name).Width > 0 and then Screen (Name).Height > 0
+          and then Screen (Name).X >= 0 and then Screen (Name).Y >= 0
+          and then Screen (Name).X + Screen (Name).Width <= 480
+          and then Screen (Name).Y + Screen (Name).Height <= 240);
+
+   begin
+      P.Load ("../../../utilities/login/library/login.html");
+      Check ("login.html loads with no warnings", P.Warnings.Is_Empty);
+      for Item of P.Warnings loop
+         Ada.Text_IO.Put_Line ("  " & Image (Item));
+      end loop;
+
+      Check ("login.html has login's controls",
+             P.Text_Input ("name").Id = "name"
+             and then P.Text_Input ("password").Id = "password"
+             and then P.Button ("sign-in").Id = "sign-in"
+             and then P.Element ("banner").Id = "banner"
+             and then P.Element ("prompt").Id = "prompt"
+             and then P.Element ("message").Id = "message");
+      Check ("login.html: Enter in the password signs in",
+             P.Text_Input ("password").Action = "sign-in"
+             and then P.Text_Input ("name").Action = "name");
+
+      P.Set_Size (480, 240);
+      Check ("login.html fits 480 by 240",
+             Inside ("banner") and then Inside ("prompt")
+             and then Inside ("name") and then Inside ("password")
+             and then Inside ("sign-in"));
+      Check ("login.html: the fields line up, name above password",
+             Screen ("name").X = Screen ("password").X
+             and then Screen ("name").Y + Screen ("name").Height
+                        <= Screen ("password").Y
+             and then Screen ("password").Y + Screen ("password").Height
+                        <= Screen ("sign-in").Y);
+
+      P.Element ("message").Set_Text ("Sign-in failed");
+      Check ("login.html: a message fits too", Inside ("message"));
+   exception
+      when E : others =>
+         Check ("login.html: " & Ada.Exceptions.Exception_Message (E),
+                False);
+   end;
+
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)
       & " checks passed");
