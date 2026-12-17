@@ -77,7 +77,10 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix language-leander/modules/,$(LEANDER_MODULES)) \
     $(addprefix language-leander/modules/,$(LEANDER_IMAGES)) \
     $(addprefix language-leander/modules/,$(TRELLIS_MODULES)) \
-    $(addprefix language-leander/modules/,$(TRELLIS_IMAGES))
+    $(addprefix language-leander/modules/,$(TRELLIS_IMAGES)) \
+    ui-html/default.css \
+    rose-core-demos/notes.html \
+    rose-core-demos/notes.css
 GENERATED_LIBRARY_DIR=build/library-generated
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
@@ -99,7 +102,7 @@ endif
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
-    raven-library
+    raven-library ui-library
 
 all:
 	$(MAKE) idl
@@ -112,7 +115,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-ui test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -200,6 +203,22 @@ test-screen:
 test-drawing:
 	cd src/library/drawing/tests && gprbuild -q -P drawing_tests.gpr \
 	    && ./build/test_drawing
+
+# The tests of Rose.UI, user interfaces in HTML and CSS (ADR 0066,
+# #1668), built and run on the host.  Rose.UI's text fields edit with
+# Rose.Line_Editors.Lines (#1675), whose parent needs the user target's
+# interface packages, which idle generates first, as for
+# test-line-editor.  CI runs them.
+
+UI_TESTS=src/library/ui/tests
+
+test-ui:
+	rm -rf $(UI_TESTS)/build/generated
+	mkdir -p $(UI_TESTS)/build/generated
+	$(IDLE) --target user -I interfaces \
+	    -o $(UI_TESTS)/build/generated interfaces/*.idl
+	cd $(UI_TESTS) && gprbuild -q -p -P ui_tests.gpr \
+	    && ./build/test_ui
 
 # The tests of the names of a launch call (ADR 0052, #1324), built and
 # run on the host, in a few seconds.  CI runs them.
@@ -510,6 +529,21 @@ $(GENERATED_LIBRARY_DIR)/language-raven/%: \
 	mkdir -p $(dir $@)
 	cp $< $@
 
+# Rose.UI's default stylesheet, in the directory of the package UI.Html,
+# which the library role UI.Html_Library binds (ADR 0066, #1676).
+
+$(GENERATED_LIBRARY_DIR)/ui-html/%: src/library/ui/share/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+# The page and stylesheet of notes, Rose.UI's demonstration (#1677), in
+# the directory of its package, Rose.Core.Demos, which its
+# Package_Library role binds.
+
+$(GENERATED_LIBRARY_DIR)/rose-core-demos/%: src/utilities/notes/library/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
 # Leander's own Haskell tests, which test-boot runs with the leander
 # command (#1487).
 
@@ -615,9 +649,11 @@ $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
+ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
 scheme: raven-library
+notes: ui-library
 leander: leander-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version
@@ -697,6 +733,16 @@ raven-library:
 	        "run git submodule update --init"; exit 1; }
 	gprbuild -p -j0 -P src/library/raven/raven.gpr \
 	    -XROSE_RAVEN_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# Rose.UI, user interfaces in HTML and CSS (ADR 0066, #1668), as a
+# library for the programs that use it: src/library/ui/ui.gpr. As with
+# the user library, the programs see it as already built, so it is
+# built here, with the userland run-time system, even before a program
+# imports it.
+
+ui-library:
+	gprbuild -p -j0 -P src/library/ui/ui.gpr \
+	    -XROSE_UI_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 # HAC, the HAC Ada Compiler, as a library for the programs built with the
 # userland run-time system (#1473), projects/hac_library.gpr: the hac

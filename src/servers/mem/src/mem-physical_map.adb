@@ -1,3 +1,4 @@
+with Rose.Console_IO;
 with Rose.Limits;
 
 package body Mem.Physical_Map is
@@ -51,18 +52,55 @@ package body Mem.Physical_Map is
                     (if Number_Of_Regions = 0
                      then 0
                      else Region_Table (Number_Of_Regions).Map_Bound + 1);
+      Max_Pages : constant Physical_Page_Address :=
+                    (if Map_Start > Allocation_Map'Last
+                     then 0
+                     else (Allocation_Map'Last + 1 - Map_Start)
+                     * Allocated_Block'Size);
+      --  The pages of the allocation map that are left for this region
+      Last      : constant Physical_Page_Address :=
+                    (if Bound - Base > Max_Pages
+                     then Base + Max_Pages
+                     else Bound);
+      --  The region's bound, if the map has room for all of it
+      Used_Bits : constant Physical_Page_Address :=
+                    (Last - Base) mod Allocated_Block'Size;
+      Map_Bound : constant Physical_Page_Address :=
+                    Map_Start
+                      + (Last - Base + Allocated_Block'Size - 1)
+                    / Allocated_Block'Size;
    begin
+      if Number_Of_Regions = Max_Regions or else Last = Base then
+         Rose.Console_IO.Put ("mem: no room for physical memory region ");
+         Rose.Console_IO.Put (Rose.Words.Word (Base) * 4096);
+         Rose.Console_IO.Put (" - ");
+         Rose.Console_IO.Put (Rose.Words.Word (Bound) * 4096);
+         Rose.Console_IO.New_Line;
+         return;
+      end if;
+
+      if Last /= Bound then
+         Rose.Console_IO.Put ("mem: using physical memory up to ");
+         Rose.Console_IO.Put (Rose.Words.Word (Last) * 4096);
+         Rose.Console_IO.Put (" of ");
+         Rose.Console_IO.Put (Rose.Words.Word (Bound) * 4096);
+         Rose.Console_IO.New_Line;
+      end if;
+
       Number_Of_Regions := Number_Of_Regions + 1;
       Region_Table (Number_Of_Regions) :=
-        (Base, Bound, Map_Start,
-         Map_Start + (Bound - Base) / Allocated_Block'Size,
+        (Base, Last, Map_Start, Map_Bound,
          Map_Page_Cap, Unmap_Page_Cap, Set_Page_Cap);
-      if Bound mod Allocated_Block'Size /= 0 then
-         Allocation_Map (Region_Table (Number_Of_Regions).Bound - 1) :=
-           Allocated_Block'Last
-             - (2 ** Natural (Bound mod Allocated_Block'Size) - 1);
+
+      --  Blocks count pages from Base, and the last one may be only partly
+      --  in the region: its pages past Last are marked allocated, so that
+      --  they are never given out (#1690).
+
+      if Used_Bits /= 0 then
+         Allocation_Map (Map_Bound - 1) :=
+           Allocated_Block'Last - (2 ** Natural (Used_Bits) - 1);
       end if;
-      Total_Pages := Total_Pages + Rose.Words.Word (Bound - Base);
+      Total_Pages := Total_Pages + Rose.Words.Word (Last - Base);
 
    end Add_Region;
 

@@ -1,0 +1,9 @@
+--  The files of Rose.UI, the library that builds a window from HTML and
+--  CSS (ADR 0066), as installed in library/ui-html (ADR 0062): its
+--  default stylesheet, default.css. A command that links Rose.UI
+--  declares this role: petal binds it to that directory, read-only, and
+--  the run-time system names it //library/ui-html, where Rose.UI.Library
+--  finds the stylesheet below every page.
+
+role UI.Html_Library : Files.Directory
+  with Library => "UI.Html";

@@ -1,0 +1,46 @@
+with "../../../projects/checks.gpr";
+with "../../../rts/user/rose_rts.gpr";
+with "../../../projects/user_library.gpr";
+
+--  Rose.UI, user interfaces in HTML and CSS (ADR 0066, #1668), as a library
+--  for programs built with the userland run-time system. Its host tests are
+--  in tests/ (make test-ui).
+--
+--  It is compiled the way the user library is (projects/user_library.gpr):
+--  the same run-time system, configuration pragmas, checks and switches.
+--  It draws with Rose.Drawing, whose sources it compiles, so a program
+--  that uses it gets Rose.Drawing from it and must not list
+--  src/library/drawing itself. Rose.Images.QOI comes from the user
+--  library (#1674).
+--
+--  The top-level Makefile's ui-library target builds it, with
+--  ROSE_UI_LIBRARY_BUILT=false, before the programs, so that it is built
+--  with the userland RTS even before a program imports it.
+
+library project UI is
+
+   Build_Dir := "../../../build/i686/user/ui";
+
+   for Languages use ("Ada");
+   for Source_Dirs use (".", "../drawing");
+   for Object_Dir use Build_Dir & "/obj";
+   for Library_Dir use Build_Dir & "/lib";
+   for Library_Name use "rose_ui";
+   for Library_Kind use "static";
+   for Externally_Built use external ("ROSE_UI_LIBRARY_BUILT", "true");
+
+   package Builder is
+      for Global_Configuration_Pragmas use
+        "../../../projects/user-pragmas.config";
+      for Default_Switches ("ada") use
+        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/i686-rose");
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib",
+         "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
+        & Checks.Switches & Checks.Optimisation_Switches;
+   end Compiler;
+
+end UI;

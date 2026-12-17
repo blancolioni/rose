@@ -1,0 +1,26 @@
+with "ui_tests_support.gpr";
+
+project UI_Tests is
+
+   --  The tests of Rose.UI, user interfaces in HTML and CSS (ADR 0066,
+   --  #1668), built and run on the host with its own GNAT and run-time
+   --  system, by "make test-ui" at the top, which first generates the
+   --  interface packages that ui_tests_support.gpr needs. Rose.UI's
+   --  units, Rose.Drawing's and the tests' are compiled with Rose's style
+   --  checks. Rose.UI.Windows, which needs a surface, is built only for
+   --  Rose (ui.gpr).
+
+   for Source_Dirs use (".", "..", "../../drawing");
+   for Excluded_Source_Files use
+     ("rose-ui-windows.ads", "rose-ui-windows.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_ui.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwae", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end UI_Tests;

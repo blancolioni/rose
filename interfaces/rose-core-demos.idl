@@ -1,0 +1,7 @@
+--  Programs that show what a library can do, such as notes for Rose.UI
+--  (#1677). The other aspects come from Rose.Core.
+
+package Rose.Core.Demos
+  with Title => "Rose demonstrations"
+is
+end Rose.Core.Demos;

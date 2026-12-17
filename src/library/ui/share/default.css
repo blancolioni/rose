@@ -1,0 +1,39 @@
+/*  The stylesheet below every page (ADR 0066, section 5), installed in
+    //library/ui-html, the directory of the package UI.Html, which the
+    library role UI.Html_Library binds (ADR 0062, #1676). It says what
+    HTML says of each element's structure, and gives the controls a
+    plain look; a page's own stylesheets change any of it. It must stay
+    within the subset of section 3: test-ui loads it and fails on any
+    warning. */
+
+/*  What isn't shown. */
+
+head, title, meta, link, style { display: none }
+
+/*  The page: no margin, black on white. */
+
+body { margin: 0; color: black; background-color: white }
+
+/*  Bold and italic. */
+
+h1, h2, h3, b { font-weight: bold }
+i { font-style: italic }
+
+/*  The controls: a grey border, a little padding, and white fields. A
+    text area keeps its white space. */
+
+button, input, textarea, select {
+  border: 1px solid gray; padding: 2px 4px }
+input, textarea, select { background-color: white }
+input, textarea { cursor: text }
+textarea { white-space: pre }
+button { background-color: silver; text-align: center }
+
+/*  States: the control with the focus has a navy border, a button looks
+    pressed while it's held, the chosen option of a list box is white on
+    navy, and a disabled control is grey. */
+
+:focus { border-color: navy }
+button:active { background-color: gray }
+option:checked { color: white; background-color: navy }
+:disabled { color: gray }
