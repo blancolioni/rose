@@ -1,0 +1,777 @@
+\chapter{Servers}
+\label{_servers}
+
+Rose's services are user-space processes, and come in two kinds.
+
+\begin{description}
+\item[{Boot servers}] Started by \code{init} from the boot modules, in the order given in Chapter~\ref{_boot_sequence}.
+Each boot server's cap 1 creates endpoints.
+\code{console} and \code{bootcaps} receive their other capabilities directly when they are launched; every later boot server receives a cap set, whose \code{Get\_Cap} is its cap 2, reads its capabilities from it by index at startup, and then deletes its cap 2.
+\item[{Drivers}] Installed from the install media by \code{restore-install}, through \code{exec}.
+Each driver names the capabilities it needs in a \code{.driver} manifest, such as \code{create-endpoint}, \code{register-interrupt 33}, \code{port-in-8 96}, \code{device-page 184}, \code{framebuffer} or \code{bank 1024 1}.
+\code{init} grants the requests its policy allows when the driver is installed, deriving hardware caps from its root caps, and leaves out the rest (\issue{115}, see Section~\ref{first-boot}).
+\end{description}
+
+Each entry below says what the server provides, what it is launched with, and who uses it.
+
+\section{Boot Servers}
+\label{_boot_servers}
+
+\subsection{\code{console}}
+\label{_console}
+
+The boot console, which writes text to the screen until the persistent console, \code{vga-console} or \code{surface-console}, takes over.
+With a framebuffer, the VGA text page isn't on the screen, so it writes to the serial port instead, and keeps a copy of the last 16 KB for the persistent console (\issue{654}).
+
+\begin{description}
+\item[{Provides}] \code{Writer}, and \code{Output\_Redirect}, whose \code{Redirect} sends everything written from then on to another \code{Writer}, or discards it if that is null; with a framebuffer, it first sends its copy.
+\item[{Launched with}] The text buffer at \code{B8000}, as a page object, and the cursor ports \code{3D4} and \code{3D5}; the serial port's data port \code{3F8} and line status port \code{3FD}; and a cap that reads the boot loader's framebuffer tag, type 8.
+\item[{Used by}] Every boot server, for its messages, and \code{init} and the first programs it installs, until the handover.
+\end{description}
+
+\code{console} is a boot module, so it is not persistent.
+Once \code{vga-console} is running, \code{init} redirects \code{console} to it, so the boot servers' messages still reach the screen (see Chapter~\ref{_boot_sequence}).
+After a restore, \code{init} tells \code{console} to discard its output instead, so that the boot servers do not write over the restored screen; their messages no longer appear.
+
+\code{console} registers the \code{Redirect} endpoint with \code{Rose.Server} itself, rather than through the generated \code{Output\_Redirect} server package, whose instance table would not fit in the kernel heap that boot modules use before the memory server starts.
+
+\subsection{\code{bootcaps}}
+\label{_bootcaps}
+
+Holds the boot servers' cap sets, so that \code{init} can pass each of them many capabilities as one.
+
+\begin{description}
+\item[{Provides}] \code{Constructor}, whose \code{Create} makes a new, empty cap set; \code{Cap\_Set} (\code{Append}, \code{Get\_Cap}, \code{Length}) for each set; \code{Cap}, whose \code{Destroy} frees a set; and \code{Resource}, whose \code{Release} ends the server.
+\item[{Launched with}] The console and the exit capability.
+\item[{Used by}] \code{init}, to give every later boot server its capabilities.
+\end{description}
+
+A cap set holds up to 30 capabilities, and \code{bootcaps} holds up to 100 sets.
+An \code{Append} that would take a set past 30 adds none of its capabilities, and \code{bootcaps} writes on the console which set it was and how many did not fit; a module that then finds a capability missing fails in the ordinary way.
+Running out of sets is reported on the console too, and \code{Create} returns a null capability.
+
+Once boot is done, after its last launch, \code{init} calls \code{Release}, and \code{bootcaps} exits: every capability to it fails from then on (\issue{826}).
+Persistent processes have their own cap set server (\issue{825}).
+
+\subsection{\code{mem}}
+\label{_mem}
+
+The memory manager, described in Chapter~\ref{_memory}.
+
+\begin{description}
+\item[{Provides}] \code{Memory}, and a \code{Process} for each process, with its \code{Segment} and \code{Heap}.
+\item[{Launched with}] The kernel's memory region queries, page-on and trace.
+\item[{Used by}] \code{elf}, to create the \code{Process} for each new process, and \code{checkpoint}.
+\end{description}
+
+\subsection{\code{timer}}
+\label{_timer}
+
+Multiplexes the kernel's single timeout.
+
+\begin{description}
+\item[{Provides}] \code{Timer}, whose \code{Set\_Timer} invokes a capability after a number of milliseconds; and \code{Cap}, whose \code{Destroy} cancels a timer.
+\item[{Launched with}] The kernel's set-timeout and get-ticks.
+\item[{Used by}] \code{init}, to wait, \code{ata} and \code{checkpoint}.
+\end{description}
+
+\code{timer} keeps up to 100 timers, in ticks of 10 milliseconds, and sets the kernel's timeout for the earliest.
+When a timer expires, it invokes the timer's capability without waiting for a reply, and without a reply capability (\issue{213}).
+The capability should be a signal capability for one of the caller's own bits (\adr{0006}, section 7; \issue{1073}): the bit is kept until the caller next receives, so the expiry is never lost, even if the caller is in a call when it comes.
+The timer invokes whatever it is given, and giving the right capability is the caller's business; with any other kind, the expiry is lost if its receiver isn't receiving at that moment.
+\code{checkpoint}, \code{login}, \code{supervisor} and \code{restore-install} all give signal capabilities. \code{login} and \code{supervisor} wait with \code{Rose.Timer\_Waits.Wait}, which makes the signal capability, sets the timer, and receives until its bit arrives.
+
+\code{timer} is a boot module, with a fixed object id, so the caps that persistent processes hold to it keep working across a restore.
+But it starts again with no timers at every boot, and a timer set before the checkpoint is lost (\adr{0008}, section 5, as amended by \issue{1378}).
+A persistent client sets its timers again when it is restored, as \code{net}, \code{dns} and \code{dial} do in \code{Restored}.
+It deletes its old cap for destroying a timer, and doesn't call \code{Destroy} through it: the cap's identifier may now name another process's timer.
+Handing the timer over to a persistent process, so that its timers survive a restore, is \issue{1379}.
+On a test install, \code{hold\_timer} keeps a timer set, sets it again after each restore, and says when it fires, which the boot test looks for.
+
+\subsection{\code{pci}}
+\label{_pci}
+
+Scans the PCI bus at every boot: every bus and slot, and every function of a device that has more than one.
+It decodes each device's base address registers (BARs) by writing ones to them with the device's decoding switched off, and reads its interrupt line.
+It leaves the BARs of displays and bridges alone: switching off a display's decoding would hide the boot console's screen, and a bridge can use those registers for other things.
+
+\begin{description}
+\item[{Provides}] \code{Devices.PCI\_Bus}, whose \code{Find\_Device} gives the Nth device with a vendor and device id, as a \code{Devices.PCI\_Device} (\issue{292}).
+A device's capability has its bus, slot and function as its identifier, so it names the same device after a restore, whatever order the bus is scanned in.
+\code{PCI\_Device} reads the device's configuration registers, gives its decoded BARs and its interrupt line, and writes its command register: I/O space, memory space, bus master and interrupt disable, and no other bit.
+\item[{Launched with}] The PCI configuration ports \code{CF8} and \code{CFC}.
+\item[{Used by}] \code{ata}, to find its controller, and \code{init}, which gives drivers their devices.
+\end{description}
+
+\subsection{\code{ata}}
+\label{_ata}
+
+The driver for ATA disks.
+
+\begin{description}
+\item[{Provides}] \code{ATA}, and a \code{Block\_Device} for each drive, chosen by the identifier of the interface capability: hd0 is the system disk, and hd1 is the install media.
+\item[{Launched with}] The PCI lookup, IRQs 46 and 47, the ports \code{1F0}--\code{1F7} and \code{3F6}, the timer, and for bus-master DMA (\issue{1233}), the IDE controller's BAR 4 as 8-bit input and 8- and 32-bit output ports, and DMA pages \code{20} to \code{30} (see Section~\ref{dma-pages}).
+It moves sectors by DMA through a 64 KiB buffer at \code{20000}, described by a PRD table at \code{30000}, and keeps to programmed I/O if any of those caps is missing or the drive has no DMA.
+\item[{Used by}] \code{scan} and \code{partition}, for hd0, and \code{isofs}, for hd1.
+\end{description}
+
+\subsection{\code{store}}
+\label{_store}
+
+Manages persistent storage, divided into regions of pages.
+
+\begin{description}
+\item[{Provides}] \code{Store}, whose \code{Add\_Backing\_Store} adds a block array, and whose \code{Get\_Root\_Bank} returns the bank that every other is below; a \code{Bank} for each bank, whose \code{Reserve\_Storage} returns a new region (\adr{0014}); a \code{Region} for each region (\code{Get\_Range}, \code{Get}, \code{Put}, \code{Read}, \code{Create\_Subregion}, \code{Release}); and a \code{Reader} for reading a region as a stream.
+\item[{Launched with}] The console and trace.
+\item[{Used by}] \code{restore}, which adds the active swap partition as backing store; the installer, which stores executables in regions; and \code{elf}, which loads them.
+\end{description}
+
+A backing store's block size must be the page size, 4096 bytes.
+\code{store} holds up to 16 backing stores and 256 regions.
+A page that has been reserved and not written since reads as zeroes, without a read from the device (\issue{203}).
+
+\subsection{\code{elf}}
+\label{_elf}
+
+Creates processes from ELF executables.
+
+\begin{description}
+\item[{Provides}] \code{Executable}, whose \code{Launch} returns the new process's \code{Process}, and whose \code{Launch\_Command} returns the endpoint capability of a command (\adr{0002}).
+\item[{Launched with}] Rescind, the console, \code{Memory}, the kernel's create-process, and trace.
+\item[{Used by}] \code{exec}.
+\end{description}
+
+To launch a program, \code{elf}:
+
+\begin{enumerate}
+\item creates the process through the kernel, and asks \code{mem} for its \code{Process};
+\item sends the process its \code{Process} interface as its first capability;
+\item for a command, creates the command endpoint and sends the process its receive capability;
+\item sends the process the capabilities it was launched with;
+\item loads the executable's image from its region into segments of the process, and starts it.
+\end{enumerate}
+
+\subsection{\code{scan}}
+\label{_scan}
+
+Reads the partition table of the system disk.
+\textbf{This is the server that reformats the disk.}
+
+\begin{description}
+\item[{Provides}] \code{Partitions} (\code{Release}, \code{Partition\_Count}, \code{Get\_Partition}), which \code{init} reads to find the swap and log partitions.
+\item[{Launched with}] The console, hd0 and the exit capability.
+\item[{Used by}] \code{init}.
+\end{description}
+
+If hd0 has no GPT partition table, \code{scan} writes one.
+If the table has no partitions, \code{scan} creates them: \code{bios-boot}, \code{rose-boot}, and \code{rose-swap} and \code{rose-log}, which share the rest of the disk (see Section~\ref{_drive_layout}).
+
+When \code{init} has read the table, it releases \code{Partitions}, and \code{scan} exits, so that nothing keeps hd0's whole block device after the boot (\issue{463}).
+
+\subsection{\code{partition}}
+\label{_partition}
+
+Serves one partition of a block device as a block device of its own.
+\code{init} starts one for each swap and log partition that \code{scan} finds.
+
+\begin{description}
+\item[{Provides}] \code{Block\_Device}, whose block numbers are relative to the start of the partition.
+\item[{Launched with}] The console and the device, with the partition's start, its bound and its block size as launch words.
+\item[{Used by}] \code{store}, for the active swap partition, \code{restore}, and \code{log}, for the log partition.
+\end{description}
+
+A partition's block size can be a multiple of the device's: the swap partitions have 4096-byte blocks on a disk of 512-byte blocks.
+
+\subsection{\code{isofs}}
+\label{_isofs}
+
+Reads the ISO 9660 file system on the install media.
+
+\begin{description}
+\item[{Provides}] \code{File\_System}, whose \code{Root\_Directory} returns the root; \code{Directory} for each directory, for lookup only; and \code{Reader} for the contents of a file, returned by \code{Directory.Read\_File}.
+\item[{Launched with}] The console and hd1.
+\item[{Used by}] \code{restore}, to read the programs it installs.
+\end{description}
+
+\code{Get\_Ordinary\_File} returns no capability, and the file system cannot be written.
+
+\subsection{\code{log}, \code{checkpoint} and \code{restore}}
+\label{_log_checkpoint_and_restore}
+
+These servers save and restore the system's state.
+\code{log} writes to the log partition, \code{checkpoint} takes a checkpoint every 30 seconds, and \code{restore} either restores from a checkpoint or installs the system on a first boot (see Chapter~\ref{_boot_sequence} and Chapter~\ref{_persistence}).
+Documenting them fully is tracked in \issue{130}.
+
+\section{Drivers}
+\label{_drivers}
+
+\subsection{\code{exec}}
+\label{_exec}
+
+Installs and launches executables.
+
+\begin{description}
+\item[{Provides}] \code{Exec}, whose \code{Install} stores an executable and returns a \code{Launch} interface for it, and whose \code{Set\_Standard\_Output} sets the standard output that \code{exec} gives the programs it launches, and uses itself; and \code{Launch} for each installed program.
+\item[{Requests}] \code{create-endpoint} and \code{rescind-endpoint}.
+\item[{Used by}] \code{init}, which installs every program after \code{exec} itself, and sets its standard output to \code{vga-console} once that is running.
+\end{description}
+
+\subsection{\code{vga-console}}
+\label{_vga_console}
+
+The persistent console, and the terminal: it writes text to the screen, reads what is typed on the keyboard, and survives a restore (\adr{0005}).
+It is on the VGA text page, and is installed only when there is no framebuffer: \code{surface-console} is the console on a framebuffer (\issue{653}).
+Its cells and line discipline are shared with \code{surface-console} (\code{src/drivers/text-console}).
+
+\begin{description}
+\item[{Provides}] \code{Terminal}, which is a \code{Reader} and a \code{Writer} with the screen's operations, key input, and switches for line editing and echo (\issue{734}), as a \code{Lockable\_Terminal}, whose \code{Take\_Lock} gives out its \code{Console\_Lock} once (\issue{507}); \code{Event\_Listener}, which it registers with the keyboard; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{device-page 184} (the VGA text page at \code{B8000}), \code{port-out-8 980 981} (the CRT controller's index and data ports, \code{3D4} and \code{3D5}), and \code{port-in-8 981}; and, from \code{restore}, the keyboard's \code{Event\_Source}.
+\item[{Used by}] Everything installed after it, as its standard output, through \code{exec}; the boot console, which sends its output on to it; and the shell, as its standard input and output, and for commands with the console role.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It keeps a copy of the screen in its own memory:} rows 1 to 24, as VGA cells, and the cursor position.
+Every write changes the copy and the VGA page.
+The copy is ordinary process memory, so a checkpoint holds the screen.
+\item \textbf{Row 0 stays the kernel's status line.}
+\item \textbf{It takes over the screen as it finds it.}
+At its first write, it copies rows 1 to 24 from the VGA page, and reads the cursor position from the CRT controller, so the install messages already on the screen stay there.
+\item \textbf{It redraws the screen after a restore.}
+When it is told that it has been restored (see Section~\ref{restore-notification}), it maps the VGA page again, copies its saved screen to rows 1 to 24, and puts the cursor back, so the screen is as it was at the checkpoint.
+Output written after the last checkpoint is lost from the screen, like everything else written since then.
+Once its lock is given out, it locks instead, and draws the saved screen at the unlock.
+\item \textbf{It locks at every restore, once its lock is given out} (\adr{0018}, section 5; \issue{507}).
+It has two screens, the session's and the lock's, and two terminals: the one it publishes, and the lock's, which its \code{Console\_Lock} gives to \code{lock}.
+While it is locked, it shows the lock's screen, and gives the keys to the lock's terminal, with line editing and echo on.
+What the session writes goes to the session's screen without being drawn, and the session's reads wait.
+\code{Console\_Lock.Unlock} drops what was typed, puts back the session's line editing and echo, and draws the session's screen.
+The lock's terminal can't read while the console isn't locked.
+\item \textbf{It acts on some control characters in what it writes.}
+Backspace moves the cursor back, tab moves it to the next multiple of 8, and carriage return to the start of the line.
+It draws nothing for other control characters, escape among them: it doesn't interpret escape sequences.
+A character written in the last column leaves the cursor on it, and the next one starts a new line, so the bottom right cell can be written without scrolling the screen.
+\item \textbf{Its screen is changed by \code{Terminal}'s operations, not by what is written (\issue{734}).}
+\code{Get\_Size} gives the screen's columns and rows, \code{Move\_Cursor} moves the cursor to any cell, \code{Clear} blanks the screen and moves the cursor to the top left, \code{Clear\_To\_End\_Of\_Line} and \code{Scroll} blank cells, and \code{Set\_Attributes} makes what is written from then on bold, reverse video, or both.
+Each cell keeps its attributes, so a redraw after a restore shows them.
+\item \textbf{It is the console's line discipline.}
+With line editing on, which is the default, it echoes what is typed, unless echo is off, and acts on backspace, Ctrl-U, Ctrl-W, Ctrl-C and Ctrl-D (\adr{0011}).
+It buffers up to 4096 bytes, and a \code{Read} returns only whole lines: a \code{Read} that comes before a line is complete waits until it is.
+\item \textbf{Ctrl-C with line editing on discards the line and invokes the signal cap set with \code{Set\_Interrupt} (\issue{1076}).}
+This is how the shell makes Ctrl-C send \code{Interrupt} to the foreground job (Section~\ref{named-signals}).
+The reads that the session's terminal holds then fail: they are the foreground job's, and none waits for them any more.
+A new cap replaces the one before, and the null cap clears it.
+While the console is locked, Ctrl-C at the lock screen sends nothing, and the lock screen's terminal ignores \code{Set\_Interrupt}.
+With line editing off, Ctrl-C is a key like any other, for \code{Read\_Key}.
+Line editing uses only the keys that are ASCII characters, until the console is a stream of code points (\issue{140}).
+\item \textbf{With line editing off, it gives each key to \code{Read\_Key}.}
+\code{Disable\_Line\_Editing} turns it off: nothing is echoed, \code{Read\_Key} returns the keys as they are typed, with their modifiers, and a \code{Read} returns the ones that are ASCII characters.
+\code{Read\_Key} fails while line editing is on.
+Petal turns line editing and echo back on, and the attributes off, when a command that it gave the console to ends, and \code{login} does when petal ends.
+\end{itemize}
+
+\code{restore} installs \code{vga-console} straight after \code{keyboard}.
+It sends \code{init} the console's \code{Writer}, which hands the screen over to it (see Chapter~\ref{_boot_sequence}), its \code{Reader}, which \code{init} gives the shell as standard input, and its \code{Terminal}, which \code{init} gives the shell for the console role.
+It takes the console's \code{Console\_Lock}, with \code{Take\_Lock}, and sends it to \code{init}, which gives it to \code{lock} (\issue{507}).
+
+\subsection{\code{command}}
+\label{_command}
+
+The command registry.
+
+\begin{description}
+\item[{Provides}] \code{Map} (\code{Add}, \code{Remove}, \code{Find}), from a command's name to its launch capability.
+\item[{Requests}] \code{create-endpoint}.
+\item[{Used by}] \code{init}, which adds the commands it installs and launches the shell from the registry, and the shell, which finds commands by name.
+\end{description}
+
+\subsection{\code{ps2}}
+\label{_ps2}
+
+The driver for the PS/2 controller: the PC keyboard, and the mouse (\issue{588}).
+It was \code{keyboard} until 0.5.0.
+One process drives both, because both send their bytes through the controller's one data port; the status port says whose each byte is.
+
+\begin{description}
+\item[{Provides}] \code{Input\_Controller}, published, whose ancestors are \code{Event\_Source}, whose \code{Add\_Listener} registers the one listener that receives each key, and \code{Pointer\_Source}, whose \code{Add\_Pointer\_Listener} registers the one listener that receives the mouse's movement and buttons; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{register-interrupt 33} and \code{register-interrupt 44} (the keyboard's IRQ 1 and the mouse's IRQ 12), and the ports \code{96} and \code{100} (\code{60} and \code{64} hexadecimal) for input and output.
+\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}.
+\end{description}
+
+At start, and again when it is restored, since a new boot leaves the controller's second port off, \code{ps2} sets the mouse up by polling, before it handles the interrupts: it enables the second port and its interrupt, sets the mouse's defaults, and asks whether it has a wheel, which makes its packets four bytes.
+A mouse that doesn't answer is left alone, and the keyboard works as before.
+\code{Mouse\_Packets} decodes the packets; it does no I/O, and \code{make test-ps2} tests it on the host.
+The movement of the packets that arrive together, with the same buttons, is added up and sent in one \code{On\_Pointer}; a change of buttons is sent on its own.
+
+\code{ps2} gives keys, each with the modifiers that were held (\code{Rose.Keys}, \issue{734}).
+A key is the Unicode code point of the character that it types, or a named key above the code points: the arrows, Home, End, Page Up, Page Down, Insert, Delete and F1 to F12.
+Ctrl with a letter gives its control character.
+It maps scan codes through a layout table with an AltGr level and dead keys; only the US layout exists, and choosing another is \issue{743}.
+It doesn't echo the keys; the console does.
+
+\subsection{\code{virtio\_net}}
+\label{_virtio_net}
+
+The driver for QEMU's virtio network card, through the card's legacy interface (\issue{295}).
+QEMU's scripts and the boot tests give the guest the card, on QEMU's user-mode network (\issue{293}).
+
+\begin{description}
+\item[{Provides}] \code{Network\_Device} (\issue{294}), published, and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{boot-tag 1} (the kernel's command line), \code{device-pages 16 16} (the 64 KiB at \code{10000}, see Section~\ref{dma-pages}), and then the card: \code{pci-device 0x1AF4 0x1000 0}, its BAR 0 as 8-, 16- and 32-bit input and output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}). It also has the console.
+\item[{Used by}] \code{net}, which the installer gives its \code{Network\_Device} (\code{provides\_network\_device}).
+\end{description}
+
+The card's two queues and their buffers are in the DMA pages, which are mapped at their own addresses, so an address in them is also the address to give the card.
+Each queue takes three pages, for up to 256 entries.
+There are sixteen receive buffers and four transmit buffers, of 2 KiB each.
+Each buffer is two descriptors, the virtio-net header and the frame, since a legacy card may expect them apart.
+The driver accepts only the card's MAC address feature.
+
+\begin{itemize}
+\item \textbf{\code{Send\_Frame}} copies the frame to a free transmit buffer, and fails when all four are in use.
+\item \textbf{\code{Receive\_Frame}} takes the oldest frame from the receive queue, and gives its buffer back to the card. It never waits. When all sixteen buffers are full, the card drops the frames that arrive.
+\item \textbf{The interrupt} says that the card has used a buffer. The driver reads the card's ISR status, which makes the card drop its line, and raises the signal that \code{Notify} gave it, if a frame is waiting. The line is level-triggered, so the kernel masks it, and the driver unmasks it with its acknowledge capability (see Section~\ref{_interrupt_capabilities}).
+\item \textbf{\code{Link\_Up}} is true while the card is started: the card's link status isn't negotiated.
+\end{itemize}
+
+The card's requests come last in its list. On a machine without the card, \code{init} refuses all of them, so the caps before them keep their numbers, and the console is given in the slot where the card's \code{PCI\_Device} would have been. The driver knows that there is no card because the slot where the console would be is empty. It publishes its \code{Network\_Device} all the same, with a MAC address of 0 and no frames, as it does when the card won't start: the installer waits for the published interface, to give it to \code{net} (\issue{296}).
+
+When it is restored, the driver maps its pages again, switches on the card's I/O space and bus mastering, and starts the card again: the card has been reset, and the DMA pages are never saved (\adr{0030}).
+
+On a test install, with \code{self-tests} on the kernel's command line, the driver sends an ARP request for \code{10.0.2.2}, QEMU's gateway, and a second one once it has acknowledged the interrupt of the first reply. The boot tests require both replies: the second shows that the line was unmasked.
+
+\subsection{\code{net}}
+\label{_net}
+
+The network stack (\adr{0007}, \issue{296}): Ethernet, ARP, IPv4, ICMP, UDP and a DHCP client for now, on one card, and loopback.
+
+\begin{description}
+\item[{Provides}] \code{Network.Stack} (\issue{297}), published, which is \code{Network.Full\_Access} and \code{Network.Configuration} together; \code{Remote\_Hosts} restricted to a network; a \code{Host} for each address; a \code{Service} for each port on one; a \code{Datagram} for each endpoint opened on a service (\issue{298}); and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{rescind-endpoint}, \code{create-signal}, \code{timer}, \code{get-ticks} and \code{boot-tag 1} (the kernel's command line). The installer gives it the card's \code{Network\_Device} and then the console (\code{requires\_network\_device}): it is the only program given two capabilities.
+\item[{Used by}] \code{init}, which the installer gives the stack's \code{Remote\_Hosts} and \code{Status} (\code{provides\_network}), and which gives them to \code{run\_self\_tests} for its \code{Remote\_Hosts\_Service} and \code{Status\_Service} roles, and to \code{supervisor}, which passes them on to petal (\issue{1188}). Petal gives them to the commands that have those roles, and \code{ping} takes a \code{Host}. The installer gives them to \code{dns} as well (\code{requires\_network}, \issue{300}).
+\end{description}
+
+Its protocol code, in \code{src/drivers/net/src}, needs nothing from Rose, and \code{make test-net} tests it on the host.
+\code{Net.Links} is one link and its address: it is given each frame and the time, and sends through its device, so it needs no clock of its own.
+
+\begin{itemize}
+\item \textbf{Frames come up as a signal} (\adr{0007}, section 2). \code{net} gives the card a signal capability with \code{Notify}; when the signal comes, it takes frames with \code{Receive\_Frame} until there are none. It calls only the card and the timer, which answer at once.
+\item \textbf{ARP} keeps 32 neighbours. It answers requests for its address, and learns from ARP as RFC 826 says. It holds one packet for each neighbour it is asking for, asks three times a second apart, and then gives the packet back to its protocol as unreachable. It forgets an answer after ten minutes.
+\item \textbf{IPv4} sends to hosts on the link, or through the gateway, and never fragments. It accepts packets for its address and for broadcasts, and drops fragments, and packets from or to 127.0.0.0/8, which never come from the wire (RFC 1122). Without an address, it sends and accepts only broadcasts, from \code{0.0.0.0}, as DHCP will need (\issue{299}).
+\item \textbf{Loopback} (\issue{1318}): a packet for the host itself, to 127.0.0.0/8 or to its own address, never reaches the card. The link keeps up to 8 in a loop queue, and \code{net} raises a signal of its own, a bit apart from the card's, and delivers them to their protocols when it comes, as if they had arrived. A protocol is never called back from inside its own send, so an \code{Echo} is held before its reply comes. 127.0.0.0/8 works with no address and no card, so \code{ping 127.0.0.1} works before DHCP (\issue{299}).
+\item \textbf{ICMP} (\code{Net.Pings}) answers echo requests for its address and for 127.0.0.0/8, and not those sent to a broadcast address. A destination unreachable fails the echo that it quotes, or goes to the protocol whose packet it quotes.
+\item \textbf{\code{Remote\_Hosts}}: \code{Get\_Host} gives the \code{Host} for an address in the set, and \code{Restrict} the addresses in both networks. The whole network is the stack itself, and each restricted set is an object of its own.
+\item \textbf{\code{Host}} is one object for each address, kept for good: it holds authority, not state (\adr{0007}, section 3). \code{Echo} sends an echo request and holds the call (\issue{1072}). When an echo ends, \code{net} runs the host's held calls again in order, and each answers once the oldest echo has ended, so the callers on one host are answered in the order they asked. \code{Get\_Service} gives the \code{Service} for a port, from 1 to 65535.
+\item \textbf{\code{Service}} is one object for each address and port, kept for good like a \code{Host}. \code{Open\_Datagram} opens a datagram endpoint, and \code{Connect} fails until TCP (\issue{301}), as does \code{Get\_Local\_Port}.
+\item \textbf{UDP} (\code{Net.Datagrams}) keeps up to 32 endpoints. Each is connected to its service's address and port, and has an ephemeral local port of its own, from 49152 to 65535: the search for a free one starts where \code{Rose.Random} says, so that someone off the path can't guess it (\adr{0007}, section 9). It takes only datagrams from its service, which wait in a pool of 32 buffers, 8 at most for one endpoint. A datagram that finds no room is dropped, as on the wire. A datagram carries up to 1472 bytes, one frame's worth, since packets aren't fragmented.
+\item \textbf{\code{Datagram}} is one object for each endpoint. \code{Send} sends one datagram. \code{Receive} takes the oldest, cut short to the caller's buffer, and holds the call while there is none (\issue{1072}), until \code{Notify} gives a signal capability: then \code{net} raises the signal when a datagram arrives, and \code{Receive} returns nothing rather than waiting. A destination unreachable that quotes one of the endpoint's datagrams makes the next \code{Receive} fail, once. \code{Release} frees the port and the buffers, and rescinds the endpoint's capabilities, so that none of them reaches the next endpoint opened in its place; a \code{Receive} still held then fails.
+\item \textbf{Deadlines} are the timer's: \code{net} sets a timer, with a signal capability, for the next deadline of ARP or of an echo. The time is the kernel's tick count, in milliseconds.
+\item \textbf{DHCP} (\code{Net.DHCP\_Clients}, \issue{299}) gives \code{net} its address, as soon as it has a card. It takes the datagrams to port 68 from \code{Net.Datagrams}, from any server and as broadcasts, rather than through an endpoint, and broadcasts its DISCOVER and REQUEST from \code{0.0.0.0} with the broadcast flag until it has an address. Bound, it gives the link the lease's address, the prefix of its mask (24 without one) and its first router, and keeps up to four name servers. It renews with the lease's server at half the lease, rebinds by broadcast at seven eighths, and clears the address if the lease ends. A DISCOVER or REQUEST without an answer is sent again after 4, 8, 16, 32 and then 64 seconds, and four REQUESTs without an answer, or a NAK, start again with a DISCOVER. Each transaction's identifier comes from \code{Rose.Random}.
+\item \textbf{\code{Set\_Static}} gives it an address, a prefix and a gateway, stops DHCP, and empties the name servers. \code{Use\_DHCP} starts DHCP again, and \code{Renew\_Lease} renews the lease now. \code{Add\_Name\_Server} adds to those that the lease gave.
+\item \textbf{After a restore,} it forgets its neighbours, since the hosts on the link may have changed, asks DHCP to confirm its address (INIT-REBOOT), empties the loop queue, fails the echoes that were waiting, empties the datagram endpoints' queues, and keeps its address and its endpoints (\adr{0007}, section 6).
+\item \textbf{The ICMP identifier} comes from \code{Rose.Random}, so that someone off the path can't forge replies (\issue{1260}).
+\item \textbf{It isn't replaceable yet} (\issue{1262}): an update replaces a command, and \code{net} is launched as a driver.
+\end{itemize}
+
+On a test install, with \code{self-tests} on the kernel's command line, \code{net} waits for DHCP to give it QEMU's address, \code{10.0.2.15/24} through \code{10.0.2.2}, and asks for the gateway's Ethernet address. The boot tests require its answer. The \code{Network echo test} of \code{run\_self\_tests} then asks the gateway for an echo, through the \code{Remote\_Hosts\_Service} role, the \code{Network datagram test} asks QEMU's DNS forwarder, \code{10.0.2.3}, for the root's name servers, over UDP, and the \code{Network resolver test} asks \code{dns} for \code{example.org} (\issue{300}).
+
+\code{ping HOST [-c COUNT] [-W TIMEOUT]} asks a \code{Network.Host} for echoes, a second apart, and writes each round trip. It waits with the timer that petal gives its \code{Timer\_Service} role (\issue{1280}).
+
+Petal binds a network argument from its word, by the argument's type (\adr{0007}, section 11; \issue{1188}). The word is never a path, so \code{example.org:80} isn't read as a URI.
+
+\begin{itemize}
+\item \textbf{An \code{in Network.Host} word is an address,} such as \code{10.0.2.2}, which petal gives to its \code{Remote\_Hosts}'s \code{Get\_Host}. \code{net} parses it, and refuses what isn't an address in the set: petal then says \code{no host \textquotesingle{}WORD\textquotesingle{}}.
+\item \textbf{An \code{in Network.Service} word is \code{HOST:PORT},} split at the last colon. Petal gets the host as above, and then its \code{Get\_Service}, which refuses port 0 and ports over 65535.
+\item \textbf{A host that isn't an address is a name,} which petal gives to the \code{Resolve} of \code{dns}'s \code{Resolver} (\issue{300}): \code{ping example.org} works. A name with no address, or one outside the resolver's set, is refused as \code{no host \textquotesingle{}WORD\textquotesingle{}} too.
+\item \textbf{The command receives only the capability that results,} and petal deletes its own copy when the command ends.
+\end{itemize}
+
+\subsection{\code{dns}}
+\label{_dns}
+
+The resolver (\adr{0007}, section 4, \issue{300}): it turns a name into a \code{Network.Host}.
+
+\begin{description}
+\item[{Provides}] \code{Network.Resolver}, published, and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{create-signal}, \code{timer} and \code{get-ticks}. The installer gives it \code{net}'s \code{Remote\_Hosts} and \code{Status} after them (\code{requires\_network}). With the two streams, that is the four caps a launch message holds, so it has no console, and writes nothing.
+\item[{Used by}] \code{init}, which the installer gives the \code{Resolver} (\code{provides\_resolver}), and which gives it to \code{run\_self\_tests} for its \code{Resolver\_Service} role, and to \code{supervisor}, which passes it on to petal. Petal looks up the names in network words with it, and gives it to the commands that have the role.
+\end{description}
+
+Its protocol code, in \code{src/drivers/dns/src}, needs nothing from Rose but \code{net}'s \code{Net} package, and \code{make test-dns} tests it on the host.
+
+\begin{itemize}
+\item \textbf{\code{Resolve}} gives an address, such as \code{10.0.2.2}, to \code{Get\_Host} as it is. Anything else must be a name: letters, digits, hyphens and underscores, in labels of 1 to 63 characters, 253 at most, with or without a final dot. Case doesn't matter.
+\item \textbf{The Host comes from \code{dns}'s own \code{Remote\_Hosts},} so it can only return a host in its set (\adr{0007}, section 4). It keeps the \code{Host} capability for each address it has given, up to 64, so that a \code{Resolve} doesn't use up a capability of its own each time.
+\item \textbf{Queries} (\code{DNS.Messages}) ask for a name's A record, with recursion desired. An answer must have the query's identifier and ask its question. \code{dns} follows up to 8 CNAME records within the answer to the address. A name that doesn't exist, or that has no address, fails. A truncated answer counts as a failed server, since there is no TCP yet (\issue{301}). The parser checks every length and compression pointer before it follows them, and follows at most 16 pointers in a name.
+\item \textbf{The name servers} are those that \code{net}'s \code{Status} gives, the lease's first (\issue{299}). \code{dns} reads them each time a query starts or is due, and opens a datagram endpoint for each, on port 53, which it \code{Notify}s with a signal of its own. A server outside its set can't be asked.
+\item \textbf{A query} (\code{DNS.Resolvers}) is sent to the first name server, and then to the next every 2 seconds without an answer, three times round, before it fails. A server that answers with an error passes the query on at once. With no name servers, as just after boot, before DHCP has given any, it waits up to 10 seconds for some. The identifier comes from \code{Rose.Random} (\adr{0007}, section 9). Up to 8 names are looked up at once, and callers asking for the same name share its query.
+\item \textbf{The \code{Resolve} call is held} while the query is out (\issue{1072}), so \code{dns} goes on answering others.
+\item \textbf{The cache} keeps 32 answers, each for its time to live, a day at most. An answer whose time to live is 0 isn't kept.
+\item \textbf{After a restore,} \code{dns} empties its cache, since it can't tell how long the system was down without the clock, and sends the queries in flight again. \adr{0007} (section 6) wants the answers that are still valid kept; that needs the clock (\issue{1337}).
+\item \textbf{It isn't replaceable yet,} as \code{net} isn't (\issue{1262}).
+\end{itemize}
+
+\subsection{\code{http}}
+\label{_http}
+
+The http scheme (\adr{0057}, sections 3 to 5, \issue{1382}): it resolves an \code{http://} URL to a \code{Streams.Readable}, and each reader opened on one is a transfer in a process of its own.
+
+\begin{description}
+\item[{Provides}] \code{Network.HTTP}, the result of its command, \code{Rose.Core.Http}, and the \code{Files.Scheme} and \code{Streams.Readable} objects that it makes.
+\item[{Requests}] \code{Create\_Endpoint} and \code{Create\_Signal}, as roles of its command declaration, and \code{Reader\_Launch}, the launch interface of \code{http\_reader}, as its argument. It holds no network caps of its own.
+\item[{Used by}] \code{init}, which launches it at install, before the self tests, and gives its \code{Network.HTTP} to \code{run\_self\_tests} and to the console supervisor, for their \code{HTTP\_Service} roles. The supervisor passes it on, through \code{session} and the console's windows, to petal, which makes its \code{http} scheme with it and keeps the scheme in its table of schemes (\adr{0057}, section 1), and gives it to a command with the role.
+\end{description}
+
+Its URL parsing, \code{Http.URLs} in \code{src/drivers/http/src}, needs nothing from Rose, and \code{make test-http} tests it on the host, with \code{http\_reader}'s HTTP code.
+
+\begin{itemize}
+\item \textbf{\code{Get\_Scheme}} makes a scheme from the caller's own \code{Remote\_Hosts} and \code{Resolver}. The scheme reaches only the hosts of that \code{Remote\_Hosts}, so a program given a restricted one gets a restricted scheme. The \code{Resolver} may be null, and then only addresses resolve.
+\item \textbf{\code{Get\_Readable}} takes the whole word, scheme included: \code{http://HOST[:PORT][PATH][?QUERY]}. The scheme is compared without regard to case, the port defaults to 80, the target to \code{/}, and a fragment is dropped. A user name, an IPv6 address, a port out of range, or a space or control character in the path is refused. A name is looked up with the \code{Resolver}, and its address is then given to the scheme's \code{Remote\_Hosts}, as an address is, since \code{dns} may reach hosts that the scheme may not. The URL object holds the \code{Network.Service} for the host and port, the \code{Host} field and the target. The same URL from the same scheme gives the same object.
+\item \textbf{\code{Open\_Reader}} launches \code{http\_reader}, against \code{http}'s own bank, gives it its \code{Create\_Endpoint} and \code{Create\_Signal} caps, the service and the request, and returns the reader that \code{http\_reader} serves. The far end isn't asked until the first \code{Read}, so \code{http} never waits on a connection. It keeps the cap of the last reader it gave, and deletes it at the next \code{Open\_Reader}.
+\item \textbf{Schemes and URL objects are kept for good.} They hold authority, not state, and have no \code{Release}, so each scheme that a program asks for, and each URL it resolves, takes a little of \code{http}'s heap and a capability for good.
+\item \textbf{It isn't replaceable yet.} Its objects hold caps, and how a replacement hands them over is left to \code{net}'s work (\issue{1262}).
+\end{itemize}
+
+\code{http\_reader}, a command in \code{/bin}, makes one transfer (\adr{0057}, section 4). At its first \code{Read}, it connects to its \code{Network.Service}, sends \code{GET} with the fields \code{Host} and \code{Connection: close}, and reads the head of the response, past any 1xx responses. The read fails if the connection fails, if the status isn't 2xx, or if the head can't be read or has a \code{Transfer-Encoding} other than \code{identity}. Each \code{Read} then returns some of the body, until \code{Content-Length} bytes have been read, or until the far end closes if there is none. \code{Release} closes the connection, and the process ends itself through a signal to its own process, once the reply has gone. A reader that is never released keeps its process.
+
+On a test install, QEMU runs \code{scripts/http-fixture.sh} for each connection to \code{10.0.2.100} port 80, and the \code{Network http test} of \code{run\_self\_tests} reads \code{/hello.txt}, which has a \code{Content-Length}, and \code{/big}, which ends when the connection closes, and checks that a 404, a refused connection and bad URLs fail.
+
+\subsection{\code{observe}}
+\label{observe}
+
+Serves what the system is doing (\adr{0054}, \issue{198}): the whole system's totals, and observers of the processes in a bank's scope.
+
+\begin{description}
+\item[{Provides}] \code{System\_Statistics}, whose operations give the totals that \code{stats} writes; and \code{Observing}, whose \code{Observe} gives a \code{Processes.Observer} for a bank's \code{Observer\_Token}.
+\item[{Requests}] \code{Create\_Endpoint}, \code{Rescind\_Cap}, \code{Process\_Readings}, \code{Memory\_Observer\_Service} and \code{Store\_Observer\_Service}, as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot with the kernel's \code{Process\_Readings} cap and the read-only interfaces of \code{mem} and \code{store}, which nothing else holds.
+Init gives \code{System\_Statistics} and \code{Observing} to \code{supervisor}, which passes them to each session, and gives \code{rights} an observer of the root bank.
+Petal gives observers to \code{ps}, and the totals to \code{stats} (see Section~\ref{observing}).
+\end{description}
+
+\begin{itemize}
+\item \textbf{It keeps no copies.} Each answer is read from the kernel, \code{mem} or the store when it is asked for.
+\item \textbf{A bank's token names the bank to the store.} The store says which bank a token names, and which processes are in its scope.
+The store keeps the tokens in memory only, so a restore or the bank's end makes a token name nothing.
+Petal asks its bank for the token again when \code{observe} refuses it.
+\item \textbf{An observer is a \code{Common.Resource}.} Releasing it rescinds every cap to it, and \code{observe} serves at most 32 at once.
+Petal makes one for each command with the role, and releases it when the command ends, so that a command can't release another command's observer.
+\item \textbf{An observer walks the processes with \code{Next\_Process},} in order of object id, and gives each process's fields in a few small calls, since an operation carries at most eight words.
+It refuses a process that has ended, as it does one that doesn't exist.
+\item \textbf{It is persistent,} so the observers that it serves survive a restore.
+\end{itemize}
+
+\subsection{\code{clock}}
+\label{_clock}
+
+Serves the system's time (\adr{0020}, \issue{494}).
+
+\begin{description}
+\item[{Provides}] \code{Clock\_Admin}, whose ancestor \code{Clock} has \code{Monotonic}, \code{Realtime} and \code{Realtime\_Is\_Trusted}, and which adds \code{Set\_Realtime}; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{get-ticks}, the kernel's 64-bit tick count, and the ports \code{112} and \code{113} (\code{70} and \code{71} hexadecimal) of the CMOS clock.
+\item[{Used by}] \code{init}, which gets both interfaces from the installer; \code{login}, \code{petal} and every command with the \code{Clock\_Service} role (\code{date}, \code{uptime} and \code{run\_self\_tests}), which get \code{Clock} through each other; and \code{rights}, which holds \code{Clock\_Admin}.
+\end{description}
+
+\begin{itemize}
+\item \textbf{\code{Monotonic} is nanoseconds since the system was first started,} not counting the time that it was off.
+It never goes backwards, including across a restore.
+\code{uptime} writes it.
+\item \textbf{\code{Realtime} is nanoseconds since 1970-01-01 00:00:00 UTC,} with no leap seconds (\code{date} writes it).
+A reading is quantised to a tick, 10 ms.
+\item \textbf{Both come from the tick count.} A tick is 10,000,150 ns, because the PIT's divisor is 11932, and 10 ms would lose more than a second a day.
+The tick count is a 64-bit number that the kernel keeps as two words, so that it doesn't wrap.
+The real time is the monotonic time plus an offset, which the driver sets from the CMOS clock.
+\item \textbf{The CMOS clock is read at the edge of a second,} at the start and at each restore, and then not again, so the real time drifts as the PIT does.
+The wait for the edge takes up to a second.
+\item \textbf{A restore carries on from the last readings.} The tick count starts again at zero after a reboot, so the driver takes a new base for it, and the monotonic time continues from the last value that it returned.
+The real time is the later of the CMOS clock and the last value.
+If the CMOS clock is more than a second behind that value, the real time is held at the checkpoint's time and \code{Realtime\_Is\_Trusted} is false.
+\item \textbf{\code{Realtime\_Is\_Trusted} is false} when the CMOS clock's battery bit is clear, its fields are out of range, or the clock is held at the checkpoint's time.
+It is true again after \code{Set\_Realtime}.
+\item \textbf{\code{Set\_Realtime} writes the CMOS clock at the next whole second,} and fails for a time before 2000 or from 2100.
+It is the only way that the real time goes backwards.
+Only \code{init} and the rights broker hold \code{Clock\_Admin}, and nothing calls \code{Set\_Realtime} yet (\issue{552}).
+\end{itemize}
+
+\subsection{\code{caps}}
+\label{_caps}
+
+Holds cap sets for persistent processes (\issue{825}).
+The boot modules have their own cap set server, \code{bootcaps}, which ends after boot.
+
+\begin{description}
+\item[{Provides}] \code{Bank\_Constructor}, whose \code{Create} makes a new, empty set, and whose \code{Create\_In} makes one in a bank (\issue{849}); \code{Releasable\_Cap\_Set} for each set, with \code{Append}, \code{Get\_Cap} and \code{Length} from \code{Cap\_Set} and \code{Release} from \code{Resource}; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{rescind-endpoint} and \code{create-signal}. It writes nothing, so it has no console (\issue{1310}).
+\item[{Used by}] \code{init}, which gets \code{Bank\_Constructor} from the installer; and \code{run\_self\_tests}, \code{hold\_file}, \code{hold\_home} and \code{hold\_cap\_set}, through their \code{Cap\_Set\_Service} role.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It is installed and restored,} so its sets, which are in its memory, and their capabilities, which are in its capability table, survive a restore.
+On a test install, \code{hold\_cap\_set} makes a set of two capabilities, and checks it each time it is restored, which the boot test looks for (\issue{1310}).
+\item \textbf{The sets share one limit.} Every capability in every set is a capability in the server's own table, which holds 4095, and the server keeps 128 of them for itself.
+A set also costs the server up to seven capabilities of its own: the set's, its four operations' and its two ancestors'.
+\item \textbf{A set made in a bank belongs to the bank's holder} (\adr{0014}).
+The server registers it with the bank (\code{Add\_Dependent}), and when the bank, or a bank above it, is destroyed, the storage server signals the server, which releases the set as if its holder had.
+Registrations aren't saved, so a restored server registers its sets again, and releases those whose banks are gone.
+Such a set costs ten more capabilities: the bank's and its six operations', and its registration's and its two operations'.
+A set has no limit of its own, so a single set can hold nearly 4000.
+\item \textbf{A full set raises.} An \code{Append} whose capabilities would go past the limit adds none of them, deletes the copies that arrived, and raises; so does \code{Create}, if there is no room for another set.
+If the kernel finds the table full while it delivers the capabilities, it gives the caller \code{Out\_Of\_Capabilities}, and nothing is added either.
+\item \textbf{\code{Release} deletes the set's capabilities} and rescinds every capability to the set. The server keeps the released set's memory for the next \code{Create}.
+\item \textbf{Every set is charged to the server.} \code{Create} takes no bank, so the memory of a set is not charged to whoever made it, and destroying their bank doesn't free it.
+\end{itemize}
+
+\subsection{\code{screen}}
+\label{_screen}
+
+The driver for the boot loader's linear framebuffer, which gives out the whole screen as one surface (\adr{0022}, \issue{582}).
+
+\begin{description}
+\item[{Provides}] \code{Surface}, published, with \code{Get\_Size}, \code{Get\_Buffer}, \code{Damage}, \code{Notify}, \code{Events}, \code{Get\_Pointer} and \code{Set\_Cursor}; the \code{Reader} that \code{Events} returns, which is also the \code{Event\_Listener} and the \code{Pointer\_Listener} it registers with \code{ps2}; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{framebuffer}, \code{boot-tag 8} (the framebuffer's geometry and pixel format), and \code{bank 4096 2}, for the surface's buffer, and the one it replaces after a restore in another mode; and, from \code{restore}, the \code{ps2} driver's \code{Input\_Controller} (the flag \code{requires\_input\_controller}).
+\item[{Used by}] \code{surface-console}, which holds the surface and will hand it to the display server (\issue{655}); and \code{init}, which gets the surface from the installer and gives it to \code{run\_self\_tests} at install, for its \code{Screen\_Service} role.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It uses only a 32-bit RGB framebuffer below 4 GB.}
+With anything else, or none, its surface is 0 by 0 pixels and has no buffer.
+\item \textbf{The buffer is ordinary memory, shared with the surface's holder.}
+The driver reserves it from its bank, maps it as a shared segment with \code{Rose.Shared\_Regions}, and gives its \code{Region} to whoever asks with \code{Get\_Buffer}, who maps it in the same way (\adr{0025}).
+Its pixels are 32-bit XRGB words, row by row, with no padding.
+\item \textbf{\code{Damage} copies a rectangle of the buffer to the framebuffer,} cut to the screen, converting each pixel when the framebuffer's colours are not where XRGB has them.
+\item \textbf{It redraws the screen after a restore.}
+The buffer comes back with the checkpoint, and the framebuffer's pages don't, so when it is told that it has been restored, it maps the framebuffer again and copies the whole buffer to it.
+\item \textbf{A restore can be in another mode} (\issue{1587}).
+Init grants the framebuffer's range for the biggest mode, 2560 by 1600, at the framebuffer's address, unless another owner has some of it, and the driver maps only the pages the mode needs.
+If a restore finds a framebuffer at the same address in another mode that the range has room for, the driver takes its size, reserves a buffer of that size, and sends the holder a Size event; the holder asks for the new buffer, and the old one goes, as a window's does in trellis.
+Trellis lays its windows out again, and \code{surface-console} changes its columns and rows.
+\item \textbf{Its events are the keys and the mouse} (\adr{0022}, as amended by \issue{653}; \issue{588}).
+It holds the keyboard, queues each key as a key event, of kind 1 with the character, and signals the holder.
+The holder gives it a signal cap with \code{Notify}, and from then on a \code{Read} of the events never waits: it returns the whole events that are ready, or nothing.
+Without a signal cap, a \code{Read} waits for an event.
+\item \textbf{It keeps the pointer's position,} which starts in the middle of the screen, moves a pixel for each of the mouse's counts, and stays on the screen.
+Each movement or change of buttons is queued as a pointer event, of kind 2 with the position and the buttons; if the newest event queued is a pointer event with the same buttons, it is overwritten instead, so that movement alone can't fill the queue.
+The wheel is queued as a wheel event, of kind 5 with the steps.
+\code{Get\_Pointer} gives the position: the surface is the whole screen, so the pointer is always over it.
+\code{Set\_Cursor} does nothing, since the display server draws the cursor, and \code{Release} does nothing, because the screen surface is handed on, never destroyed.
+\end{itemize}
+
+\code{restore} installs \code{screen} straight after \code{ps2}, only if the boot loader gave a 32-bit RGB framebuffer: \code{init} skips it otherwise.
+The default entries of the install media's GRUB menu and the disk's keep the framebuffer, and the last entries, ``text mode'', don't (see Table~\ref{boot-variants}).
+
+\subsection{\code{surface-console}}
+\label{_surface_console}
+
+The persistent console, and the terminal, on the screen's surface (\adr{0005}, \adr{0022}, \issue{653}): \code{vga-console}'s successor when the boot loader gives a framebuffer.
+
+\begin{description}
+\item[{Provides}] \code{Terminal} and \code{Lockable\_Terminal}, as \code{vga-console} does.
+\item[{Requests}] \code{create-endpoint}, \code{create-signal} and \code{rescind-endpoint}; and, from \code{restore}, the \code{screen} driver's surface.
+\item[{Used by}] Everything installed after it, as its standard output, and the shell, as \code{vga-console} is; and \code{supervisor}, through \code{Session\_Console}, for the terminal windows (see Chapter~\ref{display}).
+\end{description}
+
+\begin{itemize}
+\item \textbf{It shares its cells and its line discipline with \code{vga-console}} (\code{src/drivers/text-console}).
+The cells are drawn into the surface's buffer, which it maps shared with \code{Rose.Shared\_Regions}, with the Spleen font of \code{Rose.Drawing.Text}, light grey on black, with an underline cursor.
+A 1024 by 768 screen is 128 columns by 48 rows.
+\item \textbf{Each write reports the rows that it changed} to the surface with \code{Damage}.
+\item \textbf{Its keys are the surface's events.}
+It gives the surface a signal cap for its own signal bit 8 (\adr{0006}), and when it is signalled it reads the events until there are none, and gives each key to the line discipline.
+It has no use for the pointer's events; with \code{pointer-trace} on the kernel's command line, it writes each one to COM2, as \code{pointer: X Y BUTTONS} or \code{wheel: STEPS}, for \code{scripts/test-screen} (\issue{588}).
+\item \textbf{Its cells and the surface's buffer come back with the checkpoint,} and the \code{screen} driver redraws the screen.
+When it is restored, it discards what was typed before the checkpoint (\issue{523}), and reads the new boot's command line again.
+\item \textbf{It locks at every restore, once its lock is given out,} as \code{vga-console} does (\issue{507}).
+While it is locked, Ctrl+Alt+D does nothing.
+On the display, its window is trellis's lock surface, and it unlocks trellis when it is unlocked, so the whole display locks with it (see Section~\ref{_locked_after_a_restore}).
+\end{itemize}
+
+\code{restore} installs it straight after \code{screen}, with the screen's surface, only if there is a framebuffer.
+
+\subsection{\code{file}}
+\label{_file}
+
+Serves one file: each file is a process of its own, which holds the file's contents in its memory, so that they persist with it.
+
+\begin{description}
+\item[{Provides}] \code{Writable\_File} (\adr{0003}), its version as a \code{Transactional\_Writable\_File} (\adr{0026}), and \code{Replaceable} (\adr{0032}), which only its directory holds.
+\item[{Requests}] nothing: it is a command, \code{Rose.Core.File}, with the roles \code{Create\_Endpoint} and \code{Cap\_Set\_Service} (\issue{867}).
+\item[{Used by}] \code{directory}, which launches a \code{file} process for each file it creates, in a bank of the file's own, with the command's generated client.
+\end{description}
+
+A new version of \code{file} can take over from a running one (\adr{0032}, \issue{867}).
+Its state is the file's contents and its version's, and the readers and writers that are open, each with the identifier it had, so that clients' caps keep working.
+
+A file's contents are on the heap, and grow as they are written (\issue{760}).
+Each reader has its own position, and writers have none (\adr{0009}).
+See Chapter~\ref{_files_and_directories} for how files, versions and commits work.
+
+\subsection{\code{directory}}
+\label{_directory}
+
+Serves one directory: each directory is a process of its own, as each file is.
+
+\begin{description}
+\item[{Provides}] \code{Writable\_Directory} (\adr{0003}), and \code{Replaceable} (\adr{0032}), which only whoever launched it holds: \code{auth} for a home directory, and the parent for a subdirectory.
+\item[{Requests}] nothing: it is a command, \code{Rose.Core.Directory}, with the roles \code{Create\_Endpoint} and \code{Cap\_Set\_Service}, and the arguments \code{File\_Launch} and \code{Directory\_Launch} (\issue{831}).
+\item[{Used by}] \code{auth}, for each user's home directory, and other directories, for their subdirectories, each with the command's generated client; and the shell, as its current directory.
+\end{description}
+
+Each entry of a directory is a \code{file} or \code{directory} command, launched when the entry is created, and ended when the entry is deleted.
+Each entry runs in a bank of its own, below the directory's, which deleting the entry destroys, so that a new version that replaced it ends too.
+A directory is given the \code{file} and \code{directory} launch caps and the cap set server's \code{Constructor}, which it gives each file and subdirectory (\issue{867}).
+The directory holds the entry's writable interface, and hands out read-only ones (see Chapter~\ref{_files_and_directories}).
+
+A new version of \code{directory} can take over from a running one (\adr{0032}, \issue{831}).
+Its state is the entries' names and kinds, and the caps it holds for each: its writable interface, its \code{Replaceable}, its bank, and its read-only interface if one was given out.
+The launch caps and \code{Constructor} are its arguments, which the handover passes on (\issue{901}), so the new version is launched with \code{Previous} alone.
+A saved state carries no caps, so only a directory without entries can be restored from one.
+
+\subsection{\code{user}}
+\label{_user}
+
+Serves one user: the user's name, the user's home directory, a bank for each session (\adr{0003}, \adr{0014}), and the program the user starts with (\issue{525}).
+
+\begin{description}
+\item[{Provides}] \code{User}, whose \code{Name} is the user's name, whose \code{Home\_Directory} is a \code{Writable\_Directory}, whose \code{New\_Session} returns a sub-bank of the user's bank, whose \code{First\_Process} is the \code{Launch} of the user's first program, and whose \code{Observer\_Token} is the user's bank's token, which \code{observe} gives an observer of every session for (\issue{1446}); and \code{Replaceable} (\adr{0032}), which only \code{auth} holds.
+\item[{Requests}] nothing: it is a command, \code{Rose.Core.User}, with the roles \code{Create\_Endpoint} and \code{Cap\_Set\_Service}.
+\item[{Used by}] \code{auth}, which launches it for each user it creates, with the command's generated client; and the shell, which \code{init} gives the first user.
+\end{description}
+
+\code{user} is installed with the commands, and launched once for each user, with the name, the home directory, the user's bank and the \code{Launch} of the user's first program in its launch call.
+\code{auth} gives every user petal's \code{Launch}, from the command registry.
+
+A new version of \code{user} can take over from a running one (\adr{0032}, \issue{831}).
+Its state is the user's name; the caps it holds are its arguments, which the handover passes on (\issue{901}), so the new version is launched with \code{Previous} alone.
+
+\subsection{\code{login}}
+\label{_login}
+
+Logs a user in at the console (\issue{457}).
+
+\begin{description}
+\item[{Requests}] \code{Console}, \code{Create\_Endpoint}, \code{Create\_Signal} and \code{Timer\_Service}, as roles of its command declaration, and \code{Auth} and \code{User\_Name}, as its arguments.
+\item[{Provides}] \code{User}, the user who logged in, as its result.
+\item[{Used by}] \code{supervisor}, which launches it whenever nobody is logged in at the console; and \code{lock}, which launches it as the lock prompt.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It is transient} (\issue{524}): no checkpoint saves it, so the password it reads never reaches the disk from its memory, and a restore never brings back a login that was half done.
+\item \textbf{It asks for a user name, and then a password with echo off} (\issue{454}).
+\item \textbf{For the right password, it completes,} with the user's \code{User} interface, and exits. \code{supervisor} runs the session.
+\item \textbf{For a wrong one, it waits three seconds,} through the timer, says \code{Login failed}, and asks again.
+An exception is reported on the console, and \code{login} asks again.
+\item \textbf{Given \code{User\_Name}, it is the lock prompt} (\adr{0018}, \issue{507}).
+It says that the console is locked and who can unlock it, and asks only for that user's password.
+For a wrong one, it waits three seconds, and says \code{Wrong password}.
+\end{itemize}
+
+\subsection{\code{lock}}
+\label{_lock}
+
+Asks for the session's user's password after a restore, before the console shows the session again (\adr{0018}, sections 2 and 5; \issue{507}).
+
+\begin{description}
+\item[{Provides}] \code{Session\_Lock}, whose \code{Set\_User} names the user of the session at the console and \code{Clear\_User} says that it has ended, which only \code{supervisor} holds; and \code{Restorable}.
+\item[{Requests}] \code{Create\_Endpoint}, \code{Create\_Signal}, \code{Find\_Command} and \code{Timer\_Service}, as roles of its command declaration, and the console's \code{Console\_Lock} and \code{Auth}, as its arguments.
+\item[{Used by}] \code{init}, which launches it at the end of an install, before \code{supervisor}, if the installer took the console's lock.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It is persistent,} and holds the console's lock, which nothing else holds. Once the lock is given out, the console locks at every restore.
+\item \textbf{When it is restored, it launches \code{login} as the lock prompt,} for the session's user, on the lock's terminal, and waits.
+When \code{login} completes, it unlocks the console.
+If the call fails, as it does when a restore has ended the transient \code{login}, it launches \code{login} again.
+\item \textbf{With no session, it unlocks the console at once,} and the login prompt that \code{supervisor} launches again shows.
+\item \textbf{A restore that came while it was in its call reaches it afterwards.}
+If the console isn't locked by then, the notice is for a restore that the prompt has dealt with, and it does nothing.
+\end{itemize}
+
+\subsection{\code{supervisor}}
+\label{_supervisor}
+
+Runs \code{login} and the users' sessions at the console (\issue{512}, \issue{526}).
+
+\begin{description}
+\item[{Provides}] \code{Supervisor}, whose \code{Start} makes it start, which only \code{init} holds; and \code{Restorable}.
+\item[{Requests}] \code{Console}, \code{Create\_Endpoint}, \code{Rescind\_Cap}, \code{Create\_Signal}, \code{Find\_Command}, \code{Timer\_Service}, \code{Clock\_Service}, \code{Rights\_Service}, \code{System\_Directory}, \code{Remote\_Hosts\_Service}, \code{Status\_Service} and \code{Resolver\_Service}, as roles of its command declaration, and \code{Auth}, \code{Sessions} and \code{Lock}, as its arguments.
+\item[{Used by}] \code{init}, which launches it at the end of an install.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It launches nothing until it is restored,} or until \code{init} calls \code{Start} on an install that doesn't restart, so that nothing reads the console before the restart (\issue{512}).
+\item \textbf{It launches \code{login}, and waits for the user it gives.} If the call fails, as it does when a restore has ended the transient \code{login}, it launches \code{login} again.
+\item \textbf{It launches the user's first program} (\code{User.First\_Process}, \issue{525}), against a new sub-bank of the user's bank, with \code{petal}'s caps, and waits for it to log out. Among them are its \code{Create\_Signal} cap and the timer, which petal gives to the commands that have those roles, so that they can wait (\issue{1280}), and the network's \code{Remote\_Hosts} and \code{Status}, which petal binds network words and roles with (\issue{1188}), and \code{dns}'s \code{Resolver}, which it looks names up with (\issue{300}). A terminal window's petal gets the same caps, through the console's \code{Session\_Console}. It also asks the console for the session's \code{Window\_Opener}, which petal gives to the \code{terminal} command, or a null cap when there is no display server (\issue{1270}). The same cap is the console's \code{Surface\_Opener}, which petal opens a surface with for each command that has the \code{Surface\_Service} role (\issue{1330}). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches \code{login} again.
+\item \textbf{It names each session's user to \code{lock},} with \code{Set\_User} when the session starts, and says that it has ended with \code{Clear\_User} (\issue{507}).
+\item \textbf{A user with no first program is refused.}
+\item \textbf{It is always in one of its two calls,} and never receives again once it has started. A restore during a session finds it waiting for \code{petal} (\issue{519}).
+\end{itemize}
+
+\subsection{\code{auth}}
+\label{_auth}
+
+Keeps the users, and a salted hash of each one's password (\issue{455}).
+
+\begin{description}
+\item[{Provides}] \code{Auth}, whose \code{Login} returns a user's \code{User} interface for the right password; \code{Auth\_Admin}, whose \code{New\_User} creates a user, with a home directory, and fails if the name is taken; and \code{Replaceable} (\adr{0032}).
+\item[{Requests}] \code{Create\_Endpoint}, \code{Find\_Command} and \code{Cap\_Set\_Service}, as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot and creates the first user, whose name and password the person installing types (\issue{456}), through \code{Auth\_Admin}.
+\end{description}
+
+\begin{itemize}
+\item \textbf{Passwords are hashed with PBKDF2-HMAC-SHA-256,} from \code{Rose.Crypto}, with a 16-byte salt from \code{Rose.Random} and 100,000 iterations: a login takes about a second in QEMU.
+Each user's record keeps its algorithm and iteration count, so that they can change without losing the users.
+\item \textbf{\code{Login} takes as long for a name that doesn't exist,} and compares hashes in constant time, so that neither the time nor the comparison tells which names exist or how much of a password was right.
+\item \textbf{The users are a list in the process's memory,} so they persist with it.
+\item \textbf{Only \code{init} holds \code{Auth\_Admin}} until the installer asks for the first user (\issue{456}).
+\item \textbf{A new version can take over from a running one} (\adr{0032}, \issue{831}).
+Its state is the users' names and password hashes, and the caps auth holds for each user: the \code{User} interface, and the \code{Replaceable} interfaces of the user's server and home directory, which only auth holds.
+\code{Find\_Command} and \code{Cap\_Set\_Service} are its arguments, which the handover passes on (\issue{901}).
+Init replaces it on the install, once the first user is made.
+\end{itemize}
+
+\subsection{\code{rights}}
+\label{_rights}
+
+The rights broker (\adr{0021}, \issue{549}): it holds the caps that grant authority, and gives one out only if its policy allows the user who asks.
+
+\begin{description}
+\item[{Provides}] \code{Rights}, whose \code{Request} asks for the authority of a role and \code{Finish} ends a grant; and \code{Rights\_Admin}, whose \code{Allow} sets the policy.
+\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service} and \code{System\_Observer\_Service}, so far), as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, and an observer of the store's root bank, from \code{observe} (\issue{198}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
+\end{description}
+
+\begin{itemize}
+\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin} and the root bank's observer once the broker has them, and of \code{Rights\_Admin} once the first user's policy is set.
+Before that it checks the policy, through the first user's \code{User} cap: an ordinary request for the clock's admin role is refused, and one under \code{sudo} is granted (\code{rights: policy checked} on the console).
+\item \textbf{A policy is a mode for a user and a category:} \code{none} (the default), \code{elevate}, which is for a launch under \code{sudo}, and \code{granted}, for any launch.
+A policy for a category covers the categories below it (\code{hardware} covers \code{hardware.ports}), \code{*} covers all of them, and the most specific policy wins.
+\item \textbf{The user is who the \code{User} cap says.} The broker asks the cap its name.
+A cap can't be forged, and holding it is being that user.
+\item \textbf{A grant is a proxy that the broker serves.} There is no operation yet to derive a revocable cap from an arbitrary one, so the cap that \code{Request} returns is the broker's own endpoint for the role's interface, which forwards each call to the cap that it holds.
+\code{Finish} marks the grant revoked, and a call through a revoked grant fails.
+Grants are never numbered again, so a copy of a revoked grant stays dead.
+Releasing a grant of the system observer ends that grant, as \code{Finish} does, and not the observer that the broker holds.
+\item \textbf{A refusal is a result.} \code{Request} returns no cap, and \code{Allow} returns 0.
+\item \textbf{Only the user that a grant was made to can end it.}
+\item \textbf{A restore revokes every grant,} because elevation comes from an authentication, and a restore ends authentication (\adr{0018}).
+\item \textbf{It writes a line to standard output for every request,} with the user, the role, its category, whether it was under \code{sudo}, and whether it was granted:
+\code{rights: alice asked for System\_Observer\_Service (observe) with sudo: granted}.
+\item \textbf{The policy and the grants are in the process's memory,} so they persist with it.
+\end{itemize}
+
+\subsection{\code{window-terminal}}
+\label{_window_terminal}
+
+A text terminal in a window of the display server (\issue{586}): the console's cells and line discipline, on a surface that the console gives it.
+
+\begin{description}
+\item[{Provides}] \code{Terminal}, to the session it launches, and \code{Resource}, which that session releases when its program ends.
+\item[{Requests}] The caps that petal needs, among them the console's \code{Window\_Opener} for the session (\issue{1270}), and the surface and the user.
+\item[{Used by}] \code{surface-console}, which launches it when a window is asked for, with Ctrl+Alt+Return or the \code{terminal} command.
+\end{description}
+
+\begin{itemize}
+\item \textbf{It launches \code{session},} which runs the user's first program on it and waits.
+A process can't serve a terminal and wait in a call at once, so they are two.
+\item \textbf{It drops chords with Control and Alt,} so the program in the window never sees them.
+\item \textbf{It ends when the program ends, or when a Close event asks it to,} and releases its surface first.
+\end{itemize}

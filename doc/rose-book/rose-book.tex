@@ -1,0 +1,138 @@
+% The Rose Book.
+%
+% Build with "make" in this directory: see the Makefile.  The chapters
+% are \include'd below; the bit layouts and process diagrams are drawn
+% by the Makefile into build/layouts.
+
+\documentclass[a4paper,11pt]{book}
+\usepackage{lmodern}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{upquote}
+\usepackage{hyperref}
+
+\graphicspath{{build/layouts/}}
+\hypersetup{colorlinks, linkcolor=black, citecolor=black,
+  urlcolor=blue!50!black, pdftitle={Rose: Capability-based persistent Ada OS},
+  pdfauthor={Fraser Wilson}}
+
+% Code in running text.  A line can end after a dot, a slash, a hyphen
+% or an underscore in it, since Ada names and paths are long.
+\DeclareRobustCommand\_{\textunderscore\allowbreak}
+\ExplSyntaxOn
+\tl_new:N \l__rose_code_tl
+\NewDocumentCommand \code { m }
+  {
+    \tl_set:Nn \l__rose_code_tl {#1}
+    \tl_replace_all:Nnn \l__rose_code_tl { . } { . \allowbreak }
+    \tl_replace_all:Nnn \l__rose_code_tl { / } { / \allowbreak }
+    \tl_replace_all:Nnn \l__rose_code_tl { - } { - \allowbreak }
+    \texttt { \l__rose_code_tl }
+  }
+\ExplSyntaxOff
+\pdfstringdefDisableCommands{\def\code#1{#1}}
+
+% Long names in code would otherwise run into the margin.
+\setlength\emergencystretch{3em}
+
+% Pages full of listings and tables are better short than stretched.
+\raggedbottom
+
+% Table columns: a fraction of the line, set ragged right.  Tables are
+% set small, as their columns are narrow.
+\AddToHook{env/longtable/begin}{\small}
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1\linewidth}}
+
+% Notes on text that is out of date or describes planned work.
+\newenvironment{note}
+  {\begin{quote}\small\textbf{Note.}\ }
+  {\end{quote}}
+
+% References to ADRs and issues.  \adr{0044} links the ADR's file, named
+% in build/adrs.tex, which the Makefile writes from doc/adr; an ADR with
+% no file is printed without a link, and with a warning.  \issue{1096}
+% links an issue or pull request of Rose, and \issue[idle]{44} one of
+% another repository.
+\makeatletter
+\newcommand\adrfile[2]{\expandafter\def\csname adr@#1\endcsname{%
+  \href{https://github.com/blancolioni/rose/blob/main/doc/adr/#2}{ADR~#1}}}
+\InputIfFileExists{build/adrs.tex}{}{}
+\newcommand\adr[1]{%
+  \@ifundefined{adr@#1}%
+    {\PackageWarning{rose-book}{no file for ADR #1}ADR~#1}%
+    {\csname adr@#1\endcsname}}
+\def\rose@name{rose}
+\newcommand\issue[2][rose]{\def\rose@repo{#1}%
+  \href{https://github.com/blancolioni/#1/issues/#2}%
+    {\ifx\rose@repo\rose@name\else#1\fi\##2}}
+\makeatother
+
+% Listings.
+\lstdefinelanguage{EBNF}{
+  morecomment=[l]{--}, morestring=[b]", morestring=[b]'}
+\lstdefinelanguage{CSS}{
+  sensitive=false, morecomment=[s]{/*}{*/}, morestring=[b]"}
+\lstset{
+  basicstyle=\footnotesize\ttfamily,
+  tabsize=8,
+  keywordstyle=\bfseries,
+  commentstyle=\itshape,
+  columns=fullflexible, keepspaces,
+  breaklines,
+  showstringspaces=false,
+  xleftmargin=1em,
+  aboveskip=\medskipamount, belowskip=\medskipamount,
+  literate={→}{{$\rightarrow$}}1 {…}{{\ldots}}1 {×}{{$\times$}}1
+    {÷}{{$\div$}}1 {−}{{$-$}}1 {–}{{--}}1,
+}
+
+% A listing straight after a heading leaves LaTeX thinking that it is
+% still just after the heading, and the next heading then gets no space
+% above it: clear that when each listing ends.
+\makeatletter
+\lst@AddToHook{DeInit}{\global\@nobreakfalse}
+\makeatother
+
+\title{\Huge \textbf{Rose} \\ \huge Capability-based persistent Ada OS}
+\author{\textsc{Fraser Wilson}}
+\date{}
+
+\begin{document}
+
+\frontmatter
+\maketitle
+\tableofcontents
+\listoffigures
+\listoftables
+
+\include{preface}
+
+\mainmatter
+
+\include{introduction}
+\include{capabilities}
+\include{processes}
+\include{memory}
+\include{persistence}
+\include{files}
+\include{interfaces}
+\include{idl}
+\include{servers}
+\include{programs}
+\include{boot}
+\include{petal}
+\include{display}
+\include{verification}
+
+\appendix
+
+\include{architectures}
+
+\end{document}

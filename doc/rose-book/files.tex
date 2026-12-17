@@ -1,0 +1,609 @@
+\chapter{Files and Directories}
+\label{_files_and_directories}
+
+Rose has files and directories, but no file system.
+There is no on-disk format for them: no blocks to allocate, no inodes, no journal, nothing to mount and nothing to check after a crash.
+Each file and each directory is a process, and its contents are that process's memory.
+They last because every persistent process lasts: a checkpoint saves the memory of each one, and a restore brings it back (see Chapter~\ref{_persistence}).
+
+The only file system code in Rose is \code{isofs}, which reads the install media's ISO 9660 image, read-only.
+hd0 has no file system partition at all: only the boot partition, swap and the checkpoint log (see Section~\ref{_drive_layout}).
+
+\section{A File Is a Process}
+\label{_a_file_is_a_process}
+
+The \code{file} server serves one file (see Chapter~\ref{_servers}).
+Its contents are a buffer in its own memory, which it reads and writes as any program reads and writes an array.
+
+\begin{itemize}
+\item \textbf{Writing a file is writing memory.}
+The first write to a page of the buffer makes the page dirty, as for any persistent process, and the next checkpoint saves it to the log.
+A page that has never been written takes no memory and no space on the disk (\issue{305}).
+\item \textbf{A file has no fixed size} (\issue{760}).
+Its contents and its version's are each a buffer on the heap, which grows as it is written.
+A write that can't get the memory fails, and leaves the file as it was.
+\item \textbf{A file has no name.}
+Its name is an entry in a directory, and the file's process knows nothing of it.
+\end{itemize}
+
+The \code{directory} server serves one directory.
+Its entries are in its own memory too: for each one, the name, whether it is a file or a directory, and the caps of the process that serves it.
+
+\begin{itemize}
+\item \textbf{Creating an entry launches a process.}
+\code{Create\_File} launches a new \code{file} process, and \code{Create\_Directory} a new \code{directory} process, through the launch caps that each directory holds.
+The directory keeps the new process's caps in the entry, and returns the new file or directory in its writable form.
+\item \textbf{Deleting an entry ends its process.}
+\code{Delete\_File} and \code{Delete\_Directory} end the process, and every cap to the file or directory fails from then on, whoever holds it.
+A directory with entries can't be deleted.
+\item \textbf{Renaming changes only the entry.}
+The file or directory is the same process, so caps to it keep working under the new name.
+\end{itemize}
+
+A process for each file is not as costly as it sounds.
+The code of every \code{file} process is the same read-only pages, which \code{mem} shares (\issue{200}), so each file costs its own data pages, its stack and a kernel process entry.
+Each server is written as an independent process, which talks to others only through their interfaces, so that a directory and its files can later run as tasks inside one kernel process, under a user-mode scheduler, without changing the servers.
+
+\section{Rights Are Types}
+\label{_rights_are_types}
+
+A file or directory comes in two forms, and the type of a cap says which right it gives (\adr{0002}, \adr{0003}):
+
+\begin{longtable}{@{}L{0.23}L{0.23}L{0.46}@{}}
+\caption{File and directory interfaces, by right}\\
+\toprule
+\textbf{Interface} & \textbf{Parent} & \textbf{Adds} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parent} & \textbf{Adds} \\
+\midrule
+\endhead
+\code{Readable} &  & \code{Open\_Reader} \\
+\code{Tree} &  & Named entries, each a branch or a leaf: \code{Entry\_Count}, \code{Entry\_Name}, \code{Entry\_Kind\_Of}, \code{Find\_Entry}, \code{Get\_Branch}, \code{Get\_Leaf} \\
+\code{Timestamped} &  & When it was created and last changed: \code{Created}, \code{Modified} \\
+\code{File} & \code{Readable}, \code{Timestamped} & \code{Size}, and \code{Open\_Seekable\_Reader} \\
+\code{Writable\_File} & \code{File} & Writers: \code{Append}, \code{Rewrite}; and \code{New\_Version} \\
+\code{Text.Lines} & \code{File} & The file as lines of text: \code{Line\_Count}, \code{Get\_Line} \\
+\code{Text.Writable\_Lines} & \code{Writable\_File}, \code{Text.Lines} & Nothing: the file command's own form, whose versions are \code{Text.Transactional\_Lines} \\
+\code{Text.Transactional\_Lines} & \code{Transactional\_Writable\_File}, \code{Text.Writable\_Lines} & \code{Replace\_Line}, \code{Insert\_Line}, \code{Delete\_Line}, on a version \\
+\code{Directory} & \code{Tree}, \code{Timestamped} & Kinds, sizes and times of entries, \code{Entry\_File\_Kind}, \code{Entry\_Size}, \code{Entry\_Created} and \code{Entry\_Modified}, and \code{Get\_Ordinary\_File}, \code{Get\_Directory} \\
+\code{Fixed\_Directory} & \code{Directory} & Entries at their own rights, but no changes to the directory: \code{Get\_Writable\_File}, \code{Get\_Fixed\_Directory}, \code{Get\_Special\_File} \\
+\code{Writable\_Directory} & \code{Fixed\_Directory} & \code{Get\_Writable\_Directory}, \code{Create\_File}, \code{Create\_Directory}, \code{Rename}, \code{Delete\_File}, \code{Delete\_Directory} \\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}
+\item \textbf{Narrowing is free.}
+An interface cap is a set of endpoint caps, one for each operation, so a \code{File} is the \code{Writable\_File}'s caps for the \code{File} operations alone.
+Petal passes \code{in File} from a writable file that it holds in this way.
+\item \textbf{A directory hands out read-only children.}
+\code{Get\_Ordinary\_File} and \code{Get\_Directory} return \code{File} and \code{Directory}, even on a \code{Writable\_Directory}.
+A \code{Directory} is read-only all the way down, and gives only the reading side of a special file, through \code{Get\_Special\_Reader}.
+\item \textbf{A fixed directory can't change, but its entries keep their rights} (\adr{0036}).
+Nothing can be added, renamed or deleted through a \code{Fixed\_Directory}, but a file in it can be written, a child directory comes back as a \code{Fixed\_Directory}, and a special file is the \code{Stream} it was added as.
+\item \textbf{A special file is a cap the directory holds} (\adr{0035}).
+\code{Add\_Special\_File} adds one, and the directory hands it out rather than serving it: a \code{Directory} gives its \code{Reader}, and a \code{Fixed\_Directory} its \code{Stream}.
+Deleting it removes the entry, but not the server, which the directory didn't launch.
+\item \textbf{The system directory} is made at install, and holds \code{null}, the null stream: reading it gives end of file, and writing to it succeeds and keeps nothing.
+It also holds \code{version}, the Rose version and build id, and \code{views}, the views that the interfaces declare, one to a line as \code{idle -{}-list-views} writes them (\issue{1226}), which petal reads to pass a command the view of its bound (\adr{0048}, section 5).
+Init writes both and makes them read-only.
+\item \textbf{The library} (\adr{0050}) holds what comes with Rose, such as \code{stories/zork1.z3}, the story that \code{aragain} plays (\issue{1039}), and \code{display/settings}, the display's default background (\adr{0051}; see Section~\ref{_the_background}).
+The installer copies the files that the install list's \code{library} lines name, makes each one read-only, and links the library into the system directory as \code{library}.
+Petal names it \code{library} too, so \code{//library/stories/zork1.z3} and \code{//system/library/stories/zork1.z3} are the same file, and nobody can change it or add to the library.
+A user's own content goes in their home.
+A system installed before the library has none, even after an update.
+\item \textbf{A file can be read-only} (\adr{0036}, section 8).
+\code{Protecting\_Directory.Make\_Read\_Only} marks an ordinary file, and from then on every view hands it out as a \code{File}: \code{Get\_Writable\_File} fails for it, so nothing can make a version of it either.
+Only whoever launches a directory has that right, as for linking a directory in, so \code{cat //system/version} works, \code{echo x > //system/version} is refused, and kilo opens it read-only.
+The supervisor gives the system directory to petal as a \code{Fixed\_Directory}, which petal names \code{system}, so \code{cat //system/null} and \code{echo hi > //system/null} work, and nobody can change what is in it.
+A command gets it only as an argument the user names.
+\item \textbf{A directory is a tree} (\adr{0042}).
+Through \code{Tree}, a directory is a branch, an ordinary file a leaf, and a special file another kind of entry, so a program that reads its configuration through \code{Tree} can be given a directory.
+Only the \code{Get\_Writable\_*} operations, which only a \code{Writable\_Directory} has, return the writable forms.
+\item \textbf{Every ordinary file is text} (\adr{0047}, section 6, \issue{1156}).
+The file command serves each file as \code{Text.Writable\_Lines}, and its \code{File\_Cap} is a \code{Text.Lines} cap, so a reader that the directory hands out reads lines as well as bytes.
+A line is the bytes before a line feed, without it, or without a carriage return and line feed; the text after the last line feed is a last line if it isn't empty.
+The file keeps an index of where its lines start, made again when its bytes change, so \code{Get\_Line} doesn't read the file.
+A line is changed only through a version, and is never given a line feed of its own.
+\code{Get\_Line} gives at most as much of a line as the caller's buffer holds.
+\item \textbf{A file has a kind} (\adr{0047}, section 1, \issue{1155}).
+A kind is the interface that a reader of the file gets, named by its endpoint id, and is served by a command of its own, which the directory launches in place of the file command.
+\code{Files.Kinded\_Writable\_Directory.Create\_File\_Of\_Kind} creates a file of a kind, which the directory finds in the table of kinds it was given, a \code{Files.Kind\_Table}, and \code{Files.Kinded\_Directory.Entry\_Kind} gives a file's kind: \code{Text.Lines}'s id for an ordinary file.
+The \code{kinds} command serves a table, which its launcher adds kinds to, and a directory gives its table to the directories it creates.
+Init launches it with the record file's kind, and gives the table to the system directory and to \code{auth}, which gives it to each home directory, so every directory under a home can create record files (\issue{1157}).
+\item \textbf{A record file is a list of records} (\adr{0047}, sections 4 and 5, \issue{1157}).
+Its kind is \code{Records.Sequence}, which the \code{records} command serves: its bytes are a list (\adr{0048}), and it gives each row's values by field, named by a dotted path through records within records.
+A version of it appends, sets and deletes whole rows, and the file changes when the version is committed.
+A program reads and writes one by row as a record it was built with through \code{Rose.Records.Direct}, a generic like \code{Ada.Direct\_IO} over the codec idle generates for the record.
+Opening a file of another record raises \code{Rose.Records.Type\_Error}, so a file is never read as a record it wasn't written as, and a version of an empty file is given the list's header first.
+A directory without a table makes only ordinary files, as the library does.
+\item \textbf{A file is not a stream.}
+It opens readers and writers, each a \code{Resource} that its client releases when it is done (\adr{0009}, \adr{0010}).
+A reader has its own position.
+A writer has none: \code{Append} writes at the end of the file, and \code{Rewrite} empties the file first and then writes at its end, so any number of writers can be open at once.
+\end{itemize}
+
+\section{When a File Changed}
+\label{_when_a_file_changed}
+
+Every file and every directory knows when it was created and when it last changed (\adr{0053}, \issue{1334}).
+Both are \code{Files.Timestamped}, which \code{File} and \code{Directory} descend from, so any view can read them: \code{Created} and \code{Modified}, each a \code{Core.Units.Time}, nanoseconds since 1970-01-01 UTC.
+
+\begin{itemize}
+\item \textbf{The process that sees a change keeps its time.}
+A file's process serves every write and every commit, so it keeps the file's times, and a directory keeps its own.
+The directory answers \code{Entry\_Created} and \code{Entry\_Modified} by asking the entry, as it answers \code{Entry\_Size}, so there is one record of each time, where the change happens.
+A special file has no process to ask, so its times are when its entry was added, which the directory keeps.
+\item \textbf{A file changes when what its readers see changes.}
+A write through \code{Append} or \code{Rewrite} on the file itself changes it.
+A write into a version doesn't, until the version is committed, and the commit's time is the file's \code{Modified}.
+A version answers \code{Modified} with the time of the last write into it, or the file's time if there has been none, so a command holding a version sees its own edits.
+A rollback or a release changes nothing.
+\item \textbf{A directory changes when its entries do:} one added, removed or renamed.
+A file changing inside it doesn't change the directory, and a renamed file keeps its times.
+Making a file read-only changes neither.
+\item \textbf{Nothing sets a time.}
+The times are the file's own record of what happened to it, so \code{copy} makes a new file, whose \code{Created} is when the copy was made.
+\item \textbf{The times are in the process's memory,} so a checkpoint, a restore and an update keep them, and a handover passes them on in the state (\adr{0032}).
+\item \textbf{Every file and directory has the clock.}
+The \code{file}, \code{directory} and \code{records} commands, and \code{null\_stream}, have the \code{Time.Clock\_Service} role.
+A directory gives its clock to each file and directory it launches, and init gives its clock to the directories it launches and to \code{auth}, which gives it to each home.
+A file reads the clock once for each change, so a write costs one more call, and two changes within a tick, 10 ms, have the same time.
+Without a clock, both times are 0, which a listing shows as unknown.
+\item \textbf{Other servers give what they have.}
+\code{isofs} gives each entry's recording date from the disc, the host library (\code{make test-host}) the host file's modification time, and \code{null\_stream}'s null directory the time it was launched.
+\end{itemize}
+
+\code{list} writes both times in each entry's \code{Core.Files.File\_Info}.
+There is no time of last access: reading a file through a read-only view would change it, it would tell every holder of a file when someone else read it, and every read would dirty a page for the next checkpoint.
+
+\section{No Global Namespace}
+\label{_no_global_namespace}
+
+There is no root directory, and no path that every process shares.
+A directory doesn't know its parent, and has no \code{..} entry.
+A process can reach only the directories it holds caps to, and what is below them.
+
+Petal keeps a table of named directory caps, \code{home}, \code{system} and \code{library}, instead of a root and a working directory (\adr{0002}, section 5).
+Every path petal reads is a URI reference (\adr{0044}), and the same rule holds for \code{cd}, for directory and file arguments, and for redirections:
+
+\begin{itemize}
+\item \code{//name/path} starts from the named directory \code{name}, which is the reference's authority: \code{//home/src/rose}, \code{//system/null}, \code{//library/stories};
+\item \code{/path} starts from the root of the named directory that the current directory is in;
+\item any other path starts from petal's current directory.
+\end{itemize}
+
+\begin{lstlisting}
+cd //home/src/rose
+cat notes
+cd ..
+pwd
+\end{lstlisting}
+
+\code{pwd} writes \code{//home/src}, which petal accepts anywhere a path is, and \code{cd} with no argument goes to \code{//home}.
+
+Petal resolves each name with \code{Find\_Entry}, one directory at a time.
+It handles \code{.} and \code{..} itself, from its own record of the names it walked down.
+Some paths are errors, where RFC 3986 would guess:
+
+\begin{itemize}
+\item \code{..} above a named directory, because there is nothing above it;
+\item an empty name between two \code{/}, as in \code{docs//notes};
+\item a name after \code{//} that isn't in the table;
+\item a \code{:} before the first \code{/}, which names a scheme, when the scheme isn't in petal's table of schemes.
+\end{itemize}
+
+\subsection{URLs Are Things to Read}
+\label{_urls_are_things_to_read}
+
+A word with a scheme, such as \code{http://example.org/notes}, is a URL (\adr{0057}).
+Petal keeps a table of scheme caps next to its table of named directories, and asks the cap for the whole word, scheme included.
+The cap resolves it to a \code{Streams.Readable}, something that readers can be opened on, and not to a file: a URL has no size, can't be written, and can't be listed.
+So petal accepts a URL only where something is read:
+
+\begin{itemize}
+\item for an \code{in Streams.Reader} argument, such as \code{copy}'s source or \code{cat}'s input, petal opens a reader on it, and releases the reader when the command ends, as it does for a file;
+\item anywhere else, for a file or directory argument, for \code{cd} or for \code{>}, the word is refused:
+\end{itemize}
+
+\begin{lstlisting}
+petal: 'http://example.org/notes': names something to read, not a file
+\end{lstlisting}
+
+A command can't tell a URL from a file, so no command has HTTP code of its own:
+
+\begin{lstlisting}
+copy http://10.0.2.100/hello.txt .
+cat http://example.org/notes
+\end{lstlisting}
+
+The first makes \code{hello.txt} in the current directory, named after the URL's last segment, as \code{copy} into a directory does for a path; a query and a fragment aren't part of the name.
+
+Petal's one scheme is \code{http}.
+When petal starts, it asks the \code{http} process (see the servers chapter) for a scheme made from petal's own \code{Remote\_Hosts} and \code{Resolver}, so the scheme reaches the hosts that petal's network words reach, and no others.
+The scheme looks the host up and finds the service on the port before the command runs, so a host that doesn't resolve fails in petal, with \code{cannot be resolved}.
+Each reader is a transfer in an \code{http\_reader} process of its own, which connects at the command's first \code{Read}.
+A status that isn't 2xx, or a connection that fails, fails that \code{Read}, so a \code{copy} from a missing page fails and leaves its target as it was.
+For now \code{http} speaks plain HTTP/1.0 and HTTP/1.1, with no redirects, chunked encoding or HTTPS (\adr{0057}, section 5).
+
+Without a network petal has no \code{http} scheme, and refuses an \code{http:} word as it refuses any scheme it doesn't know.
+The run-time system never resolves schemes, so \code{Ada.Text\_IO} opens only files.
+
+\section{Commit and Rollback}
+\label{_commit_and_rollback}
+
+Writing to a \code{Writable\_File} changes the file as each write is made.
+A command that needs its changes to take effect all at once, or not at all, works on a \emph{version} of the file instead (\adr{0026}).
+
+\begin{lstlisting}[language=Ada]
+interface Transactional is
+   procedure Commit;
+   procedure Rollback;
+end Transactional;
+
+interface Transactional_Writable_File
+  : Writable_File, Transactional, Resource
+is
+end Transactional_Writable_File;
+\end{lstlisting}
+
+\code{Writable\_File.New\_Version} returns a version, which starts as a copy of the file:
+
+\begin{itemize}
+\item \textbf{A version is read and written as the file is.}
+It is a \code{Writable\_File}, so a command opens readers and writers on it as it would on the file.
+Nobody else sees what is written to it.
+\item \textbf{\code{Commit} makes the version the file's contents,} and the version stays open for more changes.
+The file's process copies the version's buffer to the file's in one call, so every other client of the file sees the old contents or the new ones, never a mixture.
+A reader of the file that was past the new end moves back to it.
+\item \textbf{\code{Rollback} drops the changes since the last commit,} by copying the file's contents back to the version.
+It doesn't undo an earlier commit.
+\item \textbf{\code{Release} ends the version} and drops whatever wasn't committed.
+Every cap to the version, and every reader and writer opened on it, fails from then on, and the file can have another version.
+\item \textbf{A file has at most one version at a time.}
+\code{New\_Version} fails on a file that already has a version.
+\item \textbf{Versions don't nest.}
+A version is a \code{Writable\_File}, so it has \code{New\_Version} too, but calling it on a version fails.
+\item \textbf{The version belongs to the file's process,} which keeps a second buffer for it.
+The directory takes no part.
+\end{itemize}
+
+Holding a \code{Transactional\_Writable\_File} is the right to commit it, as the type is the right.
+Making a version gives no new right, since whoever holds a \code{Writable\_File} can already change the file as they like: a version only lets them change it all at once.
+
+\subsection{Committed Is Not Yet Saved}
+\label{_committed_is_not_yet_saved}
+
+A commit makes the version the file's contents, in the file's memory.
+It reaches the disk at the next checkpoint, as every other change to memory does, which is at most 30 seconds later.
+If the machine stops before then, the restore goes back to the last checkpoint, and the commit is lost with everything else since.
+
+What a checkpoint never does is save half of a change.
+A checkpoint is a snapshot of every persistent process at one moment (see Section~\ref{_checkpoint_mode}), so after a restore each file holds what it held at that moment, with its directory as it was at the same moment.
+A version that was being written is saved too, in the file's memory, and comes back as it was: still open, with its changes still not committed.
+
+\subsection{Commands and Versions}
+\label{_commands_and_versions}
+
+A command says in its signature whether it wants a file or a version (see Section~\ref{commands}), and petal binds the argument to match (\adr{0026}, section 3):
+
+\begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{File and version arguments}\\
+\toprule
+\textbf{Argument} & \textbf{Petal binds} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Argument} & \textbf{Petal binds} \\
+\midrule
+\endhead
+\code{in File} & The file, read-only. \\
+\code{in Writable\_File} & The file itself. Every write changes it as it is made, and the file must exist. \\
+\code{in Transactional\_Writable\_File} & A version of the file, which the command commits. Petal creates the file first if there is none. \\
+\bottomrule
+\end{longtable}
+
+Each has a text form, \code{in Text.Lines}, \code{in Text.Writable\_Lines} and \code{in Text.Transactional\_Lines}, which petal binds as it binds the file's.
+\code{head} reads its file as \code{Text.Lines}.
+Until directories record a file's kind (\issue{1155}), petal can't tell a file that isn't text, such as one from \code{isofs}, and a command given one as text fails at its first line call.
+
+\begin{itemize}
+\item \textbf{The command commits, because only the command knows when its changes are done.}
+\code{copy} commits its target once it has written the last byte.
+A failed copy raises before it commits, so an existing target is left as it was.
+The editor, \code{kilo}, commits each time it saves; quitting without saving commits nothing.
+\item \textbf{Petal never commits a command's versions.}
+When the command ends, whether it completed or failed, petal releases every version it made for it, which drops whatever wasn't committed.
+\item \textbf{Petal commits a redirection,} because the redirection is petal's and not the command's (\issue{338}, \issue{340}).
+For \code{>} or \code{>{}>}, petal makes a version of the file, gives the command a \code{Rewrite} or an \code{Append} writer of it as its output, commits the version if the command completed, and releases it either way.
+\end{itemize}
+
+\section{Opening Files by Name}
+\label{_opening_files_by_name}
+
+A program can open a file by name with \code{Ada.Text\_IO}, as it would elsewhere, but only in directories it was given (\adr{0045}).
+The name is a path with petal's rules (see Section~\ref{_no_global_namespace}), with two differences: the program has no root, and nothing above the directory it was granted.
+
+The current directory is a role, and the command's IDL says which view of it the command asks for:
+
+\begin{lstlisting}[language=Ada]
+role Files.Current_Directory : Files.Directory;
+role Files.Current_Fixed_Directory : Files.Fixed_Directory;
+role Files.Current_Writable_Directory : Files.Writable_Directory;
+\end{lstlisting}
+
+Petal grants its own current directory, narrowed to the role's view.
+It refuses to launch a command with \code{Current\_Writable\_Directory} in a fixed directory, such as \code{//system}, as it refuses a \code{Writable\_Directory} argument there.
+
+\begin{lstlisting}
+command Rose.Core.Text_File_Test
+  : Streams.Standard_Output, Files.Current_Writable_Directory
+is
+   Name : String;
+end Rose.Core.Text_File_Test;
+\end{lstlisting}
+
+The body opens \code{Name} with \code{Ada.Text\_IO} and nothing else; the run-time system has the role's cap.
+
+\begin{itemize}
+\item \textbf{\code{//.} is the current directory that the command was granted} (\adr{0056}).
+The run-time system's table of names holds it under the name \code{.}, which petal's table never uses, and a \code{//.} name has the rights of the role's view.
+The name means something only inside the program: another program's \code{//.} is its own directory, and petal doesn't accept it.
+\item \textbf{A relative path starts from the default directory,} which is \code{//.} until \code{Ada.Directories.Set\_Directory} moves it.
+\code{notes} and \code{src/notes} are files in it or below it, and \code{.} is skipped.
+\item \textbf{\code{//name/path} starts from a directory in the run-time system's table of names.}
+Besides \code{.}, the table starts empty, apart from \code{//state} and \code{//cache} for a command with package state or a package library (see Section~\ref{_package_state_and_the_library}), and \code{//library/PACKAGE} for each library role it has (see Section~\ref{_files_installed_with_a_library}).
+A program adds a directory it holds, such as a \code{Directory} argument, with \code{Rose.Paths.Add\_Name}, under a name of its own choosing.
+A command with the role \code{Files.Named\_Directories} can also ask for a name that isn't in the table, as a read-only \code{Directory}.
+\item \textbf{Some paths raise \code{Name\_Error}:} a path that starts with one \code{/}, because the program has no root; \code{..} that would climb above \code{//.} or above a \code{//name}; an empty name between two \code{/}; a name that isn't in the table; and a \code{:} before the first \code{/}.
+A relative path's \code{..} is resolved against the default directory's full name, so after \code{Set\_Directory ("docs")}, \code{..} is \code{//.} and \code{../..} is refused.
+\item \textbf{A missing right raises \code{Use\_Error}.}
+The run-time system tells a right by the type of the cap it holds, with a membership test, and doesn't ask the server.
+Reading needs any view, writing an existing file needs \code{Fixed\_Directory} or wider, and creating a file needs \code{Writable\_Directory}.
+\end{itemize}
+
+What each operation does, with the interfaces of this chapter:
+
+\begin{longtable}{@{}L{0.21}L{0.31}L{0.41}@{}}
+\caption{Operations on files by name}\\
+\toprule
+\textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
+\midrule
+\endhead
+\code{Open}, \code{In\_File} & any view & Walks to the file and opens a reader. A special file gives its reader. \\
+\code{Open}, \code{Out\_File} & \code{Fixed\_Directory} & \code{Get\_Writable\_File}, \code{New\_Version}, and a \code{Rewrite} writer of the version. \\
+\code{Open}, \code{Append\_File} & \code{Fixed\_Directory} & As \code{Out\_File}, with an \code{Append} writer. \\
+\code{Create}, existing file & \code{Fixed\_Directory} & As \code{Out\_File}. \\
+\code{Create}, new name & \code{Writable\_Directory} & \code{Create\_File}, then as \code{Out\_File}. \\
+\code{Close} &  & Commits the version, then releases it. \\
+\code{Delete} &  & Raises \code{Use\_Error}. \\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}
+\item \textbf{The program commits on its own \code{Close},} as a command commits its own versions (see Section~\ref{_commands_and_versions}).
+Each file is its own transaction, and nobody else sees what the program writes until it closes the file.
+\item \textbf{A file still open when the program ends is released without a commit,} whether it completed or failed.
+GNAT's finalization closes every open file, so the run-time system tells that close from the program's own, and only the program's own commits.
+A program that fails part way leaves the files it was writing as they were.
+\item \textbf{\code{Create} of a new name makes the entry at once,} so a program that fails leaves it, empty, as petal's redirections do (\adr{0027}).
+\item \textbf{\code{Form} strings are ignored.}
+\item \textbf{Only \code{Ada.Text\_IO} opens files by name, and \code{Ada.Wide\_Text\_IO} and \code{Ada.Wide\_Wide\_Text\_IO}, which share its code.}
+\code{Sequential\_IO} and \code{Stream\_IO} can follow on the same code; \code{Direct\_IO} needs writes at a position, which no file interface has.
+\item \textbf{A program has at most 8 files open at once,} besides its standard streams.
+\end{itemize}
+
+\subsection{Ada.Directories}
+\label{_ada_directories}
+
+\code{Ada.Directories} resolves names as \code{Ada.Text\_IO} does, through the same table and the same default directory (\adr{0056}).
+It reaches nothing that \code{Ada.Text\_IO} doesn't: the current-directory role the command declares, the directories the program names itself, and read-only named directories.
+
+\begin{itemize}
+\item \textbf{\code{Full\_Name} and \code{Current\_Directory} return \code{//.} names} for anything under the granted directory: \code{Full\_Name ("docs/notes")} is \code{//./docs/notes}.
+Anything reached through another name keeps it: \code{//system/version}.
+\item \textbf{\code{Set\_Directory} takes any name that reaches a directory,} relative or full, \code{//system} included.
+The rights follow the name: a default directory under \code{//.} has the granted view, and one under \code{//system} is read-only.
+\end{itemize}
+
+\begin{longtable}{@{}L{0.21}L{0.31}L{0.41}@{}}
+\caption{Operations of \code{Ada.Directories}}\\
+\toprule
+\textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Operation} & \textbf{Needs} & \textbf{Does} \\
+\midrule
+\endhead
+\code{Exists}, \code{Kind}, \code{Size}, \code{Modification\_Time} & any view & \code{Find\_Entry}, \code{Entry\_File\_Kind}, \code{Entry\_Size} and \code{Entry\_Modified} in the directory that holds the entry. \code{Exists} is \code{False} if any step is missing. \\
+\code{Start\_Search}, \code{Search} & any view & Reads the directory's names and kinds once, at the start, and the size and time of the entries that pass the filter and the pattern. \\
+\code{Create\_Directory}, \code{Create\_Path} & \code{Writable\_Directory} & \code{Create\_Directory}, for each missing step of a path. \\
+\code{Delete\_File}, \code{Delete\_Directory} & \code{Writable\_Directory} & \code{Delete\_File} (an ordinary or a special file), \code{Delete\_Directory} (which fails if it has entries). \\
+\code{Delete\_Tree} & \code{Writable\_Directory} & Depth first: the files, then the directories, then the directory itself. \\
+\code{Rename} & \code{Writable\_Directory} & \code{Rename}, when both names are in one directory. \\
+\code{Copy\_File} & \code{Fixed\_Directory} to replace, \code{Writable\_Directory} to create & Reads the source, writes a new version of the target, and commits it once, when the copy is complete. \\
+\bottomrule
+\end{longtable}
+
+\begin{itemize}
+\item \textbf{A missing right raises \code{Use\_Error},} tested by the type of the cap the run-time system holds, as for \code{Ada.Text\_IO}.
+\item \textbf{A pattern is a glob,} as GNAT's is: \code{*}, \code{?} and \code{[...]}, matched by \code{System.Regexp}. The empty pattern matches every name.
+\item \textbf{A search sees the directory as it was when it started.}
+\code{Files.Directory}'s indexes are valid only while the directory doesn't change, and a search can last as long as the program likes.
+\item \textbf{\code{Rename} between two directories raises \code{Use\_Error}.}
+The two are compared by their full names, since a cap can't say which directory it is.
+A move needs an operation that hands the entry over, which \code{Files.Writable\_Directory} doesn't have yet; a copy and a delete would be a different file, with new times, and the caps held to the old one would stop working.
+\item \textbf{\code{Delete\_Tree} isn't atomic.}
+If a delete fails part way, what was already deleted stays deleted, and the exception comes from where it failed.
+\item \textbf{\code{Size} of a directory or a special file raises \code{Use\_Error},} and so does \code{Modification\_Time} of a file served without a clock, whose time is 0 (\adr{0053}).
+\item \textbf{Names are case sensitive,} and the name functions (\code{Simple\_Name}, \code{Containing\_Directory}, \code{Compose}, \code{Hierarchical\_File\_Names}) work on the text only.
+A full name starts with \code{//}, and a \code{//name} alone is a root, which has no containing directory.
+\item \textbf{\code{Form} strings are ignored,} and \code{Ada.Directories.Information} isn't there.
+\end{itemize}
+
+\subsection{Package State and the Library}
+\label{_package_state_and_the_library}
+
+A package keeps what it needs between runs in its package state, \code{//home/package-state/PACKAGE}, and comes with files of its own in the library, \code{//library/PACKAGE}, where PACKAGE is the package's name in lower case with \code{-} for \code{.} (\adr{0040}, \adr{0050}).
+A command asks for them with two roles, and petal gives both (see Section~\ref{petal-roles}):
+
+\begin{lstlisting}[language=Ada]
+role Files.Package_State : Files.Writable_Directory;
+role Files.Package_Library : Files.Directory;
+\end{lstlisting}
+
+The run-time system names the two together \code{//state}, with the package state over the library, and the cache in the package state \code{//cache} (\adr{0060}).
+A program reaches both with plain \code{Ada.Text\_IO} and \code{Ada.Directories}:
+
+\begin{lstlisting}[language=Ada]
+Ada.Text_IO.Open (Prelude, Ada.Text_IO.In_File, "//state/modules/Prelude.hs");
+Ada.Directories.Create_Path ("//cache/images");
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{A path in \code{//state} is looked up a segment at a time, in the package state first.}
+\code{//state/modules/Prelude.hs} is the user's own \code{modules/Prelude.hs} if they have one, and otherwise the library's.
+A directory that both have is merged all the way down, and lists each name once, with the package state's where both have it.
+This is where it differs from a Plan 9 union, which merges only the directory at the name.
+\item \textbf{What is in the package state hides what is in the library.}
+A file hides a library entry of the same name, and so does a directory.
+Deleting the user's file shows the library's again.
+Nothing can hide a library file without replacing it.
+\item \textbf{A program writes in the package state.}
+\code{Create}, \code{Open} with \code{Out\_File}, and the target of \code{Copy\_File} write a file there, even when the library has one of that name, and the directories on its path that only the library has are made there first.
+Nothing is copied from the library.
+\item \textbf{A library file can't be changed in place.}
+\code{Open} with \code{Append\_File}, \code{Delete\_File} and \code{Rename} of a name that is only in the library raise \code{Use\_Error}, as they would in the library itself.
+\item \textbf{\code{//cache} is the directory \code{cache} in the package state,} made the first time a path in it is resolved.
+It holds only what the package can compute again: anyone may delete it, and a program copes with a cache that is empty, missing or out of date.
+The library has no \code{cache}, and the install list refuses one.
+\item \textbf{Either layer can be missing.}
+A command with only \code{Package\_Library} has the library alone as \code{//state}, and every change raises \code{Use\_Error}; it has no \code{//cache}, and a path in it raises \code{Name\_Error}.
+A command with only \code{Package\_State} has its package state alone.
+\item \textbf{A name can mean a different file from one run to the next.}
+A cache entry kept under a name in \code{//state} has to record the file's size and time, or its contents, as well.
+\item \textbf{A program can replace either name} with \code{Rose.Paths.Add\_Name}, as any name in the table.
+\end{itemize}
+
+\subsection{Files Installed with a Library}
+\label{_files_installed_with_a_library}
+
+A library such as Raven or Leander reads files that were installed with it, such as \code{(scheme base)} or the Prelude, whichever command it is linked into.
+The library declares a role for them, which names the package whose directory in the library it gives (\adr{0062}):
+
+\begin{lstlisting}[language=Ada]
+role Language.Raven_Library : Files.Directory
+  with Library => "Language.Raven";
+\end{lstlisting}
+
+A command that links the library declares the role, and the launcher gives the package's directory in the library, \code{library/language-raven}, read-only, or the null directory if the package has nothing there.
+The generated main gives it to the run-time system with \code{Rose.Command\_Line.Launch.Use\_Library}, which names it \code{//library/language-raven}:
+
+\begin{lstlisting}[language=Ada]
+Ada.Text_IO.Open (Base, Ada.Text_IO.In_File,
+                  "//library/language-raven/scheme/base.sld");
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{The name is the same in every program.}
+A program that has \code{Files.Named\_Directories} reads the same file through the whole library, and any other \code{//library/...} path goes to that role as before.
+\item \textbf{Without the names role, \code{//library} alone lists the library roles' packages,} and nothing else.
+It has no directory of its own: \code{Ada.Directories.Modification\_Time} of it, and every change below it, raise \code{Use\_Error}.
+A path under a package that has no library role raises \code{Name\_Error}.
+\item \textbf{A library role's directory can't be changed,} and has no overlay: a user's own version of a file, in one package's state, doesn't change what another package's commands read.
+A program that wants overrides points the library elsewhere, through the library's own setting, as the \code{leander} command does with \code{//state}.
+\item \textbf{A program can replace the name} with \code{Rose.Paths.Add\_Name ("library", ...)}, which hides the library roles as well.
+\end{itemize}
+
+\section{Reading Settings}
+\label{_reading_settings}
+
+A program's settings are a \code{Tree} (\adr{0042}): a branch is a group of settings, and a leaf holds one value, as one line of text.
+An ordinary directory of one-line files is a configuration, and there is no file format to parse.
+The library \code{Rose.Configuration} reads them (\issue{732}):
+
+\begin{lstlisting}[language=Ada]
+Settings : Rose.Configuration.Settings;
+...
+Rose.Configuration.Add_Layer (Settings, Overrides);
+Rose.Configuration.Add_Layer (Settings, Defaults);
+
+Colour    := Rose.Configuration.Get_Colour
+               (Settings, "background/colour", Default => 0);
+Placement := Rose.Configuration.Get_Choice
+               (Settings, "background/placement", "centre tile fill",
+                Default => 1);
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{A path is names separated by \code{/},} looked up one at a time with \code{Find\_Entry}.
+Paths exist only in the library, so no server parses them, and a program sees only the branch it was given.
+\item \textbf{A \code{Settings} is a list of trees, its layers,} looked up in the order they were added, such as a user's overrides and then the installed defaults.
+The first layer that has the path as a leaf gives the value.
+Layers are joined leaf by leaf: an override of \code{background/colour} hides only that leaf, and \code{background/placement} can still come from the defaults.
+\code{Iterate\_Children} gives the names at a path in every layer, each once.
+\item \textbf{Each kind of value has one spelling:}
+
+\begin{longtable}{@{}L{0.19}L{0.37}L{0.37}@{}}
+\caption{Spellings of setting values}\\
+\toprule
+\textbf{Getter} & \textbf{Spelling} & \textbf{Example} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Getter} & \textbf{Spelling} & \textbf{Example} \\
+\midrule
+\endhead
+\code{Get\_String} & the line, with no quotes & \code{rose} \\
+\code{Get\_Boolean} & \code{true} or \code{false} & \code{true} \\
+\code{Get\_Integer} & decimal & \code{-17} \\
+\code{Get\_Colour} & \code{\#rrggbb} & \code{\#1a2b3c} \\
+\code{Get\_Choice} & one of a list of words & \code{fill} \\
+\bottomrule
+\end{longtable}
+
+Letters may be in either case, except in a string.
+\item \textbf{Defaults belong to the program.}
+A getter with a default returns it only when no layer has the path.
+A leaf that is there but doesn't parse raises \code{Format\_Error}, with the path in its message, so the program can say why it used its default.
+\item \textbf{A large value,} such as an image, is read through a reader, with \code{Open\_Reader}.
+A leaf read as one line can hold at most 1024 bytes.
+\item \textbf{The library deletes every cap it gets,} of branches, leaves and readers, once it is done with it.
+It never deletes the caps of the trees it was given.
+\end{itemize}
+
+A user changes a setting with \code{echo}, \code{cat} and \code{remove}, as with any file.
+Writing settings from the program, into the user's package state, is \issue{1405}.
+
+\section{Limits and Open Questions}
+\label{_limits_and_open_questions}
+
+\begin{itemize}
+\item \textbf{A new file exists before anything is committed to it} (\adr{0027}).
+Petal creates it before the command runs, so it is listed, empty, while the command writes its version, and stays, empty, if nothing is committed.
+\adr{0027} leans towards a directory transaction that encloses the file's commit, and adds the name only when it commits.
+\item \textbf{A program can't commit a file it keeps open,} as a log would want.
+\code{Commit} leaves a version open, so it would be a run-time system procedure, not a change to an interface (\adr{0045}, section 7).
+\item \textbf{Petal doesn't serve \code{Files.Named\_Directories} yet.}
+It is blocked in the launch call for as long as the command runs, so it can't answer the command's calls; a command that declares the role isn't launched.
+\item \textbf{Directories have no versions} (\issue{634}).
+\code{Create\_File}, \code{Rename} and the deletes change a directory as they are made.
+\item \textbf{\code{Modified} isn't strictly increasing.}
+Setting the clock back, with \code{Clock\_Admin.Set\_Realtime}, can give a later change an earlier time, and a time taken while the clock isn't trusted is recorded as it is.
+\item \textbf{No operation sets a time,} so an archiver can't restore one yet (\adr{0053}, section 3).
+\item \textbf{There is no commit of several files at once.}
+Each version is committed on its own.
+\item \textbf{A file is limited by its process's heap,} which is 2 GB (\issue{759}).
+The file, its version and, during a handover, a copy of its state all come out of it, so a file can't be much larger than a few hundred MB.
+\item \textbf{One argument can't take a file that may or may not be writable} (\issue{792}).
+It would accept an interface or its ancestor, such as a \code{Writable\_File} if the user may write the file, and a \code{File} otherwise.
+\item \textbf{Petal doesn't say why it can't write a file} (\issue{752}), for example because another command is writing a version of it.
+\item \textbf{Changed memory must fit in RAM between checkpoints,} because nothing pages a persistent process's memory out except to the log; \adr{0028} proposes paging it to the log.
+So the total size of the files changed in 30 seconds is bounded by memory, not by the disk.
+\end{itemize}

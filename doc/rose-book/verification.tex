@@ -1,0 +1,94 @@
+\chapter{Verification}
+\label{_verification}
+
+Parts of Rose are written in SPARK, and proved with gnatprove: the proof shows that they raise no run-time errors, and that they keep the promises in their contracts.
+\code{make prove} runs it, on the project \code{projects/spark.gpr}.
+
+A package is in SPARK when it has \code{SPARK\_Mode} on, in the package itself.
+There is no configuration pragma, so the rest of Rose is compiled as before.
+To bring a package into the proof, turn \code{SPARK\_Mode} on in it and list its files in \code{Source\_Files} in \code{projects/spark.gpr}.
+
+Contracts are proved, not executed.
+The run-time system has no assertions, so the build leaves them off.
+
+\code{make prove} uses the userland run-time system.
+Alire installs gnatprove in \code{\textasciitilde{}/.alire/bin}, which need not be on the path: \code{make prove GNATPROVE=\textasciitilde{}/.alire/bin/gnatprove} finds it.
+It proves at level 1, which \code{PROVE\_LEVEL} changes.
+
+\section{Proved Packages}
+\label{_proved_packages}
+
+At level 1, with no unproved checks:
+
+\begin{description}
+\item[{\code{Rose.Invocation}}] No run-time errors.
+Sending a word or a capability, and sending an object id, require that the invocation has room: its counts of words and capabilities sent are modular, so without the precondition a seventeenth word would overwrite the first.
+\code{Send\_Word} and \code{Send\_Cap} keep what was sent before.
+\item[{\code{Rose.Capabilities.Layout}}] No run-time errors.
+\item[{\code{Rose.Allocators}}] No run-time errors, for any sizes and addresses, in the instances with 4 and 19 bits of capacity (\code{Rose.Allocators\_Proof}; the store uses 19, and gnatprove proves a generic through its instances).
+\code{Allocate} and \code{Allocate\_At} give a block that is aligned to its size and inside the allocator.
+Not yet proved: that the block was free and no longer is, that live blocks do not overlap, that \code{Allocate\_At} succeeds exactly when \code{Allocate} could have given that block, and that \code{Deallocate} frees exactly the block it is given.
+The tree of free blocks used to keep a count for each level, which the proof would have needed an invariant for, and which only saved scans, so it is gone.
+\item[{\code{Rose.Kernel.Command\_Line}}] No run-time errors, for any command line from the boot loader: an empty argument, one that ends in \code{=}, one that starts with it, or one that does not fit.
+The tables of names and values are always within the text that holds them, and \code{Get\_Argument}, \code{Have\_Argument} and \code{Argument\_Count} agree.
+\code{Integer\_Argument} gives 0 for a value that overflows, as it does for one that is not a number.
+The body that prints each argument and passes the adder to \code{Rose.Multiboot} is not in SPARK, so the contract of \code{Initialise\_Command\_Line} is assumed.
+\end{description}
+
+The kernel has its own run-time system, but \code{make prove} uses the userland one for \code{Rose.Kernel.Command\_Line} too, since it uses nothing that they differ in.
+
+\begin{description}
+\item[{\code{Rose.Command\_Line.Items}}] No run-time errors in decoding an item of the launch buffer, for any contents and length of buffer: the buffer is from another process.
+\code{Rose.Command\_Line.Element} is the one conversion from the address of the buffer to an array, and calls it.
+An item whose length is 2\textsuperscript{31} or more, which \code{Element} used to raise a constraint error for, is taken to be empty, as is one that does not fit in the buffer.
+Not covered: \code{Natural\_Argument}, which still raises a constraint error for a word of 2\textsuperscript{31} or more.
+\item[{\code{Rose.Containers.Queues} and \code{Rose.Containers.Bounded\_Hashed\_Maps}}] No run-time errors, in the instances that isofs uses (\code{Rose.Containers.Queues\_Proof} and \code{Maps\_Proof}).
+Operations that need room or an element say so: \code{Insert} requires that the queue is not full, \code{Delete\_First} and \code{First\_Key} that it is not empty, and the map's \code{Key}, \code{Element}, \code{Replace\_Element} and \code{Delete} that the cursor is that of an element.
+The lengths are specified: \code{Insert} adds one, \code{Delete\_First} takes one, \code{Replace} changes none, and the map's \code{Insert} adds one exactly when it says that it inserted.
+The map is an object now, a \code{Map} that each operation takes, and not the state of the package, as the queue is.
+Its searches are bounded by the number of buckets, so that they end even if the map has no empty bucket, which a \code{Compile\_Time\_Error} rules out (it holds fewer elements than it has buckets).
+Not yet proved: that a queue is ordered by key, which needs \code{<} to be transitive, and that a map finds what has been inserted and not deleted, which needs its probe chains to be unbroken.
+\item[{\code{Elf.Segments}}] What \code{elf} trusts of an executable's program headers.
+No run-time errors, for any headers and any size of image, and \code{Describe} gives the segments to load only if each is inside the image, is not larger in the file than in memory, is not empty, ends below the stack without wrapping around, and does not overlap another.
+\code{Elf.Format.Valid} also checks the class, data encoding, version and machine now, not only the magic number, and the loader reads no more than 64 program headers (an executable has about seven) and none from outside the image.
+Not covered: the copy of a writable segment, which does not zero the rest of its last page (\issue{265}).
+\item[{\code{Rose.Devices.GPT\_Format}}] The format of a GUID partition table, apart from reading and writing it (\code{Rose.Devices.GPT} does that): the header and the partition entries as records, their layout in bytes, the CRC32, and what makes them valid.
+No run-time errors, for any bytes and any disk.
+The disk must be one that a GPT can be on (\code{Geometry\_Valid}: a block size of 512 to 4096 that divides the pages the entries are read in, and room for the MBR, both headers and both copies of the entries).
+A header is valid (\code{Header\_Valid}) only if its signature, size, address and CRC are right, the entries are the standard size and there are at most 128, the entries are on the disk, and so is the range of blocks that partitions may use.
+\code{Add} keeps a table valid: every partition is in the usable blocks, is not empty, and overlaps none, which is also what \code{Rose.Devices.GPT} checks of the entries that it reads, and of those that it is asked to add.
+Not covered: the reading and writing of the blocks, and the table that is kept for each disk, which are in \code{Rose.Devices.GPT}.
+\item[{\code{Rose.Kernel.Cap\_Tables}}] The capabilities of one process (\adr{0023}).
+No run-time errors, for any capability number, including 0 and one past the table: such a number is no capability, has no layout, and nothing is read or written for it.
+An invariant of the table is proved to hold after every operation: the last number is at most 4095, a capability that is active is at most the last, and no two pages are the same page.
+\code{Create} gives the lowest number that is free, and changes nothing else.
+\code{Delete}, \code{Set}, \code{Rescind} and \code{Set\_Identifier} change one capability and no other, and \code{Rescind} adds exactly one to its count.
+They act only on a capability that is in use: a number that is not a capability is never written.
+A capability that is checked against one that has been rescinded does not match (\code{Same\_Count}), unless the 32-bit count has gone all the way round, which is after a multiple of 2\textsuperscript{32} rescinds.
+What is not proved, and is trusted, is \code{Rose.Kernel.Cap\_Slots}, the two procedures that read and write a layout through the address of its page, whose contracts say that a slot reads as what was last written to it and that writing one changes no other.
+Not covered: that the pages are allocated, which \code{Rose.Kernel.Processes} does, and what its callers pass.
+The callers that take a capability number from another process do not copy one that the process does not hold (\code{Send\_Cap}, \code{Send\_Reply}, \code{Copy\_Cap}, and the initial capabilities of a new process): the receiver gets the null capability, or a number that holds nothing where those that follow count on it.
+\item[{\code{Rose.Kernel.Derivations}}] The derivation records of the kernel (\adr{0001}): what a capability that was derived names, so that it can be revoked on its own.
+No run-time errors, for any record number, including 0, which is no record.
+An invariant of the table is proved to hold after every operation: a record that is used is one level below its parent, which is used, and there are at most 8 levels, so there are no cycles, and the children that a record counts are exactly the used records that name it.
+\code{Derive} gives the lowest record that is free, one level below its parent, with one slot, and changes no other; it gives 0 only when every record is used.
+\code{Restore\_Record} makes a record at a number that is given, with a parent and whether it is revoked, which is what a restore from a checkpoint does, and \code{Derive} is the lowest free number and that.
+\code{Add\_Slot} and \code{Remove\_Slot} change the slots of one record.
+\code{Remove\_Slot} frees a record that has nothing left that names it, which takes a child from its parent and may free that in turn, and it uses no record that was not used.
+\code{Revoke} revokes one record, and \code{Is\_Valid} (at most 8 reads) says that no record from a capability's own up to the root has been revoked; of a revoke, it is proved that it makes invalid the records below the one revoked, and no other.
+Not covered: that the slots counted are the capabilities that name a record, which is for \code{Rose.Kernel.Processes} to keep when it uses this.
+\end{description}
+
+\section{Tests}
+\label{_tests}
+
+The tests run under QEMU, or on the host:
+
+\begin{description}
+\item[{\code{make test}}] Installs Rose on a new disk from the install image, boots the disk, which restores the install's checkpoint, logs in and runs \code{run\_self\_tests}, which has to pass every test, and checks the checkpoint log with \code{scripts/check-log.py} (\code{scripts/test-boot}).
+It takes about ten minutes, and CI runs it.
+\item[{\code{make test-screen}}] The same with a framebuffer, where the console is \code{surface-console} on the screen's surface: the install's self tests have to pass, then it logs in and runs \code{run\_self\_tests}, typing through the screen driver's events and reading the text off QEMU's screen dumps with \code{scripts/fb-text.py} (\code{scripts/test-screen}, \issue{582}, \issue{653}).
+It isn't run by CI.
+\item[{\code{make test-drawing}}] The tests of the drawing library, \code{Rose.Drawing} and \code{Rose.Drawing.Text} (\issue{579}, \issue{580}), which need nothing from Rose, so they are built with the host's GNAT and run on the host.
+CI runs them.
+\end{description}

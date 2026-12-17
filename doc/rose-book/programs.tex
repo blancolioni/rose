@@ -1,0 +1,521 @@
+\chapter{Building Programs}
+\label{_building_programs}
+
+A Rose program is written in Ada, and declared in IDL as a \emph{command} (\adr{0002}): a procedure whose parameters are typed, which petal binds by name when someone runs it.
+This chapter builds two real programs, \code{touch} and \code{null\_stream}, says what is different from writing a program for a POSIX system or for Windows, and how a program reaches a Rose system.
+The IDL for commands is in Section~\ref{commands}, and this chapter doesn't repeat it.
+
+\section{A Command: \code{touch}}
+\label{_a_command_touch}
+
+\code{touch} creates an empty file.
+It is in \code{src/utilities/touch}:
+
+\begin{longtable}{@{}L{0.24}L{0.72}@{}}
+\caption{Files of \code{touch}}\\
+\toprule
+\textbf{File} & \textbf{What it is} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{File} & \textbf{What it is} \\
+\midrule
+\endhead
+\code{rose-core-touch.idl} & The command's declaration: its name, its roles, its arguments, and its help. \\
+\code{src/rose-core-touch.adb} & The command: the body of the procedure that the declaration declares. \\
+\code{Makefile} & Runs idle, which generates the procedure's spec and the program's main from the declaration, then \code{gprbuild}. \\
+\code{touch.gpr} & The project: the userland run-time system, the compiler's switches, and the linker script. \\
+\code{touch-pragmas.config} & The configuration pragmas for the whole program. \\
+\code{linker.ld} & The linker script, which keeps the command's metadata in the executable. \\
+\code{touch.caps} & The caps that the program asks for when it is installed. A command's is usually empty. \\
+\bottomrule
+\end{longtable}
+
+\subsection{The declaration}
+\label{_the_declaration}
+
+\lstinputlisting[language=Ada]{../../src/utilities/touch/rose-core-touch.idl}
+
+\begin{itemize}
+\item \textbf{The name is the procedure's name}, \code{Rose.Core.Touch}, and the program is installed as \code{touch}.
+\code{Rose.Core} is a package declared in \code{interfaces/rose-core.idl}, which gives every core command its version, copyright and licence for \code{-{}-version}.
+\item \textbf{The roles come after the colon.}
+\code{Streams.Standard\_Error} gives the command a standard error stream, and nothing else: \code{touch} has no standard output, and can't read the clock or launch anything.
+A command has only the authority its declaration names (\adr{0021}).
+\item \textbf{The arguments are typed.}
+\code{File} is an \code{in Files.Transactional\_Writable\_File}, so the argument's type is the right it gives (\adr{0012}).
+Petal binds the name: it finds the file, or makes it if there is none, and gives the command a version of it, which only the command can commit (\adr{0026}).
+\code{touch} needs no right over the directory, since petal makes the file.
+Petal reads the declaration from the program's metadata, so \code{touch notes}, \code{touch //home/docs/notes} and \code{touch -{}-file=notes} all work, and \code{touch -{}-help} is written from \code{Summary}, \code{Description} and \code{Help}.
+\end{itemize}
+
+\subsection{The body}
+\label{_the_body}
+
+\lstinputlisting[language=Ada]{../../src/utilities/touch/src/rose-core-touch.adb}
+
+The parameters are the declaration's arguments.
+The role \code{Standard\_Error} is not a parameter: the generated main gives it to the run-time system, and \code{Ada.Text\_IO} writes to it.
+
+The body only commits the version.
+Changes to a version take effect only when the command commits it, and petal releases the version when the command ends, which drops anything not committed.
+
+\code{touch} has nothing of its own to fail on: if petal can't make the file, it says so and doesn't run the command.
+A command fails by raising \code{Rose.Command\_Line.Command\_Failed} with a message.
+The launch call then fails, and petal shows the message.
+There is no exit code to set: a command that returns has completed.
+A call to another server that fails raises \code{Rose.Interfaces.Objects.Invocation\_Error} (see Section~\ref{user-mode-target}).
+A command that handles \code{Interrupt} gets \code{Rose.Interfaces.Objects.Interrupted} from the call it is blocked in when an \code{Interrupt} comes (Section~\ref{named-signals}).
+It can catch it to tidy up; if it doesn't, the main fails the command with the message ``interrupted''.
+A command that computes for a long time without making calls asks \code{Rose.System\_Calls.Take\_Interrupt} now and then instead, and stops cleanly when it returns \code{True}.
+A command that doesn't handle \code{Interrupt} is ended instead.
+A command that mustn't be stopped by Ctrl-C at all, such as \code{kilo}, which reads Ctrl-C as a key, declares \code{Ignores => Interrupt} and the \code{Caps.Handle\_Signal} role: its main tells the kernel to drop \code{Interrupt} before the command starts (\issue{1663}).
+
+\subsection{What idle generates}
+\label{_what_idle_generates}
+
+The Makefile runs idle with \code{-{}-target user} through \code{USER\_IDLE}, which writes into \code{build/generated}:
+
+\begin{itemize}
+\item \code{rose-core-touch.ads}, the procedure's spec;
+\item \code{rose-core-touch\_main.adb}, the program's main: it declares the names of its roles and arguments, receives the launch call and binds it by those names (\adr{0052}), gives the run-time system the standard streams, opens a client for each interface argument, calls the procedure, and completes the call;
+\item \code{rose-core-touch\_metadata.ads}, the declaration as text in the \code{.rose\_command} section, which is where petal and \code{-{}-help} find it;
+\item \code{rose-core-touch\_client.ads}, for a program that launches \code{touch}.
+\end{itemize}
+
+The packages of the interfaces in \code{interfaces}, with their clients and servers, are not generated here.
+The build generates them once, for every program, into the userland library (\issue{1067}).
+
+\subsection{The Makefile}
+\label{_the_makefile}
+
+\lstinputlisting[language=make]{../../src/utilities/touch/Makefile}
+
+\code{mk/common.mk} sets the architecture, the paths of the interfaces and the run-time system, and \code{USER\_IDLE}.
+The Makefile gives idle only the command's own IDL file.
+A program never gives it a file from \code{interfaces}, since those units are in the userland library already, and a unit can belong to only one project: \code{make check-targets} refuses a Makefile that does.
+
+The \code{all} target also copies the executable to \code{build/i686/drivers}, which the top-level build doesn't use for a command.
+
+\subsection{The project}
+\label{_the_project}
+
+\lstinputlisting[language=Ada]{../../src/utilities/touch/touch.gpr}
+
+\begin{itemize}
+\item \textbf{\code{rose\_rts.gpr} is the userland run-time system}, built in \code{rts/user}, and \code{-{}-RTS} names its directory.
+\item \textbf{\code{user\_library.gpr} is the userland library} (\issue{1067}): the packages of every interface in \code{interfaces}, and Rose's own library in \code{src/library/rose}, such as \code{Rose.Command\_Line}.
+The top-level build builds it before the programs, and the linker takes only the parts a program uses.
+\item \textbf{\code{checks.gpr} gives the checks}, with \code{-gnata} and \code{-gnato}, and \code{-gnatp} too if the scenario variable \code{ROSE\_CHECKS} is \code{unchecked}.
+\item \textbf{\code{-m32}, \code{-nostdlib} and \code{-ffreestanding}:} the program is 32-bit x86 code with no C library, and starts at \code{rts/user/start/start.o}.
+\item \textbf{The warnings are errors} (\code{-gnatwae}), and the style checks are Rose's.
+\end{itemize}
+
+\subsection{The other files}
+\label{_the_other_files}
+
+\begin{itemize}
+\item \textbf{\code{touch-pragmas.config}} has \code{pragma Restrictions (No\_Tasking)}.
+The run-time system has no tasking, and without the restriction a function that returns a limited class-wide object, as an interface's function that returns an interface does, needs tasking's activation support.
+\item \textbf{\code{linker.ld}} is the same for every program, and keeps the \code{.rose\_command} section, which nothing in the program refers to.
+\item \textbf{\code{touch.caps}} is empty.
+It lists the caps that the program is given when it is installed, one per line, which \code{init} grants or refuses (see Section~\ref{first-boot}).
+A command may ask for \code{create-endpoint} and \code{create-signal}.
+A program in \code{src/drivers} may also ask for hardware and system caps, such as \code{register-interrupt 33} or \code{port-in-8 96}, in a \code{.driver} file (see Section~\ref{_drivers}).
+A command usually needs none of them: what it needs comes through its roles and arguments when it is run.
+\end{itemize}
+
+\section{A Server: \code{null\_stream}}
+\label{_a_server_null_stream}
+
+\code{null\_stream} serves the null stream, which the system directory holds as \code{null}, and the null directory (\adr{0035}, \adr{0040}).
+It is a command that keeps running after it completes, and serves the objects it returned.
+
+\lstinputlisting[language=Ada]{../../src/drivers/null_stream/rose-core-null_stream.idl}
+
+\begin{itemize}
+\item \textbf{The role is a system cap:} \code{Create\_Endpoint}, to make the endpoints it serves.
+The generated main gives it to \code{Rose.System\_Calls.Use\_Capabilities}.
+A program needs no cap to delete its own caps: \code{Rose.System\_Calls.Delete\_Cap} uses the invocation's \code{Delete} flag (\issue{1022}).
+\item \textbf{The arguments are \code{out} interfaces.}
+They are results: the caller gets a cap for each when the command completes.
+\item \textbf{\code{Server} names the procedure that serves them}, which the generated main calls after it has completed the launch call, and which doesn't return.
+\end{itemize}
+
+The command itself only attaches its two objects and returns their caps:
+
+\lstinputlisting[language=Ada]{../../src/drivers/null_stream/src/rose-core-null_stream.adb}
+
+\code{Null\_Stream\_Server} declares each object as a type that implements the generated server interface, such as \code{Rose.Interfaces.Streams.Stream.Server.Stream\_Interface}, and overrides its operations: \code{Read} gives end of file, and \code{Write} does nothing.
+\code{Create\_Server} gives the server an invocation buffer with \code{Rose.System\_Calls.Use\_Buffer}, attaches each object to a \code{Rose.Server.Server\_Context}, and returns their caps.
+\code{Start\_Server} calls \code{Rose.Server.Start\_Server}, which receives each call and dispatches it to the object.
+An operation fails its call by raising, and the caller gets \code{Invocation\_Error}.
+
+\code{null\_stream} is installed and launched once, by the installer.
+A server can also be launched from petal, but petal keeps nothing that a command returns, so its results would be lost.
+
+\subsection{Holding a call}
+\label{_holding_a_call}
+
+An operation that can't answer yet, such as a \code{Read} with no data, holds the call instead of waiting: it calls \code{Rose.Server.Block\_Current\_Request} and returns.
+\code{Rose.Server} keeps the call, with its reply cap, and goes on serving other calls, so the wait stops only the caller.
+
+When the operation can go ahead, the server unblocks the call.
+\code{Rose.Server} calls the operation again with the same call, and it either answers or holds the call again:
+
+\begin{itemize}
+\item \code{Rose.Server.Unblock (Context, Endpoint, Identifier)} unblocks the calls held on \code{Endpoint} for one object, in the order they came in (\issue{1072}).
+A server with many objects, such as one connection each, holds a \code{Read} for each and answers each when its own data arrives.
+\item \code{Rose.Server.Unblock\_Endpoint (Context, Endpoint)} unblocks the calls held on \code{Endpoint} for every object.
+\end{itemize}
+
+An operation can unblock calls while it serves another, as a console does when a key completes a line, and its own call is still answered.
+
+A context holds 64 calls at most, unless the server sets another limit with \code{Set\_Deferred\_Limit}.
+A call past the limit fails with \code{Request\_Would\_Block}.
+When an object is released, or its server detaches it, the calls held for it fail with \code{Closed}.
+A new version of a replaceable server takes over the calls that the old one holds (\adr{0032}).
+
+\section{What Is Different}
+\label{_what_is_different}
+
+A Rose program has no ambient authority: nothing that every process can reach, such as a file system, an environment or a clock.
+Everything it uses is given to it, through its roles and arguments.
+
+\begin{longtable}{@{}L{0.32}L{0.64}@{}}
+\caption{Facilities on POSIX or Windows, and on Rose}\\
+\toprule
+\textbf{On POSIX or Windows} & \textbf{On Rose} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{On POSIX or Windows} & \textbf{On Rose} \\
+\midrule
+\endhead
+\code{argv} and \code{Ada.Command\_Line} & The procedure's typed parameters. \code{Ada.Command\_Line} is there, but empty unless an argument is a \code{String\_List} (\adr{0037}). \\
+The environment, \code{Ada.Environment\_Variables} & None (\adr{0037}). Settings are arguments, or package state (\adr{0040}). \\
+Standard input, output and error & Only those the command declares as roles. \code{Ada.Text\_IO} uses them, and with none of them a program has nowhere to write. \\
+\code{Ada.Text\_IO.Open} and \code{Create} & Only in the current directory the command's role gives it, \code{Files.Current\_Directory} or one of its wider views, in its package's state and library, \code{//state} and \code{//cache} (see Section~\ref{_package_state_and_the_library}), and in directories it names itself. The program commits a file it writes when it closes it, and a file still open when it ends keeps what it held (see Section~\ref{_opening_files_by_name}). \\
+\code{Ada.Directories} & In the same directories as \code{Ada.Text\_IO}. Full names start with \code{//}, and \code{//.} is the directory the command was granted; \code{Set\_Directory} moves the default directory, from which \code{Ada.Text\_IO} resolves relative names too. \code{Rename} works within one directory, and \code{Delete\_Tree} isn't atomic (see Section~\ref{_ada_directories}). \\
+\code{Ada.Streams.Stream\_IO} & On files opened by name, as with \code{Ada.Text\_IO}, and committed the same way. A file being read can be moved anywhere with \code{Set\_Index}, but one being written only grows at its end: moving it back raises \code{Use\_Error}, and so does writing to a non-empty file opened with \code{Out\_File}, which would write over it. \code{Create} empties a file and writes it afresh. A special file has no size, so \code{Size} and \code{End\_Of\_File} fail on it. \code{Delete}, and \code{Create} of a temporary file, raise \code{Use\_Error}. \\
+The exit status & None. A command completes by returning, and fails by raising \code{Rose.Command\_Line.Command\_Failed}. \\
+\code{Ada.Calendar.Clock} & Only with the \code{Time.Clock\_Service} role. Without it, \code{Clock} raises \code{Program\_Error}. \\
+Tasks, protected objects and \code{delay} & Not yet: the run-time system has \code{No\_Tasking}, and \code{delay} raises \code{Program\_Error} (\adr{0043}). \\
+The heap and the stack & A 1 MiB heap and a 256 KiB stack, with no stack checking. \\
+\bottomrule
+\end{longtable}
+
+What works as it does elsewhere: tagged types, allocators, finalization, exceptions with their messages, \code{Ada.Strings} and unbounded strings, the containers, \code{Ada.Numerics} with the random number generators, \code{Ada.Text\_IO} on the standard streams and on files the program opens by name, with \code{Integer\_IO}, \code{Enumeration\_IO} and \code{Float\_IO}, \code{Ada.Streams.Stream\_IO}, and \code{Ada.Directories}.
+
+The compiler is the host's GNAT, version 15 or 16, with \code{-m32}, not a cross compiler.
+The run-time system is built from that compiler's own sources (\code{rts/user/create-sources.sh}), so it must be the same version.
+
+A program is persistent like everything else: if it is still running at a checkpoint, it is restored with its memory, and an argument it was given is still a cap it holds (see Chapter~\ref{_persistence}).
+
+\section{Adding a Program to the Build}
+\label{_adding_a_program_to_the_build}
+
+To add a program to Rose's own build:
+
+\begin{enumerate}
+\item Put it in \code{src/utilities/NAME}, with the files above, or in \code{src/drivers/NAME} with a \code{.driver} file in place of the \code{.caps}, if it needs hardware caps or is launched once at install.
+\item For a driver, add \code{NAME} to \code{DRIVERS} in the top-level \code{Makefile}.
+A utility needs no such line: every directory in \code{src/utilities} with a \code{Makefile} is in \code{UTILITIES}.
+A utility's executable is stripped into \code{build/install/bin}, with its \code{.caps}.
+\item Add a line for it to the install list, \code{src/servers/restore/install.list}:
+
+\begin{lstlisting}
+touch              bin      save
+\end{lstlisting}
+
+The fields are the program's name, its category (\code{bin} or \code{drivers}: the directory of \code{/rose/install} it is in) and its action.
+\code{save} installs the program in \code{exec} and adds it to the command registry under that name, where petal finds it.
+\code{launch} starts it once at install, as a persistent server.
+Any more fields are flags, such as \code{test\_only} for a program that only a test install installs; the head of the file lists them.
+The list is in the order of the install, which matters for the programs that are launched: \code{exec} comes first, and the keyboard comes before the console.
+\item Build with \code{./clean-build.sh} or \code{make}.
+\code{scripts/check-targets} fails the build if the program isn't built for the user-mode target, and \code{scripts/check-install-list} fails it if the install list and the \code{Makefile} don't name the same programs.
+\end{enumerate}
+
+The build copies the list to \code{/rose/install/list} on the install media, and \code{restore-install} reads it there, for a new system and for an update (\issue{1100}).
+It refuses a line it can't read, says why on the console, and goes on with the next.
+
+\subsection{A Program from Outside Rose}
+\label{_a_program_from_outside_rose}
+
+A program doesn't have to be in Rose's source to be on the install media.
+After building Rose, put the program's stripped executable and its \code{.caps} in \code{build/install/bin}, add its line to \code{build/install/list}, and build the ISO again with \code{make iso}.
+An install, or an update, then installs it like the others.
+The build copies \code{install.list} over \code{build/install/list} again only when the list, its check or the \code{Makefile} changes, so add the line again after that.
+
+\section{Running It on Rose}
+\label{_running_it_on_rose}
+
+There is no network yet, and nothing in a running system installs a program, so a program reaches a Rose system on install media:
+
+\begin{itemize}
+\item \textbf{A new system:} build the ISO (\code{images/rose.iso}) and install from it. The program is installed with the others.
+\item \textbf{An existing system:} boot the ISO and choose \code{Update Rose on hd0} (see Section~\ref{updating}).
+The update keeps the checkpoint, and installs the commands again: \code{exec} keeps a command whose image hasn't changed, retires one that has (\code{exec: new version of NAME}), and installs one it didn't have.
+So an update also adds a new command.
+\end{itemize}
+
+Then run it from petal by its name: \code{touch notes}.
+
+In QEMU, \code{scripts/test-boot} installs and boots the image, and the other \code{scripts/test-*} scripts show how to type at petal and read what it writes.
+
+\section{Ada on Rose Itself: \code{hac}}
+\label{hac}
+
+A small Ada program can also be compiled and run on Rose, without a host: \code{hac} is HAC, the HAC Ada Compiler, built as a Rose command (\issue{1332}).
+HAC compiles a subset of Ada to p-code and runs it in its own virtual machine.
+Its programs use its \code{HAT} package for strings, files and the command line; HAC's own documentation, in \code{src/utilities/hac/hac}, describes the subset.
+
+\begin{lstlisting}
+petal> hac greet.adb Rose
+Hello, Rose, from HAC on Rose
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{The source and its units.} \code{SOURCE} is a main procedure, named as a program names a file (see Section~\ref{_opening_files_by_name}). A unit that it withs is found beside it, as \code{greetings.ads} and \code{greetings.adb} are beside \code{greet.adb}.
+\item \textbf{The program's arguments} are the words after the source. HAC's own options are petal's: \code{-c} compiles without running, and \code{-v 1} or \code{-v 2} reports what HAC does. Put \code{-{}-} before an argument that starts with \code{-}.
+\item \textbf{The directory.} The program reads and writes files in the directory that \code{hac} is given, \code{-d DIRECTORY}, or in the current directory. Its argument is \code{Files.Directory or Files.Writable\_Directory}, so petal passes the widest view it holds: under \code{//home} the program can write, and in \code{//library} or \code{//system} a write raises \code{Use\_Error} in the program.
+\item \textbf{Standard input and output} are the program's, and so is the clock.
+\item \textbf{What fails.} \code{hac} fails if the source doesn't compile, or if the program ends with an exception that it didn't handle; HAC writes the exception and an approximate trace-back first.
+\end{itemize}
+
+What HAC can't do on Rose:
+
+\begin{itemize}
+\item \textbf{\code{delay}} raises \code{Program\_Error}, as it does in any Rose program, until the run-time system has tasking (\issue{363}).
+\item \textbf{\code{Shell\_Execute}} fails: Rose has no shell string to run.
+\item \textbf{Environment variables} don't exist (\adr{0037}): \code{Get\_Env} finds none, and \code{Set\_Env} raises \code{Program\_Error}.
+\item \textbf{The interpreter's stack} holds 100,000 entries, which the fork of HAC fixes so that \code{hac} fits in memory; some large programs need more (\issue{1429}).
+\end{itemize}
+
+HAC's sources are the git submodule \code{src/utilities/hac/hac}, from the \code{rose} branch of the fork blancolioni/hac.
+\code{src/utilities/hac/hac\_rose.gpr} builds them with the userland run-time system, with the command's own main, \code{src/utilities/hac/src/rose-core-hac.adb}, in place of HAC's.
+
+\section{Scheme on Rose: \code{scheme}}
+\label{scheme}
+
+\code{scheme} is a read-eval-print loop for R7RS-small Scheme, in Raven, a Scheme machine written in Ada (\issue{1037}).
+It reads forms at the console, evaluates each one, and writes its value:
+
+\begin{lstlisting}
+petal> scheme
+raven-0.1.0, heap of 1048576 cells
+> (define (square x)
+.   (* x x))
+square
+> (square 12)
+144
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{What is defined stays.} The machine is in \code{scheme}'s memory, which the checkpoints keep, so a \code{scheme} left running survives a restart of Rose with everything defined in it: there is no image file to save. \code{scripts/test-scheme} shows it.
+\item \textbf{Forms.} A form may take several lines, with \code{.} as the prompt until it ends, and a line may hold several forms. The empty list isn't written, since it is what \code{display} and the like give. An error is written, and the loop goes on. Ctrl-C throws away a form that isn't finished, and Ctrl-D on an empty line ends \code{scheme}.
+\item \textbf{Editing and completion.} The loop is a \code{Commands.Interpreter} that \code{scheme} completes with, and then serves (\adr{0063}; \issue{1577}, \issue{1632}). At the petal prompt, petal runs \code{prompt}, the terminal front end, with it, so the line can be edited and Up brings back earlier lines. Tab completes the name before the cursor from the names the top level can write: what has been defined there, and what the libraries imported there give, which Raven's \code{Iterate\_Names} lists.
+\item \textbf{The libraries.} \code{(scheme base)}, \code{(scheme write)}, \code{(scheme cxr)}, \code{(scheme inexact)} and \code{(scheme lazy)} are imported at the start, from \code{//library/language-raven}, which the library role \code{Language.Raven\_Library} gives (\adr{0062}).
+\item \textbf{Limits.} \code{-h CELLS} is the machine's size, of eight bytes a cell, half of them for what is live. \code{-s STEPS} stops a form that takes more of the machine's steps, 10,000,000 unless it is given, so that a loop that never ends gives the prompt back; \code{-s 0} is no limit.
+\item \textbf{A file.} \code{script -{}-interpreter scheme program.scm} gives the lines of \code{program.scm} to the interpreter that \code{scheme} serves, one at a time, and what they write, values too, goes to standard output, or to the file that \code{>} names.
+\code{script} is the script front end, \code{Rose.Script\_Runners}, as a command (\issue{1632}): it stops at the first line that fails, unless \code{-k}, and fails with the line's number, and \code{-e} writes each line after its prompt, before what it writes, as a transcript.
+Petal launches \code{scheme} for it with its defaults, so a form is stopped after 10,000,000 steps; \code{-q}, below, takes options.
+\item \textbf{A program from a pipe.} \code{-q} reads the forms from standard input instead of the console, and writes no prompt and no values, only what the forms write and, on standard error, the errors: \code{cat program.scm | scheme -q}.
+The lines go to the same interpreter through the script front end, \code{Rose.Script\_Runners} (\adr{0063}, \issue{1575}), which sends each line of a stream to \code{Execute}. A form that fails doesn't stop the rest, and \code{scheme} fails if the input ends inside a form, or if a line is longer than 2,000 bytes.
+\end{itemize}
+
+Raven's sources are the git submodule \code{src/library/raven/raven}, built as a library for the userland run-time system by \code{src/library/raven/raven.gpr} (\issue{1510}).
+The command is \code{src/utilities/scheme}; \code{Scheme\_Server} holds the machine and serves the loop, \code{Scheme\_Forms} finds where each typed form ends, and \code{make test-scheme-forms} tests it on the host.
+
+\section{Haskell on Rose: \code{leander}}
+\label{leander}
+
+\code{leander} compiles and runs Haskell with Leander, which compiles Haskell to SKI combinators and runs them in Skit, its combinator machine (\issue{1481}).
+With no arguments it is a read-eval-print loop at the console, read by the terminal front end (\adr{0063}): the line can be edited, Tab completes a name in scope or a command after \code{:}, and \code{:quit} or Ctrl-D on an empty line ends it.
+
+\begin{lstlisting}
+petal> leander
+Prelude> map (* 2) [1, 2, 3]
+[2,4,6]
+Prelude> :quit
+petal> leander -e "sum [1..100]"
+5050
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{An expression.} \code{-e EXPRESSION} evaluates the expression and writes its value.
+\item \textbf{A program.} \code{-{}-main FILE} compiles the module in \code{FILE}, and the modules it imports, and runs its \code{main}, of type \code{IO ()}. Leander wants a module's file named after it: \code{module Hello} is in \code{Hello.hs}.
+\item \textbf{The directory.} The program reads and writes files in the directory that \code{leander} is given, \code{-d DIRECTORY}, or in the current directory, and \code{FILE} is found there. As with \code{hac}, petal passes the widest view it holds, so under \code{//home} the program can write.
+\item \textbf{The library.} The Prelude and the rest of Leander's library are found through \code{//state}, the package state of \code{Language.Leander} over its library (\adr{0060}). They are installed with their compiled images, so they aren't compiled again; a module of the same name in the package state takes the place of the library's.
+\item \textbf{The cache.} \code{-{}-main} keeps the images of the modules it compiles in \code{//cache}, the cache in the package state (\adr{0060}, \issue{1571}), and the next run builds them from their images while their sources, and what they import, are as they were.
+An image is \code{//cache/MODULE/DIGEST.skix}, from a digest of its source's contents, so two \code{Hello.hs} in different directories each have one, and the newest eight of each module are kept.
+Deleting the cache loses nothing but time.
+\item \textbf{Limits and timing.} \code{-c CELLS} is the machine's size, of eight bytes a cell, 262,144 unless it is given. \code{-r} times what is evaluated, and writes the machine's statistics after \code{-{}-main}; in the loop, \code{:report} writes them.
+\item \textbf{What fails.} \code{leander} fails if the expression or the program doesn't compile, or if evaluating it fails; Leander writes why first.
+\end{itemize}
+
+Leander's sources are the git submodule \code{src/library/leander/leander}, built as a library for the userland run-time system by \code{src/library/leander/leander.gpr} (\issue{1482}).
+The command is \code{src/utilities/leander}: its main calls \code{Leander.Run}, as Leander's own driver does, or serves a \code{Leander.Repl} session as a \code{Commands.Interpreter} to the terminal front end, \code{Rose.Line\_Editors}, in the same process (\issue{1578}).
+\code{scripts/test-leander} tests it in QEMU.
+
+\section{Writing a Window: \code{notes}}
+\label{writing-a-window}
+
+A program with a window gets a surface from the display server (see Chapter~\ref{display}): a buffer of pixels that it shares with the display server, and a stream of events.
+Rather than drawing buttons and fields itself, it can describe its window as a page of HTML and CSS, which \code{Rose.UI} loads into a tree of controls, lays out in the surface's size, draws, and runs, as GtkBuilder does with a Glade file (\adr{0066}, \issue{1668}).
+\code{notes}, in \code{src/utilities/notes}, is the example: a list of short notes, with a title field, a text area, a check box, buttons and a canvas for a sketch.
+
+\begin{lstlisting}
+petal> notes
+\end{lstlisting}
+
+\subsection{The page}
+\label{_the_page}
+
+The page is plain HTML, in a strict subset: every element is closed, and an element or attribute outside the subset fails the load, naming the file, the line and the name.
+\code{notes}'s page is \code{library/notes.html}:
+
+\begin{lstlisting}[language=HTML]
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Notes</title>
+<link rel="stylesheet" href="notes.css">
+</head>
+<body>
+<header>Notes</header>
+<main>
+<section class="list">
+<select id="notes" size="8" data-action="pick"></select>
+...
+<input type="text" id="title" data-action="add" maxlength="40" placeholder="A new note">
+<button id="add">Add</button>
+...
+<canvas id="sketch" width="96" height="96"></canvas>
+...
+</main>
+</body>
+</html>
+\end{lstlisting}
+
+The elements are the containers (\code{div}, \code{section}, \code{header}, \code{footer}, \code{nav}, \code{main}), text (\code{p}, \code{h1} to \code{h3}, \code{span}, \code{b}, \code{i}, \code{br}, \code{label}), and the controls: \code{button}, \code{input} of type \code{text}, \code{password}, \code{checkbox} and \code{radio}, \code{textarea}, \code{select} with its \code{option}s, \code{progress}, \code{img}, which shows a QOI image, and \code{canvas}, whose pixels the program draws.
+A page never runs code: \code{onclick} and the other \code{on} attributes are refused.
+A control's \code{data-action}, or its \code{id} if it has none, names the handler that the program connects to it.
+
+\subsection{The stylesheet}
+\label{_the_stylesheet}
+
+The stylesheet, \code{library/notes.css}, is a subset of CSS: selectors by type, class and \code{id}, the descendant and child combinators, and \code{:hover}, \code{:focus}, \code{:active}, \code{:disabled} and \code{:checked}; boxes, \code{display: block} and \code{display: flex}, \code{overflow: auto} with a scroll bar, colours, and \code{cursor}.
+A declaration outside the subset is dropped, with a warning that \code{Warnings} returns.
+
+\begin{lstlisting}[language=CSS]
+body {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+option:checked {
+  color: white;
+  background-color: #8b2252;
+}
+\end{lstlisting}
+
+Below every page is \code{Rose.UI}'s default stylesheet, \code{//library/ui-html/default.css}, which gives each control its look, so a page styles only what it wants to differ.
+\code{body} is as high as what is in it, as in CSS, unless the page makes it the surface's height, as \code{notes} does.
+
+\subsection{The program}
+\label{_the_program}
+
+The program loads the page, connects its handlers by action, and runs the window on its surface:
+
+\begin{lstlisting}[language=Ada]
+The_Window : Rose.UI.Windows.Window;
+...
+The_Window.Load ("//state/notes.html");
+The_Window.Connect ("add", On_Add'Access);
+The_Window.Connect ("pick", On_Pick'Access);
+...
+The_Window.Text_Input ("title").Focus;
+The_Window.Run (Surface);
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{Controls are found by \code{id},} with a function for each kind: \code{Button}, \code{Text\_Input}, \code{Text\_Area}, \code{Check\_Box}, \code{Select\_Box}, \code{Image} and \code{Canvas}, or \code{Element} for any element. An \code{id} that the page doesn't have, or an element of another kind, raises \code{Control\_Error}, so a page and its program can't drift apart without the first run saying so.
+\item \textbf{A handler gets the page, the control and the event:} a click, a change of text, Enter in a field, a toggle, a change of selection, or the pointer or a key on a canvas. \code{notes}'s \code{On\_Add} adds an \code{<option>} to the list with \code{Append\_Html}, chooses it, and empties the title.
+\item \textbf{The program changes controls through the tree:} text, values, \code{disabled}, \code{hidden} and classes. Each change restyles, lays out and draws only what changed, and the window tells the surface with \code{Damage}.
+\item \textbf{\code{Run} reads the surface's events until it is closed.} Tab moves the focus, Enter and Space press buttons, the arrows move in lists and radio groups, and fields and text areas are edited as the terminal edits a line, with \code{Rose.Line\_Editors.Lines}. A program that is a server, and can't wait in a \code{Read}, calls \code{Attach}, then \code{Handle\_Events} after each of its surface's signals.
+\end{itemize}
+
+\subsection{Its files and roles}
+\label{_its_files_and_roles}
+
+\begin{lstlisting}[language=Ada]
+command Rose.Core.Demos.Notes
+  : Screens.Surface_Service, UI.Html_Library, Files.Package_Library
+\end{lstlisting}
+
+\code{Screens.Surface\_Service} is the surface, which petal opens for the command, and releases when it ends.
+\code{UI.Html\_Library} gives \code{Rose.UI}'s own files, as \code{//library/ui-html}, and \code{Files.Package\_Library} the command's package's directory, \code{library/rose-core-demos}, as \code{//state} (\adr{0060}, \adr{0062}).
+The page and the stylesheet are installed there: the top-level \code{Makefile} copies \code{library/notes.html} and \code{library/notes.css} into \code{rose-core-demos}, and the install list names them.
+A page reads only what its program could open itself.
+The project, \code{notes.gpr}, withs \code{src/library/ui/ui.gpr}, which brings \code{Rose.Drawing} too, and the top-level \code{Makefile} builds the library first, with \code{notes: ui-library}.
+
+\subsection{Testing a page}
+\label{_testing_a_page}
+
+\code{Rose.UI} is built for the host as well, so a page can be tested without booting Rose: \code{make test-ui} loads pages, gives them events with \code{Page.Handle}, and checks the controls, the boxes and the pixels that \code{Rose.UI.Pages.Painting} draws.
+It checks that \code{notes.html} loads with no warnings, has every control that \code{notes} looks up, and lays out in a window.
+On Rose, \code{scripts/test-screen} runs \code{notes} and counts the pixels of two colours that only \code{notes.css} uses: the header's, and a chosen note's, which appears when a title and Enter are typed.
+
+\section{Testing on the Host}
+\label{testing-on-the-host}
+
+A command can be built for the host's own Ada run-time system, and run there, so that it can be tested without installing and booting Rose (\issue{1101}).
+Its source doesn't change: \code{idle -{}-target host} generates its spec, main and metadata (see Section~\ref{host-target}), and the host's side of it is in \code{src/library/host}.
+
+\begin{lstlisting}[language=bash]
+$ make -C src/utilities/copy host
+$ src/utilities/copy/build/host/bin/copy notes.txt backup.txt
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{Arguments} are bound as petal binds them, from the command's metadata: options by name (\code{-{}-name=VALUE}, \code{-{}-no-name} for a Boolean, \code{-x} for a short name), then the rest by position, with \code{-{}-} ending the options.
+\code{-{}-help} and \code{-{}-version} write what petal writes.
+A wrong command line exits with status 2, a command that raises \code{Command\_Failed} writes its message after its name on standard error and exits with 1, and one that completes exits with 0.
+\item \textbf{Standard streams} are the process's own.
+\item \textbf{Interface arguments and roles} are host backings: types in \code{Rose.Host} that implement the interfaces' object types over the host's files, streams and clock.
+\code{interfaces/host-backings.txt} lists them.
+A directory that isn't given is the current one, a file is a path, a \code{Transactional\_Writable\_File} is a version, a copy beside the file that \code{Commit} puts in its place (\adr{0026}), and the clock is the host's.
+A backing fails a call by raising \code{Invocation\_Error}, as a client does when its server fails it.
+\end{itemize}
+
+idle refuses, with a message, what the host can't run yet: a command that takes an interface with no backing, a server, a replaceable command, a system cap, an \code{out} argument, or a list of interfaces.
+
+To build a command for the host, its \code{Makefile} includes \code{mk/host.mk}, after its own rules:
+
+\begin{lstlisting}[language=make]
+include $(ROOT)/mk/host.mk
+\end{lstlisting}
+
+\code{make test-host} builds every command that has it, and runs \code{scripts/test-host}, which checks what each one writes, its exit status, and what it leaves in its directory.
+CI runs it before it builds Rose, since it needs only idle.
+
+Code that doesn't use Rose's interfaces can also be tested on its own, with a project that names its plain Ada sources:
+
+\begin{itemize}
+\item \code{Rose.Drawing} and \code{Rose.Drawing.Text} are tested by \code{make test-drawing}, with a project of their own in \code{src/library/drawing/tests}.
+\item The store's block and free maps are tested by \code{make test-store}.
+\item Petal's \code{sudo} decisions are plain Ada, tested by \code{make -C src/utilities/petal test}.
+\item HAC, the HAC Ada Compiler, whose sources are the git submodule \code{src/utilities/hac/hac} (\issue{1332}), is built for the host with \code{src/utilities/hac/hac.gpr} by \code{make test-host}, which runs HAC's own tests with \code{scripts/test-hac}.
+\item \code{Rose.Crypto} is tested against its test vectors in \code{src/tests/crypto}.
+\end{itemize}
+
+\section{Alire}
+\label{_alire}
+
+Rose isn't on Alire, and a program can't be built outside the Rose tree yet: its project names the run-time system, Rose's library and the start file by relative paths.
+idle, which generates the main, is built with \code{alr} (see the README).
+A Rose SDK crate, which a program's \code{alire.toml} would depend on, is \issue{1102}.

@@ -1,0 +1,519 @@
+\chapter{Persistence}
+\label{_persistence}
+
+Rose saves the state of the system in a \emph{checkpoint}, every 30 seconds, and brings it back when it boots.
+A checkpoint is an entry in the checkpoint log, on hd0's log partition.
+Between checkpoints, the changes a process makes stay in memory; nothing is written to the disk until the next checkpoint.
+A restart therefore goes back to the last checkpoint, and what was done since is lost.
+
+\section{What a Checkpoint Saves}
+\label{_what_a_checkpoint_saves}
+
+\subsection{Persistent Processes}
+\label{_persistent_processes}
+
+A checkpoint saves the \emph{persistent} processes: the installed programs, such as \code{exec}, the console, \code{supervisor} and \code{petal}, and the processes they start, except the transient ones (below).
+For each one, it saves the kernel's record of the process, with its capabilities, and the pages of its memory that have changed.
+
+A persistent process is saved unless the kernel can't restore it:
+
+\begin{itemize}
+\item one that is still \code{Starting}, because the server launching it hasn't started it yet, has no entry point, and the launch itself is not saved (\issue{543});
+\item one that is \code{Killed}, because it has exited and is waiting for \code{mem} to end it (\issue{703}).
+\end{itemize}
+
+The boot modules are not persistent, and start afresh on every boot (see Chapter~\ref{_boot_sequence}).
+Those on the \emph{pager path}, which a page fault, a checkpoint or a restore passes through, are \code{mem}, \code{store}, \code{partition}, \code{ata}, \code{log}, \code{checkpoint} and \code{restore}.
+They save the state that persistent processes depend on as data, and are given it back at a restore (\adr{0008}):
+
+\begin{itemize}
+\item the kernel saves its tables: the processes, the interrupts they handle, and the derivation records that their capabilities name (\adr{0001});
+\item \code{store} saves its regions, and where their pages are on the backing store;
+\item \code{mem} saves its record of each persistent process, with its segments.
+\end{itemize}
+
+Their own memory is never part of a checkpoint.
+
+\subsection{Transient Processes}
+\label{_transient_processes}
+
+A program can say that its processes are never saved, with the \code{Transient} aspect of its command (\issue[idle]{127}, \issue{524}).
+\code{login} is transient (\issue{526}), so that the password it reads never reaches the disk.
+
+\begin{itemize}
+\item \textbf{\code{exec} reads it} from the program's metadata, \code{transient true}, and passes it to \code{elf} with each launch.
+\item \textbf{The kernel} doesn't mark the process persistent, as it doesn't a boot module, so a checkpoint skips it.
+\item \textbf{\code{mem} leaves it out of its tables,} and maps the pages of its writable segments as not persistent: they are still read from their regions, but are never written to the log, by a checkpoint or to free memory. They stay in memory for as long as the process runs.
+\item \textbf{Its own bank is transient.} \code{store} saves the flag with the bank, and destroys the bank when it restores a checkpoint. Whatever was launched against it ends too, as when any bank is destroyed.
+\end{itemize}
+
+After a restore, capabilities for the process fail, as for a process that has ended, and a call that a saved process was making to it is made again, and fails.
+
+The process's own pages are all this covers: a password that it sends to another process is in that process's memory too (\issue{1059}).
+
+\subsection{Unsaved Memory}
+\label{_unsaved_memory}
+
+A persistent process can keep part of its memory out of every checkpoint, for something it holds but mustn't keep, such as a password while it is typed (\issue{1132}).
+\code{Rose.Unsaved\_Memory.Allocate} maps a segment that isn't persistent (\code{Segment.Add\_Nonpersistent\_Segment}) in the window \code{D000\_0000} to \code{D100\_0000}, between the shared regions and the stack:
+
+\begin{itemize}
+\item \textbf{Its pages start as zeros,} and \code{mem} maps them as not persistent, as it does a transient process's pages, so they are never written to the log.
+\item \textbf{After a restore they are zeros again.} The segment is restored, but not what it held.
+\item \textbf{They are never paged out,} so the memory is meant to be small.
+\end{itemize}
+
+The consoles keep what is typed there until it is read: they are persistent, and a checkpoint can come while a password is half typed.
+A restore drops what was typed anyway (\issue{523}).
+
+Something that is worked on, not just held, leaves copies on the stack, and so does whatever it calls.
+\code{Rose.Unsaved\_Memory.Stacks.Call} runs a procedure on a stack of its own in unsaved memory, and zeroes and releases the stack when the procedure returns (\issue{1140}).
+Auth hashes passwords this way.
+Otherwise a checkpoint during a hash, which takes about a second in QEMU, would save the HMAC pads from auth's stack, and each pad is the password XORed with a constant.
+
+\subsection{Page Objects}
+\label{_page_objects}
+
+A page object is a page of storage, named by a 64-bit page object id from \code{FF00\_0000\_0000\_0000} to \code{FFFF\_FFFF\_FFFF\_FFFF}.
+The low 56 bits are the page; the top byte marks the id as a page object's.
+
+\code{store} hands out page objects in \emph{regions}, which are ranges of page object ids.
+A region's ids are new, and are never used again, even after the region is released, so a page object id always means the same page (\issue{305}).
+
+A region has no space on a backing store until a page of it is written.
+At a page's first write, \code{store} gives it a page of a backing store, and records where in its \emph{block map}.
+Until then the page reads as zeroes, without a read from the disk (\issue{203}), and writing a page of zeroes gives its space back.
+
+The block map is on the backing stores too (\adr{0038}).
+It is a tree of pages, from a page id to the device page that holds the page, of which \code{store} keeps a few in memory.
+Every page is copy-on-write, whether it holds data or part of the tree: once a checkpoint has been taken, a page is written to new space, not over the old.
+So the root of the tree at a checkpoint names the tree and the data as they were then, and a checkpoint writes only the pages of the tree that changed.
+Space that is freed after a checkpoint isn't used again until a later checkpoint is committed.
+Which pages of a backing store are in use is a bitmap at its start, of which there are two copies, and a checkpoint writes the copy that the last committed checkpoint didn't.
+
+\subsection{Where Memory Lives}
+\label{_where_memory_lives}
+
+The swap partition is \code{store}'s backing store.
+It holds only what is written to a region on purpose:
+
+\begin{itemize}
+\item the images of programs, which the installer, \code{exec} and \code{elf} write;
+\item the pages of a shared segment, which \code{mem} writes back to its region when the last process that maps the page unmaps it, if it was changed (\adr{0025}).
+\end{itemize}
+
+A process's own memory never goes to swap.
+Its pages go to the checkpoint log, which is part of the restored state (\adr{0028}).
+A page that a checkpoint saved, and that hasn't changed since, has a copy in the log that the process's index names (Section~\ref{_the_index}).
+It is \emph{clean}: \code{mem} can drop it, and read it back from the log when the process next faults on it.
+
+\code{mem} keeps a reserve of free pages.
+When fewer than 64 are free, it frees pages until 128 are (\code{Rose.Limits.Reserve\_Low\_Pages} and \code{Reserve\_High\_Pages}), taking, in turn:
+
+\begin{enumerate}
+\item cached pages of read-only segments that nothing maps, which it can read again from their region;
+\item clean pages, which a clock hand finds as it goes round \code{mem}'s page table (\issue{973});
+\item changed pages, which it pages out to the open entry of the log (\issue{974}).
+\end{enumerate}
+
+It passes over the pages of a buffer lent to a call in progress, which the kernel has mapped for the call (\issue{972}).
+
+Changed pages go out in batches of up to seven, which \code{mem} maps side by side, after a listing page that names each one, and appends in one call, \code{Page\_Log.Append\_Batch}.
+Seven, because the kernel shares at most eight pages with a process at once.
+\code{log} tags each page from the listing, and doesn't write the listing itself (see Section~\ref{_the_checkpoint_log}).
+A batch never spans two segments: if the open segment hasn't room for it, \code{log} starts the batch in the next one.
+Nothing is paged out once the log is down to its reserve (see Section~\ref{_cleaning}): changed pages then stay in memory until a checkpoint saves them.
+\code{mem} records where each page went in its \emph{table of changes} (\code{Mem.Change\_Table}).
+A fault looks there before the index, and the next checkpoint writes the table's pages into the index, and empties it.
+
+The table has room for 4,096 pages.
+When it is three quarters full, or \code{log} refuses a batch because a checkpoint is being written, \code{mem} asks the checkpoint server for a checkpoint, without waiting for it.
+A fault that finds no free page, while a checkpoint could still free one, is held until the checkpoint ends, and then served.
+Otherwise the process fails, out of memory.
+
+So a process can hold more memory than the machine has.
+\code{hold\_pages}, which init launches with its self tests, keeps 96 MiB on the 64 MiB machine of the boot tests, and checks every page each time it is restored (\issue{975}).
+
+\section{Taking a Checkpoint}
+\label{_taking_a_checkpoint}
+
+\subsection{Changed Pages}
+\label{_changed_pages}
+
+\code{mem} maps a page of a writable segment read-only at first.
+The first write to it faults, and \code{mem} makes the page writable and adds it to its list of dirty pages (\code{Set\_Writable}; see Chapter~\ref{_memory}).
+A checkpoint saves each dirty page, and makes it read-only again (\code{Set\_Read\_Only}), so that the next write is seen.
+\code{mem} maps such a page with a second spare bit set, \emph{write-tracked}, which lets the kernel see the first write itself while \code{mem} is busy with a checkpoint (see Section~\ref{_checkpoint_mode}).
+
+\emph{Device pages} are an exception.
+A page that the kernel maps straight into a process, such as the VGA text page that \code{vga-console} writes to, is not managed by \code{mem}, so it is not part of a checkpoint.
+The kernel marks such a page as a device page, in a spare bit of its page table entry (\adr{0005}).
+
+\subsection{The Sequence}
+\label{_the_sequence}
+
+\code{checkpoint} takes a checkpoint when its timer fires, every 30 seconds, and when asked through \code{Checkpointer.Take\_Checkpoint}, as \code{init} does at the end of an install (\issue{413}).
+A checkpoint is one entry in the log, which \code{checkpoint} writes in this order (\code{checkpoint-server.adb}):
+
+\begin{enumerate}
+\item The kernel writes a snapshot of its tables into \code{checkpoint}'s buffer, enters checkpoint mode, and tells \code{log} to start an entry.
+If the tables don't fit, the kernel doesn't enter checkpoint mode, there is no checkpoint this time, and \code{mem} keeps its dirty pages for the next one.
+\item \code{checkpoint} appends the kernel's tables to the entry.
+\item \code{store} appends its tables.
+\item \code{mem} appends its dirty pages, then the index pages that they change, then its tables, and then the pages of shared segments, each with its tag.
+It reads each page through the kernel (\code{Copy\_Saved\_Page}), which gives it the page as it was when the checkpoint started.
+It then ends the copying (\code{End\_Page\_Copies}), and marks the pages written meanwhile as dirty.
+\item The kernel tells \code{log} to commit the entry, and leaves checkpoint mode.
+\end{enumerate}
+
+The kernel's tables are a snapshot of the moment the checkpoint started, and the pages must agree with them.
+
+\subsection{Checkpoint Mode}
+\label{_checkpoint_mode}
+
+A checkpoint saves every page as it was when the checkpoint started, since the kernel's tables are a snapshot of that moment.
+Persistent processes go on running while it is written, and the kernel copies a page before a process changes it (\adr{0030}):
+
+\begin{itemize}
+\item \textbf{Changed pages.}
+The kernel write-protects every page that \code{mem} mapped writable for a persistent process, and marks it \emph{checkpoint-read-only}: these are the dirty pages that the checkpoint saves.
+On the first write to one, the kernel copies the page's frame into a frame of a reserve that \code{mem} gave it at start-up, makes the page writable, and lets the write go ahead.
+The process stays on its own frame; the copy is the checkpoint's.
+When \code{mem} saves the page (\code{Copy\_Saved\_Page}), it gets the copy, and the copy goes back to the reserve.
+A page that \code{mem} has already saved needs no copy.
+\item \textbf{Clean pages.}
+A write-tracked page is clean, so it isn't in the checkpoint, and the kernel makes it writable without a copy.
+The kernel lists the pages written either way, and gives the list to \code{mem} when it ends the copying (\code{End\_Page\_Copies}), so that the next checkpoint saves them.
+\item \textbf{Replies.}
+A reply or message to a persistent process goes through the same check before the kernel copies it into the process's invocation record, so the checkpoint keeps the call as it was saved, and the process gets its reply at once.
+\item \textbf{Waiting.}
+A writer waits until \code{mem} ends the copying only if the reserve or the list of written pages is full, or if the page is read-only for another reason, such as a write fault that needs \code{mem}, which is busy.
+The kernel says so in its log, once for each checkpoint.
+\item \textbf{Faults.}
+A process that touches a page that isn't mapped, such as one that nothing has touched since a restore, needs \code{mem} to map it.
+\code{mem} serves such a fault between the pages it saves (\adr{0030}, section 7, as amended by \issue{1336}): \code{Copy\_Saved\_Page} says that a fault waits, and \code{mem} takes it with \code{Next\_Pending\_Fault}.
+It maps the page clean, so the checkpoint that is running doesn't save it.
+A fault on a page that is mapped, or of a shared segment, or that finds no free frame, waits until \code{mem} has saved its pages, since making a page dirty or paging one out would change the pages that the checkpoint is going through.
+\item \textbf{New pages.}
+A page that \code{mem} maps during the checkpoint is not in it: \code{mem} tells the kernel when it fills a frame (\code{Load\_Page}), and leaves such a page dirty for the next checkpoint.
+\end{itemize}
+
+Other pages are never protected: device pages, so that a write to the screen doesn't fault, and the buffers of calls in progress (\issue{314}).
+A device writes memory without going through the page tables, so its DMA buffers must not be persistent pages.
+
+The boot modules go on running, which is what lets \code{checkpoint}, \code{mem}, \code{store}, \code{log}, \code{partition} and \code{ata} write the checkpoint.
+
+\section{The Checkpoint Log}
+\label{_the_checkpoint_log}
+
+\code{log} writes the checkpoint log to the log partition, in 4K pages that it numbers from 0 across the partition, its \emph{log pages} (\code{log-server.adb}; \adr{0064}).
+
+\begin{itemize}
+\item The partition is divided into \emph{segments} of 256 pages, 1 MiB (\code{Rose.Limits.Segment\_Pages}).
+A segment is free, or holds pages of one entry.
+\code{log} writes into one open segment at a time, and takes a free one when it fills.
+\item Segment 0 holds the log's \emph{root}, in two copies, at log pages 0 and 1 (\code{Log.Header}).
+The root has the log's \emph{generation}, a sequence number that goes up at each commit, the place of the last committed entry's header, the oldest entry that can be restored (see Section~\ref{_cleaning}), a bitmap of the free segments, and a checksum.
+\item The first page of every other segment is its \emph{summary}, which gives each of the segment's other 255 pages a \emph{tag} that says what it holds (\code{Rose.Checkpoints.Summary\_Page}):
+a process's page, with \code{mem}'s id for the process and the virtual page;
+an index page, with the process and the slot of its directory;
+a shared page, with its store page;
+a page of the kernel's or \code{mem}'s tables;
+a listing of shared pages;
+an entry's header;
+or nothing, for a page that wasn't written.
+Every append carries its pages' tags, and \code{log} writes a segment's summary when it closes the segment.
+\item An entry is a chain of segments, and its pages are the pages of its segments after their summaries.
+\code{Log\_Reader} numbers them from 1, so a reader doesn't see the segments.
+The entry's header comes after its last page, and has the entry's generation, its sequence number, which is one more than the previous entry's, the place of the previous entry's header, the oldest entry that can be restored once it is committed, and its segments, each with the number of its pages that are the entry's.
+\item At startup, \code{log} reads both copies of the root, and takes the valid one with the higher sequence number.
+It follows the entry headers back from the root's last entry to the oldest that can be restored, and lists those entries for \code{restore} (\code{Log\_Reader.First\_Checkpoint} and \code{Next\_Entry}).
+\item An entry is open from one commit to the next, so that \code{mem} can append pages to it between checkpoints (\adr{0028}).
+\code{log} opens the first entry when it starts or is reset, and the next as soon as one commits.
+The kernel's \code{Create}, when a checkpoint starts, finds the entry already open.
+\item Pages are added with \code{Append}, or by \code{mem} with \code{Page\_Log.Append\_Page}, which returns the page's \emph{log page}: its number within the log partition.
+Between checkpoints, \code{mem} appends each batch that it pages out in one call, \code{Page\_Log.Append\_Batch}, so that a checkpoint can't start in the middle of it.
+\code{Page\_Log.Read\_Page} reads a page back by its log page, from a committed entry or the open one.
+\code{Commit} completes the entry in two writes: first the open segment's summary and the entry's header, then the copy of the root that isn't the newest, which names that header as the last entry and lists the free segments.
+A crash before the root's write leaves the other copy, which names the previous entry, and in which the segments the new entry used are still free; one that cuts the root's write short leaves a copy whose checksum is wrong, and \code{log} takes the other.
+So a crash loses only the entry that was being committed.
+A commit closes the open segment, and the next entry starts in a free one.
+\item \code{log} marks where each checkpoint starts in the open entry.
+If an append fails during a checkpoint, because the log is full, or \code{mem} fails its part with \code{Page\_Log.Fail\_Checkpoint}, \code{Commit} rolls the entry back to the mark.
+The entry stays open with the pages appended before the checkpoint, and the next checkpoint commits them.
+\item Between checkpoints, \code{log} refuses a batch while a checkpoint is being written.
+If an append fails partway through a batch, \code{log} discards the open entry back to the batch's first log page, so the batch is dropped whole, and \code{mem} keeps its pages.
+\item If a write to the disk fails, \code{log} can't tell which pages reached the disk, so \code{Commit} leaves the whole entry out, and the previous entry is still the last.
+\item \code{Reset} starts a new log by adding one to the generation.
+An entry counts only if its generation is the log's, so entries written before a reset are never found again.
+\code{restore-install} resets the log before it installs a system.
+\end{itemize}
+
+The last complete entry that can be restored is the checkpoint that a restore uses.
+
+\subsection{What an Entry Holds}
+\label{_what_an_entry_holds}
+
+An entry holds these parts, in order (\code{Rose.Checkpoints}).
+The summaries' tags say which part each page belongs to.
+
+\begin{longtable}{@{}L{0.28}L{0.69}@{}}
+\caption{Parts of a checkpoint log entry}\\
+\toprule
+\textbf{Part} & \textbf{Contents} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Part} & \textbf{Contents} \\
+\midrule
+\endhead
+Paged-out pages & Pages that \code{mem} paged out between checkpoints, while the entry was open, each tagged with its process and virtual page (\adr{0028}). \\
+Kernel tables & A header page, with the interrupts that persistent processes handle, the next process object id, and the interfaces of the boot set that wrote it; the pages of derivation records; then, for each persistent process, a record page and the pages of its capabilities. A process record holds its object id, state, registers and invocation records, the processes waiting to send to it, its endpoints, and its FPU state. \\
+Store tables & A header page, which names the root of the block map and the copy of the free bitmap that the checkpoint wrote, on the backing stores, and the processes queued to end; a page with the generation of every region and bank slot, 1,023 of each, which the caps to them carry with the slot, so that a cap to one that has gone doesn't reach the next in its slot (\issue{1444}); the regions, each with its range of page object ids, how many of its pages have space, and its bank; then the banks, each with its parent and its limits. What a bank has been charged isn't saved: the storage server works it out again from the regions. \\
+Memory pages & The dirty pages, each tagged with \code{mem}'s id for its process and its virtual page. \\
+Index pages & The pages of each process's index of its pages in the log (\adr{0028}), that this checkpoint changed, each tagged with its process and the slot of its directory that names it. \\
+Memory tables & A header page, which says whether shared pages follow, and whether the processes have an index, then a record for each persistent process: its object id, \code{mem}'s own id for it, its segments, each with its region, and the log page of its index directory, or 0 if the log has none of its pages; then the table of segment usage (see Section~\ref{_cleaning}; \code{Mem\_Table\_Version} 3). \\
+Shared pages & If the memory tables say so: header pages that list the pages of shared segments by page object id, each saved once however many processes map it, then the pages (\adr{0025}). A page that was written back to its region is listed as released, so that a restore uses the region's copy. \\
+\bottomrule
+\end{longtable}
+
+A reader finds the kernel's and \code{mem}'s tables by their tags, with \code{Log\_Reader.Find\_Tables}, which reads the summary of each of the entry's segments (\code{Restore.Entries}).
+The store's tables come through the kernel's log interface too, and follow the kernel's: the tables' own header pages count their pages.
+The pages between the store's tables and \code{mem}'s are the checkpoint's pages and index pages.
+
+\subsection{The Index}
+\label{_the_index}
+
+Each persistent process has an index from its pages to the log pages that hold their latest copies, which is kept in the log itself (\adr{0028}, section 2; \code{Mem.Log\_Index}).
+Its shape follows the i686 page tables:
+
+\begin{itemize}
+\item A process's \emph{index directory} is a page of 1,024 entries, each the log page of an \emph{index leaf}, or 0.
+\item An index leaf is a page of 1,024 entries, one for each page of 4 MiB of the process's address space: the log page of the page's latest copy, or 0 if the log has none.
+Log page 0 is a copy of the log's root, so 0 never names a page of an entry.
+\item \code{mem} keeps only the log page of each process's directory, and saves it in the process's record.
+\end{itemize}
+
+Index pages are never changed in place.
+At each checkpoint, after its dirty pages, \code{mem} writes a new copy of each leaf with a page that the checkpoint saved, and a new copy of the directory of each process with a new leaf.
+A new leaf starts as a copy of the one it replaces, read from the log, so it keeps the pages that didn't change.
+Each append returns the page's log page, which the new leaf records.
+
+If any of \code{mem}'s appends fails, it tells \code{log} to drop the checkpoint's pages (\code{Page\_Log.Fail\_Checkpoint}), and keeps the index it had.
+The pages the checkpoint would have saved stay dirty, so the next checkpoint saves them.
+
+A process that \code{mem} gives a slot to when it is launched starts with no index.
+A restored process starts with the index directory that its record in the checkpoint names.
+
+When a process faults on a page of a writable persistent segment that isn't shared, \code{mem} looks the page up in the process's index.
+If the log has a copy, \code{mem} reads it with \code{Page\_Log.Read\_Page}, rather than from the segment's region, and maps it clean: its copy in the log is still good until the page is written again.
+
+\code{mem} keeps a cache of 32 index pages, by log page, in pages that it manages.
+A lookup that misses it costs up to two more reads of the log, for the directory and the leaf.
+The index pages that a checkpoint writes join the cache once the checkpoint is complete.
+When memory runs short, \code{mem} takes back cached pages of read-only segments first, then index pages.
+
+\code{check-log.py} checks that each entry's index names the copies that reading every entry would find.
+
+\subsection{Cleaning}
+\label{_cleaning}
+
+Every checkpoint adds an entry, so the log would fill unless \code{mem} frees segments as the system runs.
+A segment can only be freed once no page in it is live: once nothing names it, or its live pages have been copied forward.
+Rather than writing, from time to time, one entry with the whole state, which would hold up the persistent processes for as long as the copy takes, \code{mem} cleans a few segments between each pair of checkpoints (\issue{952}; \adr{0064}, sections 5 to 8; \code{Mem.Cleaning}).
+
+\code{mem} keeps a \emph{table of segment usage} (\code{Mem.Segment\_Usage}): for each segment, how many of its pages are live, and the sequence number of the latest entry that wrote to it.
+
+\begin{itemize}
+\item An append adds the new page to its segment's count.
+\item When a checkpoint adds the table of changes to the index, the copy that each page replaces is taken off its segment's count, and so is an index page that is written again.
+\item The table is saved with \code{mem}'s tables in each entry, at 4 bytes a segment, and \code{mem} reads it back from the checkpoint that was restored.
+\item A count can be too high, never too low.
+When a process goes, its pages die, but counting them all down would mean walking its index, so \code{mem} leaves its counts as they are.
+The counts only choose which segment to clean: whether a page is live is decided by the index when cleaning gets to it.
+\end{itemize}
+
+Cleaning works like this:
+
+\begin{itemize}
+\item When \code{log} commits an entry, it opens the next and then tells \code{mem}, with \code{Processes.Memory.Log\_Committed}, which it sends without waiting.
+\code{mem} may be busy and miss it, in which case it cleans after the next commit.
+\item \code{mem} cleans whenever fewer than \code{Rose.Limits.Clean\_Free\_Segments} segments are free, twice the reserve.
+It asks \code{log} how many segments are free, with \code{Page\_Log.Get\_Space}.
+\item It chooses the segment that gives back the most for its cost, as log-structured file systems do: (1 $-$ u) $\times$ age $\div$ (1 + u), where u is the segment's live pages over its 255, and age is how many commits ago it was written.
+A segment full of live pages is never chosen, so cold data, such as the library's files and the install's programs, stays where it is.
+Nor is one that the last committed entry, or the open one, wrote.
+\item It reads the segment's summary, and copies forward the pages that its tags say may be live.
+A process's page is live if the process's index, or the table of changes, still names that log page for it; \code{mem} reads it back from the log and appends it to the open entry, which updates the index as paging out does (\code{Copy\_Forward}).
+An index page is live if a process's committed directory names it; \code{mem} writes it again at the next checkpoint (\code{Mem.Log\_Index.Rewrite}).
+Copying stops when only 4 segments are free, room for a checkpoint's tables and the open segment.
+\item Then it asks \code{log} to free the segment when the next checkpoint commits (\code{Page\_Log.Free\_Segment}).
+\code{log} frees it in that commit's root, so a segment is only written again once the root that frees it is on the disk.
+A checkpoint that doesn't commit forgets the segments it was asked to free, and the next round chooses again.
+\item A round cleans at most 4 segments (\code{Clean\_Segment\_Limit}), unless fewer than the reserve are free: then it cleans until the reserve will be whole again.
+It stops while \code{mem}'s table of changes is half full, so that cleaning never holds up the system for long.
+A segment is cleaned within one round, so where \code{mem} was needn't be saved: after a restore, it chooses again from the restored counts.
+\end{itemize}
+
+The kernel's, the store's and \code{mem}'s tables are complete in every entry, so a commit makes the previous entry's tables dead.
+A shared page that anything maps is in \code{mem}'s memory, and one that nothing maps was written back to its region (\adr{0025}), so \code{mem} doesn't copy shared pages forward: before a checkpoint that frees segments, it marks every saved shared page that has been written again unsaved, so that the checkpoint writes them all again (\code{Prepare\_Checkpoint}).
+
+The log keeps a reserve of \code{Rose.Limits.Log\_Reserve\_Segments} free segments, 39, for checkpoints and cleaning (\issue{1029}):
+
+\begin{lstlisting}
+ceiling ((Max_Dirty_Pages + Checkpoint_Written_Pages + Log_Table_Margin) / 255)
+  + Clean_Margin_Segments + 1
+\end{lstlisting}
+
+That is one checkpoint's dirty pages and tables, room to copy the live pages of the segments being cleaned, and the open segment.
+\code{mem} pages nothing out that would take the log below the reserve, so once the log is that low, a checkpoint's pages are only those in memory, which always fit, and it commits, and frees what cleaning has freed.
+A segment that isn't full of live pages gives back its dead pages whatever entry it belongs to, so the log runs out only when its live pages fill it, which is the log's real limit, as a full disk is a file system's.
+
+An older entry's index or tables can name pages in a segment that has since been freed, and may have been written over.
+So only the entries from the last commit that freed segments can be restored.
+The root and the entry headers record the oldest of them, and \code{log} says which it is with \code{Log\_Reader.First\_Checkpoint}.
+
+\code{scripts/test-log-clean} shrinks the log partition after an install, so that cleaning runs from the first checkpoint, and boots until segments have been taken again out of order, checking that segments full of live pages were never moved.
+\code{scripts/test-log-full} shrinks it until the log goes below its reserve, and checks that segments are freed and used again, and that every checkpoint commits.
+\code{scripts/test-log-crash} makes copies of a disk whose last commit freed segments look as a crash before and after the root's write would have left them, with \code{make-log-crash.py}, and restores each.
+
+\section{Restore}
+\label{_restore}
+
+At boot, \code{restore} looks for a checkpoint: the last complete entry in the checkpoint log, from the log's \code{First\_Checkpoint} on (see Section~\ref{_cleaning}).
+If it finds one, it brings back the persistent processes as they were at that checkpoint, in this order (\code{restore-checkpoints.adb}):
+
+\begin{enumerate}
+\item the storage server's regions and map, through \code{Storage\_Checkpoint};
+\item the derivation records, which the processes' capabilities name;
+\item each process in the kernel, with its capabilities, not yet runnable;
+\item each process in the memory server, with its segments and the log page of its index directory, through \code{Memory\_Restore}, leaving out any process that the kernel didn't save;
+\item the pages of shared segments;
+\item the pages of any buffer that a process was sending in a call still in progress, which \code{mem} reads with \code{Load\_Page}, since the kernel maps them into the server again when it resumes the process;
+\item the interrupts they handle.
+\end{enumerate}
+
+A process's own pages aren't read by \code{restore} (\adr{0028}, section 9).
+\code{mem} reads each one from the log, through the process's index, the first time the process touches it (see Section~\ref{_the_index}).
+So a restore does about the same work however long the log is, and memory fills as the system runs.
+
+Shared pages have no index, so for them \code{restore} reads every entry that can be restored, from \code{First\_Checkpoint} up to the checkpoint, and keeps the newest copy of each: a page that was saved in an older entry and not changed since is only there.
+It follows the entries in the order \code{log} lists them (\code{Log\_Reader.Next\_Entry}), since an entry's segments can be anywhere in the partition.
+It keeps them in a hash table in its heap, sized by a first pass over the same entries that counts the pages they save, so there is no fixed limit on how many window buffers a restore can load (\issue{1694}).
+Cleaning keeps this short: the checkpoint that frees segments saves every written shared page again, and starts the entries that can be restored.
+
+A checkpoint whose memory tables don't have \code{Mem\_Has\_Index}, written before the index (\issue{949}), isn't restored.
+
+When \code{init} has started the last boot modules and replied, \code{restore} resumes the processes (see Section~\ref{restore-boot}).
+A restored process continues from where it was.
+
+If there is no checkpoint, or it cannot be restored, the boot disk's \code{restore} says that there is no system on the disk, and the install media's \code{restore-install} starts a new log and installs the system.
+
+\subsection{Blocked Calls}
+\label{restore-blocked-calls}
+
+A process that was blocked in a system call when the checkpoint was taken can't simply carry on: the boot that saved its state is gone.
+When \code{restore} resumes it, the kernel decides from what it was waiting for (\adr{0004}, section 4; \issue{519}):
+
+\begin{itemize}
+\item \textbf{A receive, or a call to a boot module or the kernel.}
+It makes the call again.
+A boot module starts fresh at each boot, so it has no record of the call.
+\item \textbf{A call that a restored server had not received yet.}
+The checkpoint holds the server's list of waiting callers.
+The caller makes the call again, and the kernel deletes the reply cap that the server already had for it.
+\item \textbf{A call that a restored server had received.}
+The server holds a reply cap for the caller, and may be working on the request or holding it, as \code{vga-console} holds a \code{Read} until a line is typed.
+The caller goes on waiting, and the server's reply resumes it, as before the restart.
+If the call carries a buffer, the kernel maps it into the server's shared slots again, where the server's request expects it.
+The checkpoint holds the slots, and \code{restore} has mapped the caller's pages before it resumes anything.
+\item \textbf{A call that a restored server had received from a process that wasn't restored}, such as a transient one (\issue{524}).
+Nothing waits for the reply, and the caller's buffer is gone.
+The kernel deletes the server's reply cap for it, and names that cap in the server's restore notice, which comes before any other message.
+\code{Rose.Server} then forgets the request it was holding, before a new call could be given the same cap number (\issue{1114}).
+As a backstop, a shared slot that no caller has lent maps the server's own invocation page, not nothing.
+A server whose code is older than this, which still answers the held request, writes into its own page instead of faulting, and its reply goes nowhere.
+\end{itemize}
+
+So a call is handled once: a launch isn't sent twice, and a server's held request is still the caller's call.
+Each decision is in the kernel log, as \code{restore: waits for reply from} or \code{restore: makes its call again}.
+
+A queued message that is a call is restored with its process, so that its caller isn't left waiting.
+Anything else that was queued, such as an interrupt, belongs to the boot before the restart, and is dropped.
+
+\subsection{Telling a Process It Has Been Restored}
+\label{restore-notification}
+
+Most processes need nothing more: everything they depend on was restored with them.
+Some depend on state that a checkpoint cannot hold:
+
+\begin{itemize}
+\item \textbf{hardware}, since a reboot resets devices, so a driver's device is no longer set up the way the driver left it;
+\item \textbf{direct mappings}, such as the VGA text page, which the kernel maps straight into a process and which the memory server does not track, so the restored process no longer has it;
+\item \textbf{the screen}, which shows the messages of the boot that did the restore.
+\end{itemize}
+
+Such a process implements the \code{Restorable} interface (\adr{0004}):
+
+\begin{lstlisting}[language=Ada]
+interface Restorable is
+   procedure Restored;
+end Restorable;
+\end{lstlisting}
+
+\begin{itemize}
+\item When \code{restore} resumes a process, the kernel looks for its \code{Restorable.Restored} endpoint.
+If it has one, the kernel sets the process's \code{Restore\_Notice} flag.
+\item The next time the process receives, on any endpoint, the kernel clears the flag and sends it \code{Restored}, before any queued message or waiting sender.
+The message comes from the kernel, and has no reply cap.
+\item The notice comes once for each restore.
+If a checkpoint is taken while it is still pending, the flag is saved with the process, and a restore from that checkpoint sets it again.
+\item A process that was blocked in a call receives the notice at its next receive, after the call returns (see Section~\ref{restore-blocked-calls}).
+\end{itemize}
+
+\code{vga-console} is the first process to use it: when it is told that it has been restored, it maps the VGA page again and redraws the screen as it was at the checkpoint (see Chapter~\ref{_servers}).
+
+\section{Drive Layout}
+\label{_drive_layout}
+
+hd0 has a GPT partition table, with a protective MBR, and four partitions, each starting on a 1 MiB boundary (\issue{354}).
+\code{scan} creates them on a blank disk (see Table~\ref{boot-modules}).
+
+\begin{longtable}{@{}L{0.21}L{0.21}L{0.52}@{}}
+\caption{Partitions of the system disk}\\
+\toprule
+\textbf{Partition} & \textbf{Size} & \textbf{Contents} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Partition} & \textbf{Size} & \textbf{Contents} \\
+\midrule
+\endhead
+\code{bios-boot} & 1 MiB & GRUB's \code{core.img}. \\
+\code{rose-boot} & 16 MiB & An EFI System Partition with a FAT file system: GRUB's menu and modules, and two boot sets, each a kernel and the boot disk's boot modules (see Section~\ref{boot-sets}). \\
+\code{rose-swap} & Half of the rest & \code{store}'s backing store, in 4K blocks, which \code{store} gives to regions as their pages are written. \\
+\code{rose-log} & The rest & The checkpoint log, which \code{log} writes in 4K pages, in segments of 1 MiB (see Section~\ref{_the_checkpoint_log}). \\
+\bottomrule
+\end{longtable}
+
+\code{restore-install} writes GRUB to block 0 and the two boot partitions, so that the disk boots without the install media (\issue{322}; see Section~\ref{writing-the-boot-loader}).
+From then on, GRUB boots from \code{rose-boot}, and the boot disk's \code{restore} restores the last checkpoint.
+If there is none, it says that there is no system on the disk, and the install media's \code{restore-install} installs one (see Table~\ref{boot-variants}).
+
+\section{Future Work}
+\label{_future_work}
+
+\begin{itemize}
+\item \textbf{Fixed tables in boot modules.}
+\code{mem}'s table of changes (4,096) is sized when it is built, and taken from the memory that the kernel sets aside for boot modules, as are the store's tables.
+Its table of mapped pages is sized when it starts, at twice its physical pages, and taken from its own memory (\issue{998}).
+\adr{0039} (proposed) looks at moving such state out of the boot modules.
+\item \textbf{Persistent servers} (\adr{0008}, proposed).
+\code{elf}, \code{pci} and \code{timer} are still boot modules, so the state that persistent processes keep in them, such as pending timeouts, is lost at a restore.
+The boot modules' cap set server, \code{bootcaps}, ends once boot is done, and persistent processes have their own, the \code{caps} driver, which is installed and restored (\issue{825}).
+\adr{0008} proposes installing them as persistent processes, and loading only the pager path on a boot from the disk.
+\item \textbf{The segmented log's open questions} (\adr{0064}).
+Whether 256 pages is the right size for a segment, and whether a commit has to close its segment, which leaves the rest of it unused.
+An index for shared pages would let \code{restore} read only the last entry, and spare a checkpoint that frees segments from saving every written shared page again.
+And the pages of a process that has gone stay counted until cleaning finds them dead, which \code{mem} could count down when it is idle.
+\end{itemize}

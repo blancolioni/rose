@@ -1,0 +1,505 @@
+\chapter{Boot Sequence}
+\label{_boot_sequence}
+
+\section{Overview}
+\label{_overview_2}
+
+Rose boots in one of two ways: from the install media, or from the boot disk, hd0.
+It needs a machine with at least 64 MB of memory, which is what the boot tests give QEMU and Bochs (\issue{1345}).
+In both, GRUB loads the kernel and the boot modules, and the kernel starts the first boot module, \code{init}, which starts the others in a fixed order.
+The \code{restore} server then restores the system from its last checkpoint, if there is one.
+\code{init} starts the checkpoint server.
+If this boot installed a new system, it launches the console supervisor, takes the new system's first checkpoint, and restarts the machine, which then boots from hd0 (\issue{413}).
+Otherwise it exits.
+
+The two boots differ in their boot modules and in what they do when there is no checkpoint to restore (\issue{373}):
+
+\begin{longtable}{@{}L{0.13}L{0.40}L{0.40}@{}}
+\caption{The two boots}\label{boot-variants}\\
+\toprule
+\textbf{} & \textbf{Install media} & \textbf{Boot disk} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{} & \textbf{Install media} & \textbf{Boot disk} \\
+\midrule
+\endhead
+GRUB menu & \code{boot/iso/grub/grub.cfg}, on the ISO & \code{boot/hd0/grub.cfg}, on the boot partition, \code{rose-boot}, which shows the entries of the current boot set's own menu, \code{boot/hd0/menu.cfg} (see Section~\ref{boot-sets}) \\
+Modules & 15: \code{init-install}, \code{restore-install}, \code{isofs}, and the 12 that both boots load & 14: \code{init}, \code{restore}, and the 12 that both boots load \\
+A checkpoint on hd0 & Restored & Restored \\
+A checkpoint on hd0 that this boot set can't read & \code{restore} says why, and the system stays idle: nothing is installed over it & \code{restore} says why, and the system stays idle \\
+No checkpoint on hd0 & A new system is installed from the install media, and GRUB is written to hd0 (see Section~\ref{first-boot}) & \code{init} says ``no system on this disk; boot the install media'', and the system stays idle \\
+\bottomrule
+\end{longtable}
+
+Both menus are drawn over the rose splash, and each entry names the version it boots, from \code{Rose.Version}: ``Install Rose 0.4.1 (genki)'' on the install media, and ``Rose 0.4.1 (genki)'' on the boot disk.
+The default entry keeps the framebuffer that GRUB sets up, so the console is on the screen's surface (see Chapter~\ref{_servers}).
+The ``trace launches'' entry and the last entry, ``text mode'', keep the VGA text mode, with \code{gfxpayload=text}: the boot tests choose the last one, since they read the VGA text page, and so can a machine whose framebuffer doesn't work.
+With a framebuffer, the screen is blank until the console starts, and then it shows the early messages (see Section~\ref{handing-over-the-console}).
+
+The boot sequence is described in \code{src/servers/init/boot.yaml} (\issue{374}).
+The build turns it into the Ada package \code{Init.Boot} with \code{scripts/make-init}, and writes from it the \code{module2} lines of the install media's menu and of the boot set's menu.
+The boot description names each boot module, the object id it is launched with, its priority, the capabilities it is given and the endpoints \code{init} keeps from it.
+The few steps that aren't wiring, such as launching the partition servers, are written by hand in \code{Init.Boot\_Steps}.
+What \code{init} does after the boot servers, installing a new system and launching the shell, is in \code{src/servers/init/src/init-run.adb}.
+
+\section{The Kernel}
+\label{_the_kernel}
+
+GRUB loads the kernel with multiboot 2, together with the boot modules.
+The kernel checks the modules against its own list for each boot, in \code{src/kernel/modules/rose-kernel-modules-init.adb}: the first module's name, \code{init-install} or \code{init}, says which list applies.
+If they don't match, the kernel stops with a panic, because \code{init} launches boot modules by their position.
+
+The kernel sets up the console, the memory map, its heap, the page table and the process table, then creates the \code{init} process.
+The idle process has object id 1, and \code{init} has object id 2.
+The kernel then switches its log output to the serial port and starts the clock.
+
+\code{init} starts with a fixed set of 34 capabilities, at the indices given in \code{Rose.Init\_Capabilities} (\issue{115}):
+
+\begin{itemize}
+\item the boot capability, for launching boot modules, and create-process, for \code{elf};
+\item capabilities for creating endpoints and signal caps, deriving, deleting and rescinding caps, and exiting;
+\item the memory map: reserving memory, counting and getting memory regions, and page-on;
+\item the clock: set-timeout and get-ticks;
+\item checkpoints and restore: enter and leave checkpoint, start-log, and restore-process, resume-process, restore-interrupt and restore-derivations;
+\item replacing a running process: hold-calls, release-calls, swap-processes and process-state (\adr{0032}, \issue{862}), which init gives to \code{mem};
+\item restored-endpoint, which makes an endpoint cap to a restored process, so that the update boot can call the restored \code{exec} and command registry (\issue{829}); only \code{restore-install} gets it;
+\item restarting the machine, trace events, and writing the system image;
+\item six \emph{root capabilities}, for I/O ports, interrupts, device pages, device ranges, DMA ranges and boot tags.
+\end{itemize}
+
+A root capability makes capabilities for hardware.
+Given a range of ports, an interrupt vector, a physical page, a range of physical pages or a multiboot2 tag type, it replies with a capability for just that, with less authority than its own; none of the capabilities it makes can make others.
+The device-page, device-range and DMA-range roots refuse a page that is RAM.
+A device page is mapped at its own address, and a device range at an address its holder chooses in the device window, \code{E000\_0000} to \code{EF00\_0000}.
+A DMA range is a run of pages in the first megabyte, mapped at their own addresses, so that its holder knows their physical addresses and can give them to a device (see Section~\ref{dma-pages}).
+A boot tag capability reads that tag from what the boot loader reported, such as the framebuffer's address and geometry.
+
+\section{\code{init}}
+\label{_init}
+
+\code{init} gives each program the hardware it needs from its root capabilities, through \code{Init.Grants}.
+It records which program each port, interrupt and device page has gone to, and refuses it to any other.
+The framebuffer's pages are recorded as device pages, so a program that has the framebuffer has all of them.
+A boot server is recorded by its object id, and an installed program by a number \code{init} gives it.
+The boot console's screen and cursor ports are given to nobody, so they are not recorded, because the persistent console takes the screen over from the boot console (see Section~\ref{handing-over-the-console}).
+
+Each boot module is launched with an object id, a priority, a capability for creating endpoints, and its own capabilities.
+The launch replies with a copy capability for the new process, which \code{init} uses to copy the endpoints it needs from the module, such as the console's \code{Writer}.
+
+An invocation carries at most four capabilities, and most modules need more, so they receive their capabilities in a cap set.
+The boot modules' cap set server, \code{bootcaps}, is therefore the first module \code{init} starts.
+It receives its capabilities directly in the launch invocation, which has room for three besides the one for creating endpoints, and it needs only one, to exit; \code{scripts/make-init} refuses a launch without a cap set that has more.
+Every later module, the console included, receives a single cap set, reads its capabilities from it by index at startup, and then deletes its capability to the set.
+\code{init} deletes its own capabilities to each set once the module is launched.
+\code{bootcaps} starts before the console, so it has no console to write to.
+
+Once boot is done, after its last launch, \code{init} releases \code{bootcaps} through its \code{Resource} interface, and \code{bootcaps} exits, taking every set with it.
+On a boot from the disk, that is after \code{checkpoint}; on the install media, after \code{supervisor}.
+A set holds at most 30 capabilities, and takes no more; there are 100 sets, and \code{init} gets the null capability when they run out.
+Persistent processes have their own cap set server (\issue{825}).
+
+\section{Boot Modules}
+\label{_boot_modules}
+
+Every boot server has a fixed object id (\issue{372}).
+A process that holds a cap to a boot server holds its object id, so the id has to be the same on every boot, whichever boot it is and whichever modules it loads.
+
+\begin{longtable}{@{}L{0.09}L{0.18}L{0.36}L{0.27}@{}}
+\caption{Boot servers, in the order \code{init} starts them}\label{boot-modules}\\
+\toprule
+\textbf{Id} & \textbf{Server} & \textbf{Receives} & \textbf{Provides to \code{init}} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Id} & \textbf{Server} & \textbf{Receives} & \textbf{Provides to \code{init}} \\
+\midrule
+\endhead
+3 & \code{console} & The text buffer at \code{B8000}, as a device page; cursor ports \code{3D4} and \code{3D5} & \code{Writer} and \code{Output\_Redirect} \\
+14 & \code{bootcaps} & The console and the exit capability & \code{Constructor}, for creating cap sets, and \code{Resource}, to end it once boot is done \\
+4 & \code{mem} & Memory region queries, page-on, trace & \code{Memory}, its \code{Checkpoint} endpoint, and \code{Memory\_Restore} \\
+13 & \code{timer} & The kernel's set-timeout and get-ticks & \code{Set\_Timer} \\
+5 & \code{pci} & PCI configuration ports \code{CF8} and \code{CFC} & \code{Devices.PCI\_Bus} \\
+6 & \code{ata} & Ports \code{1F0}--\code{1F7} and \code{3F6}, IRQs 46 and 47, PCI, the timer & Block devices: hd0, the system disk, and on the install media hd1, the install media \\
+7 & \code{store} & The console, trace & \code{Store}, \code{Add\_Backing\_Store} and \code{Storage\_Checkpoint} \\
+12 & \code{elf} & Create-process, \code{Memory}, rescind, trace & \code{Executable.Launch} and \code{Launch\_Command} \\
+10 & \code{scan} & hd0, the exit capability & \code{Partitions} \\
+11 & \code{partition} & hd0, and the swap partition's start, bound and block size & The swap partition's \code{Block\_Array}, with 4096-byte blocks \\
+17 & \code{partition} & The same, for the log partition & The log partition's \code{Block\_Array}, with 512-byte blocks \\
+18 & \code{partition} & Install media only: hd0's block 0 & \code{Block\_Array}, for writing the MBR \\
+19 & \code{partition} & Install media only: the BIOS boot partition & \code{Block\_Array} \\
+20 & \code{partition} & Install media only: the boot partition & \code{Block\_Array}, with 4096-byte blocks \\
+8 & \code{isofs} & Install media only: hd1 & The install media's root directory \\
+16 & \code{log} & The kernel's start-log capability & \code{Add\_Log\_Device}, \code{Append}, \code{Log\_Reader}, and \code{Reset} \\
+9 & \code{restore} or \code{restore-install} & The swap and log partitions, \code{Add\_Backing\_Store}, \code{init}'s install endpoint, the log's \code{Add\_Log\_Device} and \code{Log\_Reader}, and the capabilities for restoring: the kernel's restore-process, resume-process and restore-interrupt, \code{Storage\_Checkpoint} and \code{Memory\_Restore}, and the exit capability. \code{restore-install} also receives the install media, the log's \code{Reset}, the three partition servers for the boot loader, and, to ask before erasing hd0, the timer, the keyboard controller's status and data ports, and the boot loader's command line tag, restored-endpoint, for calling the restored \code{exec} and command registry on the update boot (\issue{829}), mem's \code{Replacer}, for replacing the restored servers (\issue{830}), and create-signal, for the signal capability that the timer invokes (\issue{1073}) & (see Section~\ref{restore-server}) \\
+15 & \code{checkpoint} & The timer, enter and leave checkpoint, \code{Memory.Checkpoint}, log append, \code{Storage\_Checkpoint}, checkpoint-hold, the log's \code{Last\_Entry}, and create-signal, for the signal capability that the timer invokes (\issue{1073}) & -- \\
+\bottomrule
+\end{longtable}
+
+\code{init} launches the partition servers from the partitions that \code{scan} finds on hd0, using only the first of each type.
+On a blank disk, \code{scan} first creates the partitions:
+
+\begin{itemize}
+\item \code{bios-boot}, 1 MiB, which holds GRUB's \code{core.img};
+\item \code{rose-boot}, a 16 MiB EFI System Partition with a FAT file system, which holds GRUB's menu and modules, the kernel and the boot disk's boot modules;
+\item \code{rose-swap} and \code{rose-log}, which share the rest of the disk equally.
+\end{itemize}
+
+\code{checkpoint} is launched last, after \code{restore} has finished.
+
+GRUB loads the modules in a different order, given by the \code{modules} list in \code{boot.yaml}: \code{init} first, then \code{console}, \code{mem}, \code{pci}, \code{ata}, \code{store}, \code{isofs} on the install media, \code{restore}, \code{scan}, \code{partition}, \code{elf}, \code{timer}, \code{bootcaps}, \code{checkpoint} and \code{log}.
+\code{partition} is loaded once, and launched once for each partition server.
+
+\section{\code{restore}}
+\label{restore-server}
+
+Both \code{restore} servers start the same way:
+
+\begin{enumerate}
+\item They add the log partition to \code{log}, so that the checkpoint log can be read.
+\item They look for a checkpoint: the last complete entry in the checkpoint log.
+\item They add the swap partition to \code{store} as backing storage, which both a restore and an install need.
+\item If there is a checkpoint, they restore it (see Section~\ref{restore-boot}).
+\end{enumerate}
+
+What happens if there is no checkpoint, or it cannot be restored, depends on the boot:
+
+\begin{itemize}
+\item The boot disk's \code{restore} says ``no system on this disk'' and tells \code{init}, which stops (see Table~\ref{boot-variants}).
+\item The install media's \code{restore-install} installs a new system (see Section~\ref{first-boot}).
+\end{itemize}
+
+Either way, it finally tells \code{init} that it has finished, and whether it restored a checkpoint.
+
+\section{First Boot}
+\label{first-boot}
+
+A new system is installed when the install media boots on a disk with no checkpoint.
+\code{restore-install} starts a new checkpoint log, so that the entries of an old system are never mixed with the new one's.
+It then reads the install media through \code{isofs}, and installs each program on it by sending it to \code{init}'s install endpoint:
+
+\begin{itemize}
+\item the drivers \code{exec}, \code{ps2} (the keyboard and the mouse), the console, \code{command} and \code{clock}, which are launched. With a framebuffer that it can use, the console is \code{surface-console}, after the \code{screen} driver, which takes the keyboard; without one, it is \code{vga-console}, and reads the keyboard itself. \code{init} skips the programs that don't fit, and gives \code{restore-install} no caps for them;
+\item the file and directory servers \code{file} and \code{directory}, which are saved, and launched once for each file or directory;
+\item the commands \code{echo}, \code{list}, \code{cat}, \code{touch}, \code{mkdir}, \code{clear}, \code{user}, \code{auth}, \code{run\_self\_tests} and \code{petal}, which are saved in the command registry.
+\end{itemize}
+
+\code{init} serves the install endpoint while \code{restore-install} runs.
+The first program installed is \code{exec}, which installs every later program.
+The second is \code{ps2}, whose keyboard the console reads.
+The third is the persistent console and terminal (see Chapter~\ref{_servers}): \code{vga-console}, or \code{screen} and then \code{surface-console} with a framebuffer. Then comes \code{command}, the command registry, whose \code{Find} operation \code{init} keeps.
+Once the console is running, \code{restore-install} sends \code{init} its input stream and its \code{Terminal}.
+
+Each program on the install media comes with a list of the capabilities it asks for, such as \code{create-endpoint}, \code{register-interrupt 33} or \code{port-in-8 96}.
+\code{init} grants each request that its policy allows, and leaves out the rest:
+
+\begin{itemize}
+\item any program may have \code{create-endpoint}, and \code{create-signal}, which makes signal capabilities for its own signal bits (see Section~\ref{signals});
+\item only drivers, the programs in the install media's \code{drivers} directory, may have the others: deleting and rescinding caps, the kernel's tick count (\code{get-ticks}), the timer's \code{Set\_Timer} (\code{timer}), interrupts, ports and device pages, \code{device-pages FIRST COUNT} (one capability for a DMA range; see Section~\ref{dma-pages}), a PCI device and its hardware (see Section~\ref{pci-devices}), \code{framebuffer} (the boot loader's linear framebuffer, if it gave one), \code{boot-tag 8} (the framebuffer's geometry), and \code{bank PAGES REGIONS} (a bank of its own under the root bank, with those limits, which must not be zero; see \adr{0014});
+\item hardware that another program already has is refused (see Section~\ref{_init}).
+\end{itemize}
+
+A number in a request is decimal, or hexadecimal after \code{0x}.
+
+\subsection{DMA pages}
+\label{dma-pages}
+
+A device that reads and writes memory by itself, such as a network card, has to be told the physical addresses of its buffers.
+The process that owns it gets them from low memory, which \code{init} reserves for devices at every boot (\code{1000} to \code{9F000}), so \code{mem} never has them and no checkpoint saves them.
+
+\begin{itemize}
+\item \textbf{The process asks for a run of pages} with \code{device-pages FIRST COUNT} in its list of capabilities, giving page numbers.
+For example, \code{device-pages 16 16} asks for the 64 KiB at \code{10000}.
+\code{init} records the pages as the program's, as it does a device page, and gives it one capability for the whole run.
+\item \textbf{Invoking the capability maps the pages at their own addresses,} writable and not executable, so an address in them is also the address to give the device.
+\item \textbf{The program's image must not be at those addresses.}
+A program is linked at address 0 unless its linker script says otherwise, so a program with DMA pages starts its image at \code{100000}, the first megabyte's end, and asserts it, as \code{vga-console} does for its text page.
+\item \textbf{The mappings and the contents don't survive a restore.}
+The process maps the pages again in \code{Restored}, and sets its device up again, which it has to do anyway: the device has been reset.
+\item \textbf{The pages are never persistent.}
+A device writes them without going through the page tables, so \code{mem} could neither protect nor copy them during a checkpoint (\adr{0030}).
+\end{itemize}
+
+The pool is less than 640 KiB, and which program has which pages is written in each program's list, or for a boot server, in \code{boot.yaml}: \code{ata} has \code{20} to \code{30} (\issue{1233}).
+A general allocator, for RAM above the first megabyte, is \issue{1201}.
+
+\subsection{PCI devices}
+\label{pci-devices}
+
+A driver for a PCI device asks for the device, and then for its hardware (\issue{292}):
+
+\begin{lstlisting}
+pci-device 0x1AF4 0x1000 0   # the first virtio network card
+pci-port-in-8 0              # its BAR 0, as 8-bit input ports
+pci-port-out-32 0            # and as 32-bit output ports
+pci-interrupt                # its interrupt
+\end{lstlisting}
+
+\begin{itemize}
+\item \code{pci-device VENDOR DEVICE INDEX} gives the \code{Devices.PCI\_Device} of the INDEXth device with those ids, counting from 0, and records it as the driver's.
+\item \code{pci-port-in-N BAR} and \code{pci-port-out-N BAR}, where N is 8, 16 or 32, give a port capability for every port of that I/O BAR of the device, of that size and direction.
+\item \code{pci-interrupt} gives a capability for the device's interrupt.
+\end{itemize}
+
+The ports and the interrupt are granted as \code{port-in-8} and \code{register-interrupt} are, so another program can't have them, and they are for the device that the last \code{pci-device} request gave.
+The firmware assigns the BARs, and they are granted at the install, so a driver depends on the firmware assigning the same ones at every boot, as QEMU's does.
+An interrupt line can be shared between devices, but an interrupt is granted to one program.
+
+\subsection{Handing over the console}
+\label{handing-over-the-console}
+
+Until \code{vga-console} is running, everything writes to the boot console, \code{console}, which is a boot module and not persistent.
+When \code{restore-install} has launched \code{vga-console}, it sends \code{init} the new console's \code{Writer}, and \code{init}:
+
+\begin{enumerate}
+\item tells the boot console to send everything it is given on to the new console, through \code{Output\_Redirect};
+\item tells \code{exec} to use the new console as the standard output of the programs it launches, and for its own output, through \code{Exec.Set\_Standard\_Output};
+\item uses the new console itself, as the standard output of everything it installs or launches from then on.
+\end{enumerate}
+
+The boot console passes its output on, rather than stopping, because boot modules and \code{restore-install} still hold caps to it.
+
+With a framebuffer, the VGA text page isn't on the screen, so nothing that was written before the handover has been seen (\issue{654}).
+The kernel doesn't draw its status line, and the boot console writes to the serial port instead, and keeps a copy of the last 16 KB.
+When it is told to send its output on, it first sends its copy, so the new console shows the boot from the start.
+If the copy overflowed, it starts with ``[earlier boot output dropped]''.
+Both learn that there is a framebuffer from the boot loader's framebuffer tag.
+
+\label{serial-console}%
+The last entry of each menu, on the install media and on the boot disk, is a text mode one with \code{serial-console} on the kernel's command line (\issue{904}).
+With it, every console also copies what it writes to the second serial port, COM2: the boot console, and then the persistent console, which reads the command line again whenever it is restored, so each boot's entry decides.
+Escape sequences are left out, so the copy is plain text, and the kernel's log stays on COM1, so the two never mix.
+The boot tests choose that entry, and read every result from QEMU's file for COM2 rather than from the screen, which scrolls past lines between two looks at it.
+Without the argument, nothing is copied: a serial port takes about 11 KB a second, which would slow every redraw.
+
+\subsection{Writing the boot loader}
+\label{writing-the-boot-loader}
+
+When the programs are installed, \code{restore-install} writes GRUB to hd0, so that the disk boots without the install media (\issue{322}).
+The build makes the files for it with \code{scripts/make-boot-disk}, and puts them on the install media in \code{/rose/install/boot}:
+
+\begin{longtable}{@{}L{0.13}L{0.27}L{0.53}@{}}
+\caption{Boot loader files on the install media}\\
+\toprule
+\textbf{File} & \textbf{Written to} & \textbf{Holds} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{File} & \textbf{Written to} & \textbf{Holds} \\
+\midrule
+\endhead
+\code{boot.img} & hd0's block 0, the MBR & GRUB's first stage, which loads \code{core.img}. Only the boot code, the first 440 bytes, is written: the rest of the block holds the protective MBR's partition entry and signature, which the partition table needs. \\
+\code{core.img} & \code{bios-boot} & GRUB's second stage, which reads the boot partition \\
+\code{boot.fat} & \code{rose-boot} & The FAT file system: GRUB's menu and modules, and two slots for boot sets, the first with this build's (see Section~\ref{boot-sets}) \\
+\code{boot-set.tar} & A slot of \code{rose-boot}, by an update & This build's boot set: the kernel, the boot disk's boot modules, and their menu entries \\
+\code{grub-a.cfg}, \code{grub-b.cfg} & \code{rose-boot}'s menu, by an update & The menu with this build's set in slot \code{a} or \code{b}, and an entry for the previous set in the other \\
+\bottomrule
+\end{longtable}
+
+A new install writes the first three through the install media's three extra partition servers.
+A file that is missing, or doesn't fit its partition, is reported and left out.
+An update writes only a slot and the menu (see Section~\ref{updating}).
+
+\subsection{Boot sets}
+\label{boot-sets}
+
+The boot partition holds two boot sets (\issue{828}, \adr{0031}).
+Each is a tar file, \code{/boot/a.tar} and \code{/boot/b.tar}, of a fixed 3 MiB: the kernel, the boot disk's boot modules, and \code{menu.cfg}, the set's own GRUB entries, from \code{boot/hd0/menu.cfg}.
+The paths in \code{menu.cfg} are in the tar, so a set's entries load that set's own modules, whatever the other set has.
+
+The partition's menu, \code{/boot/grub/grub.cfg}, from \code{boot/hd0/grub.cfg}, opens the current set with GRUB's \code{loopback} and \code{tar}, and shows its entries.
+Its first line names the current set and its version, such as \code{\# rose-boot-set b 0.4.1 (genki)}.
+After an update, it has one more entry, \code{Previous: Rose} and the version of the other set, which opens that set's menu.
+
+An update changes the boot partition without a FAT writer.
+\code{make-boot-disk} places the two slots and the menu so that each is contiguous and starts on a 4096-byte block of the partition server, with \code{scripts/boot-fat-layout}, and fails if they don't fit.
+The menu is padded to one block, so it is written at once.
+An update reads the FAT only to find the three files (\code{Restore.Boot\_Sets}), and overwrites their blocks in place: the FAT and the directories never change.
+
+\subsection{Updating an installed system}
+\label{updating}
+
+A new release reaches an installed disk from its install media, without losing the checkpoint (\adr{0031}).
+When hd0 has Rose, the install media's menu has two entries \code{Update Rose on hd0} after its default entry, which put \code{update-hd0} on the kernel's command line.
+The update runs hd0's restored system until it restarts, with the console that system was installed with, so the first entry keeps the framebuffer and the second, \code{(text mode)}, keeps text mode: the one to choose is the one hd0 was installed with (\issue{1092}).
+GRUB can't tell which that is.
+It loads the install media's boot set, in the install variant, and \code{restore-install}:
+
+\begin{enumerate}
+\item finds the last checkpoint. One that this boot set can't read is refused, as in any boot (see Section~\ref{restore-boot}), and with no checkpoint there is nothing to update;
+\item reads which slot of the boot partition is current. A disk installed before boot sets has one set, not two, and can only be installed again;
+\item restores the checkpoint with this boot set, which tests the set against the disk's own checkpoint before anything is written;
+\item writes this build's boot set to the slot that isn't current, and then the menu, which makes that slot current and names the old set as \code{Previous};
+\item tells \code{init}, which, as after an install, takes a checkpoint and restarts the machine, which then boots the new set from hd0.
+\end{enumerate}
+
+If any step before the menu fails, \code{restore-install} says why and exits, and hd0 still boots the set it had.
+In text mode, the reason is on the screen; with the framebuffer, no console has started yet, and it is only on the serial port.
+Each refusal leaves hd0 exactly as it was.
+The entry boots in text mode, so that a refusal is on the screen.
+
+Once the restored processes run, and before \code{init} takes its checkpoint, \code{restore-install} installs the commands again (\issue{829}):
+
+\begin{itemize}
+\item It reaches the restored \code{exec} and command registry through restored-endpoint, by the interfaces they answer, \code{Exec} and \code{Map}. Nothing else on the update boot holds a capability to them.
+\item For each program on the install media that the install saves as a command, it calls \code{Exec.Update} with the new image, and replaces the registry's entry with \code{Map.Add}. The next run of a command has the new code. A command that is running finishes with its old code.
+\item \code{Exec.Update} keeps the installed version if the image is the same and neither version has install capabilities. Otherwise it installs the new version and retires the old one. A retired version's pages stay, because the processes running it map them.
+\item A retired version's launch capabilities launch the newest version (\issue{902}). Some persistent processes keep a launch capability rather than finding the command each time: every directory holds \code{file}'s and \code{directory}'s. So \code{file} and \code{directory} are installed again too, and new files and subdirectories start with the new code.
+\item Programs that the install launches, such as the drivers and the persistent servers, are left as they are.
+\end{itemize}
+
+The update's last step replaces the persistent servers that can take over from themselves (\adr{0032}, \issue{830}), which gives running files and directories their new code:
+
+\begin{itemize}
+\item \code{restore-install} holds mem's \code{Replacer}, and goes through the restored processes in the order they were restored. It replaces each one that answers \code{Replaceable}, if its program was just installed again.
+\item Each replacement follows \adr{0032}, section 1. Mem makes a \code{Replacement} for the old version, which holds its calls. Once the old version is between calls, the new version is launched as a command, against the sibling bank that the \code{Replacement} gives. Its launch call carries only \code{Previous}, the old version's \code{Replaceable}, by name (\adr{0052}), if the command's metadata says it has one (\code{previous cap N}). The new version takes its other capabilities from the old one (\issue{901}). If it takes over, \code{restore-install} commits the \code{Replacement}, and the old version ends.
+\item A server whose new version doesn't take over keeps running the old version, as does one that mem won't replace or that never gets between calls. \code{restore-install} says which, and goes on to the next.
+\item It writes a line for each server it replaces, and then how many were replaced and how many are unchanged.
+\item The store writes to all of its pages before it serves (\issue{914}). Otherwise a page fault in the store during one of mem's calls to it would deadlock them, and the first \code{Replacement} makes such calls.
+\end{itemize}
+
+\code{scripts/test-update-fixture} (\code{make test-update}) runs an update on the release series' fixture, the disk that \code{scripts/make-restore-fixture} makes (see Section~\ref{restore-boot}). It checks that every \code{file} was replaced, that hd0 then boots the new set with the fixture's files, and that \code{Previous} still restores the checkpoint.
+
+\section{Restore Boot}
+\label{restore-boot}
+
+Both boots restore the system if hd0 has a checkpoint, so booting the install media on an installed disk restores the system rather than installing it again.
+The install media's GRUB menu goes further: when hd0's boot partition has a GRUB menu, its default entry loads that menu, so the machine boots hd0's own modules even with the install media still in (\issue{413}).
+Its next two entries, \code{Update Rose on hd0} with the framebuffer and in text mode, put the install media's boot set on hd0 and keep the checkpoint (see Section~\ref{updating}), and installing again is the entry after them, \code{Install Rose}.
+
+A checkpoint that the boot set can't read, because of a table version it doesn't know or interfaces it doesn't have, is neither restored nor installed over (\issue{375}): \code{restore} says why and stops, before it has written anything to hd0.
+To put a new system on such a disk, the install media has a third entry, \code{Install Rose, erasing hd0} (\issue{836}).
+It puts \code{erase-hd0} on the kernel's command line, which \code{restore-install} reads through the boot loader's command line tag.
+Then, if hd0 has a checkpoint, readable or not, \code{restore-install} doesn't restore it.
+It shows where the checkpoint is, its kernel tables' version, and the interface level it was written with, and asks the person installing to type \code{erase}.
+For \code{erase}, it starts a new log and installs a new system, as on an empty disk.
+For anything else, it says that hd0 is unchanged and exits, and the system idles.
+
+\code{init} only has a keyboard once the install has launched the keyboard driver, so \code{restore-install} reads the keyboard controller's ports itself, waiting on the timer between reads (\code{Restore.Ask}).
+The ports are granted to nobody, so the keyboard driver can have them too.
+The entry boots in text mode, because with a framebuffer the boot console writes to the serial port until the console starts, and the question wouldn't be seen.
+
+\code{restore} brings back the persistent processes as they were at the checkpoint, in this order:
+
+\begin{enumerate}
+\item the storage server's regions;
+\item each process in the kernel, not yet runnable;
+\item each process in the memory server, with its segments;
+\item the newest saved contents of each page they changed, from any log entry up to the checkpoint;
+\item the interrupts they handle.
+\end{enumerate}
+
+The restored processes cannot run yet.
+\code{init} starts \code{checkpoint}, then tells the boot console to discard its output, so that boot modules don't write over the restored screen.
+It replies to \code{restore}, and exits without launching anything else: the programs it would launch are running already, as they were at the checkpoint.
+
+When \code{init}'s reply arrives, \code{restore} resumes the restored processes.
+A process that was blocked in a receive receives again when it runs, so most servers are back in a receive almost at once.
+A process that was blocked in a call goes on waiting for the reply if a restored server holds the call, and makes the call again otherwise (see Section~\ref{restore-blocked-calls}).
+A process that depends on state a checkpoint cannot hold, such as a device or the screen, is told that it has been restored (see Section~\ref{restore-notification}).
+
+\section{Starting the Shell}
+\label{_starting_the_shell}
+
+When a new system has been installed, \code{init} launches \code{checkpoint}.
+On a test install it then runs the tests (below). It then launches \code{auth}, asks the person installing for the first user's name and password (\issue{456}), creates that user, with a home directory (\adr{0003}), through \code{auth}, and checks that the user can log in. It then says that the system is installed, waits for enter, launches the console supervisor, \code{supervisor}, and restarts from the disk once the install's checkpoint is written (\issue{413}).
+
+A test install is one with \code{self-tests} on the kernel's command line, which only two of the install media's menu entries have (\issue{1009}): the last, in text mode, which \code{scripts/test-boot} and the other QEMU tests choose, and the one after the erasing install, which keeps the framebuffer, for \code{scripts/test-screen} (\issue{1088}).
+
+\begin{itemize}
+\item \code{restore-install} installs the programs that only the tests use: the holders, the probes, \code{replaceable\_test} and \code{run\_self\_tests}. Any other install skips them, and an update without \code{self-tests} doesn't update them.
+\item \code{init} runs its derive, swap, hand-over and page tests, starts the persistent holders (\code{hold\_pages}, \code{hold\_transient}, \code{hold\_derived}, \code{hold\_file}, \code{hold\_home}, \code{hold\_cap\_set} and \code{hold\_timer}), which the boot tests check after a restore, replaces a file, a user and \code{auth} with new versions, tests exec's \code{Update}, and runs \code{run\_self\_tests}.
+\end{itemize}
+
+Any other install does none of this, so a user's system holds no test processes, and its checkpoint none of their pages.
+
+\code{supervisor} is a persistent command (\issue{526}).
+Its roles give it the console, the system caps, the command registry, the timer, the clock, the rights broker and the system directory, and its argument is \code{auth}.
+It completes its launch call, with its \code{Supervisor} interface, so that \code{init} can go on, and then launches nothing until it is restored, so that nothing reads the console before the restart (\issue{512}).
+After that, it runs \code{login} and the users' sessions, one after the other, for as long as the system runs:
+
+\begin{itemize}
+\item it launches \code{login}, a transient command (\issue{524}), with the console, its create-signal and handle-signal capabilities, the timer and \code{auth}, and waits in the launch call;
+\item \code{login} asks for a user name and a password, checks them with \code{auth}, and completes with the user's \code{User} interface. For a wrong name or password, it waits three seconds, says \code{Login failed}, and asks again;
+\item \code{supervisor} launches the user's first program, \code{User.First\_Process} (\issue{525}), which is \code{petal}, as a command, against a new session bank, with the console's streams, the system caps, the command registry, the console's \code{Terminal}, and the user, whose home directory is \code{petal}'s. A user with no first program is refused;
+\item the call to \code{petal} returns when \code{petal} logs out, at the end of its input (\issue{458}). \code{supervisor} destroys the session's bank, and launches \code{login} again.
+\end{itemize}
+
+\code{login} is never in a checkpoint, so the password it reads doesn't reach the disk from its memory.
+A restore while it is asking makes \code{supervisor}'s call to it fail, since it is gone, and \code{supervisor} launches it again.
+A restore during a session finds \code{supervisor} still waiting in its call to \code{petal} (\issue{519}).
+
+Before \code{supervisor}, \code{init} launches \code{lock}, with the console's lock, which the installer took (\adr{0018}, \issue{507}).
+From then on the console locks at every restore, and \code{lock} unlocks it: at once if there is no session, and otherwise when the session's user gives their password to the lock prompt, a \code{login} that \code{lock} launches for that user.
+\code{supervisor} tells \code{lock} the user of each session.
+
+The new system is then complete, and \code{init} restarts the machine so that it boots from hd0 (\issue{413}):
+
+\begin{itemize}
+\item it says ``install complete; restarting from hd0'';
+\item it asks the checkpoint server for a checkpoint at once, through \code{Checkpointer.Take\_Checkpoint}, rather than waiting for the timer's.
+The call returns when the log entry is committed, and \code{init} tries again, up to five times, if the kernel couldn't take its snapshot;
+\item after three seconds, it invokes its restart cap, and the kernel resets the machine: through the keyboard controller, the reset control register, or a triple fault.
+\end{itemize}
+
+The install media's GRUB menu then boots hd0, which restores the checkpoint. The restored \code{supervisor} is told it has been restored, and launches \code{login}.
+If there is no checkpoint after five tries, \code{init} says so, calls the supervisor's \code{Start}, so that \code{login} asks for a user on this boot, and exits, without restarting.
+
+\begin{note}
+The shell's caps are passed by position in a cap set.
+\adr{0002} replaces this with roles, given in the launch invocation (see Section~\ref{launch-sequence}).
+\end{note}
+
+\section{Running Processes}
+\label{running-processes}
+
+These two diagrams show the processes that are running once each boot has finished, the processes that ran during the boot and exited, and which of them call which.
+An arrow goes from a process to a process it holds a capability for and calls.
+
+\begin{itemize}
+\item \textbf{Persistent processes} have a rose border.
+They are in the checkpoint.
+An install boot installs them, and a restore brings them back.
+\item \textbf{Boot modules} have a black border.
+\code{init} starts them again on every boot, and each has its fixed object id (see Table~\ref{boot-modules}).
+\item \textbf{Dotted grey boxes}, between the two bands, are processes that ran during the boot and then exited.
+Their calls, made before they exited, and calls to them, are drawn in faint grey.
+\item \textbf{Dashed boxes and lines} are used only when booting from the install media.
+\end{itemize}
+
+\begin{figure}[p]
+\centering
+% Wider than the text, into the margins, to keep the labels legible.
+\makebox[\linewidth]{\includegraphics[width=1.35\linewidth]{processes-install}}
+\caption{Processes after an install boot}
+\label{processes-after-install}
+\end{figure}
+
+After an install, \code{restore-install} has read the programs from \code{isofs}, sent them to \code{init} to install, and written the boot loader through partition servers 18 to 20 (see Section~\ref{writing-the-boot-loader}).
+\code{init} has installed \code{exec} and the command registry through \code{store} and \code{elf}, created the first user through \code{auth}, and launched \code{supervisor}, and on a test install the tests, through \code{exec}.
+\code{tests} has run its tests and exited.
+The boot console sends its output on to \code{vga-console} (see Section~\ref{handing-over-the-console}).
+
+\begin{figure}[p]
+\centering
+% Wider than the text, into the margins, to keep the labels legible.
+\makebox[\linewidth]{\includegraphics[width=1.35\linewidth]{processes-restore}}
+\caption{Processes after restoring from the boot disk}
+\label{processes-after-restore}
+\end{figure}
+
+After a restore, the persistent processes are the same, and their capabilities reach the new boot modules through the fixed object ids.
+\code{isofs} and partition servers 18 to 20 are not started, \code{tests} is not run, and the boot console discards its output (see Section~\ref{restore-boot}).
+\code{init} has only started the boot modules and read the partition table before \code{restore} told it that it had restored the system.
+
+The diagrams leave out:
+
+\begin{itemize}
+\item output: every boot module writes to the boot console, and every installed program writes to \code{vga-console} through the standard output that \code{exec} gives it;
+\item paging: \code{mem} and \code{store} page the memory of every process;
+\item the swap and log partitions that \code{restore} holds, which it gives to \code{store} and \code{log};
+\item \code{init} starting each boot module, which it does through the kernel;
+\item the commands that \code{petal} runs, and the processes that \code{tests} creates.
+\end{itemize}
+
+When it has finished, \code{restore} exits, and the capabilities it was given go with it (\issue{451}).

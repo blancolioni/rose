@@ -1,0 +1,375 @@
+\chapter{Interfaces}
+\label{_interfaces}
+
+Every interface between Rose processes is declared in IDL (see Chapter~\ref{idl}), one interface to a file in \code{interfaces/}.
+Each interface is in a group (\adr{0034}), and the file name is its full name in lower case, with \code{-} for the dot: \code{Caps.Cap\_Set} is declared in \code{caps-cap\_set.idl}, and generated as \code{Rose.Interfaces.Caps.Cap\_Set}.
+The tables below give each interface without its group; Chapter~\ref{idl} lists the groups.
+
+The build compiles 69 interfaces into Ada packages in \code{src/library/kernelapi/generated}, listed in that directory's \code{Makefile}.
+\code{interfaces/} also holds the declarations that commands use: the package \code{Rose.Core} (see Section~\ref{packages}) and the standard stream roles \code{Standard\_Input}, \code{Standard\_Output}, \code{Standard\_Error} and \code{Standard\_IO} (see Section~\ref{roles}).
+The build checks them with the interfaces, but generates nothing for them there; each command generates its own units.
+Each subprogram and each interface has an endpoint id derived from its declaration, so there is no table of ids to keep (see Section~\ref{endpoint-ids}).
+
+In the tables below, \emph{Parents} are the interfaces an interface inherits, and \emph{Implemented by} names the server or driver that serves it, from \code{src/servers} or \code{src/drivers}.
+An empty \emph{Implemented by} means that no server in the source serves that interface on its own; it may still be served as part of an interface that inherits it.
+
+\section{Capabilities and Objects}
+\label{_capabilities_and_objects}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Capability and object interfaces}\label{capability-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Cap} &  & \code{Destroy}, \code{Get\_Object\_Id} & \code{bootcaps}, \code{timer} \\
+\code{Cap\_Set} &  & \code{Append}, \code{Get\_Cap}, \code{Length} & \code{bootcaps} \\
+\code{Releasable\_Cap\_Set} & \code{Cap\_Set}, \code{Resource} &  & \code{caps} \\
+\code{Constructor} &  & \code{Create} & \code{bootcaps}, \code{caps} \\
+\code{Receiver} &  & \code{Send\_Cap} & \code{mem} \\
+\code{Named} &  & \code{Name} &  \\
+\code{Server} &  & \code{Published\_Interface} &  \\
+\code{State} &  & \code{Reset} & \code{log} \\
+\bottomrule
+\end{longtable}
+
+A cap set holds a list of capabilities, so that a process can pass many capabilities as one:
+
+\begin{lstlisting}[language=Ada]
+interface Cap_Set is
+
+   procedure Append
+     (Cap : Capability);
+
+   function Get_Cap
+     (Index : Positive)
+     return Capability;
+
+   function Length
+     return Natural;
+
+end Cap_Set;
+\end{lstlisting}
+
+\code{Constructor} creates a new object and returns a capability for it; the \code{bootcaps} server uses it to create cap sets for the boot modules, and the \code{caps} driver to create them for persistent processes.
+
+\code{Releasable\_Cap\_Set} is a \code{Cap\_Set} that is also a \code{Resource}: its holder releases it when it is done with it, which deletes the capabilities it holds, and every capability to the set fails afterwards.
+Its \code{Append} raises when the sets are full.
+It is an interface of its own, rather than a change to \code{Cap\_Set}, so that the boot modules' endpoint ids stayed as they were (\adr{0031}, section 2).
+
+\section{Processes and Memory}
+\label{_processes_and_memory}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Process and memory interfaces}\label{process-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Kernel\_Process} & \code{Named}, \code{Cap} & \code{Resume}, \code{Fault} & The kernel \\
+\code{Process} & \code{Segment}, \code{Server}, \code{Cap} & \code{Heap\_Interface}, \code{Bank}, \code{Control\_Cap}, \code{Exit\_Process}, \code{Publish\_Interface} & \code{mem} \\
+\code{Process\_Control} & \code{Server}, \code{Cap} &  & \code{mem} \\
+\code{Segment} &  & \code{Add\_Segment}, \code{Add\_Private\_Segment}, \code{Add\_Nonpersistent\_Segment}, \code{Remove\_Segment} &  \\
+\code{Heap} &  & \code{Current\_Bound}, \code{Request\_New\_Bound} & \code{mem} \\
+\code{Memory} &  & \code{New\_Process}, \code{Register\_Process}, \code{Page\_Fault}, \code{Take\_Physical\_Memory}, \code{Checkpoint}, \code{Set\_Process\_Banks}, \code{Processes\_Ended} & \code{mem} \\
+\code{Region\_Access} &  & \code{Get\_Range}, \code{Get}, \code{Put}, \code{Read} & \code{store} \\
+\code{Region} & \code{Region\_Access}, \code{Resource} & \code{Create\_Subregion} & \code{store} \\
+\code{Store} &  & \code{Add\_Backing\_Store}, \code{Get\_Root\_Bank} & \code{store} \\
+\code{Bank} &  & \code{Reserve\_Storage}, \code{Create\_Sub\_Bank}, \code{Add\_Dependent}, \code{Get\_Usage}, \code{Destroy}, \code{Index} & \code{store} \\
+\code{Process\_Banks} &  & \code{Create\_Process\_Bank}, \code{Process\_Bank}, \code{End\_Process}, \code{Set\_Ended}, \code{Take\_Ended} & \code{store}, for \code{mem} only \\
+\code{Dependent} & \code{Resource} & \code{Destroyed} & \code{store} \\
+\bottomrule
+\end{longtable}
+
+\code{Memory.New\_Process} takes the kernel's \code{Kernel\_Process} capability for a new process and returns a \code{Process}, which describes the process's address space as segments:
+
+\begin{lstlisting}[language=Ada]
+interface Process : Segment, Server, Cap is
+
+   function Heap_Interface return interface Heap;
+
+   function Bank return interface Bank;
+
+   function Control_Cap return interface Process_Control;
+
+   procedure Exit_Process
+     (Exit_Status : Natural);
+
+   procedure Publish_Interface
+     (Interface_Cap : Capability);
+
+end Process;
+\end{lstlisting}
+
+A segment maps a range of virtual addresses onto a region of storage, with flags for \code{Segment\_Readable}, \code{Segment\_Writable}, \code{Segment\_Executable}, \code{Segment\_Resizable}, \code{Segment\_Initialized} and \code{Segment\_Shared}.
+\code{Add\_Segment} maps a region that the process doesn't own, such as a program's image or a shared region, and takes its \code{Region\_Access}.
+\code{Add\_Private\_Segment} maps a region that the process owns from then on, such as its data, stack and heap, and takes the \code{Region} itself: it is released when the segment is removed, or the process is gone.
+Segments of a process can't overlap, and nor can a segment and the range a resizable segment can grow into: mem refuses such a segment, and the call fails (\issue{970}).
+A nonpersistent segment has no region behind it.
+
+\code{Process} is the process's own capability: the process uses it to map shared regions, publish its interface and exit.
+Whoever launches the process gets a \code{Process\_Control} instead, from \code{Control\_Cap}, which can only find the interface the process publishes (\code{Published\_Interface}) and end it (\code{Destroy}).
+It can't change the process's segments or act as the process (\issue{99}).
+
+\code{Store} reserves regions of persistent storage, backed by block arrays.
+A \code{Region} belongs to whoever reserved it, or was handed it, and is a \code{Resource} (\adr{0010}): \code{Release}, or closing a client, frees it, with its storage if it has its own, and neither the region nor its subregions can be used afterwards.
+A process that only uses a region holds its \code{Region\_Access}, which reads and writes its pages but can't release it; a \code{Region} client converts to one.
+A process that hands a region on calls its client's \code{Forget}, which deletes its caps without releasing the region (\issue{403}).
+A region's pages are charged to its bank when they are first written, not when it is reserved, and a page of zeroes takes no space.
+\code{Put} fails when the bank is at its limit or the store is full, and the page keeps what it had (\issue{945}).
+
+\section{Launching Programs}
+\label{_launching_programs}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Interfaces for launching programs}\label{launch-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Launch} &  & \code{Launch}, \code{Launch\_Command}, \code{Metadata} & \code{exec} \\
+\code{Exec} & \code{Launch} & \code{Install}, \code{Set\_Standard\_Output} & \code{exec} \\
+\code{Executable} &  & \code{Launch}, \code{Launch\_Command} & \code{elf} \\
+\code{Starting\_Process} &  & \code{Add\_Cap}, \code{Start} & \code{elf} \\
+\code{Command\_Endpoint} &  & \code{Launch} & Each command \\
+\code{Map} &  & \code{Add}, \code{Remove}, \code{Find} & \code{command} \\
+\bottomrule
+\end{longtable}
+
+\code{Exec.Install} reads an executable from a stream and returns a \code{Launch} capability for it.
+The capabilities that every process of the program starts with come in a cap set, which \code{exec} copies them out of.
+\code{Exec.Set\_Standard\_Output} sets the standard output that \code{exec} gives the programs it launches, and uses itself; \code{init} sets it to the persistent console once that is running.
+\code{Executable.Launch} creates the process from an image in a region, reserving its writable data, stack and heap from the bank it is given, and loads it, but does not start it.
+It returns a \code{Starting\_Process}, through which the caller gives the process its capabilities, one at a time, since an invocation carries at most four; its \code{Start} starts the process and returns its \code{Process\_Control} (\issue{234}).
+\code{Map} holds launch capabilities by name.
+
+A program is started in one of two ways:
+
+\begin{itemize}
+\item \textbf{\code{Launch.Launch}} takes the bank to launch against, usually the caller's own (\code{Rose.System\_Calls.Own\_Bank.Cap}), so that ending the caller ends the process (\adr{0015}), and returns the new process's \code{Process\_Control}.
+The process starts with its standard capabilities and those it was installed with; anything else it is given as arguments (\issue{234}).
+\item \textbf{\code{Launch.Launch\_Command}} starts the program as a command (\adr{0002}, see Section~\ref{launch-sequence}).
+Its process starts with the receive capability of a command endpoint, and the result is the endpoint capability, which the shell calls once with the command's arguments.
+\code{Executable.Launch\_Command} does the same for \code{elf}.
+\end{itemize}
+
+\code{Command\_Endpoint} is that endpoint.
+Its one operation, \code{Launch}, is only an endpoint id: the arguments are encoded as the command's own signature declares, and the command's generated main receives them through \code{Rose.Command\_Line.Launch}.
+
+\code{Launch.Metadata} returns a command's metadata, from the \code{.rose\_command} section of its executable, or an empty string if the program is not a command.
+
+\section{Streams and Files}
+\label{_streams_and_files}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Stream and file interfaces}\label{stream-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Reader} &  & \code{Read} & \code{isofs}, \code{store}, \code{vga-console} \\
+\code{Writer} &  & \code{Write} & \code{console}, \code{vga-console} \\
+\code{Output\_Redirect} &  & \code{Redirect} & \code{console} \\
+\code{Stream} & \code{Reader}, \code{Writer} &  &  \\
+\code{Seekable} &  & \code{Seek} &  \\
+\code{Readable} &  & \code{Open\_Reader} &  \\
+\code{Tree} &  & \code{Entry\_Count}, \code{Entry\_Name}, \code{Entry\_Kind\_Of}, \code{Find\_Entry}, \code{Get\_Branch}, \code{Get\_Leaf} &  \\
+\code{Timestamped} &  & \code{Created}, \code{Modified} &  \\
+\code{File} & \code{Readable}, \code{Timestamped} & \code{Size}, \code{Open\_Seekable\_Reader} & \code{file}, \code{isofs} \\
+\code{Writable\_File} & \code{File} & \code{Append}, \code{Rewrite}, \code{New\_Version} & \code{file} \\
+\code{Releasable\_Writer} & \code{Writer}, \code{Resource} &  & \code{file} \\
+\code{Terminal} & \code{Stream} & \code{Get\_Size}, \code{Move\_Cursor}, \code{Clear}, \code{Clear\_To\_End\_Of\_Line}, \code{Scroll}, \code{Set\_Attributes}, \code{Read\_Key}, \code{Disable\_Line\_Editing}, \code{Enable\_Line\_Editing}, \code{Enable\_Echo}, \code{Disable\_Echo} & \code{vga-console}, \code{surface-console} \\
+\code{Directory} & \code{Tree}, \code{Timestamped} & \code{Entry\_File\_Kind}, \code{Entry\_Size}, \code{Entry\_Created}, \code{Entry\_Modified}, \code{Get\_Ordinary\_File}, \code{Get\_Directory}, \code{Get\_Special\_Reader} & \code{isofs}, \code{directory} \\
+\code{Fixed\_Directory} & \code{Directory} & \code{Get\_Writable\_File}, \code{Get\_Fixed\_Directory}, \code{Get\_Special\_File} & \code{directory} \\
+\code{Writable\_Directory} & \code{Fixed\_Directory} & \code{Get\_Writable\_Directory}, \code{Create\_File}, \code{Create\_Directory}, \code{Rename}, \code{Delete\_File}, \code{Delete\_Directory} & \code{directory} \\
+\code{File\_System} &  & \code{Root\_Directory} & \code{isofs} \\
+\code{User} & \code{Named} & \code{Home\_Directory}, \code{New\_Session}, \code{First\_Process} & \code{user} \\
+\code{Auth} &  & \code{Login} & \code{auth} \\
+\code{Auth\_Admin} &  & \code{New\_User} & \code{auth} \\
+\bottomrule
+\end{longtable}
+
+\code{Output\_Redirect.Redirect} sends everything written to a stream from then on to another \code{Writer}, or discards it if that is null.
+The boot console implements it, so that its output can be handed over to the persistent console (see Chapter~\ref{_boot_sequence}).
+
+A \code{User} gives the user's name, through \code{Named}, and the user's home directory, as a \code{Writable\_Directory} (\adr{0003}).
+\code{New\_Session} gives a \code{Bank} for one of the user's sessions, a sub-bank of the user's bank; login launches petal against it, and destroys it at the logout (\adr{0014}).
+\code{First\_Process} gives the \code{Launch} of the program the user starts with, as a Unix user's shell is, which is petal for every user for now (\issue{525}).
+
+Files and directories come in a read-only and a writable form, so that the type of a capability says what right it grants (\adr{0002}).
+A \code{File} can be read and sought, and a \code{Writable\_File} can also be written, through writers that it opens (\adr{0009}); a \code{Directory} can only be looked up, and a \code{Writable\_Directory} can also create entries and return them in writable form.
+
+A directory lists its entries by index, and gives a capability for each one.
+Its entries are a \code{Tree} (\adr{0042}), which a configuration can be too: a directory is a branch, and an ordinary file a leaf, which readers can be opened on.
+
+\begin{lstlisting}[language=Ada]
+interface Tree is
+
+   type Entry_Kind is (Branch, Leaf, Other);
+
+   function Entry_Count return Natural;
+   function Entry_Name (Index : Positive) return String;
+   function Entry_Kind_Of (Index : Positive) return Entry_Kind;
+   function Find_Entry (Name : String) return Natural;
+   function Get_Branch (Index : Positive) return interface Tree;
+   function Get_Leaf (Index : Positive) return interface Readable;
+
+end Tree;
+
+interface Directory : Tree, Timestamped is
+
+   type File_Kind is (Directory, Ordinary_File, Special_File);
+
+   function Entry_File_Kind (Index : Positive) return File_Kind;
+   function Entry_Size (Index : Positive) return Storage_Count;
+   function Entry_Created (Index : Positive) return Core.Units.Time;
+   function Entry_Modified (Index : Positive) return Core.Units.Time;
+
+   function Get_Ordinary_File (Index : Positive) return interface File;
+   function Get_Directory (Index : Positive) return interface Directory;
+   function Get_Special_Reader (Index : Positive) return interface Reader;
+
+end Directory;
+\end{lstlisting}
+
+A \code{Directory} is read-only all the way down.
+\code{Fixed\_Directory} gives each entry at its own rights, but can't change the directory (\adr{0036}):
+
+\begin{lstlisting}[language=Ada]
+interface Fixed_Directory : Directory is
+
+   function Get_Writable_File
+     (Index : Positive) return interface Writable_File;
+   function Get_Fixed_Directory
+     (Index : Positive) return interface Fixed_Directory;
+   function Get_Special_File (Index : Positive) return interface Stream;
+
+end Fixed_Directory;
+\end{lstlisting}
+
+\code{Writable\_Directory} adds the operations that need the right to modify it:
+
+\begin{lstlisting}[language=Ada]
+interface Writable_Directory : Fixed_Directory is
+
+   function Get_Writable_Directory
+     (Index : Positive) return interface Writable_Directory;
+
+   function Create_File (Name : String) return interface Writable_File;
+   function Create_Directory
+     (Name : String) return interface Writable_Directory;
+
+end Writable_Directory;
+\end{lstlisting}
+
+\section{Devices}
+\label{_devices}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Device interfaces}\label{device-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Block\_Array} &  & \code{Get\_Parameters}, \code{Read\_Blocks}, \code{Write\_Blocks} & \code{ata}, \code{partition} \\
+\code{ATA} &  & \code{Get\_Device} & \code{ata} \\
+\code{Partitions} & \code{Resource} & \code{Partition\_Count}, \code{Get\_Partition} & \code{scan} \\
+\code{Interrupt\_Handler} &  & \code{Handle\_Interrupt} & \code{ps2} \\
+\code{Event\_Source} &  & \code{Add\_Listener} & \code{ps2} \\
+\code{Pointer\_Source} &  & \code{Add\_Pointer\_Listener} & \code{ps2} \\
+\code{Input\_Controller} & \code{Event\_Source}, \code{Pointer\_Source} &  & \code{ps2} \\
+\code{Pointer\_Listener} &  & \code{On\_Pointer} & \code{screen} \\
+\code{Event\_Listener} &  & \code{On\_Event} & \code{vga-console} \\
+\bottomrule
+\end{longtable}
+
+A block array (\code{Storage.Block\_Array}) has blocks of up to \code{Max\_Block\_Size} (65536) bytes, addressed by a 64-bit block number.
+The \code{partition} server serves each partition of a device as a block array of its own.
+
+\section{Time and Logging}
+\label{_time_and_logging}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Time and logging interfaces}\label{time-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Timer} &  & \code{Set\_Timer} & \code{timer} \\
+\code{Timeout} &  & \code{On\_Timeout} & \code{timer} \\
+\code{Kernel\_Log} &  & \code{Create}, \code{Append}, \code{Commit}, \code{Add\_Log\_Device} & \code{log} \\
+\code{Log\_Reader} &  & \code{First\_Entry}, \code{Last\_Entry}, \code{First\_Checkpoint}, \code{Next\_Entry}, \code{Page\_Count}, \code{Find\_Tables}, \code{Read\_Page} & \code{log} \\
+\bottomrule
+\end{longtable}
+
+\code{Timer.Set\_Timer} invokes the capability it is given after a number of milliseconds, and returns a \code{Cap} whose \code{Destroy} cancels the timer.
+The capability should be a signal capability, so that the expiry isn't lost (\issue{1073}).
+The kernel notifies \code{Kernel\_Log} as a checkpoint starts and commits.
+
+\code{Log\_Reader} reads the committed entries of the checkpoint log.
+An entry is named by its location in the log, which never changes; \code{First\_Entry}, \code{Last\_Entry} and \code{Next\_Entry} walk the entries that can be restored, \code{First\_Checkpoint} names the oldest of them, \code{Find\_Tables} finds a server's tables in one by their tags, and \code{Read\_Page} reads its pages (see Section~\ref{_the_checkpoint_log}).
+
+\section{Checkpoints and Restore}
+\label{_checkpoints_and_restore}
+
+\begin{longtable}{@{}L{0.18}L{0.18}L{0.36}L{0.18}@{}}
+\caption{Checkpoint and restore interfaces}\label{restore-interfaces}\\
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Interface} & \textbf{Parents} & \textbf{Operations} & \textbf{Implemented by} \\
+\midrule
+\endhead
+\code{Storage\_Checkpoint} &  & \code{Checkpoint}, \code{Restore\_Region}, \code{Find\_Region} & \code{store} \\
+\code{Memory\_Restore} &  & \code{Restore\_Process}, \code{Restore\_Segment}, \code{Restore\_Zero\_Segment}, \code{Restore\_Page}, \code{Restore\_Shared\_Page} & \code{mem} \\
+\code{Restorable} &  & \code{Restored} & \code{vga-console} \\
+\bottomrule
+\end{longtable}
+
+\code{Storage\_Checkpoint} and \code{Memory\_Restore} are the storage and memory servers' parts in checkpoints and restores.
+They are kept out of \code{Store} and \code{Memory}, so that only the checkpoint and restore servers, which \code{init} gives them to, can use them:
+
+\begin{itemize}
+\item \code{Storage\_Checkpoint.Checkpoint} appends the storage server's region table to the checkpoint log, and \code{Restore\_Region} recreates a region from it, with the index, pages and backing store space it had.
+\item \code{Memory\_Restore} recreates the memory server's processes, with the ids they had, their segments, and the saved contents of their shared pages; a process's own pages are read through its index when it touches them (see Section~\ref{_the_index}), so \code{Restore\_Page}, which restored them before there was an index, is retired.
+\end{itemize}
+
+A process implements \code{Restorable} to be told that it has been restored.
+The kernel, not another process, sends \code{Restored}, the first time the process receives after it is resumed (see Section~\ref{restore-notification}).
+In the same way, the kernel sends \code{Signalled.Signal} to a process that has signal bits set, when it next receives; \code{Rose.Server} implements it for a process that sets signal handlers (see Section~\ref{signals}).
+
+\section{Unused Interfaces}
+\label{_unused_interfaces}
+
+\code{Data\_Source}, \code{Keyboard\_Handler}, \code{Rose\_Interface} and \code{Display} were declared, but nothing implemented them, so they were removed before 0.4.0 froze the interfaces (\adr{0034}).
+An interface goes into a release only once something implements it; \code{Display} comes back, in \code{Screens}, with the display server.
+
+\begin{note}
+\adr{0002} adds IDL interfaces for the kernel's system caps: creating endpoints, deleting caps and rescinding caps (\issue{162}).
+\end{note}
