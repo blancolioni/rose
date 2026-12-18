@@ -2,3 +2,10 @@ echo == display-settings
 cat //library/display/settings/background/colour
 cat //library/display/settings/background/placement
 list //library/display/settings/background
+echo == toolbar
+toolbar right 48
+toolbar middle 48 dial
+toolbar right 0 dial
+toolbar right 48 toolbar left 4 dial
+toolbar right 48 echo hi
+toolbar right 48 dial

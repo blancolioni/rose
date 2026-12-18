@@ -82,4 +82,54 @@ package Petal.Command_Lines is
    --  which are separated by unquoted |. Number is how many there are,
    --  if Result is Pipeline.
 
+   --  The prefixes that a command can have, in either order, each at most
+   --  once: "sudo CATEGORIES" (ADR 0021, section 2), and "toolbar END
+   --  WIDTH" (ADR 0058, section 7), which gives the command's surface in
+   --  the display server's toolbar, at the left or right END, WIDTH
+   --  pixels wide.
+
+   type Toolbar_Side is (Left_Side, Right_Side);
+
+   Max_Toolbar_Width : constant := 65_535;
+
+   type Prefix_Set is
+      record
+         Has_Sudo   : Boolean := False;
+         Sudo       : Slice;
+         --  The categories, if Has_Sudo.
+         In_Toolbar : Boolean := False;
+         Side       : Toolbar_Side := Right_Side;
+         Width      : Natural := 0;
+         --  Where the command's surface goes, if In_Toolbar.
+         Command    : Positive := 1;
+         --  The number of the command's word.
+         Bad        : Natural := 0;
+         --  The number of the word that Result is about, if it isn't
+         --  Prefixes_Read.
+      end record;
+
+   type Prefix_Result is
+     (Prefixes_Read,
+      --  Command is the first word after the prefixes, if any.
+      Missing_Command,
+      --  A prefix runs past the last word: Bad is the prefix's.
+      Bad_Side,
+      --  Bad is toolbar's END, which is neither left nor right.
+      Bad_Width,
+      --  Bad is toolbar's WIDTH, which isn't a number from 1 to
+      --  Max_Toolbar_Width.
+      Repeated_Prefix);
+      --  Bad is a prefix that was given already.
+
+   procedure Read_Prefixes
+     (Line     : String;
+      Words    : Word_Array;
+      First    : Positive;
+      Last     : Natural;
+      Prefixes : out Prefix_Set;
+      Result   : out Prefix_Result);
+   --  Read the prefixes at the start of the command whose words are
+   --  Words (First .. Last). The prefixes' names are matched whatever
+   --  their case, as END is.
+
 end Petal.Command_Lines;

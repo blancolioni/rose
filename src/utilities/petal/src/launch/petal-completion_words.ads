@@ -10,10 +10,12 @@ package Petal.Completion_Words is
    type Word_Kind is
      (No_Word,
       --  Nothing completes: a word in quotes, a job's name after &, a
-      --  short option, or sudo's categories, which petal has no list of.
+      --  short option, sudo's categories, which petal has no list of, or
+      --  toolbar's END or WIDTH.
       Command_Word,
       --  A command's name: the first word, the first after a |, or the
-      --  first after "sudo CATEGORIES".
+      --  first after the prefixes "sudo CATEGORIES" and "toolbar END
+      --  WIDTH".
       Option_Word,
       --  An option of Command, after its "--".
       Root_Word,
