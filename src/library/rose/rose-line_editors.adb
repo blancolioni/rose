@@ -177,10 +177,12 @@ package body Rose.Line_Editors is
    function Execute
      (Terminal    : in out Terminal_Class;
       Interpreter : in out Interpreter_Class;
-      Line        : String)
+      Line        : String;
+      Interrupt   : Rose.Capabilities.Capability)
       return Interpreters.Execute_Result;
    --  Run Line, with line editing and echo on while it runs, and the
-   --  attributes off afterwards.
+   --  attributes off afterwards. Interrupt, unless it is null, is the
+   --  terminal's interrupt while it runs (#1579).
 
    function Find_Match
      (State : Editor_State;
@@ -603,17 +605,37 @@ package body Rose.Line_Editors is
    function Execute
      (Terminal    : in out Terminal_Class;
       Interpreter : in out Interpreter_Class;
-      Line        : String)
+      Line        : String;
+      Interrupt   : Rose.Capabilities.Capability)
       return Interpreters.Execute_Result
    is
-      Result : Interpreters.Execute_Result;
+      use type Rose.Capabilities.Capability;
+      Has_Interrupt : constant Boolean :=
+        Interrupt /= Rose.Capabilities.Null_Capability;
+      Result        : Interpreters.Execute_Result;
    begin
       Terminal.Enable_Line_Editing;
       Terminal.Enable_Echo;
-      Result :=
-        Interpreter.Execute
-          (Line,
-           Rose.Interfaces.Streams.Writer.Writer_Object'Class (Terminal));
+      if Has_Interrupt then
+         Terminal.Set_Interrupt (Interrupt);
+      end if;
+
+      begin
+         Result :=
+           Interpreter.Execute
+             (Line,
+              Rose.Interfaces.Streams.Writer.Writer_Object'Class (Terminal));
+      exception
+         when others =>
+            if Has_Interrupt then
+               Terminal.Set_Interrupt (Rose.Capabilities.Null_Capability);
+            end if;
+            raise;
+      end;
+
+      if Has_Interrupt then
+         Terminal.Set_Interrupt (Rose.Capabilities.Null_Capability);
+      end if;
       Terminal.Set_Attributes (Bold => False, Reverse_Video => False);
       return Result;
    end Execute;
@@ -834,7 +856,9 @@ package body Rose.Line_Editors is
 
    procedure Run
      (Terminal    : in out Terminal_Class;
-      Interpreter : in out Interpreter_Class)
+      Interpreter : in out Interpreter_Class;
+      Interrupt   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
    is
       use all type Interpreters.Execute_Result;
       State   : Editor_State;
@@ -884,7 +908,8 @@ package body Rose.Line_Editors is
             when Run_Line =>
                Put (Terminal, (1 => LF));
                Add_To_History (State.History, Line_Of (State));
-               Result := Execute (Terminal, Interpreter, Line_Of (State));
+               Result :=
+                 Execute (Terminal, Interpreter, Line_Of (State), Interrupt);
                exit when Result = Finished;
                In_Form := Result = More;
 
@@ -898,7 +923,7 @@ package body Rose.Line_Editors is
             when End_Input =>
                Put (Terminal, (1 => LF));
                Interpreter.End_Of_Input;
-               Result := Execute (Terminal, Interpreter, "");
+               Result := Execute (Terminal, Interpreter, "", Interrupt);
                exit when Result = Finished;
                In_Form := Result = More;
          end case;

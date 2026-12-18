@@ -10,12 +10,15 @@ with Raven;
 
 with Rose.Command_Line;
 with Rose.Interfaces.Commands.Interpreter.Server;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Writer.Client;
 with Rose.Interfaces.Streams.Writer;
 with Rose.Script_Runners;
 with Rose.Server;
+with Rose.Signals;
 with Rose.Standard_Streams;
+with Rose.System_Calls;
 
 with Scheme_Forms;
 
@@ -118,6 +121,17 @@ package body Scheme_Server is
 
    Context : aliased Rose.Server.Server_Context;
    Created : Boolean := False;
+
+   procedure Note_Interrupt is null;
+   --  The handler for Interrupt, which says only that scheme handles it,
+   --  so that Ctrl-C stops a line and not scheme (#1579). The line stops
+   --  where the call it waits in fails with Interrupted, or where the
+   --  machine asks, with Interrupt_Taken.
+
+   function Interrupt_Taken return Boolean
+   is (Rose.System_Calls.Take_Interrupt);
+   --  The machine's check (Raven.Set_Interrupt_Check): whether Ctrl-C has
+   --  come since it last asked, for a form that makes no calls.
 
    type Scheme_Interpreter is
      limited new Interpreter_Server.Interpreter_Interface with
@@ -261,6 +275,9 @@ package body Scheme_Server is
 
    function Create_Server return Rose.Capabilities.Capability is
    begin
+      Rose.Server.Set_Signal_Handler
+        (Context, Rose.Signals.Interrupt_Signal, Note_Interrupt'Access);
+      VM.Set_Interrupt_Check (Interrupt_Taken'Access);
       Interpreter_Server.Attach (Context, The_Interpreter'Access);
       Created := True;
       return The_Interpreter.Interpreter_Cap;
@@ -323,6 +340,8 @@ package body Scheme_Server is
    exception
       when Raven.Step_Limit_Exceeded =>
          Report ("stopped after" & Limit'Image & " steps");
+      when Raven.Interrupted | Rose.Interfaces.Objects.Interrupted =>
+         raise;
       when E : others =>
          declare
             Name    : constant String := Ada.Exceptions.Exception_Name (E);
@@ -401,6 +420,24 @@ package body Scheme_Server is
       else
          return Interpreters.Done;
       end if;
+
+   exception
+      when Raven.Interrupted | Rose.Interfaces.Objects.Interrupted =>
+
+         --  Ctrl-C (#1579): the form that ran stopped, at a call or when
+         --  the machine asked. The rest of the line, and what is written
+         --  but not yet sent, are dropped, and what was defined stays.
+         --  An Interrupt that is still pending is taken, so that the
+         --  next line's calls aren't refused.
+
+         if Rose.System_Calls.Take_Interrupt then
+            null;
+         end if;
+         Pending := Null_Unbounded_String;
+         Host.Last := 0;
+         Host.Line_Started := False;
+         Host.Writer := null;
+         return Interpreters.Interrupted;
    end Execute;
 
    ----------

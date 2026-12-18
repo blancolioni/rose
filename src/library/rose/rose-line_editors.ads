@@ -1,3 +1,4 @@
+with Rose.Capabilities;
 with Rose.Interfaces.Commands.Interpreter;
 with Rose.Interfaces.Screens.Terminal;
 
@@ -86,9 +87,18 @@ package Rose.Line_Editors is
      (Terminal    : in out
         Rose.Interfaces.Screens.Terminal.Terminal_Object'Class;
       Interpreter : in out
-        Rose.Interfaces.Commands.Interpreter.Interpreter_Object'Class);
+        Rose.Interfaces.Commands.Interpreter.Interpreter_Object'Class;
+      Interrupt   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability);
    --  Read lines at Terminal and run them with Interpreter, until Execute
    --  returns Finished. Line editing and echo are on when it returns, and
    --  the attributes off.
+   --
+   --  Interrupt, unless it is the null cap, is the signal cap for the
+   --  Interrupt of the process that serves Interpreter. It is the
+   --  terminal's interrupt while each line runs, and none is set while a
+   --  line is read, so that Ctrl-C interrupts a line that runs, and
+   --  throws away one that is typed (#1579). With the null cap, the
+   --  terminal's interrupt is left as it is.
 
 end Rose.Line_Editors;

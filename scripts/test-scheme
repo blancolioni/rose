@@ -182,6 +182,29 @@ scheme_says "(let loop () (loop))" "^error: stopped after" \
     "a loop that never ends was not stopped"
 scheme_says "(square 12)" "^144" "scheme stopped after the errors"
 
+# Ctrl-C interrupts the line that scheme runs (#1579). A loop that writes
+# stops at a write, and one that makes no calls when the machine asks,
+# long before the step limit: no "stopped after". The scheme prompt
+# comes back, with what was defined.
+echo "Interrupting scheme with Ctrl-C"
+mark=$(console_mark)
+type_text "(let loop ((n 0)) (display n) (newline) (loop (+ n 1)))
+"
+sleep 5
+press ctrl-c
+scheme_says "(square 5)" "^25" "scheme did not come back after Ctrl-C in a loop that writes"
+console_since "$mark" | grep -a -q "stopped after" \
+    && fail "the loop that writes ran to the step limit, not to Ctrl-C"
+mark=$(console_mark)
+type_text "(let spin () (spin))
+"
+sleep 2
+press ctrl-c
+scheme_says "(square 6)" "^36" "scheme did not come back after Ctrl-C in a loop that makes no calls"
+console_since "$mark" | grep -a -q "stopped after" \
+    && fail "the loop that makes no calls ran to the step limit, not to Ctrl-C"
+scheme_says "(+ counter 10)" "^11" "Ctrl-C lost what was defined"
+
 # scheme serves the terminal front end (#1577): Tab completes a name from
 # a library and one defined at the prompt, and Ctrl-C at the ". " prompt
 # throws away the form that isn't finished.

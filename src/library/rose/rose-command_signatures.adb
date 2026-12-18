@@ -34,6 +34,10 @@ package body Rose.Command_Signatures is
          then
             return Value (Item, Argument.Name);
          end if;
+         if Argument.Has_Interrupt and then Argument.Interrupt_Cap = Cap_Index
+         then
+            return Value (Item, Argument.Name) & "'Interrupt";
+         end if;
       end loop;
       return "";
    end Cap_Name;
@@ -440,6 +444,11 @@ package body Rose.Command_Signatures is
                      Argument.Is_View := True;
                   elsif Key = "as-interface" then
                      Argument.As_Interface := Item = "true";
+                  elsif Key = "interrupt" then
+                     if Starts (Item, "cap ") then
+                        Argument.Has_Interrupt := True;
+                        Argument.Interrupt_Cap := After (Item, "cap ");
+                     end if;
                   elsif Key = "result" then
                      if Starts (Item, "cap ") then
                         Argument.Result_Cap := After (Item, "cap ");
