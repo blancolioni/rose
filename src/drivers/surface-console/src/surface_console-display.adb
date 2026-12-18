@@ -157,6 +157,11 @@ package body Surface_Console.Display is
 
       function Setting (Path : String; Default : Positive)
         return Rose.Words.Word is
+         --  Settings_Cap is the installed tree alone, never with a
+         --  user's overrides in front of it: the sign-in surface is shown
+         --  when nobody is signed in, so its size is the installer's
+         --  (ADR 0068, section 1).
+
          Config : Rose.Configuration.Settings :=
                     Rose.Configuration.Open (Settings_Cap);
          Value  : Interfaces.Integer_64 := Interfaces.Integer_64 (Default);

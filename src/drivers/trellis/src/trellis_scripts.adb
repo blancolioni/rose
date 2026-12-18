@@ -569,6 +569,20 @@ package body Trellis_Scripts is
          return;
       end if;
 
+      --  The fixed chords are never the script's, so that a keys that
+      --  leaves them out, or fails, can't take away the way off the
+      --  display (ADR 0068, section 5).
+
+      declare
+         Fixed : constant Action := Fixed_Action (Code, State);
+      begin
+         if Fixed.Kind /= No_Action then
+            Result.Count := 1;
+            Result.Actions (1) := Fixed;
+            return;
+         end if;
+      end;
+
       if not Current.Live or else not Current.Has_On_Key then
          declare
             Item : constant Action := Key_Action (Code, State);

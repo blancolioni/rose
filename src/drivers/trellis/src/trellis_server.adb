@@ -412,6 +412,12 @@ package body Trellis_Server is
    --  How the display looks (ADR 0051, section 2): the Settings tree that
    --  trellis was given, or no layer, if it was given none.
 
+   Installed : Rose.Configuration.Settings;
+   --  The Settings tree alone, for the leaves reserved to the installer
+   --  (ADR 0068, section 1): scripts/budget and scripts/heap bound what a
+   --  script costs in trellis, which every user shares. A user's
+   --  overrides (#1326) go in front of Config only, never here.
+
    type Pixel_Array is array (Natural range <>) of Rose.Drawing.Pixel;
    type Pixel_Array_Access is access Pixel_Array;
 
@@ -992,6 +998,7 @@ package body Trellis_Server is
       --  version's Settings argument, and composes the background again.
 
       Rose.Configuration.Add_Layer (Config, Settings);
+      Rose.Configuration.Add_Layer (Installed, Settings);
       Map_Root;
       Read_Toolbar_Settings;
 
@@ -1738,7 +1745,7 @@ package body Trellis_Server is
       is
          Value : constant Interfaces.Integer_64 :=
                    Rose.Configuration.Get_Integer
-                     (Config, Path, Interfaces.Integer_64 (Default));
+                     (Installed, Path, Interfaces.Integer_64 (Default));
       begin
          if Value < 1 or else Value > Interfaces.Integer_64 (Integer'Last)
          then
