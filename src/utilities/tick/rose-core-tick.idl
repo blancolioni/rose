@@ -1,0 +1,13 @@
+command Rose.Core.Tick
+  : Streams.Standard_Output, Caps.Create_Endpoint, Caps.Create_Signal,
+    Time.Clock_Service, Time.Timer_Service
+  with Summary     => "Write the time once a second.",
+       Description => """
+          Tick writes the time of day, in UTC, as 12:34:56, once a
+          second, at the start of each second, until it is cancelled or
+          what it writes to has gone (#1719). It is made to be piped to
+          label in the toolbar: tick | toolbar right 80 label &time. After
+          a restore it writes the time at once, and goes on.
+          """
+is
+end Rose.Core.Tick;

@@ -1,0 +1,15 @@
+command Rose.Core.Label
+  : Streams.Standard_Input, Caps.Create_Signal, Screens.Surface_Service
+  with Summary     => "Show each line of standard input in a window.",
+       Description => """
+          Label reads its standard input a line at a time, and shows each
+          line in its window in place of the one before, centred, and cut
+          to the window's width (#1719). It is made for the end of a
+          pipeline in the toolbar, such as
+          tick | toolbar right 80 label &time. It ends at the end of its
+          input, or when its window has been closed, which it sees when
+          the next line comes. It fails if the console isn't on the
+          display server.
+          """
+is
+end Rose.Core.Label;
