@@ -1,3 +1,8 @@
+with Ada.Exceptions;
+
+with Interfaces;
+
+with Rose.Configuration;
 with Rose.Libraries;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
@@ -54,13 +59,24 @@ package body Surface_Console.Display is
    Lock_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  Trellis's Display_Lock, while the console is on it (#507).
 
-   Lockable : Boolean := False;
-   --  True once the console's lock has been given out: the console's
-   --  surface is then the display's lock surface.
+   Sign_In_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  Trellis's sign-in surface, its lock surface, while the console is
+   --  on it (ADR 0067, section 3), or null if trellis wouldn't make one.
+
+   Default_Sign_In_Width  : constant := 480;
+   Default_Sign_In_Height : constant := 240;
+   --  The sign-in surface's size when the settings don't give it (ADR
+   --  0067, section 2).
+
+   procedure Create_Sign_In_Surface;
+   --  Ask trellis's Display_Lock for the sign-in surface, at the size that
+   --  the settings give, and keep it in Sign_In_Cap. If trellis refuses,
+   --  say why on serial, and go on without one: the display then never
+   --  locks, and the console's own window shows the text prompts.
 
    procedure Drop_Display;
-   --  Trellis has ended, or didn't start: delete the caps of its Display
-   --  and its Display_Lock, and forget them.
+   --  Trellis has ended, or didn't start: delete the caps of its Display,
+   --  its Display_Lock and the sign-in surface, and forget them.
 
    Request_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The console's signal cap for Ctrl+Alt+Return (#586).
@@ -75,6 +91,68 @@ package body Surface_Console.Display is
 
    procedure Say (Text : String);
    --  Write Text on the console, on a line of its own.
+
+   ----------------------------
+   -- Create_Sign_In_Surface --
+   ----------------------------
+
+   procedure Create_Sign_In_Surface is
+
+      function Setting (Path : String; Default : Positive)
+        return Rose.Words.Word;
+      --  The size at Path in the settings, or Default if they don't give
+      --  one, or give one that isn't a positive number of pixels.
+
+      -------------
+      -- Setting --
+      -------------
+
+      function Setting (Path : String; Default : Positive)
+        return Rose.Words.Word is
+         Config : Rose.Configuration.Settings :=
+                    Rose.Configuration.Open (Settings_Cap);
+         Value  : Interfaces.Integer_64 := Interfaces.Integer_64 (Default);
+      begin
+         begin
+            Value := Rose.Configuration.Get_Integer
+              (Config, Path, Interfaces.Integer_64 (Default));
+         exception
+            when E : others =>
+               Text_Console.Serial.Trace
+                 ("display: " & Path & " takes its default: "
+                  & Ada.Exceptions.Exception_Message (E));
+         end;
+         Rose.Configuration.Close (Config);
+
+         if Value not in 1 .. 65_535 then
+            Text_Console.Serial.Trace
+              ("display: " & Path & " takes its default: out of range");
+            Value := Interfaces.Integer_64 (Default);
+         end if;
+         return Rose.Words.Word (Value);
+      end Setting;
+
+      Width  : constant Rose.Words.Word :=
+                 Setting ("sign-in/width", Default_Sign_In_Width);
+      Height : constant Rose.Words.Word :=
+                 Setting ("sign-in/height", Default_Sign_In_Height);
+      Lock   : Rose.Interfaces.Screens.Display_Lock.Client
+        .Display_Lock_Client :=
+          Rose.Interfaces.Screens.Display_Lock.Client.From_Cap (Lock_Cap);
+   begin
+      declare
+         Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
+                     Lock.Create_Lock_Surface (Width, Height);
+      begin
+         Sign_In_Cap := Surface.Surface_Cap;
+      end;
+   exception
+      when E : others =>
+         Sign_In_Cap := Null_Cap;
+         Text_Console.Serial.Trace
+           ("display: no sign-in surface: "
+            & Ada.Exceptions.Exception_Message (E));
+   end Create_Sign_In_Surface;
 
    --------------------
    -- Create_Surface --
@@ -141,6 +219,10 @@ package body Surface_Console.Display is
       if Lock_Cap /= Null_Cap then
          Rose.System_Calls.Delete_Cap (Lock_Cap);
          Lock_Cap := Null_Cap;
+      end if;
+      if Sign_In_Cap /= Null_Cap then
+         Rose.System_Calls.Delete_Cap (Sign_In_Cap);
+         Sign_In_Cap := Null_Cap;
       end if;
    end Drop_Display;
 
@@ -224,25 +306,15 @@ package body Surface_Console.Display is
          Window : Rose.Capabilities.Capability;
       begin
 
-         --  Once the console's lock has been given out, its surface is the
-         --  lock surface, and the whole display locks with the console at
-         --  every restore (ADR 0018, section 5, #507).
+         --  The console's own surface is an ordinary window. The sign-in
+         --  surface is trellis's lock surface, which the display shows
+         --  alone while it is locked: at every restore (ADR 0018, section
+         --  5, #507), and when the console locks it (ADR 0067). Login
+         --  draws its page there.
 
-         if Lockable and then Lock_Cap /= Null_Cap then
-            declare
-               Lock    : Rose.Interfaces.Screens.Display_Lock.Client
-                 .Display_Lock_Client :=
-                   Rose.Interfaces.Screens.Display_Lock.Client.From_Cap
-                     (Lock_Cap);
-               Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class
-                 := Lock.Create_Lock_Surface
-                      (Surface_Console.Screen.Width,
-                       Surface_Console.Screen.Height);
-            begin
-               Window := Surface.Surface_Cap;
-            end;
-         else
-            Create_Surface (Window);
+         Create_Surface (Window);
+         if Lock_Cap /= Null_Cap then
+            Create_Sign_In_Surface;
          end if;
          Surface_Console.Screen.Move_To (Window);
 
@@ -300,7 +372,10 @@ package body Surface_Console.Display is
             null;
       end;
 
-      if Count > 1 then
+      --  The console's own window is one of trellis's surfaces, and the
+      --  sign-in surface is another.
+
+      if Count > (if Sign_In_Cap /= Null_Cap then 2 else 1) then
          Say ("display: other windows are open");
          return;
       end if;
@@ -333,15 +408,6 @@ package body Surface_Console.Display is
         (Character'Val (13) & Character'Val (10) & Text
          & Character'Val (13) & Character'Val (10));
    end Say;
-
-   ------------------
-   -- Set_Lockable --
-   ------------------
-
-   procedure Set_Lockable is
-   begin
-      Lockable := True;
-   end Set_Lockable;
 
    ------------------
    -- Set_Requests --
@@ -382,6 +448,13 @@ package body Surface_Console.Display is
    begin
       System_Cap := System;
    end Set_System;
+
+   ---------------------
+   -- Sign_In_Surface --
+   ---------------------
+
+   function Sign_In_Surface return Rose.Capabilities.Capability
+   is (Sign_In_Cap);
 
    ------------
    -- Toggle --

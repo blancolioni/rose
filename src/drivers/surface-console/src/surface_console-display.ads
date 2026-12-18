@@ -35,13 +35,6 @@ package Surface_Console.Display is
    --  library. Until then, Toggle says that there is no system
    --  directory.
 
-   procedure Set_Lockable;
-   --  The console's lock has been given out (#507). From then on, the
-   --  console's surface on the display server is the display's lock
-   --  surface, so that the whole display locks with the console at every
-   --  restore. A console that is on the display server already is on an
-   --  ordinary surface until it next moves onto it.
-
    procedure Unlock;
    --  Unlock the display server, if the console is on it: the console has
    --  been unlocked.
@@ -54,6 +47,17 @@ package Surface_Console.Display is
 
    function Display_Server return Rose.Capabilities.Capability;
    --  The display server's Display, while the console is on it, or null.
+
+   function Sign_In_Surface return Rose.Capabilities.Capability;
+   --  The display server's sign-in surface (ADR 0067, section 3), while
+   --  the console is on it, or null. The console makes it with
+   --  Display_Lock.Create_Lock_Surface when it launches the display
+   --  server, at the size of the display settings sign-in/width and
+   --  sign-in/height, and keeps it while the display server runs. The
+   --  console's own surface is an ordinary window. The display server
+   --  shows the sign-in surface alone, centred over the background, while
+   --  the display is locked: at every restore, and when the console locks
+   --  it.
 
    procedure Create_Surface (Surface_Cap : out Rose.Capabilities.Capability);
    --  A new surface of the display server, asked for as big as the screen,

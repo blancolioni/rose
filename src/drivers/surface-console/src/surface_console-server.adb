@@ -134,6 +134,12 @@ package body Surface_Console.Server is
      (Item : in out Lock_Object)
       return Rose.Capabilities.Capability;
 
+   overriding function Sign_In_Surface
+     (Item : in out Lock_Object)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+   --  The display server's sign-in surface, for the lock process to give
+   --  to login (ADR 0067, section 3), or the null cap in console mode.
+
    overriding procedure Set_Display_Server
      (Item            : in out Console;
       Server          : in out
@@ -209,6 +215,12 @@ package body Surface_Console.Server is
      (Item : in out Console)
       return Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    --  The session's Window_Opener (#1270), or raise if no session is set.
+
+   overriding function Sign_In_Surface
+     (Item : in out Console)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+   --  The display server's sign-in surface, for the supervisor to give to
+   --  login (ADR 0067, section 3), or the null cap in console mode.
 
    package Opener_Server renames
      Rose.Interfaces.Screens.Toolbar_Opener.Server;
@@ -1100,6 +1112,30 @@ package body Surface_Console.Server is
       Surface_Console.Display.Set_System (System.Fixed_Directory_Cap);
    end Set_System_Directory;
 
+   ---------------------
+   -- Sign_In_Surface --
+   ---------------------
+
+   overriding function Sign_In_Surface
+     (Item : in out Lock_Object)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap
+        (Surface_Console.Display.Sign_In_Surface);
+   end Sign_In_Surface;
+
+   overriding function Sign_In_Surface
+     (Item : in out Console)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap
+        (Surface_Console.Display.Sign_In_Surface);
+   end Sign_In_Surface;
+
    ------------------
    -- Start_Opener --
    ------------------
@@ -1263,7 +1299,6 @@ package body Surface_Console.Server is
       end if;
 
       Lock_Taken := True;
-      Surface_Console.Display.Set_Lockable;
       return Rose.Interfaces.Screens.Console_Lock.Client.From_Cap
         (Lock_Server.Cap_Of (Server_Context, The_Lock));
    end Take_Lock;

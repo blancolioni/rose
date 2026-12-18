@@ -58,6 +58,8 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-screens-console_lock-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-surface_console.o \
 	$(BUILDDIR)/rose-interfaces-screens-surface_console-client.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface-client.o \
 	$(BUILDDIR)/rose-interfaces-files-fixed_directory.o \
 	$(BUILDDIR)/rose-interfaces-files-fixed_directory-client.o \
 	$(BUILDDIR)/rose-interfaces-files-writable_file.o \

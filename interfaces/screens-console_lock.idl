@@ -21,4 +21,10 @@ interface Screens.Console_Lock is
    --  console was locked, and let the session's reads go ahead. Nothing
    --  happens if the console isn't locked.
 
+   function Sign_In_Surface return interface Screens.Surface;
+   --  The display server's sign-in surface (ADR 0067, section 3), which
+   --  the console holds while it is on the display server, for the lock
+   --  process to give to login; or the null cap in console mode. Ask for
+   --  it at each launch of login: the mode can change between restores.
+
 end Screens.Console_Lock;

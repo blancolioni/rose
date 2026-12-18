@@ -73,6 +73,10 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-screens-terminal-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-console_lock-client.o \
 	$(BUILDDIR)/rose-interfaces-screens-surface_console-client.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface.o \
+	$(BUILDDIR)/rose-interfaces-screens-surface-client.o \
+	$(BUILDDIR)/rose-interfaces-storage-region_access.o \
+	$(BUILDDIR)/rose-interfaces-storage-region_access-client.o \
 	$(BUILDDIR)/rose-interfaces-caps-bank_constructor-client.o \
 	$(BUILDDIR)/rose-interfaces-streams-reader-client.o \
 	$(BUILDDIR)/rose-interfaces-devices.o \

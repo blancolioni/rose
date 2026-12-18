@@ -16,6 +16,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Console_Lock.Client;
 with Rose.Interfaces.Screens.Console_Lock.Server;
 with Rose.Interfaces.Screens.Lockable_Terminal.Server;
+with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Screens.Terminal.Server;
 
@@ -166,6 +167,12 @@ package body VGA_Console.Server is
    overriding function Console_Lock_Cap
      (Item : in out Lock_Object)
       return Rose.Capabilities.Capability;
+
+   overriding function Sign_In_Surface
+     (Item : in out Lock_Object)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+   --  The null cap: a text console has no display server (ADR 0067,
+   --  section 3).
 
    procedure Unblock_Readers;
    --  A key has been typed: let a Read or a Read_Key that is held go
@@ -598,6 +605,20 @@ package body VGA_Console.Server is
          Text_Console.Interrupts.Drop (Signal);
       end if;
    end Set_Interrupt;
+
+   ---------------------
+   -- Sign_In_Surface --
+   ---------------------
+
+   overriding function Sign_In_Surface
+     (Item : in out Lock_Object)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item);
+   begin
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap
+        (Rose.Capabilities.Null_Capability);
+   end Sign_In_Surface;
 
    ------------------
    -- Start_Server --
