@@ -7,7 +7,9 @@ dump, and reads each cell by matching its pixels with the font's glyphs,
 which it takes from src/library/drawing/rose-drawing-text-font.ads: the
 Latin-1 glyphs, then the font's glyphs past Latin-1 (#742).  Where two
 characters have the same glyph, such as a Latin and a Cyrillic A, the
-first wins.  A pixel is part of a glyph if it isn't the background,
+first wins.  The cursor alone in a blank cell, its bottom two rows, is
+also the glyph of U+2581, a lower block; it is read as the cursor, as
+before the font had that glyph, and not as the block.  A pixel is part of a glyph if it isn't the background,
 black.  A cell that
 matches no glyph exactly is matched without its bottom two rows of pixels,
 where the cursor is drawn.  A cell in reverse video (#734) is matched
@@ -69,6 +71,7 @@ def load_font():
         full.setdefault(values, "\ufffd")
         partial.setdefault(values[:14], set()).add("\ufffd")
     full[(0,) * 16] = " "
+    full.pop((0,) * 14 + (0xFF, 0xFF), None)
     partial.setdefault((0,) * 14, set()).add(" ")
     return full, {k: v.pop() for k, v in partial.items() if len(v) == 1}
 
