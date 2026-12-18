@@ -1,0 +1,16 @@
+--  The console's opener for a session, which can also end the session
+--  (#1715). The console serves it on the session's opener object, so the
+--  Window_Opener, Surface_Opener and Toolbar_Opener caps that a session
+--  holds are this one too, and the rescind at sign-out ends it with them.
+
+interface Screens.Session_Opener : Screens.Toolbar_Opener is
+
+   procedure Sign_Out;
+   --  End the session signed in at the console, as logout at its prompt
+   --  does: its windows close, and on the display server the display
+   --  locks on the sign-in page. It ends the input of the console's own
+   --  terminal, which the session's front end reads: a command running
+   --  in the foreground there finishes first. Nothing happens while the
+   --  console is locked.
+
+end Screens.Session_Opener;

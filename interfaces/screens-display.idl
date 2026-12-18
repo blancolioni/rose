@@ -29,4 +29,18 @@ interface Screens.Display is
    --  signal cap opens the window, with Create_Surface, and decides what
    --  runs in it. A later call replaces the signal cap.
 
+   procedure Notify_Sign_Out (Signal : Capability);
+   --  Signal is a signal cap, which the server invokes, never waiting,
+   --  when signing out is asked for with its chord, Shift, Control, Alt
+   --  and Q (#1715). Whoever gave it ends the session. A later call
+   --  replaces the signal cap.
+
+   procedure Notify_Text_Mode (Signal : Capability);
+   --  Signal is a signal cap, which the server invokes, never waiting,
+   --  when text mode is asked for with its chord, Control, Alt and D
+   --  (#1715). The console, which started the server, moves back onto the
+   --  screen: during a session on the display it has no window of its
+   --  own, so it can't see the key itself. Without a signal cap, the key
+   --  goes to the focused window. A later call replaces the signal cap.
+
 end Screens.Display;

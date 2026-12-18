@@ -27,6 +27,7 @@ with Rose.Interfaces.Users.Rights.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Toolbar_Display;
+with Rose.Interfaces.Screens.Session_Opener.Client;
 with Rose.Interfaces.Screens.Toolbar_Opener.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
@@ -3882,6 +3883,7 @@ package body Petal.Command_Launch is
       Offer ("logout");
       Offer ("pwd");
       Offer ("run");
+      Offer ("sign-out");
       Offer ("sudo");
       Offer ("toolbar");
       Offer ("wait");
@@ -4349,7 +4351,7 @@ package body Petal.Command_Launch is
       function Is_Built_In (Name : String) return Boolean
       is (Name = "cd" or else Name = "pwd" or else Name = "jobs"
           or else Name = "wait" or else Name = "cancel"
-          or else Name = "run");
+          or else Name = "run" or else Name = "sign-out");
 
       procedure Start
         (Command : Word_Array;
@@ -4637,6 +4639,33 @@ package body Petal.Command_Launch is
                when others =>
                   Run_Depth := Run_Depth - 1;
                   raise;
+            end;
+         end if;
+
+      --  sign-out is built in: it ends the session signed in at the
+      --  console, from any of its terminals, through the session's opener
+      --  (#1715). logout ends only petal's own session, which in a window
+      --  is the window's.
+
+      elsif First_Word = "sign-out" then
+         if Count > 1 then
+            Error ("sign-out: too many arguments");
+         elsif Windows_Cap = Rose.Capabilities.Null_Capability then
+            Error ("sign-out: this console has no sign-in session to end;"
+                   & " use logout");
+         else
+            declare
+               Session : Rose.Interfaces.Screens.Session_Opener.Client
+                 .Session_Opener_Client;
+            begin
+               Rose.Interfaces.Screens.Session_Opener.Client.Open
+                 (Session, Windows_Cap);
+               Rose.Interfaces.Screens.Session_Opener.Client.Sign_Out
+                 (Session);
+            exception
+               when others =>
+                  Error ("sign-out: the console can't end the session;"
+                         & " use logout at its prompt");
             end;
          end if;
 

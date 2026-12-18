@@ -89,4 +89,21 @@ package Surface_Console.Display is
    --  which the display server is given each time it is launched.
    --  The console is on a surface of the display server.
 
+   procedure Set_Sign_Out (Signal : Rose.Capabilities.Capability);
+   procedure Set_Text_Mode (Signal : Rose.Capabilities.Capability);
+   --  The console's signal caps for Shift+Ctrl+Alt+Q and Ctrl+Alt+D on
+   --  the display server (#1715), which it is given each time it is
+   --  launched.
+
+   procedure Show_Own_Window (Shown : Boolean);
+   --  Give the console a window of its own on the display server, or
+   --  take it away, if the console is on the display server (#1715).
+   --  Signing in there takes it away, so that signing in opens no
+   --  terminal, and the user's start script or Ctrl+Alt+Return opens
+   --  what they want; the console is then on no surface, and what is
+   --  written to it is kept, and shown when it moves back onto the
+   --  screen. Signing out gives it back, behind the sign-in page, so that
+   --  an install can be followed. Ctrl+Alt+D onto the display server
+   --  always gives it one: the user takes the console's terminal there.
+
 end Surface_Console.Display;

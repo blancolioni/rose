@@ -88,6 +88,10 @@ package body Text_Console.Line_Discipline is
    --  Remove the last character of the line being typed, and erase it
    --  from the screen.
 
+   procedure Drop_Input;
+   --  Clear what was typed and not read: the lines, the line being typed,
+   --  an end of file, and the keys.
+
    ------------
    -- Append --
    ------------
@@ -121,6 +125,15 @@ package body Text_Console.Line_Discipline is
          Rose.Trace.Event ("console: typed input was saved");
       end if;
 
+      Drop_Input;
+   end Discard_Input;
+
+   ----------------
+   -- Drop_Input --
+   ----------------
+
+   procedure Drop_Input is
+   begin
       Input_Buffer (1 .. Input_Last) := (others => 0);
       Input_Last := 0;
       Line_Start := 0;
@@ -129,7 +142,7 @@ package body Text_Console.Line_Discipline is
       Keys := (others => <>);
       First_Key := 0;
       Key_Count := 0;
-   end Discard_Input;
+   end Drop_Input;
 
    ----------
    -- Echo --
@@ -153,6 +166,21 @@ package body Text_Console.Line_Discipline is
    -------------
 
    function Editing return Boolean is (Line_Editing);
+
+   ---------------
+   -- End_Input --
+   ---------------
+
+   procedure End_Input is
+   begin
+      Drop_Input;
+      if Line_Editing then
+         End_Of_File := True;
+      else
+         Keys (First_Key) := (Rose.Keys.Key_Code (EOT), 0);
+         Key_Count := 1;
+      end if;
+   end End_Input;
 
    ----------------------
    -- Forget_First_Key --

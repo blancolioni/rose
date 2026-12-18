@@ -4,7 +4,7 @@
 - **Date:** 2026-12-16
 - **Related:** #1679 (this decision), project 54 (Display server), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore, #507), [ADR 0022](0022-display-server.md) (the display server), [ADR 0051](0051-display-configuration.md) (display configuration, the background), [ADR 0052](0052-launch-arguments-by-name.md) (launch arguments by name), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0062](0062-library-roles.md) (library roles), [ADR 0066](0066-user-interfaces-in-html-and-css.md) (user interfaces in HTML and CSS, #1668), #526 (the supervisor), #655 (switching to the display server)
 - **Amends:** [ADR 0022](0022-display-server.md), section 1 (console mode is what is installed), and [ADR 0018](0018-credentials-after-restore.md), section 5 (how the lock is built)
-- **Amended by:** #1703, where nothing locks the display during the install itself: it locks when the supervisor asks for the sign-in surface with no session set (section 2)
+- **Amended by:** #1703, where nothing locks the display during the install itself: it locks when the supervisor asks for the sign-in surface with no session set (section 2); and #1715, where signing in opens no terminal: signing in on the display takes the console's own window away, and Shift+Ctrl+Alt+Q or `sign-out` signs out (sections 2 and 5)
 
 ## Context
 
@@ -48,6 +48,8 @@ The lock surface becomes the *sign-in surface*. It is a surface of its own, not 
   Amended by #1703. Locking whenever no session is set would lock the display during the install itself, and hide the install's messages behind an empty sign-in surface. So the console locks it when the supervisor asks for the sign-in surface with no session set, which it does only to launch `login`, and when a session ends. A restore with no session stays locked for the supervisor's sign-in.
 - **The display unlocks** when the console is unlocked (`Console_Lock.Unlock`, as now), and when a session starts (`Start_Session`). Either way, the focus goes back to the window that had it.
 - **The console's own surface becomes an ordinary window,** a tile like any other, and stops being the lock surface. Its text lock screen is shown only in console mode.
+
+  Amended by #1715. With the console's own window shown, every sign-in opened a terminal. Now signing in on the display takes the console's own window away: at `Start_Session` it releases it, and is on no surface, while `prompt` still runs on its terminal, which Ctrl+Alt+D shows in text mode. At `End_Session` it asks for it again, behind the sign-in page, so that an install can be followed, and Ctrl+Alt+D onto the display always brings it, since the user is taking the console's terminal there. What opens at sign-in is the user's: the start script (ADR 0051, section 6), and later per-user trellis configuration (#1716). Without its window the console can't see keys, so trellis binds Ctrl+Alt+D and signals the console (`Display.Notify_Text_Mode`), and signs out with Shift+Ctrl+Alt+Q (`Display.Notify_Sign_Out`); Ctrl+Alt+Q without Shift still reloads. Petal's `sign-out` signs out from any of the session's terminals through the session's opener, a `Screens.Session_Opener`. Either way the console ends its terminal's input, and `prompt` ends the session as at `logout`.
 - **The size comes from the display settings,** in ADR 0051, section 2's table:
 
   | Path | Value | When missing |
@@ -79,7 +81,7 @@ The lock surface becomes the *sign-in surface*. It is a surface of its own, not 
 | State | Console mode | Graphical mode |
 |---|---|---|
 | After the install | text prompt | background, sign-in page |
-| Signed in | the session's terminal | the session's windows |
+| Signed in | the session's terminal | the background, and the windows the session opens (amended by #1715) |
 | After a sign-out | text prompt | background, sign-in page |
 | Restore, no session | text prompt | background, sign-in page |
 | Restore, with a session | text lock prompt | background, sign-in page for the session's user |

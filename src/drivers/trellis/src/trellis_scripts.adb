@@ -597,7 +597,7 @@ package body Trellis_Scripts is
             if A.F1 = Action_Kind'Pos (Pass) then
                Result.Pass := True;
             elsif A.F1 not in Action_Kind'Pos (Focus_Next)
-                              .. Action_Kind'Pos (Reload)
+                              .. Action_Kind'Pos (Text_Mode)
             then
                raise Constraint_Error with
                  "no action has the code" & Integer'Image (A.F1);

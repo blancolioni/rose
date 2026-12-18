@@ -192,6 +192,14 @@ package body Trellis_Server is
      (Item   : in out Display_Object;
       Signal : Rose.Capabilities.Capability);
 
+   overriding procedure Notify_Sign_Out
+     (Item   : in out Display_Object;
+      Signal : Rose.Capabilities.Capability);
+
+   overriding procedure Notify_Text_Mode
+     (Item   : in out Display_Object;
+      Signal : Rose.Capabilities.Capability);
+
    type Lock_Object is limited new Lock_Server.Display_Lock_Interface
      with null record;
    --  The display's lock (ADR 0018, section 5, #507), which only the
@@ -379,6 +387,8 @@ package body Trellis_Server is
    --    Window.I.Old_Access
    --    Window.I.Signal      its client's signal cap, if it gave one
    --    Requests             the signal cap of Notify_Requests, if any
+   --    Sign_Out             the signal cap of Notify_Sign_Out, if any
+   --    Text_Mode            the signal cap of Notify_Text_Mode, if any
    --
    --  Root and Cap_Set_Service are the command's arguments, which
    --  Rose.Replacement hands over (#901). The root's signal cap names
@@ -427,11 +437,18 @@ package body Trellis_Server is
 
    Request_Signal : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
+   --  The signal cap that Notify_Requests gave, which Ctrl+Alt+Return
+   --  invokes (#586), or null.
+
+   Sign_Out_Signal  : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   Text_Mode_Signal : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The signal caps that Notify_Sign_Out and Notify_Text_Mode gave,
+   --  which Shift+Ctrl+Alt+Q and Ctrl+Alt+D invoke (#1715), or null.
 
    Script_Text : String (1 .. 32 * 1024);
    --  The text of the script that Load_Scripts is reading.
-   --  The signal cap that Notify_Requests gave, which Ctrl+Alt+Return
-   --  invokes (#586), or null.
 
    Bar : Trellis_Toolbar.Toolbar;
    --  The toolbar's surfaces (ADR 0058, #1462), which are on no
@@ -2019,6 +2036,38 @@ package body Trellis_Server is
       Request_Signal := Signal;
    end Notify_Requests;
 
+   ---------------------
+   -- Notify_Sign_Out --
+   ---------------------
+
+   overriding procedure Notify_Sign_Out
+     (Item   : in out Display_Object;
+      Signal : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Signal /= Sign_Out_Signal then
+         Forget_Signal (Sign_Out_Signal);
+      end if;
+      Sign_Out_Signal := Signal;
+   end Notify_Sign_Out;
+
+   ----------------------
+   -- Notify_Text_Mode --
+   ----------------------
+
+   overriding procedure Notify_Text_Mode
+     (Item   : in out Display_Object;
+      Signal : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+   begin
+      if Signal /= Text_Mode_Signal then
+         Forget_Signal (Text_Mode_Signal);
+      end if;
+      Text_Mode_Signal := Signal;
+   end Notify_Text_Mode;
+
    ----------------
    -- On_Pointer --
    ----------------
@@ -2295,6 +2344,8 @@ package body Trellis_Server is
       Buffers := Named.Cap ("Buffers");
       Root_Events_Cap := Named.Cap ("Root_Events");
       Request_Signal := Named.Cap ("Requests");
+      Sign_Out_Signal := Named.Cap ("Sign_Out");
+      Text_Mode_Signal := Named.Cap ("Text_Mode");
       if Buffers = Rose.Capabilities.Null_Capability
         or else Root_Events_Cap = Rose.Capabilities.Null_Capability
       then
@@ -2844,6 +2895,23 @@ package body Trellis_Server is
       Result  : Trellis_Scripts.Key_Result;
       Changed : Boolean := False;
       Again   : Boolean := False;
+
+      procedure Send (Signal : Rose.Capabilities.Capability);
+      --  Invoke Signal, never waiting, if there is one.
+
+      ----------
+      -- Send --
+      ----------
+
+      procedure Send (Signal : Rose.Capabilities.Capability) is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         if Signal /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Initialize_Send (Params, Signal);
+            Rose.System_Calls.Invoke_Capability (Params);
+         end if;
+      end Send;
+
    begin
       Trellis_Scripts.On_Key (Spaces, Code, State, Result);
 
@@ -2868,15 +2936,26 @@ package body Trellis_Server is
                   --  Trellis only says that a new window is wanted:
                   --  whoever gave it the signal cap opens it (#586).
 
-                  if Request_Signal /= Rose.Capabilities.Null_Capability
+                  Send (Request_Signal);
+
+               when Trellis_Workspaces.Sign_Out =>
+
+                  --  The console ends the session signed in at it, which
+                  --  locks the display on the sign-in page (#1715).
+
+                  Send (Sign_Out_Signal);
+
+               when Trellis_Workspaces.Text_Mode =>
+
+                  --  The console moves back onto the screen, if it can
+                  --  (#1715). Without a signal cap, the key goes to the
+                  --  focused window, as it did before.
+
+                  if Text_Mode_Signal = Rose.Capabilities.Null_Capability
                   then
-                     declare
-                        Params : aliased Rose.Invocation.Invocation_Record;
-                     begin
-                        Rose.System_Calls.Initialize_Send
-                          (Params, Request_Signal);
-                        Rose.System_Calls.Invoke_Capability (Params);
-                     end;
+                     Taken := False;
+                  else
+                     Send (Text_Mode_Signal);
                   end if;
 
                when Trellis_Workspaces.Close =>
@@ -3130,6 +3209,8 @@ package body Trellis_Server is
       Add ("Buffers", Buffers);
       Add ("Root_Events", Root_Events_Cap);
       Add ("Requests", Request_Signal);
+      Add ("Sign_Out", Sign_Out_Signal);
+      Add ("Text_Mode", Text_Mode_Signal);
    end Write_State;
 
 end Trellis_Server;

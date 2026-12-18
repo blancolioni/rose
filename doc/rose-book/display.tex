@@ -29,6 +29,9 @@ If trellis doesn't start, the console stays on the screen, and the sign-in is th
 While other windows are open, the console stays where it is, and says ``display: other windows are open''.
 \end{itemize}
 
+On the display, Ctrl+Alt+D is one of trellis's chords: trellis tells the console, whichever window has the focus (\issue{1715}).
+After signing in on the display, the console has no window of its own, so it can't see the key itself.
+
 The chord does nothing until the installer has given the console trellis's launch cap.
 The console moves onto the display at install only once: after a Ctrl+Alt+D back to the screen, it stays there.
 
@@ -41,7 +44,7 @@ Trellis is in the console's bank tree, so a checkpoint holds it, its windows and
 On the display, nobody signs in at a terminal.
 Trellis shows a sign-in surface, alone and centred over the background, and \code{login} draws its prompt there, as a page in HTML and CSS (\adr{0067}; \issue{1679}).
 This is how the display locks after a restore, too (\adr{0067}, section 2, which amends \adr{0018}, section 5).
-The console's own window is one window among the session's, and its text lock screen is shown only in text mode.
+The console's text lock screen is shown only in text mode.
 
 \begin{itemize}
 \item \textbf{The console makes the sign-in surface} when it launches trellis, with \code{Display\_Lock.Create\_Lock\_Surface}, and holds it while trellis runs.
@@ -110,7 +113,7 @@ The workspace that was shown before is shown again, and its focused window has t
 \midrule
 \endhead
 After the install & the text login & the sign-in page \\
-Signed in & the session's terminal & the session's windows \\
+Signed in & the session's terminal & the background, and the windows the session opens \\
 After a sign-out & the text login & the sign-in page \\
 A restore, with no session & the text login & the sign-in page \\
 A restore, with a session & the text lock prompt & the lock page, for the session's user \\
@@ -132,6 +135,30 @@ It says ``The display is locked. Only \emph{name} can unlock it.'', the user nam
 The surface's buffer is memory that \code{login} shares with trellis, and a checkpoint saves it with trellis, so it never holds the password.
 When the password is right, \code{login} empties both fields and draws the page again before it returns, so not even the password's length is left on the surface.
 \end{itemize}
+
+\subsection{Signed In, and Signing Out}
+\label{_signed_in_and_signing_out}
+
+Signing in on the display opens no terminal (\issue{1715}).
+The sign-in page goes, and the background shows, with the toolbar and whatever the user's start script opens (see Section~\ref{_the_start_script}).
+Without a start script, nothing opens, and Ctrl+Alt+Return opens a terminal.
+What opens at sign-in is the user's to configure: today with the start script, and later with trellis's per-user configuration (\issue{1716}).
+
+\begin{itemize}
+\item \textbf{Signing in on the display takes the console's own window away.}
+The session's shell, \code{prompt}, still runs on the console's terminal, which isn't shown: what it writes is kept, and shown when Ctrl+Alt+D moves the console back onto the screen.
+Ctrl+Alt+D back onto the display brings the console's window with it: the user is taking the console's terminal there.
+After a sign-out, the console has its own window again, behind the sign-in page, so an install can be followed.
+\item \textbf{Shift+Ctrl+Alt+Q signs out.}
+Trellis tells the console, and the console ends the session as \code{logout} at its prompt does: the session's windows close, and the display locks on the sign-in page.
+Ctrl+Alt+Q without Shift still reads trellis's settings and scripts again.
+\item \textbf{\code{sign-out} signs out from any of the session's terminals.}
+\code{logout} in a window ends only that window's session; \code{sign-out} ends the session signed in at the console, through the session's opener (\code{Screens.Session\_Opener}).
+\item \textbf{Either way, a command running in the foreground on the console's terminal finishes first.}
+The console ends its terminal's input, and \code{prompt} reads that as the end of the session.
+\end{itemize}
+
+In text mode, the console's terminal is the session's, as before, and \code{logout} or \code{sign-out} there signs out.
 
 \section{Windows}
 \label{_windows}
@@ -326,28 +353,14 @@ Ctrl+Shift+Alt+1 to 9 & Moves the focused window to that workspace. \\
 Ctrl+Alt+W & Asks the focused window's client to close it. \\
 Ctrl+Alt+Return & Asks for a new terminal window. \\
 Ctrl+Alt+Q & Reads trellis's settings and scripts again. \\
+Ctrl+Shift+Alt+Q & Signs out (see Section~\ref{_signed_in_and_signing_out}). \\
+Ctrl+Alt+D & Moves the console off the display, and ends trellis (see Section~\ref{_reaching_the_display}). \\
 \bottomrule
 \end{longtable}
 
 Ctrl+Shift+Alt+1 to 9 are read from the characters that Shift gives the digits on a US keyboard, the only layout that \code{ps2} has.
 
-\begin{longtable}{@{}L{0.19}L{0.19}L{0.56}@{}}
-\caption{Chords that windows act on}\\
-\toprule
-\textbf{Chord} & \textbf{Window} & \textbf{What it does} \\
-\midrule
-\endfirsthead
-\toprule
-\textbf{Chord} & \textbf{Window} & \textbf{What it does} \\
-\midrule
-\endhead
-Ctrl+Alt+D & The console & Moves the console off the display, and ends trellis (see Section~\ref{_reaching_the_display}). \\
-\bottomrule
-\end{longtable}
-
 A terminal window ignores chords with Control and Alt that reach it, so a program running in it never sees them.
-Ctrl+Alt+D typed there would otherwise end the program's input.
-To leave the display, move the focus to the console first.
 
 \section{Trellis's Scripts}
 \label{_trellis_s_scripts}

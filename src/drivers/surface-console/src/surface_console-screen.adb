@@ -149,8 +149,11 @@ package body Surface_Console.Screen is
 
    procedure Clear is
    begin
-      Fill (Target, (0, 0, Target.Width, Target.Height), Background);
       Cursor_Shown := False;
+      if Mapped = System.Null_Address then
+         return;
+      end if;
+      Fill (Target, (0, 0, Target.Width, Target.Height), Background);
       Damaged_All;
    end Clear;
 
@@ -199,6 +202,10 @@ package body Surface_Console.Screen is
          Cursor_Shown := False;
       end if;
 
+      if Mapped = System.Null_Address then
+         return;
+      end if;
+
       if Attribute.Reverse_Video then
          Text.Draw_Character (Target, Column, Row, Item, Paper, Ink);
       else
@@ -214,6 +221,10 @@ package body Surface_Console.Screen is
    procedure Flush is
       Row : Natural := 0;
    begin
+      if Mapped = System.Null_Address then
+         return;
+      end if;
+
       --  One Damage for each run of rows whose changed columns are the
       --  same, so that a cleared or scrolled screen is one Damage.  A
       --  range that reaches the last column takes in the pixels past it.
@@ -253,7 +264,7 @@ package body Surface_Console.Screen is
 
    procedure Hide_Cursor is
    begin
-      if Cursor_Shown then
+      if Cursor_Shown and then Mapped /= System.Null_Address then
          Text.Toggle_Cursor (Target, Cursor_Column, Cursor_Row);
          Damaged (Cursor_Column, Cursor_Row);
          Cursor_Shown := False;
@@ -281,6 +292,15 @@ package body Surface_Console.Screen is
    begin
       Unmap;
       On_Surface := Surface;
+      Cursor_Shown := False;
+
+      --  On no surface, during a session on the display server (#1715):
+      --  the cells are kept, and drawn again on the next surface.
+
+      if Surface = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
       Rose.Interfaces.Screens.Surface.Client.Open
         (Screen.Surface, Surface);
 
@@ -307,7 +327,9 @@ package body Surface_Console.Screen is
    procedure Notify (Signal : Rose.Capabilities.Capability) is
    begin
       Events_Signal := Signal;
-      Surface.Notify (Signal);
+      if On_Surface /= Rose.Capabilities.Null_Capability then
+         Surface.Notify (Signal);
+      end if;
    end Notify;
 
    ----------
@@ -382,8 +404,13 @@ package body Surface_Console.Screen is
      (Buffer : out Ada.Streams.Stream_Element_Array;
       Last   : out Ada.Streams.Stream_Element_Offset)
    is
+      use type Ada.Streams.Stream_Element_Offset;
    begin
-      Rose.Interfaces.Streams.Reader.Client.Read (Events, Buffer, Last);
+      if On_Surface = Rose.Capabilities.Null_Capability then
+         Last := Buffer'First - 1;
+      else
+         Rose.Interfaces.Streams.Reader.Client.Read (Events, Buffer, Last);
+      end if;
    end Read_Events;
 
    ---------------------
@@ -402,6 +429,9 @@ package body Surface_Console.Screen is
 
    procedure Resized is
    begin
+      if On_Surface = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
       Unmap;
       Cursor_Shown := False;
       Attach (Fresh => False);
@@ -428,6 +458,9 @@ package body Surface_Console.Screen is
    procedure Scroll (Lines : Positive) is
    begin
       Hide_Cursor;
+      if Mapped = System.Null_Address then
+         return;
+      end if;
       Text.Scroll_Up
         (Target, 0, 0, Cells.Columns, Cells.Rows, Lines, Background);
       Damaged_All;
@@ -449,6 +482,9 @@ package body Surface_Console.Screen is
    procedure Show_Cursor (Column, Row : Natural) is
    begin
       Hide_Cursor;
+      if Mapped = System.Null_Address then
+         return;
+      end if;
       Text.Toggle_Cursor (Target, Column, Row);
       Cursor_Shown := True;
       Cursor_Column := Column;

@@ -207,11 +207,14 @@ package Trellis_Workspaces with Pure is
       View, Shift_To,
       Next_Layout, Set_Layout,
       Set_Parameter, Adjust,
-      Close, New_Terminal, Reload, Pass);
+      Close, New_Terminal, Reload, Pass, Sign_Out, Text_Mode);
    --  ADR 0059, section 4. No_Action is a chord that is bound to nothing
-   --  here: it goes to the focused window, as Pass does.
+   --  here: it goes to the focused window, as Pass does. Sign_Out and
+   --  Text_Mode ask the console to end the session signed in at it, and
+   --  to move back onto the screen (#1715): during a session on the
+   --  display, the console has no window of its own, and sees no key.
 
-   subtype Server_Action is Action_Kind range Close .. Pass;
+   subtype Server_Action is Action_Kind range Close .. Text_Mode;
    --  The actions that Apply leaves to the server.
 
    type Action is

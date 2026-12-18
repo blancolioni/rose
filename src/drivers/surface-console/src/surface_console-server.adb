@@ -27,14 +27,13 @@ with Rose.Interfaces.Screens.Console_Lock.Client;
 with Rose.Interfaces.Screens.Console_Lock.Server;
 with Rose.Interfaces.Screens.Session_Console;
 with Rose.Interfaces.Screens.Session_Console.Server;
+with Rose.Interfaces.Screens.Session_Opener.Server;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Screens.Terminal;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Screens.Terminal.Server;
 with Rose.Interfaces.Screens.Toolbar_Display;
-with Rose.Interfaces.Screens.Toolbar_Opener;
-with Rose.Interfaces.Screens.Toolbar_Opener.Server;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Screens.Window_Opener.Client;
 with Rose.Interfaces.Storage.Bank;
@@ -67,6 +66,24 @@ package body Surface_Console.Server is
 
    Request_Signal : constant := 9;
    --  Its signal bit for Ctrl+Alt+Return, from the display server (#586).
+
+   Sign_Out_Signal  : constant := 10;
+   Text_Mode_Signal : constant := 11;
+   --  Its signal bits for Shift+Ctrl+Alt+Q and Ctrl+Alt+D, from the
+   --  display server (#1715).
+
+   procedure On_Sign_Out;
+   --  Shift+Ctrl+Alt+Q: end the session signed in at the console.
+
+   procedure On_Text_Mode;
+   --  Ctrl+Alt+D on the display server: move back onto the screen, as
+   --  the key does when the console sees it.
+
+   procedure Sign_Out;
+   --  End the session signed in at the console, as logout at its prompt
+   --  does (#1715): end the input of the console's own terminal, which
+   --  the session's front end reads. Nothing happens while the console is
+   --  locked, or with no session.
 
    Key_Event     : constant := 1;
    Pointer_Event : constant := 2;
@@ -223,19 +240,22 @@ package body Surface_Console.Server is
    --  login (ADR 0067, section 3), or the null cap in console mode.
 
    package Opener_Server renames
-     Rose.Interfaces.Screens.Toolbar_Opener.Server;
+     Rose.Interfaces.Screens.Session_Opener.Server;
 
    --  The session's way to open windows (#1270), surfaces for its
    --  commands (#1330), and surfaces in the display server's toolbar
-   --  (ADR 0058, #1462). It is attached once, as a Toolbar_Opener, and the
-   --  cap that a session is given is the Toolbar_Opener's, which serves
-   --  Surface_Opener and Window_Opener clients too. When a session ends,
+   --  (ADR 0058, #1462), and to sign out (#1715). It is attached once, as
+   --  a Session_Opener, and the cap that a session is given is the
+   --  Session_Opener's, which serves Toolbar_Opener, Surface_Opener and
+   --  Window_Opener clients too. When a session ends,
    --  the console rescinds that cap: every copy that the session was
    --  given fails, wherever it went, and the copies that the next session
    --  is given work.
 
-   type Opener is limited new Opener_Server.Toolbar_Opener_Interface
+   type Opener is limited new Opener_Server.Session_Opener_Interface
      with null record;
+
+   overriding procedure Sign_Out (Item : in out Opener);
 
    overriding procedure Open_Window (Item : in out Opener);
 
@@ -258,6 +278,10 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability;
 
    overriding function Toolbar_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability;
+
+   overriding function Session_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability;
 
@@ -498,9 +522,11 @@ package body Surface_Console.Server is
       End_Opener;
 
       --  Signed out: the display shows only the sign-in surface until the
-      --  next sign-in (ADR 0067, section 2).
+      --  next sign-in (ADR 0067, section 2). The console has its own
+      --  window again, behind it, while nobody is signed in (#1715).
 
       Session_Started := False;
+      Surface_Console.Display.Show_Own_Window (True);
       Surface_Console.Display.Lock;
    end End_Session;
 
@@ -739,6 +765,26 @@ package body Surface_Console.Server is
 
       Unblock_Readers;
    end On_Events;
+
+   -----------------
+   -- On_Sign_Out --
+   -----------------
+
+   procedure On_Sign_Out is
+   begin
+      Sign_Out;
+   end On_Sign_Out;
+
+   ------------------
+   -- On_Text_Mode --
+   ------------------
+
+   procedure On_Text_Mode is
+   begin
+      if not Locked and then Surface_Console.Display.On_Display then
+         Surface_Console.Display.Toggle;
+      end if;
+   end On_Text_Mode;
 
    ------------------
    -- Open_Surface --
@@ -1155,6 +1201,26 @@ package body Surface_Console.Server is
         (Surface_Console.Display.Sign_In_Surface);
    end Sign_In_Surface;
 
+   --------------
+   -- Sign_Out --
+   --------------
+
+   overriding procedure Sign_Out (Item : in out Opener) is
+      pragma Unreferenced (Item);
+   begin
+      Sign_Out;
+   end Sign_Out;
+
+   procedure Sign_Out is
+   begin
+      if Locked or else not Session_Started then
+         return;
+      end if;
+
+      Surface_Console.Line_Discipline.End_Input;
+      Unblock_Readers;
+   end Sign_Out;
+
    ------------------
    -- Start_Opener --
    ------------------
@@ -1202,6 +1268,15 @@ package body Surface_Console.Server is
       Surface_Console.Display.Set_Requests
         (Rose.System_Calls.Create_Signal_Cap (Request_Signal));
 
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Sign_Out_Signal, On_Sign_Out'Access);
+      Surface_Console.Display.Set_Sign_Out
+        (Rose.System_Calls.Create_Signal_Cap (Sign_Out_Signal));
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Text_Mode_Signal, On_Text_Mode'Access);
+      Surface_Console.Display.Set_Text_Mode
+        (Rose.System_Calls.Create_Signal_Cap (Text_Mode_Signal));
+
       Rose.Server.Start_Server (Server_Context);
    end Start_Server;
 
@@ -1225,6 +1300,12 @@ package body Surface_Console.Server is
       if not Locked then
          Surface_Console.Display.Unlock;
       end if;
+
+      --  Signing in opens no terminal (#1715): the console's own window
+      --  goes, and the start script, or Ctrl+Alt+Return, opens what the
+      --  user wants.
+
+      Surface_Console.Display.Show_Own_Window (False);
 
       Surface_Console.Windows.Start_Session
         (Console_Server.Cap_Of
@@ -1418,7 +1499,7 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Opener_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Toolbar_Opener.Window_Opener_Interface));
+          Rose.Interfaces.Screens.Session_Opener.Window_Opener_Interface));
 
    ------------------------
    -- Surface_Opener_Cap --
@@ -1429,13 +1510,24 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Opener_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Toolbar_Opener.Surface_Opener_Interface));
+          Rose.Interfaces.Screens.Session_Opener.Surface_Opener_Interface));
 
    ------------------------
    -- Toolbar_Opener_Cap --
    ------------------------
 
    overriding function Toolbar_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability
+   is (Opener_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Session_Opener.Toolbar_Opener_Interface));
+
+   ------------------------
+   -- Session_Opener_Cap --
+   ------------------------
+
+   overriding function Session_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability
    is (Opener_Server.Cap_Of (Server_Context, Item));

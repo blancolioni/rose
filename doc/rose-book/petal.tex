@@ -92,7 +92,7 @@ Then:
 \begin{itemize}
 \item a line with an unquoted \code{|} is a pipeline;
 \item a last word that starts with \code{\&} runs the command in the background (see Section~\ref{_background_jobs});
-\item \code{sudo}, \code{toolbar}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel} and \code{run} are built in;
+\item \code{sudo}, \code{toolbar}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel}, \code{run} and \code{sign-out} are built in;
 \item any other first word is the name of a command.
 \end{itemize}
 
@@ -110,11 +110,13 @@ Command names are not case sensitive, so \code{LIST} and \code{list} are the sam
 \item[{\code{wait [NAME]}}] Waits for the job NAME to end, or for every job if no NAME is given.
 \item[{\code{cancel NAME}}] Ends the job NAME at once.
 \item[{\code{run FILE}}] Runs each line of FILE as if it had been typed, as petal runs \code{.petalrc}, but says so if there is no such file (\issue{1642}). Lines are not echoed. A line that fails doesn't stop the rest, and what a line changes, such as the current directory, stays changed for the next line and after \code{run}. A file can run another, up to eight deep.
+\item[{\code{sign-out}}] Ends the session signed in at the console, from any of its terminals (\issue{1715}). \code{logout} ends petal's own session, which in a terminal window is only the window's; \code{sign-out} asks the console, through the session's opener, to end the session at its own terminal, and every window of the session closes with it. On the display, the display then locks on the sign-in page (see Section~\ref{_signed_in_and_signing_out}). On a console with no sign-in session to end, such as the VGA console, petal says to use \code{logout}.
 \end{description}
 
 \code{cd} and \code{pwd} are petal's own because the current directory is petal's: a command can't change it.
 \code{jobs}, \code{wait} and \code{cancel} are petal's own because the jobs are.
 \code{run} is petal's own because the lines run in petal's session, as typed lines do.
+\code{sign-out} is petal's own because it acts on the session, through the opener that petal holds for it.
 \code{cd}, \code{pwd} and \code{run} can't be part of a pipeline, and no built-in command can run in the background.
 
 \subsection{Paths}
