@@ -52,7 +52,13 @@
 #      restore once couldn't read (#1368); unlocks the console, which
 #      locks at the restore of a session (#507), and runs a command;
 #      then writes the user's display start script, and checks that
-#      Ctrl+Alt+D runs it, opening the windows it asks for (#1327).
+#      Ctrl+Alt+D runs it, opening the windows it asks for (#1327); with
+#      it, the user's own display settings, a green background with no
+#      image, which Ctrl+Alt+D gives trellis; a blue one, which
+#      Ctrl+Alt+Q applies at once; and, back on the display with an empty
+#      start script, the blue background, then the installed rose behind
+#      the sign-in page after Shift+Ctrl+Alt+Q, and blue again after
+#      signing in (ADR 0068, #1326).
 #   5. waits for a checkpoint, stops the machine, and runs check-log.py on
 #      the disk.
 #
@@ -78,6 +84,12 @@ screen () {
 
 # log_in and unlock look for login's sign-in page too (ADR 0067).
 sign_in_page=yes
+
+colour_pixels () {
+    # The number of pixels on the screen in the colour RED GREEN BLUE:
+    # the user's own background, where no window covers it (#1326).
+    python3 "$HERE/fb-count.py" "$MONITOR" "$1" "$2" "$3"
+}
 
 face_pixels () {
     # The number of pixels on the screen in the colour of dial's face
@@ -848,6 +860,38 @@ type_text "echo script-writ""ten
 "
 wait_for "^script-written" 20 || fail "petal didn't write the start script"
 
+# The user's own display settings (ADR 0068, #1326), beside the start
+# script: a green background, and an image that isn't one, so that the
+# colour has the whole background, as a broken image takes its default,
+# no image. The console finds them at Ctrl+Alt+D and gives them to
+# trellis, in front of the installed settings.
+echo "Writing the user's own display settings"
+type_text "mkdir settings package-state/display
+"
+sleep 2
+type_text "mkdir background package-state/display/settings
+"
+sleep 2
+type_text "cat > package-state/display/settings/background/colour
+"
+sleep 2
+type_text "#00ff00
+"
+sleep 2
+press ctrl-d
+sleep 3
+type_text "cat > package-state/display/settings/background/image
+"
+sleep 2
+type_text "not an image
+"
+sleep 2
+press ctrl-d
+sleep 3
+type_text "echo settings-writ""ten
+"
+wait_for "^settings-written" 20 || fail "petal didn't write the display settings"
+
 echo "Running the start script on the display server"
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
@@ -870,6 +914,10 @@ sleep 10
 face=$(face_pixels)
 [ "${face:-0}" -ge 200 ] \
     || fail "the start script's dial isn't on the screen (${face:-no} pixels)"
+green=$(colour_pixels 0 255 0)
+echo "the user's green background: ${green:-no} pixels"
+[ "${green:-0}" -ge 500 ] \
+    || fail "the user's own background isn't on the screen (${green:-no} pixels)"
 
 echo "Opening a window while the start script waits for clock"
 mark=$(console_mark)
@@ -890,6 +938,27 @@ sleep 1
 monitor "sendkey ctrl-alt-d"
 wait_for "other windows are open" 20 \
     || fail "the console left the display server with the script's windows open"
+
+# A change to the user's settings shows at once with Ctrl+Alt+Q, which
+# reads them again (ADR 0068, section 4). The console has the focus.
+echo "Changing the user's background, and reloading"
+type_text "cat > package-state/display/settings/background/colour
+"
+sleep 2
+type_text "#0000ff
+"
+sleep 2
+press ctrl-d
+sleep 3
+monitor "sendkey ctrl-alt-q"
+sleep 10
+blue=$(colour_pixels 0 0 255)
+green=$(colour_pixels 0 255 0)
+echo "after the reload: ${blue:-no} blue pixels, ${green:-no} green"
+[ "${blue:-0}" -ge 500 ] \
+    || fail "Ctrl+Alt+Q didn't apply the user's new background (${blue:-no} pixels)"
+[ "${green:-1}" -eq 0 ] \
+    || fail "the user's old background is still on the screen (${green:-no} pixels)"
 
 # When the focused window goes, the window after it takes the focus, or
 # else the one before. Ctrl+Alt+Down goes from the console, the master, to
@@ -914,6 +983,50 @@ mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: off\$" 30 "$mark" \
     || fail "the console didn't leave the display server after the script's windows closed"
+
+# Back onto the display server with an empty start script, so nothing
+# opens but the console's own window: the user's blue background is
+# around it. Signing out removes the user's settings, so the sign-in page
+# is over the installed rose; signing in gives them again (ADR 0068,
+# section 3).
+echo "Emptying the start script"
+type_text "cat > package-state/display/start
+"
+sleep 2
+press ctrl-d
+sleep 3
+type_text "echo start-empt""ied
+"
+wait_for "^start-emptied" 20 || fail "petal didn't empty the start script"
+
+echo "The user's background on the display server"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: on\$" 30 "$mark" \
+    || fail "the console didn't move onto the display server again"
+sleep 10
+blue=$(colour_pixels 0 0 255)
+echo "the user's blue background: ${blue:-no} pixels"
+[ "${blue:-0}" -ge 500 ] \
+    || fail "Ctrl+Alt+D didn't give the user's background (${blue:-no} pixels)"
+
+echo "Signing out: the installed background"
+monitor "sendkey ctrl-shift-alt-q"
+wait_for_page 60 \
+    || fail "Shift+Ctrl+Alt+Q didn't lock the display on the sign-in page"
+sleep 5
+blue=$(colour_pixels 0 0 255)
+echo "behind the sign-in page: ${blue:-no} blue pixels"
+[ "${blue:-1}" -eq 0 ] \
+    || fail "the user's background is behind the sign-in page (${blue:-no} pixels)"
+
+echo "Signing in: the user's background again"
+log_in
+sleep 10
+blue=$(colour_pixels 0 0 255)
+echo "after signing in: ${blue:-no} blue pixels"
+[ "${blue:-0}" -ge 500 ] \
+    || fail "signing in didn't give the user's background (${blue:-no} pixels)"
 stop_qemu
 
 rm -rf "$WORK"

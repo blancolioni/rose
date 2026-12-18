@@ -43,4 +43,13 @@ interface Screens.Display is
    --  own, so it can't see the key itself. Without a signal cap, the key
    --  goes to the focused window. A later call replaces the signal cap.
 
+   procedure Set_Overrides (Overrides : interface Common.Tree);
+   --  Overrides is the signed-in user's own settings, in the shape of the
+   --  server's Settings, which are looked up in it first, leaf by leaf,
+   --  from now until the next call (ADR 0068, section 3; #1326). The
+   --  server applies them as a reload does. A null tree removes them, so
+   --  that the sign-in page and the next user see the installed settings.
+   --  The console finds them in the user's home, and gives them each time
+   --  the session reaches the display.
+
 end Screens.Display;

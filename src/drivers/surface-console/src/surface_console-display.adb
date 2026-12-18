@@ -9,6 +9,7 @@ with Rose.System_Calls.Own_Bank;
 
 with Rose.Core.Trellis_Client;
 
+with Rose.Interfaces.Common.Tree.Client;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Screens.Toolbar_Display.Client;
 with Rose.Interfaces.Screens.Display_Lock.Client;
@@ -515,6 +516,26 @@ package body Surface_Console.Display is
         (Character'Val (13) & Character'Val (10) & Text
          & Character'Val (13) & Character'Val (10));
    end Say;
+
+
+   -------------------
+   -- Set_Overrides --
+   -------------------
+
+   procedure Set_Overrides (Overrides : Rose.Capabilities.Capability) is
+      Tree : Rose.Interfaces.Common.Tree.Client.Tree_Client :=
+               Rose.Interfaces.Common.Tree.Client.From_Cap (Overrides);
+      --  A client fetches its operations' caps only when one is called,
+      --  so this one has only Overrides, which stays the caller's.
+   begin
+      if On_Display then
+         The_Display.Set_Overrides (Tree);
+      end if;
+   exception
+      when others =>
+         Text_Console.Serial.Trace
+           ("display: the display server refused the user's settings");
+   end Set_Overrides;
 
    ------------------
    -- Set_Requests --
