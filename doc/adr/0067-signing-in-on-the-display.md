@@ -4,6 +4,7 @@
 - **Date:** 2026-12-16
 - **Related:** #1679 (this decision), project 54 (Display server), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore, #507), [ADR 0022](0022-display-server.md) (the display server), [ADR 0051](0051-display-configuration.md) (display configuration, the background), [ADR 0052](0052-launch-arguments-by-name.md) (launch arguments by name), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0062](0062-library-roles.md) (library roles), [ADR 0066](0066-user-interfaces-in-html-and-css.md) (user interfaces in HTML and CSS, #1668), #526 (the supervisor), #655 (switching to the display server)
 - **Amends:** [ADR 0022](0022-display-server.md), section 1 (console mode is what is installed), and [ADR 0018](0018-credentials-after-restore.md), section 5 (how the lock is built)
+- **Amended by:** #1703, where nothing locks the display during the install itself: it locks when the supervisor asks for the sign-in surface with no session set (section 2)
 
 ## Context
 
@@ -43,6 +44,8 @@ The lock surface becomes the *sign-in surface*. It is a surface of its own, not 
 - **The display locks:**
   - at a restore, as now;
   - when a session ends (`End_Session`), and while no session is set, so the first sign-in after the install is locked too.
+
+  Amended by #1703. Locking whenever no session is set would lock the display during the install itself, and hide the install's messages behind an empty sign-in surface. So the console locks it when the supervisor asks for the sign-in surface with no session set, which it does only to launch `login`, and when a session ends. A restore with no session stays locked for the supervisor's sign-in.
 - **The display unlocks** when the console is unlocked (`Console_Lock.Unlock`, as now), and when a session starts (`Start_Session`). Either way, the focus goes back to the window that had it.
 - **The console's own surface becomes an ordinary window,** a tile like any other, and stops being the lock surface. Its text lock screen is shown only in console mode.
 - **The size comes from the display settings,** in ADR 0051, section 2's table:

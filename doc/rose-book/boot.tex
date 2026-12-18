@@ -425,6 +425,8 @@ After that, it runs \code{login} and the users' sessions, one after the other, f
 \item the call to \code{petal} returns when \code{petal} logs out, at the end of its input (\issue{458}). \code{supervisor} destroys the session's bank, and launches \code{login} again.
 \end{itemize}
 
+With a framebuffer, the console is on the display by then, and \code{login} asks on the sign-in page instead (\adr{0067}; see Section~\ref{_signing_in}).
+
 \code{login} is never in a checkpoint, so the password it reads doesn't reach the disk from its memory.
 A restore while it is asking makes \code{supervisor}'s call to it fail, since it is gone, and \code{supervisor} launches it again.
 A restore during a session finds \code{supervisor} still waiting in its call to \code{petal} (\issue{519}).

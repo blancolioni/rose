@@ -581,7 +581,10 @@ It has no use for the pointer's events; with \code{pointer-trace} on the kernel'
 When it is restored, it discards what was typed before the checkpoint (\issue{523}), and reads the new boot's command line again.
 \item \textbf{It locks at every restore, once its lock is given out,} as \code{vga-console} does (\issue{507}).
 While it is locked, Ctrl+Alt+D does nothing.
-On the display, its window is trellis's lock surface, and it unlocks trellis when it is unlocked, so the whole display locks with it (see Section~\ref{_locked_after_a_restore}).
+\item \textbf{On the display, it holds trellis's sign-in surface} (\adr{0067}).
+Its own window is an ordinary one.
+It gives the sign-in surface to \code{lock} and \code{supervisor} with \code{Sign\_In\_Surface}, or the null cap in text mode; locks the display when a session ends, or when \code{supervisor} asks for the surface with no session; and unlocks it when a session starts, or when it is unlocked itself with a session (see Section~\ref{_signing_in}).
+\item \textbf{It moves onto the display during the install,} once it has trellis's launch cap, the display settings and the system directory (see Section~\ref{_reaching_the_display}).
 \end{itemize}
 
 \code{restore} installs it straight after \code{screen}, with the screen's surface, only if there is a framebuffer.
@@ -648,7 +651,7 @@ Its state is the user's name; the caps it holds are its arguments, which the han
 Logs a user in at the console (\issue{457}).
 
 \begin{description}
-\item[{Requests}] \code{Console}, \code{Create\_Endpoint}, \code{Create\_Signal} and \code{Timer\_Service}, as roles of its command declaration, and \code{Auth} and \code{User\_Name}, as its arguments.
+\item[{Requests}] \code{Console}, \code{Create\_Endpoint}, \code{Create\_Signal}, \code{Timer\_Service}, \code{Html\_Library} and \code{Package\_Library}, as roles of its command declaration, and \code{Auth}, \code{User\_Name} and \code{Sign\_In}, as its arguments.
 \item[{Provides}] \code{User}, the user who logged in, as its result.
 \item[{Used by}] \code{supervisor}, which launches it whenever nobody is logged in at the console; and \code{lock}, which launches it as the lock prompt.
 \end{description}
@@ -662,6 +665,9 @@ An exception is reported on the console, and \code{login} asks again.
 \item \textbf{Given \code{User\_Name}, it is the lock prompt} (\adr{0018}, \issue{507}).
 It says that the console is locked and who can unlock it, and asks only for that user's password.
 For a wrong one, it waits three seconds, and says \code{Wrong password}.
+\item \textbf{Given \code{Sign\_In}, a surface, it asks on a page there,} not at the terminal (\adr{0067}, \issue{1702}).
+The page is \code{login.html}, from its package's library directory, drawn with \code{Rose.UI} (see Section~\ref{_the_sign_in_page}).
+\code{Sign\_In} is the null cap unless it is given, and then \code{login} asks at the terminal.
 \end{itemize}
 
 \subsection{\code{lock}}
@@ -671,7 +677,7 @@ Asks for the session's user's password after a restore, before the console shows
 
 \begin{description}
 \item[{Provides}] \code{Session\_Lock}, whose \code{Set\_User} names the user of the session at the console and \code{Clear\_User} says that it has ended, which only \code{supervisor} holds; and \code{Restorable}.
-\item[{Requests}] \code{Create\_Endpoint}, \code{Create\_Signal}, \code{Find\_Command} and \code{Timer\_Service}, as roles of its command declaration, and the console's \code{Console\_Lock} and \code{Auth}, as its arguments.
+\item[{Requests}] \code{Create\_Endpoint}, \code{Create\_Signal}, \code{Find\_Command}, \code{Timer\_Service} and \code{System\_Directory}, as roles of its command declaration, and the console's \code{Console\_Lock} and \code{Auth}, as its arguments.
 \item[{Used by}] \code{init}, which launches it at the end of an install, before \code{supervisor}, if the installer took the console's lock.
 \end{description}
 
@@ -679,6 +685,9 @@ Asks for the session's user's password after a restore, before the console shows
 \item \textbf{It is persistent,} and holds the console's lock, which nothing else holds. Once the lock is given out, the console locks at every restore.
 \item \textbf{When it is restored, it launches \code{login} as the lock prompt,} for the session's user, on the lock's terminal, and waits.
 When \code{login} completes, it unlocks the console.
+\item \textbf{On the display, \code{login} asks on the sign-in surface} (\adr{0067}).
+\code{lock} asks the console's lock for it with \code{Sign\_In\_Surface} at each launch, since the mode can change between restores, and binds \code{login}'s library roles from the system directory's library.
+In text mode the surface is the null cap, and \code{login} asks at the lock's terminal.
 If the call fails, as it does when a restore has ended the transient \code{login}, it launches \code{login} again.
 \item \textbf{With no session, it unlocks the console at once,} and the login prompt that \code{supervisor} launches again shows.
 \item \textbf{A restore that came while it was in its call reaches it afterwards.}
@@ -700,6 +709,8 @@ Runs \code{login} and the users' sessions at the console (\issue{512}, \issue{52
 \item \textbf{It launches nothing until it is restored,} or until \code{init} calls \code{Start} on an install that doesn't restart, so that nothing reads the console before the restart (\issue{512}).
 \item \textbf{It launches \code{login}, and waits for the user it gives.} If the call fails, as it does when a restore has ended the transient \code{login}, it launches \code{login} again.
 \item \textbf{It launches the user's first program} (\code{User.First\_Process}, \issue{525}), against a new sub-bank of the user's bank, with \code{petal}'s caps, and waits for it to log out. Among them are its \code{Create\_Signal} cap and the timer, which petal gives to the commands that have those roles, so that they can wait (\issue{1280}), and the network's \code{Remote\_Hosts} and \code{Status}, which petal binds network words and roles with (\issue{1188}), and \code{dns}'s \code{Resolver}, which it looks names up with (\issue{300}). A terminal window's petal gets the same caps, through the console's \code{Session\_Console}. It also asks the console for the session's \code{Window\_Opener}, which petal gives to the \code{terminal} command, or a null cap when there is no display server (\issue{1270}). The same cap is the console's \code{Surface\_Opener}, which petal opens a surface with for each command that has the \code{Surface\_Service} role (\issue{1330}). It then destroys the session's bank, resets the console's line editing, echo and attributes, and launches \code{login} again.
+\item \textbf{On the display, \code{login} asks on the sign-in surface} (\adr{0067}).
+\code{supervisor} asks the console for it with \code{Session\_Console.Sign\_In\_Surface} at each launch of \code{login}, which locks the display if no session is set, and binds \code{login}'s library roles from the system directory's library.
 \item \textbf{It names each session's user to \code{lock},} with \code{Set\_User} when the session starts, and says that it has ended with \code{Clear\_User} (\issue{507}).
 \item \textbf{A user with no first program is refused.}
 \item \textbf{It is always in one of its two calls,} and never receives again once it has started. A restore during a session finds it waiting for \code{petal} (\issue{519}).
