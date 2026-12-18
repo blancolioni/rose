@@ -605,6 +605,14 @@ in_section "no file named 'no-such-file'" \
 in_section "cannot write '//system/version-copy'" \
     || { show_section; fail "copy into //system was not refused"; }
 
+# tail (#1281): the last two lines of an installed file, read through
+# the file server's Text.Lines from Line_Count back.
+
+check_section tail 30
+[ "$(show_section)" = "cat //library/stories/zork1.z3 | echo closed done
+echo after closed" ] \
+    || { show_section; fail "tail -n 2 did not write the file's last two lines"; }
+
 # Petal's paths (ADR 0044): cd to a named directory, which pwd writes as
 # a path, a path from there, and cd with no argument back to //home.
 # Then a path without // starts from the current directory, so

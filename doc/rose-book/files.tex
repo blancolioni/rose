@@ -305,7 +305,7 @@ A command says in its signature whether it wants a file or a version (see Sectio
 \end{longtable}
 
 Each has a text form, \code{in Text.Lines}, \code{in Text.Writable\_Lines} and \code{in Text.Transactional\_Lines}, which petal binds as it binds the file's.
-\code{head} reads its file as \code{Text.Lines}.
+\code{head} and \code{tail} read their file as \code{Text.Lines}; \code{tail} asks for the number of lines first, so it reads only the lines it writes.
 Until directories record a file's kind (\issue{1155}), petal can't tell a file that isn't text, such as one from \code{isofs}, and a command given one as text fails at its first line call.
 
 \begin{itemize}

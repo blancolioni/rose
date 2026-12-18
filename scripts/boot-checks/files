@@ -5,6 +5,8 @@ copy no-such-file other-copy
 copy //system/version .
 cat version
 copy version-copy //system
+echo == tail
+tail -n 2 //library/rose-core-tests/boot-checks/pipelines
 echo == text-files
 text_file_test tft
 text_file_test -f tft
