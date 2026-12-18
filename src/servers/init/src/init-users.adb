@@ -823,6 +823,7 @@ package body Init.Users is
       Timer           : Rose.Capabilities.Capability;
       Console_Lock    : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
+      System          : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
       return Boolean
    is
@@ -857,6 +858,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Handle_Signal");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Commands.Find_Command");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Files.System_Directory");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Console_Lock");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.System_Calls.Send_Caps
@@ -866,6 +868,7 @@ package body Init.Users is
           Rose.Init_Capabilities.Handle_Signal_Cap,
           Commands,
           Timer,
+          System,
           Console_Lock,
           Auth));
       Rose.Launch_Calls.Send_Names (Params);

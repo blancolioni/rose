@@ -1,5 +1,6 @@
 with Ada.Streams;
 
+with Rose.Libraries;
 with Rose.Server;
 with Rose.System_Calls.Own_Bank;
 with Rose.Timer_Waits;
@@ -23,6 +24,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Session_Console.Client;
 with Rose.Interfaces.Screens.Session_Lock.Client;
 with Rose.Interfaces.Screens.Supervisor.Server;
+with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Storage.Bank;
@@ -314,18 +316,65 @@ package body Supervisor_Loop is
       Endpoint : constant Rose.Capabilities.Capability :=
                    Launcher.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
       User     : Rose.Capabilities.Capability;
+
+      Html_Library    : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+      Package_Library : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+      Sign_In         : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+      --  Login's library roles, bound as petal would (ADR 0062, section
+      --  3), and the console's sign-in surface, or null in console mode
+      --  or without a Session_Console (ADR 0067, section 3). Each is the
+      --  supervisor's to delete once login has its own.
+
+      procedure Delete (Cap : in out Rose.Capabilities.Capability);
+      --  Delete Cap, unless it is null.
+
+      ------------
+      -- Delete --
+      ------------
+
+      procedure Delete (Cap : in out Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+            Cap := Rose.Capabilities.Null_Capability;
+         end if;
+      end Delete;
+
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
+      end if;
+
+      --  The sign-in surface is asked for at each launch: the console may
+      --  have moved onto the display server, or off it, since the last.
+      --  Asking for it with no session locks the display, so that the
+      --  sign-in surface is shown alone.
+
+      Html_Library :=
+        Rose.Libraries.Library_Directory (System_Interface_Cap, "UI.Html");
+      Package_Library :=
+        Rose.Libraries.Library_Directory
+          (System_Interface_Cap, "Rose.Core");
+      if Sessions_Cap /= Rose.Capabilities.Null_Capability then
+         declare
+            Sessions : Rose.Interfaces.Screens.Session_Console.Client
+              .Session_Console_Client :=
+                Rose.Interfaces.Screens.Session_Console.Client.From_Cap
+                  (Sessions_Cap);
+            Surface  : constant Rose.Interfaces.Screens.Surface
+              .Surface_Object'Class := Sessions.Sign_In_Surface;
+         begin
+            Sign_In := Surface.Surface_Cap;
+         end;
       end if;
 
       --  Login is launched against this process's own bank, so it ends
       --  with the supervisor. The call completes with the User interface
       --  of the user who logged in, and fails at a restore, when the
       --  supervisor launches login again.
-
-      --  Without the sign-in surface, login asks at the terminal; the
-      --  surface and login's libraries are given from #1703 (ADR 0067).
 
       Rose.Core.Login_Client.Call
         (Endpoint        => Endpoint,
@@ -334,17 +383,23 @@ package body Supervisor_Loop is
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
          Handle_Signal   => Rose.System_Calls.Handle_Signal_Capability,
          Timer_Service   => Timer_Interface_Cap,
-         Html_Library    => Rose.Capabilities.Null_Capability,
-         Package_Library => Rose.Capabilities.Null_Capability,
+         Html_Library    => Html_Library,
+         Package_Library => Package_Library,
          Auth            => Auth_Interface_Cap,
-         Sign_In         => Rose.Capabilities.Null_Capability,
+         Sign_In         => Sign_In,
          User            => User);
       Rose.System_Calls.Delete_Cap (Endpoint);
+      Delete (Html_Library);
+      Delete (Package_Library);
+      Delete (Sign_In);
       return User;
 
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          Rose.System_Calls.Delete_Cap (Endpoint);
+         Delete (Html_Library);
+         Delete (Package_Library);
+         Delete (Sign_In);
          return Rose.Capabilities.Null_Capability;
    end Run_Login;
 

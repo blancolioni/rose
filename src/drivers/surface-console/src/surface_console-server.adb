@@ -393,6 +393,12 @@ package body Surface_Console.Server is
    Locked : Boolean := False;
    --  The lock's screen is shown.
 
+   Session_Started : Boolean := False;
+   --  The supervisor has started a session, and hasn't ended it. Without
+   --  one, the display server stays locked once it is locked, so that
+   --  only the sign-in surface is shown until someone signs in (ADR 0067,
+   --  section 2).
+
    Session_Editing : Boolean := True;
    Session_Echo    : Boolean := True;
    --  The session's line editing and echo, while the console is locked.
@@ -490,6 +496,12 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Windows.End_Session;
       End_Opener;
+
+      --  Signed out: the display shows only the sign-in surface until the
+      --  next sign-in (ADR 0067, section 2).
+
+      Session_Started := False;
+      Surface_Console.Display.Lock;
    end End_Session;
 
    --------------
@@ -1132,6 +1144,13 @@ package body Surface_Console.Server is
    is
       pragma Unreferenced (Item);
    begin
+      --  The supervisor asks for it to launch login with no session set,
+      --  as after the install, when nothing has locked the display yet.
+
+      if not Session_Started then
+         Surface_Console.Display.Lock;
+      end if;
+
       return Rose.Interfaces.Screens.Surface.Client.From_Cap
         (Surface_Console.Display.Sign_In_Surface);
    end Sign_In_Surface;
@@ -1198,6 +1217,14 @@ package body Surface_Console.Server is
 
       --  The console's own Terminal, which the server keeps: the start
       --  script runs on it, as the session's petal at the console does.
+
+      --  Signed in: the display shows the session's windows, unless a
+      --  restore has locked the console since (ADR 0067, section 2).
+
+      Session_Started := True;
+      if not Locked then
+         Surface_Console.Display.Unlock;
+      end if;
 
       Surface_Console.Windows.Start_Session
         (Console_Server.Cap_Of
@@ -1356,9 +1383,12 @@ package body Surface_Console.Server is
       Surface_Console.Screen.Show (Text_Console.Session_Screen);
 
       --  Trellis locked the whole display when it was restored, and shows
-      --  only the console's surface until it is unlocked too.
+      --  only the sign-in surface until it is unlocked too. With no
+      --  session, it stays locked for the supervisor's sign-in.
 
-      Surface_Console.Display.Unlock;
+      if Session_Started then
+         Surface_Console.Display.Unlock;
+      end if;
    end Unlock;
 
    -------------------

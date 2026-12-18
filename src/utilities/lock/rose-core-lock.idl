@@ -1,14 +1,18 @@
 command Rose.Core.Lock
   : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Handle_Signal, Commands.Find_Command,
-    Time.Timer_Service
+    Time.Timer_Service, Files.System_Directory
   with Summary     => "Lock the console at a restore.",
        Description => """
           Lock holds the console's lock (ADR 0018, #507). At a restore the
           console locks itself, and lock asks for the password of the
           user whose session is at the console: it launches login for
-          that user on the lock's terminal, and unlocks the console when
-          login completes. With no session, it unlocks the console at
-          once. The supervisor names the user when each session starts,
+          that user, and unlocks the console when login completes. On
+          the display server, login draws its page on the sign-in surface,
+          which lock asks the console for at each launch, since the mode
+          can change between restores; in console mode, login asks on the
+          lock's terminal (ADR 0067). Lock binds login's library roles
+          from the system directory's library (ADR 0062). With no
+          session, it unlocks the console at once. The supervisor names the user when each session starts,
           and says when it ends.
 
           It is persistent, and init launches it at install, before the

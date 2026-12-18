@@ -11,10 +11,12 @@ package Lock_Loop is
       Commands : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
+      System   : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
    --  Keep the console's Console_Lock, the command registry, the timer
-   --  and auth, which login is given. Serve Restorable and Session_Lock,
-   --  whose interface cap is Control.
+   --  and auth, which login is given, and the system directory, from
+   --  whose library login's library roles are bound (ADR 0062). Serve
+   --  Restorable and Session_Lock, whose interface cap is Control.
 
    procedure Start_Server
      with No_Return;

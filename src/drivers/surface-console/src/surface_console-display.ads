@@ -14,6 +14,13 @@ package Surface_Console.Display is
    --  trellis is in the console's bank tree, so a checkpoint holds it,
    --  and a restore brings it back, with the console on its surface.
 
+   --  With a framebuffer, Rose installs in graphical mode (ADR 0067,
+   --  section 1): once the console has the display server, the display
+   --  settings and the system directory, which come in that order at
+   --  install, it moves onto the display server, before init launches
+   --  the lock process and the supervisor. It does so only once. If the
+   --  display server doesn't start, the console stays on the screen.
+
    procedure Set_Server
      (Server          : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability);
@@ -35,9 +42,14 @@ package Surface_Console.Display is
    --  library. Until then, Toggle says that there is no system
    --  directory.
 
+   procedure Lock;
+   --  Lock the display server, if the console is on it and it has a
+   --  sign-in surface: show the sign-in surface alone (ADR 0067, section
+   --  2). Nothing happens if it is locked already.
+
    procedure Unlock;
-   --  Unlock the display server, if the console is on it: the console has
-   --  been unlocked.
+   --  Unlock the display server, if the console is on it: someone has
+   --  signed in.
 
    procedure Toggle;
    --  Ctrl+Alt+D: move onto the display server if the console is on the
