@@ -3,6 +3,19 @@ Persistent capability-based kernel
 
 Website: [rose-os.org](https://rose-os.org)
 
+
+## Screenshots
+
+<img width="1533" height="862" alt="image" src="https://github.com/user-attachments/assets/29a0e7d7-cd43-416d-9e61-4a6231772de7" />
+
+Trellis window manager in grid mode.  This works like XMonad, down to having extensions written in Haskell.  Playing Zork instead of working on the bottom right.
+
+The pretty rose is the default mouse pointer.
+
+<img width="1537" height="860" alt="image" src="https://github.com/user-attachments/assets/19b2f258-32cc-4fef-bfe1-926835248748" />
+
+Switched to tall layout so I can examine the Trellis Haskell bindings.
+
 ## Requirements
 
 Rose builds with gcc 15 or gcc 16: on Fedora 43 (gcc 15), and on Fedora 44
@@ -116,17 +129,3 @@ keep the boot tests' work directories where the host can see them.
 Rose boots, launches various services, and
 reformats the hard drive.  It is therefore not what 
 you would call ready for production.
-
-## Screenshots
-
-<img width="818" height="614" alt="image" src="https://github.com/user-attachments/assets/9cdcca70-609e-4fb4-b43a-e2af45c31542" />
-
-On the left, demonstration of typed streams - the `list` command produces a stream of `File_Info` records, which can be rendered as text, or piped to another command, like `sort`.  Then we check the network, looks like google is up.
-
-On the right, playing Zork I.  Have not gotten very far yet.
-
-The pretty rose is the default mouse pointer.
-
-<img width="818" height="617" alt="image" src="https://github.com/user-attachments/assets/dd533ae1-c70a-4be2-99e4-b1e4abfa2bdd" />
-
-Rose is the operating system, Petal is the shell, and Trellis is the bare bones window manager.
