@@ -629,6 +629,8 @@ begin
            "views: a field, and a default");
       Try ("Stamp:=5; Label:=""fixed""", Dated (5, "fixed"),
            "views: constants");
+      Try ("Stamp => Count; Label := ""arrow""", Dated (9, "arrow"),
+           "views: a field as idle writes it (=>)");
       Try (" stamp = where.line ; label = label ", Dated (12, "first"),
            "views: a path into a record", Located => True);
       Try ("Stamp=Missing", Dated (0, "none"),
