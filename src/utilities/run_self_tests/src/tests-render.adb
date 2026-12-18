@@ -3,7 +3,6 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Rose.Capabilities;
-with Rose.Clock;
 with Rose.Core.Render_Client;
 with Rose.Lists.Typed;
 
@@ -217,33 +216,32 @@ package body Tests.Render is
          return False;
       end if;
 
-      if not Rose.Clock.Is_Open then
-         Rose.Clock.Open (Tests.Registry.Clock);
-      end if;
-
       Check ("the canonical form",
              Rendered (Bank, Directory, "lines", True, A_List),
              Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
 
       --  The records' times are 0, unknown (ADR 0053), shown as the
       --  epoch: in another year, its date alone, if render's clock can
-      --  be trusted, and otherwise its date and time (#1403).
+      --  be trusted, and otherwise its date and time (#1403). The test
+      --  doesn't open the clock itself, since a later test needs it
+      --  unopened, so it takes either.
 
       declare
-         Epoch   : constant String :=
-           (if Rose.Clock.Realtime_Is_Trusted then "1970-01-01"
-            else "1970-01-01 00:00");
-         Created : constant String :=
-           "created" & (1 .. Epoch'Length - 7 => ' ');
+         function Table (Epoch : String) return String
+         is ("name  " & "  " & "kind         " & "  " & "   size"
+             & "  " & "created" & (1 .. Epoch'Length - 7 => ' ')
+             & "  " & "modified" & LF
+             & "first " & "  " & "directory    " & "  " & "    0 B"
+             & "  " & Epoch & "  " & Epoch & LF
+             & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
+             & "  " & Epoch & "  " & Epoch & LF);
+
+         Got : constant String :=
+           Rendered (Bank, Directory, "table", False, A_List);
       begin
-         Check ("the display form",
-                Rendered (Bank, Directory, "table", False, A_List),
-                "name  " & "  " & "kind         " & "  " & "   size"
-                & "  " & Created & "  " & "modified" & LF
-                & "first " & "  " & "directory    " & "  " & "    0 B"
-                & "  " & Epoch & "  " & Epoch & LF
-                & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
-                & "  " & Epoch & "  " & Epoch & LF);
+         if Got /= Table ("1970-01-01 00:00") then
+            Check ("the display form", Got, Table ("1970-01-01"));
+         end if;
       end;
 
       Check ("bytes that aren't a list",
