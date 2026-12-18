@@ -41,6 +41,15 @@ package body Login_Loop is
 
    procedure Wait (Milliseconds : Rose.Words.Word);
 
+   ------------
+   -- Banner --
+   ------------
+
+   function Banner return String
+   is ("Rose " & Rose.Version.Version_String
+       & " (" & Rose.Version.Version_Name & ")"
+       & Rose.Build.Build_Suffix);
+
    --------------
    -- Get_Line --
    --------------
@@ -106,10 +115,6 @@ package body Login_Loop is
    ---------
 
    function Run (User_Name : String) return Rose.Capabilities.Capability is
-      Banner   : constant String :=
-                   "Rose " & Rose.Version.Version_String
-                   & " (" & Rose.Version.Version_Name & ")"
-                   & Rose.Build.Build_Suffix;
       Locked   : constant Boolean := User_Name'Length > 0;
       Name     : String (1 .. 64);
       Password : String (1 .. 256);

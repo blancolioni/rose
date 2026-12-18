@@ -1,6 +1,7 @@
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
+with "../../library/ui/ui.gpr";
 
 project Login is
 
@@ -13,7 +14,9 @@ project Login is
    --  the RTS's own units from rose_rts.gpr (#1080).
 
    --  The RTS's own units, its interface specs among them, come from
-   --  rose_rts.gpr (#1080).
+   --  rose_rts.gpr (#1080), and Rose.UI, with Rose.Drawing, from ui.gpr
+   --  (ADR 0066), for the sign-in page (ADR 0067), which the top-level
+   --  Makefile builds first.
 
    for Source_Dirs use
       ("src",

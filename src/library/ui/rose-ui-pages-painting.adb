@@ -251,11 +251,25 @@ package body Rose.UI.Pages.Painting is
 
                else
                   declare
-                     Shown : String (1 .. Rose.UI.Fonts.Width (Value)
-                                     / Rose.UI.Fonts.Width ("*"));
+                     Dot   : constant String :=
+                               Character'Val (16#C2#)
+                               & Character'Val (16#B7#);
+                     Count : constant Natural :=
+                               Rose.UI.Fonts.Width (Value)
+                               / Rose.UI.Fonts.Width (Dot);
+                     Shown : String (1 .. Count * Dot'Length);
                   begin
+
+                     --  A password is a middle dot for each character
+                     --  (ADR 0067, section 4): the surface's buffer is
+                     --  shared, and a checkpoint saves it with the
+                     --  display server, so it never holds the characters.
+
                      if Kind = "password" then
-                        Shown := (others => '*');
+                        for I in 0 .. Count - 1 loop
+                           Shown (I * Dot'Length + 1
+                                  .. (I + 1) * Dot'Length) := Dot;
+                        end loop;
                         Draw_Text (Target, Inner, Content.X, Text_Y, Shown,
                                    Ink, Bold, Italic);
                      else

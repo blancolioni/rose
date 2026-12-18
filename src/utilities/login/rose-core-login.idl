@@ -1,6 +1,6 @@
 command Rose.Core.Login
   : Screens.Console, Caps.Create_Endpoint, Caps.Create_Signal, Caps.Handle_Signal,
-    Time.Timer_Service
+    Time.Timer_Service, UI.Html_Library, Files.Package_Library
   with Summary     => "Log a user in at the console.",
        Description => """
           Login asks for a user name and a password at the console, and
@@ -14,6 +14,17 @@ command Rose.Core.Login
           password, and completes when it is right. The lock process
           launches it so, on the lock's terminal, at a restore.
 
+          Given SIGN_IN, the console's sign-in surface on the display
+          server (ADR 0067), it asks there instead of at the console:
+          it shows the page login.html, with its stylesheet login.css,
+          from its package's library directory, //state, over Rose.UI's
+          default stylesheet (ADR 0066). The password field shows a dot
+          for each character. When someone signs in, it empties both
+          fields and draws the page again before it completes, so that
+          the surface, which a checkpoint saves with the display server,
+          keeps nothing of the password. The surface is the console's:
+          login never releases it.
+
           It is transient (#524): no checkpoint saves it, so the password
           it reads never reaches the disk from its memory, and a restore
           never brings back a login that was half done. Its launcher's
@@ -26,6 +37,8 @@ is
      with Help => "the Auth interface, which checks a user's password";
    User_Name : in String := ""
      with Help => "the only user who can log in: the lock prompt's";
+   Sign_In : in Screens.Surface
+     with Help => "the sign-in surface, to ask on instead of the console";
    User : out Users.User
      with Help => "the user who logged in";
 end Rose.Core.Login;

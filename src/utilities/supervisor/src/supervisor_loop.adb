@@ -324,6 +324,9 @@ package body Supervisor_Loop is
       --  of the user who logged in, and fails at a restore, when the
       --  supervisor launches login again.
 
+      --  Without the sign-in surface, login asks at the terminal; the
+      --  surface and login's libraries are given from #1703 (ADR 0067).
+
       Rose.Core.Login_Client.Call
         (Endpoint        => Endpoint,
          Console         => Console.Terminal_Cap,
@@ -331,7 +334,10 @@ package body Supervisor_Loop is
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
          Handle_Signal   => Rose.System_Calls.Handle_Signal_Capability,
          Timer_Service   => Timer_Interface_Cap,
+         Html_Library    => Rose.Capabilities.Null_Capability,
+         Package_Library => Rose.Capabilities.Null_Capability,
          Auth            => Auth_Interface_Cap,
+         Sign_In         => Rose.Capabilities.Null_Capability,
          User            => User);
       Rose.System_Calls.Delete_Cap (Endpoint);
       return User;
