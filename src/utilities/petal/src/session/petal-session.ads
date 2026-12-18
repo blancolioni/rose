@@ -246,4 +246,9 @@ package Petal.Session is
    --  The User interface cap of the user petal was started for, or null
    --  if there is none. It is the session's: don't close a client of it.
 
+   function Views return String;
+   --  The text of //system/views, the views that the interfaces declare
+   --  (ADR 0048, section 5; #1343), which is read the first time it is
+   --  asked for, and kept. "" if there is no such file.
+
 end Petal.Session;

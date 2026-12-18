@@ -21,7 +21,8 @@ petal:
 	gprbuild petal.gpr $(GPRBUILD_CARGS)
 
 # The decisions of sudo, of how a stream reaches its consumer (#1216),
-# and of the stages of a pipeline (#341), are plain Ada, so they are
+# of the stages of a pipeline (#341), and of the view that a command
+# with a bound reads through (#1343), are plain Ada, so they are
 # tested on the host.  CI runs them.
 
 .PHONY: test
@@ -39,3 +40,6 @@ test:
 	    -I../../src -I../../src/launch -I../../../../library \
 	    -I../../../../library/rose \
 	    ../../test/completion_words_test.adb && ./completion_words_test
+	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
+	    -I../../src -I../../src/launch ../../test/views_test.adb \
+	    && ./views_test

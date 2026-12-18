@@ -1,0 +1,20 @@
+--  When something happened, for the commands that are generic over any
+--  record with a time, as since is (ADR 0048, sections 1 to 3, #1343).
+--  Dated is here, not in Core.Units, because the kernel target compiles
+--  Core.Units and has no records. Each view gives a record's time as
+--  Dated's Moment; petal passes a bounded command the default view of the
+--  records it reads.
+
+interface Core.Dates is
+
+   type Dated is record
+      Moment : Core.Units.Time := 0;
+   end record;
+
+   --  A file is dated by when it last changed.
+
+   view Core.Files.File_Info as Dated is
+      Moment => Modified;
+   end view;
+
+end Core.Dates;

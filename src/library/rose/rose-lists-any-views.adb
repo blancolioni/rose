@@ -166,12 +166,19 @@ package body Rose.Lists.Any.Views is
                   declare
                      Is_Constant : constant Boolean :=
                        Equals > Item'First and then Item (Equals - 1) = ':';
+                     Is_Arrow    : constant Boolean :=
+                       not Is_Constant
+                       and then Equals < Item'Last
+                       and then Item (Equals + 1) = '>';
+                     --  idle writes "Name => Path" in //system/views;
+                     --  "Name = Path" means the same.
                      Name_Last   : constant Natural :=
                        Equals - (if Is_Constant then 2 else 1);
                      Name        : constant String :=
                        Trim (Item (Item'First .. Name_Last));
                      Given       : constant String :=
-                       Trim (Item (Equals + 1 .. Item'Last));
+                       Trim (Item ((if Is_Arrow then Equals + 2
+                                    else Equals + 1) .. Item'Last));
                      Field_Path  : Format.Path;
                      Source      : Format.Path;
                      Result      : View_Entry;
