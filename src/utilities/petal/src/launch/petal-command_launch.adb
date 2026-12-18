@@ -353,11 +353,14 @@ package body Petal.Command_Launch is
          Server_Banks  : Server_Bank_Array;
          Server_Caps   : Server_Cap_Array :=
            (others => Rose.Capabilities.Null_Capability);
+         Server_Interrupts : Server_Cap_Array :=
+           (others => Rose.Capabilities.Null_Capability);
          Server_Count  : Natural := 0;
          --  The banks of the commands that serve an interpreter for the
          --  command, or of the command itself if it serves one, and
-         --  petal's caps of their interpreters. Destroying a bank ends
-         --  its command, which petal does when the command ends (#1632).
+         --  petal's caps of their interpreters, and of their Interrupts
+         --  (#1579). Destroying a bank ends its command, which petal does
+         --  when the command ends (#1632).
       end record;
 
    Held : array (0 .. Max_Stages) of aliased Held_Resources;
@@ -430,6 +433,11 @@ package body Petal.Command_Launch is
          --  An interpreter argument, whose word Text names the command
          --  that petal launches to serve it, once every word is bound
          --  (#1632).
+         Interrupt   : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         --  For an interpreter argument, the signal cap for the Interrupt
+         --  of the command that serves it, which petal keeps in
+         --  Server_Interrupts, for a front end (#1579).
       end record;
    --  The value bound to an argument: a data word, the text of a String
    --  in the command line or in the signature's default, or the cap of
@@ -732,10 +740,14 @@ package body Petal.Command_Launch is
    --  which ends them, and delete petal's caps to them and to their
    --  interpreters.
 
-   procedure Run_Prompt (Interpreter : Rose.Capabilities.Capability);
+   procedure Run_Prompt
+     (Interpreter : Rose.Capabilities.Capability;
+      Interrupt   : Rose.Capabilities.Capability);
    --  Launch prompt, the terminal front end, with the console and
    --  Interpreter, and wait until it completes, when the user ends the
-   --  input (ADR 0063; #1632).
+   --  input (ADR 0063; #1632). Interrupt is the signal cap for the
+   --  Interrupt of the command that serves Interpreter, which prompt
+   --  gives the console while each line runs (#1579).
 
    type Interpreter_Start is
      (Started, Not_Found, Not_A_Command, Not_An_Interpreter,
@@ -743,15 +755,17 @@ package body Petal.Command_Launch is
       No_Bank, Not_Started, No_Interpreter);
 
    procedure Start_Interpreter
-     (Name   : String;
-      H      : in out Held_Resources;
-      Cap    : out Rose.Capabilities.Capability;
-      Result : out Interpreter_Start);
+     (Name      : String;
+      H         : in out Held_Resources;
+      Cap       : out Rose.Capabilities.Capability;
+      Interrupt : out Rose.Capabilities.Capability;
+      Result    : out Interpreter_Start);
    --  Launch the command Name in a bank of its own, kept in H, with its
    --  default arguments and petal's streams, and return the interpreter
-   --  that it completes with as Cap (#1632). The command can't have the
-   --  console, which the command it serves may have, nor roles that
-   --  petal gets for each command, such as a bank or a grant.
+   --  that it completes with as Cap (#1632), and the signal cap for its
+   --  Interrupt as Interrupt, which H keeps too (#1579). The command
+   --  can't have the console, which the command it serves may have, nor
+   --  roles that petal gets for each command, such as a bank or a grant.
 
    Server_Signature : Signature;
    --  The signature of the command that Start_Interpreter launches, which
@@ -2828,7 +2842,9 @@ package body Petal.Command_Launch is
                           .. Values (Index).Text.Last);
                   Result : Interpreter_Start;
                begin
-                  Start_Interpreter (Name, H, Values (Index).Cap, Result);
+                  Start_Interpreter
+                    (Name, H, Values (Index).Cap, Values (Index).Interrupt,
+                     Result);
                   case Result is
                      when Started =>
                         null;
@@ -3404,6 +3420,16 @@ package body Petal.Command_Launch is
                         else Values (Index).Cap);
                      Cap_Count := Natural'Max (Cap_Count, Argument.Index + 1);
 
+                     --  The Interrupt of the command that serves it, for
+                     --  a front end to give the console (#1579).
+
+                     if Argument.Has_Interrupt then
+                        Caps (Argument.Interrupt_Cap + 1) :=
+                          Values (Index).Interrupt;
+                        Cap_Count :=
+                          Natural'Max (Cap_Count, Argument.Interrupt_Cap + 1);
+                     end if;
+
                      --  Which interface of a list the cap is for (ADR
                      --  0012, section 6).
 
@@ -3782,7 +3808,6 @@ package body Petal.Command_Launch is
          Set_Interrupt (Interrupt);
          Send_Call (Params, Endpoint);
          Set_Interrupt (Rose.Capabilities.Null_Capability);
-         Rose.System_Calls.Delete_Cap (Interrupt);
          Rose.Trace.Event ("reply received");
          End_Render;
          Finish (Params);
@@ -3808,12 +3833,13 @@ package body Petal.Command_Launch is
                      Fail ("completed with an interpreter, which can't end"
                            & " a pipeline");
                   else
-                     Run_Prompt (Interpreter);
+                     Run_Prompt (Interpreter, Interrupt);
                   end if;
                end if;
             end;
          end if;
 
+         Rose.System_Calls.Delete_Cap (Interrupt);
          Rose.System_Calls.Delete_Cap (Endpoint);
          Release_Grants;
          Release_Command_Bank;
@@ -4037,6 +4063,8 @@ package body Petal.Command_Launch is
          H.Server_Count := H.Server_Count + 1;
          H.Server_Banks (H.Server_Count).Open (Sub.Bank_Cap);
          H.Server_Caps (H.Server_Count) := Rose.Capabilities.Null_Capability;
+         H.Server_Interrupts (H.Server_Count) :=
+           Rose.Capabilities.Null_Capability;
       end;
       return H.Server_Banks (H.Server_Count).Bank_Cap;
    exception
@@ -4213,6 +4241,12 @@ package body Petal.Command_Launch is
          if H.Server_Caps (Index) /= Rose.Capabilities.Null_Capability then
             Rose.System_Calls.Delete_Cap (H.Server_Caps (Index));
             H.Server_Caps (Index) := Rose.Capabilities.Null_Capability;
+         end if;
+
+         if H.Server_Interrupts (Index) /= Rose.Capabilities.Null_Capability
+         then
+            Rose.System_Calls.Delete_Cap (H.Server_Interrupts (Index));
+            H.Server_Interrupts (Index) := Rose.Capabilities.Null_Capability;
          end if;
       end loop;
       H.Server_Count := 0;
@@ -4914,7 +4948,10 @@ package body Petal.Command_Launch is
    -- Run_Prompt --
    ----------------
 
-   procedure Run_Prompt (Interpreter : Rose.Capabilities.Capability) is
+   procedure Run_Prompt
+     (Interpreter : Rose.Capabilities.Capability;
+      Interrupt   : Rose.Capabilities.Capability)
+   is
       Endpoint : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability;
    begin
@@ -4936,9 +4973,11 @@ package body Petal.Command_Launch is
       end if;
 
       Rose.Core.Prompt_Client.Call
-        (Endpoint    => Endpoint,
-         Console     => Terminal_Cap,
-         Interpreter => Interpreter);
+        (Endpoint              => Endpoint,
+         Console               => Terminal_Cap,
+         Handle_Signal         => Rose.System_Calls.Handle_Signal_Capability,
+         Interpreter           => Interpreter,
+         Interpreter_Interrupt => Interrupt);
       Rose.System_Calls.Delete_Cap (Endpoint);
       Reset_Console;
    exception
@@ -5124,10 +5163,11 @@ package body Petal.Command_Launch is
    -----------------------
 
    procedure Start_Interpreter
-     (Name   : String;
-      H      : in out Held_Resources;
-      Cap    : out Rose.Capabilities.Capability;
-      Result : out Interpreter_Start)
+     (Name      : String;
+      H         : in out Held_Resources;
+      Cap       : out Rose.Capabilities.Capability;
+      Interrupt : out Rose.Capabilities.Capability;
+      Result    : out Interpreter_Start)
    is
       Item        : Signature renames Server_Signature;
       Buffer      : Storage_Array renames Server_Buffer.Bytes;
@@ -5230,6 +5270,7 @@ package body Petal.Command_Launch is
 
    begin
       Cap := Rose.Capabilities.Null_Capability;
+      Interrupt := Rose.Capabilities.Null_Capability;
       Result := Not_Found;
 
       --  The registry answers a name it doesn't have with the null cap.
@@ -5398,7 +5439,11 @@ package body Petal.Command_Launch is
             if Bank_Cap = Rose.Capabilities.Null_Capability then
                Result := No_Bank;
             else
-               Endpoint := Client.Launch_Command (Bank_Cap);
+               Client.Launch_Command_With_Interrupt
+                 (Bank      => Bank_Cap,
+                  Endpoint  => Endpoint,
+                  Interrupt => Interrupt);
+               H.Server_Interrupts (H.Server_Count) := Interrupt;
                if Endpoint = Rose.Capabilities.Null_Capability then
                   Result := Not_Started;
                end if;

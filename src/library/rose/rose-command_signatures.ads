@@ -97,6 +97,12 @@ package Rose.Command_Signatures is
          --  An argument that defaults to Standard_Output, which the shell
          --  gives as the interface of where the output goes, and not as
          --  its Write cap (#1632).
+         Has_Interrupt   : Boolean := False;
+         Interrupt_Cap   : Natural := 0;
+         --  An in interface whose command takes the signal cap for the
+         --  Interrupt of the process that serves it, as this cap, named
+         --  after the argument with 'Interrupt (idle's With_Interrupt,
+         --  #1579).
       end record;
    --  A command's argument. One with a short name is an option, given by
    --  name; the others are positional, in declaration order.
@@ -262,7 +268,8 @@ package Rose.Command_Signatures is
       Cap_Index : Natural)
       return String;
    --  The name of cap Cap_Index of the command's launch call: its role
-   --  member's, or its cap argument's, or "" if it has neither.
+   --  member's, or its cap argument's, or the Interrupt cap of one, or ""
+   --  if it has none of them.
 
    procedure Write_Manifest
      (Item       : Signature;

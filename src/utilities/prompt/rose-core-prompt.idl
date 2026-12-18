@@ -1,5 +1,6 @@
-command Rose.Core.Prompt : Screens.Console
+command Rose.Core.Prompt : Screens.Console, Caps.Handle_Signal
   with Summary     => "Read lines at the console for an interpreter.",
+       Ignores     => Interrupt,
        Description => """
           Prompt is the terminal front end (ADR 0063). It reads lines at
           the console, with editing and completion, and gives each one to
@@ -13,8 +14,14 @@ command Rose.Core.Prompt : Screens.Console
           a command that completes with an interpreter, such as scheme,
           and for "prompt --interpreter NAME" it launches NAME to serve
           one (#1632).
+
+          Ctrl-C while a line runs interrupts the interpreter, if petal
+          gave prompt its Interrupt, and the interpreter stops the line
+          (#1579). Prompt itself ignores Interrupt: Ctrl-C while a line is
+          typed only throws the line away.
           """
 is
    Interpreter : in Commands.Interpreter
-     with Help => "the interpreter that runs each line";
+     with Help           => "the interpreter that runs each line",
+          With_Interrupt => True;
 end Rose.Core.Prompt;

@@ -264,6 +264,8 @@ An argument of any other interface type can't be given at the prompt, and petal 
 A command that completes with an interpreter, such as \code{scheme}, runs in a bank below petal's own.
 If it completes with one, petal runs \code{prompt} with it at the console, as a session does with petal's interpreter, and when the user ends the input with Ctrl+D, petal destroys the bank, which ends the command (\issue{1632}).
 So \code{scheme} at the prompt is the same as \code{prompt -{}-interpreter scheme}.
+Either way, petal gives \code{prompt} the signal cap for the command's \code{Interrupt}, and \code{prompt} gives it to the console while each line runs, so Ctrl-C during a line interrupts the interpreter, which stops the line, and Ctrl-C while a line is typed only throws the line away (\issue{1579}).
+Ctrl-C never reaches petal or \code{prompt}.
 Such a command can end a pipeline, as \code{scheme -q} does, as long as it completes with no interpreter, but it can't write to a pipe or be a background job.
 
 A file or directory that petal opens for an argument is petal's until the command has ended, and petal then deletes its capabilities, so the command keeps nothing it wasn't meant to.

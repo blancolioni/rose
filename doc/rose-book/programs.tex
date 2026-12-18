@@ -70,6 +70,7 @@ It can catch it to tidy up; if it doesn't, the main fails the command with the m
 A command that computes for a long time without making calls asks \code{Rose.System\_Calls.Take\_Interrupt} now and then instead, and stops cleanly when it returns \code{True}.
 A command that doesn't handle \code{Interrupt} is ended instead.
 A command that mustn't be stopped by Ctrl-C at all, such as \code{kilo}, which reads Ctrl-C as a key, declares \code{Ignores => Interrupt} and the \code{Caps.Handle\_Signal} role: its main tells the kernel to drop \code{Interrupt} before the command starts (\issue{1663}).
+A front end that runs lines for an interpreter, such as \code{prompt}, declares \code{With\_Interrupt => True} on its interpreter argument: its caller can then send the signal cap for the \code{Interrupt} of the process that serves the interpreter, which the command is given as a \code{Capability} named after the argument with \code{\_Interrupt}, and gives to the console while a line runs (\issue{1579}).
 
 \subsection{What idle generates}
 \label{_what_idle_generates}
@@ -315,6 +316,7 @@ square
 \begin{itemize}
 \item \textbf{What is defined stays.} The machine is in \code{scheme}'s memory, which the checkpoints keep, so a \code{scheme} left running survives a restart of Rose with everything defined in it: there is no image file to save. \code{scripts/test-scheme} shows it.
 \item \textbf{Forms.} A form may take several lines, with \code{.} as the prompt until it ends, and a line may hold several forms. The empty list isn't written, since it is what \code{display} and the like give. An error is written, and the loop goes on. Ctrl-C throws away a form that isn't finished, and Ctrl-D on an empty line ends \code{scheme}.
+Ctrl-C while a line runs interrupts it: the form stops, at its next write or within 4,096 of the machine's steps, the rest of the line is dropped, and what was defined before then stays (\issue{1579}).
 \item \textbf{Editing and completion.} The loop is a \code{Commands.Interpreter} that \code{scheme} completes with, and then serves (\adr{0063}; \issue{1577}, \issue{1632}). At the petal prompt, petal runs \code{prompt}, the terminal front end, with it, so the line can be edited and Up brings back earlier lines. Tab completes the name before the cursor from the names the top level can write: what has been defined there, and what the libraries imported there give, which Raven's \code{Iterate\_Names} lists.
 \item \textbf{The libraries.} \code{(scheme base)}, \code{(scheme write)}, \code{(scheme cxr)}, \code{(scheme inexact)} and \code{(scheme lazy)} are imported at the start, from \code{//library/language-raven}, which the library role \code{Language.Raven\_Library} gives (\adr{0062}).
 \item \textbf{Limits.} \code{-h CELLS} is the machine's size, of eight bytes a cell, half of them for what is live. \code{-s STEPS} stops a form that takes more of the machine's steps, 10,000,000 unless it is given, so that a loop that never ends gives the prompt back; \code{-s 0} is no limit.

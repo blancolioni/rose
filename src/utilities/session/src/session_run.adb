@@ -213,9 +213,10 @@ package body Session_Run is
             end if;
 
             Rose.Core.Prompt_Client.Call
-              (Endpoint    => Endpoint,
-               Console     => Console_Cap,
-               Interpreter => Interpreter);
+              (Endpoint      => Endpoint,
+               Console       => Console_Cap,
+               Handle_Signal => Rose.System_Calls.Handle_Signal_Capability,
+               Interpreter   => Interpreter);
             Rose.System_Calls.Delete_Cap (Endpoint);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
