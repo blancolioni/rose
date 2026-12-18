@@ -66,6 +66,12 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  gives to petal. It opens them as Ctrl+Alt+Return does, and works
    --  until the session ends. It fails if no session is set.
 
+   function Sign_In_Surface return interface Screens.Surface;
+   --  The display server's sign-in surface (ADR 0067, section 3), which
+   --  the console holds while it is on the display server, for the
+   --  supervisor to give to login when no session is set; or the null cap
+   --  in console mode.
+
    procedure Start_Session;
    --  The console has every cap of the session: the supervisor calls
    --  this after Set_Session, Set_Services, Set_Network, Set_Resolver,

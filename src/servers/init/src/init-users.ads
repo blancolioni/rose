@@ -169,13 +169,15 @@ package Init.Users is
       Timer           : Rose.Capabilities.Capability;
       Console_Lock    : Rose.Capabilities.Capability;
       Auth            : Rose.Capabilities.Capability;
+      System          : Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
       return Boolean;
    --  Launch the lock process as a command (ADR 0018, #507), with the
-   --  console's Console_Lock. It completes its launch call with its
-   --  Session_Lock interface, Control, for the supervisor. From then on
-   --  the console locks at every restore, and the lock unlocks it. False
-   --  if it can't be launched.
+   --  console's Console_Lock, and the system directory, from whose library
+   --  it binds login's library roles (ADR 0062, ADR 0067). It completes
+   --  its launch call with its Session_Lock interface, Control, for the
+   --  supervisor. From then on the console locks at every restore, and
+   --  the lock unlocks it. False if it can't be launched.
 
    procedure Start_Console (Control : Rose.Capabilities.Capability);
    --  Call Start on the supervisor whose Supervisor interface is
