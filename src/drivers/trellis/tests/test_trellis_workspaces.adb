@@ -459,6 +459,24 @@ begin
 
    --  Key bindings.
 
+   Check ("fixed: Ctrl+Alt+Q reloads",
+          Fixed_Action (Character'Pos ('q'), Chord).Kind = Reload);
+   Check ("fixed: Shift+Ctrl+Alt+Q signs out",
+          Fixed_Action (Character'Pos ('Q'), Chord + Shift).Kind = Sign_Out);
+   Check ("fixed: Shift+Ctrl+Alt+Q, as its control code, signs out",
+          Fixed_Action (17, Chord + Shift).Kind = Sign_Out);
+   Check ("fixed: Ctrl+Alt+D, as its control code, is text mode",
+          Fixed_Action (4, Chord).Kind = Text_Mode);
+   Check ("fixed: Ctrl+Q alone is no chord",
+          Fixed_Action (Character'Pos ('q'), Rose.Keys.Control).Kind
+          = No_Action);
+   Check ("fixed: Ctrl+Alt+Down isn't fixed",
+          Fixed_Action (Rose.Keys.Down, Chord).Kind = No_Action);
+   Check ("built-in: Ctrl+Alt+Q reloads",
+          Key_Action (Character'Pos ('q'), Chord).Kind = Reload);
+   Check ("built-in: Ctrl+Alt+D is text mode",
+          Key_Action (Character'Pos ('d'), Chord).Kind = Text_Mode);
+
    Check ("no chord", Key_Action (Rose.Keys.Down, 0).Kind = No_Action);
    Check ("control alone",
           Key_Action (Rose.Keys.Down, Rose.Keys.Control).Kind = No_Action);

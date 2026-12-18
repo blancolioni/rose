@@ -243,6 +243,15 @@ package Trellis_Workspaces with Pure is
    --  the layouts there are, in Next_Layout's order: Set_Layout of any
    --  other does nothing. A Server_Action, or No_Action, changes nothing.
 
+   function Fixed_Action
+     (Code  : Rose.Words.Word_32;
+      State : Rose.Words.Word_32)
+      return Action;
+   --  The chords that no script binds (ADR 0068, section 5): Sign_Out for
+   --  Shift+Ctrl+Alt+Q, Reload for Ctrl+Alt+Q and Text_Mode for
+   --  Ctrl+Alt+D, the way off the display and back from a script that
+   --  has gone wrong. No_Action for any other key.
+
    function Key_Action
      (Code  : Rose.Words.Word_32;
       State : Rose.Words.Word_32)
@@ -250,6 +259,7 @@ package Trellis_Workspaces with Pure is
    --  The built-in key bindings (ADR 0059, section 4): the action of the
    --  key Code, typed with the modifiers State (Rose.Keys), or No_Action
    --  if it isn't one of them. Every binding needs Control and Alt.
+   --  The fixed chords (Fixed_Action) are among them.
 
    ------------
    -- Places --
