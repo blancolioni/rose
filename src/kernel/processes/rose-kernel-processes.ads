@@ -411,6 +411,15 @@ package Rose.Kernel.Processes is
    --  drops it, so that nothing is cancelled and the process sees nothing
    --  (#1663). The caller refuses Terminate. Saved in checkpoints.
 
+   function Ignores_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal)
+      return Boolean;
+   --  True if Process ignores the named signal Bit, so that Send_Signal
+   --  would drop it (#1663). False for a process that has ended. A signal
+   --  cap's reply says so, so that the console knows whether Ctrl-C
+   --  reached anything (#1579).
+
    function Take_Interrupt
      (Process : Process_Id)
       return Boolean;

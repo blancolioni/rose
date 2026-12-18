@@ -1,12 +1,15 @@
-command Rose.Core.Line_Editor_Test : Screens.Console
+command Rose.Core.Line_Editor_Test : Screens.Console, Caps.Handle_Signal
   with Summary     => "Edit lines at the console, for the boot tests.",
+       Ignores     => Interrupt,
        Description => """
           Line_Editor_Test runs the terminal front end's editing
           (Rose.Line_Editors, #1554) at the console, with an interpreter
           of its own, in the same process, that knows the words apple,
           applet, banana and docs. Its prompt is "line> ". Each line is
           written back as "ran LINE", "quit" ends it, and so does Ctrl-D
-          on an empty line. It is for test-boot, which types at it.
+          on an empty line. Like prompt, it ignores Interrupt, so that
+          Ctrl-C throws a line away (#1579). It is for test-boot, which
+          types at it.
           """
 is
 end Rose.Core.Line_Editor_Test;

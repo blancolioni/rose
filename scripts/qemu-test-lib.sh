@@ -665,7 +665,8 @@ check_kilo () {
     # quit with Ctrl-Q, and check the file with cat. Then add a second
     # line and save again. Then type at the start of the file and quit
     # without saving, which takes Ctrl-Q four times, and check that the
-    # change was dropped (ADR 0026).
+    # change was dropped (ADR 0026). Ctrl-C on the way does nothing, since
+    # kilo ignores Interrupt (#1579, #1663): the edit goes on.
     type_text "kilo notes
 "
     wait_for "HELP: Ctrl-S" 30 || fail "kilo did not start"
@@ -681,6 +682,8 @@ check_kilo () {
     type_text "kilo notes
 "
     wait_for "kilo - 1 lines" 30 || fail "kilo did not read the file"
+    press ctrl-c
+    sleep 2
     press down
     type_text "second line"
     press ctrl-s

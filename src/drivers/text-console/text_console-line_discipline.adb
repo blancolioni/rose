@@ -184,6 +184,16 @@ package body Text_Console.Line_Discipline is
    is
    begin
       if not Line_Editing then
+
+         --  Ctrl-C is a key only for a program that ignores Interrupt,
+         --  such as kilo, or when no one is to be sent it, as when the
+         --  terminal front end reads a line: otherwise it interrupts the
+         --  program that has the terminal (#1579).
+
+         if Key = Rose.Keys.Key_Code (ETX) and then Interrupt then
+            return;
+         end if;
+
          if Key_Count < Max_Keys then
             Keys (First_Key + Key_Index (Key_Count)) := (Key, Modifiers);
             Key_Count := Key_Count + 1;
@@ -235,7 +245,9 @@ package body Text_Console.Line_Discipline is
 
                Truncate (Line_Start);
                Echo ("^C" & Character'Val (10));
-               Interrupt;
+               if Interrupt then
+                  null;
+               end if;
 
             when EOT =>
 

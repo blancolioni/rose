@@ -256,12 +256,14 @@ Each cell keeps its attributes, so a redraw after a restore shows them.
 \item \textbf{It is the console's line discipline.}
 With line editing on, which is the default, it echoes what is typed, unless echo is off, and acts on backspace, Ctrl-U, Ctrl-W, Ctrl-C and Ctrl-D (\adr{0011}).
 It buffers up to 4096 bytes, and a \code{Read} returns only whole lines: a \code{Read} that comes before a line is complete waits until it is.
-\item \textbf{Ctrl-C with line editing on discards the line and invokes the signal cap set with \code{Set\_Interrupt} (\issue{1076}).}
+\item \textbf{Ctrl-C invokes the signal cap set with \code{Set\_Interrupt} (\issue{1076}).}
 This is how the shell makes Ctrl-C send \code{Interrupt} to the foreground job (Section~\ref{named-signals}).
+With line editing on, it first discards the line.
 The reads that the session's terminal holds then fail: they are the foreground job's, and none waits for them any more.
 A new cap replaces the one before, and the null cap clears it.
 While the console is locked, Ctrl-C at the lock screen sends nothing, and the lock screen's terminal ignores \code{Set\_Interrupt}.
-With line editing off, Ctrl-C is a key like any other, for \code{Read\_Key}.
+With line editing off, Ctrl-C reaches the program that has the terminal too, so that it can be stopped (\issue{1579}).
+It is a key for \code{Read\_Key} only when no cap is set, as when the terminal front end reads a line, or when the cap's process ignores \code{Interrupt}, as \code{kilo} does: the kernel's reply to the signal cap says so, and then no read fails.
 Line editing uses only the keys that are ASCII characters, until the console is a stream of code points (\issue{140}).
 \item \textbf{With line editing off, it gives each key to \code{Read\_Key}.}
 \code{Disable\_Line\_Editing} turns it off: nothing is echoed, \code{Read\_Key} returns the keys as they are typed, with their modifiers, and a \code{Read} returns the ones that are ASCII characters.

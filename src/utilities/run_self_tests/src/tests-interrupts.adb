@@ -73,6 +73,12 @@ package body Tests.Interrupts is
    procedure Send (Signal_Cap : Rose.Capabilities.Capability);
    --  Invoke Signal_Cap, which sends its signal, and never waits.
 
+   function Send_Ignored
+     (Signal_Cap : Rose.Capabilities.Capability)
+      return Boolean;
+   --  As Send, and True if the kernel's reply says that the process
+   --  ignores the signal, which was dropped (#1579).
+
    ----------
    -- Fail --
    ----------
@@ -147,7 +153,10 @@ package body Tests.Interrupts is
                return Fail ("no call with a buffer from the probe");
             end if;
 
-            Send (Signal);
+            if Send_Ignored (Signal) then
+               return Fail ("the kernel said that the probe ignores"
+                            & " Interrupt");
+            end if;
             Fill (Call, Late_Fill);
 
             if not Reply (Call) then
@@ -363,7 +372,10 @@ package body Tests.Interrupts is
                return Fail ("no call with a buffer from the ignoring probe");
             end if;
 
-            Send (Signal);
+            if not Send_Ignored (Signal) then
+               return Fail ("the kernel didn't say that the probe ignores"
+                            & " Interrupt");
+            end if;
             Fill (Call, Reply_Fill);
 
             if not Reply (Call) then
@@ -456,10 +468,27 @@ package body Tests.Interrupts is
    ----------
 
    procedure Send (Signal_Cap : Rose.Capabilities.Capability) is
+   begin
+      if Send_Ignored (Signal_Cap) then
+         null;
+      end if;
+   end Send;
+
+   ------------------
+   -- Send_Ignored --
+   ------------------
+
+   function Send_Ignored
+     (Signal_Cap : Rose.Capabilities.Capability)
+      return Boolean
+   is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
       Rose.System_Calls.Initialize_Send (Params, Signal_Cap);
+      Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
-   end Send;
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Data (0) = 1;
+   end Send_Ignored;
 
 end Tests.Interrupts;
