@@ -30,7 +30,7 @@ package Text_Console.Line_Discipline is
    function Ready return Boolean;
    --  True if a Read can go ahead: with line editing on, if there are
    --  whole lines to read, or an end of file, and with it off, if a key
-   --  that is an ASCII character has been typed.
+   --  that is a character has been typed.
 
    procedure Take
      (Buffer : out Ada.Streams.Stream_Element_Array;
@@ -39,7 +39,8 @@ package Text_Console.Line_Discipline is
    --  With line editing on, take the whole lines into Buffer, as many as
    --  fit, or an end of file as nothing (Last < Buffer'First). With it
    --  off, take the keys that have been typed, as many as fit, and give
-   --  the ASCII characters among them.
+   --  the characters among them, in UTF-8 (#742). A character whose bytes
+   --  don't all fit is left for the next Take.
 
    function Key_Ready return Boolean;
    --  True if line editing is off, and a key has been typed.

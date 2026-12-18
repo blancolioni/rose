@@ -44,7 +44,7 @@ interface Screens.Terminal : Streams.Stream is
 
    procedure Disable_Line_Editing;
    --  Give each key to Read_Key as it is typed, and echo nothing. A Read
-   --  returns the keys that are ASCII characters, as they are typed.
+   --  returns the keys that are characters, in UTF-8, as they are typed.
 
    procedure Enable_Line_Editing;
    --  Build lines from the keys that are typed, and echo them, and give

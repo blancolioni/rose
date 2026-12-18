@@ -8,7 +8,10 @@ which it takes from src/library/drawing/rose-drawing-text-font.ads.  A
 pixel is part of a glyph if it isn't the background, black.  A cell that
 matches no glyph exactly is matched without its bottom two rows of pixels,
 where the cursor is drawn.  A cell in reverse video (#734) is matched
-with its pixels inverted, and a cell that matches nothing is "?".
+with its pixels inverted, and a cell that matches nothing is "?".  The
+empty box that is drawn for a character the font has no glyph for (#742)
+is U+FFFD, the replacement character; the box is read from
+rose-drawing-text.adb.  The text is written in UTF-8.
 
 Usage: fb-text.py MONITOR
 
@@ -27,6 +30,8 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT = os.path.join(HERE, "..", "src", "library", "drawing",
                     "rose-drawing-text-font.ads")
+TEXT = os.path.join(HERE, "..", "src", "library", "drawing",
+                    "rose-drawing-text.adb")
 
 
 def load_font():
@@ -44,6 +49,13 @@ def load_font():
         ch = chr(int(code))
         full.setdefault(values, ch)
         partial.setdefault(values[:14], set()).add(ch)
+    box = re.search(r"Replacement : constant Font\.Glyph :=\s*\(([^)]*)\)",
+                    open(TEXT).read())
+    if box:
+        values = tuple(int(v, 16)
+                       for v in re.findall(r"16#([0-9A-F]+)#", box.group(1)))
+        full.setdefault(values, "\ufffd")
+        partial.setdefault(values[:14], set()).add("\ufffd")
     full[(0,) * 16] = " "
     partial.setdefault((0,) * 14, set()).add(" ")
     return full, {k: v.pop() for k, v in partial.items() if len(v) == 1}
@@ -76,6 +88,7 @@ def main():
         print("usage: fb-text.py MONITOR", file=sys.stderr)
         return 2
 
+    sys.stdout.reconfigure(encoding="utf-8")
     full, partial = load_font()
     try:
         width, height, pixels = screen_dump(sys.argv[1])

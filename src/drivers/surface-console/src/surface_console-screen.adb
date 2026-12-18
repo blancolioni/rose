@@ -9,6 +9,7 @@ with Rose.Interfaces.Screens.Surface.Client;
 
 with Text_Console.Screens;
 with Text_Console.Serial;
+with Text_Console.UTF_8;
 
 package body Surface_Console.Screen is
 
@@ -88,7 +89,7 @@ package body Surface_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : Text_Console.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes);
    procedure Scroll (Lines : Positive);
    procedure Clear;
@@ -188,7 +189,7 @@ package body Surface_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : Text_Console.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes)
    is
       Ink   : constant Pixel :=
@@ -207,9 +208,11 @@ package body Surface_Console.Screen is
       end if;
 
       if Attribute.Reverse_Video then
-         Text.Draw_Character (Target, Column, Row, Item, Paper, Ink);
+         Text.Draw_Code_Point
+           (Target, Column, Row, Natural (Code), Paper, Ink);
       else
-         Text.Draw_Character (Target, Column, Row, Item, Ink, Paper);
+         Text.Draw_Code_Point
+           (Target, Column, Row, Natural (Code), Ink, Paper);
       end if;
       Damaged (Column, Row);
    end Draw;

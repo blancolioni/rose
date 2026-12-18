@@ -3,6 +3,8 @@ with System.Storage_Elements;
 with Rose.Trace;
 with Rose.Unsaved_Memory;
 
+with Text_Console.UTF_8;
+
 package body Text_Console.Line_Discipline is
 
    use System.Storage_Elements;
@@ -72,8 +74,26 @@ package body Text_Console.Line_Discipline is
    function Is_ASCII (Key : Rose.Keys.Key_Code) return Boolean
    is (Key < 128);
 
+   function Is_Text (Key : Rose.Keys.Key_Code) return Boolean
+   is (Key >= 16#A0# and then UTF_8.Is_Character (Natural (Key)));
+   --  Key is a character beyond ASCII that can be typed: not a C1
+   --  control, a surrogate, or a named key (#742).
+
+   function Is_Character (Key : Rose.Keys.Key_Code) return Boolean
+   is (Is_ASCII (Key) or else Is_Text (Key));
+   --  Key is a character, which a Read gives in UTF-8.
+
+   function Is_Continuation (Element : Storage_Element) return Boolean
+   is (Element in 16#80# .. 16#BF#);
+   --  Element continues a character of more than one byte in UTF-8.
+
    procedure Append (Element : Storage_Element);
    --  Add Element to the line being typed, and echo it.
+
+   procedure Append_Text (Key : Rose.Keys.Key_Code)
+     with Pre => Is_Text (Key);
+   --  Add the character Key to the line being typed, in UTF-8, and echo
+   --  it, if all of its bytes fit.
 
    procedure Truncate (Last : Storage_Count);
    --  Drop the input after Input_Buffer (Last), and clear it, so that
@@ -85,8 +105,8 @@ package body Text_Console.Line_Discipline is
    procedure Echo (Text : String);
 
    procedure Rub_Out;
-   --  Remove the last character of the line being typed, and erase it
-   --  from the screen.
+   --  Remove the last character of the line being typed, all of its
+   --  bytes, and erase it from the screen.
 
    procedure Drop_Input;
    --  Clear what was typed and not read: the lines, the line being typed,
@@ -108,6 +128,20 @@ package body Text_Console.Line_Discipline is
          Line_Start := Input_Last;
       end if;
    end Append;
+
+   -----------------
+   -- Append_Text --
+   -----------------
+
+   procedure Append_Text (Key : Rose.Keys.Key_Code) is
+      Text : constant String := UTF_8.Encode (UTF_8.Code_Point (Key));
+   begin
+      if Input_Last + Text'Length <= Input_Buffer'Last then
+         for Ch of Text loop
+            Append (Character'Pos (Ch));
+         end loop;
+      end if;
+   end Append_Text;
 
    -------------------
    -- Discard_Input --
@@ -229,13 +263,17 @@ package body Text_Console.Line_Discipline is
          return;
       end if;
 
-      --  Line editing builds lines from ASCII characters. Named keys,
-      --  other characters, and keys typed with Alt are ignored, until
-      --  the console is a stream of code points (#140).
+      --  Line editing builds lines of UTF-8 from characters (#742).
+      --  Named keys and keys typed with Alt are ignored.
 
-      if not Is_ASCII (Key)
+      if not Is_Character (Key)
         or else (Modifiers and Rose.Keys.Alt) /= 0
       then
+         return;
+      end if;
+
+      if Is_Text (Key) then
+         Append_Text (Key);
          return;
       end if;
 
@@ -308,7 +346,7 @@ package body Text_Console.Line_Discipline is
          return Line_Start > 0 or else End_Of_File;
       else
          for I in 0 .. Key_Count - 1 loop
-            if Is_ASCII (Keys (First_Key + Key_Index (I)).Key) then
+            if Is_Character (Keys (First_Key + Key_Index (I)).Key) then
                return True;
             end if;
          end loop;
@@ -321,9 +359,16 @@ package body Text_Console.Line_Discipline is
    -------------
 
    procedure Rub_Out is
+      First : Storage_Count := Input_Last;
+      --  The first byte of the last character.
    begin
       if Input_Last > Line_Start then
-         Truncate (Input_Last - 1);
+         while First > Line_Start + 1
+           and then Is_Continuation (Input_Buffer (First))
+         loop
+            First := First - 1;
+         end loop;
+         Truncate (First - 1);
          Echo ((Character'Val (BS), ' ', Character'Val (BS)));
       end if;
    end Rub_Out;
@@ -343,21 +388,43 @@ package body Text_Console.Line_Discipline is
 
    procedure Set_Editing (Enabled : Boolean) is
 
+      Decoder : UTF_8.Decoder;
+
       procedure Queue (Element : Storage_Element);
-      --  Add Element to the keys, as the key that typed it.
+      --  Add the character that Element ends to the keys, as the key
+      --  that typed it. What was typed is UTF-8 (#742).
+
+      procedure Queue_Key (Code : UTF_8.Code_Point);
 
       -----------
       -- Queue --
       -----------
 
       procedure Queue (Element : Storage_Element) is
+         First, Second : UTF_8.Code_Point;
+         Count         : UTF_8.Output_Count;
+      begin
+         UTF_8.Feed (Decoder, Character'Val (Element), First, Second, Count);
+         if Count >= 1 then
+            Queue_Key (First);
+         end if;
+         if Count = 2 then
+            Queue_Key (Second);
+         end if;
+      end Queue;
+
+      ---------------
+      -- Queue_Key --
+      ---------------
+
+      procedure Queue_Key (Code : UTF_8.Code_Point) is
       begin
          if Key_Count < Max_Keys then
             Keys (First_Key + Key_Index (Key_Count)) :=
-              (Rose.Keys.Key_Code (Element), 0);
+              (Rose.Keys.Key_Code (Code), 0);
             Key_Count := Key_Count + 1;
          end if;
-      end Queue;
+      end Queue_Key;
 
    begin
       if Enabled and then not Line_Editing then
@@ -411,11 +478,20 @@ package body Text_Console.Line_Discipline is
             declare
                Key : constant Rose.Keys.Key_Code := Keys (First_Key).Key;
             begin
-               Forget_First_Key;
-               if Is_ASCII (Key) then
-                  Last := Last + 1;
-                  Buffer (Last) := Ada.Streams.Stream_Element (Key);
+               if Is_Character (Key) then
+                  declare
+                     Text : constant String :=
+                       UTF_8.Encode (UTF_8.Code_Point (Key));
+                  begin
+                     exit when Last + Text'Length > Buffer'Last;
+                     for Ch of Text loop
+                        Last := Last + 1;
+                        Buffer (Last) :=
+                          Ada.Streams.Stream_Element (Character'Pos (Ch));
+                     end loop;
+                  end;
                end if;
+               Forget_First_Key;
             end;
          end loop;
       elsif Line_Start > 0 then

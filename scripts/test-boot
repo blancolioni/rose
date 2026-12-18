@@ -922,6 +922,21 @@ type_text "echo after keytest
 wait_for_console "^after keytest" 60 "$mark" \
     || { console_since "$mark" | tail; fail "the line after keytest's Ctrl-C was lost"; }
 
+# The console decodes what is written as UTF-8 (#742). The serial line
+# gets the bytes as they were written. The VGA text page draws é and Ω
+# with code page 437's glyphs, and its black square for € and ł, which
+# it has no glyph for.
+echo "Writing UTF-8 to the console"
+mark=$(console_mark)
+type_text "cat //library/rose-core-tests/boot-checks/utf8
+"
+wait_for_console "^utf8: " 30 "$mark" \
+    || { console_since "$mark" | tail; fail "cat of the UTF-8 file did not finish"; }
+console_since "$mark" | grep -q "^utf8: é € ł Ω" \
+    || { console_since "$mark" | tail; fail "the serial line did not get the UTF-8 as it was written"; }
+wait_for "^utf8: é ■ ■ Ω" 20 \
+    || { screen | grep "utf8"; fail "the VGA screen did not show é and Ω, and ■ for € and ł"; }
+
 # kilo seldom changes, and its check takes two minutes, so only the
 # nightly runs it (#1642).
 if [ -n "${ROSE_TEST_NIGHTLY:-}" ]; then

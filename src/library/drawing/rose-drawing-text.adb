@@ -7,6 +7,21 @@ package body Rose.Drawing.Text is
    type Cell_Row is array (0 .. Cell_Width - 1) of Pixel;
    --  The pixels of one row of a cell
 
+   Replacement : constant Font.Glyph :=
+     (16#00#, 16#00#, 16#7E#, 16#42#, 16#42#, 16#42#, 16#42#, 16#42#,
+      16#42#, 16#42#, 16#42#, 16#7E#, 16#00#, 16#00#, 16#00#, 16#00#);
+   --  An empty box, for a character the font has no glyph for (#742).
+   --  scripts/fb-text.py reads it from here.
+
+   procedure Draw_Glyph
+     (Target     : Bitmap;
+      Column     : Natural;
+      Row        : Natural;
+      Glyph      : Font.Glyph;
+      Foreground : Pixel;
+      Background : Pixel);
+   --  Draw Glyph in its cell.
+
    --------------------
    -- Draw_Character --
    --------------------
@@ -19,8 +34,46 @@ package body Rose.Drawing.Text is
       Foreground : Pixel;
       Background : Pixel)
    is
+   begin
+      Draw_Glyph (Target, Column, Row, Font.Glyphs (Item),
+                  Foreground, Background);
+   end Draw_Character;
+
+   ---------------------
+   -- Draw_Code_Point --
+   ---------------------
+
+   procedure Draw_Code_Point
+     (Target     : Bitmap;
+      Column     : Natural;
+      Row        : Natural;
+      Code       : Natural;
+      Foreground : Pixel;
+      Background : Pixel)
+   is
+   begin
+      if Code <= Character'Pos (Character'Last) then
+         Draw_Character (Target, Column, Row, Character'Val (Code),
+                         Foreground, Background);
+      else
+         Draw_Glyph (Target, Column, Row, Replacement,
+                     Foreground, Background);
+      end if;
+   end Draw_Code_Point;
+
+   ----------------
+   -- Draw_Glyph --
+   ----------------
+
+   procedure Draw_Glyph
+     (Target     : Bitmap;
+      Column     : Natural;
+      Row        : Natural;
+      Glyph      : Font.Glyph;
+      Foreground : Pixel;
+      Background : Pixel)
+   is
       use type Font.Glyph_Row;
-      Glyph : Font.Glyph renames Font.Glyphs (Item);
       Left  : constant Natural := Column * Cell_Width;
       Top   : constant Natural := Row * Cell_Height;
    begin
@@ -60,7 +113,7 @@ package body Rose.Drawing.Text is
             end loop;
          end loop;
       end if;
-   end Draw_Character;
+   end Draw_Glyph;
 
    ---------------
    -- Scroll_Up --
