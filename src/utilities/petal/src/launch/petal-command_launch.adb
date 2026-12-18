@@ -368,6 +368,17 @@ package body Petal.Command_Launch is
    --  the command ends: slot 0 for a command on its own, and slot K for
    --  stage K of a pipeline. A job's are in its Job_Record.
 
+   type Identifier_Array is
+     array (1 .. Max_Stages) of Rose.Objects.Capability_Identifier;
+   type Held_Array is array (1 .. Max_Stages) of aliased Held_Resources;
+   type Stage_Flags is array (1 .. Max_Stages) of Boolean;
+   type Reader_Array is
+     array (1 .. Max_Stages)
+     of Rose.Interfaces.Streams.Releasable_Reader.Client
+       .Releasable_Reader_Client;
+
+   Max_Failure : constant := 200;
+
    type Job_Record is limited
       record
          Started       : Boolean := False;
@@ -390,6 +401,33 @@ package body Petal.Command_Launch is
          Held          : aliased Held_Resources;
          --  What petal got for the job's command, which outlasts the call
          --  that started it.
+
+         --  A job that is a pipeline (#1723): each stage runs under a
+         --  runner of its own, in the pipeline's bank, which is the job's
+         --  Bank, and reports its end with an identifier of its own. The
+         --  job ends when every stage has.
+
+         Stage_Count   : Natural := 0;
+         --  The number of stages, or 0 for a command on its own, whose
+         --  runner and resources are Runner and Held above.
+         Stage_Ids     : Identifier_Array := (others => 0);
+         --  The identifier that each stage's runner reports its end with,
+         --  or 0 if it has none (yet).
+         Stage_Runners : Rose.Capabilities.Capability_Array
+           (1 .. Max_Stages) :=
+           (others => Rose.Capabilities.Null_Capability);
+         Stage_Held    : Held_Array;
+         --  What petal got for each stage's command.
+         Stage_Ended   : Stage_Flags := (others => False);
+         Readers       : Reader_Array;
+         Reader_Open   : Stage_Flags := (others => False);
+         --  The reader of the pipe after each stage, which petal releases
+         --  when the stage after the pipe ends, so that a stage that is
+         --  still writing to it stops (ADR 0055, section 1).
+         Failed        : Boolean := False;
+         Failure       : String (1 .. Max_Failure);
+         Failure_Length : Natural := 0;
+         --  A stage that failed, and the first failure's message.
       end record;
 
    type Job_Access is access Job_Record;
@@ -403,6 +441,36 @@ package body Petal.Command_Launch is
         Element_Type => Job_Access);
 
    Jobs : Job_Maps.Map;
+
+   Stage_Jobs : Job_Maps.Map;
+   --  The jobs that are pipelines, by the identifier of each of their
+   --  stages' runners, which report their ends with it (#1723).
+
+   function Next_Identifier return Rose.Objects.Capability_Identifier;
+   --  An identifier for a job's cap, or a stage's, that no job or stage
+   --  has: the one after Last_Identifier, wrapping.
+
+   function New_Report_Cap
+     (Identifier : Rose.Objects.Capability_Identifier)
+      return Rose.Capabilities.Capability;
+   --  A cap for Job_End_Endpoint whose identifier is Identifier, for a
+   --  runner to report the end of its command with; or the null cap if
+   --  petal has no endpoint for it.
+
+   procedure Forget_Stages (Job : Job_Access);
+   --  Take Job's stages out of Stage_Jobs.
+
+   procedure End_Stage
+     (Job     : in out Job_Access;
+      Stage   : Positive;
+      Status  : Rose.Words.Word;
+      Message : String;
+      Failed  : Boolean;
+      Closed  : Boolean);
+   --  Stage of the pipeline Job has ended, with the reply that its
+   --  runner reported: release what petal got for it, release the reader
+   --  of the pipe it read from, and, once every stage has ended, end the
+   --  job, which then is null.
    --  The jobs, by the identifier of the cap that their stage reports the
    --  end with, and so in the order they started, until the identifiers
    --  wrap. There is no limit of petal's own: each job is two processes,
@@ -660,16 +728,20 @@ package body Petal.Command_Launch is
    procedure Run_Stage
      (Line         : String;
       Stage        : Positive;
-      Start_Before : access procedure (Started : out Boolean));
+      Start_Before : access procedure (Started : out Boolean);
+      Job          : Job_Access);
    --  Run stage Stage of the pipeline whose words are Stage_Words, with
-   --  Start_Before to start the stages before it (see Launch).
+   --  Start_Before to start the stages before it (see Launch), as a
+   --  stage of Job if it isn't null.
 
    procedure Run_Pipeline
      (Line  : String;
       Words : Word_Array;
-      Count : Natural);
+      Count : Natural;
+      Job   : Job_Access := null);
    --  Run the pipeline whose words are Words (1 .. Count) (ADR 0055,
-   --  section 3).
+   --  section 3), or start it as the background job Job, which is
+   --  started if Job.Started (#1723).
 
    procedure Close_Reader (Pipe : Positive);
    --  The stage after pipe Pipe has ended: release the pipe's reader, so
@@ -916,9 +988,102 @@ package body Petal.Command_Launch is
       Release_Surface_Of (Job.Held);
       Release_Observer_Of (Job.Held);
 
+      --  A pipeline's stages, which the bank took with it.
+
+      for Stage in 1 .. Job.Stage_Count loop
+         if Job.Stage_Runners (Stage) /= Rose.Capabilities.Null_Capability
+         then
+            Rose.System_Calls.Delete_Cap (Job.Stage_Runners (Stage));
+            Job.Stage_Runners (Stage) := Rose.Capabilities.Null_Capability;
+         end if;
+         if Job.Reader_Open (Stage) then
+            Job.Readers (Stage).Forget;
+            Job.Reader_Open (Stage) := False;
+         end if;
+         Release_Grants_Of (Job.Stage_Held (Stage));
+         Release_Bank_Of (Job.Stage_Held (Stage));
+         Release_Surface_Of (Job.Stage_Held (Stage));
+         Release_Observer_Of (Job.Stage_Held (Stage));
+      end loop;
+      Forget_Stages (Job);
+
       Jobs.Delete (Job.Identifier);
       Free (Job);
    end End_Job;
+
+   ---------------
+   -- End_Stage --
+   ---------------
+
+   procedure End_Stage
+     (Job     : in out Job_Access;
+      Stage   : Positive;
+      Status  : Rose.Words.Word;
+      Message : String;
+      Failed  : Boolean;
+      Closed  : Boolean)
+   is
+      Completed : constant Boolean :=
+        not Failed and then (Status = 0 or else Closed);
+      --  A stage that failed only because the stage after it had ended,
+      --  and closed its pipe, completed, as in the foreground (ADR 0055,
+      --  section 4).
+   begin
+      Job.Stage_Ended (Stage) := True;
+
+      if not Completed and then not Job.Failed then
+         Job.Failed := True;
+         declare
+            Text : constant String :=
+              (if Failed then "the launch call failed"
+               elsif Message'Length > 0 then Message
+               else "");
+            Length : constant Natural :=
+              Natural'Min (Text'Length, Max_Failure);
+         begin
+            Job.Failure (1 .. Length) :=
+              Text (Text'First .. Text'First + Length - 1);
+            Job.Failure_Length := Length;
+         end;
+      end if;
+
+      if Job.Stage_Runners (Stage) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Job.Stage_Runners (Stage));
+         Job.Stage_Runners (Stage) := Rose.Capabilities.Null_Capability;
+      end if;
+
+      --  What the stage had goes now, such as label's surface, as it
+      --  does when a stage ends in the foreground.
+
+      Release_Grants_Of (Job.Stage_Held (Stage));
+      Release_Bank_Of (Job.Stage_Held (Stage));
+      Release_Surface_Of (Job.Stage_Held (Stage));
+      Release_Observer_Of (Job.Stage_Held (Stage));
+
+      --  Nobody reads the pipe before the stage now: a write to it
+      --  fails, and the stage before it stops if it is still writing.
+
+      if Stage > 1 and then Job.Reader_Open (Stage - 1) then
+         begin
+            Job.Readers (Stage - 1).Close;
+         exception
+            when Invocation_Error =>
+               Job.Readers (Stage - 1).Forget;
+         end;
+         Job.Reader_Open (Stage - 1) := False;
+      end if;
+
+      if (for all S in 1 .. Job.Stage_Count => Job.Stage_Ended (S)) then
+         if not Job.Failed then
+            End_Job (Job, "completed");
+         elsif Job.Failure_Length > 0 then
+            End_Job (Job, "failed: "
+                     & Job.Failure (1 .. Job.Failure_Length));
+         else
+            End_Job (Job, "failed");
+         end if;
+      end if;
+   end End_Stage;
 
    -----------
    -- Error --
@@ -942,6 +1107,22 @@ package body Petal.Command_Launch is
       end loop;
       return null;
    end Find_Job;
+
+   -------------------
+   -- Forget_Stages --
+   -------------------
+
+   procedure Forget_Stages (Job : Job_Access) is
+   begin
+      for Stage in Job.Stage_Ids'Range loop
+         if Job.Stage_Ids (Stage) /= 0 then
+            if Stage_Jobs.Contains (Job.Stage_Ids (Stage)) then
+               Stage_Jobs.Delete (Job.Stage_Ids (Stage));
+            end if;
+            Job.Stage_Ids (Stage) := 0;
+         end if;
+      end loop;
+   end Forget_Stages;
 
    --------------------
    -- Handle_Job_End --
@@ -989,7 +1170,26 @@ package body Petal.Command_Launch is
       Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
       Rose.System_Calls.Invoke_Capability (Answer);
 
+      --  A stage of a pipeline that is a job (#1723).
+
       if Job = null then
+         Position := Stage_Jobs.Find (Params.Identifier);
+         if Job_Maps.Has_Element (Position) then
+            Job := Job_Maps.Element (Position);
+            for Stage in 1 .. Job.Stage_Count loop
+               if Job.Stage_Ids (Stage) = Params.Identifier
+                 and then not Job.Stage_Ended (Stage)
+               then
+                  End_Stage
+                    (Job, Stage,
+                     Status  => Word (0),
+                     Message => Message (1 .. Length),
+                     Failed  => Word (2) /= 0,
+                     Closed  => Word (3) /= 0);
+                  exit;
+               end if;
+            end loop;
+         end if;
          return;
       end if;
 
@@ -1107,11 +1307,14 @@ package body Petal.Command_Launch is
       Failed       : Boolean := False;
 
       Held_Here : constant access Held_Resources :=
-        (if Job = null then Held (Stage)'Access else Job.Held'Access);
+        (if Job = null then Held (Stage)'Access
+         elsif Stage = 0 then Job.Held'Access
+         else Job.Stage_Held (Stage)'Access);
       H         : Held_Resources renames Held_Here.all;
       --  What petal gets for the command, and releases when it ends: in
       --  Held for a command that petal waits for, and in the job's record
-      --  for a background job, whose outlast this call (#142).
+      --  for a background job, whose outlast this call (#142), with one
+      --  for each stage of a pipeline (#1723).
 
       Grants          : Grant_Word_Array renames H.Grants;
       Granted_Caps    : Grant_Cap_Array renames H.Granted_Caps;
@@ -2556,8 +2759,10 @@ package body Petal.Command_Launch is
       --  it are released when Launch returns (#142).
 
       if not Failed and then Job /= null
-        and then ((for some Stream of Item.Streams (1 .. Item.Stream_Count)
-                     => Stream.Kind = Input_Stream)
+        and then ((not From_Pipe
+                   and then (for some Stream of
+                               Item.Streams (1 .. Item.Stream_Count)
+                             => Stream.Kind = Input_Stream))
                   or else (for some Index in 1 .. Item.Argument_Count =>
                              Is_Input_Stream (Item, Item.Arguments (Index))
                              and then Values (Index).Cap
@@ -2938,6 +3143,11 @@ package body Petal.Command_Launch is
          --  Start render, writing to this stage's pipe, and give the
          --  command render's writer in place of the pipe's.
 
+         procedure Keep_Stage;
+         --  This stage of the background pipeline Job has started: give
+         --  the job its runner, and the Hosts and Services for its words,
+         --  which petal keeps until the job ends (#1723).
+
          procedure Start_Job;
          --  Start the command as job Job: launch it and its stage in a
          --  bank of the job's own, give the stage a cap for
@@ -3045,6 +3255,25 @@ package body Petal.Command_Launch is
             end if;
          end Finish;
 
+         ----------------
+         -- Keep_Stage --
+         ----------------
+
+         procedure Keep_Stage is
+         begin
+            Job.Stage_Runners (Stage) := Runner;
+            Runner := Rose.Capabilities.Null_Capability;
+            for Value of Values loop
+               if Value.Network
+                 and then Job.Network_Count < Job.Network'Last
+               then
+                  Job.Network_Count := Job.Network_Count + 1;
+                  Job.Network (Job.Network_Count) := Value.Cap;
+                  Value.Network := False;
+               end if;
+            end loop;
+         end Keep_Stage;
+
          ---------------
          -- Send_Call --
          ---------------
@@ -3077,7 +3306,11 @@ package body Petal.Command_Launch is
          -----------
 
          procedure Start (Ok : out Boolean) is
-            Call : aliased Rose.Invocation.Invocation_Record;
+            Call   : aliased Rose.Invocation.Invocation_Record;
+            Report : Rose.Capabilities.Capability :=
+              Rose.Capabilities.Null_Capability;
+            --  For a stage of a background pipeline, the cap that its
+            --  runner reports the end with (#1723).
 
             function Refused return Boolean
             is (Call.Control.Flags (Rose.Invocation.Error)
@@ -3094,12 +3327,23 @@ package body Petal.Command_Launch is
                Ok := False;
             end if;
 
-            if Pipes (Stage).Adapted then
+            if To_Pipe and then Pipes (Stage).Adapted then
                Start_Adapter (Ok);
                if not Ok then
                   return;
                end if;
                Ok := False;
+            end if;
+
+            if Job /= null then
+               Job.Stage_Ids (Stage) := Next_Identifier;
+               Stage_Jobs.Insert (Job.Stage_Ids (Stage), Job);
+               Report := New_Report_Cap (Job.Stage_Ids (Stage));
+               if Report = Rose.Capabilities.Null_Capability then
+                  Fail ("cannot start a job: petal has no endpoint for its"
+                        & " end");
+                  return;
+               end if;
             end if;
 
             --  The command and its runner are in the pipeline's bank.
@@ -3132,20 +3376,50 @@ package body Petal.Command_Launch is
             --  is last: if it is already gone when the command ends, the
             --  runner says the output was closed.
 
-            Rose.System_Calls.Initialize_Send (Call, Runner);
-            if Pipes (Stage).Adapter_Open then
-               Rose.System_Calls.Send_Caps
-                 (Call,
-                  (Endpoint,
-                   Pipes (Stage).Adapter.Get_Interface_Cap,
-                   Pipes (Stage).Writer.Get_Interface_Cap));
-            else
-               Rose.System_Calls.Send_Caps
-                 (Call,
-                  (Endpoint, Pipes (Stage).Writer.Get_Interface_Cap));
+            --  A stage of a background pipeline gives its runner the
+            --  cap to report the end with first (Stage_Runner).
+
+            declare
+               Given : Rose.Capabilities.Capability_Array (1 .. 4);
+               Last  : Natural := 0;
+
+               procedure Add (Cap : Rose.Capabilities.Capability);
+
+               ---------
+               -- Add --
+               ---------
+
+               procedure Add (Cap : Rose.Capabilities.Capability) is
+               begin
+                  Last := Last + 1;
+                  Given (Last) := Cap;
+               end Add;
+
+            begin
+               Add (Endpoint);
+               if Report /= Rose.Capabilities.Null_Capability then
+                  Add (Report);
+               end if;
+               if To_Pipe and then Pipes (Stage).Adapter_Open then
+                  Add (Pipes (Stage).Adapter.Get_Interface_Cap);
+               end if;
+               if To_Pipe then
+                  Add (Pipes (Stage).Writer.Get_Interface_Cap);
+               end if;
+
+               Rose.System_Calls.Initialize_Send (Call, Runner);
+               if Report /= Rose.Capabilities.Null_Capability then
+                  Rose.System_Calls.Send_Word (Call, Rose.Words.Word'(1));
+               end if;
+               Rose.System_Calls.Send_Caps (Call, Given (1 .. Last));
+               Rose.System_Calls.Receive_Words (Call, 2);
+               Rose.System_Calls.Invoke_Capability (Call);
+            end;
+
+            if Report /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Report);
+               Report := Rose.Capabilities.Null_Capability;
             end if;
-            Rose.System_Calls.Receive_Words (Call, 2);
-            Rose.System_Calls.Invoke_Capability (Call);
 
             if Refused then
                Fail ("cannot start its runner");
@@ -3705,7 +3979,17 @@ package body Petal.Command_Launch is
          --  and petal waits for it (ADR 0055, section 3).
 
          if To_Pipe then
-            Run_Stage (Line, Stage + 1, Start'Access);
+            Run_Stage (Line, Stage + 1, Start'Access, Job);
+
+            --  In the background, a stage that started runs on: its
+            --  runner reports its end, and what petal got for it stays
+            --  with the job (#1723).
+
+            if Job /= null and then Started and then not Pipeline_Aborted
+            then
+               Keep_Stage;
+               return;
+            end if;
 
             if Started and then not Pipeline_Aborted then
                Close_Reader (Stage);
@@ -3739,6 +4023,38 @@ package body Petal.Command_Launch is
             return;
          end if;
 
+         --  The last stage of a background pipeline starts the stages
+         --  before it, and then itself, through a runner, as they are
+         --  started (#1723).
+
+         if Job /= null and then Stage > 0 then
+            declare
+               Ok : Boolean;
+            begin
+               Start (Ok);
+               if not Ok then
+                  Abort_Pipeline;
+                  if Runner /= Rose.Capabilities.Null_Capability then
+                     Rose.System_Calls.Delete_Cap (Runner);
+                  end if;
+                  if Endpoint /= Rose.Capabilities.Null_Capability then
+                     Rose.System_Calls.Delete_Cap (Endpoint);
+                  end if;
+                  End_Render;
+                  Release_Grants;
+                  Release_Command_Bank;
+                  Release_Network;
+                  Release_Command_Surface;
+                  Release_Command_Observer;
+                  Release_Servers_Of (H);
+                  return;
+               end if;
+            end;
+            Pipeline_Started := True;
+            Keep_Stage;
+            return;
+         end if;
+
          --  The last stage of a pipeline starts the stages before it, in
          --  order, and then runs as a command on its own does.
 
@@ -3764,7 +4080,7 @@ package body Petal.Command_Launch is
 
          --  A background job starts, and petal goes on (#142).
 
-         if Job /= null then
+         if Job /= null and then Stage = 0 then
             Start_Job;
             return;
          end if;
@@ -4032,6 +4348,29 @@ package body Petal.Command_Launch is
    end Lower;
 
 
+   --------------------
+   -- New_Report_Cap --
+   --------------------
+
+   function New_Report_Cap
+     (Identifier : Rose.Objects.Capability_Identifier)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Job_End_Receive = Rose.Capabilities.Null_Capability then
+         Job_End_Receive :=
+           Rose.System_Calls.Server.Create_Receive_Cap
+             (Rose.System_Calls.Create_Endpoint_Capability,
+              Job_End_Endpoint);
+      end if;
+      if Job_End_Receive = Rose.Capabilities.Null_Capability then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Rose.System_Calls.Server.Create_Endpoint
+        (Rose.System_Calls.Create_Endpoint_Capability,
+         Job_End_Endpoint, Identifier);
+   end New_Report_Cap;
+
    ---------------------
    -- New_Server_Bank --
    ---------------------
@@ -4071,6 +4410,22 @@ package body Petal.Command_Launch is
       when Invocation_Error =>
          return Rose.Capabilities.Null_Capability;
    end New_Server_Bank;
+
+   ---------------------
+   -- Next_Identifier --
+   ---------------------
+
+   function Next_Identifier return Rose.Objects.Capability_Identifier is
+   begin
+      loop
+         Last_Identifier :=
+           (if Last_Identifier = Rose.Objects.Capability_Identifier'Last
+            then 1 else Last_Identifier + 1);
+         exit when not Jobs.Contains (Last_Identifier)
+           and then not Stage_Jobs.Contains (Last_Identifier);
+      end loop;
+      return Last_Identifier;
+   end Next_Identifier;
 
    --------------------
    -- Read_Signature --
@@ -4132,7 +4487,7 @@ package body Petal.Command_Launch is
 
       Rose.System_Calls.Initialize_Receive (Params, Job_End_Receive);
       Rose.System_Calls.Expect_Buffer (Params);
-      Rose.System_Calls.Receive_Words (Params, 3);
+      Rose.System_Calls.Receive_Words (Params, 4);
       Params.Control.Flags (Rose.Invocation.Block) := Block;
       Rose.System_Calls.Invoke_Capability (Params);
 
@@ -4352,22 +4707,25 @@ package body Petal.Command_Launch is
           or else Name = "run");
 
       procedure Start
-        (Command : Word_Array;
-         Length  : Natural;
-         Sudo    : String;
-         Place   : Surface_Place);
+        (Command  : Word_Array;
+         Length   : Natural;
+         Sudo     : String;
+         Place    : Surface_Place;
+         Pipeline : Boolean := False);
       --  Run the command that is Command (1 .. Length), in the
-      --  background if Background.
+      --  background if Background, or the pipeline that is Words
+      --  (1 .. Count) if Pipeline (#1723).
 
       -----------
       -- Start --
       -----------
 
       procedure Start
-        (Command : Word_Array;
-         Length  : Natural;
-         Sudo    : String;
-         Place   : Surface_Place)
+        (Command  : Word_Array;
+         Length   : Natural;
+         Sudo     : String;
+         Place    : Surface_Place;
+         Pipeline : Boolean := False)
       is
          function Image (N : Positive) return String;
 
@@ -4417,7 +4775,11 @@ package body Petal.Command_Launch is
 
       begin
          if not Background then
-            Run_Command (Line, Command, Length, Sudo, Place => Place);
+            if Pipeline then
+               Run_Pipeline (Line, Words, Count);
+            else
+               Run_Command (Line, Command, Length, Sudo, Place => Place);
+            end if;
             return;
          end if;
 
@@ -4445,16 +4807,14 @@ package body Petal.Command_Launch is
             Job.Line (1 .. Shown) :=
               Text (Text'First .. Text'First + Shown - 1);
             Job.Line_Length := Shown;
-            loop
-               Last_Identifier :=
-                 (if Last_Identifier = Rose.Objects.Capability_Identifier'Last
-                  then 1 else Last_Identifier + 1);
-               exit when not Jobs.Contains (Last_Identifier);
-            end loop;
-            Job.Identifier := Last_Identifier;
+            Job.Identifier := Next_Identifier;
 
-            Run_Command
-              (Line, Command, Length, Sudo, Job => Job, Place => Place);
+            if Pipeline then
+               Run_Pipeline (Line, Words, Count, Job);
+            else
+               Run_Command
+                 (Line, Command, Length, Sudo, Job => Job, Place => Place);
+            end if;
 
             if Job.Started then
                Jobs.Insert (Job.Identifier, Job);
@@ -4502,11 +4862,7 @@ package body Petal.Command_Launch is
       if (for some I in 1 .. Count =>
             Petal.Command_Lines.Is_Pipe (Line, Words (I)))
       then
-         if Background then
-            Error ("a pipeline can't run in the background yet");
-         else
-            Run_Pipeline (Line, Words, Count);
-         end if;
+         Start (Words, Count, "", In_Tile, Pipeline => True);
          return;
       end if;
 
@@ -4823,7 +5179,8 @@ package body Petal.Command_Launch is
    procedure Run_Pipeline
      (Line  : String;
       Words : Word_Array;
-      Count : Natural)
+      Count : Natural;
+      Job   : Job_Access := null)
    is
       use all type Petal.Command_Lines.Stages_Result;
       Result : Petal.Command_Lines.Stages_Result;
@@ -4897,12 +5254,44 @@ package body Petal.Command_Launch is
       Pipeline_Aborted := False;
       Pipeline_Completed := True;
 
-      Run_Stage (Line, 1, null);
+      Run_Stage (Line, 1, null, Job);
 
-      --  Every stage has ended. A redirection is committed only if they
-      --  all completed (ADR 0055, section 4), and the versions and files
-      --  that the stages were given are released, as for a command on its
-      --  own.
+      --  A background pipeline that started is the job's now: its bank,
+      --  and the readers of its pipes, which petal releases as the
+      --  stages end. Petal's caps of the writers go, as below: each
+      --  runner has its own (#1723).
+
+      if Job /= null then
+         if Pipeline_Started and then not Pipeline_Aborted then
+            --  The clients are limited, so their caps move: the bank's
+            --  interface cap, which is all that Pipeline_Bank has used,
+            --  and each reader's Read and Release, which the stage after
+            --  it loaded to get its input.
+
+            Job.Bank.Open (Pipeline_Bank.Bank_Cap);
+            Have_Pipeline_Bank := False;
+            Job.Stage_Count := Stage_Count;
+            for Index in 1 .. Stage_Count loop
+               if Pipes (Index).Open and then not Pipes (Index).Closed then
+                  Job.Readers (Index).Open_Cap_Set
+                    (Read    => Pipes (Index).Reader.Get_Read_Cap,
+                     Release => Pipes (Index).Reader.Get_Release_Cap);
+                  Rose.System_Calls.Delete_Cap
+                    (Pipes (Index).Reader.Get_Interface_Cap);
+                  Job.Reader_Open (Index) := True;
+                  Pipes (Index).Closed := True;
+               end if;
+            end loop;
+            Job.Started := True;
+         else
+            Forget_Stages (Job);
+         end if;
+      end if;
+
+      --  Every stage has ended, or, in the background, has started. A
+      --  redirection is committed only if they all completed (ADR 0055,
+      --  section 4), and the versions and files that the stages were
+      --  given are released, as for a command on its own.
 
       Petal.Session.End_Redirection
         (Completed =>
@@ -4996,7 +5385,8 @@ package body Petal.Command_Launch is
    procedure Run_Stage
      (Line         : String;
       Stage        : Positive;
-      Start_Before : access procedure (Started : out Boolean))
+      Start_Before : access procedure (Started : out Boolean);
+      Job          : Job_Access)
    is
       First : constant Positive := Stages (Stage).First;
       Last  : constant Natural := Stages (Stage).Last;
@@ -5033,14 +5423,14 @@ package body Petal.Command_Launch is
                (if Prefixes.Has_Sudo
                 then Line (Prefixes.Sudo.First .. Prefixes.Sudo.Last)
                 else ""),
-               Stage, Start_Before, Place => Place_Of (Prefixes));
+               Stage, Start_Before, Job, Place => Place_Of (Prefixes));
          end;
       else
          for I in First .. Last loop
             Words (I - First + 1) := Stage_Words (I);
          end loop;
          Run_Command
-           (Line, Words, Last - First + 1, "", Stage, Start_Before);
+           (Line, Words, Last - First + 1, "", Stage, Start_Before, Job);
       end if;
    end Run_Stage;
 

@@ -763,13 +763,42 @@ in_section "^after-cancel" \
 in_section "^ping: completed" \
     && fail "a cancelled job was reported as completed"
 
+# A pipeline in the background is one job (#1723): jobs lists it once,
+# with its whole line, and it completes when its last stage has.
+check_section jobs-pipeline 30
+in_section "^pinged: started" \
+    || { show_section; fail "a background pipeline didn't start a job"; }
+[ "$(show_section | grep -a -c "^pinged  ping -c 3 127.0.0.1 | cat")" -eq 1 ] \
+    || { show_section; fail "jobs didn't list the pipeline once"; }
+in_section "^3 sent, 3 received" \
+    || { show_section; fail "the background pipeline's output didn't come"; }
+in_section "^pinged: completed" \
+    || { show_section; fail "the background pipeline wasn't reported"; }
+
+# The last stage ends first: petal releases its pipe's reader, and the
+# stage before it, which writes its output when it ends, finds the pipe
+# closed, which isn't the job's failure (ADR 0055, section 4).
+check_section jobs-pipeline-closed 30
+in_section "^closed early" \
+    || { show_section; fail "the background pipeline's echo didn't run"; }
+in_section "^early: completed" \
+    || { show_section; fail "a pipeline whose output closed early failed"; }
+
+check_section jobs-pipeline-cancel 30
+in_section "^long: cancelled" \
+    || { show_section; fail "cancel didn't end the background pipeline"; }
+in_section "^after-pipeline-cancel" \
+    || { show_section; fail "petal didn't come back after cancel"; }
+in_section "^long: completed" \
+    && fail "a cancelled pipeline was reported as completed"
+
 # What a background job can't have yet is refused before anything is
-# launched.
+# launched: standard input, if it's the console's.
 check_section jobs-refused 30
 in_section "cat: reads standard input, which a background job" \
     || { show_section; fail "cat & wasn't refused"; }
-in_section "a pipeline can't run in the background yet" \
-    || { show_section; fail "a background pipeline wasn't refused"; }
+[ "$(show_section | grep -a -c "cat: reads standard input, which a background job")" -eq 2 ] \
+    || { show_section; fail "cat | cat & wasn't refused for its first cat"; }
 
 # The terminal command opens a window on the display server (#1270). In
 # text mode the console has none, and petal gives the command no opener.

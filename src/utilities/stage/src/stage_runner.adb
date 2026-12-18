@@ -83,10 +83,12 @@ package body Stage_Runner is
      (Report : Rose.Capabilities.Capability;
       Status : Rose.Words.Word;
       Length : Storage_Count;
-      Failed : Boolean);
+      Failed : Boolean;
+      Closed : Boolean);
    --  Tell petal, through Report, that the command of a background job
    --  has ended with Status, and the message in Buffer (1 .. Length), or
-   --  that the call to it failed (#142).
+   --  that the call to it failed (#142); and, for a stage of a pipeline,
+   --  whether its output was Closed (#1723).
 
    ------------------
    -- Receive_Call --
@@ -222,7 +224,8 @@ package body Stage_Runner is
      (Report : Rose.Capabilities.Capability;
       Status : Rose.Words.Word;
       Length : Storage_Count;
-      Failed : Boolean)
+      Failed : Boolean;
+      Closed : Boolean)
    is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
@@ -231,6 +234,8 @@ package body Stage_Runner is
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Length));
       Rose.System_Calls.Send_Word
         (Params, Rose.Words.Word'(if Failed then 1 else 0));
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word'(if Closed then 1 else 0));
       if Length > 0 then
          Rose.System_Calls.Send_Buffer
            (Params, Length, Buffer'Address, False);
@@ -374,7 +379,8 @@ package body Stage_Runner is
            (Report => Report,
             Status => Status,
             Length => Length,
-            Failed => Call.Control.Flags (Rose.Invocation.Error));
+            Failed => Call.Control.Flags (Rose.Invocation.Error),
+            Closed => Closed);
          return;
       end if;
 

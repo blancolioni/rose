@@ -529,8 +529,7 @@ Only the last command can redirect its output, and the file changes only if ever
 Without adapters, a pipeline of \emph{n} commands uses 3\emph{n} $-$ 2 processes, and every process counts towards the system's limit.
 \item Each write goes through the pipe, so it is copied twice.
 \item The first command reads the console, so \code{cat | sort} reads what is typed, until Ctrl+D.
-\item A command that never ends holds the prompt, as a single command does, until Ctrl-C.
-\item A pipeline can't run in the background yet.
+\item A command that never ends holds the prompt, as a single command does, until Ctrl-C, unless the pipeline runs in the background (see Section~\ref{_background_jobs}).
 \end{itemize}
 
 \section{Background Jobs}
@@ -550,6 +549,14 @@ A bare \code{\&} names it after its command: \code{ping}, then \code{ping-2} whi
 A name that is already in use is refused.
 The name is the job's handle, for \code{jobs}, \code{wait} and \code{cancel} (see Section~\ref{_built_in_commands}).
 
+A pipeline can be a job too (\issue{1723}).
+It is one job, which \code{jobs} lists with its whole line, and \code{cancel} ends every command in it:
+
+\begin{lstlisting}
+petal> ping -c 60 127.0.0.1 | cat &pings
+pings: started
+\end{lstlisting}
+
 Petal reports a job when it ends: \code{clock: completed}, or \code{clock: failed:} and the command's message, or \code{clock: cancelled}.
 It looks before each line it runs, typed or from a script, and while it waits in \code{wait}.
 A job that ends while the user is typing a line, or while petal is waiting for a command in the foreground, is reported at the next line.
@@ -568,14 +575,23 @@ The kernel's queue of callers waiting on that endpoint is the list of jobs that 
 What petal got for the command stays with the job until petal collects it or cancels it: its window (for a command with the \code{Surface\_Service} role, such as \code{dial}), its grants, its network hosts and its bank.
 Cancelling destroys the job's bank, which ends the command, its stage, and everything the command started.
 
+A pipeline in the background runs as it does in the foreground, with a stage for every command, the last one included, and all of them in the pipeline's bank, which is the job's.
+Each stage has a cap of its own for petal's endpoint, so petal hears of each command's end:
+
+\begin{itemize}
+\item what petal got for that command goes, such as \code{label}'s window;
+\item petal releases the reader of the pipe the command read, so a command before it that is still writing stops, and its failure to write isn't the job's (\adr{0055}, section 4);
+\item when the last of them has ended, the job has: it completed if each command did, and otherwise failed, with the first failure's message.
+\end{itemize}
+
 \subsection{What a Job Can't Have Yet}
 \label{_what_a_job_can_t_have_yet}
 
 Petal refuses each of these when the line is run, before it launches anything:
 
 \begin{itemize}
-\item a pipeline, or a redirection, whose commit has to wait for the command (\adr{0055}, section 4);
-\item standard input, which would take the user's keys;
+\item a redirection, whose commit has to wait for the command (\adr{0055}, section 4);
+\item standard input from the console, which would take the user's keys: a pipeline's first command can't read it, and the others read their pipes;
 \item the \code{Console} role;
 \item records written to the console, which need the text adapter;
 \item files that petal opens for the command, such as the file \code{cat FILE} reads, because petal releases them when the launch call returns.
@@ -583,7 +599,7 @@ Petal refuses each of these when the line is run, before it launches anything:
 
 Text that a job writes goes to the console, mixed with whatever runs in the foreground.
 Petal has no limit of its own on jobs.
-Each is two processes, and the kernel's limit on processes comes first.
+Each is two processes, or a pipeline's (see Section~\ref{_limits}), and the kernel's limit on processes comes first.
 Jobs belong to the session, and end with it.
 
 \section{After a Restore}
@@ -605,7 +621,7 @@ On the display, the whole display locks with it, and shows the lock page (\issue
 
 \begin{itemize}
 \item \textbf{Standard input from a file} (\code{< PATH}) (\issue{339}), and \textbf{standard error} (\code{2>}, \code{2>\&1}) (\issue{340}).
-\item \textbf{More for jobs:} a job that outlives the session, a pipeline or a redirection in the background, piping from a job once it has started, and hearing of a job's end while petal is reading a line (\adr{0002}, section 8).
+\item \textbf{More for jobs:} a job that outlives the session, a redirection in the background, piping from a job once it has started, and hearing of a job's end while petal is reading a line (\adr{0002}, section 8).
 \item \textbf{Membranes}: each command in a membrane that its end revokes (\issue{119}).
 \item \textbf{Views} between two record types in a pipeline (\issue{1343}).
 \item \textbf{Record files}: \code{>} writes a list into a file as bytes; it should make a record file (\issue{1317}).
