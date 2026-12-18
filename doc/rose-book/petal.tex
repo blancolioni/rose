@@ -482,6 +482,16 @@ One record $\rightarrow$ another & Refuses the line, for now (\issue{1343}). \\
 \end{longtable}
 
 A generic command such as \code{sort} reads the records of the command before it, and writes the same records to the command after it (\issue[idle]{142}).
+A command bounded by a record, such as \code{since}, which is generic over any record with a view to \code{Core.Dates.Dated}, reads them through the default view of that record in \code{//system/views} (\adr{0048}, \issue{1343}).
+\code{list}'s entries are dated by when they were modified, and a record with no view is refused before anything runs:
+
+\begin{lstlisting}
+petal> list //library | since 2026-12-01
+name     kind       size  created           modified
+stories  directory   0 B  2026-12-18 18:41  2026-12-18 18:41
+petal> ps | since 2026-12-01
+petal: since: reads its records through a view of Core.Dates.Dated, and there is no view of Core.Processes.Process_Info as Core.Dates.Dated
+\end{lstlisting}
 
 \code{list //library | cat} shows the canonical form:
 

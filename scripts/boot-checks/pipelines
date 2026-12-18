@@ -6,6 +6,16 @@ echo == pipe-canonical
 list //library | cat
 echo == pipe-refused
 cat //system/version | sort name
+echo == pipe-views
+cat //system/views
+echo == pipe-since
+list //library | since 1970-01-02
+echo == pipe-since-none
+list //library | since 2999-01-01T00:00:00Z
+echo == pipe-no-view
+ps | since 1970-01-02
+echo == pipe-since-bad-date
+list //library | since yesterday
 echo == pipe-closed
 cat //library/stories/zork1.z3 | echo closed done
 echo after closed

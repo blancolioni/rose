@@ -1,0 +1,23 @@
+command Rose.Core.Since (T as Core.Dates.Dated)
+  with Summary     => "Keep the records dated after a moment.",
+       Description => """
+          Since reads a list of records from Input and writes to Output
+          those dated after the moment After, in the order they came. A
+          list of any record with a view to Core.Dates.Dated can be
+          filtered, and comes out a list of the same record (ADR 0048,
+          idle#142): in a pipeline, petal gives since the default view of
+          the records of the command before it, so that list's entries
+          are dated by when they were last modified. A record with no
+          view is refused before anything runs. After is in UTC, as
+          2026-12-18 for the start of that day, or 2026-12-18T09:30:00Z.
+          A record whose time isn't known is dated 1970-01-01, and so is
+          never kept.
+          """
+is
+   After : String
+     with Help => "the moment, in UTC: YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ";
+   Input : in Streams.Reader (T) := Streams.Standard_Input
+     with Help => "the list to filter, or standard input";
+   Output : in Streams.Writer (T) := Streams.Standard_Output
+     with Help => "the file to write, or standard output";
+end Rose.Core.Since;

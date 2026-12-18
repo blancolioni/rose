@@ -379,6 +379,35 @@ set -- $rows
 in_section "^petal: " \
     && fail "petal reported an error running list //library | sort -r name"
 
+# A command with a bound reads its records through the default view of
+# the records of the stage before it (ADR 0048, section 5; #1343), which
+# petal finds in //system/views. since keeps list's entries modified
+# after a moment, and writes them as list does, so they come out as a
+# table; none is modified in 2999. ps's records have no view as
+# Core.Dates.Dated, which petal refuses before anything starts, and since
+# refuses a moment it can't read.
+check_section pipe-views 30
+[ "$(show_section | grep -c \
+      '^view Core.Files.File_Info as Core.Dates.Dated Moment => Modified$')" \
+    -eq 1 ] \
+    || { show_section; fail "//system/views has no default view of File_Info as Dated"; }
+check_section pipe-since 60
+in_section '^name  *kind  *size  *created  *modified$' \
+    || { show_section; fail "list //library | since 1970-01-02 showed no table"; }
+in_section '^stories  *directory ' \
+    || { show_section; fail "list //library | since 1970-01-02 lost stories"; }
+in_section "^petal: \|through a view" \
+    && { show_section; fail "petal reported an error running list //library | since"; }
+check_section pipe-since-none 60
+in_section '^stories  *directory ' \
+    && { show_section; fail "since 2999-01-01T00:00:00Z kept stories"; }
+check_section pipe-no-view 30
+in_section "there is no view of Core.Processes.Process_Info as Core.Dates.Dated" \
+    || { show_section; fail "ps | since was not refused for want of a view"; }
+check_section pipe-since-bad-date 60
+in_section "'yesterday' is not a moment" \
+    || { show_section; fail "since did not refuse a moment it can't read"; }
+
 # Records to a command that reads text go through render, in canonical
 # form: one JSON object to a line (ADR 0055, section 3). Text to a
 # command that reads records is refused before anything starts. A stage
