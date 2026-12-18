@@ -58,6 +58,41 @@ package body Rose.Lists.Display is
    function Spaces (Count : Natural) return String
    is (1 .. Count => ' ');
 
+   function Fallback
+     (Count : Integer_64;
+      Unit  : String)
+      return String
+   is (Rose.Lists.Values.Signed_Image (Count)
+       & (if Unit = "" then "" else " " & Unit));
+   --  A moment that isn't one, as a number with no prefixes.
+
+   procedure Seconds_Of
+     (Count : Integer_64;
+      Unit  : String;
+      Epoch : String;
+      Total : out Integer_64;
+      Valid : out Boolean);
+   --  The moment Count of Unit after Epoch, in whole seconds since
+   --  1970-01-01 00:00:00 UTC, rounded down. Valid is False, and Total
+   --  0, unless Unit is seconds with an SI prefix, such as "ns", and
+   --  Epoch is ISO 8601 UTC, as "1970-01-01T00:00:00Z".
+
+   procedure Civil
+     (Total : Integer_64;
+      Year  : out Integer_64;
+      Month : out Integer_64;
+      Day   : out Integer_64;
+      Rest  : out Integer_64);
+   --  The UTC date of Total seconds since 1970-01-01 00:00:00, and the
+   --  seconds into that day (Howard Hinnant's civil_from_days).
+
+   function Padded (Value : Integer_64; Size : Positive) return String;
+   --  Value in decimal, with leading zeros to Size digits.
+
+   function Clock_Time (Rest : Integer_64) return String
+   is (Padded (Rest / 3_600, 2) & ":" & Padded (Rest / 60 mod 60, 2));
+   --  "HH:MM" of Rest seconds into a day.
+
    ---------
    -- Add --
    ---------
@@ -69,7 +104,8 @@ package body Rose.Lists.Display is
    begin
       for Value in 1 .. Item.Columns loop
          declare
-            Text : constant String := Cut (Cell (Item.Schema, Value, Bytes));
+            Text : constant String :=
+              Cut (Cell (Item.Schema, Value, Bytes, Item.Now));
          begin
             Item.Cells.Append (Text);
             Item.Widths (Value) :=
@@ -86,7 +122,8 @@ package body Rose.Lists.Display is
    function Cell
      (Item  : Rose.Lists.Schema.Schema;
       Value : Positive;
-      Bytes : Storage_Array)
+      Bytes : Storage_Array;
+      Now   : Integer_64 := No_Now)
       return String
    is
       Unit  : constant String := Item.Value_Unit (Value);
@@ -101,7 +138,8 @@ package body Rose.Lists.Display is
                if Epoch /= ""
                  and then Count <= Unsigned_64 (Integer_64'Last)
                then
-                  return Moment (Integer_64 (Count), Unit, Epoch);
+                  return Short_Moment
+                    (Integer_64 (Count), Unit, Epoch, Now);
                else
                   return Scaled (Count, Unit, Item.Value_Prefixes (Value));
                end if;
@@ -116,7 +154,7 @@ package body Rose.Lists.Display is
                   else Unsigned_64 (Count));
             begin
                if Epoch /= "" then
-                  return Moment (Count, Unit, Epoch);
+                  return Short_Moment (Count, Unit, Epoch, Now);
                else
                   return (if Count < 0 then "-" else "")
                     & Scaled (Magnitude, Unit, Item.Value_Prefixes (Value));
@@ -140,6 +178,36 @@ package body Rose.Lists.Display is
       when Format_Error =>
          return "";
    end Cell;
+
+   -----------
+   -- Civil --
+   -----------
+
+   procedure Civil
+     (Total : Integer_64;
+      Year  : out Integer_64;
+      Month : out Integer_64;
+      Day   : out Integer_64;
+      Rest  : out Integer_64)
+   is
+      Days : constant Integer_64 :=
+        Total / 86_400 - (if Total < 0 and then Total rem 86_400 /= 0
+                          then 1 else 0);
+      Z    : constant Integer_64 := Days + 719_468;
+      Era  : constant Integer_64 :=
+        (if Z >= 0 then Z else Z - 146_096) / 146_097;
+      Doe  : constant Integer_64 := Z - Era * 146_097;
+      Yoe  : constant Integer_64 :=
+        (Doe - Doe / 1_460 + Doe / 36_524 - Doe / 146_096) / 365;
+      Doy  : constant Integer_64 :=
+        Doe - (365 * Yoe + Yoe / 4 - Yoe / 100);
+      Mp   : constant Integer_64 := (5 * Doy + 2) / 153;
+   begin
+      Rest := Total - Days * 86_400;
+      Day := Doy - (153 * Mp + 2) / 5 + 1;
+      Month := (if Mp < 10 then Mp + 3 else Mp - 9);
+      Year := Yoe + Era * 400 + (if Month <= 2 then 1 else 0);
+   end Civil;
 
    ---------
    -- Cut --
@@ -224,149 +292,34 @@ package body Rose.Lists.Display is
       Epoch : String)
       return String
    is
-      Fallback : constant String :=
-        Rose.Lists.Values.Signed_Image (Count)
-        & (if Unit = "" then "" else " " & Unit);
-
-      function Digits_At (First, Last : Positive) return Integer_64;
-      --  The decimal number in Epoch (First .. Last), or -1 if it isn't
-      --  one.
-
-      function Days_From_Civil (Y, M, D : Integer_64) return Integer_64;
-      --  Days since 1970-01-01 of the date Y-M-D (Howard Hinnant's
-      --  algorithm).
-
-      function Padded (Value : Integer_64; Size : Positive) return String;
-      --  Value in decimal, with leading zeros to Size digits.
-
-      ---------------------
-      -- Days_From_Civil --
-      ---------------------
-
-      function Days_From_Civil (Y, M, D : Integer_64) return Integer_64 is
-         Year : constant Integer_64 := (if M <= 2 then Y - 1 else Y);
-         Era  : constant Integer_64 :=
-           (if Year >= 0 then Year else Year - 399) / 400;
-         Yoe  : constant Integer_64 := Year - Era * 400;
-         Doy  : constant Integer_64 :=
-           (153 * (if M > 2 then M - 3 else M + 9) + 2) / 5 + D - 1;
-         Doe  : constant Integer_64 := Yoe * 365 + Yoe / 4 - Yoe / 100 + Doy;
-      begin
-         return Era * 146097 + Doe - 719468;
-      end Days_From_Civil;
-
-      ---------------
-      -- Digits_At --
-      ---------------
-
-      function Digits_At (First, Last : Positive) return Integer_64 is
-         Result : Integer_64 := 0;
-      begin
-         for Index in First .. Last loop
-            if Epoch (Epoch'First + Index - 1) not in '0' .. '9' then
-               return -1;
-            end if;
-            Result := Result * 10
-              + Character'Pos (Epoch (Epoch'First + Index - 1))
-              - Character'Pos ('0');
-         end loop;
-         return Result;
-      end Digits_At;
-
-      ------------
-      -- Padded --
-      ------------
-
-      function Padded (Value : Integer_64; Size : Positive) return String is
-         Text : constant String :=
-           Rose.Lists.Values.Unsigned_Image (Unsigned_64 (abs Value));
-      begin
-         if Text'Length >= Size then
-            return Text;
-         else
-            return (1 .. Size - Text'Length => '0') & Text;
-         end if;
-      end Padded;
-
-      Divisor : Integer_64;
+      Total, Year, Month, Day, Rest : Integer_64;
+      Valid                         : Boolean;
    begin
-      if Unit = "s" then
-         Divisor := 1;
-      elsif Unit = "ms" then
-         Divisor := 1_000;
-      elsif Unit = Micro & "s" or else Unit = "us" then
-         Divisor := 1_000_000;
-      elsif Unit = "ns" then
-         Divisor := 1_000_000_000;
-      else
-         return Fallback;
+      Seconds_Of (Count, Unit, Epoch, Total, Valid);
+      if not Valid then
+         return Fallback (Count, Unit);
       end if;
 
-      --  "YYYY-MM-DDTHH:MM:SSZ"
-
-      if Epoch'Length /= 20
-        or else Epoch (Epoch'First + 4) /= '-'
-        or else Epoch (Epoch'First + 7) /= '-'
-        or else Epoch (Epoch'First + 10) /= 'T'
-        or else Epoch (Epoch'First + 13) /= ':'
-        or else Epoch (Epoch'First + 16) /= ':'
-        or else Epoch (Epoch'First + 19) /= 'Z'
-      then
-         return Fallback;
-      end if;
-
-      declare
-         Year    : constant Integer_64 := Digits_At (1, 4);
-         Month   : constant Integer_64 := Digits_At (6, 7);
-         Day     : constant Integer_64 := Digits_At (9, 10);
-         Hour    : constant Integer_64 := Digits_At (12, 13);
-         Minute  : constant Integer_64 := Digits_At (15, 16);
-         Second  : constant Integer_64 := Digits_At (18, 19);
-      begin
-         if Year < 0 or else Month not in 1 .. 12 or else Day not in 1 .. 31
-           or else Hour not in 0 .. 23 or else Minute not in 0 .. 59
-           or else Second not in 0 .. 59
-         then
-            return Fallback;
-         end if;
-
-         declare
-            Whole : constant Integer_64 :=
-              Count / Divisor
-              - (if Count < 0 and then Count rem Divisor /= 0 then 1 else 0);
-            --  Seconds after the epoch, rounded down.
-            Total : constant Integer_64 :=
-              Days_From_Civil (Year, Month, Day) * 86_400
-              + Hour * 3_600 + Minute * 60 + Second + Whole;
-            Days  : constant Integer_64 :=
-              Total / 86_400 - (if Total < 0 and then Total rem 86_400 /= 0
-                                then 1 else 0);
-            Rest  : constant Integer_64 := Total - Days * 86_400;
-
-            --  The date of Days (Howard Hinnant's civil_from_days).
-
-            Z     : constant Integer_64 := Days + 719_468;
-            Era   : constant Integer_64 :=
-              (if Z >= 0 then Z else Z - 146_096) / 146_097;
-            Doe   : constant Integer_64 := Z - Era * 146_097;
-            Yoe   : constant Integer_64 :=
-              (Doe - Doe / 1_460 + Doe / 36_524 - Doe / 146_096) / 365;
-            Doy   : constant Integer_64 :=
-              Doe - (365 * Yoe + Yoe / 4 - Yoe / 100);
-            Mp    : constant Integer_64 := (5 * Doy + 2) / 153;
-            D     : constant Integer_64 := Doy - (153 * Mp + 2) / 5 + 1;
-            M     : constant Integer_64 :=
-              (if Mp < 10 then Mp + 3 else Mp - 9);
-            Y     : constant Integer_64 :=
-              Yoe + Era * 400 + (if M <= 2 then 1 else 0);
-         begin
-            return Padded (Y, 4) & "-" & Padded (M, 2) & "-" & Padded (D, 2)
-              & " " & Padded (Rest / 3_600, 2)
-              & ":" & Padded (Rest / 60 mod 60, 2)
-              & ":" & Padded (Rest mod 60, 2);
-         end;
-      end;
+      Civil (Total, Year, Month, Day, Rest);
+      return Padded (Year, 4) & "-" & Padded (Month, 2)
+        & "-" & Padded (Day, 2) & " " & Clock_Time (Rest)
+        & ":" & Padded (Rest mod 60, 2);
    end Moment;
+
+   ------------
+   -- Padded --
+   ------------
+
+   function Padded (Value : Integer_64; Size : Positive) return String is
+      Text : constant String :=
+        Rose.Lists.Values.Unsigned_Image (Unsigned_64 (abs Value));
+   begin
+      if Text'Length >= Size then
+         return Text;
+      else
+         return (1 .. Size - Text'Length => '0') & Text;
+      end if;
+   end Padded;
 
    -----------
    -- Plain --
@@ -462,6 +415,179 @@ package body Rose.Lists.Display is
       end loop;
       return Image (N) & Suffix;
    end Scaled;
+
+   ----------------
+   -- Seconds_Of --
+   ----------------
+
+   procedure Seconds_Of
+     (Count : Integer_64;
+      Unit  : String;
+      Epoch : String;
+      Total : out Integer_64;
+      Valid : out Boolean)
+   is
+      function Digits_At (First, Last : Positive) return Integer_64;
+      --  The decimal number in Epoch (First .. Last), or -1 if it isn't
+      --  one.
+
+      function Days_From_Civil (Y, M, D : Integer_64) return Integer_64;
+      --  Days since 1970-01-01 of the date Y-M-D (Howard Hinnant's
+      --  algorithm).
+
+      ---------------------
+      -- Days_From_Civil --
+      ---------------------
+
+      function Days_From_Civil (Y, M, D : Integer_64) return Integer_64 is
+         Year : constant Integer_64 := (if M <= 2 then Y - 1 else Y);
+         Era  : constant Integer_64 :=
+           (if Year >= 0 then Year else Year - 399) / 400;
+         Yoe  : constant Integer_64 := Year - Era * 400;
+         Doy  : constant Integer_64 :=
+           (153 * (if M > 2 then M - 3 else M + 9) + 2) / 5 + D - 1;
+         Doe  : constant Integer_64 := Yoe * 365 + Yoe / 4 - Yoe / 100 + Doy;
+      begin
+         return Era * 146097 + Doe - 719468;
+      end Days_From_Civil;
+
+      ---------------
+      -- Digits_At --
+      ---------------
+
+      function Digits_At (First, Last : Positive) return Integer_64 is
+         Result : Integer_64 := 0;
+      begin
+         for Index in First .. Last loop
+            if Epoch (Epoch'First + Index - 1) not in '0' .. '9' then
+               return -1;
+            end if;
+            Result := Result * 10
+              + Character'Pos (Epoch (Epoch'First + Index - 1))
+              - Character'Pos ('0');
+         end loop;
+         return Result;
+      end Digits_At;
+
+      Divisor : Integer_64;
+   begin
+      Total := 0;
+      Valid := False;
+
+      if Unit = "s" then
+         Divisor := 1;
+      elsif Unit = "ms" then
+         Divisor := 1_000;
+      elsif Unit = Micro & "s" or else Unit = "us" then
+         Divisor := 1_000_000;
+      elsif Unit = "ns" then
+         Divisor := 1_000_000_000;
+      else
+         return;
+      end if;
+
+      --  "YYYY-MM-DDTHH:MM:SSZ"
+
+      if Epoch'Length /= 20
+        or else Epoch (Epoch'First + 4) /= '-'
+        or else Epoch (Epoch'First + 7) /= '-'
+        or else Epoch (Epoch'First + 10) /= 'T'
+        or else Epoch (Epoch'First + 13) /= ':'
+        or else Epoch (Epoch'First + 16) /= ':'
+        or else Epoch (Epoch'First + 19) /= 'Z'
+      then
+         return;
+      end if;
+
+      declare
+         Year    : constant Integer_64 := Digits_At (1, 4);
+         Month   : constant Integer_64 := Digits_At (6, 7);
+         Day     : constant Integer_64 := Digits_At (9, 10);
+         Hour    : constant Integer_64 := Digits_At (12, 13);
+         Minute  : constant Integer_64 := Digits_At (15, 16);
+         Second  : constant Integer_64 := Digits_At (18, 19);
+      begin
+         if Year < 0 or else Month not in 1 .. 12 or else Day not in 1 .. 31
+           or else Hour not in 0 .. 23 or else Minute not in 0 .. 59
+           or else Second not in 0 .. 59
+         then
+            return;
+         end if;
+
+         declare
+            Whole : constant Integer_64 :=
+              Count / Divisor
+              - (if Count < 0 and then Count rem Divisor /= 0 then 1 else 0);
+            --  Seconds after the epoch, rounded down.
+         begin
+            Total :=
+              Days_From_Civil (Year, Month, Day) * 86_400
+              + Hour * 3_600 + Minute * 60 + Second + Whole;
+            Valid := True;
+         end;
+      end;
+   end Seconds_Of;
+
+   -------------
+   -- Set_Now --
+   -------------
+
+   procedure Set_Now
+     (Item : in out Table;
+      Now  : Integer_64)
+   is
+   begin
+      Item.Now := Now;
+   end Set_Now;
+
+   ------------------
+   -- Short_Moment --
+   ------------------
+
+   function Short_Moment
+     (Count : Integer_64;
+      Unit  : String;
+      Epoch : String;
+      Now   : Integer_64 := No_Now)
+      return String
+   is
+      Total, Year, Month, Day, Rest : Integer_64;
+      Valid                         : Boolean;
+   begin
+      Seconds_Of (Count, Unit, Epoch, Total, Valid);
+      if not Valid then
+         return Fallback (Count, Unit);
+      end if;
+
+      Civil (Total, Year, Month, Day, Rest);
+
+      declare
+         Date : constant String :=
+           Padded (Year, 4) & "-" & Padded (Month, 2) & "-" & Padded (Day, 2);
+         Time : constant String := Clock_Time (Rest);
+      begin
+         if Now = No_Now then
+            return Date & " " & Time;
+         end if;
+
+         declare
+            Seconds : constant Integer_64 :=
+              Now / 1_000_000_000
+              - (if Now < 0 and then Now rem 1_000_000_000 /= 0 then 1
+                 else 0);
+            Now_Year, Now_Month, Now_Day, Now_Rest : Integer_64;
+         begin
+            Civil (Seconds, Now_Year, Now_Month, Now_Day, Now_Rest);
+            if Year /= Now_Year then
+               return Date;
+            elsif Month = Now_Month and then Day = Now_Day then
+               return Time;
+            else
+               return Padded (Month, 2) & "-" & Padded (Day, 2) & " " & Time;
+            end if;
+         end;
+      end;
+   end Short_Moment;
 
    ----------------
    -- Split_Unit --

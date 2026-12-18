@@ -3,6 +3,7 @@ with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 
 with Rose.Capabilities;
+with Rose.Clock;
 with Rose.Core.Render_Client;
 with Rose.Lists.Typed;
 
@@ -125,6 +126,7 @@ package body Tests.Render is
         (Endpoint        => Endpoint,
          Create_Endpoint => Tests.Registry.Create_Endpoint,
          Standard_Output => Writes.Get_Write_Cap,
+         Clock_Service   => Tests.Registry.Clock,
          Canonical       => Canonical,
          Input           => Taker);
       Stream.Open (Taker);
@@ -182,7 +184,6 @@ package body Tests.Render is
 
    function Run (Bank : Rose.Capabilities.Capability) return Boolean is
       LF        : constant String := (1 => ASCII.LF);
-      Epoch     : constant String := "1970-01-01 00:00:00";
       Passed    : Boolean := True;
       Directory : Rose.Interfaces.Files.Writable_Directory.Client
         .Writable_Directory_Client;
@@ -216,21 +217,34 @@ package body Tests.Render is
          return False;
       end if;
 
+      if not Rose.Clock.Is_Open then
+         Rose.Clock.Open (Tests.Registry.Clock);
+      end if;
+
       Check ("the canonical form",
              Rendered (Bank, Directory, "lines", True, A_List),
              Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
 
       --  The records' times are 0, unknown (ADR 0053), shown as the
-      --  epoch.
+      --  epoch: in another year, its date alone, if render's clock can
+      --  be trusted, and otherwise its date and time (#1403).
 
-      Check ("the display form",
-             Rendered (Bank, Directory, "table", False, A_List),
-             "name  " & "  " & "kind         " & "  " & "   size"
-             & "  " & "created            " & "  " & "modified" & LF
-             & "first " & "  " & "directory    " & "  " & "    0 B"
-             & "  " & Epoch & "  " & Epoch & LF
-             & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
-             & "  " & Epoch & "  " & Epoch & LF);
+      declare
+         Epoch   : constant String :=
+           (if Rose.Clock.Realtime_Is_Trusted then "1970-01-01"
+            else "1970-01-01 00:00");
+         Created : constant String :=
+           "created" & (1 .. Epoch'Length - 7 => ' ');
+      begin
+         Check ("the display form",
+                Rendered (Bank, Directory, "table", False, A_List),
+                "name  " & "  " & "kind         " & "  " & "   size"
+                & "  " & Created & "  " & "modified" & LF
+                & "first " & "  " & "directory    " & "  " & "    0 B"
+                & "  " & Epoch & "  " & Epoch & LF
+                & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
+                & "  " & Epoch & "  " & Epoch & LF);
+      end;
 
       Check ("bytes that aren't a list",
              Rendered (Bank, Directory, "text", False, Not_A_List),

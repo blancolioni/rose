@@ -20,7 +20,11 @@ package Rose.Lists.Display is
    --    Booleans as true and false.
    --  - A number with a unit is scaled to three significant figures, with
    --    its prefix and symbol: 4.0 KiB, 15 KiB, 1.5 s, 250 ms.
-   --  - A moment is shown as a UTC date and time: 2026-11-29 08:13:20.
+   --  - A moment is shown in UTC, as short as the table's Now allows
+   --    (#1403): 08:13 on Now's date, 11-29 08:13 on another date in
+   --    Now's year, and 2025-11-29 in another year. Without Now, when the
+   --    program showing the table has no clock, or one it can't trust, it
+   --    is 2026-11-29 08:13.
    --  - Numbers are right-aligned, and everything else left-aligned.
    --
    --  Widths count characters, not bytes, since a string is UTF-8.
@@ -54,15 +58,34 @@ package Rose.Lists.Display is
    --  ISO 8601 UTC, as "1970-01-01T00:00:00Z". If either isn't, it is
    --  Count and Unit, as a number with no prefixes.
 
+   No_Now : constant Interfaces.Integer_64 := Interfaces.Integer_64'First;
+   --  A Now that isn't known: the program showing the table has no clock,
+   --  or one that it can't trust.
+
+   function Short_Moment
+     (Count : Interfaces.Integer_64;
+      Unit  : String;
+      Epoch : String;
+      Now   : Interfaces.Integer_64 := No_Now)
+      return String;
+   --  The moment Count of Unit after Epoch, as a cell shows it, in UTC
+   --  (#1403). Now is the current time, in nanoseconds since 1970-01-01
+   --  00:00:00 UTC. The moment is "HH:MM" on Now's date, "MM-DD HH:MM"
+   --  on another date in Now's year, and "YYYY-MM-DD" in another year;
+   --  without Now, it is "YYYY-MM-DD HH:MM". Count and Unit, as Moment
+   --  gives them, if Unit or Epoch isn't one.
+
    function Cell
      (Item  : Rose.Lists.Schema.Schema;
       Value : Positive;
-      Bytes : Storage_Array)
+      Bytes : Storage_Array;
+      Now   : Interfaces.Integer_64 := No_Now)
       return String
      with Pre => Value <= Item.Value_Count;
    --  Value of the record whose encoding is Bytes, as a cell shows it,
-   --  but not cut to Max_Width. "" if the record doesn't have the value,
-   --  as one from a program built before the record gained it doesn't.
+   --  but not cut to Max_Width, with Now for its moments (Short_Moment).
+   --  "" if the record doesn't have the value, as one from a program
+   --  built before the record gained it doesn't.
 
    function Width (Text : String) return Natural;
    --  The number of characters in Text, which is UTF-8.
@@ -81,6 +104,13 @@ package Rose.Lists.Display is
    --  Format_Error if it is malformed.
 
    function Started (Item : Table) return Boolean;
+
+   procedure Set_Now
+     (Item : in out Table;
+      Now  : Interfaces.Integer_64);
+   --  The current time, in nanoseconds since 1970-01-01 00:00:00 UTC,
+   --  for the moments of the rows added after this (Short_Moment). A
+   --  table has No_Now until it is set, and Start keeps it.
 
    procedure Add
      (Item  : in out Table;
@@ -122,6 +152,8 @@ private
          Widths     : Width_Vectors.Vector;
          Numeric    : Flag_Vectors.Vector;
          --  Each column's width, and whether it holds numbers.
+         Now        : Interfaces.Integer_64 := No_Now;
+         --  The current time, for moments.
       end record;
 
    function Started (Item : Table) return Boolean

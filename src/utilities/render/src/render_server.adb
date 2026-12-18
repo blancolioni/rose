@@ -1,8 +1,10 @@
 with Ada.Containers.Vectors;
 with Ada.Streams;
 with Ada.Text_IO;
+with Interfaces;
 with System.Storage_Elements;
 
+with Rose.Clock;
 with Rose.Lists.Display;
 with Rose.Lists.Schema;
 with Rose.Lists.Text;
@@ -161,10 +163,30 @@ package body Render_Server is
 
    procedure Create_Server
      (Canonical : Boolean;
+      Clock     : Rose.Capabilities.Capability;
       Input     : out Rose.Capabilities.Capability)
    is
+      use type Rose.Capabilities.Capability;
    begin
       Is_Canonical := Canonical;
+
+      --  A table's times are as short as the clock allows: without a
+      --  clock, or with one that is a guess, the table has no Now, and
+      --  shows each time with its date (#1403).
+
+      if not Canonical and then Clock /= Rose.Capabilities.Null_Capability
+      then
+         begin
+            Rose.Clock.Open (Clock);
+            if Rose.Clock.Realtime_Is_Trusted then
+               Rows.Set_Now (Interfaces.Integer_64 (Rose.Clock.Realtime));
+            end if;
+         exception
+            when Program_Error =>
+               null;
+         end;
+      end if;
+
       Writer_Server.Attach (Context, The_Writer'Access);
       Input := The_Writer.Releasable_Writer_Cap;
    end Create_Server;

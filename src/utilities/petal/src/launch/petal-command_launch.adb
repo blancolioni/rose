@@ -2241,6 +2241,7 @@ package body Petal.Command_Launch is
               (Endpoint        => Endpoint,
                Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
                Standard_Output => Rose.Standard_Streams.Standard_Output,
+               Clock_Service   => Clock_Cap,
                Canonical       => False,
                Input           => Taker);
             Rose.System_Calls.Delete_Cap (Endpoint);
@@ -3194,6 +3195,8 @@ package body Petal.Command_Launch is
                   Create_Endpoint =>
                     Rose.System_Calls.Create_Endpoint_Capability,
                   Standard_Output => Output_Cap,
+                  Clock_Service   =>
+                    Rose.Capabilities.Null_Capability,
                   Canonical       => True,
                   Input           => Taker);
                Rose.System_Calls.Delete_Cap (Adapter);
