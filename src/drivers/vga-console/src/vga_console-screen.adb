@@ -6,8 +6,10 @@ with Rose.Words;                        use Rose.Words;
 
 with Rose.Devices.Port_IO;
 
+with Text_Console.CP437;
 with Text_Console.Screens;
 with Text_Console.Serial;
+with Text_Console.UTF_8;
 
 package body VGA_Console.Screen is
 
@@ -40,8 +42,10 @@ package body VGA_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : Text_Console.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes);
+   --  Draw Code with the page's glyph for it, from code page 437, or a
+   --  black square if it has none (#742).
    procedure Scroll (Lines : Positive);
    procedure Clear;
    procedure Show_Cursor (Column, Row : Natural);
@@ -84,12 +88,12 @@ package body VGA_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : Text_Console.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes)
    is
    begin
       Screen_Memory (Row * Num_Columns + Column) :=
-        Colour (Attribute) + Character'Pos (Item);
+        Colour (Attribute) + Word_16 (Text_Console.CP437.To_Byte (Code));
    end Draw;
 
    ---------
@@ -219,8 +223,9 @@ package body VGA_Console.Screen is
          for Column in 0 .. Num_Columns - 1 loop
             Cells.Load
               (Column, Row,
-               Character'Val
-                 (Screen_Memory (Row * Num_Columns + Column) mod 256));
+               Text_Console.CP437.To_Code_Point
+                 (Text_Console.CP437.Byte
+                    (Screen_Memory (Row * Num_Columns + Column) mod 256)));
          end loop;
       end loop;
 

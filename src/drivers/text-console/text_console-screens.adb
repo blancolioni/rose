@@ -8,7 +8,7 @@ package body Text_Console.Screens is
 
    procedure Session_Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : UTF_8.Code_Point;
       Attribute   : Attributes);
    procedure Session_Scroll (Lines : Positive);
    procedure Session_Clear;
@@ -17,7 +17,7 @@ package body Text_Console.Screens is
 
    procedure Lock_Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : UTF_8.Code_Point;
       Attribute   : Attributes);
    procedure Lock_Scroll (Lines : Positive);
    procedure Lock_Clear;
@@ -64,10 +64,10 @@ package body Text_Console.Screens is
 
    procedure Load
      (Column, Row : Natural;
-      Item        : Character)
+      Code        : UTF_8.Code_Point)
    is
    begin
-      Session.Load (Column, Row, Item);
+      Session.Load (Column, Row, Code);
    end Load;
 
    ----------------
@@ -87,12 +87,12 @@ package body Text_Console.Screens is
 
    procedure Lock_Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : UTF_8.Code_Point;
       Attribute   : Attributes)
    is
    begin
       if Current = Lock_Screen then
-         Draw (Column, Row, Item, Attribute);
+         Draw (Column, Row, Code, Attribute);
       end if;
    end Lock_Draw;
 
@@ -231,12 +231,12 @@ package body Text_Console.Screens is
 
    procedure Session_Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : UTF_8.Code_Point;
       Attribute   : Attributes)
    is
    begin
       if Current = Session_Screen then
-         Draw (Column, Row, Item, Attribute);
+         Draw (Column, Row, Code, Attribute);
       end if;
    end Session_Draw;
 

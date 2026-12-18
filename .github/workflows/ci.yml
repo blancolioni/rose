@@ -121,6 +121,9 @@ jobs:
       - name: Test the drawing library
         run: make test-drawing
 
+      - name: Test the consoles' UTF-8 decoder and code page 437 table
+        run: make test-text-console
+
       - name: Test the HTML and CSS parsers of Rose.UI
         run: make test-ui
 

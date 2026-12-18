@@ -35,6 +35,18 @@ package Rose.Drawing.Text is
    --  Draw Item in its cell. A character with no glyph, such as a control
    --  character, is drawn as a blank cell.
 
+   procedure Draw_Code_Point
+     (Target     : Bitmap;
+      Column     : Natural;
+      Row        : Natural;
+      Code       : Natural;
+      Foreground : Pixel;
+      Background : Pixel);
+   --  Draw the character Code, a Unicode code point, in its cell (#742).
+   --  A code point in Latin-1 is drawn as Draw_Character draws it. The
+   --  font has no glyphs past Latin-1, so any other code point is drawn
+   --  as an empty box, the font's replacement glyph.
+
    procedure Scroll_Up
      (Target     : Bitmap;
       Column     : Natural;

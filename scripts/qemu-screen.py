@@ -6,13 +6,27 @@ MONITOR_SOCKET is the path of QEMU's monitor, a Unix socket (-monitor
 unix:PATH,server,nowait). The text is what Rose's console has drawn in the
 VGA text page, at physical address B8000, one line to each of its 25
 rows, without the trailing spaces.  A row with nothing on it is an empty
-line, so that a line's position is its row, as in fb-text.py.
+line, so that a line's position is its row, as in fb-text.py.  A byte
+from 128 to 255 is the character that its glyph in code page 437 shows,
+written in UTF-8 (#742).
 """
 
 import re
 import socket
 import sys
 import time
+
+sys.stdout.reconfigure(encoding="utf-8")
+
+
+def character(byte):
+    """The character that a cell's byte shows, or a space for a control
+    character."""
+    if 32 <= byte < 127:
+        return chr(byte)
+    if byte >= 128:
+        return bytes([byte]).decode("cp437")
+    return " "
 
 
 def command(connection, text):
@@ -42,8 +56,7 @@ def main():
              for line in reply.splitlines()
              if re.match(r"[0-9a-f]+: ", line)
              for cell in re.findall(r"0x([0-9a-f]{4})\b", line)]
-    text = "".join(chr(cell & 0xFF) if 32 <= (cell & 0xFF) < 127 else " "
-                   for cell in cells)
+    text = "".join(character(cell & 0xFF) for cell in cells)
     for start in range(0, 2000, 80):
         print(text[start:start + 80].rstrip())
 

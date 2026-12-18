@@ -282,6 +282,7 @@ rose-core-tests/boot-checks/display-settings  library  copy  test_only
 rose-core-tests/boot-checks/system            library  copy  test_only
 rose-core-tests/boot-checks/files             library  copy  test_only
 rose-core-tests/boot-checks/paths             library  copy  test_only
+rose-core-tests/boot-checks/utf8              library  copy  test_only
 rose-core-tests/boot-checks/languages         library  copy  test_only
 rose-core-tests/boot-checks/jobs              library  copy  test_only
 rose-core-tests/boot-checks/nightly           library  copy  test_only

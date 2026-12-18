@@ -39,7 +39,8 @@ STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
 # and the Haskell program it runs with leander, in
 # rose-core-tests/boot-checks, copied from scripts/boot-checks.
 BOOT_CHECKS=all network self-tests records pipelines observe \
-    display-settings system files paths languages jobs nightly Smoke.hs
+    display-settings system files paths languages jobs nightly Smoke.hs \
+    utf8
 # Raven's Scheme libraries are in the directory of the package
 # Language.Raven, language-raven, which the library role
 # Language.Raven_Library binds (ADR 0062, #1524), copied from the raven
@@ -121,7 +122,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-ui test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -209,6 +210,13 @@ test-screen:
 test-drawing:
 	cd src/library/drawing/tests && gprbuild -q -P drawing_tests.gpr \
 	    && ./build/test_drawing
+
+# The tests of the consoles' UTF-8 decoder and code page 437 table
+# (#742), built and run on the host.  CI runs them.
+test-text-console:
+	cd src/drivers/text-console/tests \
+	    && gprbuild -q -P text_console_tests.gpr \
+	    && ./build/test_text_console
 
 # The tests of Rose.UI, user interfaces in HTML and CSS (ADR 0066,
 # #1668), built and run on the host.  Rose.UI's text fields edit with

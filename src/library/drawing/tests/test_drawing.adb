@@ -223,6 +223,17 @@ begin
              and then Get (Target, 3, 3) = 2);
 
       Pixels := (others => 0);
+      Draw_Code_Point (Target, 0, 1, Character'Pos ('A'), 1, 2);
+      Check ("a code point in Latin-1 is drawn from the font",
+             Row_Bits (16 + 2) = 16#7C#
+             and then Row_Bits (16 + 6) = 16#FE#);
+      Draw_Code_Point (Target, 0, 0, 16#3A9#, 1, 2);
+      Check ("a code point past Latin-1 is drawn as an empty box",
+             Row_Bits (2) = 16#7E# and then Row_Bits (5) = 16#42#
+             and then Row_Bits (11) = 16#7E# and then Row_Bits (13) = 0
+             and then Get (Target, 3, 5) = 2);
+
+      Pixels := (others => 0);
       Draw_Character (Target, 0, 1, 'A', 1, 2);
       Scroll_Up (Target, 0, 0, 1, 2, 1, 9);
       Check ("scrolling up moves the text and clears the bottom row",

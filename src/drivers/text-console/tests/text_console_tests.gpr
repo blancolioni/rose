@@ -1,0 +1,30 @@
+project Text_Console_Tests is
+
+   --  The tests of the consoles' UTF-8 decoder and code page 437 table
+   --  (#742), built and run on the host with its own GNAT and run-time
+   --  system:
+   --
+   --     gprbuild -P text_console_tests.gpr && ./build/test_text_console
+   --
+   --  or "make test-text-console" at the top. The units under test need
+   --  only their parent, Text_Console.
+
+   for Source_Dirs use (".", "..");
+   for Source_Files use
+     ("test_text_console.adb",
+      "text_console.ads",
+      "text_console-utf_8.ads",
+      "text_console-utf_8.adb",
+      "text_console-cp437.ads",
+      "text_console-cp437.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_text_console.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Text_Console_Tests;

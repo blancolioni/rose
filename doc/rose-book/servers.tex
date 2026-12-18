@@ -246,6 +246,11 @@ While it is locked, it shows the lock's screen, and gives the keys to the lock's
 What the session writes goes to the session's screen without being drawn, and the session's reads wait.
 \code{Console\_Lock.Unlock} drops what was typed, puts back the session's line editing and echo, and draws the session's screen.
 The lock's terminal can't read while the console isn't locked.
+\item \textbf{It decodes what is written as UTF-8 (\issue{742}).}
+Each cell holds a code point, packed with its attributes into a word.
+A character whose bytes are split between two writes is joined, and bytes that aren't UTF-8 are drawn as the replacement character, U+FFFD.
+\code{vga-console} draws each code point with the VGA text page's glyph for it, from code page 437, and a black square, its byte 254, for one that the page has no glyph for.
+\code{surface-console} draws Latin-1 from the Spleen font, and an empty box for anything else.
 \item \textbf{It acts on some control characters in what it writes.}
 Backspace moves the cursor back, tab moves it to the next multiple of 8, and carriage return to the start of the line.
 It draws nothing for other control characters, escape among them: it doesn't interpret escape sequences.
@@ -264,9 +269,9 @@ A new cap replaces the one before, and the null cap clears it.
 While the console is locked, Ctrl-C at the lock screen sends nothing, and the lock screen's terminal ignores \code{Set\_Interrupt}.
 With line editing off, Ctrl-C reaches the program that has the terminal too, so that it can be stopped (\issue{1579}).
 It is a key for \code{Read\_Key} only when no cap is set, as when the terminal front end reads a line, or when the cap's process ignores \code{Interrupt}, as \code{kilo} does: the kernel's reply to the signal cap says so, and then no read fails.
-Line editing uses only the keys that are ASCII characters, until the console is a stream of code points (\issue{140}).
+Line editing keeps what is typed as UTF-8, and backspace removes a whole character, all of its bytes (\issue{742}). Named keys, and keys typed with Alt, are ignored.
 \item \textbf{With line editing off, it gives each key to \code{Read\_Key}.}
-\code{Disable\_Line\_Editing} turns it off: nothing is echoed, \code{Read\_Key} returns the keys as they are typed, with their modifiers, and a \code{Read} returns the ones that are ASCII characters.
+\code{Disable\_Line\_Editing} turns it off: nothing is echoed, \code{Read\_Key} returns the keys as they are typed, with their modifiers, and a \code{Read} returns the ones that are characters, in UTF-8.
 \code{Read\_Key} fails while line editing is on.
 Petal turns line editing and echo back on, and the attributes off, when a command that it gave the console to ends, and \code{login} does when petal ends.
 \end{itemize}

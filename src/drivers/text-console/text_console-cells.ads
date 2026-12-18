@@ -1,12 +1,14 @@
+with Text_Console.UTF_8;
+
 generic
    Max_Columns : Positive;
    Max_Rows    : Positive;
 
    with procedure Draw
      (Column, Row : Natural;
-      Item        : Character;
+      Code        : UTF_8.Code_Point;
       Attribute   : Attributes);
-   --  Draw Item in its cell.
+   --  Draw the character Code in its cell.
 
    with procedure Scroll (Lines : Positive);
    --  Move every row up by Lines, and blank the rows left at the bottom.
@@ -28,6 +30,9 @@ package Text_Console.Cells is
    --  generic's procedures draw it, on the VGA text page or a surface. It
    --  is all in the process's memory, so a checkpoint holds the screen,
    --  and Redraw puts it back.
+   --
+   --  A cell holds a code point (#742): what is written is UTF-8, and is
+   --  decoded as it is written.
    --
    --  Columns and rows are counted from 0, from the top left.
 
@@ -52,7 +57,7 @@ package Text_Console.Cells is
 
    procedure Load
      (Column, Row : Natural;
-      Item        : Character);
+      Code        : UTF_8.Code_Point);
    --  Set a cell without drawing it, as when taking over a screen that
    --  already shows something.
 
@@ -60,7 +65,10 @@ package Text_Console.Cells is
    --  Move the cursor without drawing it.
 
    procedure Put (Text : String);
-   --  Write Text at the cursor, with the attributes. A line feed starts a
+   --  Write Text, which is UTF-8, at the cursor, with the attributes. A
+   --  sequence of bytes that is split between two Puts is joined, and
+   --  bytes that aren't UTF-8 are drawn as UTF_8.Replacement. A line feed
+   --  starts a
    --  new line, backspace moves the cursor back, also to the end of the
    --  line above, tab moves it to the next multiple of 8, and carriage
    --  return to the start of the line. Other control characters,

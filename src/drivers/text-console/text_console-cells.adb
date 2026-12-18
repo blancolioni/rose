@@ -1,12 +1,31 @@
 package body Text_Console.Cells is
 
+   use type UTF_8.Code_Point;
+
    type Cell is
       record
-         Item      : Character := ' ';
-         Attribute : Attributes := Plain;
+         Code          : UTF_8.Code_Point := 32;
+         Bold          : Boolean := False;
+         Reverse_Video : Boolean := False;
+      end record
+     with Size => 32;
+   --  A code point and its attributes in a word, so that a cell takes
+   --  no more room than when it held a Character (#742).
+
+   for Cell use
+      record
+         Code          at 0 range 0 .. 20;
+         Bold          at 0 range 21 .. 21;
+         Reverse_Video at 0 range 22 .. 22;
       end record;
 
-   Blank : constant Cell := (' ', Plain);
+   function To_Cell
+     (Code      : UTF_8.Code_Point;
+      Attribute : Attributes)
+      return Cell
+   is ((Code, Attribute.Bold, Attribute.Reverse_Video));
+
+   Blank : constant Cell := (32, False, False);
 
    Grid : array (0 .. Max_Rows - 1, 0 .. Max_Columns - 1) of Cell :=
             (others => (others => Blank));
@@ -23,6 +42,9 @@ package body Text_Console.Cells is
    Current : Attributes := Plain;
    --  The attributes of what is written.
 
+   Decoder : UTF_8.Decoder;
+   --  Where Put is in the UTF-8 it is given.
+
    procedure Draw_Cell (Column, Row : Natural);
    --  Draw the cell from the grid.
 
@@ -33,8 +55,8 @@ package body Text_Console.Cells is
    --  Move to the start of the next line, scrolling if it is past the
    --  last row.
 
-   procedure Put_Character (Ch : Character);
-   --  Draw Ch, or act on it if it is a control character.
+   procedure Put_Code (Code : UTF_8.Code_Point);
+   --  Draw Code, or act on it if it is a control character.
 
    ------------------
    -- Clear_Screen --
@@ -74,9 +96,10 @@ package body Text_Console.Cells is
    ---------------
 
    procedure Draw_Cell (Column, Row : Natural) is
+      Item : constant Cell := Grid (Row, Column);
    begin
-      Draw (Column, Row, Grid (Row, Column).Item,
-            Grid (Row, Column).Attribute);
+      Draw (Column, Row, Item.Code,
+            (Bold => Item.Bold, Reverse_Video => Item.Reverse_Video));
    end Draw_Cell;
 
    ------------
@@ -105,11 +128,11 @@ package body Text_Console.Cells is
 
    procedure Load
      (Column, Row : Natural;
-      Item        : Character)
+      Code        : UTF_8.Code_Point)
    is
    begin
       if Column < Num_Columns and then Row < Num_Rows then
-         Grid (Row, Column) := (Item, Plain);
+         Grid (Row, Column) := To_Cell (Code, Plain);
       end if;
    end Load;
 
@@ -179,21 +202,32 @@ package body Text_Console.Cells is
    procedure Put (Text : String) is
    begin
       for Ch of Text loop
-         Put_Character (Ch);
+         declare
+            First, Second : UTF_8.Code_Point;
+            Count         : UTF_8.Output_Count;
+         begin
+            UTF_8.Feed (Decoder, Ch, First, Second, Count);
+            if Count >= 1 then
+               Put_Code (First);
+            end if;
+            if Count = 2 then
+               Put_Code (Second);
+            end if;
+         end;
       end loop;
 
       Finish;
    end Put;
 
-   -------------------
-   -- Put_Character --
-   -------------------
+   --------------
+   -- Put_Code --
+   --------------
 
-   procedure Put_Character (Ch : Character) is
+   procedure Put_Code (Code : UTF_8.Code_Point) is
    begin
-      if Character'Pos (Ch) = 10 then
+      if Code = 10 then
          New_Line;
-      elsif Character'Pos (Ch) = 8 then
+      elsif Code = 8 then
 
          --  Backspace moves the cursor back without erasing, and to the
          --  end of the line above from the start of a line, so that a
@@ -208,7 +242,7 @@ package body Text_Console.Cells is
             Line := Line - 1;
             Column := Num_Columns - 1;
          end if;
-      elsif Character'Pos (Ch) = 9 then
+      elsif Code = 9 then
          if Wrap_Pending then
             New_Line;
          end if;
@@ -216,12 +250,13 @@ package body Text_Console.Cells is
          if Column >= Num_Columns then
             New_Line;
          end if;
-      elsif Character'Pos (Ch) = 13 then
+      elsif Code = 13 then
          Column := 0;
          Wrap_Pending := False;
-      elsif Character'Pos (Ch) < 32 or else Character'Pos (Ch) = 127 then
+      elsif Code < 32 or else Code in 127 .. 159 then
 
-         --  Other control characters, including escape, draw nothing.
+         --  Other control characters, including escape and the C1
+         --  controls, draw nothing.
 
          null;
       else
@@ -229,7 +264,7 @@ package body Text_Console.Cells is
             New_Line;
          end if;
 
-         Grid (Line, Column) := (Ch, Current);
+         Grid (Line, Column) := To_Cell (Code, Current);
          Draw_Cell (Column, Line);
 
          if Column = Num_Columns - 1 then
@@ -238,7 +273,7 @@ package body Text_Console.Cells is
             Column := Column + 1;
          end if;
       end if;
-   end Put_Character;
+   end Put_Code;
 
    ------------
    -- Redraw --
