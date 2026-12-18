@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-12
-- **Related:** #1554 (the terminal front end, which this decision rescoped), #1556 (cursor keys), #1557 (history), #791 (petal serves the interface), #1575 (script front end), #1576 (sessions), #1577 (`scheme`), #1578 (`leander`), #1579 (Ctrl-C), #1076 (`Interrupt`), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #1347 (call size), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
+- **Related:** #1554 (the terminal front end, which this decision rescoped), #1556 (cursor keys), #1557 (history), #791 (petal serves the interface), #1575 (script front end), #1576 (sessions), #1577 (`scheme`), #1578 (`leander`), #1579 (Ctrl-C), #1076 (`Interrupt`), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #1347 (call size), #1720 (toolbar buttons, which amended it with section 8), #1716 (the display start script's buttons), #1715 (`sign-out`), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
 
 ## Context
 
@@ -125,6 +125,18 @@ A **front end** holds an interpreter and a way to reach a person or a script, an
 
 ADR 0059 links Raven into trellis, and trellis calls it directly. That stays as it is. `Commands.Interpreter` is for a program that a person, a script or another program talks to in lines, not a requirement on every program that runs a language.
 
+### 8. A command can send lines to petal
+
+Added by #1720, for toolbar buttons (ADR 0058).
+
+- **A role gives a command the interpreter of the petal that runs it.** `Commands.Interpreter_Service` gives it as `Screens.Surface_Service` gives a surface. The first command with it is `button`, which sends its line when it is clicked.
+- **The cap is for a second object of petal's interpreter, which runs only lines in the background.** A line that doesn't end with `&` or `&NAME` fails, and petal writes why to the caller's writer. The front end's object is unchanged. So a command can't run a line that reads the console beside the front end, or one that petal would wait for while the front end waits for petal. The limit comes with the cap that the command holds, not from a check in the command.
+- **A command's `logout` signs out.** The front end waits for a key, and nothing can tell it that its session is over. So `logout`, and `sign-out`, from a command end the session signed in at the console, as `sign-out` does (#1715). The second object ignores `End_Of_Input`.
+- **A command with the role runs only in the background.** In the foreground, petal would wait in the command's launch call, and wouldn't answer its lines. Petal refuses it with a message.
+- **The second caller waits** (see Open questions). While petal runs a line, from its front end or from a command, it receives only job ends, so the other's call waits until petal is free.
+- **Petal that isn't interactive serves it as well.** The petal that runs a display start script (#1327) makes its interpreter when a job is given it. It then answers lines and job ends until its last job ends, and ends as before (#1716). It has no front end, so only `Execute` matters to it.
+- **The writer is the command's own `Output` argument,** as `script`'s is (#1632). Petal gives it the console's writer, or the file's, and a pipe's can't be passed on yet.
+
 ## Consequences
 
 - **One line editor, for every interpreter.** Cursor keys, history and search are written once, in the terminal front end, and petal, `scheme` and `leander` all get them.
@@ -150,7 +162,7 @@ ADR 0059 links Raven into trellis, and trellis calls it directly. That stays as 
 ## Open questions
 
 - **Typed results.** `Execute` writes text. A typed result, bound to a variable in the front end or a script, is left to the typed shell work.
-- **Several front ends on one interpreter,** for example a terminal and a test on the same `scheme`. One `Execute` at a time is enough for now; the second caller waits.
+- **Several front ends on one interpreter,** for example a terminal and a test on the same `scheme`. One `Execute` at a time is enough for now; the second caller waits. A command with `Commands.Interpreter_Service` is such a second caller of petal (section 8).
 - **The front end's name,** and whether it is one program with a terminal, a script and a test mode, or one each.
 - **Breaking into running code,** for an interpreter that computes without calling anything (ADR 0006, section 4).
 
@@ -164,3 +176,4 @@ ADR 0059 links Raven into trellis, and trellis calls it directly. That stays as 
 6. `scheme` serves `Commands.Interpreter` (#1577), then `leander` (#1578, after #1486).
 7. Ctrl-C during `Execute` (#1579), when `Interrupt` is implemented (ADR 0006, section 4; #1076).
 8. The Rose Book: the Petal chapter, where it says how petal reads lines and how a session starts.
+9. `Commands.Interpreter_Service`, petal's second object, the start script's petal serving it, and `button` (#1720).

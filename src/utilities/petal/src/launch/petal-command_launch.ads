@@ -84,6 +84,9 @@ package Petal.Command_Launch is
    --  what petal kept for it. Run does this before each line; the reader
    --  does it before each prompt.
 
+   function Has_Jobs return Boolean;
+   --  True if a job hasn't been collected yet.
+
    procedure List_Commands
      (Prefix  : String;
       Process : not null access procedure (Name : String));

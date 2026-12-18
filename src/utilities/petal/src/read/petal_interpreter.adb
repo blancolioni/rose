@@ -8,6 +8,7 @@ with Rose.Server;
 with Rose.Standard_Streams;
 
 with Petal.Command_Launch;
+with Petal.Command_Lines;
 with Petal.Completion_Words;
 with Petal.Read;
 with Petal.Session;
@@ -19,8 +20,11 @@ package body Petal_Interpreter is
      Rose.Interfaces.Commands.Interpreter.Server;
    package Writers renames Rose.Interfaces.Streams.Writer;
 
-   Context : aliased Rose.Server.Server_Context;
-   Created : Boolean := False;
+   Context  : aliased Rose.Server.Server_Context;
+   Attached : Boolean := False;
+   --  The two objects are attached to Context.
+   Serving  : Boolean := False;
+   --  Create_Server was called: Start_Server serves Context.
 
    --  The candidates of the last Complete (#791), in order, each once,
    --  with what goes after each: a space, a '/' or a '=', or nothing if
@@ -51,12 +55,15 @@ package body Petal_Interpreter is
    function Candidate_Name (Index : Positive) return String
    is (Candidate_Text (Candidates (Index).First .. Candidates (Index).Last));
 
-   type Shell_Interpreter is
+   type Shell_Interpreter (Restricted : Boolean) is
      limited new Interpreter_Server.Interpreter_Interface with
       record
          Ended : Boolean := False;
          --  End_Of_Input was called: the next line logs out.
       end record;
+   --  Restricted: the object for commands with the Interpreter_Service
+   --  role (#1720), which runs only background lines, takes logout as
+   --  sign-out, and ignores End_Of_Input.
 
    overriding function Interpreter_Cap
      (Item : in out Shell_Interpreter)
@@ -70,7 +77,8 @@ package body Petal_Interpreter is
       return Interpreters.Execute_Result;
    --  Run Line, with petal's standard output and error, and so the
    --  command's, sent to Output. "logout", or any line after End_Of_Input,
-   --  ends the session instead.
+   --  ends the session instead. Restricted, Line fails unless it runs in
+   --  the background, and "logout" and "sign-out" sign out.
 
    overriding function Prompt
      (Item : in out Shell_Interpreter)
@@ -116,7 +124,12 @@ package body Petal_Interpreter is
    procedure Flush_Output;
    --  Send what petal has written to where it is going now.
 
-   The_Interpreter : aliased Shell_Interpreter;
+   procedure Attach_Objects;
+   --  Attach the two objects to Context, and serve the jobs' ends there,
+   --  unless that is done already.
+
+   The_Interpreter         : aliased Shell_Interpreter (Restricted => False);
+   The_Command_Interpreter : aliased Shell_Interpreter (Restricted => True);
 
    -------------------
    -- Add_Candidate --
@@ -158,6 +171,30 @@ package body Petal_Interpreter is
       Text_Last := Text_Last + Name'Length;
       Candidate_Count := Candidate_Count + 1;
    end Add_Candidate;
+
+   --------------------
+   -- Attach_Objects --
+   --------------------
+
+   procedure Attach_Objects is
+   begin
+      if not Attached then
+         Interpreter_Server.Attach (Context, The_Interpreter'Access);
+         Interpreter_Server.Attach (Context, The_Command_Interpreter'Access);
+         Petal.Command_Launch.Serve_Job_Ends (Context'Access);
+         Attached := True;
+      end if;
+   end Attach_Objects;
+
+   -----------------------------
+   -- Command_Interpreter_Cap --
+   -----------------------------
+
+   function Command_Interpreter_Cap return Rose.Capabilities.Capability is
+   begin
+      Attach_Objects;
+      return The_Command_Interpreter.Interpreter_Cap;
+   end Command_Interpreter_Cap;
 
    --------------
    -- Complete --
@@ -259,9 +296,8 @@ package body Petal_Interpreter is
 
    function Create_Server return Rose.Capabilities.Capability is
    begin
-      Interpreter_Server.Attach (Context, The_Interpreter'Access);
-      Petal.Command_Launch.Serve_Job_Ends (Context'Access);
-      Created := True;
+      Attach_Objects;
+      Serving := True;
       return The_Interpreter.Interpreter_Cap;
    end Create_Server;
 
@@ -271,7 +307,12 @@ package body Petal_Interpreter is
 
    overriding procedure End_Of_Input (Item : in out Shell_Interpreter) is
    begin
-      Item.Ended := True;
+      --  Only the front end's input ends the session: a command's
+      --  End_Of_Input isn't the user's.
+
+      if not Item.Restricted then
+         Item.Ended := True;
+      end if;
    end End_Of_Input;
 
    -------------
@@ -292,10 +333,10 @@ package body Petal_Interpreter is
                     Rose.Standard_Streams.Standard_Output;
       Saved_Err : constant Rose.Capabilities.Capability :=
                     Rose.Standard_Streams.Standard_Error;
+      Trimmed   : constant String :=
+                    Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
       Logout    : constant Boolean :=
-                    Item.Ended
-                    or else Ada.Strings.Fixed.Trim
-                      (Text, Ada.Strings.Both) = "logout";
+                    Item.Ended or else Trimmed = "logout";
 
       procedure Restore;
       --  Send petal's output where it went before, and let the writer
@@ -324,7 +365,27 @@ package body Petal_Interpreter is
          Rose.Standard_Streams.Set_Standard_Error (Write);
       end;
 
-      if Logout then
+      --  A command, such as a toolbar button, runs a line only in the
+      --  background, so that it never reads the console beside the front
+      --  end; and its logout ends the session signed in at the console,
+      --  as sign-out does, because the front end, waiting for a key,
+      --  can't be told that its session is over (#1720).
+
+      if Item.Restricted then
+         if Trimmed = "logout" or else Trimmed = "sign-out" then
+            Petal.Read.Execute ("sign-out");
+            Restore;
+            return Interpreters.Done;
+         elsif Trimmed /= ""
+           and then not Petal.Command_Lines.Runs_In_Background (Trimmed)
+         then
+            Ada_Text_IO.Put_Line
+              ("petal: a command can run a line only in the background: "
+               & Trimmed);
+            Restore;
+            return Interpreters.Failed;
+         end if;
+      elsif Logout then
          Ada_Text_IO.Put_Line ("logout");
          Restore;
          return Interpreters.Finished;
@@ -371,13 +432,33 @@ package body Petal_Interpreter is
       return "petal> ";
    end Prompt;
 
+   ----------------------
+   -- Serve_While_Jobs --
+   ----------------------
+
+   procedure Serve_While_Jobs is
+   begin
+      if not Attached then
+         return;
+      end if;
+
+      --  A job's end is held by the server loop's handler until
+      --  Collect_Jobs collects it, which reports it, as a prompt would.
+
+      while Petal.Command_Launch.Has_Jobs loop
+         Rose.Server.Receive_Message (Context);
+         Petal.Command_Launch.Collect_Jobs;
+         Flush_Output;
+      end loop;
+   end Serve_While_Jobs;
+
    ------------------
    -- Start_Server --
    ------------------
 
    procedure Start_Server is
    begin
-      if Created then
+      if Serving then
          Rose.Server.Start_Server (Context);
       end if;
    end Start_Server;

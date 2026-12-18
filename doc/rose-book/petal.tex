@@ -64,6 +64,7 @@ Ending the session ends its bank, and petal with it.
 Not interactive, petal says nothing when it starts, runs the \code{Startup} file, and serves no interpreter.
 Jobs belong to the session and end with it, so it then waits for the jobs that the file started, as \code{wait} does, and its call completes, with no interpreter.
 The console runs the user's display start script this way (\issue{1327}).
+If one of the jobs has the \code{Interpreter\_Service} role, as a toolbar button does, petal makes its interpreter, and answers the job's lines while it waits (\adr{0063}, section 8; \issue{1720}).
 
 \subsection{Named Directories}
 \label{_named_directories}
@@ -302,6 +303,7 @@ A library role, such as \code{Language.Raven\_Library} & The directory \code{//l
 \code{Remote\_Hosts\_Service}, \code{Status\_Service}, \code{Resolver\_Service}, \code{HTTP\_Service} & The network's interfaces, \code{dns}'s and \code{http}'s, or null if there is no network (\issue{1188}, \issue{1382}). \\
 \code{Window\_Service} & The console's \code{Window\_Opener} for the session, or null if the console has no display server (\issue{1270}). \\
 \code{Surface\_Service} & A window of the command's own, which petal asks the console for before the command runs, and releases when the command ends, so no tile is left behind (\issue{1330}). Under \code{toolbar}, it is a surface in the display server's toolbar instead (see Section~\ref{_toolbar}). \\
+\code{Interpreter\_Service} & Petal's own \code{Commands.Interpreter}, through which the command runs lines in petal, as \code{button} does when it is clicked (\adr{0063}, section 8; \issue{1720}). It runs a line only if the line runs in the background, and takes \code{logout} as \code{sign-out}. A command with this role runs only in the background itself: in the foreground, petal would wait for it, and not answer its lines. \\
 \code{Session\_Observer\_Service} & A new observer of petal's own bank, from \code{observe}, which sees petal and its commands. Petal releases it when the command ends (see Section~\ref{observing}). \\
 \code{User\_Observer\_Service} & A new observer of the user's bank, which sees every session of the user's. Petal gets it from \code{observe}, for the token that the session's \code{User} gives, and releases it when the command ends (see Section~\ref{observing}). \\
 \code{System\_Statistics\_Service} & The whole system's totals, from \code{observe} (see Section~\ref{observing}). \\

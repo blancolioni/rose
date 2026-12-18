@@ -47,6 +47,7 @@ with Petal.Session;
 with Rose.Command_Signatures.Help;
 with Petal.Stream_Types;
 with Petal.Views;
+with Petal_Interpreter;
 
 package body Petal.Command_Launch is
 
@@ -1210,6 +1211,15 @@ package body Petal.Command_Launch is
          End_Job (Job, "failed");
       end if;
    end Handle_Job_End;
+
+   --------------
+   -- Has_Jobs --
+   --------------
+
+   function Has_Jobs return Boolean is
+   begin
+      return not Jobs.Is_Empty;
+   end Has_Jobs;
 
    ------------------------
    -- Interpreter_Result --
@@ -3895,6 +3905,18 @@ package body Petal.Command_Launch is
             Failed := True;
          end if;
 
+         --  A command that sends petal lines runs only in the background:
+         --  in the foreground, petal would wait for it, and not answer its
+         --  lines (ADR 0063, section 8; #1720).
+
+         if Job = null
+           and then (for some Role of
+                       Item.Role_Caps (1 .. Item.Role_Cap_Count) =>
+                         Role.Kind = Interpreter_Service_Cap)
+         then
+            Fail ("sends petal lines, so it runs only in the background");
+         end if;
+
          for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
             case Role.Kind is
                when Create_Endpoint_Cap =>
@@ -4045,9 +4067,20 @@ package body Petal.Command_Launch is
                when Surface_Service_Cap =>
 
                   --  Null when the console has no display server, which
-                  --  the command says (#1330).
+                  --  the command says (#1330). A command that petal has
+                  --  refused gets none, so no tile opens for it (#1720).
 
-                  Caps (Role.Cap_Index + 1) := New_Command_Surface;
+                  Caps (Role.Cap_Index + 1) :=
+                    (if Failed then Rose.Capabilities.Null_Capability
+                     else New_Command_Surface);
+               when Interpreter_Service_Cap =>
+
+                  --  Petal's own interpreter, the object that runs only
+                  --  background lines, which a toolbar button sends its
+                  --  line to (ADR 0063, section 8; #1720).
+
+                  Caps (Role.Cap_Index + 1) :=
+                    Petal_Interpreter.Command_Interpreter_Cap;
                when Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap
                =>

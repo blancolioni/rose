@@ -1,0 +1,23 @@
+command Rose.Core.Button
+  : Screens.Surface_Service, Commands.Interpreter_Service, UI.Html_Library
+  with Summary     => "Run a command line when a button is clicked.",
+       Description => """
+          Button draws a button with LABEL on it, and each time it is
+          clicked, it runs LINE in the petal that started it (#1720). It
+          is made for the toolbar, as in
+          toolbar left 96 button Terminal "terminal &" &terminal-button.
+          Petal runs a line from a command only in the background, so
+          LINE ends with & or &NAME, and LINE's logout signs out. What
+          LINE writes, such as its job's report, goes to OUTPUT. Button
+          runs only in the background itself, and ends when its surface
+          is closed. It fails if the console isn't on the display server.
+          """
+is
+   Label : String
+     with Help => "the text on the button";
+   Line : String
+     with Help => "the command line to run in the background";
+   Output : in Streams.Writer := Streams.Standard_Output
+     with As_Interface => True,
+          Help         => "where LINE writes (default: standard output)";
+end Rose.Core.Button;
