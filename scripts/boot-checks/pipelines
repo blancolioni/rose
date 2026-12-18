@@ -25,6 +25,13 @@ sort -r name since-test.list | since 1970-01-02
 echo == since-text-file
 since 1970-01-02 //system/version
 remove since-test.list
+echo == pipe-columns
+list //library | sort -r name | columns name,size
+echo == pipe-columns-unknown
+list //library | columns name,colour
+echo == pipe-columns-refused
+cat //system/version | columns name
+list //library | columns name | cat
 echo == pipe-closed
 cat //library/stories/zork1.z3 | echo closed done
 echo after closed

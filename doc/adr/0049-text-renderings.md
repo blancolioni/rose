@@ -136,6 +136,7 @@ type Time     is new Word_64    with Unit => "ns", Epoch => "1970-01-01T00:00:00
 
 - **The console gets the display form, and commands get the canonical form.** Petal knows which, since it builds the pipeline: a list whose output reaches the console is displayed, and one that reaches a command, a file or the text adapter is rendered canonically.
 - **The display form is a table:** a header row of field names, then one row for each element, in columns.
+  - **A table shows the columns it is given** (#1403): render's `Columns`, the fields separated by commas, in their order. Petal gives it the record's default columns, which `interfaces/columns.txt` lists and `//system/views` carries, so that `list` fits an 80-column console, or those that `columns`, a pipeline's last word, names. A record without default columns shows every field. A field that the records don't have is an error, which render reports in place of the table. The canonical form always has every field.
   - Strings are shown without quotes.
   - Enumeration literals are shown as they are written.
   - A unit type is scaled to three significant figures with its prefix and symbol: `4.0 KiB`, `15 KiB`, `1.5 s`, `250 ms`.

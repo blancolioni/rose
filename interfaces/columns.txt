@@ -1,0 +1,13 @@
+# The columns that a record's table shows at the console by default
+# (#1403, ADR 0049 section 6): a line for each record, its name as
+# interfaces/views.txt gives it, then its fields, separated by commas, in
+# the order the table shows them. A field is a record's own field, or a
+# dotted path into a nested one, as the table's header row names it; case
+# is ignored. A line that starts with # is a comment, and a blank line is
+# ignored. scripts/make-views-table adds each line to //system/views,
+# after the record's type id, and fails the build on a record or a field
+# that the interfaces don't have. A record without a line shows every
+# field. Petal passes the columns to render, unless a pipeline's last word
+# is columns, which names its own.
+
+Core.Files.File_Info name, kind, size, modified

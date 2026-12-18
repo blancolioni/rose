@@ -3,6 +3,7 @@ with Render_Server;
 procedure Rose.Core.Render
   (Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Canonical     : Boolean := False;
+   Columns       : String := "";
    Input         : out Rose.Capabilities.Capability)
 is
 begin
@@ -11,5 +12,5 @@ begin
    --  which never returns.
 
    Render_Server.Create_Server
-     (Canonical, Clock_Service.Clock_Cap, Input);
+     (Canonical, Columns, Clock_Service.Clock_Cap, Input);
 end Rose.Core.Render;
