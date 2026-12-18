@@ -17,6 +17,14 @@ ps | since 1970-01-02
 echo == pipe-since-bad-date
 list //library | since yesterday
 list //library | since 2999-01-01
+echo == since-file
+list //library > since-test.list
+since 1970-01-02 since-test.list
+echo == since-file-pipe
+sort -r name since-test.list | since 1970-01-02
+echo == since-text-file
+since 1970-01-02 //system/version
+remove since-test.list
 echo == pipe-closed
 cat //library/stories/zork1.z3 | echo closed done
 echo after closed

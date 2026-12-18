@@ -1802,6 +1802,117 @@ package body Petal.Session is
 
    function Path_Error return String is (Error_Text (1 .. Error_Last));
 
+   --------------------
+   -- Read_List_Type --
+   --------------------
+
+   procedure Read_List_Type
+     (Path   : String;
+      Id     : out Interfaces.Unsigned_64;
+      Result : out List_Lookup)
+   is
+      use Ada.Streams;
+      use type Interfaces.Unsigned_64;
+
+      File_Cap : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Valid    : Boolean;
+      Header   : Stream_Element_Array (1 .. 16);
+      Count    : Stream_Element_Offset := 0;
+
+      function Word (Index : Stream_Element_Offset)
+                     return Interfaces.Unsigned_64;
+      --  The little-endian word at Header (Index .. Index + 3).
+
+      procedure Look (Directory : Directory_Access; Entry_Name : String);
+      --  Find the ordinary file Entry_Name in Directory, and keep its File
+      --  cap in File_Cap.
+
+      ----------
+      -- Look --
+      ----------
+
+      procedure Look (Directory : Directory_Access; Entry_Name : String) is
+         Index : constant Natural :=
+           (if Entry_Name = "" then 0
+            else Entry_Index (Directory, Entry_Name));
+      begin
+         if Index /= 0
+           and then Entry_Kind (Directory, Index)
+             = Rose.Interfaces.Files.Directory.Ordinary_File
+         then
+            File_Cap := Entry_File (Directory, Index, Writable => False);
+         end if;
+      exception
+         when Invocation_Error =>
+            File_Cap := Rose.Capabilities.Null_Capability;
+      end Look;
+
+      ----------
+      -- Word --
+      ----------
+
+      function Word (Index : Stream_Element_Offset)
+                     return Interfaces.Unsigned_64
+      is
+         Result : Interfaces.Unsigned_64 := 0;
+      begin
+         for Offset in reverse Stream_Element_Offset range 0 .. 3 loop
+            Result := Result * 256
+              + Interfaces.Unsigned_64 (Header (Index + Offset));
+         end loop;
+         return Result;
+      end Word;
+
+   begin
+      Id := 0;
+      Result := Not_Readable;
+
+      In_Directory (Path, Look'Access, Valid);
+      if not Valid or else File_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      declare
+         File : Rose.Interfaces.Files.File.Client.File_Client;
+      begin
+         Rose.Interfaces.Files.File.Client.Open (File, File_Cap);
+         declare
+            Reader : Rose.Interfaces.Streams.Releasable_Reader
+              .Releasable_Reader_Object'Class := File.Open_Reader;
+            Last   : Stream_Element_Offset;
+         begin
+            Rose.Interfaces.Files.File.Client.Close (File);
+
+            --  A read can give less than was asked for: read until the
+            --  header is whole, or the file ends.
+
+            while Count < Header'Last loop
+               Reader.Read (Header (Count + 1 .. Header'Last), Last);
+               exit when Last <= Count;
+               Count := Last;
+            end loop;
+
+            Reader_Clients.Close
+              (Reader_Clients.Releasable_Reader_Client (Reader));
+         end;
+      end;
+
+      --  "RLS2", the format word of Rose.Lists.Format.
+
+      if Count < Header'Last or else Word (1) /= 16#3253_4C52# then
+         Result := Not_A_List;
+         return;
+      end if;
+
+      Id := Word (5) + Word (9) * 2 ** 32;
+      Result := List_Found;
+   exception
+      when Invocation_Error =>
+         Id := 0;
+         Result := Not_Readable;
+   end Read_List_Type;
+
    ---------------------
    -- Redirect_Output --
    ---------------------

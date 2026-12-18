@@ -1,17 +1,24 @@
+with Interfaces;
+
 package Petal.Views is
 
    --  The views that a command with a bound reads its records through
-   --  (ADR 0048, section 5; #1343). //system/views lists the views that
-   --  the interfaces declare, one to a line, as idle --list-views writes
-   --  them:
+   --  (ADR 0048, section 5; #1343, #1743). //system/views lists the views
+   --  that the interfaces declare, one to a line, as idle --list-views
+   --  writes them, each after the type id of its source record, which
+   --  scripts/make-views-table takes from interfaces/endpoint-ids.txt:
    --
-   --     view Core.Files.File_Info as Core.Dates.Dated Moment => Modified
-   --     view Created of Core.Files.File_Info as Core.Dates.Dated ...
+   --     16#714E_68F0_35E0_EF9D# view Core.Files.File_Info as
+   --        Core.Dates.Dated Moment => Modified
+   --     16#714E_68F0_35E0_EF9D# view Created of Core.Files.File_Info as
+   --        Core.Dates.Dated Moment => Created
    --
-   --  the first a default view, the second a named one. In a pipeline,
-   --  petal gives a command bounded by a record the default view of the
-   --  records of the stage before it as that record. Named views aren't
-   --  chosen yet, so they are passed over.
+   --  each on one line, the first a default view, the second a named one.
+   --  Petal gives a command bounded by a record the default view of the
+   --  records it reads as that record: in a pipeline, the records of the
+   --  stage before it, by name, and from a file, the records that the
+   --  list's header names, by type id. Named views aren't chosen yet, so
+   --  they are passed over. A line that isn't a view is passed over too.
 
    pragma Pure (Petal.Views);
 
@@ -34,6 +41,30 @@ package Petal.Views is
    --  the text of //system/views. Names are compared without regard to
    --  case. If Result is Found, Table (First .. Last) is the view's
    --  fields, as Rose.Lists.Any.Views.Set reads them: empty if Source is
-   --  Bound, or if the view gives no field.
+   --  Bound, or if the view gives no field. A line need not start with
+   --  a type id here.
+
+   procedure Find_Id
+     (Table        : String;
+      Source_Id    : Interfaces.Unsigned_64;
+      Bound        : String;
+      Result       : out Lookup_Result;
+      First        : out Positive;
+      Last         : out Natural;
+      Source_First : out Positive;
+      Source_Last  : out Natural);
+   --  As Find, for the records whose type id is Source_Id: the default
+   --  view of a line that starts with that id. If Result is Found,
+   --  Table (Source_First .. Source_Last) is the source record's name,
+   --  as the line gives it; it is empty if no line has the id. A record
+   --  that is Bound itself has no line, and is No_View here: the caller
+   --  knows the bound's own type id, if it needs it.
+
+   function Is_Id (Word : String) return Boolean;
+   --  Word is a type id, as 16#714E_68F0_35E0_EF9D#.
+
+   function Id_Value (Word : String) return Interfaces.Unsigned_64
+     with Pre => Is_Id (Word);
+   --  The type id that Word is.
 
 end Petal.Views;

@@ -5,10 +5,11 @@ command Rose.Core.Since (T as Core.Dates.Dated)
           those dated after the moment After, in the order they came. A
           list of any record with a view to Core.Dates.Dated can be
           filtered, and comes out a list of the same record (ADR 0048,
-          idle#142): in a pipeline, petal gives since the default view of
-          the records of the command before it, so that list's entries
-          are dated by when they were last modified. A record with no
-          view is refused before anything runs. After is in UTC, as
+          idle#142): petal gives since the default view of the records of
+          the command before it, or of the list file it reads, so that
+          list's entries are dated by when they were last modified. A
+          record with no view, or a file that isn't a list, is refused
+          before anything runs. After is in UTC, as
           2026-12-18 for the start of that day, or 2026-12-18T09:30:00Z.
           A record whose time isn't known is dated 1970-01-01, and so is
           never kept.

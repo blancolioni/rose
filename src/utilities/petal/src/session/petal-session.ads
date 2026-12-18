@@ -1,3 +1,5 @@
+with Interfaces;
+
 with Rose.Capabilities;
 
 with Rose.Interfaces.Users.User;
@@ -245,6 +247,21 @@ package Petal.Session is
    function User_Cap return Rose.Capabilities.Capability;
    --  The User interface cap of the user petal was started for, or null
    --  if there is none. It is the session's: don't close a client of it.
+
+   type List_Lookup is (List_Found, Not_A_List, Not_Readable);
+
+   procedure Read_List_Type
+     (Path   : String;
+      Id     : out Interfaces.Unsigned_64;
+      Result : out List_Lookup);
+   --  The type id of the records of the list in the ordinary file at
+   --  Path (#1743), from its header (ADR 0047, section 4): four words,
+   --  each little-endian, the format word "RLS2", the type id's low and
+   --  high words, and the length of the field table. Petal reads it
+   --  through a reader of its own, which it closes. Not_A_List if the
+   --  file is shorter than a header or starts with another word, and
+   --  Not_Readable if Path isn't an ordinary file that petal can open,
+   --  as a special file or a scheme's isn't. Id is 0 unless List_Found.
 
    function Views return String;
    --  The text of //system/views, the views that the interfaces declare
