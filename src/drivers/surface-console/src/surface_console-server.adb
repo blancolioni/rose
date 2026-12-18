@@ -29,11 +29,12 @@ with Rose.Interfaces.Screens.Session_Console;
 with Rose.Interfaces.Screens.Session_Console.Server;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
-with Rose.Interfaces.Screens.Surface_Opener;
-with Rose.Interfaces.Screens.Surface_Opener.Server;
 with Rose.Interfaces.Screens.Terminal;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Screens.Terminal.Server;
+with Rose.Interfaces.Screens.Toolbar_Display;
+with Rose.Interfaces.Screens.Toolbar_Opener;
+with Rose.Interfaces.Screens.Toolbar_Opener.Server;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Screens.Window_Opener.Client;
 with Rose.Interfaces.Storage.Bank;
@@ -210,16 +211,18 @@ package body Surface_Console.Server is
    --  The session's Window_Opener (#1270), or raise if no session is set.
 
    package Opener_Server renames
-     Rose.Interfaces.Screens.Surface_Opener.Server;
+     Rose.Interfaces.Screens.Toolbar_Opener.Server;
 
-   --  The session's way to open windows (#1270), and surfaces for its
-   --  commands (#1330). It is attached once, as a Surface_Opener, and the
-   --  cap that a session is given is the Surface_Opener's, which serves a
-   --  Window_Opener client too. When a session ends, the console rescinds
-   --  that cap: every copy that the session was given fails, wherever it
-   --  went, and the copies that the next session is given work.
+   --  The session's way to open windows (#1270), surfaces for its
+   --  commands (#1330), and surfaces in the display server's toolbar
+   --  (ADR 0058, #1462). It is attached once, as a Toolbar_Opener, and the
+   --  cap that a session is given is the Toolbar_Opener's, which serves
+   --  Surface_Opener and Window_Opener clients too. When a session ends,
+   --  the console rescinds that cap: every copy that the session was
+   --  given fails, wherever it went, and the copies that the next session
+   --  is given work.
 
-   type Opener is limited new Opener_Server.Surface_Opener_Interface
+   type Opener is limited new Opener_Server.Toolbar_Opener_Interface
      with null record;
 
    overriding procedure Open_Window (Item : in out Opener);
@@ -228,11 +231,21 @@ package body Surface_Console.Server is
      (Item : in out Opener)
       return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
 
+   overriding function Open_Toolbar_Surface
+     (Item   : in out Opener;
+      Width  : Rose.Words.Word;
+      At_End : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class;
+
    overriding function Window_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability;
 
    overriding function Surface_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability;
+
+   overriding function Toolbar_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability;
 
@@ -717,6 +730,24 @@ package body Surface_Console.Server is
       Surface_Console.Windows.Open_Surface (Surface_Cap);
       return Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
    end Open_Surface;
+
+   --------------------------
+   -- Open_Toolbar_Surface --
+   --------------------------
+
+   overriding function Open_Toolbar_Surface
+     (Item   : in out Opener;
+      Width  : Rose.Words.Word;
+      At_End : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End)
+      return Rose.Interfaces.Screens.Surface.Surface_Object'Class
+   is
+      pragma Unreferenced (Item);
+      Surface_Cap : Rose.Capabilities.Capability;
+   begin
+      Surface_Console.Windows.Open_Toolbar_Surface
+        (Width, At_End, Surface_Cap);
+      return Rose.Interfaces.Screens.Surface.Client.From_Cap (Surface_Cap);
+   end Open_Toolbar_Surface;
 
    -----------------
    -- Open_Window --
@@ -1322,13 +1353,24 @@ package body Surface_Console.Server is
       return Rose.Capabilities.Capability
    is (Opener_Server.Cap_Of
          (Server_Context, Item,
-          Rose.Interfaces.Screens.Surface_Opener.Window_Opener_Interface));
+          Rose.Interfaces.Screens.Toolbar_Opener.Window_Opener_Interface));
 
    ------------------------
    -- Surface_Opener_Cap --
    ------------------------
 
    overriding function Surface_Opener_Cap
+     (Item : in out Opener)
+      return Rose.Capabilities.Capability
+   is (Opener_Server.Cap_Of
+         (Server_Context, Item,
+          Rose.Interfaces.Screens.Toolbar_Opener.Surface_Opener_Interface));
+
+   ------------------------
+   -- Toolbar_Opener_Cap --
+   ------------------------
+
+   overriding function Toolbar_Opener_Cap
      (Item : in out Opener)
       return Rose.Capabilities.Capability
    is (Opener_Server.Cap_Of (Server_Context, Item));

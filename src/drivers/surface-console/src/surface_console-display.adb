@@ -1,12 +1,11 @@
 with Rose.Libraries;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
-with Rose.Words;
 
 with Rose.Core.Trellis_Client;
 
 with Rose.Interfaces.Processes.Launch.Client;
-with Rose.Interfaces.Screens.Display.Client;
+with Rose.Interfaces.Screens.Toolbar_Display.Client;
 with Rose.Interfaces.Screens.Display_Lock.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Storage.Bank;
@@ -44,9 +43,13 @@ package body Surface_Console.Display is
    Display_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  Trellis's Display, while the console is on it.
 
-   The_Display : Rose.Interfaces.Screens.Display.Client.Display_Client;
+   package Display_Client renames
+     Rose.Interfaces.Screens.Toolbar_Display.Client;
+
+   The_Display : Display_Client.Toolbar_Display_Client;
    --  A client of Display_Cap, while the console is on trellis, so that
-   --  its operations' caps are loaded once, not with each window.
+   --  its operations' caps are loaded once, not with each window. Trellis
+   --  serves a Toolbar_Display (ADR 0058).
 
    Lock_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  Trellis's Display_Lock, while the console is on it (#507).
@@ -95,6 +98,28 @@ package body Surface_Console.Display is
       end;
    end Create_Surface;
 
+   ----------------------------
+   -- Create_Toolbar_Surface --
+   ----------------------------
+
+   procedure Create_Toolbar_Surface
+     (Width       : Rose.Words.Word;
+      At_End      : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End;
+      Surface_Cap : out Rose.Capabilities.Capability)
+   is
+   begin
+      if Display_Cap = Null_Cap then
+         raise Program_Error with "the console isn't on the display server";
+      end if;
+
+      declare
+         Window : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
+                    The_Display.Create_Toolbar_Surface (Width, At_End);
+      begin
+         Surface_Cap := Window.Surface_Cap;
+      end;
+   end Create_Toolbar_Surface;
+
    --------------------
    -- Display_Server --
    --------------------
@@ -109,9 +134,8 @@ package body Surface_Console.Display is
    procedure Drop_Display is
    begin
       if Display_Cap /= Null_Cap then
-         Rose.Interfaces.Screens.Display.Client.Close (The_Display);
-         Rose.Interfaces.Screens.Display.Client.Open
-           (The_Display, Null_Cap);
+         Display_Client.Close (The_Display);
+         Display_Client.Open (The_Display, Null_Cap);
          Display_Cap := Null_Cap;
       end if;
       if Lock_Cap /= Null_Cap then
@@ -193,8 +217,7 @@ package body Surface_Console.Display is
          end if;
          Display_Cap := Served;
          Lock_Cap := Lock;
-         Rose.Interfaces.Screens.Display.Client.Open
-           (The_Display, Display_Cap);
+         Display_Client.Open (The_Display, Display_Cap);
       end;
 
       declare
