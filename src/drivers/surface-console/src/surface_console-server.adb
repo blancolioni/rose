@@ -753,9 +753,11 @@ package body Surface_Console.Server is
             Surface_Console.Display.Toggle;
 
             --  Onto the display server, with someone signed in: the
+            --  user's own settings are given to it (#1326), and the
             --  user's display start script runs (#1327).
 
             if not Was_On and then Surface_Console.Display.On_Display then
+               Surface_Console.Windows.Give_Overrides;
                Surface_Console.Windows.Run_Start_Script;
             end if;
          end;

@@ -338,6 +338,7 @@
 16#F53A_B1E6_3E68_07AA#  rose.interfaces.screens.display.notify_requests(in capability)
 16#F6E2_3343_4FB9_7300#  rose.interfaces.screens.display.notify_sign_out(in capability)
 16#8B9C_0C3D_9A8E_ED4B#  rose.interfaces.screens.display.notify_text_mode(in capability)
+16#0C74_6CB7_87B5_336D#  rose.interfaces.screens.display.set_overrides(in interface rose.interfaces.common.tree)
 16#DD75_6321_F99F_EE46#  interface rose.interfaces.screens.display_lock
 16#90A7_C998_947D_5C87#  rose.interfaces.screens.display_lock.create_lock_surface(in word; in word) return interface rose.interfaces.screens.surface
 16#70DA_C280_3F62_107B#  rose.interfaces.screens.display_lock.lock

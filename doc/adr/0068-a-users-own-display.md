@@ -4,6 +4,7 @@
 - **Date:** 2026-12-18
 - **Related:** #1716 (this decision), #1326 (a user's own background, which this decision takes in), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server), [ADR 0042](0042-configuration-as-a-tree.md) (configuration, section 7: installed defaults and overrides), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0059](0059-scripted-layouts.md) (scripted layouts), [ADR 0065](0065-trellis-scripts-in-haskell.md) (trellis scripts in Haskell), [ADR 0067](0067-signing-in-on-the-display.md) (signing in on the display), #1715 (no terminal at sign-in)
 - **Amends:** [ADR 0051](0051-display-configuration.md), section 5 (overrides of every leaf, not only the background, and its open question) and section 7 (what isn't configured); [ADR 0059](0059-scripted-layouts.md), section 4 (three chords that no script binds)
+- **Amended by:** #1326, where the console finds the overrides itself, since it holds the signed-in user's `User` cap for the start script, so there is no `Session_Console.Set_Display_Settings` and the supervisor doesn't change; and `Set_Overrides` is an operation of `Screens.Display`, the cap the console already holds, not a new interface (section 3)
 
 ## Context
 
@@ -50,14 +51,10 @@ Three things are new once a user's scripts are among those leaves:
 
 This is ADR 0051, section 5's path, for the whole tree:
 
-- **The supervisor hands them over when the session starts.** It finds `package-state/display/settings` in the user's home and gives it to the console, with a new `Session_Console` operation:
+- **The console finds them when the session reaches the display:** at sign-in on the display, and at Ctrl+Alt+D. It finds `package-state/display/settings` in the user's home, through the user's `User` cap, which the supervisor gives it with the session's other caps. It looks each time, since the user may have made them since signing in, and a restored session doesn't start again. If the user has no overrides, there are none to give.
 
-  ```ada
-  procedure Set_Display_Settings (Settings : interface Common.Tree);
-  ```
-
-  If the user has no overrides, the supervisor makes nothing and sends nothing.
-- **The console gives them to trellis,** with a new trellis interface, `Screens.Display_Settings`:
+  Amended by #1326. This section first had the supervisor find them, and give them to the console with a new `Session_Console.Set_Display_Settings`. The console already holds the `User` cap for the start script (ADR 0051, section 6), so it finds them itself.
+- **The console gives them to trellis,** with a new operation of `Screens.Display`, which the console holds while it is on trellis:
 
   ```ada
   procedure Set_Overrides (Overrides : interface Common.Tree);
@@ -66,6 +63,8 @@ This is ADR 0051, section 5's path, for the whole tree:
   ```
 
   The console keeps the tree for the session, and gives it to each trellis it starts while the session lasts, as at Ctrl+Alt+D.
+
+  Amended by #1326. This section first named a new interface, `Screens.Display_Settings`, which trellis would have had to give the console as a second cap. `Set_Overrides` is on `Screens.Display`, as `Notify_Sign_Out` is (#1715).
 - **At `End_Session` the console calls `Set_Overrides` with a null tree,** before it rescinds the session's `Window_Opener` and locks the display. The sign-in page and the next user see the installed settings.
 - **`Set_Overrides` applies the new layer as a reload does** (section 4), and only what changed: a new background is composed again, a new toolbar edge or height moves the strip (ADR 0058, section 5), and the scripts are loaded again only if either layer, the old or the new, has a leaf under `scripts/` or a `layouts` leaf.
 - **A workspace whose layout is gone takes the first in `layouts`.** A user's own layout leaves with their overrides, and the workspace it was on is empty by then.

@@ -89,6 +89,11 @@ package Surface_Console.Display is
    --  which the display server is given each time it is launched.
    --  The console is on a surface of the display server.
 
+   procedure Set_Overrides (Overrides : Rose.Capabilities.Capability);
+   --  Give the display server the signed-in user's own settings, a Tree,
+   --  or none if Overrides is null, if the console is on it (ADR 0068,
+   --  section 3; #1326). The cap stays the caller's. A failure is traced.
+
    procedure Set_Sign_Out (Signal : Rose.Capabilities.Capability);
    procedure Set_Text_Mode (Signal : Rose.Capabilities.Capability);
    --  The console's signal caps for Shift+Ctrl+Alt+Q and Ctrl+Alt+D on

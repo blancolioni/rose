@@ -54,7 +54,17 @@ package Surface_Console.Windows is
    --  windows' sessions (#1270). End_Session forgets it.
 
    procedure End_Session;
-   --  Release the windows opened for the session, and forget its caps.
+   --  Take the user's display settings back from the display server, so
+   --  that the sign-in page and the next user see the installed ones;
+   --  release the windows opened for the session; and forget its caps.
+
+   procedure Give_Overrides;
+   --  If a session is started and the console is on the display server,
+   --  look for the user's own display settings in their home, and give
+   --  them to the display server if there are any (ADR 0068, section 3;
+   --  #1326). The console calls this when
+   --  the session reaches the display: at Start_Session, and when
+   --  Ctrl+Alt+D moves the console onto the display server.
 
    function Has_Session return Boolean;
    --  A session is set: someone is signed in at the console.

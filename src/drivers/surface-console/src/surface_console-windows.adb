@@ -4,11 +4,16 @@ with Rose.Core.Session_Client;
 with Rose.Core.Window_Terminal_Client;
 
 with Rose.Interfaces.Commands.Lookup.Client;
+with Rose.Interfaces.Common.Tree;
+with Rose.Interfaces.Common.Tree.Client;
+with Rose.Interfaces.Files.Writable_Directory;
+with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Users.User.Client;
 
 with Text_Console.Serial;
 
@@ -56,6 +61,17 @@ package body Surface_Console.Windows is
    procedure Destroy_Script_Bank;
    --  Destroy the bank that the start script last ran in, if there is
    --  one, which ends whatever it left running.
+
+   Overrides_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The user's own display settings, home/package-state/display/
+   --  settings, as a Tree, found when the session last reached the
+   --  display server, or null if the user has none (ADR 0068, section 3;
+   --  #1326).
+
+   procedure Find_Overrides;
+   --  Find the user's own display settings in their home, and keep them
+   --  in Overrides_Cap. If they aren't there, or can't be read, there
+   --  are none.
 
    Max_Windows : constant := 64;
    --  As trellis's Trellis_Layout.Max_Windows (#1479), which also counts
@@ -146,6 +162,15 @@ package body Surface_Console.Windows is
 
    procedure End_Session is
    begin
+      --  The display server forgets the user's settings first, before
+      --  the session's Window_Opener is rescinded and the display locks
+      --  (ADR 0068, section 3).
+
+      if Overrides_Cap /= Null_Cap then
+         Surface_Console.Display.Set_Overrides (Null_Cap);
+         Drop (Overrides_Cap);
+      end if;
+
       for Slot in Window_Slot loop
          if not Is_Free (Slot) then
             begin
@@ -183,6 +208,117 @@ package body Surface_Console.Windows is
 
       Opener_Cap := Null_Cap;
    end End_Session;
+
+
+   --------------------
+   -- Find_Overrides --
+   --------------------
+
+   procedure Find_Overrides is
+      package Tree renames Rose.Interfaces.Common.Tree;
+      package Tree_Client renames Rose.Interfaces.Common.Tree.Client;
+      package User_Client renames Rose.Interfaces.Users.User.Client;
+
+      use type Rose.Interfaces.Common.Tree.Entry_Kind;
+
+      procedure Step
+        (Item : in out Tree.Tree_Object'Class;
+         Name : String;
+         Cap  : out Rose.Capabilities.Capability);
+      --  Cap is the Tree of Item's branch Name, or null if it has none.
+
+      ----------
+      -- Step --
+      ----------
+
+      procedure Step
+        (Item : in out Tree.Tree_Object'Class;
+         Name : String;
+         Cap  : out Rose.Capabilities.Capability)
+      is
+         Index : constant Natural := Item.Find_Entry (Name);
+      begin
+         Cap := Null_Cap;
+         if Index /= 0 and then Item.Entry_Kind_Of (Index) = Tree.Branch then
+            declare
+               Branch : Tree.Tree_Object'Class := Item.Get_Branch (Index);
+            begin
+               Cap := Branch.Tree_Cap;
+            end;
+         end if;
+      end Step;
+
+      User   : User_Client.User_Client := User_Client.From_Cap (User_Cap);
+      State  : Rose.Capabilities.Capability := Null_Cap;
+      Shown  : Rose.Capabilities.Capability := Null_Cap;
+      Result : Rose.Capabilities.Capability := Null_Cap;
+   begin
+      Drop (Overrides_Cap);
+      if User_Cap = Null_Cap then
+         return;
+      end if;
+
+      --  home/package-state: the home's client is closed, which deletes
+      --  its caps, and so are the clients of the branches on the way.
+      --  The User's own cap is the console's to keep, so only the caps
+      --  that its client fetched are deleted.
+
+      declare
+         Home : Rose.Interfaces.Files.Writable_Directory
+           .Writable_Directory_Object'Class := User.Home_Directory;
+      begin
+         Step (Home, "package-state", State);
+         Rose.Interfaces.Files.Writable_Directory.Client.Close
+           (Rose.Interfaces.Files.Writable_Directory.Client
+              .Writable_Directory_Client (Home));
+      end;
+      Rose.System_Calls.Delete_Cap (User_Client.Get_Name_Cap (User));
+      Rose.System_Calls.Delete_Cap
+        (User_Client.Get_Home_Directory_Cap (User));
+      Rose.System_Calls.Delete_Cap (User_Client.Get_New_Session_Cap (User));
+      Rose.System_Calls.Delete_Cap
+        (User_Client.Get_First_Process_Cap (User));
+      Rose.System_Calls.Delete_Cap
+        (User_Client.Get_Observer_Token_Cap (User));
+
+      if State = Null_Cap then
+         return;
+      end if;
+
+      declare
+         Branch : Tree_Client.Tree_Client := Tree_Client.From_Cap (State);
+      begin
+         Step (Branch, "display", Shown);
+         Tree_Client.Close (Branch);
+      end;
+
+      if Shown = Null_Cap then
+         return;
+      end if;
+
+      declare
+         Branch : Tree_Client.Tree_Client := Tree_Client.From_Cap (Shown);
+      begin
+         Step (Branch, "settings", Result);
+         Tree_Client.Close (Branch);
+      end;
+
+      --  The settings themselves: their client was never called, so the
+      --  console holds only their Tree, which the display server is
+      --  given.
+
+      Overrides_Cap := Result;
+      if Overrides_Cap /= Null_Cap then
+         Text_Console.Serial.Trace
+           ("display: the user has their own settings");
+      end if;
+
+   exception
+      when others =>
+         Overrides_Cap := Null_Cap;
+         Text_Console.Serial.Trace
+           ("display: the user's own settings can't be read");
+   end Find_Overrides;
 
    ------------
    -- Forget --
@@ -223,6 +359,25 @@ package body Surface_Console.Windows is
          end if;
       end loop;
    end Forget_Released;
+
+
+   --------------------
+   -- Give_Overrides --
+   --------------------
+
+   procedure Give_Overrides is
+   begin
+      if Has_Session and then Surface_Console.Display.On_Display then
+
+         --  Looked for again each time: the user may have made them
+         --  since signing in, and a restored session doesn't start again.
+
+         Find_Overrides;
+         if Overrides_Cap /= Null_Cap then
+            Surface_Console.Display.Set_Overrides (Overrides_Cap);
+         end if;
+      end if;
+   end Give_Overrides;
 
    -----------------
    -- Has_Session --
@@ -581,6 +736,7 @@ package body Surface_Console.Windows is
    procedure Start_Session (Terminal : Rose.Capabilities.Capability) is
    begin
       Terminal_Cap := Terminal;
+      Give_Overrides;
       Run_Start_Script;
    end Start_Session;
 

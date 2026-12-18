@@ -20,6 +20,7 @@ with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
 with Rose.Words;
 
+with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Toolbar_Display;
@@ -199,6 +200,10 @@ package body Trellis_Server is
    overriding procedure Notify_Text_Mode
      (Item   : in out Display_Object;
       Signal : Rose.Capabilities.Capability);
+
+   overriding procedure Set_Overrides
+     (Item      : in out Display_Object;
+      Overrides : in out Rose.Interfaces.Common.Tree.Tree_Object'Class);
 
    type Lock_Object is limited new Lock_Server.Display_Lock_Interface
      with null record;
@@ -418,6 +423,16 @@ package body Trellis_Server is
    --  script costs in trellis, which every user shares. A user's
    --  overrides (#1326) go in front of Config only, never here.
 
+   Settings_Cap  : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The Settings tree that trellis was given: Config's last layer.
+
+   Overrides_Cap : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The signed-in user's own settings, which the console gives with
+   --  Set_Overrides (ADR 0068, section 3): Config's first layer, in front
+   --  of Settings_Cap, or null if there are none.
+
    type Pixel_Array is array (Natural range <>) of Rose.Drawing.Pixel;
    type Pixel_Array_Access is access Pixel_Array;
 
@@ -626,11 +641,19 @@ package body Trellis_Server is
    procedure Load_Scripts;
    --  Read the scripts and their settings (ADR 0059, section 7), and
    --  load the scripts into a new machine, which replaces the one in use
-   --  if they load (Trellis_Scripts).
+   --  if they load (Trellis_Scripts). They are read from the installed
+   --  settings only: a user's own scripts and layouts come with #1734,
+   --  with the fallback to the installed ones when theirs fail.
 
    procedure Reload_Settings;
    --  (reload): read the settings again, the background's among them,
    --  load the scripts, and lay out the shown workspace.
+
+   procedure Apply_Overrides;
+   --  Make Config the overrides, if there are any, in front of the
+   --  installed settings; report a reserved leaf that the overrides have;
+   --  and compose the background, read the toolbar's settings and lay
+   --  out again, as a reload does, without loading the scripts.
 
    procedure Update_Focus;
    --  Send a Focus event to each window whose focus has changed since it
@@ -713,6 +736,65 @@ package body Trellis_Server is
    function Window_Of (Index : Object_Index) return Window_Index;
    --  Index, which a call names through a surface or its events. A spare
    --  belongs to no window, and a call to one fails.
+
+
+   ---------------------
+   -- Apply_Overrides --
+   ---------------------
+
+   procedure Apply_Overrides is
+
+      procedure Check_Reserved
+        (Own  : in out Rose.Configuration.Settings;
+         Path : String);
+      --  Report Path if the overrides, Own, have it.
+
+      --------------------
+      -- Check_Reserved --
+      --------------------
+
+      procedure Check_Reserved
+        (Own  : in out Rose.Configuration.Settings;
+         Path : String)
+      is
+      begin
+         if Rose.Configuration.Has (Own, Path) then
+            Ada.Text_IO.Put_Line
+              ("trellis: " & Path
+               & " takes the installed value: it is reserved");
+         end if;
+      exception
+         when others =>
+            null;
+      end Check_Reserved;
+
+   begin
+      Rose.Configuration.Close (Config);
+      Rose.Configuration.Add_Layer (Config, Overrides_Cap);
+      Rose.Configuration.Add_Layer (Config, Settings_Cap);
+
+      --  The leaves reserved to the installer are never read from a
+      --  user's overrides (ADR 0068, section 1): one that is there is
+      --  reported, as a bad leaf is, and the installed value is used.
+
+      if Overrides_Cap /= Rose.Capabilities.Null_Capability then
+         declare
+            Own : Rose.Configuration.Settings :=
+                    Rose.Configuration.Open (Overrides_Cap);
+         begin
+            Check_Reserved (Own, "scripts/budget");
+            Check_Reserved (Own, "scripts/heap");
+            Check_Reserved (Own, "sign-in/height");
+            Check_Reserved (Own, "sign-in/width");
+            Rose.Configuration.Close (Own);
+         end;
+      end if;
+
+      Compose_Background;
+      Read_Toolbar_Settings;
+      Lay_Out;
+      Update_Focus;
+   end Apply_Overrides;
 
    ----------------
    -- Cap_Prefix --
@@ -999,6 +1081,7 @@ package body Trellis_Server is
 
       Rose.Configuration.Add_Layer (Config, Settings);
       Rose.Configuration.Add_Layer (Installed, Settings);
+      Settings_Cap := Settings;
       Map_Root;
       Read_Toolbar_Settings;
 
@@ -1687,7 +1770,7 @@ package body Trellis_Server is
 
       begin
          Rose.Configuration.Iterate_Children
-           (Config, Branch, Take'Access);
+           (Installed, Branch, Take'Access);
          for I in 1 .. Count loop
             Load_Leaf (Branch & "/" & Names (I).Text (1 .. Names (I).Last));
          end loop;
@@ -1705,7 +1788,7 @@ package body Trellis_Server is
          Last   : Stream_Element_Offset;
          Length : Natural := 0;
       begin
-         Rose.Configuration.Open_Reader (Config, Path, Reader);
+         Rose.Configuration.Open_Reader (Installed, Path, Reader);
          begin
             loop
                Reader.Read (Buffer, Last);
@@ -1763,13 +1846,13 @@ package body Trellis_Server is
       end Setting;
 
    begin
-      if Rose.Configuration.Layer_Count (Config) = 0 then
+      if Rose.Configuration.Layer_Count (Installed) = 0 then
          return;
       end if;
 
       begin
          Trellis_Scripts.Set_Layout_Names
-           (Rose.Configuration.Get_String (Config, "layouts", ""));
+           (Rose.Configuration.Get_String (Installed, "layouts", ""));
       exception
          when E : others =>
             Ada.Text_IO.Put_Line
@@ -1781,7 +1864,7 @@ package body Trellis_Server is
       --  Without scripts, trellis has the built-in layouts and keys, and
       --  no machine.
 
-      Rose.Configuration.Iterate_Children (Config, "scripts", Found'Access);
+      Rose.Configuration.Iterate_Children (Installed, "scripts", Found'Access);
       if not Has_Scripts then
          return;
       end if;
@@ -1793,7 +1876,7 @@ package body Trellis_Server is
 
       Load_Branch ("scripts/library");
       Load_Branch ("scripts/layouts");
-      if Rose.Configuration.Has (Config, "scripts/keys") then
+      if Rose.Configuration.Has (Installed, "scripts/keys") then
          Load_Leaf ("scripts/keys");
       end if;
 
@@ -2755,6 +2838,26 @@ package body Trellis_Server is
          Move_Cursor;
       end if;
    end Set_Cursor;
+
+
+   -------------------
+   -- Set_Overrides --
+   -------------------
+
+   overriding procedure Set_Overrides
+     (Item      : in out Display_Object;
+      Overrides : in out Rose.Interfaces.Common.Tree.Tree_Object'Class)
+   is
+      pragma Unreferenced (Item);
+      Tree : constant Rose.Capabilities.Capability := Overrides.Tree_Cap;
+   begin
+      if Tree /= Overrides_Cap then
+         Rose.Configuration.Close (Config);
+         Forget_Signal (Overrides_Cap);
+      end if;
+      Overrides_Cap := Tree;
+      Apply_Overrides;
+   end Set_Overrides;
 
    -----------------
    -- Show_Cursor --
