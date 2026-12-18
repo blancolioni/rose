@@ -683,6 +683,7 @@ hac: hac-library
 scheme: raven-library
 notes: ui-library
 login: ui-library
+button: ui-library
 leander: leander-library
 hac-library: $(USER_RTS_LIB)
 kernel: config interfaces version

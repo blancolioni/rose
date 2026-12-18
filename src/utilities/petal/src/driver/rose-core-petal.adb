@@ -82,7 +82,9 @@ begin
    --  Not interactive, petal runs only the startup file, such as the
    --  display start script (#1327). Its jobs belong to the session and
    --  end with it, so petal waits for them first: a script's dial &clock
-   --  keeps its window until the clock ends.
+   --  keeps its window until the clock ends. If a job was given petal's
+   --  interpreter, such as a toolbar button, petal answers its lines
+   --  while it waits (ADR 0063, section 8; #1716, #1720).
 
    --  Interactive, petal completes its launch with the interpreter it
    --  serves, and the generated main serves it (ADR 0063, #1576): a front
@@ -91,6 +93,7 @@ begin
    if Interactive then
       Interpreter := Petal_Interpreter.Create_Server;
    else
+      Petal_Interpreter.Serve_While_Jobs;
       Standard.Petal.Command_Launch.Wait_For_Jobs ("");
       Standard.Petal.Command_Launch.Collect_Jobs;
       Interpreter := Rose.Capabilities.Null_Capability;

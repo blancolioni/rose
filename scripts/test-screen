@@ -35,7 +35,9 @@
 #      drawn in the strip at the right end and gone once it is cancelled
 #      (ADR 0058, #1462), pipes tick to label in the toolbar, whose
 #      text has to be drawn there and change with the seconds (#1719),
-#      opens windows, more than a session's eight slots in all (#1388);
+#      clicks a button in the toolbar, whose line has to put dial there
+#      (#1720), opens windows, more than a session's eight slots in all
+#      (#1388);
 #      signs out with sign-out in a window, and signs in again, with no
 #      terminal opened, then with Shift+Ctrl+Alt+Q, and signs in once
 #      more (#1715); and Ctrl+Alt+D again, which moves it back (#655);
@@ -646,6 +648,97 @@ EOF
 [ "${text:-1}" -eq 0 ] \
     || fail "label's text is still on the screen (${text:-no} pixels)"
 wait_for "^time: cancelled" 20 || fail "petal didn't cancel tick | label"
+
+# A button in the toolbar (#1720). button draws its label in label's gold,
+# on a surface 96 pixels wide at the left end of the strip, so the centre
+# of those pixels has to be in the strip's first 96 columns. A click sends
+# its line to the console's petal, which runs it in the background: the
+# line puts dial at the right end of the strip, whose face has to be drawn
+# there. Petal refuses to run button itself in the foreground, since it
+# would then wait for button, and not answer its line.
+echo "Refusing a button in the foreground"
+type_text "button Never \"echo never &\"
+"
+wait_for "button: sends petal lines" 20 \
+    || fail "petal ran a button in the foreground"
+
+echo "Running a button in the toolbar"
+mark=$(console_mark)
+type_text "toolbar left 96 button Clock \"toolbar right 48 dial &bclock\" &clock-button
+"
+wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
+    || fail "button didn't get a toolbar surface"
+sleep 3
+read -r text column row <<EOF
+$(label_text)
+EOF
+echo "button's label: ${text:-no} pixels, centred at ${column:-?},${row:-?}"
+[ "${text:-0}" -ge 20 ] \
+    || fail "button's label isn't in the toolbar (${text:-no} pixels)"
+[ "${column:-96}" -lt 96 ] && [ "${row:-32}" -lt 32 ] \
+    || fail "button's label isn't at the left end of the toolbar"
+
+# The console traces the pointer only over its own surface, in that
+# surface's coordinates, which start below the strip and its gutter: over
+# the toolbar, the events go to the button. So the pointer goes to the
+# screen's bottom left corner, then 720 rows up to the screen's row 47,
+# just below the strip, both traced, then 31 rows up onto the button, at
+# the screen's row 16, where the click's only trace is its line.
+echo "Clicking the button"
+pointer "pointer: 0 [0-9]* 0" "the bottom left, for the button" \
+    move_far -100 100
+up_to_button () {
+    monitor "mouse_move 40 0"
+    move_far 0 -60
+}
+pointer "pointer: 40 [0-9]* 0" "below the button" up_to_button
+monitor "mouse_move 0 -31"
+sleep 1
+monitor "mouse_button 1"
+sleep 1
+monitor "mouse_button 0"
+sleep 8
+read -r face column row <<EOF
+$(python3 "$HERE/fb-count.py" "$MONITOR" 232 228 216 --centre)
+EOF
+echo "the button's dial: ${face:-no} pixels, centred at ${column:-?},${row:-?}"
+[ "${face:-0}" -ge 50 ] && [ "${column:-0}" -ge 976 ] \
+    && [ "${row:-32}" -lt 32 ] \
+    || fail "the button's line didn't put dial in the toolbar"
+
+# The click gave the button the keys (ADR 0058, section 5), so a click on
+# the console gives them back. The job is the console petal's, as if it
+# had been typed, so the console's petal cancels it. While the strip is
+# up, the console's tile starts below it, off the 16-row grid that
+# fb-text.py reads, so the console's text is read only once both
+# surfaces have gone, as in the steps above. Petal wrote the job's report
+# to the console while the prompt was showing, so it follows "petal> ".
+back_to_console () {
+    move_far 0 20
+    monitor "mouse_button 1"
+}
+pointer "pointer: 40 [0-9]* 1" "a click on the console" back_to_console
+pointer "pointer: 40 [0-9]* 0" "the console's button up" \
+    monitor "mouse_button 0"
+
+echo "Cancelling the button and its dial"
+type_text "cancel bclock
+"
+sleep 2
+type_text "cancel clock-button
+"
+sleep 5
+read -r text column row <<EOF
+$(label_text)
+EOF
+[ "${text:-1}" -eq 0 ] \
+    || fail "the button is still on the screen (${text:-no} pixels)"
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the button's dial is still on the screen (${face:-no} pixels)"
+wait_for "bclock: started" 20 || fail "petal didn't report the button's job"
+wait_for "^bclock: cancelled" 20 || fail "petal didn't cancel the button's dial"
+wait_for "^clock-button: cancelled" 20 || fail "petal didn't cancel the button"
 
 # A window that is a page of HTML and CSS (ADR 0066, #1677). Notes loads
 # notes.html and notes.css from its package's library, and draws them

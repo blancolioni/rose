@@ -280,6 +280,34 @@ begin
              "a table entry in a line has no name");
    end;
 
+   --  The lines that a command with Interpreter_Service may run (#1720).
+
+   Check (Runs_In_Background ("terminal &"), "terminal & is background");
+   Check (Runs_In_Background ("toolbar right 48 dial &clock"),
+          "a named job in the toolbar is background");
+   Check (Runs_In_Background ("  ping -c 3 127.0.0.1 | cat &pings  "),
+          "a pipeline with spaces around is background");
+   Check (Runs_In_Background ("tick|label &time"),
+          "a pipeline with no spaces is background");
+   Check (not Runs_In_Background ("terminal"), "terminal is foreground");
+   Check (not Runs_In_Background ("&"), "a lone & isn't a job");
+   Check (not Runs_In_Background ("&name"), "a lone &name isn't a job");
+   Check (not Runs_In_Background (""), "an empty line isn't a job");
+   Check (not Runs_In_Background ("echo ""&"""),
+          "a quoted & is an argument");
+   Check (not Runs_In_Background ("echo ""&job"""),
+          "a quoted &job is an argument");
+   Check (not Runs_In_Background ("echo a&b"),
+          "an & inside a word is part of it");
+   Check (not Runs_In_Background ("logout"), "logout is foreground");
+
+   declare
+      Line : constant String := "xx dial &clock";
+   begin
+      Check (Runs_In_Background (Line (4 .. Line'Last)),
+             "a slice of a line that doesn't start at 1");
+   end;
+
    if Failures = 0 then
       Ada.Text_IO.Put_Line ("command_lines_test: ok");
    else
