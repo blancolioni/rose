@@ -387,9 +387,11 @@ in_section "^petal: " \
 # Core.Dates.Dated, which petal refuses before anything starts, and since
 # refuses a moment it can't read, or one after 2554, which Time's 64 bits
 # of nanoseconds can't hold.
+# Each line of //system/views starts with its source's type id (#1743),
+# File_Info's from interfaces/endpoint-ids.txt.
 check_section pipe-views 30
 [ "$(show_section | grep -c \
-      '^view Core.Files.File_Info as Core.Dates.Dated Moment => Modified$')" \
+      '^16#714E_68F0_35E0_EF9D# view Core.Files.File_Info as Core.Dates.Dated Moment => Modified$')" \
     -eq 1 ] \
     || { show_section; fail "//system/views has no default view of File_Info as Dated"; }
 check_section pipe-since 60
@@ -410,6 +412,29 @@ in_section "'yesterday' is not a moment" \
     || { show_section; fail "since did not refuse a moment it can't read"; }
 in_section "'2999-01-01' is not a moment" \
     || { show_section; fail "since did not refuse a moment after 2554"; }
+
+# A bounded command reading a list file has the view of the records that
+# the file's header names, by type id (#1743), and a generic command
+# reading one tells the stage after it which records it writes. A text
+# file isn't a list, which petal refuses before since starts.
+check_section since-file 60
+in_section '^stories  *directory ' \
+    || { show_section; fail "since 1970-01-02 FILE lost stories"; }
+in_section "^petal: " \
+    && { show_section; fail "petal reported an error running since on a list file"; }
+check_section since-file-pipe 60
+rows=$(show_section | grep -n \
+    -e '^stories  *directory ' \
+    -e '^samples  *directory ' \
+    | cut -d: -f1 | tr '\n' ' ')
+set -- $rows
+[ $# -eq 2 ] && [ "$1" -lt "$2" ] \
+    || { show_section; fail "sort -r name FILE | since is wrong (rows at lines: $rows)"; }
+in_section "^petal: " \
+    && { show_section; fail "petal reported an error running sort FILE | since"; }
+check_section since-text-file 30
+in_section "'//system/version' is not a list of records" \
+    || { show_section; fail "since on a text file was not refused"; }
 
 # Records to a command that reads text go through render, in canonical
 # form: one JSON object to a line (ADR 0055, section 3). Text to a

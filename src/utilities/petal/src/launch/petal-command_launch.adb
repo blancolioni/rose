@@ -3,6 +3,7 @@ with System.Storage_Elements;
 
 with Ada.Containers.Ordered_Maps;
 with Ada.Unchecked_Deallocation;
+with Interfaces;
 
 with Ada_Text_IO;
 
@@ -250,8 +251,12 @@ package body Petal.Command_Launch is
          Kind   : Stream_Kind := No_Stream;
          Name   : String (1 .. Max_Record_Name);
          Length : Natural := 0;
+         Has_Id : Boolean := False;
+         Id     : Interfaces.Unsigned_64 := 0;
       end record;
    --  A stage's stream, with its record type's name for Record_Stream.
+   --  Any_Record has the type id of its records if petal knows it, from
+   --  the header of the list file that a generic command reads (#1743).
 
    Stage_Outputs : array (1 .. Max_Stages) of Stage_Stream;
    --  What each stage writes to its pipe, once it is bound.
@@ -1306,6 +1311,13 @@ package body Petal.Command_Launch is
       View_Length  : Natural := 0;
       --  The fields of the view that a command with a bound reads its
       --  records through, which petal finds in //system/views (#1343).
+      File_Input   : Natural := 0;
+      File_Id      : Interfaces.Unsigned_64 := 0;
+      File_Result  : Petal.Session.List_Lookup :=
+        Petal.Session.Not_Readable;
+      --  The argument of a generic command's input of T, if it names a
+      --  file, and the type id in the header of the list in the file
+      --  (#1743).
       List_Words   : Word_Array;
       List_Count   : Natural := 0;
       Next_Index   : Positive := 2;
@@ -2093,6 +2105,7 @@ package body Petal.Command_Launch is
       is
       begin
          Stream.Kind := Kind;
+         Stream.Has_Id := False;
          Stream.Length := Natural'Min (Name'Length, Max_Record_Name);
          Stream.Name (1 .. Stream.Length) :=
            Name (Name'First .. Name'First + Stream.Length - 1);
@@ -2966,6 +2979,32 @@ package body Petal.Command_Launch is
          end;
       end loop;
 
+      --  A generic command that reads a list file (#1743): the file's
+      --  header names its records by type id, which petal finds the view
+      --  of for a command with a bound, below, and notes as what the
+      --  command writes to the stage after it. Petal reads the header
+      --  through a reader of its own, so the command's starts with it.
+
+      if not Failed and then Is_Generic (Item) then
+         for Index in 1 .. Item.Argument_Count loop
+            declare
+               Argument : Argument_Record renames Item.Arguments (Index);
+               Path     : constant Slice := Values (Index).Path;
+            begin
+               if Is_Input_Stream (Item, Argument)
+                 and then Carries_Records (Argument)
+                 and then Carried (Item, Argument)
+                            = Value (Item, Item.Type_Parameter)
+                 and then Path.Last >= Path.First
+               then
+                  File_Input := Index;
+                  Petal.Session.Read_List_Type
+                    (Line (Path.First .. Path.Last), File_Id, File_Result);
+               end if;
+            end;
+         end loop;
+      end if;
+
       --  The join with the stage before, and what goes to the stage
       --  after.
 
@@ -2974,59 +3013,116 @@ package body Petal.Command_Launch is
       end if;
 
       if not Failed and then To_Pipe then
+         if File_Input > 0
+           and then Pipe_Output.Kind = Any_Record
+           and then Petal.Session."=" (File_Result, Petal.Session.List_Found)
+         then
+            Pipe_Output.Has_Id := True;
+            Pipe_Output.Id := File_Id;
+         end if;
          Stage_Outputs (Stage) := Pipe_Output;
       end if;
 
       --  A command with a bound reads its records through a view (ADR
-      --  0048, section 5; #1343): the default view of the records that
-      --  the stage before it writes, as its bound, which petal finds in
-      --  //system/views and passes as the view argument. A missing view,
-      --  or two, is an error here, before anything starts (ADR 0013,
-      --  section 5). Join has noted that the command writes the records
-      --  it reads. A file to read is a follow-up.
+      --  0048, section 5; #1343): the default view, as its bound, of the
+      --  records that the stage before it writes, by their name, or of
+      --  those of the list file it reads, by the type id in the file's
+      --  header (#1743). Petal finds it in //system/views and passes it
+      --  as the view argument. A missing view, or two, is an error here,
+      --  before anything starts (ADR 0013, section 5). Join has noted
+      --  that the command writes the records it reads.
 
       if not Failed and then Is_Bounded (Item) then
          declare
-            Bound : constant String := Value (Item, Item.Bound);
-            Lead  : constant String :=
+            use all type Petal.Views.Lookup_Result;
+            use all type Petal.Session.List_Lookup;
+            Bound   : constant String := Value (Item, Item.Bound);
+            Lead    : constant String :=
               "reads its records through a view of " & Bound;
+            Table   : constant String := Petal.Session.Views;
+            Result  : Petal.Views.Lookup_Result;
+            First   : Positive;
+            Last    : Natural;
+            S_First : Positive;
+            S_Last  : Natural;
+
+            procedure Report (Source : String);
+            --  Keep the view that was looked up, of Source's records, or
+            --  fail with why there is none.
+
+            ------------
+            -- Report --
+            ------------
+
+            procedure Report (Source : String) is
+            begin
+               case Result is
+                  when Found =>
+                     if Last - First + 1 > View_Text'Length then
+                        Fail (Lead & ", and the view of " & Source
+                              & " is too long");
+                     else
+                        View_Length := Last - First + 1;
+                        View_Text (1 .. View_Length) :=
+                          Table (First .. Last);
+                     end if;
+                  when No_View =>
+                     Fail (Lead & ", and there is no view of " & Source
+                           & " as " & Bound);
+                  when Ambiguous =>
+                     Fail (Lead & ", and there are two default views of "
+                           & Source & " as " & Bound);
+               end case;
+            end Report;
+
          begin
-            if not From_Pipe or else Pipe_Input.Kind /= Any_Record then
-               Fail (Lead & ", which petal gives only to the records of"
-                     & " the command before it");
-            elsif Stage_Outputs (Stage - 1).Kind /= Record_Stream then
-               Fail (Lead & ", and the command before it doesn't say"
-                     & " which records it writes");
-            else
+            if File_Input > 0 then
                declare
-                  use all type Petal.Views.Lookup_Result;
+                  Path : constant Slice := Values (File_Input).Path;
+                  Name : constant String := Line (Path.First .. Path.Last);
+               begin
+                  case File_Result is
+                     when Not_A_List =>
+                        Fail (Lead & ", and '" & Name
+                              & "' is not a list of records");
+                     when Not_Readable =>
+                        Fail (Lead & ", and petal can't read the header of '"
+                              & Name & "'");
+                     when List_Found =>
+                        Petal.Views.Find_Id
+                          (Table, File_Id, Bound, Result, First, Last,
+                           S_First, S_Last);
+                        Report
+                          (if S_Last >= S_First
+                           then Table (S_First .. S_Last)
+                           else "the records of '" & Name & "'");
+                  end case;
+               end;
+            elsif not From_Pipe or else Pipe_Input.Kind /= Any_Record then
+               Fail (Lead & ", which petal gives only to the records of a"
+                     & " file or of the command before it");
+            elsif Stage_Outputs (Stage - 1).Kind = Record_Stream then
+               declare
                   Before : Stage_Stream renames Stage_Outputs (Stage - 1);
                   Source : constant String :=
                     Before.Name (1 .. Before.Length);
-                  Table  : constant String := Petal.Session.Views;
-                  Result : Petal.Views.Lookup_Result;
-                  First  : Positive;
-                  Last   : Natural;
                begin
                   Petal.Views.Find (Table, Source, Bound, Result, First, Last);
-                  case Result is
-                     when Found =>
-                        if Last - First + 1 > View_Text'Length then
-                           Fail (Lead & ", and the view of " & Source
-                                 & " is too long");
-                        else
-                           View_Length := Last - First + 1;
-                           View_Text (1 .. View_Length) :=
-                             Table (First .. Last);
-                        end if;
-                     when No_View =>
-                        Fail (Lead & ", and there is no view of " & Source
-                              & " as " & Bound);
-                     when Ambiguous =>
-                        Fail (Lead & ", and there are two default views of "
-                              & Source & " as " & Bound);
-                  end case;
+                  Report (Source);
                end;
+            elsif Stage_Outputs (Stage - 1).Kind = Any_Record
+              and then Stage_Outputs (Stage - 1).Has_Id
+            then
+               Petal.Views.Find_Id
+                 (Table, Stage_Outputs (Stage - 1).Id, Bound, Result,
+                  First, Last, S_First, S_Last);
+               Report
+                 (if S_Last >= S_First
+                  then Table (S_First .. S_Last)
+                  else "the records of the command before it");
+            else
+               Fail (Lead & ", and the command before it doesn't say"
+                     & " which records it writes");
             end if;
          end;
       end if;

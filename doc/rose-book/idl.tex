@@ -894,7 +894,7 @@ A stream argument can name what it carries, \code{Streams.Reader (Core.Files.Fil
 An input that defaults to \code{Standard\_Input} carries \code{T}, \code{Input : in Streams.Reader (T) := Streams.Standard\_Input}, and its list's header says what \code{T} is; an output of \code{T} is started with the same header, so the record passes through.
 \code{Key : field of T} is a field the user names, which the main finds in that header before it calls the command, and the command fails if the records don't have it.
 \code{T} is \code{Rose.Lists.Any}, which reads any record through the list's field table.
-A bound adds \code{To\_Dated}, which reads a record through the view that the shell passes from \code{//system/views}: in a pipeline, petal passes the default view of the records of the command before it (\issue{1343}), and refuses the line if there is no such view, or two.
+A bound adds \code{To\_Dated}, which reads a record through the view that the shell passes from \code{//system/views}: petal passes the default view of the records of the command before it (\issue{1343}), or of those that a list file's header names (\issue{1743}), and refuses the line if there is no such view, or two.
 \item \textbf{List arguments.} The last positional argument may have the type \code{String\_List}, which takes all remaining positional words, and can be none.
 At most one argument may do this.
 \code{String\_List} is a predefined type in command declarations, generated as \code{Rose.Command\_Line.String\_List}.
