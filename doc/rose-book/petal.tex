@@ -564,7 +564,7 @@ Petal is in the session's bank, which a checkpoint saves with everything else, s
 
 \begin{itemize}
 \item The console locks at every restore, and stays locked until the user gives their password (\adr{0018}).
-On the display, the whole display locks with it (\issue{507}; see Section~\ref{_locked_after_a_restore}).
+On the display, the whole display locks with it, and shows the lock page (\issue{507}, \adr{0067}; see Section~\ref{_signing_in}).
 \item What was typed before the checkpoint, and not yet read, is dropped (\issue{523}).
 \item Every grant from the rights broker has ended, so a command that was given one has lost it.
 \item A command that was running when the checkpoint was taken is restored, still running, and petal is still waiting for it.

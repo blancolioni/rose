@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-10-30
-- **Amended by:** #1355, at its acceptance: a persistent lock process runs the lock prompt, and with a display server the whole display locks (section 2); #507: how the lock is built, which settles six open questions (section 5)
+- **Amended by:** #1355, at its acceptance: a persistent lock process runs the lock prompt, and with a display server the whole display locks (section 2); #507: how the lock is built, which settles six open questions (section 5); [ADR 0067](0067-signing-in-on-the-display.md): on the display, the lock is a sign-in surface of the console's, centred over the background, where `login` draws a page (section 5)
 - **Related:** [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0003](0003-directories-files-and-users.md) (users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0005](0005-persistent-console.md) (persistent console), [ADR 0015](0015-process-ownership.md) (sessions), [ADR 0022](0022-display-server.md) (the display server), #453 (login), #455 (auth), #457 (login command), #507 (console lock), #508 (suspending a login's caps), #512 and #526 (the supervisor)
 
 ## Context

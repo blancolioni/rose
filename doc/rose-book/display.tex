@@ -15,37 +15,123 @@ The display needs a framebuffer.
 The default entry of the boot menu keeps the one that GRUB sets up, and the console is then \code{surface-console}, which draws on the screen's surface (see Chapter~\ref{_boot_sequence}).
 The text mode entries have no framebuffer, and no display.
 
+With a framebuffer, Rose starts on the display (\adr{0067}, section 1, which amends \adr{0022}, section 1).
+During the install, once the console has trellis's launch cap from the installer, and the display settings and the system directory from \code{init}, it moves onto the display, as Ctrl+Alt+D does.
+That is before \code{init} launches \code{lock} and \code{supervisor}, so the first sign-in is on the display (see Section~\ref{_signing_in}).
+There is no setting for the mode: text is one chord away, or one entry of the boot menu.
+If trellis doesn't start, the console stays on the screen, and the sign-in is the text one.
+
 \textbf{Ctrl+Alt+D} moves the console onto the display, and back.
 
 \begin{itemize}
-\item \textbf{Onto the display:} the console launches trellis on the screen's surface, in a bank below its own, and asks it for a window.
-The console is then the display's first window, and has the whole screen.
+\item \textbf{Onto the display:} the console launches trellis on the screen's surface, in a bank below its own, and asks it for two surfaces: a window of its own, which is a tile like any other, and the sign-in surface (see Section~\ref{_signing_in}).
 \item \textbf{Back:} the console moves back onto the screen, and ends trellis by destroying its bank.
 While other windows are open, the console stays where it is, and says ``display: other windows are open''.
 \end{itemize}
 
-The chord does nothing until the install has finished, since the installer gives the console trellis's launch cap.
+The chord does nothing until the installer has given the console trellis's launch cap.
+The console moves onto the display at install only once: after a Ctrl+Alt+D back to the screen, it stays there.
 
 Nothing about the display is saved apart from the processes themselves.
-Trellis is in the console's bank tree, so a checkpoint holds it, its windows and their layout, and a restore brings them all back, with the console still on the display (see Chapter~\ref{_persistence}).
+Trellis is in the console's bank tree, so a checkpoint holds it, its windows and their layout, and a restore brings them all back, with the console in the mode it was in (see Chapter~\ref{_persistence}).
 
-\section{Locked after a Restore}
-\label{_locked_after_a_restore}
+\section{Signing In}
+\label{_signing_in}
 
-A restore locks the whole display, as it locks the console (\adr{0018}, section 5; \issue{507}).
-The console's window is the display's lock surface: the console asks trellis for it with \code{Display\_Lock.Create\_Lock\_Surface}, rather than \code{Create\_Surface}, once its own lock has been given out.
-Only the console holds trellis's \code{Display\_Lock}, which trellis gives whoever launched it.
+On the display, nobody signs in at a terminal.
+Trellis shows a sign-in surface, alone and centred over the background, and \code{login} draws its prompt there, as a page in HTML and CSS (\adr{0067}; \issue{1679}).
+This is how the display locks after a restore, too (\adr{0067}, section 2, which amends \adr{0018}, section 5).
+The console's own window is one window among the session's, and its text lock screen is shown only in text mode.
 
 \begin{itemize}
-\item \textbf{Trellis locks when it is restored,} before it gives out any key.
-It shows the console window's workspace, but only the console's window, with the lock prompt, and the background everywhere else, so no other window can be seen.
-\item \textbf{Every key goes to the console's window,} whatever has the focus, and the chords with Control and Alt go to it as keys.
-The pointer reaches only the console's window.
-\item \textbf{The console unlocks trellis when it is unlocked itself,} with \code{Display\_Lock.Unlock}.
-The workspace that was shown before the lock is shown again, and its focused window has the keys again.
+\item \textbf{The console makes the sign-in surface} when it launches trellis, with \code{Display\_Lock.Create\_Lock\_Surface}, and holds it while trellis runs.
+Only the console holds trellis's \code{Display\_Lock}, which trellis gives whoever launched it.
+\item \textbf{Trellis shows it only while the display is locked:} centred on the screen, at the size the console asked for, cut to the screen if that is smaller, over the background.
+No other window is drawn, and neither is the toolbar.
+\item \textbf{While the display is locked, every key goes to the sign-in surface,} whatever has the focus, and the chords with Control and Alt go to it as keys, Ctrl+Alt+D among them.
+The pointer reaches only the sign-in surface.
+\item \textbf{Only \code{login} draws on it.}
+The console gives it to \code{lock} and \code{supervisor} alone, with \code{Console\_Lock.Sign\_In\_Surface} and \code{Session\_Console.Sign\_In\_Surface}, and they give it to each \code{login} they launch.
+No program of a session can draw on it, read its keys, or see what is typed into it.
+The surface is the console's, not \code{login}'s, so a \code{login} that a restore ends leaves it, and the next one draws its page there again.
 \end{itemize}
 
-A display whose console window was opened before the console's lock was given out has no lock surface, and doesn't lock.
+The console reads its size from the display settings, as trellis reads the background (see Section~\ref{_the_background}):
+
+\begin{longtable}{@{}L{0.27}L{0.27}L{0.40}@{}}
+\caption{Sign-in settings}\\
+\toprule
+\textbf{File} & \textbf{Value} & \textbf{When it's missing} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{File} & \textbf{Value} & \textbf{When it's missing} \\
+\midrule
+\endhead
+\code{sign-in/width} & pixels & 480 \\
+\code{sign-in/height} & pixels & 240 \\
+\bottomrule
+\end{longtable}
+
+A setting that can't be read, or is out of range, takes its default.
+The defaults are in \code{//library/display/settings}, with the background's.
+
+\subsection{When the Display Locks}
+\label{_when_the_display_locks}
+
+The display locks whenever someone must sign in:
+
+\begin{itemize}
+\item \textbf{at a restore,} before trellis gives out any key;
+\item \textbf{when a session ends,} at the supervisor's \code{End\_Session};
+\item \textbf{when \code{supervisor} asks for the sign-in surface with no session,} to launch \code{login}.
+This is the first sign-in after an install that doesn't restart.
+Nothing locks the display during the install itself, so the install's messages stay in the console's window until then.
+\end{itemize}
+
+It unlocks when someone has signed in:
+
+\begin{itemize}
+\item \textbf{when a session starts,} at the supervisor's \code{Start\_Session}, unless a restore has locked the console since;
+\item \textbf{when \code{lock} unlocks the console,} after the session's user has given their password.
+With no session, a restore leaves the display locked, for the sign-in that \code{supervisor} launches.
+\end{itemize}
+
+The workspace that was shown before is shown again, and its focused window has the keys again.
+
+\begin{longtable}{@{}L{0.30}L{0.30}L{0.34}@{}}
+\caption{What is shown, and when}\\
+\toprule
+\textbf{When} & \textbf{Text mode} & \textbf{On the display} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{When} & \textbf{Text mode} & \textbf{On the display} \\
+\midrule
+\endhead
+After the install & the text login & the sign-in page \\
+Signed in & the session's terminal & the session's windows \\
+After a sign-out & the text login & the sign-in page \\
+A restore, with no session & the text login & the sign-in page \\
+A restore, with a session & the text lock prompt & the lock page, for the session's user \\
+\bottomrule
+\end{longtable}
+
+\subsection{The Sign-in Page}
+\label{_the_sign_in_page}
+
+\code{login} draws \code{login.html}, with \code{login.css}, from \code{//library/rose-core}, its package's library directory, over \code{Rose.UI}'s default stylesheet (\adr{0066}).
+
+\begin{itemize}
+\item \textbf{The page has a user name, a password, a button and a line for messages.}
+Return in the user name moves to the password, and Return in the password, or the button, signs in.
+\item \textbf{After a restore with a session, it is the lock page.}
+It says ``The display is locked. Only \emph{name} can unlock it.'', the user name is filled in and can't be changed, and the button says Unlock.
+\item \textbf{For a wrong password, it waits three seconds,} and says \code{Sign-in failed}, or \code{Wrong password} on the lock page.
+\item \textbf{The password shows as a dot for each character,} never the characters.
+The surface's buffer is memory that \code{login} shares with trellis, and a checkpoint saves it with trellis, so it never holds the password.
+When the password is right, \code{login} empties both fields and draws the page again before it returns, so not even the password's length is left on the surface.
+\end{itemize}
 
 \section{Windows}
 \label{_windows}
@@ -162,7 +248,7 @@ The console destroys the bank of the last run before it runs the script again, a
 \label{_key_chords}
 
 Control and Alt together are the display's modifier.
-Trellis acts on the chords in the first table itself, and no window sees them, except while the display is locked (see Section~\ref{_locked_after_a_restore}).
+Trellis acts on the chords in the first table itself, and no window sees them, except while the display is locked (see Section~\ref{_signing_in}).
 It gives every other key to the focused window, chords with Control and Alt among them.
 Trellis's \code{keys} script binds them (see Section~\ref{_trellis_s_scripts}), and the table gives the installed bindings, which are also the ones built into trellis (\adr{0059}, section 4).
 
@@ -296,4 +382,5 @@ It is a rose, unless the window under it has chosen a shape: an arrow, a text ba
 \begin{itemize}
 \item A user's own background while they are signed in (\issue{1326}).
 \item Display tests with host, nested and QEMU screendumps (\issue{587}).
+\item A way back to text mode from the sign-in page, which keeps every key while the display is locked, and a text prompt for a sign-in page that can't be loaded (\adr{0067}, open questions).
 \end{itemize}
