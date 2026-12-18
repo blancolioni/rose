@@ -1076,6 +1076,16 @@ begin
                  & """size"":4096,""created"":0,""modified"":0}",
              "generated: File_Info's Image");
 
+      --  A File_Info written before Created and Modified were added
+      --  (#1334) reads back with both at their default, 0 (ADR 0048,
+      --  section 4, #1402).
+
+      Check (Files.Value
+               ("{""name"":""main.adb"",""kind"":""ordinary_file"","
+                & """size"":4096}")
+               = Info ("main.adb", 4096),
+             "generated: an older File_Info reads back, its times 0");
+
       Check (Directory.Image (Directory.Ordinary_File) = """ordinary_file""",
              "generated: an enumeration's Image");
       Check (Directory.File_Kind'(Directory.Value (" ""Directory"" "))
