@@ -30,7 +30,9 @@
 #      Ctrl+Alt+D, which moves the console onto the display server, and
 #      a command there, runs notes, a page of HTML and CSS, whose
 #      stylesheet's colours have to be drawn and a typed note shown
-#      (ADR 0066, #1677), opens windows, more than a session's eight slots
+#      (ADR 0066, #1677), runs dial in the toolbar, whose face has to be
+#      drawn in the strip at the right end and gone once it is cancelled
+#      (ADR 0058, #1462), opens windows, more than a session's eight slots
 #      in all (#1388), and Ctrl+Alt+D again, which moves it back (#655);
 #   3. in the middle of 2, once the console is on the display server and
 #      dial's window has the focus, resizes the two windows forty times,
@@ -531,6 +533,38 @@ face=$(face_pixels)
 type_text "echo after-di""al
 "
 wait_for "^after-dial" 20 || fail "petal didn't come back after dial"
+
+# dial in the toolbar (ADR 0058, #1462). Petal's toolbar prefix gives
+# dial a surface 48 pixels wide at the right end of the strip, which is
+# at the top of the 1024 by 768 screen and 32 pixels high, by the
+# installed settings. So the centre of the face's pixels has to be in
+# the strip's last 48 columns and its first 32 rows. A toolbar surface
+# doesn't take the keys, so the console's petal reads the cancel, and
+# petal releases the surface: the face, and the strip, go.
+echo "Running dial in the toolbar"
+mark=$(console_mark)
+type_text "toolbar right 48 dial &clock
+"
+wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
+    || fail "dial didn't get a toolbar surface"
+sleep 5
+read -r face column row <<EOF
+$(python3 "$HERE/fb-count.py" "$MONITOR" 232 228 216 --centre)
+EOF
+echo "dial's face in the toolbar: ${face:-no} pixels, centred at ${column:-?},${row:-?}"
+[ "${face:-0}" -ge 50 ] \
+    || fail "dial's face isn't in the toolbar (${face:-no} pixels)"
+[ "${column:-0}" -ge 976 ] && [ "${row:-32}" -lt 32 ] \
+    || fail "dial's face isn't at the right end of the toolbar"
+
+echo "Cancelling dial in the toolbar"
+type_text "cancel clock
+"
+sleep 5
+face=$(face_pixels)
+[ "${face:-1}" -eq 0 ] \
+    || fail "the toolbar's dial is still on the screen (${face:-no} pixels)"
+wait_for "^clock: cancelled" 20 || fail "petal didn't cancel the toolbar's dial"
 
 # A window that is a page of HTML and CSS (ADR 0066, #1677). Notes loads
 # notes.html and notes.css from its package's library, and draws them

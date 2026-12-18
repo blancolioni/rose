@@ -244,6 +244,57 @@ What the script writes goes to the console.
 If there is no such file, nothing runs.
 The console destroys the bank of the last run before it runs the script again, and the bank ends with the session's at sign-out, which ends a script still waiting for its jobs.
 
+\section{The Toolbar}
+\label{_the_toolbar}
+
+The toolbar is a strip along the top or bottom of the screen, for small programs such as a clock (\adr{0058}; \issue{1462}).
+It is there only while it holds something: the first toolbar surface takes the strip from the windows, and the last one gives it back.
+Either way, the shown workspace is laid out again in what is left, with a gutter of 4 pixels between the windows and the strip.
+
+Petal's \code{toolbar} prefix puts a command in it (see Section~\ref{_toolbar}):
+
+\begin{lstlisting}
+petal> toolbar right 48 dial &clock
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{A toolbar surface is the strip's height and the width asked for,} at the left or the right end.
+Those at the left are packed from the left edge rightwards, in the order they were opened, and those at the right from the right edge leftwards, with a gutter of 4 pixels between neighbours.
+Where the strip has no surface, the background shows.
+\item \textbf{A surface that doesn't fit is refused,} and so is a width of 0: a toolbar surface is never narrowed to fit.
+When one is released, the others at its end close up, keeping their sizes.
+\item \textbf{Toolbar surfaces are on no workspace.}
+They are shown whichever workspace is, and the layouts and the key script don't see them (see Section~\ref{_trellis_s_scripts}).
+They count towards the display's 64 windows, and the session's.
+\item \textbf{Only the pointer gives a toolbar surface the keys.}
+A new one doesn't take them, so a clock opening leaves the keys where they are.
+Ctrl+Alt+W asks the client of the surface that has the keys to close it, as it does a window's.
+The chords that move the focus give the keys back to the shown workspace's focused window, and the other chords act on the workspace.
+\item \textbf{While the display is locked, the toolbar isn't shown} (see Section~\ref{_signing_in}).
+A checkpoint saves it, and a restore brings it back, with the workspaces.
+\end{itemize}
+
+The strip's edge and height are display settings, next to the background's (see Section~\ref{_the_background}):
+
+\begin{longtable}{@{}L{0.27}L{0.27}L{0.40}@{}}
+\caption{Toolbar settings}\\
+\toprule
+\textbf{File} & \textbf{Value} & \textbf{When it's missing} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{File} & \textbf{Value} & \textbf{When it's missing} \\
+\midrule
+\endhead
+\code{toolbar/edge} & \code{top} or \code{bottom} & \code{top} \\
+\code{toolbar/height} & pixels, from 16 to a quarter of the screen's height & 32 \\
+\bottomrule
+\end{longtable}
+
+A setting that can't be used takes its default.
+The installed values in \code{//library/display/settings} are the defaults.
+Ctrl+Alt+Q reads them again, and moves the strip at once: each toolbar surface keeps its end, its order and its width, and takes the new height.
+
 \section{Key Chords}
 \label{_key_chords}
 
@@ -381,6 +432,8 @@ It is a rose, unless the window under it has chosen a shape: an arrow, a text ba
 
 \begin{itemize}
 \item A user's own background while they are signed in (\issue{1326}).
+\item A toolbar section that shows a command's output, a line at a time (\issue{1719}), and toolbar buttons that run a command (\issue{1720}).
+\item Changing a toolbar surface's width, moving a surface between the toolbar and the windows, and reaching the toolbar from the keyboard (\adr{0058}, open questions).
 \item Display tests with host, nested and QEMU screendumps (\issue{587}).
 \item A way back to text mode from the sign-in page, which keeps every key while the display is locked, and a text prompt for a sign-in page that can't be loaded (\adr{0067}, open questions).
 \end{itemize}
