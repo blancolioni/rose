@@ -1249,6 +1249,39 @@ begin
              and then Display.Moment (0, "ns", "1970-01-01") = "0 ns",
              "display: a moment that isn't one is a number");
 
+      --  A cell's moments are as short as Now allows (#1403). Now is
+      --  2025-11-29 12:00:00 UTC.
+
+      declare
+         Now  : constant Interfaces.Integer_64 :=
+           (1_764_403_200 + 4 * 3_600) * 1_000_000_000;
+         Day  : constant Interfaces.Integer_64 := 86_400 * 1_000_000_000;
+         Moment : constant Interfaces.Integer_64 :=
+           1_764_403_200_000_000_000;
+         --  2025-11-29 08:00:00 UTC.
+      begin
+         Check (Display.Short_Moment (Moment, "ns", Unix, Now) = "08:00"
+                and then Display.Short_Moment
+                  (Moment + 15 * Day, "ns", Unix, Now) = "12-14 08:00",
+                "display: a moment on Now's date is its time");
+         Check (Display.Short_Moment
+                  (Moment - 8 * 3_600 * 1_000_000_000 - 1, "ns", Unix, Now)
+                  = "11-28 23:59"
+                and then Display.Short_Moment
+                  (Moment - 30 * Day, "ns", Unix, Now) = "10-30 08:00",
+                "display: a moment earlier in Now's year has no year");
+         Check (Display.Short_Moment (0, "ns", Unix, Now) = "1970-01-01"
+                and then Display.Short_Moment
+                  (Moment + 40 * Day, "ns", Unix, Now) = "2026-01-08",
+                "display: a moment in another year is its date");
+         Check (Display.Short_Moment (Moment, "ns", Unix) = "2025-11-29 08:00"
+                and then Display.Short_Moment
+                  (Moment, "ns", Unix, Display.No_Now) = "2025-11-29 08:00",
+                "display: without Now, a moment is its date and time");
+         Check (Display.Short_Moment (5, "m", Unix, Now) = "5 m",
+                "display: a short moment that isn't one is a number");
+      end;
+
       Check (Display.Width ("a" & Micro & "s") = 3
              and then Display.Cut ((1 .. 40 => 'x')) = (1 .. 40 => 'x')
              and then Display.Cut ((1 .. 41 => 'x'))
@@ -1305,16 +1338,50 @@ begin
                        & "  " & "stamp"
                    and then Table.Line (2)
                      = "t          " & "  " & "4.0 KiB" & "  " & "-1.5 s"
-                       & "  " & "2025-11-29 08:00:00"
+                       & "  " & "2025-11-29 08:00"
                    and then Table.Line (3)
                      = "longer name" & "  " & "  512 B" & "  " & "250 ms"
-                       & "  " & "1970-01-01 00:00:00",
+                       & "  " & "1970-01-01 00:00",
                    "display: a table, numbers right-aligned");
             if Table.Line_Count = 3 then
                for I in 1 .. 3 loop
                   Ada.Text_IO.Put_Line ("  [" & Table.Line (I) & "]");
                end loop;
             end if;
+
+            --  With Now, 2025-11-29 12:00:00 UTC, the same rows' times
+            --  are shorter (#1403).
+
+            declare
+               Short : Display.Table;
+            begin
+               Short.Set_Now ((1_764_403_200 + 4 * 3_600) * 1_000_000_000);
+               Short.Start (Bytes (1 .. Header));
+               Start := Header + 1;
+               while Start <= Bytes'Last loop
+                  Length :=
+                    Schema.Record_Length (Bytes (Start .. Bytes'Last));
+                  Short.Add (Bytes (Start .. Start + Length - 1));
+                  Start := Start + Length;
+               end loop;
+
+               Check (Short.Line_Count = 3
+                      and then Short.Line (1)
+                        = "name       " & "  " & "   size" & "  "
+                          & " taken" & "  " & "stamp"
+                      and then Short.Line (2)
+                        = "t          " & "  " & "4.0 KiB" & "  "
+                          & "-1.5 s" & "  " & "08:00"
+                      and then Short.Line (3)
+                        = "longer name" & "  " & "  512 B" & "  "
+                          & "250 ms" & "  " & "1970-01-01",
+                      "display: a table with Now");
+               if Short.Line_Count = 3 then
+                  for I in 1 .. 3 loop
+                     Ada.Text_IO.Put_Line ("  [" & Short.Line (I) & "]");
+                  end loop;
+               end if;
+            end;
          end;
       end;
    end;

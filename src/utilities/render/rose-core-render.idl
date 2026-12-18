@@ -1,4 +1,5 @@
-command Rose.Core.Render : Caps.Create_Endpoint, Streams.Standard_Output
+command Rose.Core.Render
+  : Caps.Create_Endpoint, Streams.Standard_Output, Time.Clock_Service
   with Summary     => "Write a list of records as text.",
        Description => """
           Render takes a list of records (ADR 0048, section 7) through
@@ -14,6 +15,11 @@ command Rose.Core.Render : Caps.Create_Endpoint, Streams.Standard_Output
           for its columns' widths, so it is written then. Canonical lines
           are written as each record arrives. Bytes that aren't a list
           are written as they are.
+
+          A table shows its times as short as the clock allows (#1403):
+          the time alone for today. Petal gives it the clock, or the null
+          cap for a pipeline's canonical stage, and without a clock, or
+          with one that can't be trusted, a time is shown with its date.
           """,
        Server      => Render_Server.Start_Server
 is

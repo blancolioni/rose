@@ -125,6 +125,7 @@ package body Tests.Render is
         (Endpoint        => Endpoint,
          Create_Endpoint => Tests.Registry.Create_Endpoint,
          Standard_Output => Writes.Get_Write_Cap,
+         Clock_Service   => Tests.Registry.Clock,
          Canonical       => Canonical,
          Input           => Taker);
       Stream.Open (Taker);
@@ -182,7 +183,6 @@ package body Tests.Render is
 
    function Run (Bank : Rose.Capabilities.Capability) return Boolean is
       LF        : constant String := (1 => ASCII.LF);
-      Epoch     : constant String := "1970-01-01 00:00:00";
       Passed    : Boolean := True;
       Directory : Rose.Interfaces.Files.Writable_Directory.Client
         .Writable_Directory_Client;
@@ -221,16 +221,28 @@ package body Tests.Render is
              Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
 
       --  The records' times are 0, unknown (ADR 0053), shown as the
-      --  epoch.
+      --  epoch: in another year, its date alone, if render's clock can
+      --  be trusted, and otherwise its date and time (#1403). The test
+      --  doesn't open the clock itself, since a later test needs it
+      --  unopened, so it takes either.
 
-      Check ("the display form",
-             Rendered (Bank, Directory, "table", False, A_List),
-             "name  " & "  " & "kind         " & "  " & "   size"
-             & "  " & "created            " & "  " & "modified" & LF
+      declare
+         function Table (Epoch : String) return String
+         is ("name  " & "  " & "kind         " & "  " & "   size"
+             & "  " & "created" & (1 .. Epoch'Length - 7 => ' ')
+             & "  " & "modified" & LF
              & "first " & "  " & "directory    " & "  " & "    0 B"
              & "  " & Epoch & "  " & Epoch & LF
              & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
              & "  " & Epoch & "  " & Epoch & LF);
+
+         Got : constant String :=
+           Rendered (Bank, Directory, "table", False, A_List);
+      begin
+         if Got /= Table ("1970-01-01 00:00") then
+            Check ("the display form", Got, Table ("1970-01-01"));
+         end if;
+      end;
 
       Check ("bytes that aren't a list",
              Rendered (Bank, Directory, "text", False, Not_A_List),
