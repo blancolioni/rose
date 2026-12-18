@@ -1280,10 +1280,15 @@ begin
                 and then Display.Short_Moment
                   (Moment - 30 * Day, "ns", Unix, Now) = "10-30 08:00",
                 "display: a moment earlier in Now's year has no year");
-         Check (Display.Short_Moment (0, "ns", Unix, Now) = "1970-01-01"
+         Check (Display.Short_Moment (1, "ns", Unix, Now) = "1970-01-01"
                 and then Display.Short_Moment
                   (Moment + 40 * Day, "ns", Unix, Now) = "2026-01-08",
                 "display: a moment in another year is its date");
+         Check (Display.Short_Moment (0, "ns", Unix, Now) = "unknown"
+                and then Display.Short_Moment (0, "ns", Unix) = "unknown"
+                and then Display.Moment (0, "ns", Unix)
+                           = "1970-01-01 00:00:00",
+                "display: a moment of 0 is unknown, but not in full");
          Check (Display.Short_Moment (Moment, "ns", Unix) = "2025-11-29 08:00"
                 and then Display.Short_Moment
                   (Moment, "ns", Unix, Display.No_Now) = "2025-11-29 08:00",
@@ -1351,7 +1356,7 @@ begin
                        & "  " & "2025-11-29 08:00"
                    and then Table.Line (3)
                      = "longer name" & "  " & "  512 B" & "  " & "250 ms"
-                       & "  " & "1970-01-01 00:00",
+                       & "  " & "unknown",
                    "display: a table, numbers right-aligned");
             if Table.Line_Count = 3 then
                for I in 1 .. 3 loop
@@ -1384,7 +1389,7 @@ begin
                           & "-1.5 s" & "  " & "08:00"
                       and then Short.Line (3)
                         = "longer name" & "  " & "  512 B" & "  "
-                          & "250 ms" & "  " & "1970-01-01",
+                          & "250 ms" & "  " & "unknown",
                       "display: a table with Now");
                if Short.Line_Count = 3 then
                   for I in 1 .. 3 loop

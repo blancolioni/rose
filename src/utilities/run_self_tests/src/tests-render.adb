@@ -220,11 +220,10 @@ package body Tests.Render is
              Rendered (Bank, Directory, "lines", True, A_List),
              Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
 
-      --  The records' times are 0, unknown (ADR 0053), shown as the
-      --  epoch: in another year, its date alone, if render's clock can
-      --  be trusted, and otherwise its date and time (#1403). The test
-      --  doesn't open the clock itself, since a later test needs it
-      --  unopened, so it takes either.
+      --  The records' times are 0, which the display shows as unknown
+      --  (ADR 0053, #1401), whether or not render's clock can be trusted
+      --  (#1403). The test doesn't open the clock itself, since a later
+      --  test needs it unopened.
 
       declare
          function Table (Epoch : String) return String
@@ -239,9 +238,7 @@ package body Tests.Render is
          Got : constant String :=
            Rendered (Bank, Directory, "table", False, A_List);
       begin
-         if Got /= Table ("1970-01-01 00:00") then
-            Check ("the display form", Got, Table ("1970-01-01"));
-         end if;
+         Check ("the display form", Got, Table ("unknown"));
       end;
 
       Check ("bytes that aren't a list",

@@ -335,13 +335,13 @@ in_section "Wide_Wide text test $lambda" \
 # through render, petal's text adapter (ADR 0049, section 6; #1217). The
 # test install's library has a list of Core.Files.File_Info to sort: the
 # rows come out by size, sizes scaled, and a long name cut. The sample's
-# times are 0, unknown (ADR 0053), shown as the epoch: its date alone, or
-# with the time if render's clock isn't trusted (#1403).
+# times are 0, which the display shows as unknown (ADR 0053, #1401),
+# whether or not render's clock is trusted (#1403).
 echo "Showing records at the console"
 check_section records 60
 in_section "4.8 MiB" || { show_section; fail "sort's records were not shown as a table"; }
 show_section | head -6
-unknown='1970-01-01\( 00:00\)\{0,1\}  *1970-01-01\( 00:00\)\{0,1\}'
+unknown='unknown  *unknown'
 rows=$(show_section | grep -n \
     -e '^name  *kind  *size  *created  *modified$' \
     -e "^samples  *directory  *0 B  *$unknown\$" \

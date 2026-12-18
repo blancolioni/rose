@@ -557,6 +557,8 @@ package body Rose.Lists.Display is
       Seconds_Of (Count, Unit, Epoch, Total, Valid);
       if not Valid then
          return Fallback (Count, Unit);
+      elsif Count = 0 then
+         return "unknown";
       end if;
 
       Civil (Total, Year, Month, Day, Rest);
