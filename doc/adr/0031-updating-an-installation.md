@@ -97,6 +97,7 @@ A persistent process is replaced with its new version only if its server impleme
 - **Which ones not.**
   - `exec`, which launches the new versions.
   - The command registry, which the updater uses.
+  - Amended by #1094: `caps`, the cap set server, which serves the sets that a handover moves caps in. These three are 0.5.0's known limits: they keep the code they were installed with until a new install, and the release notes say so. Making them replaceable is an addition, which a 0.5.x can make (section 7).
   - Drivers whose devices can't be handed over safely.
   - Running sessions, which are simpler to end and start again: the next login gets the new petal (section 4).
 - **The order.** The updater replaces servers one at a time, each after the programs are installed again, so that a new version can rely on the new commands. A server that fails to take over leaves the old one running, and the updater reports it and goes on.
