@@ -4,24 +4,27 @@ with "../../../projects/user_library.gpr";
 
 project Screen is
 
-   --  Built with the userland run-time system and the user-mode IDL target,
-   --  like vga-console. Rose.Shared_Regions is in the Rose library. The
-   --  interface packages and Rose's userland packages (src/library/rose)
-   --  come from user_library.gpr (#1067), and the RTS's own units from
-   --  rose_rts.gpr (#1080).
+   --  Built with the userland run-time system, and the user-mode IDL
+   --  target, whose packages for its own IDL file the Makefile generates
+   --  in build/generated: it is the command Rose.Core.Screen, and a
+   --  replaceable server (#1094). Rose.Shared_Regions is in the Rose
+   --  library. The interface packages and Rose's userland packages
+   --  (src/library/rose) come from user_library.gpr (#1067), and the
+   --  RTS's own units, its interface specs among them, from rose_rts.gpr
+   --  (#1080).
 
-   --  The RTS's own units, its interface specs among them, come from
-   --  rose_rts.gpr (#1080).
-
-   for Source_Dirs use ("src");
+   for Source_Dirs use
+      ("src",
+       "build/generated",
+       "../../library/replacement");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
-   for Main use ("screen-driver.adb");
+   for Main use ("rose-core-screen_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "pragmas.config";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/i686-rose");
-      for Executable ("screen-driver.adb") use "screen";
+      for Executable ("rose-core-screen_main.adb") use "screen";
    end Builder;
 
    package Compiler is

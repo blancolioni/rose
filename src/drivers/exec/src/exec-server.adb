@@ -520,8 +520,12 @@ package body Exec.Server is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
 
-      --  A command has only the caps it is given (ADR 0002): no install
-      --  caps, and no console.
+      --  A command has only the caps it is given (ADR 0002), and no
+      --  console. The one exception is a command that the install launches
+      --  as a persistent process, such as the screen driver: it has its
+      --  install caps, after its command endpoint, as a launch would give
+      --  them, so that its new version has them too (ADR 0002, as amended
+      --  by #1094). A saved command has none.
 
       Rose.Trace.Event ("launch command, program ", Natural (Id));
       Initialize_Send (Params, Launch_Command_Cap);
@@ -532,7 +536,8 @@ package body Exec.Server is
       Delete_Cap (Bank);
 
       return Start_Launched
-        (Params, Id, (1 .. 0 => 0), Ask_Interrupt => Ask_Interrupt);
+        (Params, Id, Exec.Library.Install_Caps (Id),
+         Ask_Interrupt => Ask_Interrupt);
    end Launch_Program_Command;
 
    --------------

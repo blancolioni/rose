@@ -1,5 +1,7 @@
 with System;
 
+with Ada.Streams;
+
 with Rose.Words;
 
 package Screen.Framebuffer is
@@ -28,6 +30,17 @@ package Screen.Framebuffer is
    --  no framebuffer the driver can use, as when the install media's
    --  update entry keeps text mode (#1092), Copy draws nothing, and the
    --  next boot that has it draws the whole screen again.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  The framebuffer that Initialize or Restore last took: its address,
+   --  geometry, pixel format and range, for a new version (#1094).
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Take the framebuffer that Write_State wrote, in place of
+   --  Initialize, without mapping it: the new version then calls Restore,
+   --  which maps it if this boot has it, as after a restore.
 
    procedure Copy
      (Buffer  : System.Address;

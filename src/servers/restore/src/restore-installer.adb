@@ -6,6 +6,7 @@ with Rose.Words;
 with Rose.Console_IO;
 
 with Rose.Invocation;
+with Rose.Launch_Calls;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Caps.Bank_Constructor.Client;
@@ -52,6 +53,16 @@ package body Restore.Installer is
    function Get_Public_Interface_From_Process
      (Process_Cap : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability;
+
+   function Launch_Command_Program
+     (Launch_Cap : Rose.Capabilities.Capability;
+      Name       : String)
+      return Rose.Capabilities.Capability;
+   --  Launch the command whose Launch interface is Launch_Cap, which the
+   --  install list names with Is_Command, against exec's bank, with the
+   --  cap set server's Constructor as its Caps.Cap_Set_Service, and
+   --  return its first result, or null if its launch call failed, which
+   --  the console reports with Name (#1094).
 
    function Get_Ancestor_Interface
      (Interface_Cap : Rose.Capabilities.Capability;
@@ -513,6 +524,8 @@ package body Restore.Installer is
                Matches := Word = "requires_network";
             when Provides_Resolver =>
                Matches := Word = "provides_resolver";
+            when Is_Command =>
+               Matches := Word = "is_command";
          end case;
 
          if Matches then
@@ -1156,8 +1169,9 @@ package body Restore.Installer is
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
          end if;
 
-         --  Init replies with the Launch cap for a launch, and with the
-         --  command map's Add cap and the Launch cap for a save (#895).
+         --  Init replies with the Launch cap and the Launch interface for a
+         --  launch (#1094), and with the command map's Add cap and the
+         --  Launch interface for a save (#895).
 
          Rose.System_Calls.Receive_Caps (Params, 2);
          Rose.System_Calls.Invoke_Capability (Params);
@@ -1175,21 +1189,39 @@ package body Restore.Installer is
             Rose.Console_IO.Put_Line ("done");
             if Params.Control.Flags (Rose.Invocation.Send_Caps) then
                declare
-                  Reply : aliased Rose.Invocation.Invocation_Record;
+                  Reply          : aliased Rose.Invocation.Invocation_Record;
+                  Command_Result : Rose.Capabilities.Capability :=
+                                     Rose.Capabilities.Null_Capability;
+
+                  function Public return Rose.Capabilities.Capability
+                  is (if Flags (Is_Command)
+                      then Command_Result
+                      else Get_Public_Interface_From_Process
+                        (Rose.Invocation.Sent_Cap (Reply, 0)));
+                  --  The launched program's interface: a command's first
+                  --  result, or what another program publishes.
+
                begin
                   case Action is
                      when Launch =>
                         --  Launch takes the bank to launch against; a
                         --  null bank is exec's own. It used to send the
                         --  name instead, and no bank, which exec read as
-                        --  null only because the slot held 0 (#892).
+                        --  null only because the slot held 0 (#892). A
+                        --  command is launched with Launch_Command, and
+                        --  its first result is its interface (#1094).
 
-                        Rose.System_Calls.Initialize_Send
-                          (Reply, Params.Caps (0));
-                        Rose.System_Calls.Send_Cap
-                          (Reply, Rose.Capabilities.Null_Capability);
-                        Rose.System_Calls.Receive_Caps (Reply, 1);
-                        Rose.System_Calls.Invoke_Capability (Reply);
+                        if Flags (Is_Command) then
+                           Command_Result :=
+                             Launch_Command_Program (Params.Caps (1), Name);
+                        else
+                           Rose.System_Calls.Initialize_Send
+                             (Reply, Params.Caps (0));
+                           Rose.System_Calls.Send_Cap
+                             (Reply, Rose.Capabilities.Null_Capability);
+                           Rose.System_Calls.Receive_Caps (Reply, 1);
+                           Rose.System_Calls.Invoke_Capability (Reply);
+                        end if;
 
                         if Flags (Provides_Keyboard_Interface) then
 
@@ -1197,49 +1229,35 @@ package body Restore.Installer is
                            --  whose ancestors are the keyboard and the
                            --  mouse (#588).
 
-                           Input_Controller_Cap :=
-                             Get_Public_Interface_From_Process
-                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Input_Controller_Cap := Public;
                            Keyboard_Interface_Cap :=
                              Get_Ancestor_Interface
                                (Input_Controller_Cap, Event_Source_Ancestor);
                         end if;
 
                         if Flags (Provides_Network_Device) then
-                           Network_Device_Cap :=
-                             Get_Public_Interface_From_Process
-                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Network_Device_Cap := Public;
                         end if;
 
                         if Flags (Provides_Network) then
-                           Send_Network
-                             (Get_Public_Interface_From_Process
-                                (Rose.Invocation.Sent_Cap (Reply, 0)));
+                           Send_Network (Public);
                         end if;
 
                         if Flags (Provides_Resolver) then
-                           Send_Resolver
-                             (Get_Public_Interface_From_Process
-                                (Rose.Invocation.Sent_Cap (Reply, 0)));
+                           Send_Resolver (Public);
                         end if;
 
                         if Flags (Provides_Clock) then
-                           Send_Clock
-                             (Get_Public_Interface_From_Process
-                                (Rose.Invocation.Sent_Cap (Reply, 0)));
+                           Send_Clock (Public);
                         end if;
 
                         if Flags (Provides_Cap_Sets) then
-                           Cap_Set_Service_Cap :=
-                             Get_Public_Interface_From_Process
-                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Cap_Set_Service_Cap := Public;
                            Send_Cap_Sets (Cap_Set_Service_Cap);
                         end if;
 
                         if Flags (Provides_Screen) then
-                           Screen_Surface_Cap :=
-                             Get_Public_Interface_From_Process
-                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Screen_Surface_Cap := Public;
                            Send_Screen (Screen_Surface_Cap);
                         end if;
 
@@ -1250,9 +1268,7 @@ package body Restore.Installer is
                            --  Reader as standard input, and the
                            --  Terminal itself.
 
-                           Terminal_Cap :=
-                             Get_Public_Interface_From_Process
-                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Terminal_Cap := Public;
 
                            --  The console publishes Lockable_Terminal, or
                            --  on a surface Session_Console, and its
@@ -1289,9 +1305,7 @@ package body Restore.Installer is
                            end if;
 
                         elsif Flags (Provides_Input_Stream) then
-                           Input_Stream_Cap :=
-                             Get_Public_Interface_From_Process
-                               (Rose.Invocation.Sent_Cap (Reply, 0));
+                           Input_Stream_Cap := Public;
                         end if;
 
                      when Save =>
@@ -1344,6 +1358,59 @@ package body Restore.Installer is
 
       return Start <= Path'Last and then Path (Start) /= '.';
    end Is_Library_Path;
+
+   ----------------------------
+   -- Launch_Command_Program --
+   ----------------------------
+
+   function Launch_Command_Program
+     (Launch_Cap : Rose.Capabilities.Capability;
+      Name       : String)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word;
+      Completed : constant Rose.Words.Word := 0;
+      Launcher  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint  : Rose.Capabilities.Capability;
+      Params    : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Rose.Console_IO.Put ("restore: cannot launch ");
+         Rose.Console_IO.Put_Line (Name);
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      --  The cap set server is installed before any launched command, so
+      --  that a replaceable one can hand its caps over (#1094).
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Cap_Set_Service", Cap_Set_Service_Cap);
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 4);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         Rose.Console_IO.Put ("restore: ");
+         Rose.Console_IO.Put (Name);
+         Rose.Console_IO.Put_Line (" failed its launch call");
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      return Params.Caps (0);
+   end Launch_Command_Program;
 
    --------------------
    -- Open_Directory --
@@ -1872,8 +1939,45 @@ package body Restore.Installer is
       use type Rose.Capabilities.Capability;
       Exec_Index : Natural;
       Reader     : Releasable_Reader_Client;
+
+      function Is_Restored return Boolean;
+      --  True if a restored process runs the program Name
+
+      -----------------
+      -- Is_Restored --
+      -----------------
+
+      function Is_Restored return Boolean is
+         Restored : String (1 .. 64);
+         Last     : Natural;
+      begin
+         for Index in 1 .. Restore.Checkpoints.Restored_Process_Count loop
+            Restore.Checkpoints.Get_Restored_Name (Index, Restored, Last);
+            if Restored (1 .. Last) = Name then
+               return True;
+            end if;
+         end loop;
+         return False;
+      end Is_Restored;
+
+      Persistent : constant Boolean := Action = Launch;
+      --  A launched command, which is installed again so that the
+      --  restored process can be replaced (#1094), but isn't a command
+      --  that the registry finds
+
    begin
-      if Action /= Save or else Skip_Test_Program (Name, Flags) then
+      if Skip_Test_Program (Name, Flags) then
+         return;
+      elsif Persistent then
+
+         --  Only a command can be replaced, and only one that a restored
+         --  process runs: the screen driver of a system without a
+         --  framebuffer was never installed.
+
+         if not Flags (Is_Command) or else not Is_Restored then
+            return;
+         end if;
+      elsif Action /= Save then
          return;
       end if;
 
@@ -1905,11 +2009,14 @@ package body Restore.Installer is
             Rose.Console_IO.Put_Line (" again");
             Not_Updated := Not_Updated + 1;
          else
-            Rose.Interfaces.Commands.Map.Client.Add (Map_Client, Name, Launch);
-            if Rose.Interfaces.Commands.Map.Client.Has_Error then
-               Rose.Console_IO.Put ("restore: cannot add ");
-               Rose.Console_IO.Put (Name);
-               Rose.Console_IO.Put_Line (" to the registry");
+            if not Persistent then
+               Rose.Interfaces.Commands.Map.Client.Add
+                 (Map_Client, Name, Launch);
+               if Rose.Interfaces.Commands.Map.Client.Has_Error then
+                  Rose.Console_IO.Put ("restore: cannot add ");
+                  Rose.Console_IO.Put (Name);
+                  Rose.Console_IO.Put_Line (" to the registry");
+               end if;
             end if;
             Restore.Replacing.Add_Program
               (Name, Rose.Interfaces.Processes.Launch.Client

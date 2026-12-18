@@ -1,0 +1,139 @@
+#!/bin/sh
+# Update test of the screen driver (#1094), under QEMU, with a framebuffer:
+# an update replaces the running screen driver with its new version, which
+# takes over its surface, its buffer and its events, and keeps the caps it
+# was installed with.
+#
+#   scripts/test-update-screen [ISO_A [ISO_B]]
+#
+# ISO_A and ISO_B are install images, images/rose.iso by default, and
+# ISO_B is ISO_A unless it is given: an update replaces every replaceable
+# server, whether or not its program changed. The test:
+#
+#   1. installs Rose on a new disk from ISO_A's framebuffer test install,
+#      as test-screen does, so that the screen driver holds the
+#      framebuffer and the keyboard;
+#   2. boots from the disk's first entry, with the framebuffer, signs in
+#      on login's page, and stops once a checkpoint has the session;
+#   3. updates the disk from ISO_B, with the framebuffer. The update has
+#      to replace the screen driver, which the kernel's log says: with the
+#      framebuffer, restore's own lines are only on the screen;
+#   4. boots the new set from the disk's first entry. The new version of
+#      the screen driver has to draw login's lock page, which the restore
+#      of the session shows, and take the password from the keyboard,
+#      which reaches it through the ps2 driver's caps to the old
+#      version's listeners; then Ctrl+Alt+D moves the console onto the
+#      screen, and a command typed there has to be drawn.
+#
+# It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
+# python3. It exits with 0 if everything passed, and keeps the disk image
+# and QEMU's files if anything failed.
+
+ISO_A=${1:-images/rose.iso}
+ISO_B=${2:-$ISO_A}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+command -v qemu-system-i386 > /dev/null || {
+    echo "qemu-system-i386 not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+screen () {
+    # The text on the framebuffer, in place of the VGA text page that
+    # qemu-test-lib.sh reads.
+    python3 "$HERE/fb-text.py" "$MONITOR"
+}
+
+# log_in and unlock look for login's sign-in page too (ADR 0067).
+sign_in_page=yes
+
+boot_with () {
+    # boot_with ARGUMENT: boot the first entry of the disk's GRUB menu with
+    # ARGUMENT added to the kernel's command line, as test-screen does.
+    i=0
+    while [ $i -lt 24 ]; do
+        monitor "sendkey home"
+        sleep 0.5
+        i=$((i + 1))
+    done
+    monitor "sendkey e"
+    sleep 2
+    monitor "sendkey down"
+    monitor "sendkey down"
+    monitor "sendkey end"
+    type_text " $1"
+    sleep 1
+    monitor "sendkey ctrl-x"
+}
+
+for iso in "$ISO_A" "$ISO_B"; do
+    [ -f "$iso" ] || { echo "no install image: $iso"; exit 2; }
+done
+qemu-img create -f raw "$DISK" 6G > /dev/null
+
+echo "Installing, with a framebuffer"
+start_qemu -boot d -drive file="$ISO_A",if=ide,index=1,media=cdrom
+# The test install that keeps the framebuffer: after the first install
+# entry and the erasing one, since the new disk has no Rose (#1088).
+choose_entry 2
+waited=0
+while [ $waited -lt 900 ]; do
+    grep -q -- "kernel: restarting" "$WORK/serial" 2> /dev/null && break
+    screen > "$WORK/screen.txt"
+    answer_install "$WORK/screen.txt"
+    sleep 1
+    waited=$((waited + 2))
+done
+grep -q -- "kernel: restarting" "$WORK/serial" \
+    || fail "the install did not finish"
+sleep 15
+stop_qemu
+
+echo "Booting from the disk, for a checkpoint of the session"
+start_qemu
+choose_entry 0
+log_in
+wait_for_checkpoint 180 || fail "no checkpoint after signing in"
+stop_qemu
+
+echo "Updating the disk from the install media, with the framebuffer"
+mv "$WORK/serial" "$WORK/install-serial"
+start_qemu -boot d -drive file="$ISO_B",if=ide,index=1,media=cdrom
+choose_entry 1
+wait_for_serial "kernel: restarting" 900 || fail "the update did not finish"
+stop_qemu
+
+# With the framebuffer, restore's lines are drawn on the screen, and
+# aren't in either serial log, so the kernel's log is what says what the
+# update replaced: a new version of each replaceable server that took
+# over, the screen driver's among them (#922).
+grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
+    | sed 's/[0-9]*\///g' | sort | uniq -c
+grep -a "/screen\[.*takes over from" "$WORK/serial" \
+    || fail "the update did not replace the screen driver"
+
+echo "Booting the new set from the disk"
+mv "$WORK/serial" "$WORK/update-serial"
+start_qemu
+# pointer-trace has the console write what test-screen reads to COM2,
+# such as "display: off".
+boot_with pointer-trace
+wait_for_page 200 \
+    || fail "the new screen driver did not show the lock page"
+page_locked || fail "the restore showed a new sign-in, not the lock page"
+sign_in_on_page
+
+echo "Moving the console onto the screen"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: off\$" 30 "$mark" \
+    || fail "the console didn't move off the display server"
+type_text "echo up""dated
+"
+wait_for "^updated" 30 || fail "the console on the new screen driver"
+
+stop_qemu
+echo "PASS: the update replaced the screen driver, which still draws"
+rm -rf "$WORK"
+exit 0

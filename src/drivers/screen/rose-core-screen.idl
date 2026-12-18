@@ -1,0 +1,33 @@
+command Rose.Core.Screen : Caps.Cap_Set_Service
+  with Summary     => "Serve the screen as a surface.",
+       Description => """
+          Screen holds the boot loader's linear framebuffer, and gives the
+          whole screen out as one surface, whose buffer is ordinary memory
+          that it shares with the surface's holder (ADR 0022, ADR 0025).
+          It holds the keyboard and the mouse, through the ps2 driver's
+          Input_Controller, and queues their events on the surface.
+          The install launches it once, as a persistent process.
+
+          Its install caps are in fixed slots (src/drivers/screen/src/
+          screen.ads): its own Create_Endpoint, the framebuffer, boot tag
+          8 and the bank from screen.driver, and the ps2 driver's
+          Input_Controller, which the installer adds. An update keeps them
+          for the new version (#1094), so a new version uses the same
+          slots, and can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the pointer, the queued events,
+          the holder's signal cap, and the surface's buffer, and the old
+          buffer after a change of mode, as regions that the new version
+          maps again. The framebuffer is mapped again from boot tag 8.
+          Cap_Set_Service is its argument, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+          """,
+       Server      => Screen_Server.Start_Server,
+       Replaceable => Screen_Server
+is
+   Surface : out Screens.Screen
+     with Help => "the whole screen, as a surface";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Screen;

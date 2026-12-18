@@ -1131,6 +1131,18 @@ package body Exec.Library is
          return Rose.Objects.Capability_Identifier (Old);
       end if;
 
+      --  Given no install caps, the new version takes the installed
+      --  version's, such as a driver's device caps, which the update boot
+      --  can't grant again (#1094, #1742). They move: the retired version's
+      --  launch caps launch the new version, with these, and freeing it
+      --  deletes only what it still holds (#1538).
+
+      if Caps'Length = 0 and then Old /= 0 then
+         Item.Caps := Installed_Programs (Old).Caps;
+         Installed_Programs (Old).Caps :=
+           (others => Rose.Capabilities.Null_Capability);
+      end if;
+
       Find_Metadata (Item);
       Installed_Programs.Append (Item);
       Changed := True;
@@ -1165,7 +1177,6 @@ package body Exec.Library is
    is
       use type Ada.Streams.Stream_Element_Offset;
       use type Rose.Objects.Object_Id;
-      use type Rose.Capabilities.Capability;
       Buffer     : Page_Buffer;
       Data       : Ada.Streams.Stream_Element_Array (1 .. Buffer'Length)
         with Import, Address => Buffer'Address;
@@ -1318,11 +1329,11 @@ package body Exec.Library is
       Item.Name := Padded (Name);
 
       --  Install caps can't be compared, since a cap's number says
-      --  nothing about what it is, so a program with any is changed.
+      --  nothing about what it is, so a program given any is changed.
+      --  Given none, it would have the installed version's (Update), so
+      --  only the image can differ (#1094).
 
-      Matching := Old /= 0
-        and then Caps'Length = 0
-        and then Installed_Programs (Old).Caps (1) = 0;
+      Matching := Old /= 0 and then Caps'Length = 0;
 
       if Old /= 0 then
          Old_Base := Installed_Programs (Old).ELF_Base;
