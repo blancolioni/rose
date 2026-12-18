@@ -4,8 +4,11 @@
 The console on the screen's surface (surface-console, #653) draws text in
 8 by 16 cells of the Spleen font.  This asks QEMU's monitor for a screen
 dump, and reads each cell by matching its pixels with the font's glyphs,
-which it takes from src/library/drawing/rose-drawing-text-font.ads.  A
-pixel is part of a glyph if it isn't the background, black.  A cell that
+which it takes from src/library/drawing/rose-drawing-text-font.ads: the
+Latin-1 glyphs, then the font's glyphs past Latin-1 (#742).  Where two
+characters have the same glyph, such as a Latin and a Cyrillic A, the
+first wins.  A pixel is part of a glyph if it isn't the background,
+black.  A cell that
 matches no glyph exactly is matched without its bottom two rows of pixels,
 where the cursor is drawn.  A cell in reverse video (#734) is matched
 with its pixels inverted, and a cell that matches nothing is "?".  The
@@ -47,6 +50,15 @@ def load_font():
         if len(values) != 16:
             continue
         ch = chr(int(code))
+        full.setdefault(values, ch)
+        partial.setdefault(values[:14], set()).add(ch)
+    for code, rows in re.findall(r"\(16#([0-9A-F]+)#,\s*\(([^)]*)\)\)",
+                                 text):
+        values = tuple(int(v, 16) for v in re.findall(r"16#([0-9A-F]+)#",
+                                                     rows))
+        if len(values) != 16:
+            continue
+        ch = chr(int(code, 16))
         full.setdefault(values, ch)
         partial.setdefault(values[:14], set()).add(ch)
     box = re.search(r"Replacement : constant Font\.Glyph :=\s*\(([^)]*)\)",
