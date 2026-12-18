@@ -165,12 +165,11 @@ is
          null;
       when Ada.IO_Exceptions.Name_Error =>
 
-         --  Ada.Text_IO's Create of a new name raises Name_Error for a
-         --  missing right, as GNAT's System.File_IO decides (#1124).
+         --  A missing right is Use_Error, never Name_Error, for every
+         --  change, Ada.Text_IO's Create of a new name included (ADR
+         --  0045, section 5, #1411).
 
-         if Item /= Text_Create then
-            Fail (Change'Image (Item) & " raised Name_Error");
-         end if;
+         Fail (Change'Image (Item) & " raised Name_Error");
    end Expect_Use_Error;
 
    ----------
