@@ -14,7 +14,10 @@
 #      shows; and the console has to show the boot's early messages, which
 #      the boot console wrote to the serial port and replays to it (#654);
 #   2. boots from the disk's first entry, which restores the
-#      install's checkpoint, logs in as the first user, and runs
+#      install's checkpoint on the display server, since Rose starts there
+#      with a framebuffer (ADR 0067): signs in as the first user on login's
+#      page, centred over the background, and has to see it go; types
+#      Ctrl+Alt+D, which moves the console onto the screen; and runs
 #      run_self_tests, which has to pass every test: the keys go through
 #      the screen driver and the surface's events to the console, and the
 #      text comes back drawn on the surface; then runs keytest, which has
@@ -35,9 +38,9 @@
 #      checkpoint's trellis holds no more than 400 caps, which it would if
 #      it kept the caps of the buffers it freed (#1408), and boots again,
 #      which restores the session: the whole
-#      display has to be locked (ADR 0018, #507), with the console's lock
-#      prompt and without dial's face, and the password typed has to reach
-#      the prompt, not dial; the unlock has to show dial again, and give
+#      display has to be locked (ADR 0018, #507), with login's lock page,
+#      for the session's user, and without dial's face, and the password
+#      typed has to reach the page, not dial (ADR 0067); the unlock has to show dial again, and give
 #      the keys back to it; then 2 goes on;
 #   4. boots from the disk again, which restores that checkpoint: it lists
 #      thousands of the closed windows' buffer pages as released, which
@@ -67,6 +70,9 @@ screen () {
     # qemu-test-lib.sh reads.
     python3 "$HERE/fb-text.py" "$MONITOR"
 }
+
+# log_in and unlock look for login's sign-in page too (ADR 0067).
+sign_in_page=yes
 
 face_pixels () {
     # The number of pixels on the screen in the colour of dial's face
@@ -199,6 +205,18 @@ count=$(echo "$banks" | sed -n 's/.*banks: *\([0-9][0-9]*\).*/\1/p')
     || fail "the storage server did not restore the banks"
 grep -h "storage: restore: .*was not restored" "$WORK/serial" \
     && fail "the storage server lost a bank or a region's bank"
+
+# Rose starts on the display server with a framebuffer (ADR 0067), and
+# log_in signed in on its page. The tests up to the display server's own
+# run with the console on the screen, as Ctrl+Alt+D moves it.
+echo "Moving the console onto the screen"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-d"
+wait_for_console "^display: off\$" 30 "$mark" \
+    || fail "the console didn't move off the display server"
+type_text "echo on-scr""een
+"
+wait_for "^on-screen" 20 || fail "the console on the screen"
 
 echo "Running the self tests"
 type_text "clear
@@ -367,12 +385,13 @@ mv "$WORK/serial" "$WORK/boot2-serial"
 start_qemu
 boot_with pointer-trace
 
-# Trellis draws the pointer, which the moves through trellis left at the
-# top left, over the lock prompt's first words: the prompt is matched
-# without them, and the pointer is moved off the text once it is there.
-wait_for "console is locked" 200 \
-    || fail "the console did not lock at the restore, on the display server"
-wait_for "password:" 20 || fail "the lock did not ask for a password"
+# The display locks at the restore of a session, and shows only login's
+# lock page, for the session's user (ADR 0067). Trellis draws the pointer,
+# which the moves through trellis left at the top left; it is moved to the
+# bottom right, off the page.
+wait_for_page 200 \
+    || fail "the display did not lock at the restore, on the display server"
+page_locked || fail "the restore showed a new sign-in, not the lock page"
 move_far 100 100
 sleep 2
 face=$(face_pixels)
@@ -381,8 +400,10 @@ face=$(face_pixels)
 monitor "sendkey ctrl-alt-w"
 sleep 2
 
-# Trellis passed the chord to the prompt as a key, so the line is ended,
-# and the prompt asks again before the password.
+# Trellis passed the chord to the page as a key, and the page has to
+# stay. Return then tries what the password field has, which is wrong, and
+# login waits three seconds and empties the field before the password.
+page_shown || fail "Ctrl+Alt+W closed the lock page"
 type_text "
 "
 sleep 6
@@ -398,8 +419,8 @@ while [ $waited -lt 30 ]; do
 done
 [ "${face:-0}" -ge 1000 ] \
     || fail "the unlock did not show dial's face (${face:-no} pixels)"
-if screen | grep -q "console is locked"; then
-    fail "the console is still locked: the password went elsewhere"
+if page_shown; then
+    fail "the display is still locked: the password went elsewhere"
 fi
 
 # The timer is a boot module, and lost dial's timer at the reboot: dial

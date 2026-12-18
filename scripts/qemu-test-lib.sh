@@ -567,14 +567,89 @@ wait_for_install () {
     return 1
 }
 
+# The sign-in page (ADR 0067, #1704), which login draws on trellis's
+# sign-in surface when Rose is on the display: a test on a framebuffer sets
+# sign_in_page=yes, and log_in and unlock then look for the page as well as
+# the text prompts. Others never look, so they take no screen dumps for it.
+# fb-count.py finds the page by its header's colour, in login.css. The
+# field with the focus has a navy border (Rose.UI's default.css): the user
+# name's on a new sign-in, and the password's on the lock page, which is
+# the row below, so its border is further from the header.
+sign_in_page=
+
+page_shown () {
+    # page_shown: true if the sign-in page is on the screen
+    [ -n "$sign_in_page" ] || return 1
+    set -- $(python3 "$HERE/fb-count.py" "$MONITOR" 47 62 93)
+    [ "${1:-0}" -gt 500 ]
+}
+
+page_locked () {
+    # page_locked: true if the page on the screen is the lock page, whose
+    # user name is given, and whose focus is on the password
+    set -- $(python3 "$HERE/fb-count.py" "$MONITOR" 47 62 93 --centre)
+    header_row=${3:-0}
+    set -- $(python3 "$HERE/fb-count.py" "$MONITOR" 0 0 128 --centre)
+    [ "${1:-0}" -gt 0 ] && [ $(( ${3:-0} - header_row )) -gt 74 ]
+}
+
+wait_for_page () {
+    # wait_for_page SECONDS: wait until the sign-in page is on the screen
+    deadline=$(( $(date +%s) + $1 ))
+    while :; do
+        page_shown && return 0
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
+wait_for_page_gone () {
+    # wait_for_page_gone SECONDS: wait until the sign-in page has gone
+    deadline=$(( $(date +%s) + $1 ))
+    while page_shown; do
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
+sign_in_on_page () {
+    # sign_in_on_page: on the sign-in page, sign in as the first user: the
+    # user name, Tab, the password and Return, or on the lock page only the
+    # password; then wait until the page has gone. The display drops no
+    # keys while it is locked, so they are typed at once.
+    if page_locked; then
+        type_text "$first_password
+"
+    else
+        type_text "$first_user"
+        monitor "sendkey tab"
+        sleep 1
+        type_text "$first_password
+"
+    fi
+    wait_for_page_gone 60 || fail "the sign-in page stayed after the password"
+}
+
 unlock () {
     # unlock: at the lock prompt that a restored session shows (ADR 0018,
     # #507), give the first user's password, and wait until the prompt has
     # gone and the session's screen is back. The console drops whatever was
     # typed before the unlock (#523), so a test types nothing more until
     # then. The prompt is matched without its first word, which trellis's
-    # pointer can cover.
-    wait_for "console is locked" 200 || fail "no lock prompt"
+    # pointer can cover. On the display, the lock is the sign-in page's.
+    deadline=$(( $(date +%s) + 200 ))
+    while :; do
+        if page_shown; then
+            sign_in_on_page
+            return
+        fi
+        screen | grep -q "console is locked" && break
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || fail "no lock prompt"
+        sleep 1
+    done
     wait_for "password:" 20 || fail "no password prompt at the lock"
     type_text "$first_password
 "
@@ -589,8 +664,20 @@ unlock () {
 log_in () {
     # Log in as the first user, at the login prompt of a boot from the
     # disk. A boot that restores a session shows the lock prompt instead
-    # (#507), and the user is still logged in: unlock it.
-    wait_for "login:\|console is locked" 200 || fail "no login prompt"
+    # (#507), and the user is still logged in: unlock it. On the display,
+    # both are the sign-in page (ADR 0067).
+    deadline=$(( $(date +%s) + 200 ))
+    while :; do
+        if page_shown; then
+            sign_in_on_page
+            wait_for "petal>" 60 || fail "the session has no prompt"
+            return
+        fi
+        screen | grep -q "login:\|console is locked" && break
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || fail "no login prompt"
+        sleep 1
+    done
     if screen | grep -q "console is locked"; then
         unlock
         wait_for "petal>" 60 || fail "the unlocked session has no prompt"
