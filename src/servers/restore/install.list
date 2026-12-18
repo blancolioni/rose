@@ -210,6 +210,7 @@ pipe               bin      save
 http_reader        bin      save
 stage              bin      save
 head               bin      save
+tail               bin      save
 delve_map          bin      save
 delve              bin      save
 petal              bin      save    requires_input_stream
