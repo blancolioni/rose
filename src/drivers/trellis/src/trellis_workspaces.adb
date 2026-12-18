@@ -452,7 +452,9 @@ package body Trellis_Workspaces is
       elsif Is_Letter ('w') then
          return Simple (Close);
       elsif Is_Letter ('q') then
-         return Simple (Reload);
+         return Simple (if Shifted then Sign_Out else Reload);
+      elsif Is_Letter ('d') then
+         return Simple (Text_Mode);
       end if;
 
       for Number in Workspace_Number loop
@@ -464,8 +466,7 @@ package body Trellis_Workspaces is
          end if;
       end loop;
 
-      --  Any other key with Control and Alt, Ctrl+Alt+D among them, goes
-      --  to the focused window.
+      --  Any other key with Control and Alt goes to the focused window.
 
       return Simple (No_Action);
    end Key_Action;

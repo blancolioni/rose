@@ -48,7 +48,7 @@ data Action
   | SwapNext | SwapPrevious | SwapMaster
   | View Int | ShiftTo Int | NextLayout | SetLayout String
   | SetParameter String Int | Adjust String Int
-  | Close | NewTerminal | Reload | Pass
+  | Close | NewTerminal | Reload | Pass | SignOut | TextMode
 
 -- The layout as trellis calls it.
 layout :: Layout -> Host.Layout
@@ -97,3 +97,5 @@ encode action = case action of
   NewTerminal      -> (14, "", 0)
   Reload           -> (15, "", 0)
   Pass             -> (16, "", 0)
+  SignOut          -> (17, "", 0)
+  TextMode         -> (18, "", 0)

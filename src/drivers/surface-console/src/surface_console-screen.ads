@@ -33,7 +33,10 @@ package Surface_Console.Screen is
    --  Move onto Surface: the screen's, or one of the display server's
    --  (#655). Let go of the buffer of the surface the console is on, if
    --  Unmap hasn't, give Surface the signal cap that Notify gave, map its
-   --  buffer, keep the cells that fit it, and draw them all.
+   --  buffer, keep the cells that fit it, and draw them all. With the
+   --  null cap, the console is on no surface, as during a session on the
+   --  display server (#1715): the cells are kept, nothing is drawn, and
+   --  there are no events, until the next Move_To.
 
    procedure Unmap;
    --  Let go of the buffer of the surface the console is on, before that

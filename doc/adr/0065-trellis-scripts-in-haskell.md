@@ -87,7 +87,7 @@ data Action = FocusNext | FocusPrevious | FocusMaster
             | SwapNext | SwapPrevious | SwapMaster
             | View Int | ShiftTo Int | NextLayout | SetLayout String
             | SetParameter String Int | Adjust String Int
-            | Close | NewTerminal | Reload | Pass
+            | Close | NewTerminal | Reload | Pass | SignOut | TextMode
 
 layout :: (Env -> Int -> Int -> Int -> Int -> Int -> [Place]) -> Host.Layout
 keys   :: (Env -> Int -> Int -> [Action]) -> Host.OnKey
@@ -113,6 +113,8 @@ An action's code is its place in ADR 0059's table in section 4:
 | 14 | new-terminal | | |
 | 15 | reload | | |
 | 16 | pass | | |
+| 17 | sign-out (#1715) | | |
+| 18 | text-mode (#1715) | | |
 
 Trellis turns each into a `Trellis_Workspaces.Action`, as it does a Scheme action now. An unknown code is an error (section 6 of ADR 0059), and so is an answer with more than `Trellis_Scripts.Max_Actions` actions.
 

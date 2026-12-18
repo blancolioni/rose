@@ -584,7 +584,9 @@ When it is restored, it discards what was typed before the checkpoint (\issue{52
 \item \textbf{It locks at every restore, once its lock is given out,} as \code{vga-console} does (\issue{507}).
 While it is locked, Ctrl+Alt+D does nothing.
 \item \textbf{On the display, it holds trellis's sign-in surface} (\adr{0067}).
-Its own window is an ordinary one.
+It has an ordinary window of its own, except after someone signs in on the display: at \code{Start\_Session} it releases it, and is on no surface, and at \code{End\_Session}, or when Ctrl+Alt+D moves it onto the display, it asks for one again (\issue{1715}).
+Trellis signals it for Ctrl+Alt+D, on its signal bit 11, and for Shift+Ctrl+Alt+Q, on bit 10, which signs out; the session's opener, a \code{Screens.Session\_Opener}, signs out with \code{Sign\_Out}.
+To sign out, it ends its terminal's input, as Ctrl+D at the start of a line does, and the session's \code{prompt} ends the session.
 It gives the sign-in surface to \code{lock} and \code{supervisor} with \code{Sign\_In\_Surface}, or the null cap in text mode; locks the display when a session ends, or when \code{supervisor} asks for the surface with no session; and unlocks it when a session starts, or when it is unlocked itself with a session (see Section~\ref{_signing_in}).
 \item \textbf{It moves onto the display during the install,} once it has trellis's launch cap, the display settings and the system directory (see Section~\ref{_reaching_the_display}).
 \end{itemize}

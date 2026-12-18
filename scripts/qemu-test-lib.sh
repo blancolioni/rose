@@ -669,8 +669,11 @@ log_in () {
     deadline=$(( $(date +%s) + 200 ))
     while :; do
         if page_shown; then
+            # Signing in on the display opens no terminal (#1715), so
+            # there is no prompt to wait for: the page going is the sign
+            # in, and the session's windows can open once it has gone.
             sign_in_on_page
-            wait_for "petal>" 60 || fail "the session has no prompt"
+            sleep 3
             return
         fi
         screen | grep -q "login:\|console is locked" && break

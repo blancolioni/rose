@@ -41,10 +41,14 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
           ] they narrow or widen the master; with 1 to 9 they show that
           workspace, and with Shift as well move the focused surface to
           it; with W they ask its client to close it; with Q they read
-          the settings and load the scripts again; and with Return they
-          ask for a new window, which whoever gave Notify_Requests a
-          signal cap opens (#586), or with Shift as well swap the
-          focused surface with the master. These keys go to no client;
+          the settings and load the scripts again, or with Shift as well
+          ask for signing out, which whoever gave Notify_Sign_Out a
+          signal cap does (#1715); with D they ask for text mode, which
+          whoever gave Notify_Text_Mode a signal cap does, or without
+          one D goes to the focused surface; and with Return they ask
+          for a new window, which whoever gave Notify_Requests a signal
+          cap opens (#586), or with Shift as well swap the focused
+          surface with the master. These keys go to no client;
           any other with Control and Alt goes to the focused surface.
           Each is the installed scripts/keys's, which a user's own
           script can change.

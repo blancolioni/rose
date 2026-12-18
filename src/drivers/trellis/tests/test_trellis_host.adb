@@ -57,7 +57,7 @@ procedure Test_Trellis_Host is
      & "       , SetLayout ""rows"", SetParameter ""gap"" 5" & LF
      & "       , Adjust ""ratio"" (negate 5), Close, NewTerminal, Reload"
      & LF
-     & "       , Pass ]" & LF
+     & "       , Pass, SignOut, TextMode ]" & LF
      & "  2 -> [ View (workspace env * 100 + windowCount env * 10" & LF
      & "               + focusedWindow env)" & LF
      & "       , SetLayout (layoutName env)" & LF
@@ -233,7 +233,7 @@ begin
                       & "( 8 """" 4 )( 9 """" 0 )( 10 ""rows"" 0 )"
                       & "( 11 ""gap"" 5 )( 12 ""ratio""-5 )"
                       & "( 13 """" 0 )( 14 """" 0 )( 15 """" 0 )"
-                      & "( 16 """" 0 )";
+                      & "( 16 """" 0 )( 17 """" 0 )( 18 """" 0 )";
          Told     : constant String :=
                       Image (Binding.Call (H, Keys, Ratio, 3, "tall",
                                            4, 2, 2, 0));

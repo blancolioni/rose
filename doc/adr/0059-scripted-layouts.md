@@ -2,7 +2,7 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-08
-- **Amended by:** #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over, and trellis needs no clock role (sections 8, 9 and 10); and [ADR 0065](0065-trellis-scripts-in-haskell.md), where the scripts are Haskell, run by Leander, which supersedes section 10, amends sections 2 to 9, and drops section 5's status text and bar; and [ADR 0058](0058-the-toolbar.md), as revised by #1462, where the toolbar's surfaces are on no workspace, and the actions act on the workspace except `close`, which acts on whichever surface has the keys (sections 1, 3 and 4)
+- **Amended by:** #1715, where Shift and Q sign out (`SignOut`, code 17), Q without Shift reloads, and D asks the console for text mode (`TextMode`, code 18) (section 4); #1508, where the scripts are Scheme, run by Raven, in place of HAC (every section); and PR #1516, where a takeover makes a new machine in place of handing the old one over, and trellis needs no clock role (sections 8, 9 and 10); and [ADR 0065](0065-trellis-scripts-in-haskell.md), where the scripts are Haskell, run by Leander, which supersedes section 10, amends sections 2 to 9, and drops section 5's status text and bar; and [ADR 0058](0058-the-toolbar.md), as revised by #1462, where the toolbar's surfaces are on no workspace, and the actions act on the workspace except `close`, which acts on whichever surface has the keys (sections 1, 3 and 4)
 - **Related:** #1472 (this decision), project 54 (Display server), #1037 (the `scheme` command, which brings Raven to Rose), blancolioni/raven#208 (Raven without `Ada.Directories`), blancolioni/raven#209 (a limit on a call), blancolioni/raven#210 (saving a VM, not planned), blancolioni/raven#212 (the clock only when timing), #1480 and #1429 (HAC's memory), #1473 (HAC as a library), #1474 (the core), #1505 (Leander for trellis), [ADR 0022](0022-display-server.md) (the display server, and its #585 and #705 amendments), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0018](0018-credentials-after-restore.md) (the lock after a restore), [ADR 0006](0006-signals.md) (signals), #1440 (dynamic process tables), #586 (Ctrl+Alt+Return), #1470 (always on the display)
 - **Amends:** [ADR 0022](0022-display-server.md), section 5 (the layout), and [ADR 0058](0058-the-toolbar.md), section 3 (input)
 
@@ -154,6 +154,8 @@ The reserved chord stays Control and Alt (ADR 0022, section 5). Trellis calls `(
 | `(new-terminal)` | ask the console for a terminal, as Ctrl+Alt+Return does now |
 | `(reload)` | read the settings again, the background's among them, and load every script (section 6) |
 | `(pass)` | give the key to the focused window, as if it were no chord |
+| `(sign-out)` | ask the console to end the session signed in at it (amended by #1715) |
+| `(text-mode)` | ask the console to move back onto the screen, as Ctrl+Alt+D (amended by #1715) |
 
 - **A chord that `on-key` does nothing with goes to the focused window.** `(pass)` says so explicitly.
 - **No chord is reserved for anything but `on-key`.** Ctrl+Alt+D, which the console takes now, is retired with the console always on the display (#1470), and is an ordinary key here.
@@ -174,6 +176,8 @@ The installed `scripts/keys` binds:
 | Shift and 1 to 9 | `(shift-to w)` |
 | W | `(close)` |
 | Q | `(reload)` |
+| Shift and Q | `(sign-out)` (amended by #1715; before it, Q reloaded with or without Shift) |
+| D | `(text-mode)` (amended by #1715) |
 
 ### 5. Status, and the bar
 

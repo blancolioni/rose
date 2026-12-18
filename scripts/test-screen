@@ -16,7 +16,8 @@
 #   2. boots from the disk's first entry, which restores the
 #      install's checkpoint on the display server, since Rose starts there
 #      with a framebuffer (ADR 0067): signs in as the first user on login's
-#      page, centred over the background, and has to see it go; types
+#      page, centred over the background, and has to see it go, with no
+#      terminal opened (#1715); types
 #      Ctrl+Alt+D, which moves the console onto the screen; and runs
 #      run_self_tests, which has to pass every test: the keys go through
 #      the screen driver and the surface's events to the console, and the
@@ -31,7 +32,9 @@
 #      a command there, runs notes, a page of HTML and CSS, whose
 #      stylesheet's colours have to be drawn and a typed note shown
 #      (ADR 0066, #1677), opens windows, more than a session's eight slots
-#      in all (#1388), and Ctrl+Alt+D again, which moves it back (#655);
+#      in all (#1388); signs out with sign-out in a window, and signs in again,
+#      with no terminal opened, then with Shift+Ctrl+Alt+Q, and signs in
+#      once more (#1715); and Ctrl+Alt+D again, which moves it back (#655);
 #   3. in the middle of 2, once the console is on the display server and
 #      dial's window has the focus, resizes the two windows forty times,
 #      waits for a checkpoint, stops the machine, checks that the
@@ -206,9 +209,19 @@ count=$(echo "$banks" | sed -n 's/.*banks: *\([0-9][0-9]*\).*/\1/p')
 grep -h "storage: restore: .*was not restored" "$WORK/serial" \
     && fail "the storage server lost a bank or a region's bank"
 
+# Signing in on the display opens no terminal (#1715): the console's own
+# window goes, and with no start script nothing opens, so the session's
+# prompt isn't on the screen.
+echo "Checking that signing in opened no terminal"
+sleep 5
+if screen | grep -q "petal>"; then
+    fail "signing in on the display opened a terminal"
+fi
+
 # Rose starts on the display server with a framebuffer (ADR 0067), and
 # log_in signed in on its page. The tests up to the display server's own
-# run with the console on the screen, as Ctrl+Alt+D moves it.
+# run with the console on the screen, as Ctrl+Alt+D moves it: trellis
+# tells the console, which has no window to see the key in (#1715).
 echo "Moving the console onto the screen"
 mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
@@ -636,6 +649,43 @@ while [ $opened -lt 9 ]; do
     sleep 5
     opened=$((opened + 1))
 done
+
+# Signing out without the console's terminal (#1715). sign-out, typed in
+# a terminal window, ends the session signed in at the console, not just
+# the window's: the window closes, and the display locks on the sign-in
+# page. Signing in again opens no terminal. Shift+Ctrl+Alt+Q signs out
+# too, from a window that has the focus.
+echo "Signing out with the sign-out command, from a window"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-ret"
+wait_for_console "^window: open\$" 30 "$mark" \
+    || fail "Ctrl+Alt+Return didn't open a window to sign out from"
+sleep 5
+type_text "sign-out
+"
+wait_for_page 60 || fail "sign-out didn't lock the display on the sign-in page"
+page_locked && fail "sign-out showed the lock page, not a new sign-in"
+
+echo "Signing in again"
+log_in
+sleep 5
+if screen | grep -q "petal>"; then
+    fail "signing in again opened a terminal"
+fi
+
+echo "Signing out with Shift+Ctrl+Alt+Q"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-ret"
+wait_for_console "^window: open\$" 30 "$mark" \
+    || fail "Ctrl+Alt+Return didn't open a window after signing in again"
+sleep 5
+monitor "sendkey ctrl-shift-alt-q"
+wait_for_page 60 \
+    || fail "Shift+Ctrl+Alt+Q didn't lock the display on the sign-in page"
+page_locked && fail "Shift+Ctrl+Alt+Q showed the lock page, not a new sign-in"
+
+echo "Signing in once more"
+log_in
 
 echo "Moving the console back onto the screen"
 mark=$(console_mark)

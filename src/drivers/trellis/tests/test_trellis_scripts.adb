@@ -336,6 +336,14 @@ procedure Test_Trellis_Scripts is
              Gives (Close));
       On_Key (D, Character'Pos ('q'), Chord, Result);
       Check ("keys: Ctrl+Alt+Q reloads", Gives (Reload));
+      On_Key (D, Character'Pos ('Q'), Chord + Shift, Result);
+      Check ("keys: Ctrl+Alt+Shift+Q signs out", Gives (Sign_Out));
+      On_Key (D, 17, Chord + Shift, Result);
+      Check ("keys: Ctrl+Alt+Shift+Q, as its control code, signs out",
+             Gives (Sign_Out));
+      On_Key (D, 4, Chord, Result);
+      Check ("keys: Ctrl+Alt+D, as its control code, is text mode",
+             Gives (Text_Mode));
 
       On_Key (D, Character'Pos (']'), Chord, Result);
       Check ("keys: Ctrl+Alt+] sets the ratio to 55",

@@ -59,7 +59,8 @@ onKey env key modifiers
   | isKey key '[' || isKey key '{' = [adjustRatio env (negate 5)]
   | isKey key ']' || isKey key '}' = [adjustRatio env 5]
   | isLetter key 'w'               = [Close]
-  | isLetter key 'q'               = [Reload]
+  | isLetter key 'q'               = [if shifted then SignOut else Reload]
+  | isLetter key 'd'               = [TextMode]
   | otherwise                      =
       case digitOf key of
         Just d  -> [if shifted then ShiftTo d else View d]

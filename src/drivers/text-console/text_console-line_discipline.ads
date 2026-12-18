@@ -75,4 +75,13 @@ package Text_Console.Line_Discipline is
    --  should be zeros by then: if it isn't, a trace event says that a
    --  checkpoint saved it (#1132).
 
+   procedure End_Input;
+   --  Drop everything typed that hasn't been read, as Discard_Input does,
+   --  and then end the input, as Ctrl-D typed at the start of a line
+   --  does: with line editing on, the next Read gives an end of file, and
+   --  with it off, the next key is Ctrl-D. A front end such as prompt
+   --  takes that as the end of the session's input, and the session ends
+   --  as at logout: this is how the console signs out the session
+   --  signed in at it (#1715).
+
 end Text_Console.Line_Discipline;

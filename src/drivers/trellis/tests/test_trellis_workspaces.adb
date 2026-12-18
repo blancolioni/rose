@@ -478,6 +478,10 @@ begin
    Check ("w", Key_Action (23, Chord).Kind = Close);
    Check ("W", Key_Action (Character'Pos ('W'), Chord).Kind = Close);
    Check ("q", Key_Action (17, Chord).Kind = Reload);
+   Check ("shift q signs out",
+          Key_Action (17, Chord + Shift).Kind = Sign_Out);
+   Check ("Q signs out",
+          Key_Action (Character'Pos ('Q'), Chord + Shift).Kind = Sign_Out);
    Check ("3", Key_Action (Character'Pos ('3'), Chord) = On (View, 3));
    Check ("9", Key_Action (Character'Pos ('9'), Chord) = On (View, 9));
    Check ("shift 3", Key_Action (Character'Pos ('#'), Chord + Shift)
@@ -486,7 +490,9 @@ begin
           = On (Shift_To, 9));
    Check ("0 is not bound",
           Key_Action (Character'Pos ('0'), Chord).Kind = No_Action);
-   Check ("d passes", Key_Action (4, Chord).Kind = No_Action);
+   Check ("d is text mode", Key_Action (4, Chord).Kind = Text_Mode);
+   Check ("D is text mode",
+          Key_Action (Character'Pos ('D'), Chord + Shift).Kind = Text_Mode);
    Check ("left passes", Key_Action (Rose.Keys.Left, Chord).Kind = No_Action);
 
    --  The handover state (#1479).

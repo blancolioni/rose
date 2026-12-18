@@ -13,6 +13,7 @@ with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Screens.Toolbar_Display.Client;
 with Rose.Interfaces.Screens.Display_Lock.Client;
 with Rose.Interfaces.Screens.Surface;
+with Rose.Interfaces.Screens.Surface.Client;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
 
@@ -81,6 +82,20 @@ package body Surface_Console.Display is
    Request_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The console's signal cap for Ctrl+Alt+Return (#586).
 
+   Sign_Out_Cap  : Rose.Capabilities.Capability := Null_Cap;
+   Text_Mode_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  Its signal caps for Shift+Ctrl+Alt+Q and Ctrl+Alt+D (#1715).
+
+   Own_Window : Rose.Capabilities.Capability := Null_Cap;
+   --  The console's own window on trellis, while it has one (#1715).
+
+   procedure Open_Own_Window;
+   --  Ask trellis for the console's own window, and move onto it. If
+   --  trellis refuses, say why on serial, and stay on no surface.
+
+   procedure Close_Own_Window;
+   --  Move onto no surface, and release the console's own window.
+
    Started : Boolean := False;
    --  True once the console has moved onto the display server at install
    --  (ADR 0067, section 1), or tried to.
@@ -99,6 +114,31 @@ package body Surface_Console.Display is
 
    procedure Say (Text : String);
    --  Write Text on the console, on a line of its own.
+
+   ----------------------
+   -- Close_Own_Window --
+   ----------------------
+
+   procedure Close_Own_Window is
+   begin
+      if Own_Window = Null_Cap then
+         return;
+      end if;
+
+      Surface_Console.Screen.Move_To (Null_Cap);
+      declare
+         Window : Rose.Interfaces.Screens.Surface.Client.Surface_Client :=
+                    Rose.Interfaces.Screens.Surface.Client.From_Cap
+                      (Own_Window);
+      begin
+         Window.Release;
+      exception
+         when others =>
+            null;
+      end;
+      Rose.System_Calls.Delete_Cap (Own_Window);
+      Own_Window := Null_Cap;
+   end Close_Own_Window;
 
    ----------------------------
    -- Create_Sign_In_Surface --
@@ -232,6 +272,10 @@ package body Surface_Console.Display is
          Rose.System_Calls.Delete_Cap (Sign_In_Cap);
          Sign_In_Cap := Null_Cap;
       end if;
+      if Own_Window /= Null_Cap then
+         Rose.System_Calls.Delete_Cap (Own_Window);
+         Own_Window := Null_Cap;
+      end if;
    end Drop_Display;
 
    -----------
@@ -310,28 +354,35 @@ package body Surface_Console.Display is
          Display_Client.Open (The_Display, Display_Cap);
       end;
 
+      --  The console's own surface is an ordinary window, until someone
+      --  signs in on the display (#1715). The sign-in surface is trellis's
+      --  lock surface, which the display shows alone while it is locked:
+      --  at every restore (ADR 0018, section 5, #507), and when the
+      --  console locks it (ADR 0067). Login draws its page there.
+
       declare
          Window : Rose.Capabilities.Capability;
       begin
-
-         --  The console's own surface is an ordinary window. The sign-in
-         --  surface is trellis's lock surface, which the display shows
-         --  alone while it is locked: at every restore (ADR 0018, section
-         --  5, #507), and when the console locks it (ADR 0067). Login
-         --  draws its page there.
-
          Create_Surface (Window);
-         if Lock_Cap /= Null_Cap then
-            Create_Sign_In_Surface;
-         end if;
-         Surface_Console.Screen.Move_To (Window);
-
-         --  Trellis tells the console when a new window is asked for.
-
-         if Request_Cap /= Null_Cap then
-            The_Display.Notify_Requests (Request_Cap);
-         end if;
+         Own_Window := Window;
       end;
+      if Lock_Cap /= Null_Cap then
+         Create_Sign_In_Surface;
+      end if;
+      Surface_Console.Screen.Move_To (Own_Window);
+
+      --  Trellis tells the console when a new window, signing out or text
+      --  mode is asked for.
+
+      if Request_Cap /= Null_Cap then
+         The_Display.Notify_Requests (Request_Cap);
+      end if;
+      if Sign_Out_Cap /= Null_Cap then
+         The_Display.Notify_Sign_Out (Sign_Out_Cap);
+      end if;
+      if Text_Mode_Cap /= Null_Cap then
+         The_Display.Notify_Text_Mode (Text_Mode_Cap);
+      end if;
 
       --  For scripts/test-screen, with pointer-trace on the kernel's
       --  command line.
@@ -380,10 +431,12 @@ package body Surface_Console.Display is
             null;
       end;
 
-      --  The console's own window is one of trellis's surfaces, and the
-      --  sign-in surface is another.
+      --  The console's own window, if it has one, is one of trellis's
+      --  surfaces, and the sign-in surface is another.
 
-      if Count > (if Sign_In_Cap /= Null_Cap then 2 else 1) then
+      if Count > (if Own_Window /= Null_Cap then 1 else 0)
+                 + (if Sign_In_Cap /= Null_Cap then 1 else 0)
+      then
          Say ("display: other windows are open");
          return;
       end if;
@@ -431,6 +484,27 @@ package body Surface_Console.Display is
 
    function On_Display return Boolean is (Display_Cap /= Null_Cap);
 
+   ---------------------
+   -- Open_Own_Window --
+   ---------------------
+
+   procedure Open_Own_Window is
+      Window : Rose.Capabilities.Capability;
+   begin
+      if Own_Window /= Null_Cap then
+         return;
+      end if;
+
+      Create_Surface (Window);
+      Own_Window := Window;
+      Surface_Console.Screen.Move_To (Own_Window);
+   exception
+      when E : others =>
+         Text_Console.Serial.Trace
+           ("display: no window for the console: "
+            & Ada.Exceptions.Exception_Message (E));
+   end Open_Own_Window;
+
    ---------
    -- Say --
    ---------
@@ -475,6 +549,15 @@ package body Surface_Console.Display is
       Start_At_Install;
    end Set_Settings;
 
+   ------------------
+   -- Set_Sign_Out --
+   ------------------
+
+   procedure Set_Sign_Out (Signal : Rose.Capabilities.Capability) is
+   begin
+      Sign_Out_Cap := Signal;
+   end Set_Sign_Out;
+
    ----------------
    -- Set_System --
    ----------------
@@ -484,6 +567,30 @@ package body Surface_Console.Display is
       System_Cap := System;
       Start_At_Install;
    end Set_System;
+
+   -------------------
+   -- Set_Text_Mode --
+   -------------------
+
+   procedure Set_Text_Mode (Signal : Rose.Capabilities.Capability) is
+   begin
+      Text_Mode_Cap := Signal;
+   end Set_Text_Mode;
+
+   ---------------------
+   -- Show_Own_Window --
+   ---------------------
+
+   procedure Show_Own_Window (Shown : Boolean) is
+   begin
+      if On_Display then
+         if Shown then
+            Open_Own_Window;
+         else
+            Close_Own_Window;
+         end if;
+      end if;
+   end Show_Own_Window;
 
    ---------------------
    -- Sign_In_Surface --
