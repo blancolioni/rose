@@ -1,7 +1,7 @@
 # 49. Text renderings: JSON lines, with a display form for the console
 
 - **Status:** Accepted
-- **Amended by:** #1403, where the display form shows a moment as short as the clock allows (section 6)
+- **Amended by:** #1403, where the display form shows a moment as short as the clock allows (section 6); #1401, where it shows a moment of 0 as unknown (section 6)
 - **Date:** 2026-11-29
 - **Related:** [ADR 0002](0002-typed-commands-and-directory-caps.md) (text fallback, section 6, and the open question on text rendering), [ADR 0013](0013-typed-streams.md) (the text adapter, section 5), [ADR 0042](0042-configuration-as-a-tree.md) (one spelling for each value, section 3), [ADR 0047](0047-structured-files.md) (value kinds, section 3), [ADR 0048](0048-records-and-views.md) (records, appended fields and the list header, sections 1, 4, 5 and 7), #140 (core stream interfaces and unit types), #1217 (the text adapter), idle#115 (shared types), idle#116 (error types), idle#118 (text renderings)
 
@@ -139,7 +139,7 @@ type Time     is new Word_64    with Unit => "ns", Epoch => "1970-01-01T00:00:00
   - Strings are shown without quotes.
   - Enumeration literals are shown as they are written.
   - A unit type is scaled to three significant figures with its prefix and symbol: `4.0 KiB`, `15 KiB`, `1.5 s`, `250 ms`.
-  - A moment is shown in UTC, as short as the console's clock allows (#1403): `08:13` today, `11-29 08:13` earlier in the year, `2025-11-29` in another year, and `2026-11-29 08:13` when the program showing it has no clock, or one that can't be trusted.
+  - A moment is shown in UTC, as short as the console's clock allows (#1403): `08:13` today, `11-29 08:13` earlier in the year, `2025-11-29` in another year, and `2026-11-29 08:13` when the program showing it has no clock, or one that can't be trusted. A moment of 0, the epoch itself, is `unknown`, since a server without a clock records 0 (ADR 0053, section 4, #1401); the text and JSON forms keep 0.
 - **It is lossy and isn't parsed.** It is petal's presentation, and can change without an ADR. It still has to be computable from the field table alone.
 - **A list that reaches the console unrendered,** such as `cat` of a list file, is rendered canonically by whatever program prints it, unless it is petal.
 
