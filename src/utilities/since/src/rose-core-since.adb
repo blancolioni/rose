@@ -74,8 +74,8 @@ is
       procedure Refuse is
       begin
          raise Rose.Command_Line.Command_Failed with
-           "'" & Text & "' is not a moment in UTC since 1970: give"
-           & " YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ";
+           "'" & Text & "' is not a moment in UTC from 1970 to 2554:"
+           & " give YYYY-MM-DD or YYYY-MM-DDTHH:MM:SSZ";
       end Refuse;
 
       Month_Days : constant array (1 .. 12) of Positive :=
@@ -115,9 +115,20 @@ is
             Refuse;
          end if;
 
-         return (Units.Time (Days_From_Civil (Year, Month, Day)) * 86_400
-                 + Units.Time (Hour * 3_600 + Minute * 60 + Second))
-           * 1_000_000_000;
+         declare
+            Seconds : constant Units.Time :=
+              Units.Time (Days_From_Civil (Year, Month, Day)) * 86_400
+              + Units.Time (Hour * 3_600 + Minute * 60 + Second);
+         begin
+
+            --  Time counts nanoseconds in 64 bits, up to 2554-07-21:
+            --  a later moment would wrap round to an earlier one.
+
+            if Seconds > Units.Time'Last / 1_000_000_000 then
+               Refuse;
+            end if;
+            return Seconds * 1_000_000_000;
+         end;
       end;
    end Moment_Of;
 
