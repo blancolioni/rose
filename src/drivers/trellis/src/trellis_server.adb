@@ -41,6 +41,7 @@ with Trellis_Cursors;
 with Trellis_Cursors.Rose;
 with Trellis_Layout;
 with Trellis_Scripts;
+with Trellis_Sign_In;
 with Trellis_Toolbar;
 with Trellis_Workspaces;
 
@@ -206,6 +207,8 @@ package body Trellis_Server is
      (Item : in out Lock_Object)
       return Rose.Capabilities.Capability;
 
+   overriding procedure Lock (Item : in out Lock_Object);
+
    overriding procedure Unlock (Item : in out Lock_Object);
 
    type Restore_Listener is limited new
@@ -322,7 +325,7 @@ package body Trellis_Server is
    --  The identifiers of the objects in the version that this one took
    --  over from, if it did.
 
-   Format : constant Rose.Words.Word_32 := 8;
+   Format : constant Rose.Words.Word_32 := 9;
    --  The version of trellis's part of the state (ADR 0032):
    --
    --    the Display's identifier
@@ -344,9 +347,13 @@ package body Trellis_Server is
    --    the workspaces, and the one that was shown before the display
    --    locked (from format 6; from format 7, the workspaces as
    --    Trellis_Workspaces.Write_Display writes them, so that the format
-   --    doesn't change with Max_Windows, #1479)
+   --    doesn't change with Max_Windows, #1479; from format 9, the
+   --    workspaces alone, since the lock surface is on none)
    --    the Display_Lock's identifier, the lock surface's window, and
-   --    whether the display is locked (from format 5)
+   --    whether the display is locked (from format 5), and the size that
+   --    Create_Lock_Surface asked for (from format 9; before it, the lock
+   --    surface was a tile on a workspace, and a version that takes over
+   --    from one takes it off, and gives it the root's size, ADR 0067)
    --    the toolbar, as Trellis_Toolbar.Write_Toolbar writes it, and the
    --    toolbar surface that has the keys, or 0 (from format 8; a version
    --    that takes over from an older one starts with an empty toolbar)
@@ -413,14 +420,10 @@ package body Trellis_Server is
    --  each with its windows in order, the master first, one of them
    --  focused, and a layout.
 
-   Before_Lock : Trellis_Workspaces.Workspace_Number := 1;
-   --  The workspace that was shown when the display locked, which is shown
-   --  again when it unlocks. While it is locked, the lock surface's
-   --  workspace is shown.
-
    Relay_Out : Boolean := False;
    --  This version took over from one whose windows were the tiles of a
-   --  tree (before format 6), and lays them out again when it starts.
+   --  tree (before format 6), or whose lock surface was a tile (before
+   --  format 9), and lays them out again when it starts.
 
    Request_Signal : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
@@ -467,13 +470,20 @@ package body Trellis_Server is
 
    Lock_Window : Object_Index := 0;
    --  The window of the lock surface, which Create_Lock_Surface gave, or
-   --  0 if there is none (#507).
+   --  0 if there is none (#507). It is on no workspace and not in the
+   --  toolbar: it is shown only while the display is locked, centred on
+   --  the root, alone over the background (ADR 0067, section 2, #1700).
+
+   Lock_Width  : Rose.Words.Word := 0;
+   Lock_Height : Rose.Words.Word := 0;
+   --  The size that Create_Lock_Surface asked for, which the lock surface
+   --  has, cut to the root (Trellis_Sign_In.Place).
 
    Locked : Boolean := False;
-   --  True from a restore, if there is a lock surface, until the console
-   --  unlocks the display. While it is, the lock surface is the only
-   --  window shown, and it has the keys and the pointer, whatever has the
-   --  focus. Trellis's key bindings do nothing.
+   --  True from a restore, or from Display_Lock's Lock, if there is a lock
+   --  surface, until the console unlocks the display. While it is, the
+   --  lock surface is the only window shown, and it has the keys and the
+   --  pointer, whatever has the focus. Trellis's key bindings do nothing.
 
    function Shown (Index : Window_Index) return Boolean
    is (Used (Index)
@@ -643,12 +653,19 @@ package body Trellis_Server is
    function New_Window
      (In_Toolbar : Boolean := False;
       Width      : Positive := 1;
-      At_End     : Trellis_Toolbar.Toolbar_End := Trellis_Toolbar.Left)
+      At_End     : Trellis_Toolbar.Toolbar_End := Trellis_Toolbar.Left;
+      Sign_In    : Boolean := False)
       return Window_Index;
    --  Lay out a new window, and attach its surface and its events. A tile
    --  goes on the shown workspace, and takes the focus; one In_Toolbar
    --  goes at At_End of the toolbar, Width pixels wide, and doesn't
-   --  (ADR 0058). Raises if there is no room for it.
+   --  (ADR 0058). The lock surface, Sign_In, goes on neither, and is
+   --  Lock_Window from then on (ADR 0067). Raises if there is no room for
+   --  it.
+
+   procedure Lock_Display;
+   --  Lock the display, if it has a lock surface: show only the lock
+   --  surface, and give it every key and the pointer. A grab ends.
 
    procedure Read_Toolbar_Settings;
    --  Read toolbar/edge and toolbar/height from the settings (ADR 0058,
@@ -905,7 +922,7 @@ package body Trellis_Server is
       Height : Rose.Words.Word)
       return Rose.Interfaces.Screens.Surface.Surface_Object'Class
    is
-      pragma Unreferenced (Item, Width, Height);
+      pragma Unreferenced (Item);
       Index : Window_Index;
    begin
       if Lock_Window /= 0 then
@@ -913,8 +930,18 @@ package body Trellis_Server is
            with "the display has a lock surface";
       end if;
 
-      Index := New_Window;
-      Lock_Window := Index;
+      if Width = 0 or else Height = 0 then
+         raise Rose.Interfaces.Objects.Invocation_Error
+           with "a lock surface needs a width and a height";
+      end if;
+
+      --  The size is kept as it was asked for, and cut to the root
+      --  whenever the windows are laid out, so that a larger root gives
+      --  the surface its whole size again (ADR 0067, section 2).
+
+      Lock_Width := Width;
+      Lock_Height := Height;
+      Index := New_Window (Sign_In => True);
       return Rose.Interfaces.Screens.Surface.Client.From_Cap
         (Surfaces (Index).Surface_Cap);
    end Create_Lock_Surface;
@@ -1406,6 +1433,9 @@ package body Trellis_Server is
       Placed    : array (Window_Index) of Boolean := (others => False);
       Fresh     : array (Window_Index) of Boolean := (others => False);
       --  The windows that are new, whose buffers have nothing in them.
+      Sized     : array (Window_Index) of Boolean := (others => False);
+      --  The windows that have an area of their own even when they aren't
+      --  placed: the lock surface.
    begin
       --  The layout has the root without the toolbar's strip (ADR 0058,
       --  section 1), whose surfaces are packed from each end, whichever
@@ -1442,6 +1472,19 @@ package body Trellis_Server is
          end;
       end loop;
 
+      --  The lock surface is on no workspace. Its place is centred on the
+      --  root, at the size it asked for, cut to the root; it keeps that
+      --  place while the display is unlocked, and is shown only while it
+      --  is locked (ADR 0067, section 2).
+
+      if Lock_Window /= 0 and then Used (Lock_Window) then
+         Areas (Lock_Window) :=
+           Trellis_Sign_In.Place
+             (Lock_Width, Lock_Height, Root_Width, Root_Height);
+         Placed (Lock_Window) := Locked;
+         Sized (Lock_Window) := True;
+      end if;
+
       for Position in Windows.Iterate loop
          declare
             Index : constant Window_Index := Window_Maps.Key (Position);
@@ -1454,11 +1497,13 @@ package body Trellis_Server is
             --  its buffer is the root's size until it is placed.
 
             if Placed (Index)
+              or else Sized (Index)
               or else Trellis_Layout.Is_Empty (W.Area)
             then
                declare
                   Area : constant Trellis_Layout.Rectangle :=
-                           (if Placed (Index) then Areas (Index)
+                           (if Placed (Index) or else Sized (Index)
+                            then Areas (Index)
                             else Root_Area);
                   New_Size : constant Boolean :=
                                Area.Width /= W.Area.Width
@@ -1738,6 +1783,37 @@ package body Trellis_Server is
       end;
    end Load_Scripts;
 
+   ----------
+   -- Lock --
+   ----------
+
+   overriding procedure Lock (Item : in out Lock_Object) is
+      pragma Unreferenced (Item);
+   begin
+      if not Locked then
+         Lock_Display;
+      end if;
+   end Lock;
+
+   ------------------
+   -- Lock_Display --
+   ------------------
+
+   procedure Lock_Display is
+   begin
+      if Lock_Window = 0 then
+         return;
+      end if;
+
+      --  A grab ends: after a restore its buttons are long up, and the
+      --  window that has it is no longer shown.
+
+      Locked := True;
+      Grab := 0;
+      Lay_Out;
+      Update_Focus;
+   end Lock_Display;
+
    ----------------
    -- Map_Buffer --
    ----------------
@@ -1870,7 +1946,8 @@ package body Trellis_Server is
    function New_Window
      (In_Toolbar : Boolean := False;
       Width      : Positive := 1;
-      At_End     : Trellis_Toolbar.Toolbar_End := Trellis_Toolbar.Left)
+      At_End     : Trellis_Toolbar.Toolbar_End := Trellis_Toolbar.Left;
+      Sign_In    : Boolean := False)
       return Window_Index
    is
    begin
@@ -1882,13 +1959,16 @@ package body Trellis_Server is
             --  too: the client asked for the surface to use it. A new
             --  toolbar surface goes after the others at its end, and
             --  takes nothing: a clock shouldn't take the keys from the
-            --  terminal being typed in (ADR 0058, section 3). The window
+            --  terminal being typed in (ADR 0058, section 3). The lock
+            --  surface goes on neither (ADR 0067, section 2). The window
             --  has no area yet, so Lay_Out gives it a buffer with no Size
             --  event, and moves the others.
 
             Windows.Insert (Index, (others => <>));
             if In_Toolbar then
                Trellis_Toolbar.Add (Bar, Index, Width, At_End);
+            elsif Sign_In then
+               Lock_Window := Index;
             else
                Trellis_Workspaces.Add (Spaces, Index);
                Toolbar_Keys := 0;
@@ -2149,6 +2229,10 @@ package body Trellis_Server is
    is
       Version   : Rose.Words.Word_32;
       Old_Focus : Object_Index := 0;
+      Before_Lock : Trellis_Workspaces.Workspace_Number := 1;
+      --  Before format 9, the workspace that was shown before the display
+      --  locked, which the lock surface's workspace replaced until it
+      --  unlocked.
 
       procedure Read_Window (Index : Window_Index);
       --  Read the state of window Index, which is used, after its Used
@@ -2302,7 +2386,9 @@ package body Trellis_Server is
 
       if Version >= 7 then
          Trellis_Workspaces.Read_Display (Stream, Spaces);
-         Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
+         if Version <= 8 then
+            Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
+         end if;
       elsif Version = 6 then
          Trellis_Workspaces.Read_Display_6 (Stream, Spaces);
          Trellis_Workspaces.Workspace_Number'Read (Stream, Before_Lock);
@@ -2320,6 +2406,32 @@ package body Trellis_Server is
          Rose.Objects.Capability_Identifier'Read (Stream, Lock_Id);
          Object_Index'Read (Stream, Lock_Window);
          Boolean'Read (Stream, Locked);
+      end if;
+
+      --  From format 9, the lock surface's size; it is on no workspace.
+      --  Before it, the lock surface was a tile: it comes off its
+      --  workspace, with the root's size, and the workspace that was shown
+      --  before the display locked is shown again (ADR 0067, #1700).
+
+      if Version >= 9 then
+         Rose.Words.Word'Read (Stream, Lock_Width);
+         Rose.Words.Word'Read (Stream, Lock_Height);
+         if Lock_Window /= 0
+           and then (not Used (Lock_Window)
+                     or else Trellis_Workspaces.Contains
+                               (Spaces, Lock_Window))
+         then
+            raise Rose.Replacement.Bad_State
+              with "trellis: bad lock window";
+         end if;
+      elsif Lock_Window /= 0 then
+         Lock_Width := Rose.Words.Word'Last;
+         Lock_Height := Rose.Words.Word'Last;
+         Trellis_Workspaces.Remove (Spaces, Lock_Window);
+         if Locked then
+            Trellis_Workspaces.View (Spaces, Before_Lock);
+         end if;
+         Relay_Out := True;
       end if;
 
       --  From format 8, the toolbar (ADR 0058, section 4). Its windows are
@@ -2495,14 +2607,11 @@ package body Trellis_Server is
       end if;
 
       --  Without its lock surface, the display no longer locks, and the
-      --  workspace that was shown before it locked is shown again.
+      --  windows are shown again.
 
       if Lock_Window = Window_Of (Item.Index) then
          Lock_Window := 0;
-         if Locked then
-            Locked := False;
-            Trellis_Workspaces.View (Spaces, Before_Lock);
-         end if;
+         Locked := False;
       end if;
 
       Lay_Out;
@@ -2567,24 +2676,9 @@ package body Trellis_Server is
    begin
 
       --  With a lock surface, the display locks at every restore, before
-      --  it gives out any key (ADR 0018, section 5, #507), and shows the
-      --  lock surface's workspace until it unlocks (#1474). A grab from
-      --  before the checkpoint ends: its buttons are long up.
+      --  it gives out any key (ADR 0018, section 5, #507).
 
-      if Lock_Window = 0 then
-         return;
-      end if;
-
-      if not Locked then
-         Before_Lock := Trellis_Workspaces.Shown (Spaces);
-         Trellis_Workspaces.View
-           (Spaces, Trellis_Workspaces.Workspace_Of (Spaces, Lock_Window));
-      end if;
-
-      Locked := True;
-      Grab := 0;
-      Lay_Out;
-      Update_Focus;
+      Lock_Display;
    end Restored;
 
    ----------------
@@ -2855,7 +2949,6 @@ package body Trellis_Server is
       end if;
 
       Locked := False;
-      Trellis_Workspaces.View (Spaces, Before_Lock);
       Lay_Out;
       Update_Focus;
    end Unlock;
@@ -3025,11 +3118,12 @@ package body Trellis_Server is
       Object_Index'Write (Stream, Trellis_Workspaces.Focused (Spaces));
       Boolean'Write (Stream, Root_Focused);
       Trellis_Workspaces.Write_Display (Stream, Spaces);
-      Trellis_Workspaces.Workspace_Number'Write (Stream, Before_Lock);
       Rose.Objects.Capability_Identifier'Write
         (Stream, Lock_Server.Identifier_Of (Context, The_Lock'Access));
       Object_Index'Write (Stream, Lock_Window);
       Boolean'Write (Stream, Locked);
+      Rose.Words.Word'Write (Stream, Lock_Width);
+      Rose.Words.Word'Write (Stream, Lock_Height);
       Trellis_Toolbar.Write_Toolbar (Stream, Bar);
       Object_Index'Write (Stream, Toolbar_Keys);
 

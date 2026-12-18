@@ -81,10 +81,13 @@ command Rose.Core.Trellis : Caps.Create_Endpoint, Caps.Create_Signal,
 
           A display with a lock surface, which Display_Lock's
           Create_Lock_Surface gives, locks at every restore (ADR 0018,
-          #507), before it gives out any key: it shows only the lock
-          surface, on its workspace, and gives it every key and the
-          pointer, whatever has the focus, until Display_Lock's Unlock,
-          which shows the workspace that was shown before. Its key
+          #507), before it gives out any key, and when Display_Lock's
+          Lock is called (ADR 0067): it shows only the lock surface,
+          centred over the background at the size it was asked for, cut
+          to the root, with no tiles and no toolbar, and gives it every
+          key and the pointer, whatever has the focus, until
+          Display_Lock's Unlock. The lock surface is on no workspace,
+          and isn't shown while the display is unlocked. Its key
           bindings do nothing while it is locked.
 
           The background is drawn from the Settings tree, if it is

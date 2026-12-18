@@ -22,4 +22,8 @@ settings/toolbar/edge is top, and settings/toolbar/height is 32: the
 toolbar, while it holds anything, is a strip 32 pixels high along the
 top of the display (ADR 0058).
 
+settings/sign-in/width is 480, and settings/sign-in/height is 240: the
+surface where someone signs in is 480 by 240 pixels, centred over the
+background, or the display's size if that is smaller (ADR 0067).
+
 These are the same for everyone, and nobody can change them here.
