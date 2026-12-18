@@ -13,8 +13,19 @@ echo == jobs-cancel
 ping -c 60 127.0.0.1 &
 cancel ping
 echo after-cancel
+echo == jobs-pipeline
+ping -c 3 127.0.0.1 | cat &pinged
+jobs
+wait pinged
+echo == jobs-pipeline-closed
+ping -c 3 127.0.0.1 | echo closed early &early
+wait early
+echo == jobs-pipeline-cancel
+ping -c 60 127.0.0.1 | cat &long
+cancel long
+echo after-pipeline-cancel
 echo == jobs-refused
 cat &
-echo a | cat &
+cat | cat &
 echo == terminal
 terminal

@@ -24,11 +24,13 @@ package Stage_Runner is
    --       this call fails with the same error. Then stage ends.
    --
    --  For a background job, petal makes no third call. Stage reports the
-   --  end instead, by calling the cap it was given with three words: the
-   --  command's first word, the length of its message, and 1 if the call
-   --  to the command itself failed, or 0. A message is lent read-only, as
-   --  the call's buffer. Stage ends when petal replies, or if the call
-   --  fails.
+   --  end instead, by calling the cap it was given with four words: the
+   --  command's first word, the length of its message, 1 if the call to
+   --  the command itself failed, or 0, and 1 if the last cap to release
+   --  was already gone, as for petal's Wait, or 0. A stage of a pipeline
+   --  in the background reports its end this way too (#1723). A message
+   --  is lent read-only, as the call's buffer. Stage ends when petal
+   --  replies, or if the call fails.
    --
    --  A first call without a command endpoint is not from petal: it fails,
    --  with a message.
