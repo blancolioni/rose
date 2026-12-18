@@ -86,10 +86,13 @@ package body Init.Run is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
-      Auth            : Rose.Capabilities.Capability)
+      Auth            : Rose.Capabilities.Capability;
+      System          : Rose.Capabilities.Capability)
      with No_Inline;
    --  Launch the lock process with Console_Lock_Cap, if the installer
    --  took the console's lock, and set Lock_Control (ADR 0018, #507).
+   --  System is the system directory, whose library the lock binds
+   --  login's library roles from (ADR 0067).
 
    procedure Run_Init (Install : Boolean) is
       use Rose.Capabilities, Rose.Words;
@@ -1301,6 +1304,10 @@ package body Init.Run is
       --  The system directory goes to the console too, which binds
       --  trellis's library role from its library entry at each
       --  Ctrl+Alt+D, whether or not anyone is signed in (ADR 0062, #1523).
+      --  With the display server, the settings and the system directory,
+      --  the console moves onto the display server, so that the sign-in
+      --  after the install is on the display (ADR 0067, section 1): before
+      --  the lock process and the supervisor are launched below.
 
       Init.Library.Give_System_Directory
         (Surface_Console => Session_Console_Cap,
@@ -1426,7 +1433,8 @@ package body Init.Run is
       --  session.
 
       Start_Console_Lock
-        (Find_Cap, Create_Endpoint_Cap, Commands_Cap, Auth_Cap);
+        (Find_Cap, Create_Endpoint_Cap, Commands_Cap, Auth_Cap,
+         System_Directory_Cap);
 
       Init.Calls.Send_String
         (Console_Stream_Cap, "launching the console supervisor" & NL);
@@ -1495,7 +1503,8 @@ package body Init.Run is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
-      Auth            : Rose.Capabilities.Capability)
+      Auth            : Rose.Capabilities.Capability;
+      System          : Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
    begin
@@ -1512,6 +1521,7 @@ package body Init.Run is
          Timer           => Init.Boot.Timer_Interface_Cap,
          Console_Lock    => Console_Lock_Cap,
          Auth            => Auth,
+         System          => System,
          Control         => Lock_Control)
       then
          Init.Calls.Send_String

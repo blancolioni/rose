@@ -81,6 +81,14 @@ package body Surface_Console.Display is
    Request_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The console's signal cap for Ctrl+Alt+Return (#586).
 
+   Started : Boolean := False;
+   --  True once the console has moved onto the display server at install
+   --  (ADR 0067, section 1), or tried to.
+
+   procedure Start_At_Install;
+   --  Move onto the display server, once, as soon as the console has the
+   --  display server, the settings and the system directory.
+
    procedure Enter;
    --  Launch trellis on the screen's surface, and move onto a surface of
    --  its.
@@ -392,6 +400,31 @@ package body Surface_Console.Display is
       Text_Console.Serial.Trace ("display: off");
    end Leave;
 
+   ----------
+   -- Lock --
+   ----------
+
+   procedure Lock is
+   begin
+      if Lock_Cap /= Null_Cap and then Sign_In_Cap /= Null_Cap then
+         declare
+            Lock : Rose.Interfaces.Screens.Display_Lock.Client
+              .Display_Lock_Client :=
+                Rose.Interfaces.Screens.Display_Lock.Client.From_Cap
+                  (Lock_Cap);
+         begin
+            Lock.Lock;
+         exception
+            when others =>
+
+               --  Trellis has failed: the console is moved back to the
+               --  screen when it leaves the display.
+
+               null;
+         end;
+      end if;
+   end Lock;
+
    ----------------
    -- On_Display --
    ----------------
@@ -429,6 +462,7 @@ package body Surface_Console.Display is
    begin
       Server_Cap := Server;
       Service_Cap := Cap_Set_Service;
+      Start_At_Install;
    end Set_Server;
 
    ------------------
@@ -438,6 +472,7 @@ package body Surface_Console.Display is
    procedure Set_Settings (Settings : Rose.Capabilities.Capability) is
    begin
       Settings_Cap := Settings;
+      Start_At_Install;
    end Set_Settings;
 
    ----------------
@@ -447,6 +482,7 @@ package body Surface_Console.Display is
    procedure Set_System (System : Rose.Capabilities.Capability) is
    begin
       System_Cap := System;
+      Start_At_Install;
    end Set_System;
 
    ---------------------
@@ -455,6 +491,29 @@ package body Surface_Console.Display is
 
    function Sign_In_Surface return Rose.Capabilities.Capability
    is (Sign_In_Cap);
+
+   ----------------------
+   -- Start_At_Install --
+   ----------------------
+
+   procedure Start_At_Install is
+   begin
+      if Started
+        or else Server_Cap = Null_Cap
+        or else Settings_Cap = Null_Cap
+        or else System_Cap = Null_Cap
+      then
+         return;
+      end if;
+
+      --  Once only: after a Ctrl+Alt+D back to the screen, the console
+      --  stays there. A restore comes back in the mode that was saved.
+
+      Started := True;
+      if not On_Display then
+         Enter;
+      end if;
+   end Start_At_Install;
 
    ------------
    -- Toggle --

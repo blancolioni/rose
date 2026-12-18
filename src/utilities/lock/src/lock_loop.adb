@@ -1,3 +1,4 @@
+with Rose.Libraries;
 with Rose.Server;
 with Rose.System_Calls.Own_Bank;
 with Rose.Timer_Waits;
@@ -10,6 +11,7 @@ with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Screens.Console_Lock.Client;
 with Rose.Interfaces.Screens.Session_Lock.Server;
+with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Terminal;
 with Rose.Interfaces.Time.Timer.Client;
 
@@ -35,6 +37,10 @@ package body Lock_Loop is
    Timer_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap  : Rose.Capabilities.Capability := 0;
    --  Passed on to login.
+
+   System_Cap          : Rose.Capabilities.Capability := 0;
+   --  The system directory, a Fixed_Directory, from whose library entry
+   --  login's library roles are bound at each launch (ADR 0062).
 
    User_Name : String (1 .. 64);
    Name_Last : Natural := 0;
@@ -103,9 +109,11 @@ package body Lock_Loop is
       Commands : Rose.Capabilities.Capability;
       Timer    : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
+      System   : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
    is
    begin
+      System_Cap := System;
       Rose.Interfaces.Screens.Console_Lock.Client.Open (Console_Lock, Lock);
       Rose.Interfaces.Commands.Lookup.Client.Open
         (Lock_Loop.Commands, Commands);
@@ -182,17 +190,57 @@ package body Lock_Loop is
       Endpoint : constant Rose.Capabilities.Capability :=
                    Launcher.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
       User     : Rose.Capabilities.Capability;
+
+      Html_Library    : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+      Package_Library : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+      Sign_In         : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+      --  Login's library roles, bound as petal would (ADR 0062, section
+      --  3), and the console's sign-in surface, or null in console mode
+      --  (ADR 0067, section 3). Each is lock's to delete once login has
+      --  its own.
+
+      procedure Delete (Cap : in out Rose.Capabilities.Capability);
+      --  Delete Cap, unless it is null.
+
+      ------------
+      -- Delete --
+      ------------
+
+      procedure Delete (Cap : in out Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+            Cap := Rose.Capabilities.Null_Capability;
+         end if;
+      end Delete;
+
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return False;
       end if;
 
+      --  The sign-in surface is asked for at each launch: the console may
+      --  have moved onto the display server, or off it, since the last.
+
+      Html_Library :=
+        Rose.Libraries.Library_Directory (System_Cap, "UI.Html");
+      Package_Library :=
+        Rose.Libraries.Library_Directory (System_Cap, "Rose.Core");
+      declare
+         Surface : constant Rose.Interfaces.Screens.Surface
+           .Surface_Object'Class :=
+             Rose.Interfaces.Screens.Console_Lock.Client.Sign_In_Surface
+               (Console_Lock);
+      begin
+         Sign_In := Surface.Surface_Cap;
+      end;
+
       --  Login is launched against this process's own bank, so it ends
       --  with the lock. The call completes with the User interface of the
       --  user who gave the password, which the lock doesn't need.
-
-      --  Without the sign-in surface, login asks at the terminal; the
-      --  surface and login's libraries are given from #1703 (ADR 0067).
 
       Rose.Core.Login_Client.Call
         (Endpoint        => Endpoint,
@@ -201,13 +249,16 @@ package body Lock_Loop is
          Create_Signal   => Rose.System_Calls.Create_Signal_Capability,
          Handle_Signal   => Rose.System_Calls.Handle_Signal_Capability,
          Timer_Service   => Timer_Interface_Cap,
-         Html_Library    => Rose.Capabilities.Null_Capability,
-         Package_Library => Rose.Capabilities.Null_Capability,
+         Html_Library    => Html_Library,
+         Package_Library => Package_Library,
          Auth            => Auth_Interface_Cap,
          User_Name       => User_Name (1 .. Name_Last),
-         Sign_In         => Rose.Capabilities.Null_Capability,
+         Sign_In         => Sign_In,
          User            => User);
       Rose.System_Calls.Delete_Cap (Endpoint);
+      Delete (Html_Library);
+      Delete (Package_Library);
+      Delete (Sign_In);
 
       if User = Rose.Capabilities.Null_Capability then
          return False;
@@ -219,6 +270,9 @@ package body Lock_Loop is
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          Rose.System_Calls.Delete_Cap (Endpoint);
+         Delete (Html_Library);
+         Delete (Package_Library);
+         Delete (Sign_In);
          return False;
    end Run_Login;
 
