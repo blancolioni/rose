@@ -43,9 +43,11 @@ package Rose.Drawing.Text is
       Foreground : Pixel;
       Background : Pixel);
    --  Draw the character Code, a Unicode code point, in its cell (#742).
-   --  A code point in Latin-1 is drawn as Draw_Character draws it. The
-   --  font has no glyphs past Latin-1, so any other code point is drawn
-   --  as an empty box, the font's replacement glyph.
+   --  A code point in Latin-1 is drawn as Draw_Character draws it, and
+   --  one past it with the font's glyph for it, if the font has one:
+   --  Spleen has Latin Extended-A, Cyrillic, some Greek, box drawing,
+   --  blocks, Braille and some symbols, such as the euro sign. Any other
+   --  code point is drawn as an empty box, the replacement glyph.
 
    procedure Scroll_Up
      (Target     : Bitmap;
