@@ -17,9 +17,12 @@ interface Processes.Exec : Processes.Launch is
    procedure Set_Standard_Output (Output : interface Streams.Writer);
 
    --  Install a new version of the program installed as Name, on the
-   --  update boot (ADR 0031, #829). If the image is the same as the
-   --  installed version's, and neither has install caps, nothing is
-   --  installed, and the result is the installed version's Launch.
+   --  update boot (ADR 0031, #829). With null Install_Caps, the new
+   --  version has the installed version's install caps, which move to it,
+   --  so that the new version of a driver has the caps it was installed
+   --  with (#1094). If the image is the same as the installed version's,
+   --  and Install_Caps is null, nothing is installed, and the result is
+   --  the installed version's Launch.
    --  Otherwise the new version is installed, and the old one is
    --  retired: its pages stay while processes run it, because they map
    --  them, and are freed when the last one ends (#875). Its launch caps

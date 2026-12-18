@@ -30,7 +30,8 @@ package Restore.Installer is
       Requires_Network_Device,
       Provides_Network,
       Requires_Network,
-      Provides_Resolver);
+      Provides_Resolver,
+      Is_Command);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -87,6 +88,14 @@ package Restore.Installer is
    --  as dns is. Provides_Resolver: the program is dns, which publishes
    --  Network.Resolver, which init gets (#300).
 
+   --  Is_Command: with the action launch, the program is a command, which
+   --  the install launches with Launch_Command and a launch call that
+   --  gives it the cap set server's Constructor as Caps.Cap_Set_Service.
+   --  Its first result is the interface that a Provides_ flag names,
+   --  in place of the one that it publishes. The update boot installs it
+   --  again, so that a replaceable one is replaced with its new version
+   --  (#1094). It must come after the cap set server in the list.
+
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 
    procedure Install
@@ -104,8 +113,10 @@ package Restore.Installer is
    --  programs of the install list in File_System again, in
    --  the restored exec, with Exec.Update, and replace their entries in
    --  the restored command registry. The restored processes must be
-   --  running. Launched programs are persistent, and are left as they
-   --  are. File and directory are installed again too: every directory
+   --  running. Launched programs are persistent: a launched command
+   --  (Is_Command) is installed again, but not added to the registry, so
+   --  that it can be replaced below (#1094), and the others are left as
+   --  they are. File and directory are installed again too: every directory
    --  process holds their launch caps, which launch the newest version
    --  once the old one is retired (#902). Then each restored server that
    --  implements Replaceable is replaced with the new version of its

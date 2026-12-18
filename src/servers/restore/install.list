@@ -28,16 +28,23 @@
 
 exec               drivers  launch
 
-# The PS/2 controller's driver comes first, because the console reads
-# its keyboard. It writes nothing, so it doesn't need the persistent
-# console. It drives the mouse too (#588).
+# The cap sets of persistent processes, which a restore keeps (#825). It
+# writes nothing (#1310). It comes before every launched command, which is
+# given its Constructor to hand its caps over to a new version (#1094).
+
+caps               drivers  launch  provides_cap_sets
+
+# The PS/2 controller's driver comes before the console, because the
+# console reads its keyboard. It writes nothing, so it doesn't need the
+# persistent console. It drives the mouse too (#588).
 
 ps2                drivers  launch  provides_keyboard_interface
 
 # With a framebuffer, the screen driver holds it, and the keys and the
-# mouse go to the screen (ADR 0022, #582, #653, #588).
+# mouse go to the screen (ADR 0022, #582, #653, #588). It is a command,
+# which an update replaces with its new version (#1094).
 
-screen             drivers  launch  requires_framebuffer requires_input_controller provides_screen
+screen             drivers  launch  requires_framebuffer requires_input_controller provides_screen is_command
 
 # The persistent console is the terminal (#454): it draws what it is
 # written, and its line discipline reads the keyboard. It comes straight
@@ -54,11 +61,6 @@ command            drivers  launch
 # (ADR 0020).
 
 clock              drivers  launch  provides_clock
-
-# The cap sets of persistent processes, which a restore keeps (#825). It
-# writes nothing (#1310).
-
-caps               drivers  launch  provides_cap_sets
 
 # QEMU's virtio network card (#295). It writes to the console only on a
 # test install, or when the card won't start. Without a card, it serves a
