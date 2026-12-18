@@ -227,11 +227,32 @@ begin
       Check ("a code point in Latin-1 is drawn from the font",
              Row_Bits (16 + 2) = 16#7C#
              and then Row_Bits (16 + 6) = 16#FE#);
+      Draw_Code_Point (Target, 0, 0, 16#142#, 1, 2);
+      Check ("l with a stroke is drawn from Spleen's glyph",
+             Row_Bits (4) = 16#34# and then Row_Bits (5) = 16#3C#
+             and then Row_Bits (11) = 16#1C# and then Row_Bits (12) = 0);
       Draw_Code_Point (Target, 0, 0, 16#3A9#, 1, 2);
-      Check ("a code point past Latin-1 is drawn as an empty box",
+      Check ("omega is drawn from Spleen's glyph",
+             Row_Bits (2) = 16#38# and then Row_Bits (3) = 16#6C#
+             and then Row_Bits (11) = 16#EE# and then Row_Bits (12) = 0);
+      Draw_Code_Point (Target, 0, 0, 16#20AC#, 1, 2);
+      Check ("the euro sign is drawn from Spleen's glyph",
+             Row_Bits (3) = 16#1C# and then Row_Bits (6) = 16#F8#
+             and then Row_Bits (10) = 16#36# and then Row_Bits (12) = 0);
+      Draw_Code_Point (Target, 0, 0, 16#100#, 1, 2);
+      Check ("the first glyph past Latin-1 is found",
+             Row_Bits (1) = 16#7C# and then Row_Bits (7) = 16#FE#);
+      Draw_Code_Point (Target, 0, 0, 16#E0B3#, 1, 2);
+      Check ("the last glyph in the font is found",
+             Row_Bits (0) = 16#01# and then Row_Bits (7) = 16#C0#);
+      Draw_Code_Point (Target, 0, 0, 16#4E00#, 1, 2);
+      Check ("a code point the font has no glyph for is an empty box",
              Row_Bits (2) = 16#7E# and then Row_Bits (5) = 16#42#
              and then Row_Bits (11) = 16#7E# and then Row_Bits (13) = 0
              and then Get (Target, 3, 5) = 2);
+      Draw_Code_Point (Target, 0, 0, 16#10FFFF#, 1, 2);
+      Check ("the last code point is an empty box",
+             Row_Bits (2) = 16#7E# and then Row_Bits (11) = 16#7E#);
 
       Pixels := (others => 0);
       Draw_Character (Target, 0, 1, 'A', 1, 2);

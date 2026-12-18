@@ -245,14 +245,13 @@ type_text "echo on-scr""een
 "
 wait_for "^on-screen" 20 || fail "the console on the screen"
 
-# The console decodes what is written as UTF-8 (#742): é is in the font,
-# and €, ł and Ω, past Latin-1, are drawn as an empty box, which
-# fb-text.py writes as U+FFFD.
+# The console decodes what is written as UTF-8 (#742), and Spleen has
+# glyphs for all four: é in Latin-1, and €, ł and Ω past it.
 echo "Writing UTF-8 to the console on the screen"
 type_text "cat //library/rose-core-tests/boot-checks/utf8
 "
-wait_for "^utf8: é � � �" 20 \
-    || { screen | grep "utf8"; fail "the screen did not show é, and a box for € ł Ω"; }
+wait_for "^utf8: é € ł Ω" 20 \
+    || { screen | grep "utf8"; fail "the screen did not show é € ł Ω"; }
 
 echo "Running the self tests"
 type_text "clear

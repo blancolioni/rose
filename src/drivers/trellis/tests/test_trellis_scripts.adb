@@ -88,6 +88,9 @@ procedure Test_Trellis_Scripts is
    function Read_File (Path : String) return String;
 
    procedure Test_Failed_Loads;
+   procedure Test_Fixed_Chords;
+   --  The chords no script binds (ADR 0068, section 5) act with a keys
+   --  that passes every key, with one that fails, and never call onKey.
    procedure Test_Installed_Keys;
    procedure Test_Installed_Layouts;
    procedure Test_Long_Names;
@@ -293,6 +296,73 @@ procedure Test_Trellis_Scripts is
       Check ("the handle loaded before still stays",
              Is_Loaded and then Image (Layouts (1)) = "kept");
    end Test_Failed_Loads;
+
+   -----------------------
+   -- Test_Fixed_Chords --
+   -----------------------
+
+   procedure Test_Fixed_Chords is
+      D      : constant Display := Display_Of (2);
+      Loaded : Boolean;
+      Result : Key_Result;
+
+      function Gives (Kind : Action_Kind) return Boolean
+      is (Result.Count = 1 and then Result.Actions (1).Kind = Kind
+          and then not Result.Pass);
+
+      procedure Check_Fixed (Name : String);
+      --  Check the three chords, and that nothing was reported.
+
+      -----------------
+      -- Check_Fixed --
+      -----------------
+
+      procedure Check_Fixed (Name : String) is
+      begin
+         Reports := 0;
+         On_Key (D, Character'Pos ('q'), Chord, Result);
+         Check (Name & ": Ctrl+Alt+Q reloads", Gives (Reload));
+         On_Key (D, Character'Pos ('Q'), Chord + Shift, Result);
+         Check (Name & ": Shift+Ctrl+Alt+Q signs out", Gives (Sign_Out));
+         On_Key (D, 17, Chord + Shift, Result);
+         Check (Name & ": Shift+Ctrl+Alt+Q, as its control code, signs out",
+                Gives (Sign_Out));
+         On_Key (D, 4, Chord, Result);
+         Check (Name & ": Ctrl+Alt+D, as its control code, is text mode",
+                Gives (Text_Mode));
+         Check (Name & ": onKey isn't called for them", Reports = 0);
+      end Check_Fixed;
+
+   begin
+      Load_Text
+        ("module PassKeys where" & LF & Header
+         & "onKey :: Env -> Int -> Int -> [Action]" & LF
+         & "onKey env key mods = [Pass]" & LF
+         & "hostKeys :: Host.OnKey" & LF
+         & "hostKeys = keys onKey" & LF
+         & "foreign export skit ""onKey"" hostKeys :: Host.OnKey" & LF,
+         Loaded);
+      Check ("a keys that passes every key loads", Loaded);
+      On_Key (D, Rose.Keys.Down, Chord, Result);
+      Check ("it passes Ctrl+Alt+Down",
+             Result.Count = 0 and then Result.Pass);
+      Check_Fixed ("passing keys");
+
+      Load_Text
+        ("module FailKeys where" & LF & Header
+         & "onKey :: Env -> Int -> Int -> [Action]" & LF
+         & "onKey env key mods = error ""no keys""" & LF
+         & "hostKeys :: Host.OnKey" & LF
+         & "hostKeys = keys onKey" & LF
+         & "foreign export skit ""onKey"" hostKeys :: Host.OnKey" & LF,
+         Loaded);
+      Check ("a keys that fails loads", Loaded);
+      Reports := 0;
+      On_Key (D, Rose.Keys.Down, Chord, Result);
+      Check ("it fails for Ctrl+Alt+Down",
+             Result.Count = 0 and then not Result.Pass and then Reports > 0);
+      Check_Fixed ("failing keys");
+   end Test_Fixed_Chords;
 
    -------------------------
    -- Test_Installed_Keys --
@@ -563,6 +633,10 @@ procedure Test_Trellis_Scripts is
       Check ("the built-in keys without one",
              Result.Count = 1 and then Result.Actions (1).Kind = Focus_Next
              and then not Result.Pass);
+      On_Key (D, Character'Pos ('q'), Chord, Result);
+      Check ("Ctrl+Alt+Q reloads without one",
+             Result.Count = 1 and then Result.Actions (1).Kind = Reload
+             and then not Result.Pass);
       On_Key (D, Character'Pos ('x'), Chord, Result);
       Check ("a chord bound to nothing passes",
              Result.Count = 0 and then Result.Pass);
@@ -602,7 +676,7 @@ procedure Test_Trellis_Scripts is
          & "  | key == 1 = [(1, """", 0), (99, """", 0)]" & LF
          & "  | key == 2 = [(1, """", forever 0)]" & LF
          & "  | key == 3 = replicate 17 (1, """", 0)" & LF
-         & "  | key == 4 = [(1, """", 0), (16, """", 0)]" & LF
+         & "  | key == 11 = [(1, """", 0), (16, """", 0)]" & LF
          & "  | key == 5 = [(7, """", 10)]" & LF
          & "  | key == 6 = []" & LF
          & "  | key == 7 = [(10, ""a_name_that_is_too_long"", 0)]" & LF
@@ -632,7 +706,7 @@ procedure Test_Trellis_Scripts is
       On_Key (D, 3, Chord, Result);
       Check ("more than Max_Actions actions is an error",
              Result.Count = 0 and then not Result.Pass);
-      On_Key (D, 4, Chord, Result);
+      On_Key (D, 11, Chord, Result);
       Check ("an action and a pass",
              Result.Count = 1 and then Result.Pass);
       On_Key (D, 5, Chord, Result);
@@ -701,6 +775,7 @@ begin
    Test_Looping;
    Test_Failed_Loads;
    Test_On_Key_Failures;
+   Test_Fixed_Chords;
    Test_Long_Names;
 
    Set_Layout_Names (Read_File (Settings & "layouts"));

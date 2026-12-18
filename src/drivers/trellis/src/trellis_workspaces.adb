@@ -288,6 +288,38 @@ package body Trellis_Workspaces is
       return (others => <>);
    end Find;
 
+   ------------------
+   -- Fixed_Action --
+   ------------------
+
+   function Fixed_Action
+     (Code  : Rose.Words.Word_32;
+      State : Rose.Words.Word_32)
+      return Action
+   is
+      Chord   : constant Rose.Words.Word_32 :=
+                  Rose.Keys.Control + Rose.Keys.Alt;
+      Shifted : constant Boolean := (State and Rose.Keys.Shift) /= 0;
+
+      function Is_Letter (Letter : Character) return Boolean
+      is (Code = Character'Pos (Letter)
+          or else Code = Character'Pos (Letter) - 32
+          or else Code = Character'Pos (Letter) mod 32);
+      --  True if Code is Letter, in either case, or as Control makes it.
+
+   begin
+      if (State and Chord) /= Chord then
+         return (Kind => No_Action, others => <>);
+      elsif Is_Letter ('q') then
+         return (Kind   => (if Shifted then Sign_Out else Reload),
+                 others => <>);
+      elsif Is_Letter ('d') then
+         return (Kind => Text_Mode, others => <>);
+      else
+         return (Kind => No_Action, others => <>);
+      end if;
+   end Fixed_Action;
+
    -----------
    -- Focus --
    -----------
@@ -437,6 +469,14 @@ package body Trellis_Workspaces is
          return Simple (No_Action);
       end if;
 
+      declare
+         Fixed : constant Action := Fixed_Action (Code, State);
+      begin
+         if Fixed.Kind /= No_Action then
+            return Fixed;
+         end if;
+      end;
+
       if Code = Rose.Keys.Down then
          return Simple (if Shifted then Swap_Next else Focus_Next);
       elsif Code = Rose.Keys.Up then
@@ -451,10 +491,6 @@ package body Trellis_Workspaces is
          return Adjust_Ratio (Ratio_Step);
       elsif Is_Letter ('w') then
          return Simple (Close);
-      elsif Is_Letter ('q') then
-         return Simple (if Shifted then Sign_Out else Reload);
-      elsif Is_Letter ('d') then
-         return Simple (Text_Mode);
       end if;
 
       for Number in Workspace_Number loop

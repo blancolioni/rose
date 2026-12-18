@@ -6,6 +6,8 @@ spleen-8x16.bdf (https://github.com/fcambus/spleen), and writes the spec of
 Rose.Drawing.Text.Font to standard output: a glyph for each Latin-1
 character, as 16 rows of 8 pixels, bit 7 the leftmost.  A character the
 font has no glyph for, such as a control character, has an empty glyph.
+The font's glyphs past Latin-1 follow in a table of their own, in order of
+code point, for Rose.Drawing.Text.Draw_Code_Point to search (#742).
 
 Usage: bdf-to-ada.py FONT.bdf > rose-drawing-text-font.ads
 
@@ -44,7 +46,7 @@ def main():
         elif key == "BITMAP":
             bitmap = []
         elif key == "ENDCHAR":
-            if encoding is not None and 0 <= encoding < 256:
+            if encoding is not None and 0 <= encoding <= 0x10FFFF:
                 glyphs[encoding] = place(box, bbx, bitmap)
             encoding = bbx = bitmap = None
         elif bitmap is not None:
@@ -103,14 +105,35 @@ package Rose.Drawing.Text.Font is
         entries.append("Character'Val (%d) =>\n          (%s)"
                        % (code, wrap(rows)))
     out.write("       (" + ",\n        ".join(entries))
-    out.write(",\n        others => (others => 0));\n\n"
+    out.write(",\n        others => (others => 0));\n")
+
+    extra = sorted(code for code in glyphs if code > 255)
+    out.write("""
+   --  The font's glyphs past Latin-1, in order of code point, so that
+   --  Rose.Drawing.Text.Draw_Code_Point can find one by binary search
+   --  (#742). A code point that isn't here has no glyph in the font.
+
+   type Extra_Glyph is record
+      Code  : Natural;
+      Shape : Glyph;
+   end record;
+
+   type Extra_Glyph_Array is array (Positive range <>) of Extra_Glyph;
+
+   Extra_Glyphs : constant Extra_Glyph_Array (1 .. %d) :=
+""" % len(extra))
+    entries = []
+    for code in extra:
+        entries.append("(16#%04X#,\n         (%s))"
+                       % (code, wrap(glyphs[code], "          ")))
+    out.write("       (" + ",\n        ".join(entries) + ");\n\n"
               "end Rose.Drawing.Text.Font;\n")
 
 
-def wrap(rows):
+def wrap(rows, indent="           "):
     """The 16 rows, eight to a line."""
     cells = ["16#%02X#" % r for r in rows]
-    return ", ".join(cells[:8]) + ",\n           " + ", ".join(cells[8:])
+    return ", ".join(cells[:8]) + ",\n" + indent + ", ".join(cells[8:])
 
 
 if __name__ == "__main__":

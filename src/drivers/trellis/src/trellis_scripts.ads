@@ -140,7 +140,9 @@ package Trellis_Scripts is
       State  : Rose.Words.Word_32;
       Result : out Key_Result);
    --  The actions of the key Code with the modifiers State (Rose.Keys).
-   --  A key without both Control and Alt passes. The export onKey is
+   --  A key without both Control and Alt passes. A fixed chord
+   --  (Trellis_Workspaces.Fixed_Action, ADR 0068, section 5) gives its
+   --  action, and nothing else is asked. Otherwise the export onKey is
    --  called with the shown workspace's parameters, its number, its
    --  layout's name, its window count and its focused window, then Code
    --  and State, if the handle in use has it, and the built-in bindings

@@ -55,10 +55,36 @@ package body Rose.Drawing.Text is
       if Code <= Character'Pos (Character'Last) then
          Draw_Character (Target, Column, Row, Character'Val (Code),
                          Foreground, Background);
-      else
-         Draw_Glyph (Target, Column, Row, Replacement,
-                     Foreground, Background);
+         return;
       end if;
+
+      --  Font.Extra_Glyphs is in order of code point.
+
+      declare
+         Low  : Positive := Font.Extra_Glyphs'First;
+         High : Natural := Font.Extra_Glyphs'Last;
+      begin
+         while Low <= High loop
+            declare
+               Middle : constant Positive := (Low + High) / 2;
+               Item   : Font.Extra_Glyph renames
+                          Font.Extra_Glyphs (Middle);
+            begin
+               if Item.Code = Code then
+                  Draw_Glyph (Target, Column, Row, Item.Shape,
+                              Foreground, Background);
+                  return;
+               elsif Item.Code < Code then
+                  Low := Middle + 1;
+               else
+                  High := Middle - 1;
+               end if;
+            end;
+         end loop;
+      end;
+
+      Draw_Glyph (Target, Column, Row, Replacement,
+                  Foreground, Background);
    end Draw_Code_Point;
 
    ----------------

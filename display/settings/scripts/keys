@@ -3,6 +3,10 @@
 -- as Rose.Keys gives them, and does the actions it gives back. A key it
 -- gives nothing for goes to the focused window, as one that gives Pass
 -- does.
+--
+-- Shift+Ctrl+Alt+Q (sign out), Ctrl+Alt+Q (reload) and Ctrl+Alt+D (text
+-- mode) are trellis's own, and never come here (ADR 0068, section 5), so
+-- that a keys script can't take away the way off the display.
 module Keys where
 
 import Data.Char (ord)
@@ -59,8 +63,6 @@ onKey env key modifiers
   | isKey key '[' || isKey key '{' = [adjustRatio env (negate 5)]
   | isKey key ']' || isKey key '}' = [adjustRatio env 5]
   | isLetter key 'w'               = [Close]
-  | isLetter key 'q'               = [if shifted then SignOut else Reload]
-  | isLetter key 'd'               = [TextMode]
   | otherwise                      =
       case digitOf key of
         Just d  -> [if shifted then ShiftTo d else View d]

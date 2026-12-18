@@ -250,7 +250,7 @@ The lock's terminal can't read while the console isn't locked.
 Each cell holds a code point, packed with its attributes into a word.
 A character whose bytes are split between two writes is joined, and bytes that aren't UTF-8 are drawn as the replacement character, U+FFFD.
 \code{vga-console} draws each code point with the VGA text page's glyph for it, from code page 437, and a black square, its byte 254, for one that the page has no glyph for.
-\code{surface-console} draws Latin-1 from the Spleen font, and an empty box for anything else.
+\code{surface-console} draws each code point with the Spleen font's glyph for it, which covers Latin-1, Latin Extended-A, Cyrillic, some Greek, box drawing, blocks, Braille and symbols such as the euro sign, and an empty box for one that the font has no glyph for.
 \item \textbf{It acts on some control characters in what it writes.}
 Backspace moves the cursor back, tab moves it to the next multiple of 8, and carriage return to the start of the line.
 It draws nothing for other control characters, escape among them: it doesn't interpret escape sequences.
