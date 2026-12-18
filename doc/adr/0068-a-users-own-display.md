@@ -51,7 +51,7 @@ Three things are new once a user's scripts are among those leaves:
 
 This is ADR 0051, section 5's path, for the whole tree:
 
-- **The console finds them when the session starts.** It finds `package-state/display/settings` in the user's home, through the user's `User` cap, which the supervisor gives it with the session's other caps. If the user has no overrides, there are none to give.
+- **The console finds them when the session reaches the display:** at sign-in on the display, and at Ctrl+Alt+D. It finds `package-state/display/settings` in the user's home, through the user's `User` cap, which the supervisor gives it with the session's other caps. It looks each time, since the user may have made them since signing in, and a restored session doesn't start again. If the user has no overrides, there are none to give.
 
   Amended by #1326. This section first had the supervisor find them, and give them to the console with a new `Session_Console.Set_Display_Settings`. The console already holds the `User` cap for the start script (ADR 0051, section 6), so it finds them itself.
 - **The console gives them to trellis,** with a new operation of `Screens.Display`, which the console holds while it is on trellis:

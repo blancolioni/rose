@@ -64,8 +64,9 @@ package body Surface_Console.Windows is
 
    Overrides_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The user's own display settings, home/package-state/display/
-   --  settings, as a Tree, from Start_Session, or null if the user has
-   --  none (ADR 0068, section 3; #1326).
+   --  settings, as a Tree, found when the session last reached the
+   --  display server, or null if the user has none (ADR 0068, section 3;
+   --  #1326).
 
    procedure Find_Overrides;
    --  Find the user's own display settings in their home, and keep them
@@ -366,11 +367,15 @@ package body Surface_Console.Windows is
 
    procedure Give_Overrides is
    begin
-      if Overrides_Cap /= Null_Cap
-        and then Has_Session
-        and then Surface_Console.Display.On_Display
-      then
-         Surface_Console.Display.Set_Overrides (Overrides_Cap);
+      if Has_Session and then Surface_Console.Display.On_Display then
+
+         --  Looked for again each time: the user may have made them
+         --  since signing in, and a restored session doesn't start again.
+
+         Find_Overrides;
+         if Overrides_Cap /= Null_Cap then
+            Surface_Console.Display.Set_Overrides (Overrides_Cap);
+         end if;
       end if;
    end Give_Overrides;
 
@@ -731,7 +736,6 @@ package body Surface_Console.Windows is
    procedure Start_Session (Terminal : Rose.Capabilities.Capability) is
    begin
       Terminal_Cap := Terminal;
-      Find_Overrides;
       Give_Overrides;
       Run_Start_Script;
    end Start_Session;

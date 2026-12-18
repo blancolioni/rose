@@ -59,9 +59,10 @@ package Surface_Console.Windows is
    --  release the windows opened for the session; and forget its caps.
 
    procedure Give_Overrides;
-   --  If a session is started, the console is on the display server and
-   --  the user has their own display settings, give them to the display
-   --  server (ADR 0068, section 3; #1326). The console calls this when
+   --  If a session is started and the console is on the display server,
+   --  look for the user's own display settings in their home, and give
+   --  them to the display server if there are any (ADR 0068, section 3;
+   --  #1326). The console calls this when
    --  the session reaches the display: at Start_Session, and when
    --  Ctrl+Alt+D moves the console onto the display server.
 

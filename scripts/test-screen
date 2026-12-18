@@ -55,10 +55,11 @@
 #      Ctrl+Alt+D runs it, opening the windows it asks for (#1327); with
 #      it, the user's own display settings, a green background with no
 #      image, which Ctrl+Alt+D gives trellis; a blue one, which
-#      Ctrl+Alt+Q applies at once; and, back on the display with an empty
-#      start script, the blue background, then the installed rose behind
-#      the sign-in page after Shift+Ctrl+Alt+Q, and blue again after
-#      signing in (ADR 0068, #1326).
+#      Ctrl+Alt+Q applies at once; and, back on the display with a start
+#      script that puts dial in the toolbar, the blue background in the
+#      strip, then the installed rose behind the sign-in page after
+#      Shift+Ctrl+Alt+Q, and blue again after signing in (ADR 0068,
+#      #1326).
 #   5. waits for a checkpoint, stops the machine, and runs check-log.py on
 #      the disk.
 #
@@ -983,20 +984,25 @@ monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: off\$" 30 "$mark" \
     || fail "the console didn't leave the display server after the script's windows closed"
 
-# Back onto the display server with an empty start script, so nothing
-# opens but the console's own window: the user's blue background is
-# around it. Signing out removes the user's settings, so the sign-in page
-# is over the installed rose; signing in gives them again (ADR 0068,
+# Back onto the display server with a start script that puts dial in
+# the toolbar: a window fills the tiles' area, but the strip shows the
+# user's blue background beside dial. Signing out hides the toolbar, and
+# removes the user's settings, so the sign-in page is over the installed
+# rose; signing in gives them again, and the script runs again (ADR 0068,
 # section 3).
-echo "Emptying the start script"
+echo "Writing a start script for the toolbar"
 type_text "cat > package-state/display/start
+"
+sleep 2
+type_text "toolbar right 48 dial &clock
 "
 sleep 2
 press ctrl-d
 sleep 3
-type_text "echo start-empt""ied
+type_text "echo toolbar-scr""ipt
 "
-wait_for "^start-emptied" 20 || fail "petal didn't empty the start script"
+wait_for "^toolbar-script" 20 \
+    || fail "petal didn't write the toolbar's start script"
 
 echo "The user's background on the display server"
 mark=$(console_mark)
