@@ -45,6 +45,7 @@ with Petal.Privileges;
 with Petal.Session;
 with Rose.Command_Signatures.Help;
 with Petal.Stream_Types;
+with Petal.Views;
 
 package body Petal.Command_Launch is
 
@@ -1301,6 +1302,10 @@ package body Petal.Command_Launch is
       --  the stage before starts render when it starts.
 
       Values       : Bound_Value_Array;
+      View_Text    : String (1 .. 400);
+      View_Length  : Natural := 0;
+      --  The fields of the view that a command with a bound reads its
+      --  records through, which petal finds in //system/views (#1343).
       List_Words   : Word_Array;
       List_Count   : Natural := 0;
       Next_Index   : Positive := 2;
@@ -2649,8 +2654,8 @@ package body Petal.Command_Launch is
                Values (Index) := (Is_Set => True, others => <>);
             elsif Argument.Is_View then
 
-               --  Petal can't give a bound's view yet: that comes with
-               --  pipes (#341). The command is refused below.
+               --  The bound's view, in View_Text, which is found below,
+               --  once the stage before is known.
 
                Values (Index) :=
                  (Is_Set => True, From_Line => False, others => <>);
@@ -2972,14 +2977,58 @@ package body Petal.Command_Launch is
          Stage_Outputs (Stage) := Pipe_Output;
       end if;
 
-      --  A command with a bound reads its records through a view, which
-      --  the shell finds from its producer's record. That comes with
-      --  #1343.
+      --  A command with a bound reads its records through a view (ADR
+      --  0048, section 5; #1343): the default view of the records that
+      --  the stage before it writes, as its bound, which petal finds in
+      --  //system/views and passes as the view argument. A missing view,
+      --  or two, is an error here, before anything starts (ADR 0013,
+      --  section 5). Join has noted that the command writes the records
+      --  it reads. A file to read is a follow-up.
 
       if not Failed and then Is_Bounded (Item) then
-         Fail ("reads its records through a view of "
-               & Value (Item, Item.Bound)
-               & ", which petal can't give it yet");
+         declare
+            Bound : constant String := Value (Item, Item.Bound);
+            Lead  : constant String :=
+              "reads its records through a view of " & Bound;
+         begin
+            if not From_Pipe or else Pipe_Input.Kind /= Any_Record then
+               Fail (Lead & ", which petal gives only to the records of"
+                     & " the command before it");
+            elsif Stage_Outputs (Stage - 1).Kind /= Record_Stream then
+               Fail (Lead & ", and the command before it doesn't say"
+                     & " which records it writes");
+            else
+               declare
+                  use all type Petal.Views.Lookup_Result;
+                  Before : Stage_Stream renames Stage_Outputs (Stage - 1);
+                  Source : constant String :=
+                    Before.Name (1 .. Before.Length);
+                  Table  : constant String := Petal.Session.Views;
+                  Result : Petal.Views.Lookup_Result;
+                  First  : Positive;
+                  Last   : Natural;
+               begin
+                  Petal.Views.Find (Table, Source, Bound, Result, First, Last);
+                  case Result is
+                     when Found =>
+                        if Last - First + 1 > View_Text'Length then
+                           Fail (Lead & ", and the view of " & Source
+                                 & " is too long");
+                        else
+                           View_Length := Last - First + 1;
+                           View_Text (1 .. View_Length) :=
+                             Table (First .. Last);
+                        end if;
+                     when No_View =>
+                        Fail (Lead & ", and there is no view of " & Source
+                              & " as " & Bound);
+                     when Ambiguous =>
+                        Fail (Lead & ", and there are two default views of "
+                              & Source & " as " & Bound);
+                  end case;
+               end;
+            end if;
+         end;
       end if;
 
       if not Failed and then Wants_Render and then Job /= null then
@@ -3950,7 +3999,9 @@ package body Petal.Command_Launch is
                if Item.Arguments (Index).Place = Item_Place
                  and then Item.Arguments (Index).Index = Item_Number
                then
-                  if Values (Index).From_Line then
+                  if Item.Arguments (Index).Is_View then
+                     Add_Item (View_Text (1 .. View_Length));
+                  elsif Values (Index).From_Line then
                      Add_Item (Line (Values (Index).Text.First
                                      .. Values (Index).Text.Last));
                   else

@@ -629,6 +629,8 @@ begin
            "views: a field, and a default");
       Try ("Stamp:=5; Label:=""fixed""", Dated (5, "fixed"),
            "views: constants");
+      Try ("Stamp => Count; Label := ""arrow""", Dated (9, "arrow"),
+           "views: a field as idle writes it (=>)");
       Try (" stamp = where.line ; label = label ", Dated (12, "first"),
            "views: a path into a record", Located => True);
       Try ("Stamp=Missing", Dated (0, "none"),
@@ -1076,6 +1078,16 @@ begin
                  & """size"":4096,""created"":0,""modified"":0}",
              "generated: File_Info's Image");
 
+      --  A File_Info written before Created and Modified were added
+      --  (#1334) reads back with both at their default, 0 (ADR 0048,
+      --  section 4, #1402).
+
+      Check (Files.Value
+               ("{""name"":""main.adb"",""kind"":""ordinary_file"","
+                & """size"":4096}")
+               = Info ("main.adb", 4096),
+             "generated: an older File_Info reads back, its times 0");
+
       Check (Directory.Image (Directory.Ordinary_File) = """ordinary_file""",
              "generated: an enumeration's Image");
       Check (Directory.File_Kind'(Directory.Value (" ""Directory"" "))
@@ -1270,10 +1282,15 @@ begin
                 and then Display.Short_Moment
                   (Moment - 30 * Day, "ns", Unix, Now) = "10-30 08:00",
                 "display: a moment earlier in Now's year has no year");
-         Check (Display.Short_Moment (0, "ns", Unix, Now) = "1970-01-01"
+         Check (Display.Short_Moment (1, "ns", Unix, Now) = "1970-01-01"
                 and then Display.Short_Moment
                   (Moment + 40 * Day, "ns", Unix, Now) = "2026-01-08",
                 "display: a moment in another year is its date");
+         Check (Display.Short_Moment (0, "ns", Unix, Now) = "unknown"
+                and then Display.Short_Moment (0, "ns", Unix) = "unknown"
+                and then Display.Moment (0, "ns", Unix)
+                           = "1970-01-01 00:00:00",
+                "display: a moment of 0 is unknown, but not in full");
          Check (Display.Short_Moment (Moment, "ns", Unix) = "2025-11-29 08:00"
                 and then Display.Short_Moment
                   (Moment, "ns", Unix, Display.No_Now) = "2025-11-29 08:00",
@@ -1341,7 +1358,7 @@ begin
                        & "  " & "2025-11-29 08:00"
                    and then Table.Line (3)
                      = "longer name" & "  " & "  512 B" & "  " & "250 ms"
-                       & "  " & "1970-01-01 00:00",
+                       & "  " & "unknown",
                    "display: a table, numbers right-aligned");
             if Table.Line_Count = 3 then
                for I in 1 .. 3 loop
@@ -1374,7 +1391,7 @@ begin
                           & "-1.5 s" & "  " & "08:00"
                       and then Short.Line (3)
                         = "longer name" & "  " & "  512 B" & "  "
-                          & "250 ms" & "  " & "1970-01-01",
+                          & "250 ms" & "  " & "unknown",
                       "display: a table with Now");
                if Short.Line_Count = 3 then
                   for I in 1 .. 3 loop

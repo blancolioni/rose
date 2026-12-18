@@ -33,6 +33,8 @@ A program's arguments are declared in IDL (section 2), and its entry point is th
 
 - **The shell does the binding.** Petal resolves each actual argument against the signature, applies defaults, and reports type errors, missing files or missing permissions before the program starts, naming the argument that failed. Help text and completion come from the same signature.
 - **The signature is the sandbox manifest.** The program receives exactly the capabilities its arguments resolve to and nothing else. Anything else, such as network access or launching other programs, must appear in the signature as a parameter. There is no ambient authority to fall back on.
+
+  Amended by #1094. A command that the install launches as a persistent process, such as the screen driver, also has its program's install caps: the device caps its manifest asks for, and the installer's wiring, in fixed slots after its command endpoint. They are what a driver launched without a launch call would have, and only the install and the updater hold such a command's launch caps, so it gives no more authority than that launch did. Being a command lets an update replace it (ADR 0031, section 5): the new version is launched with `Previous` in its launch call, and has the same install caps. A command that the install saves has none.
 - **Modes map to capabilities** (replaced by ADR 0012, where the type gives the right and the command commits):
 
   | Parameter | The program receives |

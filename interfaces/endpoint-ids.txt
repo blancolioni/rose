@@ -84,6 +84,8 @@
 16#22AE_DB6F_D66B_F560#  rose.interfaces.common.tree.find_entry(in string) return natural
 16#9E2C_C526_09CE_429A#  rose.interfaces.common.tree.get_branch(in positive) return interface rose.interfaces.common.tree
 16#3EE4_5241_3DE7_5141#  rose.interfaces.common.tree.get_leaf(in positive) return interface rose.interfaces.streams.readable
+16#A2DE_3A03_9850_E517#  interface rose.interfaces.core.dates
+16#D102_1CCD_5DFA_1BDB#  record rose.interfaces.core.dates.dated
 16#7563_E444_2617_D2E6#  interface rose.interfaces.core.files
 16#714E_68F0_35E0_EF9D#  record rose.interfaces.core.files.file_info
 16#5C15_44D6_5082_9F79#  interface rose.interfaces.core.processes

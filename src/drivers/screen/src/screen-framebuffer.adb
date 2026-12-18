@@ -191,6 +191,32 @@ package body Screen.Framebuffer is
       end if;
    end Map;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Word'Read (Stream, Base);
+      Word'Read (Stream, Pitch);
+      Word'Read (Stream, Screen_Width);
+      Word'Read (Stream, Screen_Height);
+      Word'Read (Stream, Range_Pages);
+      Word_32'Read (Stream, Red.Shift);
+      Word_32'Read (Stream, Red.Bits);
+      Word_32'Read (Stream, Green.Shift);
+      Word_32'Read (Stream, Green.Bits);
+      Word_32'Read (Stream, Blue.Shift);
+      Word_32'Read (Stream, Blue.Bits);
+      Native := Red = (16, 8) and then Green = (8, 8) and then Blue = (0, 8);
+
+      --  Not mapped in this version yet: Restore maps it.
+
+      Shown := False;
+   end Read_State;
+
    --------------
    -- Read_Tag --
    --------------
@@ -283,5 +309,26 @@ package body Screen.Framebuffer is
    -----------
 
    function Width return Rose.Words.Word is (Screen_Width);
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Word'Write (Stream, Base);
+      Word'Write (Stream, Pitch);
+      Word'Write (Stream, Screen_Width);
+      Word'Write (Stream, Screen_Height);
+      Word'Write (Stream, Range_Pages);
+      Word_32'Write (Stream, Red.Shift);
+      Word_32'Write (Stream, Red.Bits);
+      Word_32'Write (Stream, Green.Shift);
+      Word_32'Write (Stream, Green.Bits);
+      Word_32'Write (Stream, Blue.Shift);
+      Word_32'Write (Stream, Blue.Bits);
+   end Write_State;
 
 end Screen.Framebuffer;

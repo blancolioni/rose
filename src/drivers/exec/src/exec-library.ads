@@ -25,11 +25,14 @@ package Exec.Library is
       Changed    : out Boolean)
      return Rose.Objects.Capability_Identifier;
    --  Install ELF_Image as the new version of the program installed as
-   --  Name (#829). If its image is the same, and neither has install
-   --  caps, return the installed version's number, with Changed False.
-   --  Otherwise install it, retire the installed version, and return the
-   --  new number with Changed True. 0 if there is no room for it. The
-   --  retired version is freed at once if no process runs it.
+   --  Name (#829). With no Caps, the new version has the installed
+   --  version's install caps, which move to it, since the retired
+   --  version's launch caps launch the newest version (#1094). If its
+   --  image is the same, and Caps is empty, return the installed
+   --  version's number, with Changed False. Otherwise install it, retire
+   --  the installed version, and return the new number with Changed
+   --  True. 0 if there is no room for it. The retired version is freed
+   --  at once if no process runs it.
 
    function Newest
      (Id : Rose.Objects.Capability_Identifier)

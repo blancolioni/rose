@@ -151,6 +151,9 @@ function Head (Items : list of T; Count : Natural) return list of T;
 - **A list starts with a header:** the record's type id, then a table of its fields' names, types and positions, as a record file does (ADR 0047 section 4). Its elements follow, field by field in the table's order. Section 7 gives the bytes.
 - **The views are data.** `idle --list-views` lists them by name in `interfaces/views.txt`, which `check-endpoint-ids` keeps append-only within a series, and init installs the list as the read-only `//system/views` (#1226).
 - **A view is resolved when the operation is bound.** For `ls | since yesterday`, the shell finds the default view `File_Info as Dated` and compiles it against the producer's schema into a mapping: for each field of `Dated`, a position in the producer's elements or a constant. It gives the mapping to `Since` with the list.
+- **As built (#1343), the mapping is matched by field name.** Petal passes the view's fields as `//system/views` lists them, as `Moment => Modified`, in the bound's hidden view argument, and the operation's generated code matches them against the header of the list it reads (`Rose.Lists.Any.Views`). Petal never looks at the producer's header, so the positions come from the list itself, and a path the header lacks gives the field's default, as above.
+- **Petal gives the default view in a pipeline** (#1343): the records of the stage before the operation are its `T`, and the operation writes them on to the stage after it. Reading a file through a view, and choosing a named view, are follow-ups.
+- **As built, `Dated` is `Core.Dates.Dated`, and its field is `Moment`,** not section 1's `At`, which is an Ada reserved word. It has an interface of its own, not `Core.Units`, because the kernel target compiles `Core.Units` and has no records. `Core.Dates` also declares the default view of `Core.Files.File_Info` as `Dated`, by `Modified`.
 - **The operation reads elements through the mapping,** in its generated code. It needs nothing compiled for `File_Info`.
 - **Evolution falls out of it.** A producer that has appended fields has a longer schema, and the mapping skips the new ones. A producer that lacks a field the view names gives the field's default.
 - **A named view** is chosen by the caller, and petal's syntax for it isn't decided here.
@@ -235,6 +238,6 @@ The options in each section are the alternatives considered there. One more:
 
 - idle: records in section 1's form, with defaults and type ids; views; bounded parameters, `list of T` and `field of T`; the generated mapping (idle#113, idle#117). Withdrawing idle#114.
 - rose#140: the list header and the mapping.
-- petal: finding views when a pipeline is built, passing the mapping, choosing a named view, and the `as` cast.
+- petal: finding views when a pipeline is built and passing the mapping (done, #1343); a file read through a view, choosing a named view, and the `as` cast.
 - ADR 0013 and ADR 0002: the amendments above.
 - The IDL chapter of the Rose Book.

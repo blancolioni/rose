@@ -1047,12 +1047,18 @@ package body Init.Run is
                      Rose.System_Calls.Send_Error
                        (Reply, Rose.Invocation.Request_Error);
                   elsif Params.Data (1) = 0 then
+
+                     --  The interface's Launch cap, and the interface,
+                     --  whose Launch_Command launches a command that the
+                     --  install launches (#1094).
+
                      declare
                         Launch_Caps : Init.Calls.Array_Of_Capabilities
                           (1 .. 3);
                      begin
                         Init.Calls.Open_Interface (Launch, Launch_Caps);
                         Rose.System_Calls.Send_Cap (Reply, Launch_Caps (1));
+                        Rose.System_Calls.Send_Cap (Reply, Launch);
                      end;
                   elsif Params.Data (1) = 1 then
                      Rose.System_Calls.Send_Cap (Reply, Add_Cap);

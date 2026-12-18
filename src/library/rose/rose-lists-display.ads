@@ -72,8 +72,10 @@ package Rose.Lists.Display is
    --  (#1403). Now is the current time, in nanoseconds since 1970-01-01
    --  00:00:00 UTC. The moment is "HH:MM" on Now's date, "MM-DD HH:MM"
    --  on another date in Now's year, and "YYYY-MM-DD" in another year;
-   --  without Now, it is "YYYY-MM-DD HH:MM". Count and Unit, as Moment
-   --  gives them, if Unit or Epoch isn't one.
+   --  without Now, it is "YYYY-MM-DD HH:MM". A Count of 0, the epoch
+   --  itself, is "unknown": a server without a clock records it (ADR
+   --  0053, section 4, #1401). Count and Unit, as Moment gives them, if
+   --  Unit or Epoch isn't one.
 
    function Cell
      (Item  : Rose.Lists.Schema.Schema;

@@ -172,6 +172,9 @@ jobs:
       - name: Test petal's decisions
         run: make -C src/utilities/petal test
 
+      - name: Test what label shows of a line
+        run: make -C src/utilities/label test
+
       - name: Test the commands built for the host
         run: make test-host
 

@@ -33,10 +33,12 @@
 #      stylesheet's colours have to be drawn and a typed note shown
 #      (ADR 0066, #1677), runs dial in the toolbar, whose face has to be
 #      drawn in the strip at the right end and gone once it is cancelled
-#      (ADR 0058, #1462), opens windows, more than a session's eight slots
-#      in all (#1388); signs out with sign-out in a window, and signs in again,
-#      with no terminal opened, then with Shift+Ctrl+Alt+Q, and signs in
-#      once more (#1715); and Ctrl+Alt+D again, which moves it back (#655);
+#      (ADR 0058, #1462), pipes tick to label in the toolbar, whose
+#      text has to be drawn there and change with the seconds (#1719),
+#      opens windows, more than a session's eight slots in all (#1388);
+#      signs out with sign-out in a window, and signs in again, with no
+#      terminal opened, then with Shift+Ctrl+Alt+Q, and signs in once
+#      more (#1715); and Ctrl+Alt+D again, which moves it back (#655);
 #   3. in the middle of 2, once the console is on the display server and
 #      dial's window has the focus, resizes the two windows forty times,
 #      waits for a checkpoint, stops the machine, checks that the
@@ -96,6 +98,12 @@ face_pixels () {
     # The number of pixels on the screen in the colour of dial's face
     # (#1330), which nothing else draws.
     python3 "$HERE/fb-count.py" "$MONITOR" 232 228 216
+}
+
+label_text () {
+    # The number of pixels in the colour of label's text (#1719), which
+    # nothing else draws, and their mean column and row.
+    python3 "$HERE/fb-count.py" "$MONITOR" 236 196 72 --centre
 }
 
 notes_header () {
@@ -599,6 +607,45 @@ face=$(face_pixels)
 [ "${face:-1}" -eq 0 ] \
     || fail "the toolbar's dial is still on the screen (${face:-no} pixels)"
 wait_for "^clock: cancelled" 20 || fail "petal didn't cancel the toolbar's dial"
+
+# A command's output in the toolbar (#1719). tick writes the time once a
+# second, and label shows each line it reads in place of the one before,
+# on a surface 80 pixels wide at the right end of the strip. Its text is
+# in a colour that nothing else draws, so the centre of those pixels has
+# to be in the strip's last 80 columns and first 32 rows, and has to move
+# as the seconds change. Cancelling the job ends both stages, and petal
+# releases label's surface.
+echo "Running tick | label in the toolbar"
+mark=$(console_mark)
+type_text "tick | toolbar right 80 label &time
+"
+wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
+    || fail "label didn't get a toolbar surface"
+sleep 3
+before=$(label_text)
+sleep 3
+after=$(label_text)
+echo "label's text: $before, then $after"
+read -r text column row <<EOF
+$before
+EOF
+[ "${text:-0}" -ge 50 ] \
+    || fail "label's text isn't in the toolbar (${text:-no} pixels)"
+[ "${column:-0}" -ge 944 ] && [ "${row:-32}" -lt 32 ] \
+    || fail "label's text isn't at the right end of the toolbar"
+[ "$before" != "$after" ] \
+    || fail "label's text didn't change with the time"
+
+echo "Cancelling tick | label"
+type_text "cancel time
+"
+sleep 5
+read -r text column row <<EOF
+$(label_text)
+EOF
+[ "${text:-1}" -eq 0 ] \
+    || fail "label's text is still on the screen (${text:-no} pixels)"
+wait_for "^time: cancelled" 20 || fail "petal didn't cancel tick | label"
 
 # A window that is a page of HTML and CSS (ADR 0066, #1677). Notes loads
 # notes.html and notes.css from its package's library, and draws them

@@ -301,6 +301,23 @@ The chords that move the focus give the keys back to the shown workspace's focus
 A checkpoint saves it, and a restore brings it back, with the workspaces.
 \end{itemize}
 
+A command's output can go in the toolbar through \code{label} (\issue{1719}).
+It reads its standard input a line at a time, and shows each line on its surface in place of the one before, centred and cut to the surface's width.
+\code{tick} writes the time of day, in UTC, once a second, so this puts a digital clock in the toolbar:
+
+\begin{lstlisting}
+petal> tick | toolbar right 80 label &time
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{Any command that writes lines will do,} and any pipeline: petal's \code{toolbar} applies to the stage it precedes (see Section~\ref{_toolbar}).
+\item \textbf{Label ends at the end of its input,} so its section goes when the command before it ends.
+Cancelling the job ends both.
+\item \textbf{Label draws Latin-1,} as the font has it.
+A carriage return at the end of a line is dropped, other control characters are drawn as spaces, and characters outside Latin-1 as \code{?}.
+\item \textbf{Label waits for its next line,} and reads its surface's events only when the line comes, so it sees Ctrl+Alt+W then.
+\end{itemize}
+
 The strip's edge and height are display settings, next to the background's (see Section~\ref{_the_background}):
 
 \begin{longtable}{@{}L{0.27}L{0.27}L{0.40}@{}}
@@ -445,7 +462,7 @@ It is a rose, unless the window under it has chosen a shape: an arrow, a text ba
 
 \begin{itemize}
 \item A user's own background while they are signed in (\issue{1326}).
-\item A toolbar section that shows a command's output, a line at a time (\issue{1719}), and toolbar buttons that run a command (\issue{1720}).
+\item Toolbar buttons that run a command (\issue{1720}).
 \item Changing a toolbar surface's width, moving a surface between the toolbar and the windows, and reaching the toolbar from the keyboard (\adr{0058}, open questions).
 \item Display tests with host, nested and QEMU screendumps (\issue{587}).
 \item A way back to text mode from the sign-in page, which keeps every key while the display is locked, and a text prompt for a sign-in page that can't be loaded (\adr{0067}, open questions).

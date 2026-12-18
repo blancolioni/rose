@@ -1,11 +1,10 @@
-with Ada.Streams;
 with System.Storage_Elements;
 
 with Interfaces;
 
-with Rose.Capabilities;
 with Rose.Invocation;
 with Rose.Keys;
+with Rose.Objects;
 with Rose.Server;
 with Rose.Shared_Regions;
 with Rose.Surface_Events;
@@ -27,7 +26,7 @@ with Rose.Interfaces.Screens.Surface;
 
 with Screen.Framebuffer;
 
-package body Screen.Server is
+package body Screen_Server is
 
    use Rose.Words;
    use type System.Address;
@@ -139,7 +138,7 @@ package body Screen.Server is
      (Item : in out Event_Stream)
       return Rose.Capabilities.Capability;
 
-   Server_Context : Rose.Server.Server_Context;
+   Server_Context : aliased Rose.Server.Server_Context;
    The_Surface    : aliased Screen_Surface;
    The_Events     : aliased Event_Stream;
    Queue          : Rose.Surface_Events.Event_Queue;
@@ -183,6 +182,34 @@ package body Screen.Server is
    --  of the mouse's is one pixel: acceleration belongs in the display
    --  server (#588).
 
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of the state that Write_State writes (#1094).
+
+   Taken_Over : Boolean := False;
+   --  True if Read_State took the state of the version that this one
+   --  replaces.
+
+   Surface_Id    : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id : Rose.Objects.Capability_Identifier := 0;
+   Reader_Id     : Rose.Objects.Capability_Identifier := 0;
+   Listener_Id   : Rose.Objects.Capability_Identifier := 0;
+   Pointer_Id    : Rose.Objects.Capability_Identifier := 0;
+   --  The identifiers that the old version's objects had, which clients'
+   --  caps name: the surface's holder's, ps2's listener caps, and
+   --  restore's Restorable.
+
+   Buffer_Name        : constant String := "buffer";
+   Buffer_Access_Name : constant String := "buffer-access";
+   Old_Name           : constant String := "old-buffer";
+   Old_Access_Name    : constant String := "old-buffer-access";
+   Signal_Name        : constant String := "holder-signal";
+   --  The names of the caps in the state.
+
+   procedure Map_Buffer
+     (Region_Access : Rose.Capabilities.Capability;
+      Address       : out System.Address);
+   --  Map a buffer that the old version had, if Region_Access is a cap.
+
    procedure Redraw;
    --  Copy the whole buffer to the framebuffer.
 
@@ -202,6 +229,98 @@ package body Screen.Server is
    procedure Event_Queued;
    --  An event has been queued: give a waiting Read it, and signal the
    --  holder.
+
+   -------------------
+   -- Create_Server --
+   -------------------
+
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Surface         : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
+   begin
+      Rose.System_Calls.Use_Buffer
+        (Invocation_Buffer'Address, Invocation_Buffer'Last);
+
+      --  The command has no Create_Endpoint role: its own is an install
+      --  cap, in the slot that screen.driver puts it in, which an update
+      --  keeps (#1094).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Screen.Create_Endpoint_Cap);
+
+      if Taken_Over then
+
+         --  The buffers are the old version's regions, in the bank tree
+         --  that this version takes over: map them again. The framebuffer
+         --  is mapped again as after a restore, which also takes a mode
+         --  that changed since the old version took it.
+
+         Map_Buffer (Buffer_Access, Buffer_Address);
+         Map_Buffer (Old_Access, Old_Address);
+
+         Rose.Interfaces.Screens.Screen.Server.Attach
+           (Server_Context, The_Surface'Access, Surface_Id);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Server_Context, The_Surface'Access, Restorable_Id);
+         Rose.Interfaces.Streams.Reader.Server.Attach
+           (Server_Context, The_Events'Access, Reader_Id);
+         Rose.Interfaces.Devices.Event_Listener.Server.Attach
+           (Server_Context, The_Events'Access, Listener_Id);
+         Rose.Interfaces.Devices.Pointer_Listener.Server.Attach
+           (Server_Context, The_Events'Access, Pointer_Id);
+
+         Restored (The_Surface);
+
+      else
+         declare
+            Have_Framebuffer : Boolean;
+         begin
+            Screen.Framebuffer.Initialize (Have_Framebuffer);
+
+            if Have_Framebuffer then
+               New_Buffer;
+               Redraw;
+               Pointer_X :=
+                 Interfaces.Integer_32 (Screen.Framebuffer.Width / 2);
+               Pointer_Y :=
+                 Interfaces.Integer_32 (Screen.Framebuffer.Height / 2);
+            end if;
+         end;
+
+         Rose.Interfaces.Screens.Screen.Server.Publish
+           (Server_Context, The_Surface'Access);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Server_Context, The_Surface'Access);
+         Rose.Interfaces.Streams.Reader.Server.Attach
+           (Server_Context, The_Events'Access);
+         Rose.Interfaces.Devices.Event_Listener.Server.Attach
+           (Server_Context, The_Events'Access);
+         Rose.Interfaces.Devices.Pointer_Listener.Server.Attach
+           (Server_Context, The_Events'Access);
+
+         --  The screen holds the keyboard and the mouse, and the console
+         --  on the surface takes its keys from the surface's events (ADR
+         --  0022, #653, #588). A version that took over keeps the
+         --  listeners' identifiers, so ps2's caps reach it already.
+
+         declare
+            use Rose.Interfaces.Devices.Input_Controller.Client;
+            Input : Input_Controller_Client;
+         begin
+            Open (Input, Screen.Input_Cap);
+            Add_Listener (Input, The_Events);
+            Add_Pointer_Listener (Input, The_Events);
+         end;
+      end if;
+
+      Rose.Replacement.Attach
+        (Server_Context'Access, Write_State'Access, Cap_Set_Service);
+
+      Surface := The_Surface.Screen_Cap;
+      Control := Rose.Replacement.Replaceable_Cap;
+   end Create_Server;
 
    ------------
    -- Damage --
@@ -373,12 +492,36 @@ package body Screen.Server is
    end Get_Size;
 
    ----------------
+   -- Map_Buffer --
+   ----------------
+
+   procedure Map_Buffer
+     (Region_Access : Rose.Capabilities.Capability;
+      Address       : out System.Address)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      Address := System.Null_Address;
+      if Region_Access /= Rose.Capabilities.Null_Capability then
+         declare
+            Client : Rose.Interfaces.Storage.Region_Access.Client
+              .Region_Access_Client :=
+                Rose.Interfaces.Storage.Region_Access.Client.From_Cap
+                  (Region_Access);
+         begin
+            Address := Rose.Shared_Regions.Map (Client);
+         end;
+      end if;
+   end Map_Buffer;
+
+   ----------------
    -- New_Buffer --
    ----------------
 
    procedure New_Buffer is
       Bank   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank_Cap);
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap
+                   (Screen.Bank_Cap);
       Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
                  Bank.Reserve_Storage
                    (Word_64 (Screen.Framebuffer.Width)
@@ -543,6 +686,80 @@ package body Screen.Server is
       end if;
    end Read;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Ada.Streams.Stream_Element_Offset;
+      use type Rose.Capabilities.Capability;
+      Version : Rose.Words.Word_32;
+      Length  : Ada.Streams.Stream_Element_Offset;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "screen: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Surface_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Reader_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Listener_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Pointer_Id);
+
+      Screen.Framebuffer.Read_State (Stream);
+
+      Interfaces.Integer_32'Read (Stream, Pointer_X);
+      Interfaces.Integer_32'Read (Stream, Pointer_Y);
+      Rose.Words.Word'Read (Stream, Pointer_Buttons);
+      Boolean'Read (Stream, Replaced);
+
+      --  The queued events, as Take gives them, which Add queues again
+      --  in the same order.
+
+      Ada.Streams.Stream_Element_Offset'Read (Stream, Length);
+      if Length < 0
+        or else Length > Rose.Surface_Events.Max_Events
+                           * Rose.Surface_Events.Event_Bytes
+        or else Length mod Rose.Surface_Events.Event_Bytes /= 0
+      then
+         raise Rose.Replacement.Bad_State with "screen: bad event queue";
+      end if;
+
+      declare
+         Events : Ada.Streams.Stream_Element_Array (1 .. Length);
+         Offset : Ada.Streams.Stream_Element_Offset := 1;
+      begin
+         Ada.Streams.Stream_Element_Array'Read (Stream, Events);
+         while Offset < Length loop
+            Rose.Surface_Events.Add
+              (Queue,
+               Kind   => Rose.Surface_Events.Word_At (Events, Offset),
+               First  => Rose.Surface_Events.Word_At (Events, Offset + 4),
+               Second => Rose.Surface_Events.Word_At (Events, Offset + 8),
+               Third  => Rose.Surface_Events.Word_At (Events, Offset + 12));
+            Offset := Offset + Rose.Surface_Events.Event_Bytes;
+         end loop;
+      end;
+
+      Buffer_Region := Named.Cap (Buffer_Name);
+      Buffer_Access := Named.Cap (Buffer_Access_Name);
+      Old_Region := Named.Cap (Old_Name);
+      Old_Access := Named.Cap (Old_Access_Name);
+      Holder_Signal := Named.Cap (Signal_Name);
+
+      if Replaced
+        and then Old_Access = Rose.Capabilities.Null_Capability
+      then
+         raise Rose.Replacement.Bad_State with "screen: no old buffer";
+      end if;
+
+      Taken_Over := True;
+   end Read_State;
+
    ------------
    -- Redraw --
    ------------
@@ -690,44 +907,7 @@ package body Screen.Server is
    ------------------
 
    procedure Start_Server is
-      Have_Framebuffer : Boolean;
    begin
-      Rose.System_Calls.Use_Buffer
-        (Invocation_Buffer'Address, Invocation_Buffer'Last);
-
-      Screen.Framebuffer.Initialize (Have_Framebuffer);
-
-      if Have_Framebuffer then
-         New_Buffer;
-         Redraw;
-         Pointer_X := Interfaces.Integer_32 (Screen.Framebuffer.Width / 2);
-         Pointer_Y := Interfaces.Integer_32 (Screen.Framebuffer.Height / 2);
-      end if;
-
-      Rose.Interfaces.Screens.Screen.Server.Publish
-        (Server_Context, The_Surface'Access);
-      Rose.Interfaces.Processes.Restorable.Server.Attach
-        (Server_Context, The_Surface'Access);
-      Rose.Interfaces.Streams.Reader.Server.Attach
-        (Server_Context, The_Events'Access);
-      Rose.Interfaces.Devices.Event_Listener.Server.Attach
-        (Server_Context, The_Events'Access);
-      Rose.Interfaces.Devices.Pointer_Listener.Server.Attach
-        (Server_Context, The_Events'Access);
-
-      --  The screen holds the keyboard and the mouse, and the console on
-      --  the surface takes its keys from the surface's events (ADR 0022,
-      --  #653, #588).
-
-      declare
-         use Rose.Interfaces.Devices.Input_Controller.Client;
-         Input : Input_Controller_Client;
-      begin
-         Open (Input, Input_Cap);
-         Add_Listener (Input, The_Events);
-         Add_Pointer_Listener (Input, The_Events);
-      end;
-
       Rose.Server.Start_Server (Server_Context);
    end Start_Server;
 
@@ -751,4 +931,80 @@ package body Screen.Server is
          (Server_Context, Item,
           Rose.Interfaces.Screens.Screen.Surface_Interface));
 
-end Screen.Server;
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Capabilities.Capability;
+      use type Ada.Streams.Stream_Element_Offset;
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability);
+      --  Name Cap, if it is a cap.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Named.Add (Name, Cap);
+         end if;
+      end Add;
+
+      Copy   : Rose.Surface_Events.Event_Queue := Queue;
+      Events : Ada.Streams.Stream_Element_Array
+        (1 .. Rose.Surface_Events.Max_Events
+              * Rose.Surface_Events.Event_Bytes);
+      Last   : Ada.Streams.Stream_Element_Offset;
+
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Screens.Screen.Server.Identifier_Of
+           (Server_Context, The_Surface'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Server_Context, The_Surface'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Streams.Reader.Server.Identifier_Of
+           (Server_Context, The_Events'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Devices.Event_Listener.Server.Identifier_Of
+           (Server_Context, The_Events'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Devices.Pointer_Listener.Server.Identifier_Of
+           (Server_Context, The_Events'Access));
+
+      Screen.Framebuffer.Write_State (Stream);
+
+      Interfaces.Integer_32'Write (Stream, Pointer_X);
+      Interfaces.Integer_32'Write (Stream, Pointer_Y);
+      Rose.Words.Word'Write (Stream, Pointer_Buttons);
+      Boolean'Write (Stream, Replaced);
+
+      --  The queue is taken from a copy, so that the state changes
+      --  nothing.
+
+      Rose.Surface_Events.Take (Copy, Events, Last);
+      Ada.Streams.Stream_Element_Offset'Write (Stream, Last);
+      Ada.Streams.Stream_Element_Array'Write (Stream, Events (1 .. Last));
+
+      Add (Buffer_Name, Buffer_Region);
+      Add (Buffer_Access_Name, Buffer_Access);
+      Add (Old_Name, Old_Region);
+      Add (Old_Access_Name, Old_Access);
+      Add (Signal_Name, Holder_Signal);
+   end Write_State;
+
+end Screen_Server;

@@ -216,6 +216,14 @@ package body Petal.Session is
    Package_State_Name : constant String := "package-state";
    --  The directory in home that holds each package's state (ADR 0040).
 
+   Views_Path   : constant String := "//system/views";
+   Views_Text   : String (1 .. 16_384);
+   Views_Length : Natural := 0;
+   Views_Read   : Boolean := False;
+   --  The views that the interfaces declare, which init writes to
+   --  //system/views, read once, when a command with a bound first runs
+   --  (#1343).
+
    System_Name : constant String := "system";
    --  The system directory (ADR 0035), which petal has as a
    --  Fixed_Directory.
@@ -2226,6 +2234,103 @@ package body Petal.Session is
    begin
       return Session_User;
    end User_Cap;
+
+   -----------
+   -- Views --
+   -----------
+
+   function Views return String is
+      use Ada.Streams;
+      File_Cap : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Valid    : Boolean;
+      Buffer   : Stream_Element_Array (1 .. 512);
+      Last     : Stream_Element_Offset;
+      Too_Long : Boolean := False;
+
+      procedure Look (Directory : Directory_Access; Entry_Name : String);
+      --  Find the ordinary file Entry_Name in Directory, and keep its File
+      --  cap in File_Cap.
+
+      ----------
+      -- Look --
+      ----------
+
+      procedure Look (Directory : Directory_Access; Entry_Name : String) is
+         Index : constant Natural :=
+           (if Entry_Name = "" then 0
+            else Entry_Index (Directory, Entry_Name));
+      begin
+         if Index /= 0
+           and then Entry_Kind (Directory, Index)
+             = Rose.Interfaces.Files.Directory.Ordinary_File
+         then
+            File_Cap := Entry_File (Directory, Index, Writable => False);
+         end if;
+      exception
+         when Invocation_Error =>
+            File_Cap := Rose.Capabilities.Null_Capability;
+      end Look;
+
+   begin
+      if Views_Read then
+         return Views_Text (1 .. Views_Length);
+      end if;
+
+      Views_Read := True;
+      In_Directory (Views_Path, Look'Access, Valid);
+      if not Valid or else File_Cap = Rose.Capabilities.Null_Capability then
+         return "";
+      end if;
+
+      declare
+         File : Rose.Interfaces.Files.File.Client.File_Client;
+      begin
+         Rose.Interfaces.Files.File.Client.Open (File, File_Cap);
+         declare
+            Reader : Rose.Interfaces.Streams.Releasable_Reader
+              .Releasable_Reader_Object'Class := File.Open_Reader;
+         begin
+            Rose.Interfaces.Files.File.Client.Close (File);
+
+            loop
+               Reader.Read (Buffer, Last);
+               exit when Last < Buffer'First;
+
+               for Element of Buffer (Buffer'First .. Last) loop
+                  if Views_Length = Views_Text'Length then
+                     Too_Long := True;
+                  else
+                     Views_Length := Views_Length + 1;
+                     Views_Text (Views_Length) := Character'Val (Element);
+                  end if;
+               end loop;
+            end loop;
+
+            Reader_Clients.Close
+              (Reader_Clients.Releasable_Reader_Client (Reader));
+         end;
+      end;
+
+      --  A view cut short would give the wrong fields: keep only the
+      --  whole lines.
+
+      if Too_Long then
+         Ada_Text_IO.Put_Line ("petal: " & Views_Path & " is too long");
+         while Views_Length > 0
+           and then Views_Text (Views_Length) /= Character'Val (10)
+         loop
+            Views_Length := Views_Length - 1;
+         end loop;
+      end if;
+
+      return Views_Text (1 .. Views_Length);
+   exception
+      when Invocation_Error =>
+         Ada_Text_IO.Put_Line ("petal: cannot read " & Views_Path);
+         Views_Length := 0;
+         return "";
+   end Views;
 
    ----------
    -- Walk --
