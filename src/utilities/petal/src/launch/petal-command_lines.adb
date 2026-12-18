@@ -103,6 +103,124 @@ package body Petal.Command_Lines is
       end;
    end Last_Segment;
 
+   -------------------
+   -- Read_Prefixes --
+   -------------------
+
+   procedure Read_Prefixes
+     (Line     : String;
+      Words    : Word_Array;
+      First    : Positive;
+      Last     : Natural;
+      Prefixes : out Prefix_Set;
+      Result   : out Prefix_Result)
+   is
+      function Lower (Text : String) return String;
+
+      function Word (Index : Positive) return String
+      is (Lower (Line (Words (Index).First .. Words (Index).Last)));
+
+      -----------
+      -- Lower --
+      -----------
+
+      function Lower (Text : String) return String is
+      begin
+         return Folded : String := Text do
+            for Ch of Folded loop
+               if Ch in 'A' .. 'Z' then
+                  Ch := Character'Val (Character'Pos (Ch) + 32);
+               end if;
+            end loop;
+         end return;
+      end Lower;
+
+      Index       : Positive := First;
+      Last_Prefix : Natural := 0;
+      --  The number of the last prefix's name.
+
+   begin
+      Prefixes := (others => <>);
+      Result := Prefixes_Read;
+
+      while Index <= Last loop
+         if Word (Index) = "sudo" then
+            if Prefixes.Has_Sudo then
+               Prefixes.Bad := Index;
+               Result := Repeated_Prefix;
+               return;
+            elsif Index + 1 > Last then
+               Prefixes.Bad := Index;
+               Result := Missing_Command;
+               return;
+            end if;
+            Prefixes.Has_Sudo := True;
+            Prefixes.Sudo := Words (Index + 1);
+            Last_Prefix := Index;
+            Index := Index + 2;
+
+         elsif Word (Index) = "toolbar" then
+            if Prefixes.In_Toolbar then
+               Prefixes.Bad := Index;
+               Result := Repeated_Prefix;
+               return;
+            elsif Index + 2 > Last then
+               Prefixes.Bad := Index;
+               Result := Missing_Command;
+               return;
+            end if;
+
+            if Word (Index + 1) = "left" then
+               Prefixes.Side := Left_Side;
+            elsif Word (Index + 1) = "right" then
+               Prefixes.Side := Right_Side;
+            else
+               Prefixes.Bad := Index + 1;
+               Result := Bad_Side;
+               return;
+            end if;
+
+            declare
+               Text  : constant String := Word (Index + 2);
+               Width : Natural := 0;
+            begin
+               if Text'Length not in 1 .. 5
+                 or else (for some Ch of Text => Ch not in '0' .. '9')
+               then
+                  Prefixes.Bad := Index + 2;
+                  Result := Bad_Width;
+                  return;
+               end if;
+               for Ch of Text loop
+                  Width := Width * 10
+                    + (Character'Pos (Ch) - Character'Pos ('0'));
+               end loop;
+               if Width not in 1 .. Max_Toolbar_Width then
+                  Prefixes.Bad := Index + 2;
+                  Result := Bad_Width;
+                  return;
+               end if;
+               Prefixes.Width := Width;
+            end;
+
+            Prefixes.In_Toolbar := True;
+            Last_Prefix := Index;
+            Index := Index + 3;
+
+         else
+            exit;
+         end if;
+      end loop;
+
+      if Index > Last then
+         Prefixes.Bad := Last_Prefix;
+         Result := Missing_Command;
+         return;
+      end if;
+
+      Prefixes.Command := Index;
+   end Read_Prefixes;
+
    -----------
    -- Split --
    -----------

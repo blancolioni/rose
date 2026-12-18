@@ -510,6 +510,24 @@ in_section "^image  *ordinary_file  *1.3 MiB " \
 in_section "^petal: " \
     && fail "petal reported an error reading the display's settings"
 
+# Petal's toolbar prefix (ADR 0058, section 7): its usage, the refusals of
+# a bad end, a bad width, a repeated prefix and a command that draws on no
+# surface, and dial refused for want of a display server.
+echo "Checking petal's toolbar prefix"
+check_section toolbar 60
+for expected in \
+    "^Usage: toolbar left|right WIDTH COMMAND" \
+    "^petal: toolbar: the end is left or right, not 'middle'" \
+    "^petal: toolbar: the width is a number of pixels from 1 to 65535, not '0'" \
+    "^petal: toolbar is given twice" \
+    "^petal: toolbar: echo draws on no surface" \
+    "^petal: dial: no toolbar"
+do
+    in_section "$expected" \
+        || { show_section; fail "petal's toolbar prefix: no line $expected"; }
+done
+in_section "^hi" && fail "petal ran echo for the toolbar"
+
 # The system directory and its null (ADR 0035), which petal names
 # //system (ADR 0044): list shows null as a special file, in the table
 # that render makes of its records (#1218); writing to it succeeds and

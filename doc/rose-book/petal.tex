@@ -92,7 +92,7 @@ Then:
 \begin{itemize}
 \item a line with an unquoted \code{|} is a pipeline;
 \item a last word that starts with \code{\&} runs the command in the background (see Section~\ref{_background_jobs});
-\item \code{sudo}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel} and \code{run} are built in;
+\item \code{sudo}, \code{toolbar}, \code{cd}, \code{pwd}, \code{jobs}, \code{wait}, \code{cancel} and \code{run} are built in;
 \item any other first word is the name of a command.
 \end{itemize}
 
@@ -105,6 +105,7 @@ Command names are not case sensitive, so \code{LIST} and \code{list} are the sam
 \item[{\code{cd [PATH]}}] Makes the directory at PATH the current directory, or \code{//home} if no PATH is given (\issue{342}). If there is no directory at PATH, petal says why, and the current directory stays as it was.
 \item[{\code{pwd}}] Writes the current directory as a path that petal accepts anywhere, such as \code{//home/docs} (\issue{343}).
 \item[{\code{sudo CATEGORIES COMMAND [ARGUMENT]...}}] Runs COMMAND with the authority of CATEGORIES, which are separated by commas (see Section~\ref{sudo}).
+\item[{\code{toolbar left|right WIDTH COMMAND [ARGUMENT]...}}] Runs COMMAND with its surface in the display server's toolbar, WIDTH pixels wide, at the left or right end, in place of a tile (see Section~\ref{_toolbar}).
 \item[{\code{jobs}}] Lists the background jobs, with their command lines.
 \item[{\code{wait [NAME]}}] Waits for the job NAME to end, or for every job if no NAME is given.
 \item[{\code{cancel NAME}}] Ends the job NAME at once.
@@ -149,7 +150,7 @@ Tab at the prompt completes the word before the cursor (\issue{791}).
 Prompt asks petal's interpreter what could go there, and petal answers by what the word is:
 
 \begin{itemize}
-\item the first word of a command, which is also the word after a \code{|} and after \code{sudo CATEGORIES}, is a command's name: petal's own, then the registry's;
+\item the first word of a command, which is also the word after a \code{|} and after the prefixes \code{sudo CATEGORIES} and \code{toolbar END WIDTH}, is a command's name: petal's own, then the registry's;
 \item a word that starts with \code{-{}-} is an option of the command, by the name that \code{-{}-help} gives it;
 \item \code{//} and a name is a named directory;
 \item any other word is a path, and its last name is an entry of the directory that the rest of the path names, or of the current directory.
@@ -157,7 +158,7 @@ Prompt asks petal's interpreter what could go there, and petal answers by what t
 
 One match replaces the word, followed by a space, or by \code{/} for a directory, or by \code{=} for an option that takes a value.
 Several matches are completed as far as they agree, and a second Tab lists them.
-A word in double quotes, a job's name after \code{\&}, a short option, and the categories after \code{sudo} don't complete: there is no list of categories to complete them from.
+A word in double quotes, a job's name after \code{\&}, a short option, the categories after \code{sudo}, and the end and width after \code{toolbar} don't complete: there is no list of categories to complete them from.
 A \code{no-} option is offered for a Boolean option only once \code{-{}-no-} is typed.
 
 Petal finds a command's names in the registry's \code{Commands.Lookup}, which gives them in order: \code{First\_Position} gives the position of the first name that is the prefix or after it, and \code{Name\_At} the name at each position from there.
@@ -296,7 +297,7 @@ Petal gives each role from what it holds itself:
 A library role, such as \code{Language.Raven\_Library} & The directory \code{//library/PACKAGE} of the package that the role's \code{Library} aspect names, read-only, or the null directory if that package has nothing in the library (\adr{0062}). The program reads it as \code{//library/PACKAGE} (see Section~\ref{_files_installed_with_a_library}). \\
 \code{Remote\_Hosts\_Service}, \code{Status\_Service}, \code{Resolver\_Service}, \code{HTTP\_Service} & The network's interfaces, \code{dns}'s and \code{http}'s, or null if there is no network (\issue{1188}, \issue{1382}). \\
 \code{Window\_Service} & The console's \code{Window\_Opener} for the session, or null if the console has no display server (\issue{1270}). \\
-\code{Surface\_Service} & A window of the command's own, which petal asks the console for before the command runs, and releases when the command ends, so no tile is left behind (\issue{1330}). \\
+\code{Surface\_Service} & A window of the command's own, which petal asks the console for before the command runs, and releases when the command ends, so no tile is left behind (\issue{1330}). Under \code{toolbar}, it is a surface in the display server's toolbar instead (see Section~\ref{_toolbar}). \\
 \code{Session\_Observer\_Service} & A new observer of petal's own bank, from \code{observe}, which sees petal and its commands. Petal releases it when the command ends (see Section~\ref{observing}). \\
 \code{User\_Observer\_Service} & A new observer of the user's bank, which sees every session of the user's. Petal gets it from \code{observe}, for the token that the session's \code{User} gives, and releases it when the command ends (see Section~\ref{observing}). \\
 \code{System\_Statistics\_Service} & The whole system's totals, from \code{observe} (see Section~\ref{observing}). \\
@@ -355,6 +356,32 @@ An optional role isn't asked for without \code{sudo}, even when the user's polic
 A grant is a proxy that the broker serves, not the capability itself.
 When the command ends, petal ends each grant, and the proxy answers nothing from then on, so a command can't keep authority it was lent.
 A restore ends every grant too, since authority comes from an authentication, and a restore ends that (\adr{0018}).
+
+\subsection{\code{toolbar}: A Surface in the Toolbar}
+\label{_toolbar}
+
+The display server keeps a toolbar, a strip along the top or the bottom of the screen that exists only while it holds a surface (\adr{0058}).
+\code{toolbar END WIDTH} before a command gives the command's \code{Surface\_Service} surface there, in place of a tile: WIDTH pixels wide and the toolbar's height, at the \code{left} or \code{right} END, after the surfaces already at that end:
+
+\begin{verbatim}
+petal> toolbar right 48 dial &clock
+\end{verbatim}
+
+The command doesn't know where its surface is: it reads the surface's size, as it would a tile's, so any command that draws can go in the toolbar.
+Petal opens the surface with the console's \code{Toolbar\_Opener}, the same capability that it opens a tile with, and releases it when the command ends, as it does a tile, so a command that fails leaves no gap.
+The surface counts towards the session's 64 windows.
+
+\code{toolbar} is a prefix, as \code{sudo} is, and the two can go before a command in either order, each once.
+A job's name, a redirection and the rest of the line work as they do without it, and in a pipeline it applies to the command it goes before.
+The command doesn't run if:
+
+\begin{itemize}
+\item END isn't \code{left} or \code{right}, or WIDTH isn't a number from 1 to 65,535;
+\item the command has no \code{Surface\_Service} role: \code{toolbar right 48 echo hi} says \code{toolbar: echo draws on no surface};
+\item the console has no display server, or the toolbar hasn't room for WIDTH between what is at each end, or the session has as many windows as it may have. A surface is never narrowed to fit.
+\end{itemize}
+
+A line such as \code{toolbar right 48 dial \&clock} in the display's start script (see Section~\ref{_the_start_script}) puts the command in the toolbar at each sign-in.
 
 \section{Running a Command}
 \label{_running_a_command}

@@ -81,11 +81,21 @@ begin
    Check ("sudo admin ", Command_Word, 11, "");
    Check ("sudo admin,net ", Command_Word, 15, "");
    Check ("sudo admin li", Command_Word, 11, "li");
+   Check ("toolbar ", No_Word);
+   Check ("toolbar ri", No_Word);
+   Check ("toolbar right ", No_Word);
+   Check ("toolbar right 48 ", Command_Word, 17, "");
+   Check ("toolbar right 48 di", Command_Word, 17, "di");
+   Check ("toolbar right 48 sudo ", No_Word);
+   Check ("toolbar right 48 sudo time da", Command_Word, 27, "da");
+   Check ("sudo time toolbar left 4 da", Command_Word, 25, "da");
+   Check ("echo a | toolbar left 4 ", Command_Word, 24, "");
 
    Check ("list --he", Option_Word, 7, "he", Command => "list");
    Check ("list --", Option_Word, 7, "", Command => "list");
    Check ("echo a | sort --rev", Option_Word, 16, "rev", Command => "sort");
    Check ("sudo admin list --", Option_Word, 18, "", Command => "list");
+   Check ("toolbar right 48 dial --", Option_Word, 24, "", Command => "dial");
    Check ("list -l", No_Word);
    Check ("list -", No_Word);
 

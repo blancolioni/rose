@@ -19,6 +19,15 @@ procedure Command_Lines_Test is
    --  Check that Line splits into the words of Expected, which are
    --  separated by commas.
 
+   procedure Check_Prefixes
+     (Line     : String;
+      Result   : Prefix_Result;
+      Expected : String);
+   --  Check what Read_Prefixes makes of Line's words. For Prefixes_Read,
+   --  Expected is what was read: "sudo CATEGORIES " if there is sudo,
+   --  "toolbar left|right WIDTH " if there is toolbar, and then the
+   --  command's word. For the others, it is the word that Bad numbers.
+
    procedure Check_Stages
      (Line     : String;
       Result   : Stages_Result;
@@ -38,6 +47,61 @@ procedure Command_Lines_Test is
          Ada.Text_IO.Put_Line ("FAIL: " & Message);
       end if;
    end Check;
+
+   --------------------
+   -- Check_Prefixes --
+   --------------------
+
+   procedure Check_Prefixes
+     (Line     : String;
+      Result   : Prefix_Result;
+      Expected : String)
+   is
+      Words    : Word_Array;
+      Count    : Natural;
+      Prefixes : Prefix_Set;
+      Found    : Prefix_Result;
+
+      function Text_Of (Item : Slice) return String
+      is (Line (Item.First .. Item.Last));
+
+      function Image (N : Natural) return String;
+
+      function Image (N : Natural) return String is
+         Text : constant String := N'Image;
+      begin
+         return Text (Text'First + 1 .. Text'Last);
+      end Image;
+
+   begin
+      Split (Line, Words, Count);
+      Read_Prefixes (Line, Words, 1, Count, Prefixes, Found);
+      Check (Found = Result,
+             "[" & Line & "]: " & Found'Image & ", not " & Result'Image);
+      if Found /= Result then
+         return;
+      end if;
+
+      declare
+         Text : constant String :=
+           (if Found = Prefixes_Read
+            then (if Prefixes.Has_Sudo
+                  then "sudo " & Text_Of (Prefixes.Sudo) & " " else "")
+                 & (if Prefixes.In_Toolbar
+                    then "toolbar "
+                         & (if Prefixes.Side = Left_Side
+                            then "left" else "right")
+                         & " " & Image (Prefixes.Width) & " "
+                    else "")
+                 & Text_Of (Words (Prefixes.Command))
+            elsif Prefixes.Bad in 1 .. Count
+            then Text_Of (Words (Prefixes.Bad))
+            else "");
+      begin
+         Check (Text = Expected,
+                "[" & Line & "]: [" & Text & "], not [" & Expected & "]");
+      end;
+   end Check_Prefixes;
 
    ------------------
    -- Check_Stages --
@@ -140,6 +204,39 @@ begin
    Check_Stages ("cat || cat", Missing_Command);
    Check_Stages ("a|b|c|d|e|f|g|h", Pipeline, "a,b,c,d,e,f,g,h");
    Check_Stages ("a|b|c|d|e|f|g|h|i", Too_Many_Stages);
+
+   --  The prefixes, sudo (ADR 0021) and toolbar (ADR 0058, section 7).
+
+   Check_Prefixes ("dial", Prefixes_Read, "dial");
+   Check_Prefixes ("sudo time date", Prefixes_Read, "sudo time date");
+   Check_Prefixes ("toolbar right 48 dial", Prefixes_Read,
+                   "toolbar right 48 dial");
+   Check_Prefixes ("TOOLBAR Left 120 dial", Prefixes_Read,
+                   "toolbar left 120 dial");
+   Check_Prefixes ("toolbar left 1 dial", Prefixes_Read,
+                   "toolbar left 1 dial");
+   Check_Prefixes ("toolbar left 65535 dial", Prefixes_Read,
+                   "toolbar left 65535 dial");
+   Check_Prefixes ("sudo time toolbar right 48 dial", Prefixes_Read,
+                   "sudo time toolbar right 48 dial");
+   Check_Prefixes ("toolbar right 48 sudo time dial --face", Prefixes_Read,
+                   "sudo time toolbar right 48 dial");
+   Check_Prefixes ("toolbar", Missing_Command, "toolbar");
+   Check_Prefixes ("toolbar right", Missing_Command, "toolbar");
+   Check_Prefixes ("toolbar right 48", Missing_Command, "toolbar");
+   Check_Prefixes ("sudo time toolbar right 48", Missing_Command,
+                   "toolbar");
+   Check_Prefixes ("toolbar right 48 sudo time", Missing_Command, "sudo");
+   Check_Prefixes ("sudo", Missing_Command, "sudo");
+   Check_Prefixes ("toolbar middle 48 dial", Bad_Side, "middle");
+   Check_Prefixes ("toolbar right 0 dial", Bad_Width, "0");
+   Check_Prefixes ("toolbar right 65536 dial", Bad_Width, "65536");
+   Check_Prefixes ("toolbar right 123456 dial", Bad_Width, "123456");
+   Check_Prefixes ("toolbar right 4x dial", Bad_Width, "4x");
+   Check_Prefixes ("toolbar right -4 dial", Bad_Width, "-4");
+   Check_Prefixes ("toolbar right 48 toolbar left 4 dial",
+                   Repeated_Prefix, "toolbar");
+   Check_Prefixes ("sudo a sudo b dial", Repeated_Prefix, "sudo");
 
    --  The name a file made in a directory takes from its source (#1384).
 

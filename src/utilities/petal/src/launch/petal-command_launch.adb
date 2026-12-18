@@ -26,7 +26,8 @@ with Rose.Interfaces.Objects;
 with Rose.Interfaces.Users.Rights.Client;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Surface.Client;
-with Rose.Interfaces.Screens.Surface_Opener.Client;
+with Rose.Interfaces.Screens.Toolbar_Display;
+with Rose.Interfaces.Screens.Toolbar_Opener.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
 with Rose.Invocation;
@@ -159,11 +160,12 @@ package body Petal.Command_Launch is
    --  The console's Window_Opener for the session, for the Window_Service
    --  role (#1270), or null.
 
-   Opener : Rose.Interfaces.Screens.Surface_Opener.Client
-     .Surface_Opener_Client;
-   --  A client of Windows_Cap, which is the console's Surface_Opener too,
-   --  for the surfaces of commands with the Surface_Service role (#1330).
-   --  It is never closed: the cap is the session's.
+   Opener : Rose.Interfaces.Screens.Toolbar_Opener.Client
+     .Toolbar_Opener_Client;
+   --  A client of Windows_Cap, which is the console's Toolbar_Opener too,
+   --  for the surfaces of commands with the Surface_Service role (#1330),
+   --  in a tile or in the toolbar (ADR 0058). It is never closed: the cap
+   --  is the session's.
 
    Rights_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -446,6 +448,42 @@ package body Petal.Command_Launch is
    --  file whose name is Target in the command line, which "> name"
    --  replaces and ">> name" adds to (#338).
 
+   type Surface_Place is
+      record
+         In_Toolbar : Boolean := False;
+         Width      : Rose.Words.Word := 0;
+         At_End     : Rose.Interfaces.Screens.Toolbar_Display.Toolbar_End :=
+           Rose.Interfaces.Screens.Toolbar_Display.Right;
+      end record;
+   --  Where a command's Surface_Service surface goes: a tile, as the
+   --  layout places it, or the display server's toolbar, Width pixels
+   --  wide at At_End, which "toolbar END WIDTH" asks for (ADR 0058,
+   --  section 7).
+
+   In_Tile : constant Surface_Place := (others => <>);
+
+   function Place_Of
+     (Prefixes : Petal.Command_Lines.Prefix_Set)
+      return Surface_Place
+   is (if Prefixes.In_Toolbar
+       then (In_Toolbar => True,
+             Width      => Rose.Words.Word (Prefixes.Width),
+             At_End     =>
+               (case Prefixes.Side is
+                   when Petal.Command_Lines.Left_Side  =>
+                     Rose.Interfaces.Screens.Toolbar_Display.Left,
+                   when Petal.Command_Lines.Right_Side =>
+                     Rose.Interfaces.Screens.Toolbar_Display.Right))
+       else In_Tile);
+
+   procedure Report_Prefixes
+     (Line     : String;
+      Words    : Word_Array;
+      Prefixes : Petal.Command_Lines.Prefix_Set;
+      Result   : Petal.Command_Lines.Prefix_Result);
+   --  Report why Read_Prefixes didn't read the prefixes of a command
+   --  whose words are Words.
+
    Metadata : String (1 .. Max_Text);
    Current  : Signature;
    --  The metadata and signature of the command being run. They are too
@@ -585,11 +623,14 @@ package body Petal.Command_Launch is
       Output       : Redirection;
       Stage        : Natural;
       Start_Before : access procedure (Started : out Boolean);
-      Job          : Job_Access);
+      Job          : Job_Access;
+      Place        : Surface_Place);
    --  Bind words 2 .. Count of Line to the arguments of Item, launch the
    --  command through Client, and call it. Sudo is the categories that
    --  the user named with sudo, separated by commas, or "" for no sudo.
-   --  Output is where the command's standard output goes.
+   --  Output is where the command's standard output goes. Place is where
+   --  its Surface_Service surface goes; a command with no such role can't
+   --  go in the toolbar.
    --
    --  Stage is 0 for a command on its own, and its number for a stage of
    --  a pipeline (ADR 0055, section 3). Its input is then the pipe from
@@ -753,12 +794,13 @@ package body Petal.Command_Launch is
       Sudo         : String;
       Stage        : Natural := 0;
       Start_Before : access procedure (Started : out Boolean) := null;
-      Job          : Job_Access := null);
+      Job          : Job_Access := null;
+      Place        : Surface_Place := In_Tile);
    --  Run the command that is word 1 of Line, with the arguments that are
    --  words 2 .. All_Count, less a redirection of its standard output:
    --  "> name" or ">> name", with or without the space, in words that
-   --  are not quoted (#338). Sudo, Stage, Start_Before and Job are as
-   --  for Launch. Only the last stage of a pipeline can redirect its
+   --  are not quoted (#338). Sudo, Stage, Start_Before, Job and Place are
+   --  as for Launch. Only the last stage of a pipeline can redirect its
    --  output.
 
    procedure Split
@@ -1001,7 +1043,8 @@ package body Petal.Command_Launch is
       Output       : Redirection;
       Stage        : Natural;
       Start_Before : access procedure (Started : out Boolean);
-      Job          : Job_Access)
+      Job          : Job_Access;
+      Place        : Surface_Place)
    is
       --  Slices of the command line keep its indices, so a slice of a
       --  word is also a slice of Line.
@@ -1752,23 +1795,48 @@ package body Petal.Command_Launch is
       function New_Command_Surface return Rose.Capabilities.Capability is
       begin
          if Windows_Cap = Rose.Capabilities.Null_Capability then
+
+            --  A command in a tile says that there is no display server
+            --  itself; one in the toolbar isn't run (ADR 0058, section
+            --  7).
+
+            if Place.In_Toolbar then
+               Fail ("no toolbar: there is no display server");
+            end if;
             return Rose.Capabilities.Null_Capability;
          end if;
 
-         declare
-            Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class :=
-                        Opener.Open_Surface;
-         begin
-            Rose.Interfaces.Screens.Surface.Client.Open
-              (Command_Surface, Surface.Surface_Cap);
-         end;
+         if Place.In_Toolbar then
+            declare
+               Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class
+                 := Opener.Open_Toolbar_Surface (Place.Width, Place.At_End);
+            begin
+               Rose.Interfaces.Screens.Surface.Client.Open
+                 (Command_Surface, Surface.Surface_Cap);
+            end;
+         else
+            declare
+               Surface : Rose.Interfaces.Screens.Surface.Surface_Object'Class
+                 := Opener.Open_Surface;
+            begin
+               Rose.Interfaces.Screens.Surface.Client.Open
+                 (Command_Surface, Surface.Surface_Cap);
+            end;
+         end if;
          Have_Surface := True;
          return Rose.Interfaces.Screens.Surface.Client.Get_Interface_Cap
            (Command_Surface);
       exception
          when Invocation_Error =>
-            Fail ("no window opened: the console isn't on the display "
-                  & "server, or the session has too many windows");
+            if Place.In_Toolbar then
+               Fail ("no toolbar surface opened: the console isn't on the "
+                     & "display server, the toolbar hasn't room for"
+                     & Rose.Words.Word'Image (Place.Width)
+                     & " pixels, or the session has too many windows");
+            else
+               Fail ("no window opened: the console isn't on the display "
+                     & "server, or the session has too many windows");
+            end if;
             return Rose.Capabilities.Null_Capability;
       end New_Command_Surface;
 
@@ -3365,6 +3433,19 @@ package body Petal.Command_Launch is
             Warn_Unneeded;
          end if;
 
+         --  Only a command that draws on a surface can go in the toolbar
+         --  (ADR 0058, section 7).
+
+         if Place.In_Toolbar
+           and then not (for some Role of
+                           Item.Role_Caps (1 .. Item.Role_Cap_Count) =>
+                             Role.Kind = Surface_Service_Cap)
+           and then not Failed
+         then
+            Error ("toolbar: " & Command_Name & " draws on no surface");
+            Failed := True;
+         end if;
+
          for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
             case Role.Kind is
                when Create_Endpoint_Cap =>
@@ -3776,6 +3857,7 @@ package body Petal.Command_Launch is
       Offer ("pwd");
       Offer ("run");
       Offer ("sudo");
+      Offer ("toolbar");
       Offer ("wait");
 
       --  The registry's names in order, from the first that is Prefix or
@@ -4162,6 +4244,42 @@ package body Petal.Command_Launch is
       H.Have_Surface := False;
    end Release_Surface_Of;
 
+   ---------------------
+   -- Report_Prefixes --
+   ---------------------
+
+   procedure Report_Prefixes
+     (Line     : String;
+      Words    : Word_Array;
+      Prefixes : Petal.Command_Lines.Prefix_Set;
+      Result   : Petal.Command_Lines.Prefix_Result)
+   is
+      use all type Petal.Command_Lines.Prefix_Result;
+
+      Bad : constant String :=
+        (if Prefixes.Bad = 0 then ""
+         else Line (Words (Prefixes.Bad).First .. Words (Prefixes.Bad).Last));
+   begin
+      case Result is
+         when Prefixes_Read =>
+            null;
+         when Missing_Command =>
+            if Lower (Bad) = "toolbar" then
+               Error ("toolbar needs an end, a width and a command");
+            else
+               Error ("sudo needs categories and a command");
+            end if;
+         when Bad_Side =>
+            Error ("toolbar: the end is left or right, not '" & Bad & "'");
+         when Bad_Width =>
+            Error ("toolbar: the width is a number of pixels from 1 to"
+                   & Petal.Command_Lines.Max_Toolbar_Width'Image
+                   & ", not '" & Bad & "'");
+         when Repeated_Prefix =>
+            Error (Lower (Bad) & " is given twice");
+      end case;
+   end Report_Prefixes;
+
    -------------------
    -- Reset_Console --
    -------------------
@@ -4202,7 +4320,8 @@ package body Petal.Command_Launch is
       procedure Start
         (Command : Word_Array;
          Length  : Natural;
-         Sudo    : String);
+         Sudo    : String;
+         Place   : Surface_Place);
       --  Run the command that is Command (1 .. Length), in the
       --  background if Background.
 
@@ -4213,7 +4332,8 @@ package body Petal.Command_Launch is
       procedure Start
         (Command : Word_Array;
          Length  : Natural;
-         Sudo    : String)
+         Sudo    : String;
+         Place   : Surface_Place)
       is
          function Image (N : Positive) return String;
 
@@ -4263,7 +4383,7 @@ package body Petal.Command_Launch is
 
       begin
          if not Background then
-            Run_Command (Line, Command, Length, Sudo);
+            Run_Command (Line, Command, Length, Sudo, Place => Place);
             return;
          end if;
 
@@ -4299,7 +4419,8 @@ package body Petal.Command_Launch is
             end loop;
             Job.Identifier := Last_Identifier;
 
-            Run_Command (Line, Command, Length, Sudo, Job => Job);
+            Run_Command
+              (Line, Command, Length, Sudo, Job => Job, Place => Place);
 
             if Job.Started then
                Jobs.Insert (Job.Identifier, Job);
@@ -4363,25 +4484,52 @@ package body Petal.Command_Launch is
 
       --  sudo CATEGORIES COMMAND [ARGUMENT]... runs the command with the
       --  authority of the categories, which are separated by commas
-      --  (ADR 0021, section 2).
+      --  (ADR 0021, section 2). toolbar END WIDTH COMMAND [ARGUMENT]...
+      --  runs it with its surface in the display server's toolbar (ADR
+      --  0058, section 7). They are prefixes, which go before a command in
+      --  either order.
 
-      if First_Word = "sudo" then
-         if Count < 3 or else Word_Text (2) = "--help" then
-            Ada_Text_IO.Put_Line
-              ("Usage: sudo CATEGORIES COMMAND [ARGUMENT]...");
-            Ada_Text_IO.Put_Line
-              ("Run COMMAND with the authority of CATEGORIES, which are "
-               & "separated by commas.");
-         else
-            declare
-               Shifted : Word_Array;
-            begin
-               for I in 3 .. Count loop
-                  Shifted (I - 2) := Words (I);
+      if First_Word = "sudo"
+        and then (Count < 3 or else Word_Text (2) = "--help")
+      then
+         Ada_Text_IO.Put_Line
+           ("Usage: sudo CATEGORIES COMMAND [ARGUMENT]...");
+         Ada_Text_IO.Put_Line
+           ("Run COMMAND with the authority of CATEGORIES, which are "
+            & "separated by commas.");
+
+      elsif First_Word = "toolbar"
+        and then (Count < 4 or else Word_Text (2) = "--help")
+      then
+         Ada_Text_IO.Put_Line
+           ("Usage: toolbar left|right WIDTH COMMAND [ARGUMENT]...");
+         Ada_Text_IO.Put_Line
+           ("Run COMMAND with its surface in the display server's "
+            & "toolbar, WIDTH pixels wide, at its left or right end.");
+
+      elsif First_Word = "sudo" or else First_Word = "toolbar" then
+         declare
+            use all type Petal.Command_Lines.Prefix_Result;
+            Prefixes : Petal.Command_Lines.Prefix_Set;
+            Result   : Petal.Command_Lines.Prefix_Result;
+            Shifted  : Word_Array;
+         begin
+            Petal.Command_Lines.Read_Prefixes
+              (Line, Words, 1, Count, Prefixes, Result);
+            if Result /= Prefixes_Read then
+               Report_Prefixes (Line, Words, Prefixes, Result);
+            else
+               for I in Prefixes.Command .. Count loop
+                  Shifted (I - Prefixes.Command + 1) := Words (I);
                end loop;
-               Start (Shifted, Count - 2, Word_Text (2));
-            end;
-         end if;
+               Start
+                 (Shifted, Count - Prefixes.Command + 1,
+                  (if Prefixes.Has_Sudo
+                   then Line (Prefixes.Sudo.First .. Prefixes.Sudo.Last)
+                   else ""),
+                  Place_Of (Prefixes));
+            end if;
+         end;
 
       --  cd and pwd are built in: the current directory is petal's own
       --  (#342, #343).
@@ -4459,7 +4607,7 @@ package body Petal.Command_Launch is
          end if;
 
       else
-         Start (Words, Count, "");
+         Start (Words, Count, "", In_Tile);
       end if;
    end Run;
 
@@ -4474,7 +4622,8 @@ package body Petal.Command_Launch is
       Sudo         : String;
       Stage        : Natural := 0;
       Start_Before : access procedure (Started : out Boolean) := null;
-      Job          : Job_Access := null)
+      Job          : Job_Access := null;
+      Place        : Surface_Place := In_Tile)
    is
       Words  : Word_Array;
       Count  : Natural := 0;
@@ -4608,7 +4757,7 @@ package body Petal.Command_Launch is
          else
             Launch
               (Name, Current, Client, Line, Words, Count, Sudo, Output,
-               Stage, Start_Before, Job);
+               Stage, Start_Before, Job, Place);
 
             --  The command commits its versions itself (ADR 0026), so
             --  they are released whether it completed, failed, or wasn't
@@ -4818,22 +4967,35 @@ package body Petal.Command_Launch is
       is (Line (Stage_Words (Index).First .. Stage_Words (Index).Last));
 
    begin
-      --  sudo CATEGORIES COMMAND [ARGUMENT]..., as for a command on its
-      --  own (Run).
+      --  The prefixes sudo CATEGORIES and toolbar END WIDTH, as for a
+      --  command on its own (Run).
 
-      if Lower (Word_Text (First)) = "sudo" then
-         if Last - First + 1 < 3 then
-            Error ("sudo needs categories and a command");
-            Pipeline_Completed := False;
-            return;
-         end if;
+      if Lower (Word_Text (First)) = "sudo"
+        or else Lower (Word_Text (First)) = "toolbar"
+      then
+         declare
+            use all type Petal.Command_Lines.Prefix_Result;
+            Prefixes : Petal.Command_Lines.Prefix_Set;
+            Result   : Petal.Command_Lines.Prefix_Result;
+         begin
+            Petal.Command_Lines.Read_Prefixes
+              (Line, Stage_Words, First, Last, Prefixes, Result);
+            if Result /= Prefixes_Read then
+               Report_Prefixes (Line, Stage_Words, Prefixes, Result);
+               Pipeline_Completed := False;
+               return;
+            end if;
 
-         for I in First + 2 .. Last loop
-            Words (I - First - 1) := Stage_Words (I);
-         end loop;
-         Run_Command
-           (Line, Words, Last - First - 1, Word_Text (First + 1),
-            Stage, Start_Before);
+            for I in Prefixes.Command .. Last loop
+               Words (I - Prefixes.Command + 1) := Stage_Words (I);
+            end loop;
+            Run_Command
+              (Line, Words, Last - Prefixes.Command + 1,
+               (if Prefixes.Has_Sudo
+                then Line (Prefixes.Sudo.First .. Prefixes.Sudo.Last)
+                else ""),
+               Stage, Start_Before, Place => Place_Of (Prefixes));
+         end;
       else
          for I in First .. Last loop
             Words (I - First + 1) := Stage_Words (I);
@@ -4947,7 +5109,7 @@ package body Petal.Command_Launch is
       end if;
       Windows_Cap := Windows;
       if Windows_Cap /= Rose.Capabilities.Null_Capability then
-         Rose.Interfaces.Screens.Surface_Opener.Client.Open
+         Rose.Interfaces.Screens.Toolbar_Opener.Client.Open
            (Opener, Windows_Cap);
       end if;
       Rights_Cap := Rights;
