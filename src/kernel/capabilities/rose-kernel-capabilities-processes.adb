@@ -135,10 +135,19 @@ package body Rose.Kernel.Capabilities.Processes is
             declare
                use type Rose.Objects.Capability_Identifier;
                use all type Rose.Kernel.Processes.Process_State;
-               Bit : constant Rose.Objects.Capability_Identifier :=
-                       Rose.Capabilities.Layout.Identifier_Of (Cap);
+               Bit     : constant Rose.Objects.Capability_Identifier :=
+                           Rose.Capabilities.Layout.Identifier_Of (Cap);
+               Ignored : Boolean := False;
             begin
                if Bit <= Rose.Signals.Last_Signal then
+
+                  --  Asked first, since a signal that is dropped leaves
+                  --  nothing to see afterwards (#1579).
+
+                  Ignored :=
+                    Natural (Bit) in Rose.Signals.Named_Signal
+                    and then Rose.Kernel.Processes.Ignores_Signal
+                               (Pid, Natural (Bit));
                   Rose.Kernel.Processes.Send_Signal (Pid, Natural (Bit));
                end if;
 
@@ -147,6 +156,8 @@ package body Rose.Kernel.Capabilities.Processes is
                then
                   Params.Control.Flags :=
                     (Rose.Invocation.Reply => True, others => False);
+                  Rose.Invocation.Send_Word
+                    (Params.all, (if Ignored then 1 else 0));
                   Rose.Kernel.Processes.Set_Current_State
                     (Current_Pid, Rose.Kernel.Processes.Ready);
                end if;

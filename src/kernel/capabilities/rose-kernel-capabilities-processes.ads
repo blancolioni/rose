@@ -17,7 +17,9 @@ package Rose.Kernel.Capabilities.Processes is
    Signal_Process_Endpoint    : constant Rose.Objects.Endpoint_Index := 10;
    --  A signal cap (ADR 0006, #708): send the process the signal whose
    --  bit is the cap's identifier (Rose.Kernel.Processes.Send_Signal). It
-   --  never waits, and has no reply.
+   --  never waits. Its reply is one word: 1 if the process ignores the
+   --  signal, which was dropped (#1663), and 0 otherwise, so that the
+   --  console can tell whether Ctrl-C reached anything (#1579).
    Named_Signal_Cap_Endpoint  : constant Rose.Objects.Endpoint_Index := 11;
    --  Kernel_Process.Signal_Cap: make a signal cap for the process's
    --  named signal in data word 0, Interrupt or Terminate (ADR 0006,

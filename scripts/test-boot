@@ -876,6 +876,25 @@ wait_for_console "^after the interrupt" 60 "$mark" \
 echo "Running keytest on the 80 by 24 text screen"
 check_keytest
 
+# Ctrl-C reaches a command that reads keys with line editing off too
+# (#1579): keytest neither handles nor ignores Interrupt, so it ends, and
+# the console fails the key read that it left.
+echo "Interrupting keytest with Ctrl-C"
+mark=$(console_mark)
+type_text "keytest
+"
+wait_for "keytest [0-9]" 30 || fail "keytest did not start for Ctrl-C"
+press ctrl-c
+wait_for_console "interrupted" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "Ctrl-C did not interrupt keytest"; }
+wait_for_prompt 60 "$mark" \
+    || { console_since "$mark" | tail; fail "no prompt after Ctrl-C in keytest"; }
+mark=$(console_mark)
+type_text "echo after keytest
+"
+wait_for_console "^after keytest" 60 "$mark" \
+    || { console_since "$mark" | tail; fail "the line after keytest's Ctrl-C was lost"; }
+
 # kilo seldom changes, and its check takes two minutes, so only the
 # nightly runs it (#1642).
 if [ -n "${ROSE_TEST_NIGHTLY:-}" ]; then

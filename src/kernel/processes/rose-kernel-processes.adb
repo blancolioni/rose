@@ -2126,6 +2126,22 @@ package body Rose.Kernel.Processes is
       P.Ignored_Signals := P.Ignored_Signals or 2 ** Bit;
    end Ignore_Signal;
 
+   --------------------
+   -- Ignores_Signal --
+   --------------------
+
+   function Ignores_Signal
+     (Process : Process_Id;
+      Bit     : Named_Signal)
+      return Boolean
+   is
+      use type Rose.Words.Word_32;
+      P : Kernel_Process_Entry renames Entry_Of (Process).all;
+   begin
+      return P.State not in Available | Killed
+        and then (P.Ignored_Signals and 2 ** Bit) /= 0;
+   end Ignores_Signal;
+
    ----------------------------
    -- Is_Blocked_On_Endpoint --
    ----------------------------

@@ -1,6 +1,7 @@
 with Rose.Invocation;
 with Rose.Server;
 with Rose.System_Calls;
+with Rose.Words;
 
 package body Text_Console.Interrupts is
 
@@ -35,16 +36,31 @@ package body Text_Console.Interrupts is
    -- Send --
    ----------
 
-   procedure Send is
+   function Send return Boolean is
+      use type Rose.Words.Word;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if Interrupt_Cap /= Rose.Capabilities.Null_Capability
-        and then not Is_Held
+      if Interrupt_Cap = Rose.Capabilities.Null_Capability
+        or else Is_Held
       then
-         Rose.System_Calls.Initialize_Send (Params, Interrupt_Cap);
-         Rose.System_Calls.Invoke_Capability (Params);
-         Rose.Server.Close_Deferred_Calls (Reader);
+         return False;
       end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Interrupt_Cap);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      --  The reply's word is 1 if the process ignores Interrupt (#1579):
+      --  nothing was cut short, and its reads still wait for keys.
+
+      if not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Data (0) = 1
+      then
+         return False;
+      end if;
+
+      Rose.Server.Close_Deferred_Calls (Reader);
+      return True;
    end Send;
 
    ---------
