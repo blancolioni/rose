@@ -339,6 +339,101 @@ package body Tests.Records is
             end;
             Reader.Release;
          end;
+
+         --  A list appended to a version goes after the file's rows,
+         --  without its header, if its header is the file's (#1755), in
+         --  whatever pieces it is written: here its header ends inside
+         --  the second write. A list whose header isn't the file's, as
+         --  another record's, and bytes that aren't a list, are refused,
+         --  and the version keeps none of them.
+
+         declare
+            Source      : Writable_File_Class :=
+              Top.Create_File_Of_Kind ("source", Tests.Registry.Records_Kind);
+            List        : Stream_Element_Array (1 .. 1024);
+            List_Last   : Stream_Element_Offset;
+            New_Version : Rose.Interfaces.Files.Transactional_Writable_File
+              .Transactional_Writable_File_Object'Class :=
+                File.New_Version;
+            Version     : Versions.Sequence_Version_Client;
+
+            function Appended (Bytes : Stream_Element_Array) return Boolean;
+            --  Append Bytes to the version, in three writes, and whether
+            --  every write was taken.
+
+            --------------
+            -- Appended --
+            --------------
+
+            function Appended (Bytes : Stream_Element_Array) return Boolean
+            is
+               Opened : Rose.Interfaces.Streams.Releasable_Writer
+                 .Releasable_Writer_Object'Class := Version.Append;
+               Writer : Rose.Interfaces.Streams.Releasable_Writer.Client
+                 .Releasable_Writer_Client;
+               Taken  : Boolean := True;
+            begin
+               Writer.Open (Opened.Releasable_Writer_Cap);
+               begin
+                  Writer.Write (Bytes (Bytes'First .. Bytes'First + 9));
+                  Writer.Write (Bytes (Bytes'First + 10 .. Bytes'Last - 5));
+                  Writer.Write (Bytes (Bytes'Last - 4 .. Bytes'Last));
+               exception
+                  when Rose.Interfaces.Objects.Invocation_Error =>
+                     Taken := False;
+               end;
+               Writer.Release;
+               return Taken;
+            end Appended;
+
+         begin
+            Write_List (Source, 2);
+            declare
+               Opened : Rose.Interfaces.Streams.Releasable_Reader
+                 .Releasable_Reader_Object'Class := Source.Open_Reader;
+               Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+                 .Releasable_Reader_Client;
+            begin
+               Reader.Open (Opened.Releasable_Reader_Cap);
+               Reader.Read (List, List_Last);
+               Reader.Release;
+            end;
+
+            Version.Open (New_Version.Transactional_Writable_File_Cap);
+
+            if not Appended (List (1 .. List_Last))
+              or else Version.Row_Count /= 4
+              or else Version.Get_String (3, 1) /= "first"
+              or else Version.Get_String (4, 1) /= "second"
+            then
+               Ada.Text_IO.Put (": an appended list's rows are wrong");
+               return False;
+            end if;
+
+            --  The type id's first byte, the header's fifth, changes.
+
+            List (5) := List (5) + 1;
+            if Appended (List (1 .. List_Last)) then
+               Ada.Text_IO.Put (": another record's list was appended");
+               return False;
+            end if;
+
+            if Appended
+              ((Character'Pos ('h'), Character'Pos ('i'), 10, 10, 10, 10,
+                10, 10, 10, 10, 10, 10, 10, 10, 10, 10))
+            then
+               Ada.Text_IO.Put (": text was appended to a list");
+               return False;
+            end if;
+
+            Version.Commit;
+            if Rows.Row_Count /= 4 or else Rows.Get_String (4, 1) /= "second"
+            then
+               Ada.Text_IO.Put (": a refused list changed the file");
+               return False;
+            end if;
+            Version.Release;
+         end;
       end;
 
       --  An empty record file refuses a row, since it has no record.

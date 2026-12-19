@@ -8,6 +8,7 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Lists.Any.Views;
+with Rose.Lists.Appends;
 with Rose.Lists.Display;
 with Rose.Lists.Schema;
 with Rose.Lists.Text;
@@ -1529,6 +1530,213 @@ begin
       when Ada.Streams.Stream_IO.Name_Error =>
          Check (False, "sample: no samples/files.list"
                 & " (make sample-lists writes it)");
+   end;
+
+   --  A list appended to a list of the same record (#1755): a writer's
+   --  bytes go through Rose.Lists.Appends.Match as File_Store's writer
+   --  gives them, in three pieces cut at every pair of places, so that
+   --  the header ends in each of them, inside its field table or not,
+   --  and only the records are kept. A list of another record, one of
+   --  the same record with another field table, and bytes that aren't a
+   --  list are refused, wherever they are cut.
+
+   declare
+      use type Ada.Streams.Stream_Element;
+      use type Rose.Lists.Appends.Header_Match;
+
+      Target  : aliased Pipe;
+      Same    : aliased Pipe;
+      Other   : aliased Pipe;
+      Changed : aliased Pipe;
+
+      Text : constant Ada.Streams.Stream_Element_Array (1 .. 6) :=
+        (104, 101, 108, 108, 111, 10);
+
+      procedure Append
+        (Header     : Ada.Streams.Stream_Element_Array;
+         Incoming   : Ada.Streams.Stream_Element_Array;
+         First_Cut  : Ada.Streams.Stream_Element_Offset;
+         Second_Cut : Ada.Streams.Stream_Element_Offset;
+         Output     : out Ada.Streams.Stream_Element_Array;
+         Last       : out Ada.Streams.Stream_Element_Offset;
+         Refused    : out Boolean);
+      --  What a writer that appends Incoming to a list whose header is
+      --  Header keeps of it, in Output (1 .. Last), when it is written in
+      --  three pieces: up to First_Cut, up to Second_Cut, and the rest.
+      --  Refused if Match refused it.
+
+      function Cuts_Kept
+        (Header   : Ada.Streams.Stream_Element_Array;
+         Incoming : Ada.Streams.Stream_Element_Array;
+         Records  : Ada.Streams.Stream_Element_Array)
+         return Boolean;
+      --  Whether Append keeps Records of Incoming, wherever it is cut.
+
+      function Cuts_Refused
+        (Header   : Ada.Streams.Stream_Element_Array;
+         Incoming : Ada.Streams.Stream_Element_Array)
+         return Boolean;
+      --  Whether Append refuses Incoming, wherever it is cut.
+
+      ------------
+      -- Append --
+      ------------
+
+      procedure Append
+        (Header     : Ada.Streams.Stream_Element_Array;
+         Incoming   : Ada.Streams.Stream_Element_Array;
+         First_Cut  : Ada.Streams.Stream_Element_Offset;
+         Second_Cut : Ada.Streams.Stream_Element_Offset;
+         Output     : out Ada.Streams.Stream_Element_Array;
+         Last       : out Ada.Streams.Stream_Element_Offset;
+         Refused    : out Boolean)
+      is
+         Pending : Ada.Streams.Stream_Element_Array (1 .. Incoming'Length);
+         Held    : Ada.Streams.Stream_Element_Offset := 0;
+         Done    : Boolean := False;
+
+         procedure Write (Data : Ada.Streams.Stream_Element_Array);
+         --  As File_Store's Write_List.
+
+         -----------
+         -- Write --
+         -----------
+
+         procedure Write (Data : Ada.Streams.Stream_Element_Array) is
+         begin
+            if Refused then
+               return;
+            elsif Done then
+               Output (Last + 1 .. Last + Data'Length) := Data;
+               Last := Last + Data'Length;
+               return;
+            end if;
+
+            Pending (Held + 1 .. Held + Data'Length) := Data;
+            Held := Held + Data'Length;
+            case Rose.Lists.Appends.Match (Header, Pending (1 .. Held)) is
+               when Rose.Lists.Appends.Partial =>
+                  null;
+               when Rose.Lists.Appends.Matched =>
+                  Done := True;
+                  Output (Last + 1 .. Last + Held - Header'Length) :=
+                    Pending (Header'Length + 1 .. Held);
+                  Last := Last + Held - Header'Length;
+               when Rose.Lists.Appends.Different =>
+                  Refused := True;
+            end case;
+         end Write;
+
+      begin
+         Last := 0;
+         Refused := False;
+         Write (Incoming (Incoming'First .. First_Cut));
+         Write (Incoming (First_Cut + 1 .. Second_Cut));
+         Write (Incoming (Second_Cut + 1 .. Incoming'Last));
+      end Append;
+
+      ---------------
+      -- Cuts_Kept --
+      ---------------
+
+      function Cuts_Kept
+        (Header   : Ada.Streams.Stream_Element_Array;
+         Incoming : Ada.Streams.Stream_Element_Array;
+         Records  : Ada.Streams.Stream_Element_Array)
+         return Boolean
+      is
+         Output  : Ada.Streams.Stream_Element_Array (1 .. Incoming'Length);
+         Last    : Ada.Streams.Stream_Element_Offset;
+         Refused : Boolean;
+      begin
+         for First_Cut in 0 .. Incoming'Last loop
+            for Second_Cut in First_Cut .. Incoming'Last loop
+               Append (Header, Incoming, First_Cut, Second_Cut,
+                       Output, Last, Refused);
+               if Refused or else Output (1 .. Last) /= Records then
+                  return False;
+               end if;
+            end loop;
+         end loop;
+         return True;
+      end Cuts_Kept;
+
+      ------------------
+      -- Cuts_Refused --
+      ------------------
+
+      function Cuts_Refused
+        (Header   : Ada.Streams.Stream_Element_Array;
+         Incoming : Ada.Streams.Stream_Element_Array)
+         return Boolean
+      is
+         Output  : Ada.Streams.Stream_Element_Array (1 .. Incoming'Length);
+         Last    : Ada.Streams.Stream_Element_Offset;
+         Refused : Boolean;
+      begin
+         for First_Cut in 0 .. Incoming'Last loop
+            for Second_Cut in First_Cut .. Incoming'Last loop
+               Append (Header, Incoming, First_Cut, Second_Cut,
+                       Output, Last, Refused);
+               if not Refused or else Last /= 0 then
+                  return False;
+               end if;
+            end loop;
+         end loop;
+         return True;
+      end Cuts_Refused;
+
+   begin
+      Write_Files (Target, "ab");
+      Write_Files (Same, "cde");
+      Write_Located (Other);
+      Write_Files (Changed, "cde");
+
+      declare
+         Prefix : System.Storage_Elements.Storage_Array
+           (1 .. Rose.Lists.Schema.Header_Prefix);
+      begin
+         for I in Prefix'Range loop
+            Prefix (I) := System.Storage_Elements.Storage_Element
+              (Target.Data (Ada.Streams.Stream_Element_Offset (I)));
+         end loop;
+
+         declare
+            Length : constant Ada.Streams.Stream_Element_Offset :=
+              Ada.Streams.Stream_Element_Offset
+                (Rose.Lists.Schema.Header_Length (Prefix));
+            Header : constant Ada.Streams.Stream_Element_Array :=
+              Target.Data (1 .. Length);
+         begin
+
+            --  The last byte of the field table, the high byte of the last
+            --  field's kind, changes in Changed's.
+
+            Changed.Data (Length) := Changed.Data (Length) + 1;
+
+            Check (Same.Data (1 .. Length) = Header
+                   and then Cuts_Kept
+                     (Header, Same.Data (1 .. Same.Last),
+                      Same.Data (Length + 1 .. Same.Last)),
+                   "append: the same record's list adds only its records");
+            Check (Cuts_Kept (Header, Header, (1 .. 0 => 0)),
+                   "append: an empty list of the same record adds nothing");
+            Check (Cuts_Refused (Header, Other.Data (1 .. Other.Last)),
+                   "append: another record's list is refused");
+            Check (Cuts_Refused (Header, Changed.Data (1 .. Changed.Last)),
+                   "append: another field table is refused");
+            Check (Cuts_Refused (Header, Text),
+                   "append: bytes that aren't a list are refused");
+            Check (Rose.Lists.Appends.Match
+                     (Header, Header (1 .. Length - 1))
+                   = Rose.Lists.Appends.Partial
+                   and then Rose.Lists.Appends.Match
+                     (Header, Header (1 .. 3) & 0)
+                   = Rose.Lists.Appends.Different,
+                   "append: a header cut short is partial until it"
+                   & " differs");
+         end;
+      end;
    end;
 
    if Failures > 0 then

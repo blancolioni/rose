@@ -83,13 +83,32 @@ package File_Store is
         .Seekable_Reader_Object'Class;
 
    function Open_Writer
-     (Buffer : Buffer_Index;
-      Empty  : Boolean)
+     (Buffer      : Buffer_Index;
+      Empty       : Boolean;
+      List_Append : Boolean := False)
       return Rose.Interfaces.Streams.Releasable_Writer
         .Releasable_Writer_Object'Class;
    --  A writer of Buffer, which is emptied first if Empty is True, and
    --  a reader past its new end moves back to it, as a seek past the end
    --  does (#215).
+   --
+   --  If List_Append, and not Empty, the writer appends a list to the
+   --  list that Buffer holds (#1755): it holds what it is given until it
+   --  has the whole of the list's header that it writes first, and if
+   --  that is Buffer's header, as List_Header gives it, it writes only
+   --  the records after it. A header that differs, of another record or
+   --  another field table, or bytes that aren't a list, are refused: the
+   --  write fails, nothing of them is written, and so does every write
+   --  after it. If Buffer is empty, or isn't a list, the writer appends
+   --  all it is given (ADR 0047, section 2).
+
+   type List_Header_Function is
+     access function (Buffer : Buffer_Index) return Stream_Element_Array;
+
+   procedure Set_List_Header (Header : List_Header_Function);
+   --  The function that gives the header of the list that a buffer
+   --  holds, or nothing if it is empty or isn't a list, for a writer that
+   --  appends a list. The records command sets it when it starts.
 
    procedure End_Version;
    --  The version has been released: drop its contents, and end its
