@@ -219,6 +219,12 @@ rows               bin      save
 render             bin      save
 pipe               bin      save
 
+# A session's named directories, the Files.Named_Directories role
+# (#1396). Petal launches one in its own bank the first time a command
+# asks for the role.
+
+names              bin      save
+
 # One HTTP transfer for the http scheme (ADR 0057, section 4, #1382).
 # The http process launches it for each reader opened on a URL.
 

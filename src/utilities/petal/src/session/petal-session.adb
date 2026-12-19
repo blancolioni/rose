@@ -10,6 +10,8 @@ with System.Storage_Elements;
 with Rose.Objects;
 
 with Rose.Interfaces.Files.Directory;
+with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Files.Directory_Names_Admin.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
@@ -160,6 +162,20 @@ package body Petal.Session is
 
    function Find_Directory (Name : String) return Directory_Access;
    --  The directory called Name in the table, or null.
+
+   Names_Admin : Rose.Interfaces.Files.Directory_Names_Admin.Client
+     .Directory_Names_Admin_Client;
+   Names_Cap   : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The session's names server (#1396), once Set_Names_Server has been
+   --  called: a client of its Directory_Names_Admin, which petal alone
+   --  holds, and the Directory_Names cap that commands are given.
+
+   procedure Publish_Entry (Root : Positive);
+   --  Name the directory at Root in the table in the names server, as a
+   --  read-only Directory, if there is a names server. Set_Directory
+   --  replaces a name that the server has already, so this is also how a
+   --  change to the table would reach it.
 
    Session_User : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
@@ -428,6 +444,7 @@ package body Petal.Session is
          Item.Name (1 .. Item.Name_Last) := Name;
          Item.Directory := Directory;
       end;
+      Publish_Entry (Directory_Count);
    end Add_Entry;
 
    ----------------
@@ -1403,6 +1420,15 @@ package body Petal.Session is
          Result := No_Version;
    end Make_Version;
 
+   ------------------
+   -- Names_Server --
+   ------------------
+
+   function Names_Server return Rose.Capabilities.Capability is
+   begin
+      return Names_Cap;
+   end Names_Server;
+
    -----------------
    -- New_Version --
    -----------------
@@ -1977,6 +2003,32 @@ package body Petal.Session is
 
    function Path_Error return String is (Error_Text (1 .. Error_Last));
 
+   -------------------
+   -- Publish_Entry --
+   -------------------
+
+   procedure Publish_Entry (Root : Positive) is
+   begin
+      if Names_Cap = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  The server keeps a copy of petal's read-only grant, which the
+      --  directory's client keeps too (Grant_Of).
+
+      declare
+         Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client
+           := Rose.Interfaces.Files.Directory.Client.From_Cap
+                (Grant_Of (Directories (Root).Directory, Writable => False));
+      begin
+         Names_Admin.Set_Directory (Root_Name (Root), Directory);
+      end;
+   exception
+      when Invocation_Error =>
+         Ada_Text_IO.Put_Line
+           ("petal: the names server refused " & Root_Name (Root));
+   end Publish_Entry;
+
    --------------------
    -- Read_List_Type --
    --------------------
@@ -2437,6 +2489,23 @@ package body Petal.Session is
       Error_Text (1 .. Error_Last) :=
         Message (Message'First .. Message'First + Error_Last - 1);
    end Set_Error;
+
+   ----------------------
+   -- Set_Names_Server --
+   ----------------------
+
+   procedure Set_Names_Server
+     (Admin : Rose.Capabilities.Capability;
+      Names : Rose.Capabilities.Capability)
+   is
+   begin
+      Rose.Interfaces.Files.Directory_Names_Admin.Client.Open
+        (Names_Admin, Admin);
+      Names_Cap := Names;
+      for Root in 1 .. Directory_Count loop
+         Publish_Entry (Root);
+      end loop;
+   end Set_Names_Server;
 
    ----------------
    -- Set_System --

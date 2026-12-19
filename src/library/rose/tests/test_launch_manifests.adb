@@ -410,6 +410,28 @@ begin
              Value (Signature, Signature.Role_Caps (3).Library) = "");
    end;
 
+   --  The Named_Directories role has a kind of its own, for which petal
+   --  gives its session's names server (#1396). Directory_Names, the
+   --  interface it inherits, is not a role.
+
+   declare
+      use Rose.Command_Signatures;
+      LF : constant Character := Character'Val (10);
+   begin
+      Parse
+        ("cap Named_Directories Files.Directory_Names 0" & LF
+         & "member Files.Named_Directories 0" & LF
+         & "cap Directory_Names Files.Directory_Names 1" & LF
+         & "member Files.Directory_Names 1" & LF,
+         Signature);
+      Check ("names: role count", Signature.Role_Cap_Count = 2);
+      Check ("names: kind",
+             Signature.Role_Caps (1).Kind = Named_Directories_Cap);
+      Check ("names: cap index", Signature.Role_Caps (1).Cap_Index = 0);
+      Check ("names: other role",
+             Signature.Role_Caps (2).Kind = Other_Role_Cap);
+   end;
+
    --  An out argument (#1632) is a result, kept apart from the arguments
    --  that a launcher gives: the arguments after it keep their order.
 

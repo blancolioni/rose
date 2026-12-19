@@ -1,4 +1,4 @@
-command Rose.Core.Text_File_Test : Streams.Standard_Output, Files.Current_Writable_Directory
+command Rose.Core.Text_File_Test : Streams.Standard_Output, Files.Current_Writable_Directory, Files.Named_Directories
   with Summary     => "Test files opened by name, with Text_IO and Stream_IO.",
        Description => """
           Text_File_Test opens the file NAME in the current directory by
@@ -16,6 +16,10 @@ command Rose.Core.Text_File_Test : Streams.Standard_Output, Files.Current_Writab
           it rewrites NAME and completes without closing it, which
           doesn't commit it either. With -c, it checks that NAME still
           has what the plain test left in it, and that NAME.new is empty.
+          With -n, it reads //system/version, which only the
+          Named_Directories role gives, from the session's names server
+          (#1396), checks that creating NAME in //system is refused, and
+          that a name the server doesn't have is refused as no directory.
           """
 is
    Name : String
@@ -32,4 +36,8 @@ is
      with Short_Name  => 'c',
           Short_Value => True,
           Help        => "check what the file holds";
+   Named : Boolean := False
+     with Short_Name  => 'n',
+          Short_Value => True,
+          Help        => "open files through the named directories";
 end Rose.Core.Text_File_Test;

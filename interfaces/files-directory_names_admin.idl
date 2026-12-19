@@ -1,0 +1,18 @@
+--  The side of a session's names server that the shell fills (#1396):
+--  petal names each directory of its table here, as a read-only
+--  Directory, and the server gives them out through its
+--  Files.Directory_Names interface (ADR 0045, section 3). Only petal
+--  holds this cap.
+
+interface Files.Directory_Names_Admin is
+
+   procedure Set_Directory
+     (Name      : String;
+      Directory : interface Files.Directory);
+   --  Name Directory, which the server keeps and gives to each
+   --  Get_Directory of Name. A name that the server has already is given
+   --  the new directory, and the old one is dropped. Fails if Name is
+   --  empty or longer than the server holds, or if Name is new and the
+   --  server has no room for another name.
+
+end Files.Directory_Names_Admin;
