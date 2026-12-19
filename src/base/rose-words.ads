@@ -17,6 +17,10 @@ package Rose.Words is
    type Word_64 is mod 2**64;
    for Word_64'Size use 64;
 
-   subtype Word is Word_32;
+   type Word is new Word_32;
+   --  The machine's word: as wide as an address, and the width of the
+   --  data words of an invocation (ADR 0069). A type of its own, so
+   --  that a Word never passes for a Word_32 or the other way round:
+   --  on x86_64 it is 64 bits.
 
 end Rose.Words;
