@@ -354,7 +354,7 @@ The network stack (\adr{0007}, \issue{296}): Ethernet, ARP, IPv4, ICMP, UDP and 
 \begin{description}
 \item[{Provides}] \code{Network.Stack} (\issue{297}), published, which is \code{Network.Full\_Access} and \code{Network.Configuration} together; \code{Remote\_Hosts} restricted to a network; a \code{Host} for each address; a \code{Service} for each port on one; a \code{Datagram} for each endpoint opened on a service (\issue{298}); and \code{Restorable}.
 \item[{Requests}] \code{create-endpoint}, \code{rescind-endpoint}, \code{create-signal}, \code{timer}, \code{get-ticks} and \code{boot-tag 1} (the kernel's command line). The installer gives it the card's \code{Network\_Device} and then the console (\code{requires\_network\_device}): it is the only program given two capabilities.
-\item[{Used by}] \code{init}, which the installer gives the stack's \code{Remote\_Hosts} and \code{Status} (\code{provides\_network}), and which gives them to \code{run\_self\_tests} for its \code{Remote\_Hosts\_Service} and \code{Status\_Service} roles, and to \code{supervisor}, which passes them on to petal (\issue{1188}). Petal gives them to the commands that have those roles, and \code{ping} takes a \code{Host}. The installer gives them to \code{dns} as well (\code{requires\_network}, \issue{300}).
+\item[{Used by}] \code{init}, which the installer gives the stack's \code{Remote\_Hosts} and \code{Status} (\code{provides\_network}), and which gives them to \code{run\_self\_tests} for its \code{Remote\_Hosts\_Service} and \code{Status\_Service} roles, and to \code{supervisor}, which passes them on to petal (\issue{1188}). Petal gives them to the commands that have those roles, and \code{ping} takes a \code{Host}. The installer gives them to \code{dns} as well (\code{requires\_network}, \issue{300}). It gives \code{init} the stack's \code{Local\_Ports} too, which \code{init} gives to the rights broker, for the \code{Local\_Ports\_Service} role (\issue{1441}), and then deletes.
 \end{description}
 
 Its protocol code, in \code{src/drivers/net/src}, needs nothing from Rose, and \code{make test-net} tests it on the host.
@@ -441,6 +441,25 @@ Its URL parsing, \code{Http.URLs} in \code{src/drivers/http/src}, needs nothing 
 \code{http\_reader}, a command in \code{/bin}, makes one transfer (\adr{0057}, section 4). At its first \code{Read}, it connects to its \code{Network.Service}, sends \code{GET} with the fields \code{Host} and \code{Connection: close}, and reads the head of the response, past any 1xx responses. The read fails if the connection fails, if the status isn't 2xx, or if the head can't be read or has a \code{Transfer-Encoding} other than \code{identity}. Each \code{Read} then returns some of the body, until \code{Content-Length} bytes have been read, or until the far end closes if there is none. \code{Release} closes the connection, and the process ends itself through a signal to its own process, once the reply has gone. A reader that is never released keeps its process.
 
 On a test install, QEMU runs \code{scripts/http-fixture.sh} for each connection to \code{10.0.2.100} port 80, and the \code{Network http test} of \code{run\_self\_tests} reads \code{/hello.txt}, which has a \code{Content-Length}, and \code{/big}, which ends when the connection closes, and checks that a 404, a refused connection and bad URLs fail.
+
+\code{serve}, a command in \code{/bin} (\issue{1441}), is the other end: a small HTTP server of a directory.
+\code{sudo network serve DIRECTORY [-p PORT] \&} listens on \code{PORT}, 80 by default, through a grant of \code{Local\_Ports\_Service} (see Section~\ref{sudo}), and answers one connection at a time.
+
+\begin{itemize}
+\item \textbf{It answers \code{GET} and \code{HEAD},} on HTTP/1.0 and 1.1, one request on each connection, and closes the connection after the response.
+Other methods get 405, a request that can't be read 400, a version other than 1.0 or 1.1 505, and a path that names nothing 404.
+\item \textbf{A path is looked up an entry at a time} in the read-only directory that it was given, with \code{Find\_Entry}.
+A path with an empty, \code{.} or \code{..} segment, or an escaped \code{/} or control character, is refused before anything is looked up, so nothing outside the directory can be named.
+A path that ends with \code{/} serves that directory's \code{index.html}, and a directory named without the \code{/} is redirected to it, with a relative \code{Location}.
+\item \textbf{Files go out in 4K writes,} because \code{net} refuses a write longer than its 8K send buffer, with a \code{Content-Type} from the name's extension and a \code{Content-Length} from the entry's size.
+\item \textbf{\code{/status} is never a file.} \code{serve} builds it on each request, from \code{System\_Statistics} and the observer of the user's bank (\adr{0054}), which are public, and never from the system observer: the page is for anyone who can reach the port.
+It reloads itself every 10 seconds, and its only link is relative, so that it works behind a proxy at any path.
+\item \textbf{A request with content is refused,} because \code{net} resets a connection that is released with data unread.
+\item \textbf{It is meant to go on listening across a restore.} A listener survives one (\adr{0007}, section 6), and a restore ends the grant but not the port that the grant gave (see Section~\ref{_rights}). When \code{Accept\_Connection} fails, \code{serve} calls it again, and gives up after 8 failures in a row.
+\end{itemize}
+
+Its HTTP code, \code{Http.Requests} and \code{Http.Responses} in \code{src/utilities/serve/src}, needs nothing from Rose, and \code{make test-http} tests it on the host.
+The boot test serves \code{//library/rose-core-tests/serve} on 127.0.0.1, and reads a file, a directory's index, a file one directory down and \code{/status} back with \code{copy}.
 
 \subsection{\code{observe}}
 \label{observe}
@@ -755,12 +774,12 @@ The rights broker (\adr{0021}, \issue{549}): it holds the caps that grant author
 
 \begin{description}
 \item[{Provides}] \code{Rights}, whose \code{Request} asks for the authority of a role and \code{Finish} ends a grant; and \code{Rights\_Admin}, whose \code{Allow} sets the policy.
-\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service} and \code{System\_Observer\_Service}, so far), as roles of its command declaration.
-\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, and an observer of the store's root bank, from \code{observe} (\issue{198}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
+\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service} and \code{Local\_Ports\_Service}, so far), as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), and \code{net}'s \code{Local\_Ports} (\issue{1441}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
 \end{description}
 
 \begin{itemize}
-\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin} and the root bank's observer once the broker has them, and of \code{Rights\_Admin} once the first user's policy is set.
+\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer and \code{Local\_Ports} once the broker has them, and of \code{Rights\_Admin} once the first user's policy is set.
 Before that it checks the policy, through the first user's \code{User} cap: an ordinary request for the clock's admin role is refused, and one under \code{sudo} is granted (\code{rights: policy checked} on the console).
 \item \textbf{A policy is a mode for a user and a category:} \code{none} (the default), \code{elevate}, which is for a launch under \code{sudo}, and \code{granted}, for any launch.
 A policy for a category covers the categories below it (\code{hardware} covers \code{hardware.ports}), \code{*} covers all of them, and the most specific policy wins.
@@ -770,6 +789,9 @@ A cap can't be forged, and holding it is being that user.
 \code{Finish} marks the grant revoked, and a call through a revoked grant fails.
 Grants are never numbered again, so a copy of a revoked grant stays dead.
 Releasing a grant of the system observer ends that grant, as \code{Finish} does, and not the observer that the broker holds.
+\item \textbf{A port outlives its grant.} \code{Get\_Local\_Port} on a grant of \code{Local\_Ports\_Service} returns \code{net}'s own \code{Local\_Port}, so revoking the grant stops it giving more ports, and not a port it has given, or a listener on one.
+That is what keeps \code{serve} listening across a restore (\issue{1441}).
+The broker keeps the last port's cap, and deletes it at the next \code{Get\_Local\_Port}.
 \item \textbf{A refusal is a result.} \code{Request} returns no cap, and \code{Allow} returns 0.
 \item \textbf{Only the user that a grant was made to can end it.}
 \item \textbf{A restore revokes every grant,} because elevation comes from an authentication, and a restore ends authentication (\adr{0018}).

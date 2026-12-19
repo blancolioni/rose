@@ -38,6 +38,9 @@ STATE_TEST_LIBRARY=Notes.txt modules/Greeting.txt modules/deep/Inner.txt
 # The files of petal lines that test-boot runs with petal's run (#1642),
 # and the Haskell program it runs with leander, in
 # rose-core-tests/boot-checks, copied from scripts/boot-checks.
+# The site that test-boot serves with serve (#1441), in
+# rose-core-tests/serve, copied from serve's tests/site.
+SERVE_TEST_SITE=index.html served.txt docs/notes.txt
 BOOT_CHECKS=all network self-tests records pipelines observe \
     display-settings system files paths languages jobs nightly Smoke.hs \
     utf8
@@ -76,6 +79,7 @@ TRELLIS_HOST_BINDING_DIR=build/trellis-host
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
+    $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
     rose-core-tests/leander/RunTests.hs \
@@ -346,11 +350,14 @@ test-dns:
 	    && ./build/test_dns
 
 # The tests of the http scheme's code (#1382): http_reader's request
-# and the head of a response, and http's URLs, built and run on the host,
-# in a few seconds.  CI runs them.
+# and the head of a response, and http's URLs, and serve's requests and
+# responses (#1441), built and run on the host, in a few seconds.  CI
+# runs them.
 test-http:
 	cd src/utilities/http_reader/tests && gprbuild -q -P http_tests.gpr 	    && ./build/test_http
 	cd src/drivers/http/tests && gprbuild -q -P http_url_tests.gpr 	    && ./build/test_urls
+	cd src/utilities/serve/tests && gprbuild -q -P serve_tests.gpr \
+	    && ./build/test_serve
 
 # The tests of aragain's core, the Z-machine (#1287): Zork I runs on the
 # host with a script of commands, and what it prints is compared with a
@@ -536,6 +543,11 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
 	cp $< $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/boot-checks/%: scripts/boot-checks/%
+	mkdir -p $(dir $@)
+	cp $< $@
+
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/serve/%: \
+    src/utilities/serve/tests/site/%
 	mkdir -p $(dir $@)
 	cp $< $@
 

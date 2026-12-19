@@ -1,0 +1,27 @@
+command Rose.Core.Serve
+  : Streams.Standard_Output, Network.Local_Ports_Service,
+    Processes.System_Statistics_Service, Processes.User_Observer_Service
+  with Summary     => "Serve a directory over HTTP, with a status page.",
+       Description => """
+          Serve listens on PORT and answers HTTP/1.0 and HTTP/1.1 GET and
+          HEAD requests with the files in DIRECTORY, read-only, one
+          connection at a time (#1441). Each response closes its
+          connection. A path that ends with "/" serves index.html from
+          that directory, and a directory named without the "/" is
+          redirected to it. Paths with "." or ".." segments are refused,
+          so nothing outside DIRECTORY can be reached. Other methods get
+          405, requests that can't be read 400, and missing files 404.
+          The path /status is never a file: serve builds it on each
+          request, from the whole system's totals and the user's own
+          processes (ADR 0054), and the page reloads itself. Listening
+          needs the network category: run it with "sudo network serve",
+          and with & to keep the prompt. It writes one line when it
+          starts, and runs until its job is ended.
+          """
+is
+   Directory : in Files.Directory
+     with Help => "the directory to serve";
+   Port : Natural := 80
+     with Short_Name => 'p',
+          Help       => "the TCP port to listen on";
+end Rose.Core.Serve;

@@ -9,7 +9,8 @@ package Rights_Server is
 
    procedure Create_Server
      (Clock_Admin : Rose.Capabilities.Capability;
-      Observer    : Rose.Capabilities.Capability);
+      Observer    : Rose.Capabilities.Capability;
+      Local_Ports : Rose.Capabilities.Capability);
    --  Serve Rights and Rights_Admin. Clock_Admin is the cap of the clock's
    --  admin interface, which the role Clock_Admin_Service grants, and
    --  Observer an observer of the root bank, which the role

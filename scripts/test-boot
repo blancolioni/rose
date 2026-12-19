@@ -987,6 +987,38 @@ if [ "$NETWORK_CARD" = virtio ]; then
     check_section url-cd 30
     in_section "names something to read, not a file" \
         || { show_section; fail "cd to a URL was not refused"; }
+
+    # serve (#1441) is the first command that listens. It runs as a job
+    # under sudo network, which the rights broker grants with net's
+    # Local_Ports, and serves a directory of the library on 127.0.0.1,
+    # which copy reads back through the http scheme: a file, a
+    # directory's index, a file one directory down, and the status page,
+    # which lists the user's processes, serve among them. A 404 fails
+    # the copy, as the fixture's does.
+    echo "Serving a directory"
+    check_section serve-start 60
+    in_section "^serve: listening on port 80" \
+        || { show_section; fail "serve did not listen on port 80"; }
+    check_section serve-file 60
+    in_section "^Hello from serve\." \
+        || { show_section; fail "serve did not serve a file"; }
+    check_section serve-index 60
+    in_section "<h1>Served by Rose</h1>" \
+        || { show_section; fail "serve did not serve a directory's index"; }
+    check_section serve-nested 60
+    in_section "^Notes, one directory down\." \
+        || { show_section; fail "serve did not serve a file in a directory"; }
+    check_section serve-status 60
+    in_section "<h1>Rose: live status</h1>" \
+        || { show_section; fail "serve did not build its status page"; }
+    in_section "<tr><td>serve</td>" \
+        || { show_section; fail "serve's status page did not list serve"; }
+    check_section serve-404 60
+    in_section "Not Found" \
+        && { show_section; fail "a 404 from serve was copied"; }
+    check_section serve-stop 30
+    in_section "site: cancelled" \
+        || { show_section; fail "serve's job was not cancelled"; }
     wait_for_prompt 60 "$checks_mark" \
         || fail "petal did not prompt after boot-checks/network"
 fi

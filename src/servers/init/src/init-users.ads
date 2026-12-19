@@ -190,6 +190,7 @@ package Init.Users is
       Clock_Admin     : Rose.Capabilities.Capability;
       Storage         : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
+      Local_Ports     : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability);
    --  Launch rights, the rights broker (ADR 0021), as a command, and
@@ -199,8 +200,10 @@ package Init.Users is
    --  Clock_Admin_Service role. Storage is the store's interface and
    --  Observing observe's: the broker holds an observer of the root bank
    --  as its System_Observer_Service role (ADR 0054, section 2), or the
-   --  null cap if observe isn't running. They are the caps of its roles,
-   --  as src/utilities/rights/rose-core-rights.idl declares them.
+   --  null cap if observe isn't running. Local_Ports is net's, which it
+   --  holds as its Local_Ports_Service role (#1441), or the null cap if
+   --  net isn't running. They are the caps of its roles, as
+   --  src/utilities/rights/rose-core-rights.idl declares them.
 
    function Allow
      (Admin    : Rose.Capabilities.Capability;

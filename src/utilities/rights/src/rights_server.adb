@@ -4,6 +4,10 @@ with Rose.Objects;
 with Rose.Server;
 with Rose.Words;
 
+with Rose.Interfaces.Network.Local_Port.Client;
+with Rose.Interfaces.Network.Local_Port;
+with Rose.Interfaces.Network.Local_Ports.Client;
+with Rose.Interfaces.Network.Local_Ports.Server;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observer.Server;
@@ -14,6 +18,8 @@ with Rose.Interfaces.Users.Rights.Server;
 with Rose.Interfaces.Users.Rights_Admin.Server;
 with Rose.Interfaces.Users.User;
 
+with Rose.System_Calls;
+
 with Rights_Policy;
 
 package body Rights_Server is
@@ -23,28 +29,32 @@ package body Rights_Server is
 
    package Clock_Admin_Server renames Rose.Interfaces.Time.Clock_Admin.Server;
    package Observer_Server renames Rose.Interfaces.Processes.Observer.Server;
+   package Ports_Server renames Rose.Interfaces.Network.Local_Ports.Server;
 
    --  The roles that the broker holds are the ones that it declares
    --  (rose-core-rights.idl), each with the proxy that a grant of it is,
    --  and a category (ADR 0021, section 1). The category is in the
-   --  role's declaration (interfaces/time-clock_admin_service.idl and
-   --  interfaces/processes-system_observer_service.idl), where petal
+   --  role's declaration (interfaces/time-clock_admin_service.idl,
+   --  interfaces/processes-system_observer_service.idl and
+   --  interfaces/network-local_ports_service.idl), where petal
    --  reads it from the command's metadata. That metadata is a section of
    --  the executable that isn't loaded into the process, so the broker
    --  has its own copy, here. The broker's copy is the one that decides.
 
-   type Role_Kind is (No_Role, Clock_Role, Observer_Role);
+   type Role_Kind is (No_Role, Clock_Role, Observer_Role, Ports_Role);
 
    function Role_Of (Name : String) return Role_Kind
    is (if Name = "Clock_Admin_Service" then Clock_Role
        elsif Name = "System_Observer_Service" then Observer_Role
+       elsif Name = "Local_Ports_Service" then Ports_Role
        else No_Role);
 
    function Category_Of (Role : Role_Kind) return String
    is (case Role is
           when No_Role       => "",
           when Clock_Role    => "time",
-          when Observer_Role => "observe");
+          when Observer_Role => "observe",
+          when Ports_Role    => "network");
 
    --  The broker serves Rights, and takes the restore notice, through one
    --  object, and Rights_Admin through another.
@@ -239,6 +249,30 @@ package body Rights_Server is
 
    type Observer_Grant_Access is access all Observer_Grant;
 
+   --  A grant of Local_Ports_Service (ADR 0007, section 3; #1441). The
+   --  Local_Port that Get_Local_Port returns is net's own, so a port
+   --  that a grant gave goes on working after the grant ends: revoking
+   --  the grant stops it giving more. A command that listens, such as
+   --  serve, keeps its listener across a restore, which ends every grant
+   --  (Restored, below), as ADR 0007, section 6, says a listener lasts.
+
+   type Ports_Grant is
+     new Ports_Server.Local_Ports_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Local_Ports_Cap
+     (Item : in out Ports_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding function Get_Local_Port
+     (Item : in out Ports_Grant;
+      Port : Natural)
+      return Rose.Interfaces.Network.Local_Port.Local_Port_Object'Class;
+
+   type Ports_Grant_Access is access all Ports_Grant;
+
    Context       : Rose.Server.Server_Context;
    The_Broker    : aliased Broker_Object;
    The_Admin     : aliased Admin_Object;
@@ -247,6 +281,16 @@ package body Rights_Server is
    Have_Observer : Boolean := False;
    --  The observer of the root bank, which init gives the broker, or none
    --  if observe isn't running.
+   Real_Ports    : Rose.Interfaces.Network.Local_Ports.Client
+     .Local_Ports_Client;
+   Have_Ports    : Boolean := False;
+   --  Net's Local_Ports, which init gives the broker, or none if net isn't
+   --  running.
+   Last_Port     : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The Local_Port that the last Get_Local_Port returned. The reply
+   --  took a copy, and the next Get_Local_Port deletes this one, so that
+   --  the broker keeps one port's cap at most, and not one for each.
 
    function Find_Grant (Number : Rose.Words.Word) return Natural;
    --  The index in Grants of the live grant Number, or 0.
@@ -349,7 +393,8 @@ package body Rights_Server is
 
    procedure Create_Server
      (Clock_Admin : Rose.Capabilities.Capability;
-      Observer    : Rose.Capabilities.Capability)
+      Observer    : Rose.Capabilities.Capability;
+      Local_Ports : Rose.Capabilities.Capability)
    is
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
@@ -357,6 +402,11 @@ package body Rights_Server is
          Rose.Interfaces.Processes.Observer.Client.Open
            (Real_Observer, Observer);
          Have_Observer := True;
+      end if;
+      if Local_Ports /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Network.Local_Ports.Client.Open
+           (Real_Ports, Local_Ports);
+         Have_Ports := True;
       end if;
       Rose.Interfaces.Users.Rights.Server.Publish (Context, The_Broker'Access);
       Rose.Interfaces.Users.Rights_Admin.Server
@@ -460,6 +510,33 @@ package body Rights_Server is
       Real_Observer.Get_Cap_Server (Process, Slot, Server, Identifier);
    end Get_Cap_Server;
 
+   --------------------
+   -- Get_Local_Port --
+   --------------------
+
+   overriding function Get_Local_Port
+     (Item : in out Ports_Grant;
+      Port : Natural)
+      return Rose.Interfaces.Network.Local_Port.Local_Port_Object'Class
+   is
+   begin
+      Check (Item.Number);
+
+      if Last_Port /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Last_Port);
+         Last_Port := Rose.Capabilities.Null_Capability;
+      end if;
+
+      declare
+         Granted : Rose.Interfaces.Network.Local_Port.Local_Port_Object'Class
+           := Real_Ports.Get_Local_Port (Port);
+      begin
+         Last_Port := Granted.Local_Port_Cap;
+      end;
+
+      return Rose.Interfaces.Network.Local_Port.Client.From_Cap (Last_Port);
+   end Get_Local_Port;
+
    ------------------
    -- Get_Messages --
    ------------------
@@ -549,6 +626,15 @@ package body Rights_Server is
 
          Last := 0;
    end Get_User_Name;
+
+   ---------------------
+   -- Local_Ports_Cap --
+   ---------------------
+
+   overriding function Local_Ports_Cap
+     (Item : in out Ports_Grant)
+      return Rose.Capabilities.Capability
+   is (Ports_Server.Cap_Of (Context, Item));
 
    ---------------
    -- Monotonic --
@@ -677,9 +763,10 @@ package body Rights_Server is
       Asked    : constant Boolean := Elevate /= 0;
       Held     : constant Boolean :=
                    Kind = Clock_Role
-                   or else (Kind = Observer_Role and then Have_Observer);
+                   or else (Kind = Observer_Role and then Have_Observer)
+                   or else (Kind = Ports_Role and then Have_Ports);
       --  The broker holds the role's cap: the observer only if observe
-      --  is running.
+      --  is running, and the ports only if net is.
       Allowed  : Boolean := False;
       Slot     : Natural := 0;
 
@@ -767,6 +854,14 @@ package body Rights_Server is
             begin
                Observer_Server.Attach (Context, Proxy);
                Granted := Observer_Server.Cap_Of (Context, Proxy.all);
+            end;
+         when Ports_Role =>
+            declare
+               Proxy : constant Ports_Grant_Access :=
+                         new Ports_Grant'(Number => Next_Number);
+            begin
+               Ports_Server.Attach (Context, Proxy);
+               Granted := Ports_Server.Cap_Of (Context, Proxy.all);
             end;
          when No_Role =>
             null;
