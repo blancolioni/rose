@@ -2,6 +2,11 @@ with Rose.Interfaces.Files.File_System.Client;
 
 package Restore.Installer is
 
+   Max_List_Size : constant := 64 * 1024;
+   --  The biggest install list (#1100) that restore-install reads, in
+   --  bytes. A program's line is about 50 bytes. check-install-list reads
+   --  this, and fails the build when the list is bigger (#1810).
+
    type Install_Action is (Launch, Save, Copy);
    --  Copy is for a file of the library (ADR 0050), which init copies
    --  to the same path in the library directory. Its only flag is
