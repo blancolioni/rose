@@ -989,8 +989,13 @@ package body Store.Devices is
       pragma Unreferenced (Id);
       use type Rose.Capabilities.Capability;
       Cap : constant Rose.Capabilities.Capability :=
-              Create_Sub_Bank
-                (Rose.Objects.Capability_Identifier (Parent), 0, 0);
+              (if Process /= 0
+                 and then not Rose.Objects.Is_Process_Object_Id (Process)
+               then 0
+               else Create_Sub_Bank
+                 (Rose.Objects.Capability_Identifier (Parent), 0, 0));
+      --  No bank for an id that isn't a process's: the owner is saved
+      --  in 32 bits (Saved_Bank), which a process object id fits.
    begin
       if Cap /= 0 then
          for Bank_Index in 1 .. Max_Banks loop
@@ -1056,8 +1061,10 @@ package body Store.Devices is
                     Rose.Interfaces.Storage.Bank.Bank_Interface,
                     Bank_Id (Index)),
                Page_Limit   => Page_Limit,
-               Region_Limit => Region_Limit,
+               Region_Limit => Word'Min (Region_Limit, Word (Word_32'Last)),
                others       => <>);
+            --  The limit is saved in 32 bits (Saved_Bank). A larger one
+            --  could never be reached, so it becomes the largest.
             Check_Room (Index);
             return Banks (Index).Access_Cap;
          end if;

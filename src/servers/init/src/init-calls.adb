@@ -280,6 +280,12 @@ package body Init.Calls is
       --  Init's caps to the module's set, and to its Append, Get_Cap and
       --  Length, which it deletes once the module has its copy (#826).
    begin
+      --  The object id goes in one data word, which is 32 bits on i686.
+
+      if Oid not in Rose.Objects.Boot_Process_Object_Id then
+         return Null_Capability;
+      end if;
+
       Params.Cap := Cap;
       Params.Control.Flags := (Send             => True,
                                Send_Words       => True,
