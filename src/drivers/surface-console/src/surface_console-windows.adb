@@ -108,6 +108,9 @@ package body Surface_Console.Windows is
    procedure Release (Surface : Rose.Capabilities.Capability);
    --  Release Surface, if it is still a surface.
 
+   function Slot_Name (Slot : Window_Slot) return String;
+   --  The name of the surface in Slot in the state (#1094).
+
    procedure Take_Slot (Slot : out Window_Slot);
    --  A free slot for a new surface of the display server. If nobody is
    --  signed in, the console isn't on the display server, or every slot
@@ -549,6 +552,52 @@ package body Surface_Console.Windows is
          null;
    end Open_Window;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Stream);
+   begin
+      User_Cap := Named.Cap ("user");
+      Commands_Cap := Named.Cap ("commands");
+      Windows_Cap := Named.Cap ("windows-bank");
+      Rescind_Cap := Named.Cap ("session-rescind");
+      Clock_Cap := Named.Cap ("clock");
+      Timer_Cap := Named.Cap ("timer");
+      Rights_Cap := Named.Cap ("rights");
+      System_Cap := Named.Cap ("session-system");
+      Hosts_Cap := Named.Cap ("hosts");
+      Status_Cap := Named.Cap ("network-status");
+      Resolver_Cap := Named.Cap ("resolver");
+      Http_Cap := Named.Cap ("http");
+      Stats_Cap := Named.Cap ("statistics");
+      Observing_Cap := Named.Cap ("observing");
+      Opener_Cap := Named.Cap ("opener");
+      Terminal_Cap := Named.Cap ("terminal");
+      Script_Bank_Cap := Named.Cap ("script-bank");
+
+      for Slot in Window_Slot loop
+         declare
+            Cap : constant Rose.Capabilities.Capability :=
+                    Named.Cap (Slot_Name (Slot));
+         begin
+            if Cap /= Null_Cap then
+               Rose.Interfaces.Screens.Surface.Client.Open
+                 (Opened (Slot), Cap);
+            end if;
+         exception
+            when others =>
+               Text_Console.Serial.Trace
+                 ("window: forgetting a closed window");
+               Forget (Slot);
+         end;
+      end loop;
+   end Read_State;
+
    -------------
    -- Release --
    -------------
@@ -729,6 +778,16 @@ package body Surface_Console.Windows is
       Stats_Cap := Statistics;
    end Set_Statistics;
 
+   ---------------
+   -- Slot_Name --
+   ---------------
+
+   function Slot_Name (Slot : Window_Slot) return String is
+      Image : constant String := Window_Slot'Image (Slot);
+   begin
+      return "window-" & Image (Image'First + 1 .. Image'Last);
+   end Slot_Name;
+
    -------------------
    -- Start_Session --
    -------------------
@@ -776,5 +835,55 @@ package body Surface_Console.Windows is
       Text_Console.Serial.Trace ("window: too many windows");
       raise Program_Error with "too many windows";
    end Take_Slot;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Stream);
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability);
+      --  Name Cap, unless it is null.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Null_Cap then
+            Named.Add (Name, Cap);
+         end if;
+      end Add;
+
+   begin
+      Add ("user", User_Cap);
+      Add ("commands", Commands_Cap);
+      Add ("windows-bank", Windows_Cap);
+      Add ("session-rescind", Rescind_Cap);
+      Add ("clock", Clock_Cap);
+      Add ("timer", Timer_Cap);
+      Add ("rights", Rights_Cap);
+      Add ("session-system", System_Cap);
+      Add ("hosts", Hosts_Cap);
+      Add ("network-status", Status_Cap);
+      Add ("resolver", Resolver_Cap);
+      Add ("http", Http_Cap);
+      Add ("statistics", Stats_Cap);
+      Add ("observing", Observing_Cap);
+      Add ("opener", Opener_Cap);
+      Add ("terminal", Terminal_Cap);
+      Add ("script-bank", Script_Bank_Cap);
+
+      for Slot in Window_Slot loop
+         Add (Slot_Name (Slot),
+              Rose.Interfaces.Screens.Surface.Client.Get_Interface_Cap
+                (Opened (Slot)));
+      end loop;
+   end Write_State;
 
 end Surface_Console.Windows;

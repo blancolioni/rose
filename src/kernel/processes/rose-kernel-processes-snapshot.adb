@@ -914,6 +914,24 @@ package body Rose.Kernel.Processes.Snapshot is
          Rose.Boot.Console.New_Line;
       else
          Rose.Boot.Console.Put_Line (": restore: makes its call again");
+
+         --  The first call's reply cap can be in a process other than
+         --  the server: after a handover, the server's new version takes
+         --  the old version's reply caps from a cap set only when it next
+         --  serves a call (ADR 0032, #1094), and a checkpoint can come
+         --  before that. Answering it would reach nobody, and the server
+         --  would answer it before the call that is made again, so it is
+         --  deleted wherever it is, as in the server. A process that
+         --  was receiving has no reply to wait for.
+
+         if P.Flags (Wait_Reply) then
+            for Holder in 1 .. Last_Pid loop
+               if Entry_Of (Holder).State /= Available then
+                  Delete_Reply_Caps (Holder, P.Oid, P.Call_Number);
+               end if;
+            end loop;
+         end if;
+
          Restart_Call (P);
       end if;
    end Resume_Blocked_Call;

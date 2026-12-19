@@ -176,6 +176,19 @@ package body Text_Console.Screens is
       end case;
    end Put;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Screen_Kind'Read (Stream, Current);
+      Session.Read_State (Stream);
+      Lock.Read_State (Stream);
+   end Read_State;
+
    ------------
    -- Redraw --
    ------------
@@ -310,5 +323,18 @@ package body Text_Console.Screens is
    -----------
 
    function Shown return Screen_Kind is (Current);
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Screen_Kind'Write (Stream, Current);
+      Session.Write_State (Stream);
+      Lock.Write_State (Stream);
+   end Write_State;
 
 end Text_Console.Screens;

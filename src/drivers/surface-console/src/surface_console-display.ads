@@ -1,4 +1,7 @@
+with Ada.Streams;
+
 with Rose.Capabilities;
+with Rose.Replacement;
 with Rose.Words;
 
 with Rose.Interfaces.Screens.Toolbar_Display;
@@ -110,5 +113,21 @@ package Surface_Console.Display is
    --  screen. Signing out gives it back, behind the sign-in page, so that
    --  an install can be followed. Ctrl+Alt+D onto the display server
    --  always gives it one: the user takes the console's terminal there.
+
+   function Own_Window_Surface return Rose.Capabilities.Capability;
+   --  The console's own window on the display server, or null.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps);
+   --  Write whether the console has moved onto the display server at
+   --  install, and name each cap that it holds for the display server,
+   --  for a new version of the console to take over (#1094).
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps);
+   --  Read what Write_State wrote, and take the caps that it named. If
+   --  the console is on the display server, its Display is opened again.
 
 end Surface_Console.Display;

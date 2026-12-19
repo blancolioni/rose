@@ -53,7 +53,7 @@ screen             drivers  launch  requires_framebuffer requires_input_controll
 # takes its keys from the surface's events (#653); without one, it is on
 # the VGA text page, and reads the keyboard itself.
 
-surface-console    drivers  launch  requires_framebuffer requires_screen provides_console provides_surface_console provides_input_stream
+surface-console    drivers  launch  requires_framebuffer requires_screen is_command provides_console provides_surface_console provides_input_stream
 vga-console        drivers  launch  requires_no_framebuffer requires_keyboard_interface provides_console provides_input_stream
 command            drivers  launch
 

@@ -336,6 +336,18 @@ package body Text_Console.Line_Discipline is
       end;
    end On_Key;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Boolean'Read (Stream, Line_Editing);
+      Boolean'Read (Stream, Echo_Input);
+   end Read_State;
+
    -----------
    -- Ready --
    -----------
@@ -541,5 +553,17 @@ package body Text_Console.Line_Discipline is
       Input_Buffer (Last + 1 .. Input_Last) := (others => 0);
       Input_Last := Last;
    end Truncate;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Boolean'Write (Stream, Line_Editing);
+      Boolean'Write (Stream, Echo_Input);
+   end Write_State;
 
 end Text_Console.Line_Discipline;

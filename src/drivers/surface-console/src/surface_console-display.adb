@@ -116,6 +116,20 @@ package body Surface_Console.Display is
    procedure Say (Text : String);
    --  Write Text on the console, on a line of its own.
 
+   Launch_Name    : constant String := "display-launch";
+   Cap_Sets_Name  : constant String := "display-cap-sets";
+   Settings_Name  : constant String := "display-settings";
+   System_Name    : constant String := "display-system";
+   Bank_Name      : constant String := "display-bank";
+   Display_Name   : constant String := "display";
+   Lock_Name      : constant String := "display-lock";
+   Sign_In_Name   : constant String := "sign-in";
+   Requests_Name  : constant String := "requests-signal";
+   Sign_Out_Name  : constant String := "sign-out-signal";
+   Text_Mode_Name : constant String := "text-mode-signal";
+   Window_Name    : constant String := "own-window";
+   --  The names of the caps in the state (#1094).
+
    ----------------------
    -- Close_Own_Window --
    ----------------------
@@ -511,6 +525,42 @@ package body Surface_Console.Display is
             & Ada.Exceptions.Exception_Message (E));
    end Open_Own_Window;
 
+   ------------------------
+   -- Own_Window_Surface --
+   ------------------------
+
+   function Own_Window_Surface return Rose.Capabilities.Capability
+   is (Own_Window);
+
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+   begin
+      Boolean'Read (Stream, Started);
+
+      Server_Cap := Named.Cap (Launch_Name);
+      Service_Cap := Named.Cap (Cap_Sets_Name);
+      Settings_Cap := Named.Cap (Settings_Name);
+      System_Cap := Named.Cap (System_Name);
+      Bank_Cap := Named.Cap (Bank_Name);
+      Display_Cap := Named.Cap (Display_Name);
+      Lock_Cap := Named.Cap (Lock_Name);
+      Sign_In_Cap := Named.Cap (Sign_In_Name);
+      Request_Cap := Named.Cap (Requests_Name);
+      Sign_Out_Cap := Named.Cap (Sign_Out_Name);
+      Text_Mode_Cap := Named.Cap (Text_Mode_Name);
+      Own_Window := Named.Cap (Window_Name);
+
+      if Display_Cap /= Null_Cap then
+         Display_Client.Open (The_Display, Display_Cap);
+      end if;
+   end Read_State;
+
    ---------
    -- Say --
    ---------
@@ -685,5 +735,44 @@ package body Surface_Console.Display is
          end;
       end if;
    end Unlock;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability);
+      --  Name Cap, unless it is null.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Null_Cap then
+            Named.Add (Name, Cap);
+         end if;
+      end Add;
+
+   begin
+      Boolean'Write (Stream, Started);
+
+      Add (Launch_Name, Server_Cap);
+      Add (Cap_Sets_Name, Service_Cap);
+      Add (Settings_Name, Settings_Cap);
+      Add (System_Name, System_Cap);
+      Add (Bank_Name, Bank_Cap);
+      Add (Display_Name, Display_Cap);
+      Add (Lock_Name, Lock_Cap);
+      Add (Sign_In_Name, Sign_In_Cap);
+      Add (Requests_Name, Request_Cap);
+      Add (Sign_Out_Name, Sign_Out_Cap);
+      Add (Text_Mode_Name, Text_Mode_Cap);
+      Add (Window_Name, Own_Window);
+   end Write_State;
 
 end Surface_Console.Display;
