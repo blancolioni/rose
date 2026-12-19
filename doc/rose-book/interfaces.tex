@@ -295,11 +295,11 @@ end Writable_Directory;
 \code{ATA} &  & \code{Get\_Device} & \code{ata} \\
 \code{Partitions} & \code{Resource} & \code{Partition\_Count}, \code{Get\_Partition} & \code{scan} \\
 \code{Interrupt\_Handler} &  & \code{Handle\_Interrupt} & \code{ps2} \\
-\code{Event\_Source} &  & \code{Add\_Listener} & \code{ps2} \\
-\code{Pointer\_Source} &  & \code{Add\_Pointer\_Listener} & \code{ps2} \\
-\code{Input\_Controller} & \code{Event\_Source}, \code{Pointer\_Source} &  & \code{ps2} \\
-\code{Pointer\_Listener} &  & \code{On\_Pointer} & \code{screen} \\
-\code{Event\_Listener} &  & \code{On\_Event} & \code{vga-console} \\
+\code{Event\_Source} &  & \code{Add\_Listener} & \code{ps2}, \code{input} \\
+\code{Pointer\_Source} &  & \code{Add\_Pointer\_Listener} & \code{ps2}, \code{input} \\
+\code{Input\_Controller} & \code{Event\_Source}, \code{Pointer\_Source} &  & \code{ps2}, \code{input} \\
+\code{Pointer\_Listener} &  & \code{On\_Pointer} & \code{input}, \code{screen} \\
+\code{Event\_Listener} &  & \code{On\_Event} & \code{input}, \code{screen}, \code{vga-console} \\
 \bottomrule
 \end{longtable}
 

@@ -1,13 +1,13 @@
-package body PS2.Key_Codes is
+package body Rose.Keyboard_Layouts is
 
    use Rose.Keys;
    use type Rose.Words.Word;
-   use type Rose.Words.Word_8;
 
    --  The layout: what each key gives (#734). A character key has four
    --  levels, chosen by Shift and AltGr, and a level can be a dead key,
    --  which gives the accent that the next key is composed with. Only
-   --  the US layout exists, which has no AltGr level and no dead keys.
+   --  the US layout exists, which has no AltGr level and no dead keys
+   --  (#1801).
 
    type Level is (Base, Shifted, AltGr, Shifted_AltGr);
 
@@ -15,8 +15,6 @@ package body PS2.Key_Codes is
    --  0 for a level that gives nothing.
 
    type Level_Flags is array (Level) of Boolean;
-
-   type Modifier_Key is (Shift_Key, Control_Key, Alt_Key, AltGr_Key);
 
    type Key_Kind is (No_Key, Modifier_Kind, Character_Kind, Named_Kind);
 
@@ -56,97 +54,93 @@ package body PS2.Key_Codes is
    HT  : constant Character := Character'Val (9);
    LF  : constant Character := Character'Val (10);
 
-   Key_Code_Table : constant array (Rose.Words.Word_8) of Key_Entry :=
-     (16#2A# => Modifier (Shift_Key),
-      16#36# => Modifier (Shift_Key),
-      16#1D# => Modifier (Control_Key),
-      16#38# => Modifier (Alt_Key),
-      16#39# => Asc (' '),
-      16#3B# => Fn (1),
-      16#3C# => Fn (2),
-      16#3D# => Fn (3),
-      16#3E# => Fn (4),
-      16#3F# => Fn (5),
-      16#40# => Fn (6),
-      16#41# => Fn (7),
-      16#42# => Fn (8),
-      16#43# => Fn (9),
-      16#44# => Fn (10),
-      16#57# => Fn (11),
-      16#58# => Fn (12),
-      16#01# => Asc (ESC),
-      16#02# => Asc ('1', '!'),
-      16#03# => Asc ('2', '@'),
-      16#04# => Asc ('3', '#'),
-      16#05# => Asc ('4', '$'),
-      16#06# => Asc ('5', '%'),
-      16#07# => Asc ('6', '^'),
-      16#08# => Asc ('7', '&'),
-      16#09# => Asc ('8', '*'),
-      16#0A# => Asc ('9', '('),
-      16#0B# => Asc ('0', ')'),
-      16#0C# => Asc ('-', '_'),
-      16#0D# => Asc ('=', '+'),
-      16#0E# => Asc (BS),
-      16#0F# => Asc (HT),
-      16#10# => Asc ('q', 'Q'),
-      16#11# => Asc ('w', 'W'),
-      16#12# => Asc ('e', 'E'),
-      16#13# => Asc ('r', 'R'),
-      16#14# => Asc ('t', 'T'),
-      16#15# => Asc ('y', 'Y'),
-      16#16# => Asc ('u', 'U'),
-      16#17# => Asc ('i', 'I'),
-      16#18# => Asc ('o', 'O'),
-      16#19# => Asc ('p', 'P'),
-      16#1A# => Asc ('[', '{'),
-      16#1B# => Asc (']', '}'),
-      16#1C# => Asc (LF),
-      16#1E# => Asc ('a', 'A'),
-      16#1F# => Asc ('s', 'S'),
-      16#20# => Asc ('d', 'D'),
-      16#21# => Asc ('f', 'F'),
-      16#22# => Asc ('g', 'G'),
-      16#23# => Asc ('h', 'H'),
-      16#24# => Asc ('j', 'J'),
-      16#25# => Asc ('k', 'K'),
-      16#26# => Asc ('l', 'L'),
-      16#27# => Asc (';', ':'),
-      16#28# => Asc (''', '"'),
-      16#29# => Asc ('`', '~'),
-      16#2B# => Asc ('\', '|'),
-      16#2C# => Asc ('z', 'Z'),
-      16#2D# => Asc ('x', 'X'),
-      16#2E# => Asc ('c', 'C'),
-      16#2F# => Asc ('v', 'V'),
-      16#30# => Asc ('b', 'B'),
-      16#31# => Asc ('n', 'N'),
-      16#32# => Asc ('m', 'M'),
-      16#33# => Asc (',', '<'),
-      16#34# => Asc ('.', '>'),
-      16#35# => Asc ('/', '?'),
+   --  The US layout, by HID usage. Right Control is Control, and right
+   --  Alt is AltGr. The keypad's Enter and slash are the main keys'.
+
+   US_Layout : constant array (Key_Position) of Key_Entry :=
+     (16#04# => Asc ('a', 'A'),
+      16#05# => Asc ('b', 'B'),
+      16#06# => Asc ('c', 'C'),
+      16#07# => Asc ('d', 'D'),
+      16#08# => Asc ('e', 'E'),
+      16#09# => Asc ('f', 'F'),
+      16#0A# => Asc ('g', 'G'),
+      16#0B# => Asc ('h', 'H'),
+      16#0C# => Asc ('i', 'I'),
+      16#0D# => Asc ('j', 'J'),
+      16#0E# => Asc ('k', 'K'),
+      16#0F# => Asc ('l', 'L'),
+      16#10# => Asc ('m', 'M'),
+      16#11# => Asc ('n', 'N'),
+      16#12# => Asc ('o', 'O'),
+      16#13# => Asc ('p', 'P'),
+      16#14# => Asc ('q', 'Q'),
+      16#15# => Asc ('r', 'R'),
+      16#16# => Asc ('s', 'S'),
+      16#17# => Asc ('t', 'T'),
+      16#18# => Asc ('u', 'U'),
+      16#19# => Asc ('v', 'V'),
+      16#1A# => Asc ('w', 'W'),
+      16#1B# => Asc ('x', 'X'),
+      16#1C# => Asc ('y', 'Y'),
+      16#1D# => Asc ('z', 'Z'),
+      16#1E# => Asc ('1', '!'),
+      16#1F# => Asc ('2', '@'),
+      16#20# => Asc ('3', '#'),
+      16#21# => Asc ('4', '$'),
+      16#22# => Asc ('5', '%'),
+      16#23# => Asc ('6', '^'),
+      16#24# => Asc ('7', '&'),
+      16#25# => Asc ('8', '*'),
+      16#26# => Asc ('9', '('),
+      16#27# => Asc ('0', ')'),
+      16#28# => Asc (LF),
+      16#29# => Asc (ESC),
+      16#2A# => Asc (BS),
+      16#2B# => Asc (HT),
+      16#2C# => Asc (' '),
+      16#2D# => Asc ('-', '_'),
+      16#2E# => Asc ('=', '+'),
+      16#2F# => Asc ('[', '{'),
+      16#30# => Asc (']', '}'),
+      16#31# => Asc ('\', '|'),
+      16#33# => Asc (';', ':'),
+      16#34# => Asc (''', '"'),
+      16#35# => Asc ('`', '~'),
+      16#36# => Asc (',', '<'),
+      16#37# => Asc ('.', '>'),
+      16#38# => Asc ('/', '?'),
+      16#3A# => Fn (1),
+      16#3B# => Fn (2),
+      16#3C# => Fn (3),
+      16#3D# => Fn (4),
+      16#3E# => Fn (5),
+      16#3F# => Fn (6),
+      16#40# => Fn (7),
+      16#41# => Fn (8),
+      16#42# => Fn (9),
+      16#43# => Fn (10),
+      16#44# => Fn (11),
+      16#45# => Fn (12),
+      16#49# => Name (Insert),
+      16#4A# => Name (Home),
+      16#4B# => Name (Page_Up),
+      16#4C# => Name (Delete),
+      16#4D# => Name (End_Key),
+      16#4E# => Name (Page_Down),
+      16#4F# => Name (Right),
+      16#50# => Name (Left),
+      16#51# => Name (Down),
+      16#52# => Name (Up),
+      16#54# => Asc ('/'),
+      16#58# => Asc (LF),
+      16#E0# => Modifier (Control_Key),
+      16#E1# => Modifier (Shift_Key),
+      16#E2# => Modifier (Alt_Key),
+      16#E4# => Modifier (Control_Key),
+      16#E5# => Modifier (Shift_Key),
+      16#E6# => Modifier (AltGr_Key),
       others => <>);
-
-   --  The keys that follow an E0 prefix. Right Control is Control, and
-   --  right Alt is AltGr.
-
-   Extended_Key_Code_Table : constant array (Rose.Words.Word_8)
-     of Key_Entry :=
-       (16#1D# => Modifier (Control_Key),
-        16#38# => Modifier (AltGr_Key),
-        16#1C# => Asc (LF),
-        16#35# => Asc ('/'),
-        16#47# => Name (Home),
-        16#48# => Name (Up),
-        16#49# => Name (Page_Up),
-        16#4B# => Name (Left),
-        16#4D# => Name (Right),
-        16#4F# => Name (End_Key),
-        16#50# => Name (Down),
-        16#51# => Name (Page_Down),
-        16#52# => Name (Insert),
-        16#53# => Name (Delete),
-        others => <>);
 
    --  The characters that a dead key's accent composes with a letter:
    --  the capital letter and its accented form in Latin-1. The small
@@ -184,29 +178,18 @@ package body PS2.Key_Codes is
       (Diaeresis, L ('U'), 16#DC#),
       (Cedilla, L ('C'), 16#C7#));
 
-   Held     : array (Modifier_Key) of Boolean := (others => False);
-
-   Extended : Boolean := False;
-   --  The last byte was the E0 prefix.
-
-   Pending_Accent : Key_Code := 0;
-   --  The accent of a dead key that was typed, or 0.
-
    ----------------
    -- Handle_Key --
    ----------------
 
    procedure Handle_Key
-     (Scan_Code : Rose.Words.Word_8;
-      Result    : out Key_Press_Array;
-      Last      : out Natural)
+     (State    : in out Keyboard_State;
+      Position : Key_Position;
+      Pressed  : Boolean;
+      Result   : out Key_Press_Array;
+      Last     : out Natural)
    is
-      Code    : constant Rose.Words.Word_8 := Scan_Code and 16#7F#;
-      Pressed : constant Boolean := Scan_Code < 16#80#;
-      Key     : constant Key_Entry :=
-                  (if Extended
-                   then Extended_Key_Code_Table (Code)
-                   else Key_Code_Table (Code));
+      Key : constant Key_Entry := US_Layout (Position);
 
       Has_AltGr : constant Boolean :=
                     Key.Values (AltGr) /= 0
@@ -243,7 +226,7 @@ package body PS2.Key_Codes is
       function Compose (Value : Key_Code) return Key_Code is
       begin
          for Item of Compositions loop
-            if Item.Accent = Pending_Accent then
+            if Item.Accent = State.Pending_Accent then
                if Value = Item.Letter then
                   return Item.Composed;
                elsif Value = Item.Letter + 32 then
@@ -260,25 +243,18 @@ package body PS2.Key_Codes is
 
       function Modifiers return Modifier_Set is
       begin
-         return (if Held (Shift_Key) then Shift else 0)
-           + (if Held (Control_Key) then Control else 0)
-           + (if Held (Alt_Key)
-                or else (Held (AltGr_Key) and then not Has_AltGr)
+         return (if State.Held (Shift_Key) then Shift else 0)
+           + (if State.Held (Control_Key) then Control else 0)
+           + (if State.Held (Alt_Key)
+                or else (State.Held (AltGr_Key) and then not Has_AltGr)
               then Alt else 0);
       end Modifiers;
 
    begin
       Last := Result'First - 1;
 
-      if Scan_Code = 16#E0# then
-         Extended := True;
-         return;
-      end if;
-
-      Extended := False;
-
       if Key.Kind = Modifier_Kind then
-         Held (Key.Held) := Pressed;
+         State.Held (Key.Held) := Pressed;
          return;
       elsif not Pressed or else Key.Kind = No_Key then
          return;
@@ -288,9 +264,9 @@ package body PS2.Key_Codes is
 
          --  A dead key followed by a named key gives its accent first.
 
-         if Pending_Accent /= 0 then
-            Add (Pending_Accent);
-            Pending_Accent := 0;
+         if State.Pending_Accent /= 0 then
+            Add (State.Pending_Accent);
+            State.Pending_Accent := 0;
          end if;
 
          Add (Key.Named_Key);
@@ -299,10 +275,11 @@ package body PS2.Key_Codes is
 
       declare
          Chosen : constant Level :=
-                    (if Held (AltGr_Key) and then Has_AltGr
-                     then (if Held (Shift_Key)
+                    (if State.Held (AltGr_Key) and then Has_AltGr
+                     then (if State.Held (Shift_Key)
                            then Shifted_AltGr else AltGr)
-                     else (if Held (Shift_Key) then Shifted else Base));
+                     else (if State.Held (Shift_Key)
+                           then Shifted else Base));
          Value  : Key_Code := Key.Values (Chosen);
       begin
          if Value = 0 then
@@ -313,36 +290,36 @@ package body PS2.Key_Codes is
 
             --  A second dead key gives the first one's accent.
 
-            if Pending_Accent /= 0 then
-               Add (Pending_Accent);
+            if State.Pending_Accent /= 0 then
+               Add (State.Pending_Accent);
             end if;
-            Pending_Accent := Value;
+            State.Pending_Accent := Value;
             return;
          end if;
 
          --  Control with a letter gives the letter's position modulo 32,
          --  so Ctrl-D is EOT (ADR 0011, section 1).
 
-         if Held (Control_Key)
+         if State.Held (Control_Key)
            and then (Value in L ('a') .. L ('z')
                      or else Value in L ('A') .. L ('Z'))
          then
             Value := Value mod 32;
          end if;
 
-         if Pending_Accent /= 0 then
+         if State.Pending_Accent /= 0 then
             declare
                Composed : constant Key_Code := Compose (Value);
             begin
                if Composed /= 0 then
                   Add (Composed);
                elsif Value = L (' ') then
-                  Add (Pending_Accent);
+                  Add (State.Pending_Accent);
                else
-                  Add (Pending_Accent);
+                  Add (State.Pending_Accent);
                   Add (Value);
                end if;
-               Pending_Accent := 0;
+               State.Pending_Accent := 0;
             end;
          else
             Add (Value);
@@ -350,4 +327,4 @@ package body PS2.Key_Codes is
       end;
    end Handle_Key;
 
-end PS2.Key_Codes;
+end Rose.Keyboard_Layouts;

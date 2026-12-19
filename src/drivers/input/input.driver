@@ -1,0 +1,3 @@
+create-endpoint
+# The installer gives the keyboard's Input_Controller (ps2's) after these
+# caps, for requires_input_controller (#1777).

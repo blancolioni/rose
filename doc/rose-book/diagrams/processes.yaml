@@ -42,8 +42,9 @@ processes:
                note: home}
   caps:       {at: [640, 255], kind: persistent, label: caps,
                note: cap sets}
-  keyboard:   {at: [860, 255], kind: persistent, label: ps2,
+  keyboard:   {at: [820, 255], kind: persistent, label: ps2,
                note: IRQ 1 and 12}
+  input:      {at: [1000, 255], kind: persistent, label: input}
   file:       {at: [90, 345], kind: persistent, label: file, note: .petalrc}
   exec:       {at: [430, 345], kind: persistent, label: exec}
   vga:        {at: [1000, 345], kind: persistent, label: vga-console,
@@ -89,12 +90,14 @@ calls:
   - [petal, user]
   - {from: petal, to: home, label: cwd}
   - {from: petal, to: command, label: find}
-  - {from: petal, to: vga, label: stdin · stdout, via: [[1000, 75]]}
+  - {from: petal, to: vga, label: stdin · stdout,
+     via: [[1080, 75], [1080, 345]]}
   - {from: user, to: home, label: home}
   - {from: home, to: file, label: entry}
   - {from: home, to: exec, label: launch}
   - {from: command, to: exec, label: launch}
-  - {from: keyboard, to: vga, label: keys}
+  - {from: keyboard, to: input, label: keys}
+  - {from: input, to: vga, label: keys}
   - {from: tests, to: caps, label: Create, when: install}
   - {from: exec, to: vga, label: stdout}
   - {from: exec, to: elf, label: launch}
