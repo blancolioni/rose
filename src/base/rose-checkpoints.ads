@@ -154,6 +154,16 @@ package Rose.Checkpoints is
    Range_Write_Through : constant := 16#20#;
    Range_Fixed_Address : constant := 16#40#;
 
+   pragma Compile_Time_Error
+     (Rose.Addresses.Physical_Page_Address'Modulus > 2 ** 32
+      or else Rose.Addresses.Virtual_Page_Address'Modulus > 2 ** 32,
+      "page numbers no longer fit the 32-bit page fields of the "
+      & "checkpoint tables");
+   --  The kernel's snapshot (Saved_Page_Range, Saved_Shared_Page) and
+   --  mem (Saved_Segment) store page numbers as Word_32. They fit while
+   --  memory stays within 4 GB (ADR 0069, decision 2); a larger page
+   --  type needs new formats here.
+
    type Saved_Page_Range is
       record
          Base  : Rose.Words.Word_32 := 0;
