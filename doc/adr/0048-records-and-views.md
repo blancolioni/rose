@@ -162,6 +162,7 @@ function Head (Items : list of T; Count : Natural) return list of T;
 - **Errors are found before anything runs:** no view to the bound, two default views for one pair, or a `field of T` that the record doesn't have. The shell reports them at the prompt (ADR 0013 section 5).
 - **The text adapter** (ADR 0013 section 5) reads the same header, to render an element whose record it doesn't know (idle#118).
 - **The schema is sent once per list,** not once per element. A list of `Code_Point` has no header.
+- **As built (#1724),** a list of `Code_Point` is UTF-8 and nothing else, read and written by `Rose.Lists.Code_Points` (ADR 0013, section 3).
 
 This is how Haskell passes type-class dictionaries: the bound is the constraint, the view is the instance, and the mapping is the dictionary. Because a view is fields and constants, the dictionary is data, and can be built by the shell for a record the operation has never seen.
 

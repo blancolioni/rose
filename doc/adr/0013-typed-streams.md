@@ -75,6 +75,13 @@ Text is `Stream_Writer (Code_Point)`, not a separate kind of stream.
 - **The element type isn't the wire encoding.** An interface says "a stream of `Code_Point`". The generated codec can pack them as UTF-8 in the buffer, so text doesn't cost four bytes a character.
 - **Bytes are converted at the console.** The console and keyboard servers convert between `Code_Point` and bytes, including the keyboard layout and the display's character set. This is the same boundary as #397.
 
+**As built (#1724, idle#177).** `Code_Point` is an element that idle builds in, not a record: it has no type id and no field table, so a list of it has no header (ADR 0048, section 5).
+
+- **The wire form is UTF-8,** with nothing before it. A stream of `Code_Point` has the same bytes as a byte stream of UTF-8 text, so the consoles serve it through the byte writer they already have (ADR 0048, section 7), which decodes UTF-8 and draws any code point (#742). There is no second interface for them to serve.
+- **In Ada it is `Rose.Code_Points.Code_Point`,** a subtype of `Wide_Wide_Character` with a predicate that leaves out the surrogates and everything past 16#10FFFF#, so a program writes `Wide_Wide_Character`s and `Wide_Wide_String`s without converting them. The interface still names it `Code_Point`.
+- **A command is passed its stream** as a `Cursor` or `Writer` of `Rose.Lists.Code_Points`, which has the same operations as `Rose.Lists.Typed` (section 4). The cursor joins a character split between two reads, and raises `Format_Error` for bytes that aren't UTF-8. The writer never splits a character between two writes.
+- **The codec is `Rose.UTF_8`,** which the consoles share. The consoles draw bytes that aren't UTF-8 as U+FFFD, and a cursor refuses them.
+
 ### 4. The standard roles take an element type
 
 The standard roles get a type parameter, with `Code_Point` as its default:
@@ -115,6 +122,7 @@ end Rose.Core.Echo;
 - **The command is passed its typed stream** as a `Cursor` or `Writer` of `Rose.Lists.Typed` (#1226), a parameter of its procedure. The generated main makes it over the stream's cap, and flushes a `Writer` when the command returns. A text stream still goes to the run-time system, for `Ada.Text_IO`.
 - **The metadata names the record** after the stream, with its type id: `stream output 0 Core.Files.File_Info 16#...#`.
 - **`Ada.Text_IO`'s restriction is by hand for now.** A command's configuration pragmas are written by hand, so a typed command adds `No_Dependence => Ada.Text_IO` itself (#1218 for `list`).
+- **A role that names no record means `Code_Point`** (#1724). A role or a stream argument can also name it, as `Streams.Standard_Output (Code_Point)`, and the metadata then says `stream output 0 Code_Point`, with no type id. Either way the stream is text: petal passes and binds it as it does a role that names nothing.
 
 ### 5. The shell connects a producer to a consumer
 
@@ -126,7 +134,7 @@ In `ls | sort size`, the shell binds `ls`'s `Standard_Output (X)` to `sort`'s `S
 
 The shell does this when it builds the pipeline, before anything runs. A mismatch is reported at the prompt, and no job has started.
 
-**As built (#1216).** Petal reads each stream's record from the command's metadata, and `Petal.Stream_Types` decides: the same record, or text to text, connects; records to text get the text adapter (#1217); one record to another needs a view (ADR 0048, idle#142); and text to records is refused. Conformance is by views, not by section 6's declarations. Until there are pipes (#341) and a text adapter, the console is the only consumer, so petal refuses a command whose typed stream would reach it. Standard output redirected to a file is allowed, and the file holds the list (ADR 0048, section 7).
+**As built (#1216).** Petal reads each stream's record from the command's metadata, and `Petal.Stream_Types` decides: the same record, or text to text, connects (text is a stream that names nothing or `Code_Point`, #1724); records to text get the text adapter (#1217); one record to another needs a view (ADR 0048, idle#142); and text to records is refused. Conformance is by views, not by section 6's declarations. Until there are pipes (#341) and a text adapter, the console is the only consumer, so petal refuses a command whose typed stream would reach it. Standard output redirected to a file is allowed, and the file holds the list (ADR 0048, section 7).
 
 ### 6. Conformance is nominal, and declared
 
