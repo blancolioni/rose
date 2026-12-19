@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-11
+- **Amended by:** #878, where a deferred call's buffer moves to the new version with its reply cap (sections 4 and 6)
 - **Related:** #824 (this decision), #825 (userland cap sets), #831 (directory, auth and the user server), #830 (the update boot replaces servers), #116 (derivation records), #234 (four caps an invocation), [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0008](0008-install-boot-and-pager-path.md) (install boot and pager path), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0031](0031-updating-an-installation.md) (updating an installation), #881 (saved state, section 10)
 
 ## Context
@@ -65,7 +66,7 @@ The caps that the old version holds to other servers, and the callbacks its clie
 - **Replies that the old version owes move to the new one.** A server defers a call with `Rose.Server.Block_Current_Request`, which keeps the call and its reply cap until `Unblock_Endpoint` answers it, as a console does with a pending `Read`. So the deferred calls move with nothing for the server to do (#879): the state lists each one, and `Replies` moves their reply caps into a set. The new version defers each call again, and answers it as the old version would have. A reply cap is moved, not copied, so it is still answered exactly once: the kernel moves every single-use cap that is sent, whether in a call, a reply or a new process's first caps, rather than copying it (#864). The sender's slot keeps its number but holds nothing, so a cap set server that gives a reply cap out a second time gives the null cap, and deleting the slot frees it.
   - **The reply caps stay in the set until the handover is decided.** The old version keeps a cap to the set, and whichever version next serves a call takes them out: the new version once it has taken over, since the held calls reach it then, or the old version, if the handover failed (section 7). Calls to `Replaceable`, and to the readers of the state, don't count, since the handover makes them. Neither version knows how the handover ended, but only the one that is serving calls can take the caps.
   - **Deleting a reply cap fails its call.** When a reply cap is deleted, the kernel wakes its caller with an error, if the caller is waiting for that reply, since a moved cap has no other copy (#879). So a set of reply caps that is released before either version takes them fails their calls, rather than leaving the callers blocked for good, as ending a process that holds a reply cap already does.
-  - **A moved reply carries words and caps, but not the caller's buffer,** which the kernel mapped into the old version only. Answering into the buffer, as a console's `Read` does, is #878. Until then, a new version refuses to take over a deferred call that has a buffer, or caps.
+  - **Amended by #878: a deferred call's buffer moves too.** The kernel maps a caller's buffer into the server that receives the call, and unmaps it when the server replies. A new version that answers a moved reply cap never had the buffer mapped, so at the swap the kernel moves the mapping from the old version to the new one (section 6). The new version then reads and writes the buffer at the address that the old version was given, and answers into it, as a console answers a pending `Read`. A new version still refuses to take over a deferred call that sent caps: those caps are in the old version's cap table, and the state doesn't name them.
 - **The held calls are released to the new version** once it has taken over (section 6), or to the old one if the handover fails (section 7).
 
 ### 5. Checkpoints during a handover
@@ -76,10 +77,24 @@ No checkpoint starts while a handover is in progress, and no handover starts whi
 
 When the new version's launch call has completed, the caller commits the replacement (`Replacement.Commit`), and mem makes the switch:
 
-1. **The kernel swaps the two processes' object ids, and gives the new version the old version's endpoint table.** The new version now answers the old version's object id, with each of the old version's endpoints at the same index, so that every client's cap names the same endpoint id and identifier as before. The kernel moves the new version's own caps to its endpoints, and its endpoints that the old version didn't have, to the indices they now have. The swap fails, with nothing changed, if the new version lacks one of the old version's endpoints. The old version takes the new one's launch-time object id, and is retired: calls to it fail until mem ends it. This is mem's kernel operation, and it is the only part that needs the kernel (#862).
+1. **The kernel swaps the two processes' object ids, and gives the new version the old version's endpoint table.** The new version now answers the old version's object id, with each of the old version's endpoints at the same index, so that every client's cap names the same endpoint id and identifier as before. The kernel moves the new version's own caps to its endpoints, and its endpoints that the old version didn't have, to the indices they now have. The swap fails, with nothing changed, if the new version lacks one of the old version's endpoints. The old version takes the new one's launch-time object id, and is retired: calls to it fail until mem ends it. This is mem's kernel operation, and it is the only part that needs the kernel (#862). Amended by #878: the swap also moves the buffers of the old version's deferred calls, below.
 2. **Mem swaps its own records** of the two processes: the object id, the kernel process cap, and its own caps for the process, whose identifier comes from the object id. The kernel gives the new version's caps to mem the identifier of the object id it takes, in the swap. Mem then calls the store's **`Process_Banks.Hand_Over (Old, New)`**. The store swaps the two banks' owners, so that each bank stays with the process that uses it, and moves every sub-bank of the old bank, with its subtree and its charges, under the new bank.
 3. **The kernel releases the held calls,** which now reach the new version.
 4. **Mem ends the old version** as it ends any process. Its bank, which now holds only the old version's own storage, is destroyed.
+
+#### The buffers of deferred calls
+
+Amended by #878. When a server receives a call that lends a buffer, the kernel maps the caller's pages into one of the server's shared slots, and records the slot against the caller. The server's reply unmaps every slot recorded against the caller it answers. A deferred call keeps its slots until it is answered, so at the swap they belong to the old version.
+
+- **The swap moves each slot to the same slot in the new version.** The kernel maps the caller's pages into the new version at the slot's page, with the same rights, and records the slot there against the same caller. The old version's slot goes back to its own invocation page, as a reply leaves it (#1114).
+- **The address doesn't change.** Every process's shared slots are at the same pages (`Invocation_Buffer_Range_Base`), so the buffer address in the deferred call's record, which the state carries, is right in the new version. Neither version translates it, and the state format doesn't change.
+- **The new version's slots are free.** It is a new process, and the launch call that it has answered was its only call. The swap fails, with nothing changed, if a slot that it would move into is in use.
+- **A held slot moves too.** A slot held for a cancelled call stays held until the server drops that call's reply cap (#1076). The reply cap has moved to the new version, so the hold moves with it, and the new version's reply frees it.
+- **The callers see nothing.** Their buffer pages stay where they were, still pinned against mem until the reply (#972), and a writable buffer is checked again before the reply reaches its caller (#716), as it is for any server.
+- **It needs no new interface.** The move is part of the swap, so it is never half done, and a handover that fails before the swap leaves the buffers with the old version, which goes on answering into them.
+- **A checkpoint saves the moved slots** with the new version, as it saves any server's (section 5 keeps a checkpoint out of the swap).
+
+Moving the mapping was chosen over two others. A server that copied what it needs out of the buffer before deferring a call, and answered with a buffer of its own, would change the interfaces of the calls that are deferred today, such as the consoles' `Read`. A handover that failed each pending call that has a buffer, for its client to make again, is refusing calls, which section 4 rejects.
 
 #### The processes the old version launched
 
@@ -168,7 +183,7 @@ Moving a server's clients to a restored copy, and carrying a state over the netw
 None. The two that were open when this was proposed are settled:
 
 - **A server can be `Saveable` without being `Replaceable`.** `Replaceable` descends from `Saveable` (#881), so the interfaces allow it. The IDL aspect is `Replaceable` only, and a `Saveable` aspect can be added when a server needs one.
-- **Reply caps with a buffer** are #878, for 0.5.0. A moved reply cap can't answer into the caller's buffer, which was mapped into the old version only. Only the servers that defer such calls, such as the consoles, wait for it: `file` and the servers of #831 don't defer calls.
+- **Reply caps with a buffer** are settled by #878: the swap moves the buffer's mapping to the new version (section 6).
 
 ## Follow-up work
 
@@ -185,6 +200,6 @@ Done:
 
 Still to do:
 
-- Reply caps whose calls hold a buffer (#878).
+- Reply caps whose calls hold a buffer (#878): the swap moves the deferred calls' shared slots, and `Rose.Replacement` takes over a deferred call with a buffer.
 - `directory`, `auth` and the user server (#831).
 - The update boot replaces the restored `Replaceable` servers, and the update test replaces `file` on a restored system (#830).
