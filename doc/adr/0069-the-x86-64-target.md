@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-19
 - **Related:** #1762 (the tracking issue), #185 (boot into long mode), #186 (exception, interrupt and system call entry), #187 (`src/arch/x86_64`), #188 (`Rose.Words`), #189 (the invocation record), #190 (one `ARCH` setting), #461 (`invlpg` on x86_64), #191 (multiprocessor support, 0.7.0)
+- **Amended by:** #1791, where a `Word` is the machine's word, because invocation data words carry addresses (decisions 1, 4 and 6)
 
 ## Context
 
@@ -29,18 +30,19 @@ The choices below decide how much of that has to change. Most of the cost is in 
 
 ## Decision
 
-### 1. A `Word` stays 32 bits
+### 1. A `Word` is the machine's word
 
-`Rose.Words.Word` stays `Word_32` on every architecture. It is the unit of IPC and of anything stored: invocation data words, idle's encodings, checkpoint tables, structured files and the log. They are the same on both architectures.
+`Rose.Words.Word` follows the architecture: `Word_32` on i686 and `Word_64` on x86_64. It is the unit of IPC: an invocation's data words are `Word`s, so that one data word can carry an address or a size in memory.
 
-Machine-sized values get their own types, which follow the architecture:
+Anything with a width of its own spells it, as `Word_8`, `Word_16`, `Word_32` or `Word_64`, and is the same on both architectures:
 
-- `Rose.Words.Machine_Word`, `Word_32` on i686 and `Word_64` on x86_64, for register contents and the kernel's own arithmetic on addresses;
-- `Rose.Addresses.Physical_Address` and `Virtual_Address`, declared from `Machine_Word`.
+- **stored formats:** checkpoint tables, the log, the store, structured files, file systems and the state a replaced program hands over;
+- **hardware formats:** device registers, PCI configuration, DMA descriptors, multiboot tags, ELF fields and page table entries;
+- **arithmetic that depends on 32 bits:** hashes, sequence numbers that wrap, and values compared with `2 ** 31` to read them as signed.
 
-Code that converts between `System.Address` and `Word` moves to the address types. A value that is sent or stored as a `Word` stays a `Word`.
+`Rose.Addresses.Physical_Address` and `Virtual_Address` are declared from `Word`. Code that converts between `System.Address` and `Word` moves to the address types.
 
-This is #188's option 2. Option 1, a 64-bit `Word`, would change every encoding idle generates and every stored format, and touch most of those 1,437 lines, for no gain while processes fit in 4 GB (decision 2).
+This is #188's option 1. Amended by #1791. This said that a `Word` stays 32 bits on every architecture, with a separate `Machine_Word` (#188's option 2). But data words carry addresses and sizes in memory: the entry point the elf server sends, mem's reply to `Take_Physical_Memory`, a device window's address, a page mem unloads, and `Send_Storage_Offset`. With 32-bit data words, each of those would need two words, or a check that it fits. #1791's survey of `Word` and `Word_32` found that the code mostly spells widths this way already: of the lines in stored and hardware formats, 663 say `Word_32` and 99 say `Word`. The system call library already sends a 64-bit value as one word when `Word` is 64 bits (`Default_32_Bit`, `Object_Id_Words`).
 
 ### 2. Processes fit in 4 GB, and so does physical memory
 
@@ -64,13 +66,17 @@ In 64-bit mode AMD processors don't have `sysenter`, so x86_64 uses `syscall`/`s
 
 ### 4. The invocation record has a layout per architecture
 
-The record keeps its 32-bit header, control word, caps and data words. Only the buffer fields follow the machine:
+The record keeps its header and control word, and its caps stay 32-bit slot numbers. The data words and the buffer fields follow the machine:
 
 | | i686 | x86_64 |
 |---|---|---|
-| `Buffer_Address` | byte 72, 32 bits | byte 72, 64 bits |
-| `Buffer_Length` | byte 76, 32 bits | byte 80, 64 bits |
-| Record size | 20 words (80 bytes) | 22 words (88 bytes) |
+| `Data` | byte 24, 8 × 32 bits | byte 24, 8 × 64 bits |
+| `Caps` | byte 56, 4 × 32 bits | byte 88, 4 × 32 bits |
+| `Buffer_Address` | byte 72, 32 bits | byte 104, 64 bits |
+| `Buffer_Length` | byte 76, 32 bits | byte 112, 64 bits |
+| Record size | 80 bytes | 120 bytes |
+
+Amended by #1791. This kept the data words at 32 bits and moved only the buffer fields, for an 88-byte record on x86_64.
 
 The representation clause is declared per architecture, and the offsets that `mp.s` uses are generated from it, or checked against it by a build step, so the two can't drift.
 
@@ -80,12 +86,12 @@ i686 already saves the 512-byte `fxsave` area lazily: `CR0.TS` is set when the p
 
 ### 6. Checkpoints belong to one architecture
 
-A checkpoint holds the kernel's process tables, which hold saved registers and FPU state in the architecture's layout. A system checkpointed on one architecture is never restored on the other:
+A checkpoint holds the kernel's process tables, which hold saved registers, FPU state and invocation records in the architecture's layout. A system checkpointed on one architecture is never restored on the other:
 
 - the checkpoint header records the architecture, and restore refuses a checkpoint for the other one;
 - `Kernel_Table_Version` keeps one number for both, and changes when either layout does.
 
-Files and the store are the same on both, by decision 1, so a later "move to x86_64" could copy files across. It isn't planned.
+Files and the store are the same on both, because their formats spell their widths (decision 1), so a later "move to x86_64" could copy files across. It isn't planned.
 
 ### 7. i686 stays the primary architecture for now
 
@@ -93,17 +99,18 @@ Every change keeps i686 building and passing its tests. `ARCH` defaults to i686.
 
 ## Consequences
 
-- The port is mostly in `src/arch`, `src/asm`, `src/kernel/arch`, the two run-time systems, the ELF loaders, and the build. Programs that send words, and the formats they store, don't change.
-- **New per-architecture code:** `Rose.Words.Machine_Word`, `Rose.Addresses`, the invocation record's representation clause, `Kernel_Address`, both run-time systems (`system.ads`, `start.c`, the unwinder's `dl_find_object` layout), and the inline assembly listed above.
+- The port is mostly in `src/arch`, `src/asm`, `src/kernel/arch`, the two run-time systems, the ELF loaders, and the build. Programs that send words don't change: their words grow with the machine. The formats they store don't change either, once each spells its width.
+- **Fixed widths spelled out (#1791):** a stored or hardware format declared with `Word` changes to `Word_32`, and arithmetic that depends on 32 bits says so. #1791 lists the places.
+- **New per-architecture code:** `Rose.Words.Word`, `Rose.Addresses`, the invocation record's representation clause, `Kernel_Address`, both run-time systems (`system.ads`, `start.c`, the unwinder's `dl_find_object` layout), and the inline assembly listed above.
 - **ELF64:** the kernel's init loader, `Rose.Formats.ELF` and the elf server read 64-bit images.
-- **idle** keeps its encodings. Where generated code encodes a `Storage_Count` or an address, it must encode a fixed width, not the machine's: on x86_64 `Storage_Count` is 64 bits.
+- **idle's encodings follow `Word`.** A `Word_64` parameter is one data word on x86_64 and two on i686, as `Send_Object_Id` already does. A client and its server are always built for the same architecture, so they agree. What generated code writes into a buffer or a file spells its widths (#1770).
 - **The submodules** (HAC, Leander and Skit, Raven) are portable Ada, but each needs a 64-bit check.
 - **The 4 GB limits stay** until a later ADR. A machine with more memory uses only its first 4 GB.
 - **Test scripts and the nightly** take `ARCH`, and run `qemu-system-x86_64` for x86_64. Bochs needs an x86_64 build of its own.
 
 ## Alternatives considered
 
-- **A 64-bit `Word` (#188 option 1).** It would make a 64-bit value one word, but changes every encoding and stored format, and the two architectures could no longer share files. Not worth it while processes fit in 4 GB.
+- **A 32-bit `Word` with a separate `Machine_Word` (#188 option 2).** This ADR first chose it, so that IPC and stored formats would be the same on both architectures. But an address or a size in memory sent as a data word would then need two words or a range check, everywhere one is sent. Stored formats don't need `Word` to stay 32 bits, only to spell their widths, which most already do (#1791).
 - **64-bit address spaces from the start.** Page numbers in IPC, mem's tables and the checkpoint tables would all widen at once, as well as the port itself. Doing it later, on a working x86_64 system, keeps each step testable.
 - **`int` for system calls.** It works on every processor, but i686 already left it for `sysenter`, and `syscall` costs less.
 - **x86_64 only, dropping i686.** Rose would have no working system while the port was under way, and the i686 tests are what tell us the x86_64 one is right.
