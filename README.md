@@ -16,6 +16,10 @@ The pretty rose is the default mouse pointer.
 
 Switched to tall layout so I can examine the Trellis Haskell bindings.
 
+<img width="1535" height="862" alt="image" src="https://github.com/user-attachments/assets/ea346e1f-e510-4989-9b6b-c0f939f85b50" />
+
+Another session, demonstrating the typed pipes on the left, and setting up the toolbar on the bottom right.
+
 ## Requirements
 
 Rose builds with gcc 15 or gcc 16: on Fedora 43 (gcc 15), and on Fedora 44
