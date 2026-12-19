@@ -4,6 +4,7 @@
 - **Date:** 2026-11-25
 - **Related:** #1124 (this decision), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands and directory caps), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0021](0021-privilege.md) (categorised roles), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0027](0027-new-files-in-a-transaction.md) (new files in a transaction), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0044](0044-petal-paths-as-uri-references.md) (paths as URI references)
 - **Amended by:** [ADR 0056](0056-ada-directories.md), where the current directory is `//.` in the table, and a relative path starts from a default directory that `Set_Directory` moves (section 4)
+- **Amended by:** #1396 (2026-12-19), where the session's names server serves `Files.Named_Directories`, and petal fills it from its table (section 3)
 - **Amends:** [ADR 0044](0044-petal-paths-as-uri-references.md), whose consequences say that petal is the only program that resolves paths
 
 ## Context
@@ -54,6 +55,8 @@ role Files.Named_Directories : Files.Directory_Names;
 ```
 
 - **Petal serves it from its table:** `//home`, `//system`, and whatever the table holds later.
+
+  Amended by #1396 (2026-12-19). The session's names server, `names`, serves the role, and petal fills it from its table. Petal starts it in its own bank the first time a command declares the role. The server returns two caps: a `Files.Directory_Names_Admin`, whose `Set_Directory (Name, Directory)` names a directory or replaces the one a name has, which only petal holds; and the `Files.Directory_Names` that commands are given. Petal sets every entry of its table there, each narrowed to its read-only `Directory`, and sets an entry again if the table changes, so `Get_Directory` still gives only read-only directories. Because the server answers whatever petal is doing, a background job has the role too, and petal still waits on one call while a command runs. The server is persistent, in the session's bank, so it is saved and restored with petal, and petal's caps to it stay valid.
 - **It always returns a `Directory`,** which is read-only all the way down (ADR 0036, section 1), even for a name that petal holds writable. So the role gives a command read access to the table, not write access. To write outside its current directory, a command still needs an argument.
 - **It can become a categorised role later** (ADR 0021), so that the rights broker can refuse it, without changing the interface.
 
