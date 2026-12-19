@@ -144,7 +144,6 @@ package body Restore.Installer is
      with Alignment => 4096;
 
    List_Path     : constant String := "/rose/install/list";
-   Max_List_Size : constant := 16 * 1024;
    Max_Line      : constant := 200;
    Max_Name      : constant := 100;
 
@@ -1480,7 +1479,7 @@ package body Restore.Installer is
 
       if Entry_Size (Install_Directory, Index) > Max_List_Size then
          Rose.Console_IO.Put_Line
-           ("install: " & List_Path & " is bigger than 16 KiB");
+           ("install: " & List_Path & " is bigger than 64 KiB");
          return;
       end if;
 
