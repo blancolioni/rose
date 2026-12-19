@@ -350,7 +350,7 @@ Copying stops when only 4 segments are free, room for a checkpoint's tables and 
 \item Then it asks \code{log} to free the segment when the next checkpoint commits (\code{Page\_Log.Free\_Segment}).
 \code{log} frees it in that commit's root, so a segment is only written again once the root that frees it is on the disk.
 A checkpoint that doesn't commit forgets the segments it was asked to free, and the next round chooses again.
-\item A round cleans at most 4 segments (\code{Clean\_Segment\_Limit}), unless fewer than the reserve are free: then it cleans until the reserve will be whole again.
+\item A round cleans at most 4 segments (\code{Clean\_Segment\_Limit}), unless fewer than the reserve are free: then it cleans until twice the reserve will be free (\code{Clean\_Free\_Segments}), so that the next checkpoint doesn't take the log below the reserve again (\issue{1750}).
 It stops while \code{mem}'s table of changes is half full, so that cleaning never holds up the system for long.
 A segment is cleaned within one round, so where \code{mem} was needn't be saved: after a restore, it chooses again from the restored counts.
 \end{itemize}

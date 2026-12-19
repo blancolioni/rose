@@ -23,7 +23,9 @@
 #      the system idle for MINUTES minutes, and stops the machine
 #      wherever it is; then runs check-log.py -v, which has to find the
 #      log consistent, and which says which entry each segment holds and
-#      how many of its pages are live. The log must never fill up.
+#      how many of its pages are live. The log must never fill up, and
+#      after each boot's idle minutes, cleaning has to have the log back
+#      to at least the reserve's free segments (#1750).
 #
 # At the end:
 #
@@ -194,6 +196,11 @@ while [ $round -le $ROUNDS ] && ! done_yet; do
     ! grep -q "log: log is full" "$WORK/boot.txt" \
         || fail "boot $round: the log filled up (#1029)"
     check_log "after boot $round"
+    free=$(sed -n 's/^segments: \([0-9]*\) free.*$/\1/p' \
+               "$WORK/check-log.txt")
+    [ -n "$free" ] && [ "$free" -ge "$reserve" ] \
+        || fail "boot $round: $free segments free, below the reserve of" \
+                "$reserve: cleaning didn't get the log back (#1750)"
     round=$((round + 1))
 done
 

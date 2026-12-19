@@ -4,6 +4,7 @@
 - **Date:** 2026-12-13
 - **Related:** #1608 (the tracking issue), #1599 (the log that never recovers, which led to this decision), #951 (the log wraps around), #952 (cleaning), #953 (which entries can be restored), #989 (a batch that wraps round the log), #1029 (the log's reserve), #356 (consolidation), #1558 (the change that showed the limit), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write during a checkpoint), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0019](0019-encrypted-checkpoints.md) (encrypted checkpoints)
 - **Amends:** [ADR 0028](0028-paging-to-the-log.md), sections 4 and 12 (the layout of an entry, and the log interface that `mem` holds)
+- **Amended by:** #1750, where a round below the reserve cleans until `Clean_Free_Segments` are free, not just the reserve (section 6)
 
 ## Context
 
@@ -117,7 +118,9 @@ The counts only choose which segment to clean. Whether a page is live is still d
 
 - **A round cleans whole segments.** For each one, `mem` reads the summary, and copies forward the pages the index still names there: a process page with `Copy_Forward`, an index page by writing it again (`Mem.Log_Index.Rewrite`). Then it asks `log` to free the segment when the next checkpoint commits.
 - **Which segment:** the one with the highest benefit for its cost, as in LFS: (1 − u) × age ÷ (1 + u), where u is the segment's live pages over `Segment_Pages`, and age is how many commits ago the segment was written. A full segment (u = 1) is never chosen, so cold data stays where it is.
-- **When cleaning runs:** whenever fewer than `Clean_Free_Segments` segments are free. This replaces `Clean_Start_Percent`. A round stops at `Clean_Segment_Limit` segments, unless fewer than the reserve's segments are free. Then it cleans until the reserve is whole again, or until the table of changes is half full (`Can_Copy`).
+- **When cleaning runs:** whenever fewer than `Clean_Free_Segments` segments are free. This replaces `Clean_Start_Percent`. A round stops at `Clean_Segment_Limit` segments, unless fewer than the reserve's segments are free. Then it cleans until `Clean_Free_Segments` will be free, or until the table of changes is half full (`Can_Copy`).
+
+  Amended by #1750. This said "until the reserve is whole again". A log cleaned only back to the reserve goes below it again at the next checkpoint, so it never got above the reserve, where a round cleans more. The nightly's test-log-clean found the log ending every boot below the reserve, with segments of no live pages left uncleaned, until a boot's first checkpoint filled it. A round below the reserve now cleans as far as a round above it aims to, and isn't held to `Clean_Segment_Limit`. A segment with no live pages costs nothing to clean, so the round frees those first.
 - **Where cleaning is isn't kept across a restore,** and needn't be. A segment is cleaned within one round, and the next round chooses again from the restored counts. Nothing has to finish within one run of the system.
 - **Shared pages are not copied,** as now. A checkpoint that frees segments first saves every shared page that has been written again (`Mem.Cleaning.Prepare_Checkpoint`). So the shared pages in the segments it frees are dead, and `restore` finds every shared page in the entries since the last freeing commit (section 7).
 
