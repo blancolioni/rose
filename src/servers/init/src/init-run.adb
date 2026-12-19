@@ -82,6 +82,12 @@ package body Init.Run is
    --  observe's Observing (ADR 0054, section 1), which gives an observer
    --  for a bank's Observer_Token, or null. Here for the same reason.
 
+   Network_Ports_Cap : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+   --  net's Local_Ports interface, from the installer, which init gives
+   --  to the rights broker and then deletes (#1441), or null. Here for
+   --  the same reason.
+
    procedure Start_Console_Lock
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -157,10 +163,6 @@ package body Init.Run is
                                    Null_Capability;
       --  net's Remote_Hosts and Status interfaces, from the installer
       --  (#297).
-      Network_Ports_Cap        : Rose.Capabilities.Capability :=
-                                   Null_Capability;
-      --  net's Local_Ports interface, from the installer, which init
-      --  gives to the rights broker and then deletes (#1441).
       Network_Resolver_Cap     : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  dns's Network.Resolver, from the installer (#300).

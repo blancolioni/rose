@@ -192,8 +192,7 @@ package Init.Users is
       Observing       : Rose.Capabilities.Capability;
       Local_Ports     : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
-      Admin           : out Rose.Capabilities.Capability)
-     with No_Inline;
+      Admin           : out Rose.Capabilities.Capability);
    --  Launch rights, the rights broker (ADR 0021), as a command, and
    --  return its Rights and Rights_Admin interfaces, or null caps if the
    --  launch fails. Console is its standard output, and Clock_Admin the
