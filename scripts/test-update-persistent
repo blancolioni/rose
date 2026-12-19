@@ -104,6 +104,10 @@ start_qemu
 choose_entry 0
 log_in
 wait_for_checkpoint 180 || fail "no checkpoint after signing in"
+# "Leaving checkpoint" comes before the log commits the checkpoint,
+# which says nothing when it has: stopped at once, QEMU can lose it,
+# and the update then restores the checkpoint before the sign-in.
+sleep 10
 stop_qemu
 
 echo "Updating the disk from the install media, with the framebuffer"
