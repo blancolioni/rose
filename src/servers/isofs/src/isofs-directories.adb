@@ -736,7 +736,8 @@ package body IsoFS.Directories is
          end if;
 
          for File in 1 .. File_Count loop
-            if Files (File).Start_Address = Rec.Extent_Location_LSB then
+            if Files (File).Start_Address = Word (Rec.Extent_Location_LSB)
+            then
                Result := File;
                return;
             end if;
@@ -745,8 +746,8 @@ package body IsoFS.Directories is
          if File_Count < Max_Files then
             File_Count := File_Count + 1;
             Files (File_Count) :=
-              (Start_Address => Rec.Extent_Location_LSB,
-               Length        => Rec.Extent_Size_LSB,
+              (Start_Address => Word (Rec.Extent_Location_LSB),
+               Length        => Word (Rec.Extent_Size_LSB),
                Recorded      => To_Time (Rec.Recording_Date_Time));
             Result := File_Count;
          else

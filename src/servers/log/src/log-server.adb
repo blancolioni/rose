@@ -815,7 +815,7 @@ package body Log.Server is
         (Append_Data
            (Page,
             (Kind  => Rose.Checkpoints.Log_Tag_Kind (Kind),
-             Owner => Owner,
+             Owner => Rose.Words.Word_32 (Owner),
              Item  => Thing)));
    end Append_Page;
 

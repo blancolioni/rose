@@ -375,7 +375,7 @@ package body Init.Self_Tests is
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean
    is
-      use type Rose.Words.Word_32;
+      use Rose.Words;
 
       First      : constant := 16#9C#;
       Count      : constant := 2;
@@ -831,8 +831,7 @@ package body Init.Self_Tests is
       Store_Observer  : Rose.Capabilities.Capability)
       return Boolean
    is
-      use type Rose.Words.Word_32;
-      use type Rose.Words.Word_64;
+      use Rose.Words;
       package Memory renames Rose.Interfaces.Processes.Memory_Observer.Client;
       package Storage renames Rose.Interfaces.Storage.Store_Observer.Client;
 
@@ -1525,7 +1524,8 @@ package body Init.Self_Tests is
          Client : Device_Client.Pci_Device_Client;
          Cap    : constant Rose.Capabilities.Capability :=
                     Init.Grants.PCI_Device
-                      (Owner, Bus, 16#8086#, IDE_Id, 0, Client);
+                      (Owner, Bus, 16#8086#, Rose.Words.Word (IDE_Id), 0,
+                     Client);
       begin
          Check ("device granted", Cap /= Rose.Capabilities.Null_Capability);
          Check ("BAR 4 ports refused, since ata has them (#1233)",
@@ -1537,7 +1537,8 @@ package body Init.Self_Tests is
                 = Rose.Capabilities.Null_Capability);
          Check ("device refused to another owner",
                 Init.Grants.PCI_Device
-                  (Other, Bus, 16#8086#, IDE_Id, 0, Client)
+                  (Other, Bus, 16#8086#, Rose.Words.Word (IDE_Id), 0,
+                 Client)
                 = Rose.Capabilities.Null_Capability);
       end;
 
@@ -1552,10 +1553,7 @@ package body Init.Self_Tests is
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean
    is
-      use type Rose.Words.Word_8;
-      use type Rose.Words.Word_16;
-      use type Rose.Words.Word_32;
-      use type Rose.Words.Word_64;
+      use Rose.Words;
       use Rose.Cap_Readings;
 
       Init_Oid      : constant Rose.Words.Word := 2;
@@ -1735,8 +1733,7 @@ package body Init.Self_Tests is
      (Standard_Output : Rose.Capabilities.Capability)
       return Boolean
    is
-      use type Rose.Words.Word_32;
-      use type Rose.Words.Word_64;
+      use Rose.Words;
 
       Passed      : Boolean := True;
       Total       : Natural := 0;

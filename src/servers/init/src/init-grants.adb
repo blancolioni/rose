@@ -341,7 +341,8 @@ package body Init.Grants is
       while Index < Devices'Last loop
          Device :=
            Bus_Client.Find_Device
-             (Bus_Item, Devices (Index), Devices (Index + 1), 0);
+             (Bus_Item, Word_32 (Devices (Index)),
+              Word_32 (Devices (Index + 1)), 0);
          if not Bus_Client.Has_Error then
             Result := PCI_Ports (Owner, Device, BAR, Endpoint, Size);
             Device_Client.Close (Device);
@@ -389,7 +390,7 @@ package body Init.Grants is
 
       Bus_Client.Open (Bus_Item, Bus);
       Client := Bus_Client.Find_Device
-        (Bus_Item, Vendor, Device, Natural (Index));
+        (Bus_Item, Word_32 (Vendor), Word_32 (Device), Natural (Index));
       if Bus_Client.Has_Error then
          return Rose.Capabilities.Null_Capability;
       end if;
@@ -453,7 +454,8 @@ package body Init.Grants is
          return Rose.Capabilities.Null_Capability;
       end if;
 
-      return Ports (Owner, Endpoint, Size, Base, Base + Span - 1);
+      return Ports
+        (Owner, Endpoint, Size, Word (Base), Word (Base + Span - 1));
    end PCI_Ports;
 
    -----------

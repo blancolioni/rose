@@ -293,7 +293,7 @@ package body Observe_Server is
          Read_Cap (Process, Slot, Reading, Found);
       end if;
 
-      if not Found or else Reading.Slot /= Rose.Words.Word_32 (Slot) then
+      if not Found or else Rose.Words.Word (Reading.Slot) /= Slot then
          raise Constraint_Error with "observe: no cap in that slot";
       end if;
 

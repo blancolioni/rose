@@ -80,9 +80,9 @@ package body Init.Boot_Steps is
    is
       use Rose.Capabilities, Rose.Words;
       Data : constant Init.Calls.Array_Of_Words :=
-               (Word_32 (Word_64 (Endpoint) mod 2 ** 32),
-                Word_32 (Word_64 (Endpoint) / 2 ** 32),
-                Word_32 (Identifier));
+               (Word (Word_64 (Endpoint) mod 2 ** 32),
+                Word (Word_64 (Endpoint) / 2 ** 32),
+                Word (Identifier));
       Cap  : Capability :=
                Init.Calls.Call (Copy_Cap, Data);
       Fail_Message  : constant String :=

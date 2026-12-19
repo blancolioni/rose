@@ -27,9 +27,7 @@ with Store.Page_Trees;
 package body Store.Devices is
 
    use type Rose.Objects.Object_Id;
-   use type Rose.Words.Word_16;
-   use type Rose.Words.Word_32;
-   use type Rose.Words.Word_64;
+   use Rose.Words;
 
    Max_Backing_Stores  : constant := 16;
    Max_Open_Streams    : constant := 10;

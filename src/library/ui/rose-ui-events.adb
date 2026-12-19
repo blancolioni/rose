@@ -1,6 +1,6 @@
 package body Rose.UI.Events is
 
-   use type Rose.Words.Word_32;
+   use Rose.Words;
 
    function Signed (Word : Rose.Words.Word_32) return Integer
    is (if Word < 2 ** 31 then Integer (Word)
@@ -18,10 +18,11 @@ package body Rose.UI.Events is
    begin
       case Kind is
          when 1 =>
-            if First > Rose.Keys.Key_Code'Last then
+            if Word (First) > Rose.Keys.Key_Code'Last then
                return (others => <>);
             end if;
-            return Key (First, Second mod 8);
+            return Key (Rose.Keys.Key_Code (First),
+                        Rose.Keys.Modifier_Set (Second mod 8));
          when 2 =>
             return Pointer
               (Signed (First), Signed (Second),
