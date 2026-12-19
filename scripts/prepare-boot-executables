@@ -1,9 +1,10 @@
 #!/bin/sh
+. "$(dirname "$0")/arch.sh"
 rm -rf images/tmp
 mkdir -p images/tmp
-cp build/i686/i686-unknown-rose images/tmp/kernel
-cp build/i686/modules/* images/tmp
+cp build/$ARCH/$ARCH-unknown-rose images/tmp/kernel
+cp build/$ARCH/modules/* images/tmp
 strip images/tmp/*
 mkdir -p images/drivers
-cp build/i686/drivers/* images/drivers
+cp build/$ARCH/drivers/* images/drivers
 strip images/drivers/*

@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
@@ -22,12 +23,12 @@ project Memory_Surface is
 
    package Builder is
       for Global_Configuration_Pragmas use "memory_surface-pragmas.config";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/i686-rose");
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
       for Executable ("memory_surface.adb") use "memory_surface";
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatVa", "-gnatyabcefhiklmnoprst", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
+      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatVa", "-gnatyabcefhiklmnoprst") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
         & Checks.Optimisation_Switches;
    end Compiler;
 
@@ -36,7 +37,7 @@ project Memory_Surface is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use ("-m32", "-Wl,-T../../linker.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
    end Linker;
 
    package Pretty_Printer is

@@ -23,6 +23,8 @@
 # where /tmp is a small tmpfs, the disk images of a few tests, which a
 # failed test keeps, can fill it.
 
+. "$HERE/arch.sh"
+
 ROSE_TEST_DIR=${ROSE_TEST_DIR:-$HOME/scratch}
 mkdir -p "$ROSE_TEST_DIR" || exit 2
 WORK=$(mktemp -d "$ROSE_TEST_DIR/rose-test.XXXXXX") || exit 2
@@ -54,7 +56,7 @@ start_qemu () {
     # http test (#1382). HERE, the scripts' directory, must have no comma,
     # which would end QEMU's option.
     rm -f "$MONITOR"
-    qemu-system-i386 -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
+    "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
         -serial file:"$CONSOLE" \
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
         -device virtio-net-pci,netdev=net0 \

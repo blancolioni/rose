@@ -7,6 +7,7 @@
 # The CPU is QEMU's max model, which has RDRAND, so that net's ports, DNS
 # query ids and TCP sequence numbers can't be guessed (#1260).
 [ -f images/rose-hd0.img ] || qemu-img create -f raw images/rose-hd0.img 6G
-qemu-system-i386 -m 64 -cpu max -boot d -serial file:logs/qemu-port-1.txt \
+. "$(dirname "$0")/../scripts/arch.sh"
+"$QEMU_SYSTEM" -m 64 -cpu max -boot d -serial file:logs/qemu-port-1.txt \
     -netdev user,id=net0 -device virtio-net-pci,netdev=net0 \
     -drive file=images/rose-hd0.img,index=0,if=ide,format=raw -drive file=./images/rose.iso,if=ide,index=1,media=cdrom

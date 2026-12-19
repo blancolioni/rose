@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
@@ -19,7 +20,7 @@ with "../../../projects/user_library.gpr";
 
 library project UI is
 
-   Build_Dir := "../../../build/i686/user/ui";
+   Build_Dir := "../../../build/" & Arch.Name & "/user/ui";
 
    for Languages use ("Ada");
    for Source_Dirs use (".", "../drawing");
@@ -33,12 +34,12 @@ library project UI is
       for Global_Configuration_Pragmas use
         "../../../projects/user-pragmas.config";
       for Default_Switches ("ada") use
-        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/i686-rose");
+        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib",
+        ("-g") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-nostdlib",
          "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
         & Checks.Switches & Checks.Optimisation_Switches;
    end Compiler;

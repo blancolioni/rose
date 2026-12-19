@@ -1,4 +1,3 @@
-OUTPUT_FORMAT(elf32-i386)
 STARTUP(./build/obj/b__mem-driver.o)
 ENTRY (main)
 

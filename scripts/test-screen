@@ -77,8 +77,9 @@
 ISO=${1:-images/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-command -v qemu-system-i386 > /dev/null || {
-    echo "qemu-system-i386 not found"
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
     exit 2
 }
 . "$HERE/qemu-test-lib.sh"
