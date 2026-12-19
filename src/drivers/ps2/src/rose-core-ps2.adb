@@ -1,0 +1,19 @@
+with PS2_Server;
+
+procedure Rose.Core.PS2
+  (Cap_Set_Service : in out
+     Rose.Interfaces.Caps.Bank_Constructor
+       .Bank_Constructor_Object'Class;
+   Controller      : out Rose.Capabilities.Capability;
+   Control         : out Rose.Capabilities.Capability)
+is
+begin
+   --  The launch call completes with the Input_Controller and
+   --  Replaceable caps, and then the generated main runs
+   --  PS2_Server.Start_Server, which never returns.
+
+   PS2_Server.Create_Server
+     (Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
+      Controller      => Controller,
+      Control         => Control);
+end Rose.Core.PS2;

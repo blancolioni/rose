@@ -1,9 +1,11 @@
 #!/bin/sh
-# Update test of the console on the VGA text page (#1094), under QEMU, in
-# text mode: an update replaces vga-console with its new version, which
-# takes over its screens, its modes, its lock and the calls that wait in
-# it, with the buffer of a Read (#878). test-update-persistent is the same
-# test of the framebuffer's processes.
+# Update test of the console on the VGA text page and the keyboard
+# (#1094), under QEMU, in text mode: an update replaces vga-console with
+# its new version, which takes over its screens, its modes, its lock and
+# the calls that wait in it, with the buffer of a Read (#878); and ps2
+# with its new version, to which the kernel sends the keyboard's
+# interrupts. test-update-persistent is the same test of the
+# framebuffer's processes.
 #
 #   scripts/test-update-console [ISO_A [ISO_B]]
 #
@@ -16,15 +18,15 @@
 #      starts cat, which waits in the console's Read with a buffer, and
 #      stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
-#      The update has to complete, and the kernel's log has to show a new
-#      version of vga-console taking over;
+#      The update has to complete, and the kernel's log has to show new
+#      versions of vga-console and ps2 taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
 #      prompt, which the restore of the session shows, and take the
-#      password from the keyboard, whose listener cap reaches it. A line
-#      typed after the unlock has to reach cat, whose Read the new version
-#      answers into the buffer that the kernel moved to it; and a command
-#      typed after cat has to be drawn.
+#      password from the new version of ps2, whose listener cap reaches
+#      it. A line typed after the unlock has to reach cat, whose Read the
+#      new version answers into the buffer that the kernel moved to it;
+#      and a command typed after cat has to be drawn.
 #
 # It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -79,8 +81,10 @@ grep -q "update complete" "$WORK/console-update" \
     || fail "the update did not complete"
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-grep -a "/vga-console\[.*takes over from" "$WORK/serial" \
-    || fail "the update did not replace vga-console"
+for name in vga-console ps2; do
+    grep -a "/$name\[.*takes over from" "$WORK/serial" \
+        || fail "the update did not replace $name"
+done
 
 echo "Booting the new set from the disk"
 mv "$WORK/serial" "$WORK/update-serial"
@@ -107,6 +111,6 @@ type_text "echo up""dated
 wait_for "^updated" 30 || fail "the new vga-console did not draw a command"
 
 stop_qemu
-echo "PASS: the update replaced vga-console, which still works"
+echo "PASS: the update replaced vga-console and ps2, which still work"
 rm -rf "$WORK"
 exit 0

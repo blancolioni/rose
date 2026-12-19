@@ -38,7 +38,7 @@ caps               drivers  launch  provides_cap_sets
 # console reads its keyboard. It writes nothing, so it doesn't need the
 # persistent console. It drives the mouse too (#588).
 
-ps2                drivers  launch  provides_keyboard_interface
+ps2                drivers  launch  is_command provides_keyboard_interface
 
 # input puts every keyboard and mouse in one Input_Controller (#1777, ADR
 # 0070 section 7): it takes ps2's, and provides its own in its place, so
