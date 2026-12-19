@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-30
 - **Related:** #494 (this decision), [ADR 0001](0001-capability-revocation.md) (capability revocation), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0007](0007-networking.md) (networking, time after a restore), [ADR 0008](0008-install-boot-and-pager-path.md) (the pager path uses the kernel's tick caps), [ADR 0016](0016-random-numbers.md) (random numbers, which mixes in the clock), #372 (fixed object ids), #497 (`Ada.Calendar`), #363 (tasking, `Ada.Real_Time`), #193 (the tick, and a finer clock), #42 (SPARK)
+- **Amended by:** #1455, where a command's `Time.Clock_Service` role opens the clock for `Ada.Calendar` before the command's main runs (section 6)
 
 ## Context
 
@@ -116,7 +117,7 @@ What follows from it:
 ### 6. Clients
 
 - **The run-time system gets a `Rose.Clock` package** over a `Clock` cap: `Monotonic` and `Realtime` as `Word_64`, and conversions.
-- **`Ada.Calendar` is built on it** (#497), and `No_Calendar` goes from the userland restrictions. `Ada.Calendar.Clock` is `Realtime` converted to `Time`, and the zone is UTC (section 1). It returns the reading when `Realtime_Is_Trusted` is False, since it can't fail on that account. The run-time system has no cap of its own, so `Rose.Clock.Open` registers a reader with it (`Rose.Clock_Source`), and `Clock` raises `Program_Error` in a program that hasn't opened the clock. `Ada.Real_Time` and `delay until` can be built on `Monotonic` with the tasking work (#363).
+- **`Ada.Calendar` is built on it** (#497), and `No_Calendar` goes from the userland restrictions. `Ada.Calendar.Clock` is `Realtime` converted to `Time`, and the zone is UTC (section 1). It returns the reading when `Realtime_Is_Trusted` is False, since it can't fail on that account. The run-time system has no cap of its own, so `Rose.Clock.Open` registers a reader with it (`Rose.Clock_Source`), and `Clock` raises `Program_Error` in a program that hasn't opened the clock. Amended by #1455: as built, a command's `Time.Clock_Service` role is enough. The main that idle generates gives each role member to `Rose.Command_Line.Launch.Use_Role`, which opens the role's clock with `Rose.Clock.Open` before the command's main runs, as it gives the standard streams to `Ada.Text_IO`, so the command doesn't open it itself. A command without the role, or whose role was given the null cap, still gets `Program_Error`. A persistent process that takes its clock some other way, such as `directory` or a `File_Store`, still opens it. `Ada.Real_Time` and `delay until` can be built on `Monotonic` with the tasking work (#363).
 - **A command asks for a clock in its declaration,** as it asks for any other cap (ADR 0002), and the shell binds the system's `Clock` unless a user binds another. A test binds a fixed one, which is any server that implements `Clock`.
 - **A server that needs timestamps** (`checkpoint`, a file server) takes a `Clock` cap from init, as the random server will.
 - **`timer` doesn't change.** It still counts in ticks. A later change could let it take a `Monotonic` deadline.
