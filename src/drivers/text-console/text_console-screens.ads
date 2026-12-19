@@ -1,3 +1,5 @@
+with Ada.Streams;
+
 with Text_Console.UTF_8;
 
 generic
@@ -76,5 +78,14 @@ package Text_Console.Screens is
 
    procedure Redraw;
    --  Draw every cell of the screen that is shown, and its cursor.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Write which screen is shown, and both screens' cells, for a new
+   --  version of the console to take over (#1094).
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Read what Write_State wrote, and draw nothing: Redraw draws it.
 
 end Text_Console.Screens;

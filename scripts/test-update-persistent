@@ -1,10 +1,13 @@
 #!/bin/sh
-# Update test of the screen driver (#1094), under QEMU, with a framebuffer:
-# an update replaces the running screen driver with its new version, which
-# takes over its surface, its buffer and its events, and keeps the caps it
-# was installed with.
+# Update test of the persistent processes that the install launches
+# (#1094), under QEMU, with a framebuffer: an update replaces each running
+# one with its new version, which takes over its state and its objects,
+# and keeps the caps it was installed with. Those replaced so far are the
+# screen driver, which hands over its surface, its buffer and its events,
+# and surface-console, which hands over its screens, its lock, the display
+# server and the session's windows.
 #
-#   scripts/test-update-screen [ISO_A [ISO_B]]
+#   scripts/test-update-persistent [ISO_A [ISO_B]]
 #
 # ISO_A and ISO_B are install images, images/rose.iso by default, and
 # ISO_B is ISO_A unless it is given: an update replaces every replaceable
@@ -16,14 +19,16 @@
 #   2. boots from the disk's first entry, with the framebuffer, signs in
 #      on login's page, and stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, with the framebuffer. The update has
-#      to replace the screen driver, which the kernel's log says: with the
-#      framebuffer, restore's own lines are only on the screen;
+#      to replace each of the processes in Replaced, which the kernel's
+#      log says: with the framebuffer, restore's own lines are only on the
+#      screen;
 #   4. boots the new set from the disk's first entry. The new version of
 #      the screen driver has to draw login's lock page, which the restore
 #      of the session shows, and take the password from the keyboard,
 #      which reaches it through the ps2 driver's caps to the old
 #      version's listeners; then Ctrl+Alt+D moves the console onto the
-#      screen, and a command typed there has to be drawn.
+#      screen, and a command typed there has to be drawn, which the new
+#      version of surface-console does.
 #
 # It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -31,6 +36,10 @@
 
 ISO_A=${1:-images/rose.iso}
 ISO_B=${2:-$ISO_A}
+
+# The persistent processes that the update has to replace (#1094).
+Replaced="screen surface-console"
+
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 command -v qemu-system-i386 > /dev/null || {
@@ -95,6 +104,10 @@ start_qemu
 choose_entry 0
 log_in
 wait_for_checkpoint 180 || fail "no checkpoint after signing in"
+# "Leaving checkpoint" comes before the log commits the checkpoint,
+# which says nothing when it has: stopped at once, QEMU can lose it,
+# and the update then restores the checkpoint before the sign-in.
+sleep 10
 stop_qemu
 
 echo "Updating the disk from the install media, with the framebuffer"
@@ -110,8 +123,10 @@ stop_qemu
 # over, the screen driver's among them (#922).
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-grep -a "/screen\[.*takes over from" "$WORK/serial" \
-    || fail "the update did not replace the screen driver"
+for name in $Replaced; do
+    grep -a "/$name\[.*takes over from" "$WORK/serial" \
+        || fail "the update did not replace $name"
+done
 
 echo "Booting the new set from the disk"
 mv "$WORK/serial" "$WORK/update-serial"
@@ -134,6 +149,6 @@ type_text "echo up""dated
 wait_for "^updated" 30 || fail "the console on the new screen driver"
 
 stop_qemu
-echo "PASS: the update replaced the screen driver, which still draws"
+echo "PASS: the update replaced $Replaced, which still work"
 rm -rf "$WORK"
 exit 0
