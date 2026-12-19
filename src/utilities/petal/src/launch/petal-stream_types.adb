@@ -11,12 +11,20 @@ package body Petal.Stream_Types is
       Consumer : String)
       return Connection
    is
+
+      function Is_Text (Name : String) return Boolean
+      is (Name = ""
+          or else Name = Rose.Command_Signatures.Code_Point_Name);
+      --  Name is text: "" or Code_Point (#1724).
+
    begin
-      if Producer = Consumer then
+      if Producer = Consumer
+        or else (Is_Text (Producer) and then Is_Text (Consumer))
+      then
          return Direct;
-      elsif Consumer = "" then
+      elsif Is_Text (Consumer) then
          return Text_Adapter;
-      elsif Producer = "" then
+      elsif Is_Text (Producer) then
          return Refused;
       else
          return View_Mapping;

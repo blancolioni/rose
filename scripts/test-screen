@@ -267,6 +267,13 @@ type_text "cat //library/rose-core-tests/boot-checks/utf8
 wait_for "^utf8: é € ł Ω" 20 \
     || { screen | grep "utf8"; fail "the screen did not show é € ł Ω"; }
 
+# The same line, written as a stream of Code_Point (#1724).
+echo "Writing a stream of Code_Point to the console on the screen"
+type_text "code_point_test
+"
+wait_for_count "^utf8: é € ł Ω" 2 20 \
+    || { screen | grep "utf8"; fail "the screen did not show é € ł Ω from code_point_test"; }
+
 echo "Running the self tests"
 type_text "clear
 "
