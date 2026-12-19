@@ -59,7 +59,8 @@ package body Rose.Formats.ELF is
       for Image'Address use Base;
       PHs    : array (1 .. Header.E_Phnum) of Program_Header;
       pragma Import (Ada, PHs);
-      for PHs'Address use To_Address (To_Word (Base) + Header.E_Phoff);
+      for PHs'Address use
+        To_Address (To_Word (Base) + Word (Header.E_Phoff));
    begin
       if False then
          Report (Header);

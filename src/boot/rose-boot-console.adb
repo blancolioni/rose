@@ -654,7 +654,7 @@ package body Rose.Boot.Console is
 
       Last : Positive := 6;
 
-      Acc         : Word_32 := Current_Ticks / 100;
+      Acc         : Word_32 := Word_32 (Current_Ticks / 100);
       Time_Image  : String (1 .. 8);
 
       procedure Put_Status (Ch : Character);

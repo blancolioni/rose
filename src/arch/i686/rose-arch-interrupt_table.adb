@@ -295,7 +295,7 @@ package body Rose.Arch.Interrupt_Table is
          use Rose.Kernel.Interrupts;
          Status : constant Interrupt_Handler_Status :=
                     Rose.Kernel.Interrupts.Handle_Interrupt
-                      (Vector, Code);
+                      (Vector, Rose.Words.Word (Code));
       begin
          case Status is
             when Finished =>

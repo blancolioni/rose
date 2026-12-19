@@ -12,11 +12,11 @@ package body Rose.Multiboot is
    Report_Memory_Map : constant Boolean := True;
    Report_Modules    : constant Boolean := True;
 
-   Physmem_Low, Physmem_High : Word := 0;
+   Physmem_Low, Physmem_High : Word_32 := 0;
 
-   function Physical_Memory_Low return Word is (Physmem_Low);
+   function Physical_Memory_Low return Word_32 is (Physmem_Low);
 
-   function Physical_Memory_High return Word is (Physmem_High);
+   function Physical_Memory_High return Word_32 is (Physmem_High);
 
    --  The framebuffer tag (type 8), which is only reported here: the
    --  address is a 64-bit word at 8, then pitch, width and height, then
@@ -264,14 +264,14 @@ package body Rose.Multiboot is
       pragma Import (Ada, Size);
 
       procedure Process_Record
-        (Start : Word_32);
+        (Start : Word);
 
       --------------------
       -- Process_Record --
       --------------------
 
       procedure Process_Record
-        (Start : Word_32)
+        (Start : Word)
       is
          Tag_Type : Word_32;
          for Tag_Type'Address use System'To_Address (Start);
@@ -405,7 +405,7 @@ package body Rose.Multiboot is
             Put ("payload:");
             for I in 2 .. Size / 4 - 1 loop
                Put (" ");
-               Put (Get_Word_32 (Tag_Address, I * 4));
+               Put (Get_Word_32 (Tag_Address, Word (I * 4)));
             end loop;
             New_Line;
       end case;
@@ -481,9 +481,9 @@ package body Rose.Multiboot is
          Size       : constant Word_32 := Get_Word_32 (Start, 4);
          Entry_Size : constant Word_32 := Get_Word_32 (Start, 8);
          Version    : constant Word_32 := Get_Word_32 (Start, 12);
-         Addr       : Word_32 := 16;
+         Addr       : Word := 16;
       begin
-         while Addr < Size loop
+         while Addr < Word (Size) loop
             declare
                Base       : constant Word_32 := Get_Word_32 (Start, Addr);
                Length     : constant Word_32 := Get_Word_32 (Start, Addr + 8);
@@ -501,7 +501,7 @@ package body Rose.Multiboot is
                New_Line;
                Process (Entry_Type = 1,
                         Word_64 (Base), Word_64 (Base + Length));
-               Addr := Addr + Entry_Size;
+               Addr := Addr + Word (Entry_Size);
             end;
          end loop;
       end Process_Memory_Region;
@@ -583,9 +583,9 @@ package body Rose.Multiboot is
    procedure Scan_Multiboot_Tags
      (Match   : Multiboot_Tag_Type;
       Process : not null access
-        procedure (Tag_Address : Word_32))
+        procedure (Tag_Address : Word))
    is
-      Addr : Word_32 := Multiboot_Address + 8;
+      Addr : Word := Word (Multiboot_Address) + 8;
    begin
       loop
          declare
@@ -605,7 +605,7 @@ package body Rose.Multiboot is
                Process (Addr);
             end if;
 
-            Addr := Addr + Size;
+            Addr := Addr + Word (Size);
             if Addr mod 8 /= 0 then
                Addr := Addr + (8 - Addr mod 8);
             end if;

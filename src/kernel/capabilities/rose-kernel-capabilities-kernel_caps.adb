@@ -770,7 +770,7 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
          when Restore_Derivations_Endpoint =>
             declare
                use Rose.Kernel.Processes;
-               use type Rose.Words.Word_32;
+               use type Rose.Words.Word;
                Bad : constant Boolean :=
                        not Params.Control.Flags (Rose.Invocation.Send_Buffer)
                        or else not Params.Control.Flags
@@ -808,7 +808,7 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
          when Restore_Interrupt_Endpoint =>
             declare
                use Rose.Kernel.Processes;
-               use type Rose.Words.Word_32;
+               use type Rose.Words.Word;
                Success : Boolean;
             begin
                if Params.Data (0) > 63 then
@@ -967,7 +967,8 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                                   others                => False),
                         others => <>),
                      others  => <>);
-                  Rose.Invocation.Send_Word (Params.all, Size);
+                  Rose.Invocation.Send_Word
+                    (Params.all, Rose.Words.Word (Size));
                end;
             end if;
             Rose.Kernel.Processes.Set_Current_State
