@@ -3100,7 +3100,7 @@ package body Rose.Kernel.Processes is
       Next     : out Rose.Words.Word)
    is
       use Rose.Cap_Readings;
-      use type Rose.Words.Word_32;
+      use type Rose.Words.Word;
       package Layouts renames Rose.Capabilities.Layout;
 
       Table : Cap_Tables.Cap_Table renames Entry_Of (Pid).Caps;
@@ -3221,7 +3221,7 @@ package body Rose.Kernel.Processes is
       Next     : out Rose.Words.Word)
    is
       use Rose.Process_Readings;
-      use type Rose.Words.Word_32;
+      use type Rose.Words.Word;
       Now   : constant Rose.Words.Word_64 := Current_Tick;
       Start : constant Process_Id :=
                 (if First < 1 then 1
@@ -4810,7 +4810,7 @@ package body Rose.Kernel.Processes is
    begin
       Proc.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP => Address);
+          (Start_EIP => Rose.Words.Word_32 (Address));
       Set_Current_State (Process, Ready);
       Rose.Kernel.Processes.Queue.Queue_Process (Process);
    end Start_Process;
