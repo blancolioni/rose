@@ -11,6 +11,7 @@ with Rose.Interfaces.Processes.Replacement.Client;
 with Rose.Interfaces.Processes.Replacer.Client;
 
 with Restore.Checkpoints;
+with Restore.Timer;
 
 package body Restore.Replacing is
 
@@ -42,6 +43,11 @@ package body Restore.Replacing is
      (Replaced, No_Metadata, No_Replacer, No_Replacement, Not_Ready,
       Launch_Failed, Not_Taken_Over);
    --  Replaced, or the step at which a replacement stopped
+
+   Ready_Wait_Milliseconds : constant := 2;
+   Ready_Waits             : constant := 1_000;
+   --  How long to wait between asking whether the old version is between
+   --  calls, and how many times: about two seconds in all
 
    Last_Error : Integer := 0;
    --  The position of the invocation error at which the last replacement
@@ -142,7 +148,10 @@ package body Restore.Replacing is
         (Replacement : Replacements.Replacement_Client)
          return Boolean;
       --  Ask Replacement until the old version is between calls, up to
-      --  a limit
+      --  a limit. Between the questions, wait on the timer: the old
+      --  version runs at a lower priority than this server and mem, so
+      --  asking again at once leaves it no time to get back to its
+      --  receive, and the replacement failed (as in #1544).
 
       ----------------------
       -- Wait_Until_Ready --
@@ -153,12 +162,21 @@ package body Restore.Replacing is
          return Boolean
       is
       begin
-         for Attempt in 1 .. 2_000 loop
-            if Replacements.Ready (Replacement) then
-               return True;
-            end if;
-         end loop;
-         return False;
+         if Restore.Timer.Has_Timer then
+            for Attempt in 1 .. Ready_Waits loop
+               if Replacements.Ready (Replacement) then
+                  return True;
+               end if;
+               Restore.Timer.Wait (Ready_Wait_Milliseconds);
+            end loop;
+         else
+            for Attempt in 1 .. 2_000 loop
+               if Replacements.Ready (Replacement) then
+                  return True;
+               end if;
+            end loop;
+         end if;
+         return Replacements.Ready (Replacement);
       end Wait_Until_Ready;
 
    begin
