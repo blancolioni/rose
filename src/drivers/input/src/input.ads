@@ -1,0 +1,15 @@
+with Rose.Capabilities;
+
+package Input with Pure is
+
+   --  The keyboards and mice in one Input_Controller (#1777, ADR 0070
+   --  section 7). The screen and vga-console read it in place of one
+   --  keyboard's process, so that keys and pointer movement from every
+   --  source reach them: ps2's now, and usb-hid's later (#1779).
+
+   Create_Endpoint_Cap : constant Rose.Capabilities.Capability := 2;
+   Source_Cap          : constant Rose.Capabilities.Capability := 3;
+   --  ps2's Input_Controller, which the installer gives after the caps
+   --  of input.driver (requires_input_controller).
+
+end Input;

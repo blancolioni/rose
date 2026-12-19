@@ -1,0 +1,33 @@
+project Scan_Codes_Tests is
+
+   --  The tests of the PS/2 keyboard's scan codes and of the keyboard
+   --  layout, Rose.Keyboard_Layouts (#1777), built and run on the host
+   --  with its own GNAT and run-time system:
+   --
+   --     gprbuild -P scan_codes_tests.gpr && ./build/test_scan_codes
+   --
+   --  or "make test-ps2" at the top. Only the units that the test needs
+   --  are compiled.
+
+   for Source_Dirs use
+     (".", "../src", "../../../library/rose", "../../../base");
+   for Source_Files use
+     ("test_scan_codes.adb",
+      "scan_codes.ads",
+      "scan_codes.adb",
+      "rose.ads",
+      "rose-words.ads",
+      "rose-keys.ads",
+      "rose-keyboard_layouts.ads",
+      "rose-keyboard_layouts.adb");
+   for Object_Dir use "build/scan_codes";
+   for Exec_Dir use "build";
+   for Main use ("test_scan_codes.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwae", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Scan_Codes_Tests;

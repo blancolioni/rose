@@ -99,8 +99,8 @@ package body Restore.Installer is
    --  #297), after which come Local_Ports, Full_Access and Configuration.
 
    Event_Source_Ancestor  : constant := 1;
-   --  The keyboard's ancestor of Input_Controller, which the ps2 driver
-   --  publishes (interfaces/devices-input_controller.idl, #588).
+   --  The keyboard's ancestor of Input_Controller, which ps2 and input
+   --  publish (interfaces/devices-input_controller.idl, #588, #1777).
 
    Keyboard_Interface_Cap : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
@@ -108,7 +108,9 @@ package body Restore.Installer is
                               Rose.Capabilities.Null_Capability;
    Input_Controller_Cap   : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
-   --  The ps2 driver's Input_Controller, for Requires_Input_Controller.
+   --  The Input_Controller of the last program installed with
+   --  Provides_Keyboard_Interface, for Requires_Input_Controller: ps2's
+   --  for input, and input's for the screen (#1777).
    Input_Stream_Cap       : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    Surface_Console_Cap    : Rose.Capabilities.Capability :=
@@ -1225,9 +1227,9 @@ package body Restore.Installer is
 
                         if Flags (Provides_Keyboard_Interface) then
 
-                           --  The ps2 driver publishes Input_Controller,
-                           --  whose ancestors are the keyboard and the
-                           --  mouse (#588).
+                           --  ps2, and then input, publish
+                           --  Input_Controller, whose ancestors are the
+                           --  keyboard and the mouse (#588, #1777).
 
                            Input_Controller_Cap := Public;
                            Keyboard_Interface_Cap :=

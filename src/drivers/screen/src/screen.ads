@@ -20,8 +20,8 @@ package Screen with Pure is
    Bank_Cap            : constant Rose.Capabilities.Capability := 6;
    --  The bank that the surface's buffer is reserved from.
    Input_Cap           : constant Rose.Capabilities.Capability := 7;
-   --  The ps2 driver's Input_Controller, whose ancestors are the
-   --  keyboard's Event_Source and the mouse's Pointer_Source, which the
-   --  installer gives after the caps of screen.driver (#653, #588).
+   --  input's Input_Controller, whose ancestors are the keyboard's
+   --  Event_Source and the mouse's Pointer_Source, which the installer
+   --  gives after the caps of screen.driver (#653, #588, #1777).
 
 end Screen;

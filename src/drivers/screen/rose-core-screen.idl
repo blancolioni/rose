@@ -4,13 +4,13 @@ command Rose.Core.Screen : Caps.Cap_Set_Service
           Screen holds the boot loader's linear framebuffer, and gives the
           whole screen out as one surface, whose buffer is ordinary memory
           that it shares with the surface's holder (ADR 0022, ADR 0025).
-          It holds the keyboard and the mouse, through the ps2 driver's
+          It holds the keyboard and the mouse, through input's
           Input_Controller, and queues their events on the surface.
           The install launches it once, as a persistent process.
 
           Its install caps are in fixed slots (src/drivers/screen/src/
           screen.ads): its own Create_Endpoint, the framebuffer, boot tag
-          8 and the bank from screen.driver, and the ps2 driver's
+          8 and the bank from screen.driver, and input's
           Input_Controller, which the installer adds. An update keeps them
           for the new version (#1094), so a new version uses the same
           slots, and can't ask for more (#1742).
