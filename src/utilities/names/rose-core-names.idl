@@ -1,0 +1,21 @@
+command Rose.Core.Names : Caps.Create_Endpoint
+  with Summary     => "Serve a session's named directories.",
+       Description => """
+          Names serves the Files.Named_Directories role for a session
+          (ADR 0045, section 3; #1396). Petal starts one the first time
+          a command asks for the role, in the session's own bank, and
+          names each directory of its table with Admin, as a read-only
+          Directory. Every command that asks for the role is given
+          Names, whose Get_Directory gives the directory of that name.
+          Because names answers whatever petal is doing, a background
+          job can have the role too.
+          Names is persistent, as petal is: it is saved and restored
+          with the session, and petal's caps to it stay valid.
+          """,
+       Server      => Names_Server.Start_Server
+is
+   Admin : out Files.Directory_Names_Admin
+     with Help => "the cap that names directories, for the shell alone";
+   Names : out Files.Directory_Names
+     with Help => "the cap that gives the directories, for commands";
+end Rose.Core.Names;
