@@ -8,8 +8,9 @@ package Petal.Stream_Types is
    --  that each names for it in its metadata (ADR 0013, section 5, with
    --  ADR 0048; #1216). A command's standard stream carries a record,
    --  named by its interface, as Core.Files.File_Info, or text, which is
-   --  named "" here. The console is text. Pipes (#341) ask the same
-   --  question of each pair of commands.
+   --  named "" here. Text is a stream of Code_Point (ADR 0013, section 3;
+   --  #1724), so "Code_Point" is text too, the same as "". The console is
+   --  text. Pipes (#341) ask the same question of each pair of commands.
 
    type Connection is
      (Direct,
@@ -28,12 +29,13 @@ package Petal.Stream_Types is
       Consumer : String)
       return Connection;
    --  How a stream of Producer's records reaches a consumer of
-   --  Consumer's, each "" for text.
+   --  Consumer's, each "" or "Code_Point" for text.
 
    function Writes_Records
      (Item : Rose.Command_Signatures.Signature)
       return Boolean;
-   --  True if Item writes records to its standard output, and not text:
+   --  True if Item writes records to its standard output, and not text,
+   --  which a stream of Code_Point is (#1724):
    --  its standard output stream carries a record, or an argument that
    --  is standard output if it isn't given carries records, a record or
    --  the type parameter (idle#142). The file that ">" creates for its
