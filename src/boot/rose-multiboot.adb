@@ -93,6 +93,11 @@ package body Rose.Multiboot is
       Offset           : Word)
       return Word_8;
 
+   function Get_Word_64
+     (From_Tag_Address : Word;
+      Offset           : Word)
+      return Word_64;
+
    procedure Get_String
      (From_Tag_Address : Word;
       Offset           : Word;
@@ -226,6 +231,20 @@ package body Rose.Multiboot is
    begin
       return Value;
    end Get_Word_32;
+
+   -----------------
+   -- Get_Word_64 --
+   -----------------
+
+   function Get_Word_64
+     (From_Tag_Address : Word;
+      Offset           : Word)
+      return Word_64
+   is
+   begin
+      return Word_64 (Get_Word_32 (From_Tag_Address, Offset))
+        + 2 ** 32 * Word_64 (Get_Word_32 (From_Tag_Address, Offset + 4));
+   end Get_Word_64;
 
    ------------------------------
    -- Has_Graphics_Framebuffer --
@@ -485,8 +504,10 @@ package body Rose.Multiboot is
       begin
          while Addr < Word (Size) loop
             declare
-               Base       : constant Word_32 := Get_Word_32 (Start, Addr);
-               Length     : constant Word_32 := Get_Word_32 (Start, Addr + 8);
+               --  base_addr and length are 64 bits: RAM above 4 GB
+               --  has a base of 2 ** 32 or more (#1798).
+               Base       : constant Word_64 := Get_Word_64 (Start, Addr);
+               Length     : constant Word_64 := Get_Word_64 (Start, Addr + 8);
                Entry_Type : constant Word_32 := Get_Word_32 (Start, Addr + 16);
                Reserved   : constant Word_32 := Get_Word_32 (Start, Addr + 20);
             begin
@@ -499,8 +520,7 @@ package body Rose.Multiboot is
                Put ("; Type=");
                Put (Natural (Entry_Type));
                New_Line;
-               Process (Entry_Type = 1,
-                        Word_64 (Base), Word_64 (Base + Length));
+               Process (Entry_Type = 1, Base, Base + Length);
                Addr := Addr + Word (Entry_Size);
             end;
          end loop;
