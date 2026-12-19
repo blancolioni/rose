@@ -6,6 +6,8 @@ echo == pipe-canonical
 list //library | cat
 echo == pipe-refused
 cat //system/version | sort name
+echo == pipe-code-point-refused
+code_point_test | sort name
 echo == pipe-views
 cat //system/views
 echo == pipe-since
