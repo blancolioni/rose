@@ -69,6 +69,32 @@ procedure Stream_Types_Test is
      & "transactional true" & LF
      & "place cap 1" & LF;
 
+   --  A generic command whose output carries its type parameter, as
+   --  since's does, and one that renders records as text, as render does
+   --  (#1317).
+
+   T_Output_Metadata : constant String :=
+     "rose-command 1" & LF
+     & "name since" & LF
+     & "parameter T Core.Dates.Dated" & LF
+     & "argument Input" & LF
+     & "type interface Streams.Reader" & LF
+     & "carries T" & LF
+     & "default Streams.Standard_Input" & LF
+     & "place cap 0" & LF
+     & "argument Output" & LF
+     & "type interface Streams.Writer" & LF
+     & "carries T" & LF
+     & "default Streams.Standard_Output" & LF
+     & "place cap 1" & LF;
+
+   Render_Metadata : constant String :=
+     "rose-command 1" & LF
+     & "name render" & LF
+     & "stream input 0 Core.Files.File_Info 16#0123_4567_89AB_CDEF#" & LF
+     & "stream output 1" & LF
+     & "stream error 2" & LF;
+
    Item : Signature;
 
 begin
@@ -137,6 +163,23 @@ begin
           "a reader without a default");
    Check (not Is_Input_Stream (Item, Item.Arguments (2)),
           "a version is not an input");
+
+   --  What ">" makes for a command's output (#1317).
+
+   Parse (Generic_Metadata, Item);
+   Check (Writes_Records (Item),
+          "an output that carries a record writes records");
+   Parse (T_Output_Metadata, Item);
+   Check (Item.Valid and then Writes_Records (Item),
+          "an output that carries T writes records");
+   Parse (Render_Metadata, Item);
+   Check (Item.Valid and then not Writes_Records (Item),
+          "render writes text");
+   Parse (Reader_Metadata, Item);
+   Check (not Writes_Records (Item), "copy writes no records");
+   Parse (Metadata, Item);
+   Check (Writes_Records (Item),
+          "a standard output that carries a record writes records");
 
    --  A command that isn't generic, parsed into the same Signature.
 

@@ -148,8 +148,12 @@ package Petal.Session is
    --  opened, once the command they were bound for has run.
 
    type Version_Lookup is
-     (Version_Made, Not_A_Version_File, No_Version, Bad_Path);
+     (Version_Made, Not_A_Version_File, No_Version, Bad_Path,
+      Record_File, Appending_Records);
    --  Bad_Path: Path_Error says why the path couldn't be resolved.
+   --  Record_File: the file holds records, and the command writes text.
+   --  Appending_Records: ">>" would add records to a record file that
+   --  has some already (#1317).
 
    procedure New_Version
      (Path   : String;
@@ -171,10 +175,11 @@ package Petal.Session is
    --  completed or failed. What the command didn't commit is dropped.
 
    procedure Redirect_Output
-     (Path   : String;
-      Append : Boolean;
-      Output : out Rose.Capabilities.Capability;
-      Result : out Version_Lookup);
+     (Path    : String;
+      Append  : Boolean;
+      Records : Boolean;
+      Output  : out Rose.Capabilities.Capability;
+      Result  : out Version_Lookup);
    --  For "> Path" and ">> Path" (#338): a version of the file at Path,
    --  made as New_Version makes one, and a writer on it: Rewrite, which
    --  empties the version, or Append if Append (ADR 0009, section 4).
@@ -183,6 +188,16 @@ package Petal.Session is
    --  petal's to commit (ADR 0026), in End_Redirection. If Path is a
    --  special file, Output is its writer, and nothing is committed (ADR
    --  0035, section 5). Result is as for New_Version.
+   --
+   --  Records is True if the command writes records to its standard
+   --  output (#1317). A file that is created for them is a record file,
+   --  of Records.Sequence's kind (ADR 0047, section 1), or an ordinary
+   --  one if the directory can't make files of a kind. A file's kind is
+   --  fixed when its name is created: ">" replaces what the file holds,
+   --  and records can go in an ordinary file, but text can't go in a
+   --  record file (Result is Record_File). Neither can records be added
+   --  to a record file that has some (Appending_Records), until ">>"
+   --  checks that the new ones are of the same type.
 
    function Redirection_Writer return Rose.Capabilities.Capability;
    --  The Writer interface of the writer that Redirect_Output made, for a

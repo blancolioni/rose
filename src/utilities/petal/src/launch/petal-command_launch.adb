@@ -2426,7 +2426,7 @@ package body Petal.Command_Launch is
                                  Fail ("'" & Text & "' is not a file");
                               end if;
                            end;
-                        when No_Version =>
+                        when No_Version | Record_File | Appending_Records =>
                            Fail ("cannot write '" & Text & "'");
                         when Bad_Path =>
                            Fail (Petal.Session.Path_Error);
@@ -2817,7 +2817,9 @@ package body Petal.Command_Launch is
                               null;
                            when Not_A_Version_File =>
                               Fail ("'" & Path & "' is not a file");
-                           when No_Version =>
+                           when No_Version | Record_File
+                              | Appending_Records
+                           =>
                               Fail ("cannot write '" & Path & "'");
                            when Bad_Path =>
                               Fail (Petal.Session.Path_Error);
@@ -2908,7 +2910,11 @@ package body Petal.Command_Launch is
                Result : Petal.Session.Version_Lookup;
             begin
                Petal.Session.Redirect_Output
-                 (Name, Target.Kind = Append_Output, Output_Cap, Result);
+                 (Path    => Name,
+                  Append  => Target.Kind = Append_Output,
+                  Records => Petal.Stream_Types.Writes_Records (Item),
+                  Output  => Output_Cap,
+                  Result  => Result);
                case Result is
                   when Version_Made =>
                      null;
@@ -2918,6 +2924,12 @@ package body Petal.Command_Launch is
                      Fail ("cannot write '" & Name & "'");
                   when Bad_Path =>
                      Fail (Petal.Session.Path_Error);
+                  when Record_File =>
+                     Fail ("writes text, and '" & Name
+                           & "' is a record file");
+                  when Appending_Records =>
+                     Fail ("can't add records to '" & Name
+                           & "', which has some already");
                end case;
             end;
          end if;

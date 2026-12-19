@@ -1,3 +1,5 @@
+with Rose.Command_Signatures;
+
 package Petal.Stream_Types is
 
    --  How a stream gets from a producer to a consumer, by the records
@@ -6,8 +8,6 @@ package Petal.Stream_Types is
    --  named by its interface, as Core.Files.File_Info, or text, which is
    --  named "" here. The console is text. Pipes (#341) ask the same
    --  question of each pair of commands.
-
-   pragma Pure (Petal.Stream_Types);
 
    type Connection is
      (Direct,
@@ -27,5 +27,14 @@ package Petal.Stream_Types is
       return Connection;
    --  How a stream of Producer's records reaches a consumer of
    --  Consumer's, each "" for text.
+
+   function Writes_Records
+     (Item : Rose.Command_Signatures.Signature)
+      return Boolean;
+   --  True if Item writes records to its standard output, and not text:
+   --  its standard output stream carries a record, or an argument that
+   --  is standard output if it isn't given carries records, a record or
+   --  the type parameter (idle#142). The file that ">" creates for its
+   --  output is then a record file (ADR 0047, section 1; #1317).
 
 end Petal.Stream_Types;
