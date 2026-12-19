@@ -1,6 +1,7 @@
 with Ada.Text_IO;
 
 with Rose.Capabilities.Standard;
+with Rose.Clock;
 with Rose.Command_Arguments;
 with Rose.Command_Line.Items;
 with Rose.File_Streams;
@@ -968,6 +969,20 @@ package body Rose.Command_Line.Launch is
          Use_Standard_Output (Call, Cap_Index);
       elsif Named ("Streams.Standard_Error") then
          Use_Standard_Error (Call, Cap_Index);
+      elsif Named ("Time.Clock_Service") then
+
+         --  Ada.Calendar.Clock reads the role's clock, so the command
+         --  doesn't open it itself (#1455).
+
+         declare
+            use type Rose.Capabilities.Capability;
+            Clock : constant Rose.Capabilities.Capability :=
+                      Cap_Argument (Call, Cap_Index);
+         begin
+            if Clock /= Rose.Capabilities.Null_Capability then
+               Rose.Clock.Open (Clock);
+            end if;
+         end;
       else
          Rose.Paths.Use_Role (Name, Cap_Argument (Call, Cap_Index));
       end if;

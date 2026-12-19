@@ -207,7 +207,9 @@ package Rose.Command_Line.Launch is
    --  members, and the run-time system keeps the ones it knows and
    --  ignores the rest, so that a new role needs no change to the IDL
    --  compiler. The standard streams go to Ada.Text_IO, as the Use_
-   --  procedures above give them. The current-directory roles and
+   --  procedures above give them. Time.Clock_Service's clock is opened
+   --  with Rose.Clock.Open, so that Ada.Calendar.Clock works before the
+   --  command's main runs (#1455). The current-directory roles and
    --  Files.Named_Directories go to Rose.Paths, which opens files by
    --  name for Ada.Text_IO. The cap stays the command's: the command's
    --  own client of it is unchanged.

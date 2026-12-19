@@ -14,10 +14,10 @@ package Rose.Host.Time is
 
    procedure Open
      (Item : in out Clock;
-      Name : String)
-   is null;
+      Name : String);
    --  The backing of the Clock_Service role: the host's clock. There is
-   --  nothing to open.
+   --  nothing to open, but Rose.Clock is opened, as the generated main
+   --  opens it for the role on Rose (#1455).
 
    overriding function Clock_Cap
      (Item : in out Clock)

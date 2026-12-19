@@ -6,6 +6,7 @@ package Tests.Clock is
 
    function Clock_Test return Boolean;
    --  The system's clock, through the Clock_Service role (ADR 0020): its
-   --  readings advance, together, and don't go backwards.
+   --  readings advance, together, and don't go backwards. The generated
+   --  main has opened it (#1455): the test doesn't.
 
 end Tests.Clock;

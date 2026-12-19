@@ -6,6 +6,10 @@ procedure Rose.Core.Date
   (Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    ISO_8601      : Boolean := False)
 is
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Rose.Clock and
+   --  Ada.Calendar (#1455).
+
    use Rose.Clock.Calendar;
 
    Day_Names   : constant array (Weekday) of String (1 .. 3) :=
@@ -43,8 +47,6 @@ is
    end Image;
 
 begin
-   Rose.Clock.Open (Clock_Service.Clock_Cap);
-
    declare
       Time : constant Date_Time := To_Date_Time (Rose.Clock.Realtime);
       Hms  : constant String :=

@@ -6,6 +6,10 @@ procedure Rose.Core.Uptime
   (Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Seconds       : Boolean := False)
 is
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Rose.Clock and
+   --  Ada.Calendar (#1455).
+
    use Rose.Clock.Calendar;
 
    function Image
@@ -62,8 +66,6 @@ is
    is (Image (Count) & ' ' & Unit & (if Count = 1 then "" else "s"));
 
 begin
-   Rose.Clock.Open (Clock_Service.Clock_Cap);
-
    declare
       Elapsed : constant Elapsed_Time :=
                   To_Elapsed (Rose.Clock.Monotonic);

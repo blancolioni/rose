@@ -5,9 +5,11 @@ package Tests.Numerics is
    --  Log, Exp, Arctan, Tanh and ** for Float, Long_Float and
    --  Long_Long_Float against known values, the complex Sqrt and Exp,
    --  and generators given the same seed giving the same sequence. It
-   --  runs before Tests.Clock.Clock_Test opens the clock, so it also
-   --  checks that Reset with no seed, without a clock, gives the
-   --  sequence of a generator that was never reset.
+   --  also checks that Reset with no seed, without a clock, gives the
+   --  sequence of a generator that was never reset: the generated main
+   --  has opened the clock of run_self_tests's Time.Clock_Service role
+   --  (#1455), so the check takes the run-time system's clock away, as
+   --  for a program without the role, and gives it back after.
 
    function Arrays_Test return Boolean;
    --  Ada.Numerics.Generic_Real_Arrays and Generic_Complex_Arrays (#664):

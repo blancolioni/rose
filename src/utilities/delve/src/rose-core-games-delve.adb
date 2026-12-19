@@ -25,6 +25,10 @@ procedure Rose.Core.Games.Delve
    Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Seed          : Natural := 0)
 is
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Rose.Clock and
+   --  Ada.Calendar (#1455).
+
    --  This procedure's name hides the package Delve, so the game's
    --  packages are named from Standard.
 
@@ -750,7 +754,6 @@ begin
 
    if Fits then
       if Game_Seed = 0 then
-         Rose.Clock.Open (Clock_Service.Clock_Cap);
          Game_Seed :=
            Natural (Rose.Clock.Realtime mod Largest_Seed) + 1;
       end if;
