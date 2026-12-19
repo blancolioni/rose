@@ -140,8 +140,8 @@ package Rose.Limits is
    --  Clean_Free_Segments segments are free (ADR 0064, section 6). A
    --  round, after each commit, cleans at most Clean_Segment_Limit
    --  segments, unless fewer than Log_Reserve_Segments are free: then it
-   --  cleans until the reserve is whole again, or until its table of
-   --  changes is half full.
+   --  cleans until Clean_Free_Segments will be free (#1750), or until its
+   --  table of changes is half full.
 
    Page_Size : constant := 2 ** 12;
 

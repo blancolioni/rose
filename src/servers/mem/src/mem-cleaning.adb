@@ -173,7 +173,7 @@ package body Mem.Cleaning is
                exit when Mem.Segment_Usage.Freeing_Count
                  = Mem.Segment_Usage.Max_Freeing;
                if Low then
-                  exit when Gained >= Rose.Limits.Log_Reserve_Segments;
+                  exit when Gained >= Rose.Limits.Clean_Free_Segments;
                else
                   exit when Cleaned >= Rose.Limits.Clean_Segment_Limit
                     or else Gained >= Rose.Limits.Clean_Free_Segments;

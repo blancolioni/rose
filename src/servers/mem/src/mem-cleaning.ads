@@ -20,9 +20,12 @@ package Mem.Cleaning is
    --
    --  A round cleans at most Rose.Limits.Clean_Segment_Limit segments,
    --  unless fewer than Rose.Limits.Log_Reserve_Segments are free: then
-   --  it cleans until the reserve is whole again. It stops when the
-   --  table of changes is half full (Mem.Virtual_Map.Can_Copy). Where it
-   --  is isn't saved: after a restore, it chooses again.
+   --  it cleans until Clean_Free_Segments will be free, not just the
+   --  reserve, since the next checkpoint would take the log below the
+   --  reserve again (#1750). It stops when the table of changes is half
+   --  full (Mem.Virtual_Map.Can_Copy), or when Max_Freeing segments wait
+   --  to be freed. Where it is isn't saved: after a restore, it chooses
+   --  again.
 
    procedure Load_Usage;
    --  The log is open: if it has a committed entry, which is the
