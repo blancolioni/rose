@@ -1,6 +1,6 @@
 with Ada.Streams;
 
-with Text_Console.UTF_8;
+with Rose.UTF_8;
 
 generic
    Max_Columns : Positive;
@@ -12,7 +12,7 @@ generic
 
    with procedure Draw
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Attributes);
    with procedure Scroll (Lines : Positive);
    with procedure Clear;
@@ -60,7 +60,7 @@ package Text_Console.Screens is
 
    procedure Load
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point);
+      Code        : Rose.UTF_8.Code_Point);
    procedure Move_Cursor (Column, Row : Natural);
    --  Set a cell, or move the cursor, of the session's screen without
    --  drawing it, as when taking over a screen that already shows

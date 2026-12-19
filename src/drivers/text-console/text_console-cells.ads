@@ -1,6 +1,6 @@
 with Ada.Streams;
 
-with Text_Console.UTF_8;
+with Rose.UTF_8;
 
 generic
    Max_Columns : Positive;
@@ -8,7 +8,7 @@ generic
 
    with procedure Draw
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Attributes);
    --  Draw the character Code in its cell.
 
@@ -59,7 +59,7 @@ package Text_Console.Cells is
 
    procedure Load
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point);
+      Code        : Rose.UTF_8.Code_Point);
    --  Set a cell without drawing it, as when taking over a screen that
    --  already shows something.
 
@@ -69,15 +69,15 @@ package Text_Console.Cells is
    procedure Put (Text : String);
    --  Write Text, which is UTF-8, at the cursor, with the attributes. A
    --  sequence of bytes that is split between two Puts is joined, and
-   --  bytes that aren't UTF-8 are drawn as UTF_8.Replacement. A line feed
-   --  starts a
-   --  new line, backspace moves the cursor back, also to the end of the
-   --  line above, tab moves it to the next multiple of 8, and carriage
-   --  return to the start of the line. Other control characters,
-   --  including escape, draw nothing (#734). A character written in the
-   --  last column leaves the cursor there, and the next one starts a new
-   --  line, so the bottom right cell can be written without scrolling.
-   --  Text that goes past the last row scrolls the screen up.
+   --  bytes that aren't UTF-8 are drawn as Rose.UTF_8.Replacement. A line
+   --  feed starts a new line, backspace moves the cursor back, also to
+   --  the end of the line above, tab moves it to the next multiple of 8,
+   --  and carriage return to the start of the line. Other control
+   --  characters, including escape, draw nothing (#734). A character
+   --  written in the last column leaves the cursor there, and the next
+   --  one starts a new line, so the bottom right cell can be written
+   --  without scrolling. Text that goes past the last row scrolls the
+   --  screen up.
 
    --  The screen operations of Terminal (#734). Each draws what it
    --  changes, and the cursor.

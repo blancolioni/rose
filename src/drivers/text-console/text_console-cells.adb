@@ -1,10 +1,10 @@
 package body Text_Console.Cells is
 
-   use type UTF_8.Code_Point;
+   use type Rose.UTF_8.Code_Point;
 
    type Cell is
       record
-         Code          : UTF_8.Code_Point := 32;
+         Code          : Rose.UTF_8.Code_Point := 32;
          Bold          : Boolean := False;
          Reverse_Video : Boolean := False;
       end record
@@ -20,7 +20,7 @@ package body Text_Console.Cells is
       end record;
 
    function To_Cell
-     (Code      : UTF_8.Code_Point;
+     (Code      : Rose.UTF_8.Code_Point;
       Attribute : Attributes)
       return Cell
    is ((Code, Attribute.Bold, Attribute.Reverse_Video));
@@ -42,7 +42,7 @@ package body Text_Console.Cells is
    Current : Attributes := Plain;
    --  The attributes of what is written.
 
-   Decoder : UTF_8.Decoder;
+   Decoder : Rose.UTF_8.Decoder;
    --  Where Put is in the UTF-8 it is given.
 
    function Row_Bytes return Ada.Streams.Stream_Element_Offset
@@ -59,7 +59,7 @@ package body Text_Console.Cells is
    --  Move to the start of the next line, scrolling if it is past the
    --  last row.
 
-   procedure Put_Code (Code : UTF_8.Code_Point);
+   procedure Put_Code (Code : Rose.UTF_8.Code_Point);
    --  Draw Code, or act on it if it is a control character.
 
    ------------------
@@ -132,7 +132,7 @@ package body Text_Console.Cells is
 
    procedure Load
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point)
+      Code        : Rose.UTF_8.Code_Point)
    is
    begin
       if Column < Num_Columns and then Row < Num_Rows then
@@ -207,10 +207,10 @@ package body Text_Console.Cells is
    begin
       for Ch of Text loop
          declare
-            First, Second : UTF_8.Code_Point;
-            Count         : UTF_8.Output_Count;
+            First, Second : Rose.UTF_8.Code_Point;
+            Count         : Rose.UTF_8.Output_Count;
          begin
-            UTF_8.Feed (Decoder, Ch, First, Second, Count);
+            Rose.UTF_8.Feed (Decoder, Ch, First, Second, Count);
             if Count >= 1 then
                Put_Code (First);
             end if;
@@ -227,7 +227,7 @@ package body Text_Console.Cells is
    -- Put_Code --
    --------------
 
-   procedure Put_Code (Code : UTF_8.Code_Point) is
+   procedure Put_Code (Code : Rose.UTF_8.Code_Point) is
    begin
       if Code = 10 then
          New_Line;
