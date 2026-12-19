@@ -127,6 +127,7 @@ INSTALL_OBJECTS= \
 	$(BUILDDIR)/b__restore-install_driver.o \
 	$(BUILDDIR)/restore-install_driver.o \
 	$(BUILDDIR)/restore-ask.o \
+	$(BUILDDIR)/restore-timer.o \
 	$(BUILDDIR)/restore-command_line.o \
 	$(BUILDDIR)/restore-boot_sets.o \
 	$(BUILDDIR)/rose-devices.o \
