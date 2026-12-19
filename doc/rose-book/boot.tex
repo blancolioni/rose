@@ -179,15 +179,15 @@ A new system is installed when the install media boots on a disk with no checkpo
 It then reads the install media through \code{isofs}, and installs each program on it by sending it to \code{init}'s install endpoint:
 
 \begin{itemize}
-\item the drivers \code{exec}, \code{ps2} (the keyboard and the mouse), the console, \code{command} and \code{clock}, which are launched. With a framebuffer that it can use, the console is \code{surface-console}, after the \code{screen} driver, which takes the keyboard; without one, it is \code{vga-console}, and reads the keyboard itself. \code{init} skips the programs that don't fit, and gives \code{restore-install} no caps for them;
+\item the drivers \code{exec}, \code{ps2} (the keyboard and the mouse), \code{input} (every keyboard and mouse in one), the console, \code{command} and \code{clock}, which are launched. With a framebuffer that it can use, the console is \code{surface-console}, after the \code{screen} driver, which takes the keyboard; without one, it is \code{vga-console}, and reads the keyboard itself, from \code{input}. \code{init} skips the programs that don't fit, and gives \code{restore-install} no caps for them;
 \item the file and directory servers \code{file} and \code{directory}, which are saved, and launched once for each file or directory;
 \item the commands \code{echo}, \code{list}, \code{cat}, \code{touch}, \code{mkdir}, \code{clear}, \code{user}, \code{auth}, \code{run\_self\_tests} and \code{petal}, which are saved in the command registry.
 \end{itemize}
 
 \code{init} serves the install endpoint while \code{restore-install} runs.
 The first program installed is \code{exec}, which installs every later program.
-The second is \code{ps2}, whose keyboard the console reads.
-The third is the persistent console and terminal (see Chapter~\ref{_servers}): \code{vga-console}, or \code{screen} and then \code{surface-console} with a framebuffer. Then comes \code{command}, the command registry, whose \code{Find} operation \code{init} keeps.
+The second is \code{ps2}, the keyboard and the mouse, and the third \code{input}, through which the console reads them.
+The fourth is the persistent console and terminal (see Chapter~\ref{_servers}): \code{vga-console}, or \code{screen} and then \code{surface-console} with a framebuffer. Then comes \code{command}, the command registry, whose \code{Find} operation \code{init} keeps.
 Once the console is running, \code{restore-install} sends \code{init} its input stream and its \code{Terminal}.
 
 Each program on the install media comes with a list of the capabilities it asks for, such as \code{create-endpoint}, \code{register-interrupt 33} or \code{port-in-8 96}.

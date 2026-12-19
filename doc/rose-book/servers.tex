@@ -301,7 +301,7 @@ One process drives both, because both send their bytes through the controller's 
 \begin{description}
 \item[{Provides}] \code{Input\_Controller}, published, whose ancestors are \code{Event\_Source}, whose \code{Add\_Listener} registers the one listener that receives each key, and \code{Pointer\_Source}, whose \code{Add\_Pointer\_Listener} registers the one listener that receives the mouse's movement and buttons; and \code{Restorable}.
 \item[{Requests}] \code{create-endpoint}, \code{register-interrupt 33} and \code{register-interrupt 44} (the keyboard's IRQ 1 and the mouse's IRQ 12), and the ports \code{96} and \code{100} (\code{60} and \code{64} hexadecimal) for input and output.
-\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}.
+\item[{Used by}] \code{input}, which passes its keys and the mouse on.
 \end{description}
 
 At start, and again when it is restored, since a new boot leaves the controller's second port off, \code{ps2} sets the mouse up by polling, before it handles the interrupts: it enables the second port and its interrupt, sets the mouse's defaults, and asks whether it has a wheel, which makes its packets four bytes.
@@ -312,8 +312,27 @@ The movement of the packets that arrive together, with the same buttons, is adde
 \code{ps2} gives keys, each with the modifiers that were held (\code{Rose.Keys}, \issue{734}).
 A key is the Unicode code point of the character that it types, or a named key above the code points: the arrows, Home, End, Page Up, Page Down, Insert, Delete and F1 to F12.
 Ctrl with a letter gives its control character.
-It maps scan codes through a layout table with an AltGr level and dead keys; only the US layout exists, and choosing another is \issue{743}.
+\code{Scan\_Codes} decodes scan code set 1 into key positions, which are the keys' USB HID usages, and \code{Rose.Keyboard\_Layouts} turns a position into the key it types (\issue{1777}, \adr{0070}).
+The layout has an AltGr level and dead keys, and keeps the modifiers held and a pending dead key in a state for each keyboard, so that \code{usb-hid} can use it too (\issue{1779}); only the US layout exists, and choosing another is \issue{743}.
+\code{make test-ps2} tests the scan codes and the layout on the host.
 It doesn't echo the keys; the console does.
+
+\subsection{\code{input}}
+\label{_input}
+
+Every keyboard and mouse in one \code{Input\_Controller} (\issue{1777}, \adr{0070}, section 7).
+The screen and \code{vga-console} read \code{input}, not the processes that drive the keyboards, so that keys and the pointer's movement from each of them reach the same place.
+Today its one source is \code{ps2}; \code{usb-hid} will add one for each USB keyboard and mouse (\issue{1779}).
+
+\begin{description}
+\item[{Provides}] \code{Input\_Controller}, published, as \code{ps2} does: \code{Add\_Listener} and \code{Add\_Pointer\_Listener} each register one listener, the first, since a second would see every key typed; and the \code{Event\_Listener} and \code{Pointer\_Listener} that it registers with its source.
+\item[{Requests}] \code{create-endpoint}; and, from \code{restore}, \code{ps2}'s \code{Input\_Controller} (the flag \code{requires\_input\_controller}).
+\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}.
+\end{description}
+
+\code{input} passes each key and each movement on as it comes, with nothing added: the source has already turned it into a key with its modifiers, with its own keyboard's state.
+A key that comes before anything listens is dropped.
+\code{input} holds no hardware, so it has nothing to do after a restore.
 
 \subsection{\code{virtio\_net}}
 \label{_virtio_net}
@@ -533,8 +552,8 @@ If the kernel finds the table full while it delivers the capabilities, it gives 
 The driver for the boot loader's linear framebuffer, which gives out the whole screen as one surface (\adr{0022}, \issue{582}).
 
 \begin{description}
-\item[{Provides}] \code{Surface}, published, with \code{Get\_Size}, \code{Get\_Buffer}, \code{Damage}, \code{Notify}, \code{Events}, \code{Get\_Pointer} and \code{Set\_Cursor}; the \code{Reader} that \code{Events} returns, which is also the \code{Event\_Listener} and the \code{Pointer\_Listener} it registers with \code{ps2}; and \code{Restorable}.
-\item[{Requests}] \code{create-endpoint}, \code{framebuffer}, \code{boot-tag 8} (the framebuffer's geometry and pixel format), and \code{bank 4096 2}, for the surface's buffer, and the one it replaces after a restore in another mode; and, from \code{restore}, the \code{ps2} driver's \code{Input\_Controller} (the flag \code{requires\_input\_controller}).
+\item[{Provides}] \code{Surface}, published, with \code{Get\_Size}, \code{Get\_Buffer}, \code{Damage}, \code{Notify}, \code{Events}, \code{Get\_Pointer} and \code{Set\_Cursor}; the \code{Reader} that \code{Events} returns, which is also the \code{Event\_Listener} and the \code{Pointer\_Listener} it registers with \code{input}; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}, \code{framebuffer}, \code{boot-tag 8} (the framebuffer's geometry and pixel format), and \code{bank 4096 2}, for the surface's buffer, and the one it replaces after a restore in another mode; and, from \code{restore}, \code{input}'s \code{Input\_Controller} (the flag \code{requires\_input\_controller}).
 \item[{Used by}] \code{surface-console}, which holds the surface and will hand it to the display server (\issue{655}); and \code{init}, which gets the surface from the installer and gives it to \code{run\_self\_tests} at install, for its \code{Screen\_Service} role.
 \end{description}
 
@@ -562,7 +581,7 @@ The wheel is queued as a wheel event, of kind 5 with the steps.
 \code{Set\_Cursor} does nothing, since the display server draws the cursor, and \code{Release} does nothing, because the screen surface is handed on, never destroyed.
 \end{itemize}
 
-\code{restore} installs \code{screen} straight after \code{ps2}, only if the boot loader gave a 32-bit RGB framebuffer: \code{init} skips it otherwise.
+\code{restore} installs \code{screen} straight after \code{ps2} and \code{input}, only if the boot loader gave a 32-bit RGB framebuffer: \code{init} skips it otherwise.
 The default entries of the install media's GRUB menu and the disk's keep the framebuffer, and the last entries, ``text mode'', don't (see Table~\ref{boot-variants}).
 
 \subsection{\code{surface-console}}
