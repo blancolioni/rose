@@ -65,17 +65,17 @@ What the counts say:
 
 ### Stored formats spelled `Word`: change to a fixed width
 
-These 45 lines grow on x86_64, and change a format that should be the same on both architectures. Where the record has a representation clause, the compiler will catch the change. Where it doesn't, nothing will, so these come first.
+These 45 lines grow on x86_64, and change a format that should be the same on both architectures. Since #188 amended ADR 0069, the state a replaced program hands over is not such a format: it uses the machine's types, so the rows marked *handover* below stay as they are. Where the record has a representation clause, the compiler will catch the change. Where it doesn't, nothing will, so these come first.
 
 | File | Lines | What |
 |---|---|---|
-| `src/drivers/screen/src/screen-framebuffer.adb` | 202-206, 321-325 | the state a replaced screen driver hands over |
+| `src/drivers/screen/src/screen-framebuffer.adb` | 202-206, 321-325 | the state a replaced screen driver hands over (*handover*) |
 | `src/servers/mem/src/mem-processes.adb` | 265, 411, 417, 2166-2169, 2352, 2429, 2431, 2509 | segment fields saved in the checkpoint |
 | `src/servers/mem/src/mem-processes.ads` | 339, 347, 349, 357 | the same |
 | `src/servers/isofs/src/isofs-directories.adb` | 165, 166, 185, 976, 977, 1015, 1252, 1255 | ISO 9660 fields |
-| `src/drivers/trellis/src/trellis_server.adb` | 2639, 2640, 2650, 2651, 3404, 3405 | the state a replaced trellis hands over |
+| `src/drivers/trellis/src/trellis_server.adb` | 2639, 2640, 2650, 2651, 3404, 3405 | the state a replaced trellis hands over (*handover*) |
 | `src/servers/mem/src/mem-page_log.adb` | 151, 170, 247 | log entry fields |
-| `src/drivers/screen/src/screen_server.adb` | 717, 993 | saved state |
+| `src/drivers/screen/src/screen_server.adb` | 717, 993 | saved state (*handover*) |
 | `src/servers/store/src/store-devices.adb` | 2615, 2626 | store records |
 
 ### Hardware formats spelled `Word`: change to a fixed width
