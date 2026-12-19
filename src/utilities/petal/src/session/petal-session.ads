@@ -52,10 +52,11 @@ package Petal.Session is
    --  Name Directory, the cap of a Fixed_Directory interface, system in
    --  the table (ADR 0035, section 2; ADR 0036, section 3; ADR 0044,
    --  section 3), unless it is null. Nothing in it can be added, renamed
-   --  or deleted, and a command gets it, or a directory in it, only as a
-   --  read-only Directory. If it has a directory called library, name
-   --  that library too, read-only in the same way (ADR 0050). A system
-   --  installed before the library has none, and so no //library.
+   --  or deleted, and a command gets it, or a directory in it, as a
+   --  read-only Directory, or as a Fixed_Directory if the command asks
+   --  for that view, but never writable. If it has a directory called
+   --  library, name that library too, fixed in the same way (ADR 0050). A
+   --  system installed before the library has none, and so no //library.
 
    procedure Add_Directory
      (Name      : String;
@@ -91,16 +92,23 @@ package Petal.Session is
    function Path_Error return String;
    --  Why the last path that couldn't be resolved couldn't be.
 
+   type Directory_View is (Read_Only_View, Fixed_View, Writable_View);
+   --  The view of a directory that a command asks for (ADR 0036), from
+   --  the narrowest to the widest.
+
    procedure Find_Grant
-     (Path     : String;
-      Writable : Boolean;
-      Grant    : out Rose.Capabilities.Capability;
-      Found    : out Boolean);
-   --  A grant of the directory at Path (ADR 0044, section 2). For an in
-   --  Directory argument it is read-only: the interface cap of its
-   --  Directory interface, which has only the lookup operations (ADR
-   --  0003, section 1). If Writable, for an in Writable_Directory
-   --  argument, it is the cap of the directory's Writable_Directory
+     (Path  : String;
+      View  : Directory_View;
+      Grant : out Rose.Capabilities.Capability;
+      Found : out Boolean);
+   --  A grant of the directory at Path (ADR 0044, section 2), narrowed to
+   --  View. Read_Only_View, for an in Directory argument, is the interface
+   --  cap of its Directory interface, which has only the lookup
+   --  operations (ADR 0003, section 1). Fixed_View is the cap of its
+   --  Fixed_Directory interface, whose files can be written but whose
+   --  names can't change (ADR 0036), which petal has of every directory
+   --  it holds, writable or fixed (#1453). Writable_View, for an in
+   --  Writable_Directory argument, is the cap of its Writable_Directory
    --  interface, so the command's changes take effect as it makes them
    --  (ADR 0012, section 3), and there is none in system. A grant of a
    --  named directory itself is petal's own, and kept. A grant of a
@@ -215,24 +223,14 @@ package Petal.Session is
    --  redirection.
 
    procedure Current_Grant
-     (Writable : Boolean;
-      Grant    : out Rose.Capabilities.Capability;
-      Found    : out Boolean);
-   --  A grant of the current directory, as Find_Grant gives, for an in
-   --  Directory argument that is not given. Found is False if there is
-   --  no current directory, or Writable and it is in system.
-
-   type Directory_View is (Read_Only_View, Fixed_View, Writable_View);
-   --  The view of a directory that a command asks for (ADR 0036).
-
-   procedure Current_View_Grant
      (View  : Directory_View;
       Grant : out Rose.Capabilities.Capability;
       Found : out Boolean);
-   --  A grant of the current directory, narrowed to View, for a command's
-   --  current-directory role (ADR 0045, section 2). Found is False if
-   --  there is no current directory, or View is Writable_View and the
-   --  current directory is fixed, as in system.
+   --  A grant of the current directory, narrowed to View as Find_Grant
+   --  narrows one, for an in Directory argument that is not given, or a
+   --  command's current-directory role (ADR 0045, section 2). Found is
+   --  False if there is no current directory, or View is Writable_View
+   --  and the current directory is fixed, as in system.
 
    procedure Change_Directory (Path : String);
    --  Make the directory at Path the current directory. If there is no

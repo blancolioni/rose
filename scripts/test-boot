@@ -861,13 +861,20 @@ in_section "^petal: " \
 # it can only read: greet.adb withs Greetings, which hac finds beside it,
 # and round_trip.adb can't write its file there, so it ends with the
 # exception, which hac reports. Copied to the home directory,
-# round_trip.adb writes the file and reads it back.
+# round_trip.adb writes the file and reads it back. hac's Directory is
+# Directory, Fixed_Directory or Writable_Directory, and petal passes the
+# widest view it holds (#1453): //library fixed, and home writable,
+# which hac says with -v 1.
 echo "Running Ada programs with hac"
 check_section hac 420
 in_section "^Hello, Rose, from HAC on Rose" \
     || { show_section; fail "hac did not run greet.adb"; }
 in_section "round_trip.adb raised" \
     || { show_section; fail "hac wrote in //library"; }
+in_section "^HAC: the program's directory is fixed" \
+    || { show_section; fail "petal did not give hac //library fixed"; }
+in_section "^HAC: the program's directory is writable" \
+    || { show_section; fail "petal did not give hac home writable"; }
 in_section "^read back: written by HAC" \
     || { show_section; fail "hac did not write in //home"; }
 in_section "no source file named 'no_such_program.adb'" \
