@@ -2929,7 +2929,7 @@ package body Petal.Command_Launch is
                            & "' is a record file");
                   when Appending_Records =>
                      Fail ("can't add records to '" & Name
-                           & "', which has some already");
+                           & "', an ordinary file that isn't empty");
                end case;
             end;
          end if;
@@ -3212,6 +3212,51 @@ package body Petal.Command_Launch is
             else
                Fail (Lead & ", and the command before it doesn't say"
                      & " which records it writes");
+            end if;
+         end;
+      end if;
+
+      --  Records that ">>" adds to a record file go after its own only if
+      --  they are of its record (#1755). Petal says so here if it knows
+      --  the type id of what the command writes: from its metadata, or
+      --  for a generic command, from the list file it reads or the stage
+      --  before it. The records command refuses the rest as they come,
+      --  and the command's write fails.
+
+      if not Failed and then Target.Kind = Append_Output
+        and then Petal.Stream_Types.Writes_Records (Item)
+      then
+         declare
+            use type Interfaces.Unsigned_64;
+            use all type Petal.Session.List_Lookup;
+            Name    : constant String :=
+              Line (Target.Target.First .. Target.Target.Last);
+            Of_T    : Boolean;
+            Known   : Boolean;
+            Id      : Interfaces.Unsigned_64;
+            Held_Id : Interfaces.Unsigned_64;
+            Held    : Petal.Session.List_Lookup;
+         begin
+            Petal.Stream_Types.Output_Type (Item, Of_T, Known, Id);
+            if Of_T then
+               if File_Input > 0 and then File_Result = List_Found then
+                  Known := True;
+                  Id := File_Id;
+               elsif From_Pipe
+                 and then Stage_Outputs (Stage - 1).Kind = Any_Record
+                 and then Stage_Outputs (Stage - 1).Has_Id
+               then
+                  Known := True;
+                  Id := Stage_Outputs (Stage - 1).Id;
+               end if;
+            end if;
+
+            if Known then
+               Petal.Session.Read_List_Type (Name, Held_Id, Held);
+               if Held = List_Found and then Held_Id /= Id then
+                  Fail ("writes records of another type than '" & Name
+                        & "' holds");
+               end if;
             end if;
          end;
       end if;

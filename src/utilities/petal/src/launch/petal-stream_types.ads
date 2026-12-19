@@ -1,3 +1,5 @@
+with Interfaces;
+
 with Rose.Command_Signatures;
 
 package Petal.Stream_Types is
@@ -36,5 +38,17 @@ package Petal.Stream_Types is
    --  is standard output if it isn't given carries records, a record or
    --  the type parameter (idle#142). The file that ">" creates for its
    --  output is then a record file (ADR 0047, section 1; #1317).
+
+   procedure Output_Type
+     (Item  : Rose.Command_Signatures.Signature;
+      Of_T  : out Boolean;
+      Known : out Boolean;
+      Id    : out Interfaces.Unsigned_64);
+   --  The type id of the records that Item writes to its standard output
+   --  (#1755), if its metadata gives it: Known, and Id is the id after
+   --  the record's name, in its output "stream" line or its output
+   --  argument's "carries" line. Of_T if they are the records of its type
+   --  parameter, whose id the metadata can't give. Otherwise both are
+   --  False, and Id is 0.
 
 end Petal.Stream_Types;

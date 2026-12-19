@@ -77,6 +77,11 @@ package body Records_Server is
    --  Make Buffer's index if it is out of date. Raises
    --  Rose.Lists.Format_Error if Buffer isn't a list.
 
+   function List_Header (Buffer : Buffer_Index) return Stream_Element_Array;
+   --  The header of the list that Buffer holds, for a writer that
+   --  appends a list to it (File_Store.Open_Writer, #1755), or nothing
+   --  if Buffer is empty or isn't a list.
+
    function Schema_Of
      (Buffer : Buffer_Index)
       return Rose.Lists.Schema.Schema;
@@ -280,7 +285,7 @@ package body Records_Server is
    overriding function Append
      (Item : in out File_Object)
       return Writer_Class
-   is (Open_Writer (File_Buffer, Empty => False));
+   is (Open_Writer (File_Buffer, Empty => False, List_Append => True));
 
    overriding function Rewrite
      (Item : in out File_Object)
@@ -467,7 +472,7 @@ package body Records_Server is
    overriding function Append
      (Item : in out Version_Object)
       return Writer_Class
-   is (Open_Writer (Version_Buffer, Empty => False));
+   is (Open_Writer (Version_Buffer, Empty => False, List_Append => True));
 
    overriding function Rewrite
      (Item : in out Version_Object)
@@ -566,6 +571,7 @@ package body Records_Server is
    begin
       Set_Service (Cap_Set_Service);
       Start_Times (Clock);
+      Set_List_Header (List_Header'Access);
 
       File_Interfaces.Attach (Context, The_File'Access, File_Id);
       if The_Version.Open then
@@ -738,6 +744,37 @@ package body Records_Server is
       return Rose.Words.Word_64
         (Schema_Of (Buffer).Get_Unsigned (Field, Row_Bytes (Buffer, Row)));
    end Get_Unsigned;
+
+   -----------------
+   -- List_Header --
+   -----------------
+
+   function List_Header (Buffer : Buffer_Index) return Stream_Element_Array
+   is
+   begin
+      Make_Index (Buffer);
+      if not Rows (Buffer).Has_Header then
+         return (1 .. 0 => 0);
+      end if;
+
+      declare
+         Header : constant Storage_Array :=
+           Slice
+             (Buffer, 1,
+              Rose.Lists.Schema.Header_Length
+                (Slice (Buffer, 1, Rose.Lists.Schema.Header_Prefix)));
+         Result : Stream_Element_Array (1 .. Header'Length);
+      begin
+         for I in Result'Range loop
+            Result (I) :=
+              Stream_Element (Header (Header'First + Storage_Offset (I) - 1));
+         end loop;
+         return Result;
+      end;
+   exception
+      when Rose.Lists.Format_Error =>
+         return (1 .. 0 => 0);
+   end List_Header;
 
    ----------------
    -- Make_Index --

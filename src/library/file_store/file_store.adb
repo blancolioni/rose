@@ -1,4 +1,5 @@
 with Rose.Clock;
+with Rose.Lists.Appends;
 with Rose.Words;
 
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
@@ -22,12 +23,16 @@ package body File_Store is
    subtype Writer_Class is
      Rose.Interfaces.Streams.Releasable_Writer.Releasable_Writer_Object'Class;
 
-   Format : constant Rose.Words.Word_32 := 2;
+   Format : constant Rose.Words.Word_32 := 3;
    --  The version of the state (#867):
    --
    --    the file's identifier
    --    for the file, then the version: its length, then its contents
    --    whether the version is open, and if it is, its identifier
+   --
+   --  Format 3 adds to each writer how it appends, and the bytes of the
+   --  list's header that it holds (#1755). A format 2 writer appends
+   --  bytes as they are.
    --    the number of open readers, then for each, its identifier,
    --      buffer, whether it has ended, and position
    --    the number of open writers, then for each, its identifier,
@@ -178,6 +183,12 @@ package body File_Store is
 
    type Writer_Access is access Writer_Object;
 
+   type Append_Mode is (Plain, Header_Pending, Refused);
+   --  How a writer writes (#1755). Plain writes what it is given. A
+   --  writer that appends a list is Header_Pending until it has the
+   --  whole of its list's header, and then Plain, or Refused if the
+   --  header isn't the buffer's, when it writes nothing more.
+
    type Writer_Object is
      limited new Writer_Server.Releasable_Writer_Interface with
       record
@@ -190,6 +201,9 @@ package body File_Store is
          --  As a reader's.
          Next       : Writer_Access;
          --  The next writer in the pool.
+         Mode       : Append_Mode := Plain;
+         Pending    : Byte_Vectors.Vector;
+         --  What a Header_Pending writer has been given so far.
       end record;
 
    overriding function Writer_Cap
@@ -220,7 +234,17 @@ package body File_Store is
    procedure Check (Item : Writer_Object'Class);
    --  Raise Ended_Version if Item wrote a version that has been released.
 
+   procedure Write_List
+     (Item : in out Writer_Object'Class;
+      Data : Stream_Element_Array);
+   --  Write Data as a Header_Pending writer does (Open_Writer).
+
    Ended_Version : exception;
+
+   List_Refused : exception;
+   --  A writer appended a list whose header isn't its buffer's.
+
+   List_Header : List_Header_Function;
 
    Readers : Reader_Access;
    --  Every reader that has been opened, open or not.
@@ -525,8 +549,9 @@ package body File_Store is
    -----------------
 
    function Open_Writer
-     (Buffer : Buffer_Index;
-      Empty  : Boolean)
+     (Buffer      : Buffer_Index;
+      Empty       : Boolean;
+      List_Append : Boolean := False)
       return Writer_Class
    is
       Writer : Writer_Access := Writers;
@@ -559,6 +584,9 @@ package body File_Store is
       Writer.Open := True;
       Writer.Buffer := Buffer;
       Writer.Ended := False;
+      Writer.Mode :=
+        (if List_Append and then not Empty then Header_Pending else Plain);
+      Writer.Pending.Clear;
       Writer_Server.Attach (Context, Writer);
       return Rose.Interfaces.Streams.Releasable_Writer.Client.From_Cap
         (Writer.Releasable_Writer_Cap);
@@ -685,6 +713,19 @@ package body File_Store is
               (Stream, Writer.Identifier);
             Buffer_Index'Read (Stream, Writer.Buffer);
             Boolean'Read (Stream, Writer.Ended);
+            if Version >= 3 then
+               declare
+                  Held    : Natural;
+                  Element : Stream_Element;
+               begin
+                  Append_Mode'Read (Stream, Writer.Mode);
+                  Natural'Read (Stream, Held);
+                  for J in 1 .. Held loop
+                     Stream_Element'Read (Stream, Element);
+                     Writer.Pending.Append (Element);
+                  end loop;
+               end;
+            end if;
             Writer.Open := True;
             Writer.Next := Writers;
             Writers := Writer;
@@ -725,6 +766,7 @@ package body File_Store is
    overriding procedure Release (Item : in out Writer_Object) is
    begin
       Item.Open := False;
+      Item.Pending.Clear;
    end Release;
 
    ----------
@@ -746,6 +788,15 @@ package body File_Store is
          then Length
          else Storage_Count (Offset_From_Start));
    end Seek;
+
+   ---------------------
+   -- Set_List_Header --
+   ---------------------
+
+   procedure Set_List_Header (Header : List_Header_Function) is
+   begin
+      List_Header := Header;
+   end Set_List_Header;
 
    -----------------
    -- Set_Service --
@@ -882,7 +933,14 @@ package body File_Store is
    is
    begin
       Check (Item);
-      Write (Item.Buffer, Buffer);
+      case Item.Mode is
+         when Plain =>
+            Write (Item.Buffer, Buffer);
+         when Header_Pending =>
+            Write_List (Item, Buffer);
+         when Refused =>
+            raise List_Refused;
+      end case;
    end Write;
 
    --------------------
@@ -913,6 +971,58 @@ package body File_Store is
          end;
       end loop;
    end Write_Contents;
+
+   ----------------
+   -- Write_List --
+   ----------------
+
+   --  What the writer holds and Data are written only once they are
+   --  known to be the list's header and records after it, so a write
+   --  that is refused writes nothing. The buffer's header is asked for
+   --  at each write until then, since another writer can change it.
+
+   procedure Write_List
+     (Item : in out Writer_Object'Class;
+      Data : Stream_Element_Array)
+   is
+      Held     : constant Stream_Element_Offset :=
+        Stream_Element_Offset (Item.Pending.Length);
+      Incoming : Stream_Element_Array (1 .. Held + Data'Length);
+      Header   : constant Stream_Element_Array :=
+        (if List_Header = null then (1 .. 0 => 0)
+         else List_Header (Item.Buffer));
+   begin
+      for I in 1 .. Held loop
+         Incoming (I) := Item.Pending.Element (Positive (I));
+      end loop;
+      Incoming (Held + 1 .. Incoming'Last) := Data;
+
+      if Header'Length = 0 then
+         Write (Item.Buffer, Incoming);
+         Item.Pending.Clear;
+         Item.Mode := Plain;
+         return;
+      end if;
+
+      case Rose.Lists.Appends.Match (Header, Incoming) is
+         when Rose.Lists.Appends.Partial =>
+            for Element of Data loop
+               Item.Pending.Append (Element);
+            end loop;
+         when Rose.Lists.Appends.Matched =>
+            if Incoming'Length > Header'Length then
+               Write
+                 (Item.Buffer,
+                  Incoming (Header'Length + 1 .. Incoming'Last));
+            end if;
+            Item.Pending.Clear;
+            Item.Mode := Plain;
+         when Rose.Lists.Appends.Different =>
+            Item.Pending.Clear;
+            Item.Mode := Refused;
+            raise List_Refused;
+      end case;
+   end Write_List;
 
    -----------------
    -- Write_State --
@@ -973,6 +1083,11 @@ package body File_Store is
               (Stream, Writer_Server.Identifier_Of (Context, Writer));
             Buffer_Index'Write (Stream, Writer.Buffer);
             Boolean'Write (Stream, Writer.Ended);
+            Append_Mode'Write (Stream, Writer.Mode);
+            Natural'Write (Stream, Natural (Writer.Pending.Length));
+            for Element of Writer.Pending loop
+               Stream_Element'Write (Stream, Element);
+            end loop;
          end if;
          Writer := Writer.Next;
       end loop;

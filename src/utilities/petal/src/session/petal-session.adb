@@ -2136,20 +2136,25 @@ package body Petal.Session is
 
          --  A file's kind is fixed when its name is created (ADR 0047,
          --  section 1), so text can't replace a record file's records.
-         --  Records added to a record file that has some would need to be
-         --  of the type its header names, which isn't checked yet
-         --  (#1317).
+         --  Records added to a record file go after its own, if they are
+         --  of its record, which the records command checks (#1755).
+         --  Records added to an ordinary file that isn't empty would
+         --  follow text, or make a second list, and are refused.
 
          if Index /= 0 and then Is_Record_File (Directory, Index) then
             if not Records then
                Result := Record_File;
                return;
-            elsif Append
-              and then Directory.Writable_Client.Entry_Size (Index) /= 0
-            then
-               Result := Appending_Records;
-               return;
             end if;
+         elsif Index /= 0 and then Records and then Append
+           and then Entry_Kind (Directory, Index)
+             = Rose.Interfaces.Files.Directory.Ordinary_File
+           and then (if Directory.Writable
+                     then Directory.Writable_Client.Entry_Size (Index)
+                     else Directory.Fixed_Client.Entry_Size (Index)) /= 0
+         then
+            Result := Appending_Records;
+            return;
          end if;
 
          Make_Version (Directory, Name, Output_File, Result, Records);
