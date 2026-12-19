@@ -24,9 +24,8 @@ It is in \code{src/utilities/touch}:
 \code{rose-core-touch.idl} & The command's declaration: its name, its roles, its arguments, and its help. \\
 \code{src/rose-core-touch.adb} & The command: the body of the procedure that the declaration declares. \\
 \code{Makefile} & Runs idle, which generates the procedure's spec and the program's main from the declaration, then \code{gprbuild}. \\
-\code{touch.gpr} & The project: the userland run-time system, the compiler's switches, and the linker script. \\
+\code{touch.gpr} & The project: the userland run-time system, the compiler's switches, and which shared linker script it uses. \\
 \code{touch-pragmas.config} & The configuration pragmas for the whole program. \\
-\code{linker.ld} & The linker script, which keeps the command's metadata in the executable. \\
 \code{touch.caps} & The caps that the program asks for when it is installed. A command's is usually empty. \\
 \bottomrule
 \end{longtable}
@@ -96,7 +95,7 @@ The build generates them once, for every program, into the userland library (\is
 The Makefile gives idle only the command's own IDL file.
 A program never gives it a file from \code{interfaces}, since those units are in the userland library already, and a unit can belong to only one project: \code{make check-targets} refuses a Makefile that does.
 
-The \code{all} target also copies the executable to \code{build/i686/drivers}, which the top-level build doesn't use for a command.
+The \code{all} target also copies the executable to \code{build/\$(ARCH)/drivers}, which the top-level build doesn't use for a command.
 
 \subsection{The project}
 \label{_the_project}
@@ -108,7 +107,9 @@ The \code{all} target also copies the executable to \code{build/i686/drivers}, w
 \item \textbf{\code{user\_library.gpr} is the userland library} (\issue{1067}): the packages of every interface in \code{interfaces}, and Rose's own library in \code{src/library/rose}, such as \code{Rose.Command\_Line}.
 The top-level build builds it before the programs, and the linker takes only the parts a program uses.
 \item \textbf{\code{checks.gpr} gives the checks}, with \code{-gnata} and \code{-gnato}, and \code{-gnatp} too if the scenario variable \code{ROSE\_CHECKS} is \code{unchecked}.
-\item \textbf{\code{-m32}, \code{-nostdlib} and \code{-ffreestanding}:} the program is 32-bit x86 code with no C library, and starts at \code{rts/user/start/start.o}.
+\item \textbf{\code{arch.gpr} gives the architecture} (\issue{1790}): \code{Arch.Name} in the run-time system's directory, and \code{Arch.Target\_Switches}, which is \code{-m32} on i686, when compiling and linking. The scenario variable \code{ARCH} chooses it, and \code{make ARCH=...} sets it; i686 is the default.
+\item \textbf{\code{-nostdlib} and \code{-ffreestanding}:} the program has no C library, and starts at \code{rts/user/start/start.o}.
+\item \textbf{The linker script is shared:} \code{projects/linker/command.ld} for a command, and \code{program.ld} for another program, in \code{Arch.Linker\_Dir}.
 \item \textbf{The warnings are errors} (\code{-gnatwae}), and the style checks are Rose's.
 \end{itemize}
 
@@ -118,7 +119,7 @@ The top-level build builds it before the programs, and the linker takes only the
 \begin{itemize}
 \item \textbf{\code{touch-pragmas.config}} has \code{pragma Restrictions (No\_Tasking)}.
 The run-time system has no tasking, and without the restriction a function that returns a limited class-wide object, as an interface's function that returns an interface does, needs tasking's activation support.
-\item \textbf{\code{linker.ld}} is the same for every program, and keeps the \code{.rose\_command} section, which nothing in the program refers to.
+\item \textbf{\code{projects/linker/command.ld}}, the linker script, keeps the \code{.rose\_command} section, which nothing in the program refers to. It names no output format: \code{-m32} chooses it.
 \item \textbf{\code{touch.caps}} is empty.
 It lists the caps that the program is given when it is installed, one per line, which \code{init} grants or refuses (see Section~\ref{first-boot}).
 A command may ask for \code{create-endpoint} and \code{create-signal}.

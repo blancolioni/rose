@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../rts/user/rose_rts.gpr";
 
 --  Skit, Leander's SKI combinator machine, as a library for programs built
@@ -15,7 +16,7 @@ with "../../../rts/user/rose_rts.gpr";
 
 library project Leander_Skit is
 
-   Build_Dir := "../../../build/i686/user/skit";
+   Build_Dir := "../../../build/" & Arch.Name & "/user/skit";
 
    for Languages use ("Ada");
    for Source_Dirs use
@@ -31,7 +32,7 @@ library project Leander_Skit is
       for Global_Configuration_Pragmas use
         "../../../projects/user-pragmas.config";
       for Default_Switches ("ada") use
-        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/i686-rose");
+        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    --  As leander.gpr compiles Leander, but at -O2. Skit turns off the
@@ -40,7 +41,7 @@ library project Leander_Skit is
 
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g", "-m32", "-fno-strict-aliasing", "-nostdlib", "-gnat2022",
+        ("-g") & Arch.Target_Switches & ("-fno-strict-aliasing", "-nostdlib", "-gnat2022",
          "-gnatW8", "-gnata", "-gnatVa", "-gnatws", "-O2");
    end Compiler;
 

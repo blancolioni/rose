@@ -48,8 +48,9 @@ MIN_ROUNDS=${MIN_ROUNDS:-3}
 ROUNDS=${ROUNDS:-10}
 MINUTES=${MINUTES:-4}
 
-command -v qemu-system-i386 > /dev/null || {
-    echo "qemu-system-i386 not found"
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
     exit 2
 }
 . "$HERE/qemu-test-lib.sh"

@@ -18,7 +18,7 @@
 # Files that idle no longer writes, for an interface that has gone, are
 # deleted, so that the library doesn't keep them.
 
-ARCH=i686
+. "$(dirname "$0")/arch.sh"
 root=$(cd "$(dirname "$0")/.." && pwd) || exit 1
 idle=${IDLE:-idle}
 

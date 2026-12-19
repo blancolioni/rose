@@ -1,0 +1,36 @@
+--  The architecture that Rose is built for (#1790, ADR 0069), and the
+--  switches that follow from it.  It is chosen by ARCH, in the environment
+--  or as -XARCH, which mk/common.mk exports; i686 is the default, and so
+--  far the only one.
+--
+--  A project that compiles or links for Rose withs this, and uses
+--  Arch.Name in the paths it builds into, Arch.Target_Switches when it
+--  compiles and links, and the linker scripts in Arch.Linker_Dir.
+
+abstract project Arch is
+
+   type Arch_Name is ("i686");
+
+   Name : Arch_Name := external ("ARCH", "i686");
+
+   --  Compiling and linking for the architecture.
+   Target_Switches := ();
+
+   --  The processor the run-time systems are compiled for.
+   Processor_Switches := ();
+
+   case Name is
+      when "i686" =>
+         Target_Switches := ("-m32");
+         Processor_Switches := ("-march=i586");
+   end case;
+
+   --  The shared linker scripts: command.ld for a command (it keeps the
+   --  .rose_command section), program.ld for another userland program, and
+   --  boot-module.ld for a boot module.  They name no output format: the
+   --  compiler's Target_Switches choose it.
+   Linker_Dir := Project'Project_Dir & "linker/";
+
+   for Source_Dirs use ();
+
+end Arch;

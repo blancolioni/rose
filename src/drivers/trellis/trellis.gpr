@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
@@ -29,20 +30,20 @@ project Trellis is
 
    package Builder is
       for Global_Configuration_Pragmas use "trellis-pragmas.config";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/i686-rose");
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
       for Executable ("rose-core-trellis_main.adb") use "trellis";
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatwJ", "-gnatVa", "-gnatyabcefhiklmnoprst", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
+      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatwJ", "-gnatVa", "-gnatyabcefhiklmnoprst") & Arch.Target_Switches & ("-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
         & Checks.Optimisation_Switches;
 
       --  The binding of Trellis.Host (ADR 0065), which leander_binding
       --  generates in build/trellis-host at the top, is compiled without
       --  the style checks.
 
-      for Switches ("trellis_host_binding.ads") use ("-g", "-gnatwae", "-gnatVa", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches & Checks.Optimisation_Switches;
-      for Switches ("trellis_host_binding.adb") use ("-g", "-gnatwae", "-gnatVa", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches & Checks.Optimisation_Switches;
+      for Switches ("trellis_host_binding.ads") use ("-g", "-gnatwae", "-gnatVa") & Arch.Target_Switches & ("-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches & Checks.Optimisation_Switches;
+      for Switches ("trellis_host_binding.adb") use ("-g", "-gnatwae", "-gnatVa") & Arch.Target_Switches & ("-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches & Checks.Optimisation_Switches;
    end Compiler;
 
    package Binder is
@@ -50,7 +51,7 @@ project Trellis is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use ("-m32", "-Wl,-T../../linker.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
    end Linker;
 
    package Pretty_Printer is

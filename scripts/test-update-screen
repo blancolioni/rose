@@ -33,8 +33,9 @@ ISO_A=${1:-images/rose.iso}
 ISO_B=${2:-$ISO_A}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
-command -v qemu-system-i386 > /dev/null || {
-    echo "qemu-system-i386 not found"
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
     exit 2
 }
 . "$HERE/qemu-test-lib.sh"

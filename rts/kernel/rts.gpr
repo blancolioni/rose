@@ -5,6 +5,7 @@
 --  Created On      : Thu Jun 14 12:03:49 2012
 --  Licence         : See LICENCE in the root directory.
 with "common.gpr";
+with "../../projects/arch.gpr";
 
 library project RTS is
   for Source_Dirs  use (Common.Build_Dir & "/adainclude", 
@@ -35,7 +36,7 @@ library project RTS is
    end Builder;
 
    package Compiler is
-      for Default_Switches ("Ada") use ("-O2", "-g", "-ffunction-sections", "-fdata-sections", "-nostdinc", "-nostdlib", "-m32", "-march=i586");
+      for Default_Switches ("Ada") use ("-O2", "-g", "-ffunction-sections", "-fdata-sections", "-nostdinc", "-nostdlib") & Arch.Target_Switches & Arch.Processor_Switches;
    end Compiler;
 
    for Library_Kind use "static";

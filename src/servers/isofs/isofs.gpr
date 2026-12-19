@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/boot_server.gpr";
 
 project IsoFS is
@@ -11,7 +12,7 @@ project IsoFS is
        "../../library/kernelapi/generated",
        "../../library/kernelapi/system-calls",
        "../../library/kernelapi/system-calls-boot",
-       "../../library/kernelapi/arch/i686",
+       "../../library/kernelapi/arch/" & Arch.Name,
        "../../library/rose");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
@@ -23,7 +24,7 @@ project IsoFS is
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-gnatVa", "-gnatw.f.h.welc.cfkm.mop.pq.tuv.vwx.xy.a.bg", "-gnatyM79abcdefhiklnoprst", "-g", "-gnata", "-gnato", "-gnatp", "-m32", "-fno-strict-aliasing", "-gnat2020")
+      for Default_Switches ("ada") use ("-gnatVa", "-gnatw.f.h.welc.cfkm.mop.pq.tuv.vwx.xy.a.bg", "-gnatyM79abcdefhiklnoprst", "-g", "-gnata", "-gnato", "-gnatp") & Arch.Target_Switches & ("-fno-strict-aliasing", "-gnat2020")
         & Boot_Server.Stack_Switches;
    end Compiler;
 
@@ -32,7 +33,7 @@ project IsoFS is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use ("-m32", "../../../build/i686/kernel/obj/util.o", "-nostdlib");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("../../../build/" & Arch.Name & "/kernel/obj/util.o", "-nostdlib");
    end Linker;
 
    package Pretty_Printer is

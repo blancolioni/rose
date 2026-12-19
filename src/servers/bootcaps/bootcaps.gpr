@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/boot_server.gpr";
 
 project Bootcaps is
@@ -10,7 +11,7 @@ project Bootcaps is
        "../../library/kernelapi/generated",
        "../../library/kernelapi/system-calls",
        "../../library/kernelapi/system-calls-boot",
-       "../../library/kernelapi/arch/i686",
+       "../../library/kernelapi/arch/" & Arch.Name,
        "../../library/rose");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
@@ -22,7 +23,7 @@ project Bootcaps is
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst", "-g", "-gnato", "-gnatp", "-m32", "-gnat12", "-fno-strict-aliasing", "-O3")
+      for Default_Switches ("ada") use ("-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst", "-g", "-gnato", "-gnatp") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-O3")
         & Boot_Server.Stack_Switches;
    end Compiler;
 
@@ -31,7 +32,7 @@ project Bootcaps is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use ("-m32", "../../../build/i686/kernel/obj/util.o", "-nostdlib");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("../../../build/" & Arch.Name & "/kernel/obj/util.o", "-nostdlib");
    end Linker;
 
    package Pretty_Printer is

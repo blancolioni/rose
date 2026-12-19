@@ -1,5 +1,5 @@
 #!/bin/sh
-ARCH=i686
+. ../../scripts/arch.sh
 OS=rose
 TARGET=$ARCH-$OS
 DIRS="src/adainclude src/arch/$ARCH ../../src/base ../../src/library/capabilities ../../src/library/kernelapi/system-calls ../../src/library/kernelapi/system-calls-user ../../src/library/kernelapi/arch/$ARCH"
