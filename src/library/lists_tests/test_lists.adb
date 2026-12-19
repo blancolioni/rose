@@ -1404,7 +1404,10 @@ begin
             --  whatever their case and the spaces around them.
 
             declare
-               function Chosen (Columns : String) return Display.Table;
+               function Chosen
+                 (Columns : String;
+                  Lenient : Boolean := False)
+                  return Display.Table;
                --  The table of the same rows with Columns.
 
                procedure Refused (Columns : String);
@@ -1414,12 +1417,16 @@ begin
                -- Chosen --
                ------------
 
-               function Chosen (Columns : String) return Display.Table is
+               function Chosen
+                 (Columns : String;
+                  Lenient : Boolean := False)
+                  return Display.Table
+               is
                   Result : Display.Table;
                   First  : SE.Storage_Offset := Header + 1;
                   Size   : SE.Storage_Offset;
                begin
-                  Result.Start (Bytes (1 .. Header), Columns);
+                  Result.Start (Bytes (1 .. Header), Columns, Lenient);
                   while First <= Bytes'Last loop
                      Size :=
                        Schema.Record_Length (Bytes (First .. Bytes'Last));
@@ -1469,6 +1476,26 @@ begin
                Refused ("name,");
                Refused ("name,,size");
                Refused ("nam");
+
+               --  A record's default columns are lenient: a field that
+               --  the list lacks, or an empty name, is passed over, and
+               --  if none is left, every field is shown.
+
+               declare
+                  Skipped : constant Display.Table :=
+                    Chosen ("size,colour,,name", Lenient => True);
+                  None    : constant Display.Table :=
+                    Chosen ("colour,shade", Lenient => True);
+               begin
+                  Check (Skipped.Line (1) = Part.Line (1)
+                         and then Skipped.Line (3) = Part.Line (3),
+                         "display: lenient columns pass over a missing"
+                         & " field");
+                  Check (None.Line (1) = Table.Line (1)
+                         and then None.Line (2) = Table.Line (2),
+                         "display: lenient columns that are all missing"
+                         & " show every field");
+               end;
             end;
          end;
       end;

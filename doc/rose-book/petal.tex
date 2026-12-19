@@ -451,7 +451,7 @@ samples  09:12
 \end{lstlisting}
 
 \code{columns} is petal's own, not a command, and names the fields separated by commas, without spaces between them, or in double quotes; a nested record's name shows each of its fields.
-Render refuses a field that the records don't have, and shows no table.
+Render refuses a field named with \code{columns} that the records don't have, and shows no table; a default column that a list lacks, as one written before its record gained the field, is passed over.
 Petal refuses \code{columns} anywhere but at the end of a pipeline, and after a command that doesn't write records to the console, as one that writes text, or is redirected to a file.
 Only the display changes: a file, or a command after a \code{|}, still gets every field.
 Render needs every row before it knows the widths of the columns, so the table appears when the command ends.

@@ -629,7 +629,8 @@ package body Rose.Lists.Display is
    procedure Start
      (Item    : in out Table;
       Header  : Storage_Array;
-      Columns : String := "")
+      Columns : String := "";
+      Lenient : Boolean := False)
    is
       function Lower (Text : String) return String;
       --  Text, with its ASCII capitals in lower case, as value names are.
@@ -649,6 +650,9 @@ package body Rose.Lists.Display is
          Found : Boolean := False;
       begin
          if Key = "" then
+            if Lenient then
+               return;
+            end if;
             raise Column_Error with "a column has no name";
          end if;
 
@@ -669,7 +673,7 @@ package body Rose.Lists.Display is
             end;
          end loop;
 
-         if not Found then
+         if not Found and then not Lenient then
             raise Column_Error with "the records have no field '"
               & Trim (Name) & "'";
          end if;
@@ -712,11 +716,7 @@ package body Rose.Lists.Display is
       Item.Schema := Rose.Lists.Schema.Read (Header);
       Item.Values.Clear;
 
-      if Trim (Columns) = "" then
-         for Value in 1 .. Item.Schema.Value_Count loop
-            Item.Values.Append (Value);
-         end loop;
-      else
+      if Trim (Columns) /= "" then
          declare
             Start : Positive := Columns'First;
          begin
@@ -727,6 +727,14 @@ package body Rose.Lists.Display is
                end if;
             end loop;
          end;
+      end if;
+
+      --  No columns, or none that the records have: every value.
+
+      if Item.Values.Is_Empty then
+         for Value in 1 .. Item.Schema.Value_Count loop
+            Item.Values.Append (Value);
+         end loop;
       end if;
 
       Item.Columns := Natural (Item.Values.Length);

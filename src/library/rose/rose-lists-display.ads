@@ -105,7 +105,8 @@ package Rose.Lists.Display is
    procedure Start
      (Item    : in out Table;
       Header  : Storage_Array;
-      Columns : String := "");
+      Columns : String := "";
+      Lenient : Boolean := False);
    --  Begin a table of the list whose header is Header, all of it. Raises
    --  Format_Error if it is malformed. Columns chooses the table's columns
    --  (#1403): "" for every value of the records, in their order, or
@@ -115,7 +116,10 @@ package Rose.Lists.Display is
    --  its values; case, and spaces around a name, are ignored, and a name
    --  given twice is shown twice. Raises Column_Error, with a message
    --  that says why, if a name is empty or the records have no such
-   --  value.
+   --  value. With Lenient, as for a record's default columns, which may
+   --  name a field that a list written before the record gained it
+   --  lacks, such a name, or an empty one, is passed over instead, and
+   --  if every name is, the table shows every value.
 
    function Started (Item : Table) return Boolean;
 

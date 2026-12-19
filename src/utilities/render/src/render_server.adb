@@ -39,7 +39,10 @@ package body Render_Server is
 
    Rows         : Rose.Lists.Display.Table;
    Columns_Text : Ada.Strings.Unbounded.Unbounded_String;
-   --  The columns that the table shows, or "" for every field.
+   Is_Lenient   : Boolean := False;
+   --  The columns that the table shows, or "" for every field, and
+   --  whether they are the record's defaults, whose missing fields are
+   --  passed over.
    Lines        : Rose.Lists.Text.Text_Table;
    --  The table that rows are shown in, or the field table that lines
    --  are written from.
@@ -121,7 +124,8 @@ package body Render_Server is
                      else
                         Rows.Start
                           (Header,
-                           Ada.Strings.Unbounded.To_String (Columns_Text));
+                           Ada.Strings.Unbounded.To_String (Columns_Text),
+                           Is_Lenient);
                      end if;
                   end;
                   Current := In_Records;
@@ -179,13 +183,16 @@ package body Render_Server is
    procedure Create_Server
      (Canonical : Boolean;
       Columns   : String;
+      Defaults  : String;
       Clock     : Rose.Capabilities.Capability;
       Input     : out Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
    begin
       Is_Canonical := Canonical;
-      Columns_Text := Ada.Strings.Unbounded.To_Unbounded_String (Columns);
+      Is_Lenient := Columns = "";
+      Columns_Text := Ada.Strings.Unbounded.To_Unbounded_String
+        (if Is_Lenient then Defaults else Columns);
 
       --  A table's times are as short as the clock allows: without a
       --  clock, or with one that is a guess, the table has no Now, and

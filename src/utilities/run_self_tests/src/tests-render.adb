@@ -62,11 +62,12 @@ package body Tests.Render is
       Name      : String;
       Canonical : Boolean;
       Input     : Input_Kind;
-      Columns   : String := "")
+      Columns   : String := "";
+      Defaults  : String := "")
       return String;
    --  Launch render against Bank, with its standard output the new file
-   --  Name in Directory and Columns, write First and Second to it as a
-   --  list, or text that isn't a list, release its writer, and return
+   --  Name in Directory, Columns and Defaults, write First and Second to
+   --  it as a list, or text that isn't a list, release its writer, and return
    --  what the file holds then. Raises Invocation_Error if a call fails.
 
    function Run (Bank : Rose.Capabilities.Capability) return Boolean;
@@ -100,7 +101,8 @@ package body Tests.Render is
       Name      : String;
       Canonical : Boolean;
       Input     : Input_Kind;
-      Columns   : String := "")
+      Columns   : String := "";
+      Defaults  : String := "")
       return String
    is
       File     : Rose.Interfaces.Files.Writable_File
@@ -130,6 +132,7 @@ package body Tests.Render is
          Clock_Service   => Tests.Registry.Clock,
          Canonical       => Canonical,
          Columns         => Columns,
+         Default_Columns => Defaults,
          Input           => Taker);
       Stream.Open (Taker);
 
@@ -258,6 +261,16 @@ package body Tests.Render is
              Rendered (Bank, Directory, "no-column", False, A_List,
                        Columns => "name,colour"),
              "render: the records have no field 'colour'" & LF);
+      Check ("default columns, one the records lack",
+             Rendered (Bank, Directory, "defaults", False, A_List,
+                       Defaults => "name,colour,size"),
+             "name  " & "  " & "   size" & LF
+             & "first " & "  " & "    0 B" & LF
+             & "second" & "  " & "1.2 KiB" & LF);
+      Check ("columns over the defaults",
+             Rendered (Bank, Directory, "both", False, A_List,
+                       Columns => "size", Defaults => "name"),
+             "   size" & LF & "    0 B" & LF & "1.2 KiB" & LF);
       Check ("columns in the canonical form",
              Rendered (Bank, Directory, "all-lines", True, A_List,
                        Columns => "name"),

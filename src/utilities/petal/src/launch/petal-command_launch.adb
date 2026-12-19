@@ -1471,10 +1471,9 @@ package body Petal.Command_Launch is
       procedure Start_Render;
 
       function Table_Columns return String;
-      --  The columns of the table that render shows at the console: those
-      --  that a pipeline's last word, columns, names, or the default ones
-      --  of the records that reach the console, from //system/views, or
-      --  "" for every field (#1403).
+      --  The default columns of the records that reach the console, from
+      --  //system/views, or "" for every field (#1403). Render shows them
+      --  unless a pipeline's last word, columns, names others.
       --  Launch render in Render_Bank, and make Output_Cap its writer's
       --  Write cap, as a command's standard output is. Fail if it can't.
 
@@ -2490,7 +2489,10 @@ package body Petal.Command_Launch is
                Standard_Output => Rose.Standard_Streams.Standard_Output,
                Clock_Service   => Clock_Cap,
                Canonical       => False,
-               Columns         => Table_Columns,
+               Columns         =>
+                 (if Stage > 0 and then Is_Last and then Has_Chosen
+                  then Chosen_Columns (1 .. Chosen_Length) else ""),
+               Default_Columns => Table_Columns,
                Input           => Taker);
             Rose.System_Calls.Delete_Cap (Endpoint);
          end;
@@ -2512,10 +2514,6 @@ package body Petal.Command_Launch is
          First : Positive := 1;
          Last  : Natural := 0;
       begin
-         if Stage > 0 and then Is_Last and then Has_Chosen then
-            return Chosen_Columns (1 .. Chosen_Length);
-         end if;
-
          declare
             Table : constant String := Petal.Session.Views;
          begin
