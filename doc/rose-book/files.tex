@@ -465,6 +465,7 @@ role Files.Package_Library : Files.Directory;
 \end{lstlisting}
 
 The run-time system names the two together \code{//state}, with the package state over the library, and the cache in the package state \code{//cache} (\adr{0060}).
+A command's \code{-{}-help} lists both roles under ``Files'', with the directory each is bound to and these two names (see Section~\ref{_help}).
 A program reaches both with plain \code{Ada.Text\_IO} and \code{Ada.Directories}:
 
 \begin{lstlisting}[language=Ada]

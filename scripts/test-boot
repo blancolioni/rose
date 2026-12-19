@@ -843,6 +843,27 @@ in_section "^state test passed: first" \
 in_section "^state test passed: second" \
     || { show_section; fail "state_test second failed"; }
 
+# --help lists the files a command's roles reach, and what petal binds
+# each to (#1529): state_test's package roles, with //state and //cache
+# as notes, and its library role; text_file_test's current directory and
+# named directories.
+echo "Files in --help"
+check_section help-files 60
+in_section "^Files:$" \
+    || { show_section; fail "state_test --help has no Files section"; }
+in_section "^  Files.Package_State    //home/package-state/rose-core-tests$" \
+    || { show_section; fail "--help did not list Package_State"; }
+in_section "^                         (read as //state, with //cache)$" \
+    || { show_section; fail "--help did not say Package_State is //state"; }
+in_section "^  Files.Package_Library  //library/rose-core-tests  (read as //state)$" \
+    || { show_section; fail "--help did not list Package_Library"; }
+in_section "^  Core.Tests_Library     //library/rose-core-tests$" \
+    || { show_section; fail "--help did not list the library role"; }
+in_section "^  Files.Current_Writable_Directory  the current directory, writable$" \
+    || { show_section; fail "--help did not list the current directory"; }
+in_section "^  Files.Named_Directories           the directories in petal's table, read-only$" \
+    || { show_section; fail "--help did not list the named directories"; }
+
 # Raven's Scheme libraries (#1524) are installed in the directory of the
 # package Language.Raven, which a command that links Raven reads through
 # its library role Language.Raven_Library. Running Raven on Rose is

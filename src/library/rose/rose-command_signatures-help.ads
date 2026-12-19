@@ -8,8 +8,9 @@ package Rose.Command_Signatures.Help is
    --  built for the host (#1101).
 
    procedure Put_Help (Item : Signature);
-   --  The usage line, the summary, each option with its help, and the
-   --  description and help footer, if the command has them.
+   --  The usage line, the summary, each option with its help, the files
+   --  that the command's roles reach and what each is bound to (#1529),
+   --  and the description and help footer, if the command has them.
 
    procedure Put_Version (Item : Signature);
    --  The name, title and version, then the copyright, license and

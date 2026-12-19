@@ -130,6 +130,9 @@ jobs:
       - name: Test the names of a launch call
         run: make test-launch-manifests
 
+      - name: Test the text of a command's --help
+        run: make test-command-help
+
       - name: Test the text of a configuration
         run: make test-configuration
 

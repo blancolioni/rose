@@ -1,0 +1,288 @@
+with Ada.Command_Line;
+with Ada.Strings.Unbounded;            use Ada.Strings.Unbounded;
+with Ada.Text_IO;
+
+with Rose.Command_Signatures;
+with Rose.Command_Signatures.Help;
+
+procedure Test_Command_Help is
+
+   --  The tests of the help that petal writes for a command's --help
+   --  (Rose.Command_Signatures.Help): the files it lists, one line for
+   --  each role that reaches files, with what petal binds it to (#1529).
+
+   Failures : Natural := 0;
+
+   Output : Unbounded_String;
+   --  What Put_Help wrote, with a line feed after each line.
+
+   procedure Put (Text : String);
+   procedure Put_Line (Text : String);
+
+   package Help is
+     new Rose.Command_Signatures.Help (Put, Put_Line);
+
+   procedure Check
+     (Description : String;
+      Passed      : Boolean);
+
+   function Metadata (Lines : String) return String;
+   --  Lines, with each '/' a line feed. A '/' in a line is written as '\'.
+
+   function Help_Text (Lines : String) return String;
+   --  What Put_Help writes for the command whose metadata is Lines.
+
+   function Has_Line (Text, Line : String) return Boolean;
+   --  Whether Text has Line as one of its lines.
+
+   function Files_Section (Text : String) return String;
+   --  The lines of Text from "Files:" up to the next empty line, or "".
+
+   -----------
+   -- Check --
+   -----------
+
+   procedure Check
+     (Description : String;
+      Passed      : Boolean)
+   is
+   begin
+      if Passed then
+         Ada.Text_IO.Put_Line ("PASS " & Description);
+      else
+         Ada.Text_IO.Put_Line ("FAIL " & Description);
+         Failures := Failures + 1;
+      end if;
+   end Check;
+
+   -------------------
+   -- Files_Section --
+   -------------------
+
+   function Files_Section (Text : String) return String is
+      LF    : constant Character := Character'Val (10);
+      Start : Natural := 0;
+   begin
+      for I in Text'Range loop
+         if I + 6 <= Text'Last
+           and then Text (I .. I + 6) = "Files:" & LF
+           and then (I = Text'First or else Text (I - 1) = LF)
+         then
+            Start := I;
+            exit;
+         end if;
+      end loop;
+      if Start = 0 then
+         return "";
+      end if;
+      for I in Start .. Text'Last - 1 loop
+         if Text (I) = LF and then Text (I + 1) = LF then
+            return Text (Start .. I);
+         end if;
+      end loop;
+      return Text (Start .. Text'Last);
+   end Files_Section;
+
+   --------------
+   -- Has_Line --
+   --------------
+
+   function Has_Line (Text, Line : String) return Boolean is
+      LF    : constant Character := Character'Val (10);
+      Start : Positive := Text'First;
+   begin
+      for I in Text'Range loop
+         if Text (I) = LF then
+            if Text (Start .. I - 1) = Line then
+               return True;
+            end if;
+            Start := I + 1;
+         end if;
+      end loop;
+      return False;
+   end Has_Line;
+
+   ---------------
+   -- Help_Text --
+   ---------------
+
+   function Help_Text (Lines : String) return String is
+      Item : Rose.Command_Signatures.Signature;
+   begin
+      Rose.Command_Signatures.Parse (Metadata (Lines), Item);
+      Check ("the metadata is read", Item.Valid);
+      Output := Null_Unbounded_String;
+      Help.Put_Help (Item);
+      return To_String (Output);
+   end Help_Text;
+
+   --------------
+   -- Metadata --
+   --------------
+
+   function Metadata (Lines : String) return String is
+      Result : String := Lines;
+   begin
+      for Ch of Result loop
+         if Ch = '/' then
+            Ch := Character'Val (10);
+         elsif Ch = '\' then
+            Ch := '/';
+         end if;
+      end loop;
+      return Result;
+   end Metadata;
+
+   ---------
+   -- Put --
+   ---------
+
+   procedure Put (Text : String) is
+   begin
+      Append (Output, Text);
+   end Put;
+
+   --------------
+   -- Put_Line --
+   --------------
+
+   procedure Put_Line (Text : String) is
+   begin
+      Append (Output, Text & Character'Val (10));
+   end Put_Line;
+
+   Header : constant String :=
+              "rose-command 1/name state_test/package Rose.Core.Tests/"
+              & "title Rose tests/version 0.1.0/"
+              & "summary Test \\state, \\cache and \\library./";
+
+begin
+
+   --  state_test's roles, as idle writes them: the package's own two
+   --  roles and a library role.
+
+   declare
+      Text : constant String :=
+               Help_Text
+                 (Header
+                  & "role Streams.Standard_Output/"
+                  & "role Files.Package_State/"
+                  & "role Files.Package_Library/"
+                  & "role Core.Tests_Library/"
+                  & "stream output 0/"
+                  & "member Streams.Standard_Output 0/"
+                  & "cap Package_State Files.Writable_Directory 1/"
+                  & "member Files.Package_State 1/"
+                  & "cap Package_Library Files.Directory 2/"
+                  & "member Files.Package_Library 2/"
+                  & "cap Tests_Library Files.Directory 3/"
+                  & "member Core.Tests_Library 3/"
+                  & "library Core.Tests_Library Rose.Core.Tests/");
+      Files : constant String := Files_Section (Text);
+   begin
+      Ada.Text_IO.Put (Files);
+      Check ("the package and library roles are listed",
+             Files =
+               "Files:" & Character'Val (10)
+             & "  Files.Package_State    "
+             & "//home/package-state/rose-core-tests"
+             & Character'Val (10)
+             & "                         (read as //state, with //cache)"
+             & Character'Val (10)
+             & "  Files.Package_Library  //library/rose-core-tests  "
+             & "(read as //state)"
+             & Character'Val (10)
+             & "  Core.Tests_Library     //library/rose-core-tests"
+             & Character'Val (10));
+   end;
+
+   --  The current directory and named directories come after the
+   --  package's roles and the libraries, whatever order they are
+   --  declared in. The wider column leaves no room for the note on
+   --  Package_Library's line.
+
+   declare
+      Text : constant String :=
+               Help_Text
+                 (Header
+                  & "role Files.Current_Writable_Directory/"
+                  & "role Files.Named_Directories/"
+                  & "role Language.Raven_Library/"
+                  & "role Files.Package_Library/"
+                  & "cap Current_Writable_Directory "
+                  & "Files.Writable_Directory 0/"
+                  & "member Files.Current_Writable_Directory 0/"
+                  & "cap Named_Directories Files.Directory_Names 1/"
+                  & "member Files.Named_Directories 1/"
+                  & "cap Raven_Library Files.Directory 2/"
+                  & "member Language.Raven_Library 2/"
+                  & "library Language.Raven_Library Language.Raven/"
+                  & "cap Package_Library Files.Directory 3/"
+                  & "member Files.Package_Library 3/");
+      Files : constant String := Files_Section (Text);
+   begin
+      Ada.Text_IO.Put (Files);
+      Check ("the roles are listed in their groups",
+             Files =
+               "Files:" & Character'Val (10)
+             & "  Files.Package_Library             "
+             & "//library/rose-core-tests"
+             & Character'Val (10)
+             & "                                    (read as //state)"
+             & Character'Val (10)
+             & "  Language.Raven_Library            //library/language-raven"
+             & Character'Val (10)
+             & "  Files.Current_Writable_Directory  "
+             & "the current directory, writable"
+             & Character'Val (10)
+             & "  Files.Named_Directories           "
+             & "the directories in petal's table, read-only"
+             & Character'Val (10));
+   end;
+
+   --  The other two current-directory roles.
+
+   declare
+      Read_Only : constant String :=
+                    Help_Text
+                      (Header & "role Files.Current_Directory/"
+                       & "cap Current_Directory Files.Directory 0/"
+                       & "member Files.Current_Directory 0/");
+      Fixed     : constant String :=
+                    Help_Text
+                      (Header & "role Files.Current_Fixed_Directory/"
+                       & "cap Current_Fixed_Directory "
+                       & "Files.Fixed_Directory 0/"
+                       & "member Files.Current_Fixed_Directory 0/");
+   begin
+      Check ("Current_Directory is read-only",
+             Has_Line (Read_Only,
+                       "  Files.Current_Directory  "
+                       & "the current directory, read-only"));
+      Check ("Current_Fixed_Directory is fixed",
+             Has_Line (Fixed,
+                       "  Files.Current_Fixed_Directory  "
+                       & "the current directory, fixed"));
+   end;
+
+   --  A command with no role that reaches files has no Files section.
+
+   declare
+      Text : constant String :=
+               Help_Text
+                 (Header & "role Streams.Standard_Output/"
+                  & "stream output 0/"
+                  & "member Streams.Standard_Output 0/");
+   begin
+      Check ("no files, no section", Files_Section (Text) = "");
+      Check ("the usage line is still written",
+             Has_Line (Text, "Usage: state_test"));
+   end;
+
+   if Failures > 0 then
+      Ada.Text_IO.Put_Line (Natural'Image (Failures) & " failed");
+      Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
+   else
+      Ada.Text_IO.Put_Line ("all passed");
+   end if;
+end Test_Command_Help;
