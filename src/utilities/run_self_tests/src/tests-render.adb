@@ -61,12 +61,14 @@ package body Tests.Render is
         .Writable_Directory_Client;
       Name      : String;
       Canonical : Boolean;
-      Input     : Input_Kind)
+      Input     : Input_Kind;
+      Columns   : String := "";
+      Defaults  : String := "")
       return String;
    --  Launch render against Bank, with its standard output the new file
-   --  Name in Directory, write First and Second to it as a list, or text
-   --  that isn't a list, release its writer, and return what the file
-   --  holds then. Raises Invocation_Error if a call fails.
+   --  Name in Directory, Columns and Defaults, write First and Second to
+   --  it as a list, or text that isn't a list, release its writer, and return
+   --  what the file holds then. Raises Invocation_Error if a call fails.
 
    function Run (Bank : Rose.Capabilities.Capability) return Boolean;
    --  The test, with its processes in Bank.
@@ -98,7 +100,9 @@ package body Tests.Render is
         .Writable_Directory_Client;
       Name      : String;
       Canonical : Boolean;
-      Input     : Input_Kind)
+      Input     : Input_Kind;
+      Columns   : String := "";
+      Defaults  : String := "")
       return String
    is
       File     : Rose.Interfaces.Files.Writable_File
@@ -127,6 +131,8 @@ package body Tests.Render is
          Standard_Output => Writes.Get_Write_Cap,
          Clock_Service   => Tests.Registry.Clock,
          Canonical       => Canonical,
+         Columns         => Columns,
+         Default_Columns => Defaults,
          Input           => Taker);
       Stream.Open (Taker);
 
@@ -240,6 +246,35 @@ package body Tests.Render is
       begin
          Check ("the display form", Got, Table ("unknown"));
       end;
+
+      --  Columns chosen by name, in their order (#1403), and a name that
+      --  the records don't have, which render reports instead of the
+      --  table.
+
+      Check ("chosen columns",
+             Rendered (Bank, Directory, "columns", False, A_List,
+                       Columns => "Size, name"),
+             "   size" & "  " & "name" & LF
+             & "    0 B" & "  " & "first" & LF
+             & "1.2 KiB" & "  " & "second" & LF);
+      Check ("an unknown column",
+             Rendered (Bank, Directory, "no-column", False, A_List,
+                       Columns => "name,colour"),
+             "render: the records have no field 'colour'" & LF);
+      Check ("default columns, one the records lack",
+             Rendered (Bank, Directory, "defaults", False, A_List,
+                       Defaults => "name,colour,size"),
+             "name  " & "  " & "   size" & LF
+             & "first " & "  " & "    0 B" & LF
+             & "second" & "  " & "1.2 KiB" & LF);
+      Check ("columns over the defaults",
+             Rendered (Bank, Directory, "both", False, A_List,
+                       Columns => "size", Defaults => "name"),
+             "   size" & LF & "    0 B" & LF & "1.2 KiB" & LF);
+      Check ("columns in the canonical form",
+             Rendered (Bank, Directory, "all-lines", True, A_List,
+                       Columns => "name"),
+             Core_Files.Image (First) & LF & Core_Files.Image (Second) & LF);
 
       Check ("bytes that aren't a list",
              Rendered (Bank, Directory, "text", False, Not_A_List),

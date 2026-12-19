@@ -318,6 +318,23 @@ A carriage return at the end of a line is dropped, other control characters are 
 \item \textbf{Label waits for its next line,} and reads its surface's events only when the line comes, so it sees Ctrl+Alt+W then.
 \end{itemize}
 
+A button in the toolbar runs a command line when it is clicked (\issue{1720}).
+\code{button} draws its label, and sends its line to the petal that started it, which runs it:
+
+\begin{lstlisting}
+petal> toolbar left 96 button Terminal "terminal &" &terminal-button
+\end{lstlisting}
+
+\begin{itemize}
+\item \textbf{The line runs in the background,} so it ends with \code{\&} or \code{\&NAME}.
+Petal refuses any other line from a command, and writes why to the button's output, so a button never reads the console beside the prompt (\adr{0063}, section 8).
+\item \textbf{\code{logout} from a button signs out,} as \code{sign-out} does: the prompt is waiting for a key, and can't be told that its session is over.
+\item \textbf{The button runs in the background too.}
+In the foreground, petal would wait for it to end, and couldn't run its line.
+\item \textbf{Petal runs the line when it is free:} while it runs a line typed at the prompt, the click waits.
+\item \textbf{A button in the start script} sends its line to the start script's petal, which answers it until its last job ends (see Section~\ref{_the_start_script}).
+\end{itemize}
+
 The strip's edge and height are display settings, next to the background's (see Section~\ref{_the_background}):
 
 \begin{longtable}{@{}L{0.27}L{0.27}L{0.40}@{}}
@@ -462,7 +479,7 @@ It is a rose, unless the window under it has chosen a shape: an arrow, a text ba
 
 \begin{itemize}
 \item A user's own background while they are signed in (\issue{1326}).
-\item Toolbar buttons that run a command (\issue{1720}).
+\item Several buttons in one toolbar surface, as a launcher bar (\issue{1720}).
 \item Changing a toolbar surface's width, moving a surface between the toolbar and the windows, and reaching the toolbar from the keyboard (\adr{0058}, open questions).
 \item Display tests with host, nested and QEMU screendumps (\issue{587}).
 \item A way back to text mode from the sign-in page, which keeps every key while the display is locked, and a text prompt for a sign-in page that can't be loaded (\adr{0067}, open questions).

@@ -47,6 +47,7 @@ with Petal.Session;
 with Rose.Command_Signatures.Help;
 with Petal.Stream_Types;
 with Petal.Views;
+with Petal_Interpreter;
 
 package body Petal.Command_Launch is
 
@@ -260,6 +261,14 @@ package body Petal.Command_Launch is
 
    Stage_Outputs : array (1 .. Max_Stages) of Stage_Stream;
    --  What each stage writes to its pipe, once it is bound.
+
+   Max_Chosen_Columns : constant := 200;
+   Chosen_Columns     : String (1 .. Max_Chosen_Columns);
+   Chosen_Length      : Natural := 0;
+   Has_Chosen         : Boolean := False;
+   --  The columns that a pipeline's last word, columns, names for the
+   --  table at the console (#1403), which Run_Pipeline takes off as it
+   --  finds the stages.
 
    Pipeline_Bank      : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
    Have_Pipeline_Bank : Boolean := False;
@@ -1211,6 +1220,15 @@ package body Petal.Command_Launch is
       end if;
    end Handle_Job_End;
 
+   --------------
+   -- Has_Jobs --
+   --------------
+
+   function Has_Jobs return Boolean is
+   begin
+      return not Jobs.Is_Empty;
+   end Has_Jobs;
+
    ------------------------
    -- Interpreter_Result --
    ------------------------
@@ -1288,6 +1306,7 @@ package body Petal.Command_Launch is
 
       Pipe_Input  : Stage_Stream;
       Pipe_Output : Stage_Stream;
+      Console_Records : Stage_Stream;
       --  What the command reads from its input pipe, and writes to its
       --  output pipe.
 
@@ -1450,6 +1469,11 @@ package body Petal.Command_Launch is
       --  Delete the caps that Bind_Network got for the command.
 
       procedure Start_Render;
+
+      function Table_Columns return String;
+      --  The default columns of the records that reach the console, from
+      --  //system/views, or "" for every field (#1403). Render shows them
+      --  unless a pipeline's last word, columns, names others.
       --  Launch render in Render_Bank, and make Output_Cap its writer's
       --  Write cap, as a command's standard output is. Fail if it can't.
 
@@ -2465,6 +2489,10 @@ package body Petal.Command_Launch is
                Standard_Output => Rose.Standard_Streams.Standard_Output,
                Clock_Service   => Clock_Cap,
                Canonical       => False,
+               Columns         =>
+                 (if Stage > 0 and then Is_Last and then Has_Chosen
+                  then Chosen_Columns (1 .. Chosen_Length) else ""),
+               Default_Columns => Table_Columns,
                Input           => Taker);
             Rose.System_Calls.Delete_Cap (Endpoint);
          end;
@@ -2476,6 +2504,33 @@ package body Petal.Command_Launch is
          when Invocation_Error =>
             Fail ("writes records, and render can't be started");
       end Start_Render;
+
+      -------------------
+      -- Table_Columns --
+      -------------------
+
+      function Table_Columns return String is
+         Found : Boolean := False;
+         First : Positive := 1;
+         Last  : Natural := 0;
+      begin
+         declare
+            Table : constant String := Petal.Session.Views;
+         begin
+            if Console_Records.Kind = Record_Stream then
+               Petal.Views.Find_Columns
+                 (Table,
+                  Console_Records.Name (1 .. Console_Records.Length),
+                  Found, First, Last);
+            elsif Console_Records.Kind = Any_Record
+              and then Console_Records.Has_Id
+            then
+               Petal.Views.Find_Columns_Id
+                 (Table, Console_Records.Id, Found, First, Last);
+            end if;
+            return (if Found then Table (First .. Last) else "");
+         end;
+      end Table_Columns;
 
       -------------------
       -- Warn_Unneeded --
@@ -2907,6 +2962,7 @@ package body Petal.Command_Launch is
                   is
                      when Text_Adapter =>
                         Wants_Render := True;
+                        Note (Console_Records, Record_Stream, Name);
                      when Refused =>
                         Fail ("reads " & Name & " records, and the console"
                               & " gives text");
@@ -2975,6 +3031,12 @@ package body Petal.Command_Launch is
               and then Target.Kind = Console_Output
             then
                Wants_Render := True;
+               if Of_T then
+                  Note (Console_Records, Any_Record);
+               else
+                  Note (Console_Records, Record_Stream,
+                        Carried (Item, Argument));
+               end if;
             end if;
          end;
       end loop;
@@ -3021,6 +3083,21 @@ package body Petal.Command_Launch is
             Pipe_Output.Id := File_Id;
          end if;
          Stage_Outputs (Stage) := Pipe_Output;
+      end if;
+
+      --  The records of a generic command that reach the console are
+      --  those it reads, as for a pipe: render's default columns are
+      --  theirs (#1403).
+
+      if not Failed and then Console_Records.Kind = Any_Record then
+         if From_Pipe and then Pipe_Input.Kind = Any_Record then
+            Console_Records := Stage_Outputs (Stage - 1);
+         elsif File_Input > 0
+           and then Petal.Session."=" (File_Result, Petal.Session.List_Found)
+         then
+            Console_Records.Has_Id := True;
+            Console_Records.Id := File_Id;
+         end if;
       end if;
 
       --  A command with a bound reads its records through a view (ADR
@@ -3130,6 +3207,17 @@ package body Petal.Command_Launch is
       if not Failed and then Wants_Render and then Job /= null then
          Fail ("writes records to the console, which a background job"
                & " can't do yet");
+      end if;
+
+      --  columns at the end of a pipeline chooses the columns of the
+      --  table that its last command shows at the console (#1403), so
+      --  the command has to write records there.
+
+      if not Failed and then Stage > 0 and then Is_Last and then Has_Chosen
+        and then not Wants_Render
+      then
+         Fail ("doesn't write a table to the console, so columns has no"
+               & " columns to choose");
       end if;
 
       if not Failed and then Wants_Render then
@@ -3895,6 +3983,18 @@ package body Petal.Command_Launch is
             Failed := True;
          end if;
 
+         --  A command that sends petal lines runs only in the background:
+         --  in the foreground, petal would wait for it, and not answer its
+         --  lines (ADR 0063, section 8; #1720).
+
+         if Job = null
+           and then (for some Role of
+                       Item.Role_Caps (1 .. Item.Role_Cap_Count) =>
+                         Role.Kind = Interpreter_Service_Cap)
+         then
+            Fail ("sends petal lines, so it runs only in the background");
+         end if;
+
          for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
             case Role.Kind is
                when Create_Endpoint_Cap =>
@@ -4045,9 +4145,20 @@ package body Petal.Command_Launch is
                when Surface_Service_Cap =>
 
                   --  Null when the console has no display server, which
-                  --  the command says (#1330).
+                  --  the command says (#1330). A command that petal has
+                  --  refused gets none, so no tile opens for it (#1720).
 
-                  Caps (Role.Cap_Index + 1) := New_Command_Surface;
+                  Caps (Role.Cap_Index + 1) :=
+                    (if Failed then Rose.Capabilities.Null_Capability
+                     else New_Command_Surface);
+               when Interpreter_Service_Cap =>
+
+                  --  Petal's own interpreter, the object that runs only
+                  --  background lines, which a toolbar button sends its
+                  --  line to (ADR 0063, section 8; #1720).
+
+                  Caps (Role.Cap_Index + 1) :=
+                    Petal_Interpreter.Command_Interpreter_Cap;
                when Screen_Service_Cap | Cap_Set_Service_Cap
                   | Replace_Process_Cap
                =>
@@ -4345,6 +4456,7 @@ package body Petal.Command_Launch is
    begin
       Offer ("cancel");
       Offer ("cd");
+      Offer ("columns");
       Offer ("jobs");
       Offer ("logout");
       Offer ("pwd");
@@ -4856,6 +4968,7 @@ package body Petal.Command_Launch is
       function Is_Built_In (Name : String) return Boolean
       is (Name = "cd" or else Name = "pwd" or else Name = "jobs"
           or else Name = "wait" or else Name = "cancel"
+          or else Name = "columns"
           or else Name = "run" or else Name = "sign-out");
 
       procedure Start
@@ -5119,6 +5232,19 @@ package body Petal.Command_Launch is
             Error ("Usage: cancel NAME");
          else
             Cancel_Job (Word_Text (2));
+         end if;
+
+      --  columns is petal's own, and only ends a pipeline (#1403).
+
+      elsif First_Word = "columns" then
+         if Count = 2 and then Word_Text (2) = "--help" then
+            Ada_Text_IO.Put_Line
+              ("Usage: COMMAND | columns FIELD[,FIELD]...");
+            Ada_Text_IO.Put_Line
+              ("Show the fields FIELD, in that order, in the table that "
+               & "COMMAND writes to the console.");
+         else
+            Error ("columns ends a pipeline, as list | columns name,size");
          end if;
 
       --  run is built in: a file's lines are petal's own, run as if typed
@@ -5387,6 +5513,8 @@ package body Petal.Command_Launch is
       --  cd and pwd are petal's own, and change or write its current
       --  directory, not a stream. run runs petal's own lines (#1642).
 
+      Has_Chosen := False;
+
       for Index in 1 .. Stage_Count loop
          declare
             First : constant String :=
@@ -5397,9 +5525,49 @@ package body Petal.Command_Launch is
                Error (First & " can't be part of a pipeline");
                Stage_Count := 0;
                return;
+            elsif First = "columns" and then Index < Stage_Count then
+               Error ("columns can only end a pipeline");
+               Stage_Count := 0;
+               return;
             end if;
          end;
       end loop;
+
+      --  columns, the last word of a pipeline, is petal's own: it names
+      --  the columns of the table that the command before it shows at
+      --  the console, which petal passes to render (#1403). It isn't a
+      --  stage.
+
+      declare
+         Last  : Petal.Command_Lines.Stage_Range renames
+           Stages (Stage_Count);
+         First : constant String :=
+           Lower (Line (Words (Last.First).First .. Words (Last.First).Last));
+      begin
+         if First = "columns" then
+            if Last.Last /= Last.First + 1 then
+               Error ("columns takes one word, the fields to show,"
+                      & " separated by commas, as columns name,size");
+               Stage_Count := 0;
+               return;
+            end if;
+
+            declare
+               Names : constant String :=
+                 Line (Words (Last.Last).First .. Words (Last.Last).Last);
+            begin
+               if Names'Length > Max_Chosen_Columns then
+                  Error ("columns: too many fields");
+                  Stage_Count := 0;
+                  return;
+               end if;
+               Chosen_Length := Names'Length;
+               Chosen_Columns (1 .. Chosen_Length) := Names;
+               Has_Chosen := True;
+               Stage_Count := Stage_Count - 1;
+            end;
+         end if;
+      end;
 
       --  The pipes and the runners go in a bank of their own.
 
@@ -5510,6 +5678,7 @@ package body Petal.Command_Launch is
       end if;
 
       Stage_Count := 0;
+      Has_Chosen := False;
    end Run_Pipeline;
 
    ----------------

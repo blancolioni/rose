@@ -1,0 +1,8 @@
+role Commands.Interpreter_Service : Commands.Interpreter;
+--  The interpreter of the petal that runs the command, for a command that
+--  runs lines in it, such as a toolbar button (ADR 0063, section 8;
+--  #1720). The cap is petal's second object, which runs a line only in
+--  the background, so a command can't read the console beside the front
+--  end, and takes logout as sign-out. Petal serves it while the command
+--  runs: an interactive petal between its front end's lines, and the
+--  petal of a display start script until its last job ends.

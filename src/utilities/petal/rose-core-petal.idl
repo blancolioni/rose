@@ -17,7 +17,10 @@ command Rose.Core.Petal
           runs it with another startup file, and not interactive, for
           the user's display start script (#1327): it runs the file,
           waits for the jobs it started, and completes with no
-          interpreter.
+          interpreter. A command with the Interpreter_Service role, such
+          as a toolbar button, runs a line in petal in the background
+          (#1720): interactive, petal answers it between its front end's
+          lines, and not, while it waits for its jobs.
           """,
        Server      => Petal_Interpreter.Start_Server
 is

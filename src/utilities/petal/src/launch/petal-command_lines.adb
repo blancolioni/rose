@@ -221,6 +221,32 @@ package body Petal.Command_Lines is
       Prefixes.Command := Index;
    end Read_Prefixes;
 
+   ------------------------
+   -- Runs_In_Background --
+   ------------------------
+
+   function Runs_In_Background (Line : String) return Boolean is
+      Words : Word_Array;
+      Count : Natural;
+   begin
+      Split (Line, Words, Count);
+      if Count < 2 then
+         return False;
+      end if;
+
+      --  As petal's Run reads the line: a last word that starts with &,
+      --  unless it was written in quotes.
+
+      declare
+         Last : constant Slice := Words (Count);
+      begin
+         return Last.Last >= Last.First
+           and then Line (Last.First) = '&'
+           and then not (Last.First > Line'First
+                         and then Line (Last.First - 1) = '"');
+      end;
+   end Runs_In_Background;
+
    -----------
    -- Split --
    -----------

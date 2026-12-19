@@ -305,6 +305,9 @@ package body Rose.Command_Signatures is
                              and then Name = "Surface_Service"
                            then Surface_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "Interpreter_Service"
+                           then Interpreter_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Package_State"
                            then Package_State_Cap
                            elsif Key = "cap"

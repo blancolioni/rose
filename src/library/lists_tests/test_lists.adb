@@ -1399,6 +1399,104 @@ begin
                   end loop;
                end if;
             end;
+
+            --  Columns chosen by name (#1403): some, in another order,
+            --  whatever their case and the spaces around them.
+
+            declare
+               function Chosen
+                 (Columns : String;
+                  Lenient : Boolean := False)
+                  return Display.Table;
+               --  The table of the same rows with Columns.
+
+               procedure Refused (Columns : String);
+               --  Check that Columns are refused.
+
+               ------------
+               -- Chosen --
+               ------------
+
+               function Chosen
+                 (Columns : String;
+                  Lenient : Boolean := False)
+                  return Display.Table
+               is
+                  Result : Display.Table;
+                  First  : SE.Storage_Offset := Header + 1;
+                  Size   : SE.Storage_Offset;
+               begin
+                  Result.Start (Bytes (1 .. Header), Columns, Lenient);
+                  while First <= Bytes'Last loop
+                     Size :=
+                       Schema.Record_Length (Bytes (First .. Bytes'Last));
+                     Result.Add (Bytes (First .. First + Size - 1));
+                     First := First + Size;
+                  end loop;
+                  return Result;
+               end Chosen;
+
+               -------------
+               -- Refused --
+               -------------
+
+               procedure Refused (Columns : String) is
+               begin
+                  declare
+                     Table : constant Display.Table := Chosen (Columns);
+                     pragma Unreferenced (Table);
+                  begin
+                     Check (False, "display: columns '" & Columns
+                            & "' (expected Column_Error)");
+                  end;
+               exception
+                  when Display.Column_Error =>
+                     Check (True, "display: columns '" & Columns
+                            & "' are refused");
+               end Refused;
+
+               Part : constant Display.Table := Chosen (" SIZE , name");
+               Both : constant Display.Table := Chosen ("name,name");
+               All_Of : constant Display.Table := Chosen ("  ");
+            begin
+               Check (Part.Line_Count = 3
+                      and then Part.Line (1) = "   size" & "  " & "name"
+                      and then Part.Line (2) = "4.0 KiB" & "  " & "t"
+                      and then Part.Line (3)
+                                 = "  512 B" & "  " & "longer name",
+                      "display: chosen columns, in their order");
+               Check (Both.Line (1) = "name       " & "  " & "name"
+                      and then Both.Line (2) = "t          " & "  " & "t",
+                      "display: a column given twice is shown twice");
+               Check (All_Of.Line (1) = Table.Line (1)
+                      and then All_Of.Line (3) = Table.Line (3),
+                      "display: no columns are all of them");
+
+               Refused ("nope");
+               Refused ("name,");
+               Refused ("name,,size");
+               Refused ("nam");
+
+               --  A record's default columns are lenient: a field that
+               --  the list lacks, or an empty name, is passed over, and
+               --  if none is left, every field is shown.
+
+               declare
+                  Skipped : constant Display.Table :=
+                    Chosen ("size,colour,,name", Lenient => True);
+                  None    : constant Display.Table :=
+                    Chosen ("colour,shade", Lenient => True);
+               begin
+                  Check (Skipped.Line (1) = Part.Line (1)
+                         and then Skipped.Line (3) = Part.Line (3),
+                         "display: lenient columns pass over a missing"
+                         & " field");
+                  Check (None.Line (1) = Table.Line (1)
+                         and then None.Line (2) = Table.Line (2),
+                         "display: lenient columns that are all missing"
+                         & " show every field");
+               end;
+            end;
          end;
       end;
    end;

@@ -19,6 +19,15 @@ package Petal.Views is
    --  stage before it, by name, and from a file, the records that the
    --  list's header names, by type id. Named views aren't chosen yet, so
    --  they are passed over. A line that isn't a view is passed over too.
+   --
+   --  The table also gives the columns that a record's table shows at
+   --  the console by default (#1403), from interfaces/columns.txt, after
+   --  the record's type id:
+   --
+   --     16#714E_68F0_35E0_EF9D# columns Core.Files.File_Info
+   --        name,kind,size,modified
+   --
+   --  on one line, the fields separated by commas, with no spaces.
 
    pragma Pure (Petal.Views);
 
@@ -59,6 +68,26 @@ package Petal.Views is
    --  as the line gives it; it is empty if no line has the id. A record
    --  that is Bound itself has no line, and is No_View here: the caller
    --  knows the bound's own type id, if it needs it.
+
+   procedure Find_Columns
+     (Table  : String;
+      Source : String;
+      Found  : out Boolean;
+      First  : out Positive;
+      Last   : out Natural);
+   --  Look up the default columns of the table of Source's records in
+   --  Table, comparing names without regard to case. If Found, they are
+   --  Table (First .. Last), as render's Columns takes them. The first
+   --  line for Source counts, and a record with none shows every field.
+
+   procedure Find_Columns_Id
+     (Table     : String;
+      Source_Id : Interfaces.Unsigned_64;
+      Found     : out Boolean;
+      First     : out Positive;
+      Last      : out Natural);
+   --  As Find_Columns, for the records whose type id is Source_Id: a
+   --  columns line that starts with that id.
 
    function Is_Id (Word : String) return Boolean;
    --  Word is a type id, as 16#714E_68F0_35E0_EF9D#.

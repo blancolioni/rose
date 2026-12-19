@@ -37,6 +37,20 @@ package body Petal.Views is
 
    generic
       with function Matches
+        (Has_Id : Boolean;
+         Id     : Interfaces.Unsigned_64;
+         Name   : String)
+         return Boolean;
+   procedure Search_Columns
+     (Table : String;
+      Found : out Boolean;
+      First : out Positive;
+      Last  : out Natural);
+   --  Look for the first columns line of Table, "[ID] columns RECORD
+   --  FIELDS", whose id and record Match, and give its fields.
+
+   generic
+      with function Matches
         (Table : String;
          Parts : Line_Parts)
          return Boolean;
@@ -87,6 +101,80 @@ package body Petal.Views is
          Last := Parts.Fields_Last;
       end if;
    end Find;
+
+   ------------------
+   -- Find_Columns --
+   ------------------
+
+   procedure Find_Columns
+     (Table  : String;
+      Source : String;
+      Found  : out Boolean;
+      First  : out Positive;
+      Last   : out Natural)
+   is
+      function Matches
+        (Has_Id : Boolean;
+         Id     : Interfaces.Unsigned_64;
+         Name   : String)
+         return Boolean;
+
+      -------------
+      -- Matches --
+      -------------
+
+      function Matches
+        (Has_Id : Boolean;
+         Id     : Interfaces.Unsigned_64;
+         Name   : String)
+         return Boolean
+      is
+         pragma Unreferenced (Has_Id, Id);
+      begin
+         return Same_Name (Name, Source);
+      end Matches;
+
+      procedure Search_Name is new Search_Columns (Matches);
+   begin
+      Search_Name (Table, Found, First, Last);
+   end Find_Columns;
+
+   ---------------------
+   -- Find_Columns_Id --
+   ---------------------
+
+   procedure Find_Columns_Id
+     (Table     : String;
+      Source_Id : Interfaces.Unsigned_64;
+      Found     : out Boolean;
+      First     : out Positive;
+      Last      : out Natural)
+   is
+      function Matches
+        (Has_Id : Boolean;
+         Id     : Interfaces.Unsigned_64;
+         Name   : String)
+         return Boolean;
+
+      -------------
+      -- Matches --
+      -------------
+
+      function Matches
+        (Has_Id : Boolean;
+         Id     : Interfaces.Unsigned_64;
+         Name   : String)
+         return Boolean
+      is
+         pragma Unreferenced (Name);
+      begin
+         return Has_Id and then Id = Source_Id;
+      end Matches;
+
+      procedure Search_Id is new Search_Columns (Matches);
+   begin
+      Search_Id (Table, Found, First, Last);
+   end Find_Columns_Id;
 
    -------------
    -- Find_Id --
@@ -343,5 +431,99 @@ package body Petal.Views is
          Parts := (others => <>);
       end if;
    end Search;
+
+   --------------------
+   -- Search_Columns --
+   --------------------
+
+   procedure Search_Columns
+     (Table : String;
+      Found : out Boolean;
+      First : out Positive;
+      Last  : out Natural)
+   is
+      Line_First : Positive := Table'First;
+      Line_Last  : Natural;
+
+      procedure Look (Line_Start : Positive; Line_End : Natural);
+      --  Look at the line Table (Line_Start .. Line_End).
+
+      ----------
+      -- Look --
+      ----------
+
+      procedure Look (Line_Start : Positive; Line_End : Natural) is
+         Max_Words : constant := 5;
+         Starts    : array (1 .. Max_Words) of Positive :=
+           (others => Line_Start);
+         Ends      : array (1 .. Max_Words) of Natural := (others => 0);
+         Count     : Natural := 0;
+         Position  : Positive := Line_Start;
+         Base      : Natural := 0;
+         Has_Id    : Boolean := False;
+         Id        : Interfaces.Unsigned_64 := 0;
+
+         function Word (Index : Positive) return String
+         is (Table (Starts (Index) .. Ends (Index)));
+
+      begin
+         while Position <= Line_End and then Count < Max_Words loop
+            if Table (Position) = ' ' then
+               Position := Position + 1;
+            else
+               Count := Count + 1;
+               Starts (Count) := Position;
+               while Position <= Line_End and then Table (Position) /= ' '
+               loop
+                  Position := Position + 1;
+               end loop;
+               Ends (Count) := Position - 1;
+            end if;
+         end loop;
+
+         if Count >= 1 and then Is_Id (Word (1)) then
+            Has_Id := True;
+            Id := Id_Value (Word (1));
+            Base := 1;
+         end if;
+
+         if Count = Base + 3
+           and then Word (Base + 1) = "columns"
+           and then Matches (Has_Id, Id, Word (Base + 2))
+         then
+            Found := True;
+            First := Starts (Base + 3);
+            Last := Ends (Base + 3);
+         end if;
+      end Look;
+
+   begin
+      Found := False;
+      First := 1;
+      Last := 0;
+
+      while Line_First <= Table'Last and then not Found loop
+         Line_Last := Line_First;
+         while Line_Last <= Table'Last
+           and then Table (Line_Last) /= ASCII.LF
+         loop
+            Line_Last := Line_Last + 1;
+         end loop;
+
+         declare
+            Line_End : Natural := Line_Last - 1;
+         begin
+            if Line_End >= Line_First and then Table (Line_End) = ASCII.CR
+            then
+               Line_End := Line_End - 1;
+            end if;
+            if Line_End >= Line_First then
+               Look (Line_First, Line_End);
+            end if;
+         end;
+
+         Line_First := Line_Last + 1;
+      end loop;
+   end Search_Columns;
 
 end Petal.Views;

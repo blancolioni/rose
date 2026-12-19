@@ -39,6 +39,12 @@ package Petal.Command_Lines is
        and then not Is_Quoted (Line, Word));
    --  True if Word is the | that separates the stages of a pipeline.
 
+   function Runs_In_Background (Line : String) return Boolean;
+   --  True if Line runs a job in the background: its last word is an
+   --  unquoted &, or &NAME, and a word comes before it (#142). Petal runs
+   --  only such a line for a command with the Interpreter_Service role
+   --  (ADR 0063, section 8; #1720).
+
    function Last_Segment (Word : String) return String;
    --  The name that a file takes from Word, the path or URI of its source,
    --  when it is made in a directory (#1384): what comes after the last

@@ -154,6 +154,7 @@ function Head (Items : list of T; Count : Natural) return list of T;
 - **As built (#1343), the mapping is matched by field name.** Petal passes the view's fields as `//system/views` lists them, as `Moment => Modified`, in the bound's hidden view argument, and the operation's generated code matches them against the header of the list it reads (`Rose.Lists.Any.Views`). Petal doesn't compile the view against the producer's header, so the positions come from the list itself, and a path the header lacks gives the field's default, as above.
 - **Petal gives the default view in a pipeline** (#1343): the records of the stage before the operation are its `T`, and the operation writes them on to the stage after it.
 - **And to a list file** (#1743): for an operation that reads a file, petal reads the type id in the list's header, and finds the default view whose source has that id. `//system/views` gives each view's line after its source's type id, which `scripts/make-views-table` takes from `interfaces/endpoint-ids.txt`. A generic command that reads a file tells the stage after it the file's record the same way, so `sort name notes.list | since 2026-12-01` has its view. A file that isn't a list is an error at the prompt. Choosing a named view is a follow-up.
+- **`//system/views` also gives records' default columns** (#1403): a line `ID columns RECORD FIELDS` for each record in `interfaces/columns.txt`, which petal passes to render for a table at the console (ADR 0049, section 6). Columns are only the display's: they don't narrow the records, so a file or a command after a `|` still gets every field.
 - **As built, `Dated` is `Core.Dates.Dated`, and its field is `Moment`,** not section 1's `At`, which is an Ada reserved word. It has an interface of its own, not `Core.Units`, because the kernel target compiles `Core.Units` and has no records. `Core.Dates` also declares the default view of `Core.Files.File_Info` as `Dated`, by `Modified`.
 - **The operation reads elements through the mapping,** in its generated code. It needs nothing compiled for `File_Info`.
 - **Evolution falls out of it.** A producer that has appended fields has a longer schema, and the mapping skips the new ones. A producer that lacks a field the view names gives the field's default.
@@ -234,6 +235,7 @@ The options in each section are the alternatives considered there. One more:
 - **Defaults.** Whether a default can name another field, such as `Modified := Created`.
 - **Whether the header is sent again after a restore.** Section 7 gives its encoding.
 - **More than one bound,** as `T as Dated and Location`, for an operation that needs two meanings.
+- **Narrowing records.** `columns` chooses a table's columns at the console only (#1403). A command, or a view, that narrows the records themselves, for a file or for JSON lines, would be a follow-up.
 
 ## Follow-up work
 

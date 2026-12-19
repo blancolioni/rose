@@ -149,8 +149,8 @@ package Rose.Command_Signatures is
       Status_Service_Cap, Resolver_Service_Cap, Http_Service_Cap,
       System_Statistics_Service_Cap, Session_Observer_Service_Cap,
       User_Observer_Service_Cap,
-      Window_Service_Cap, Surface_Service_Cap, Library_Role_Cap,
-      Other_Role_Cap);
+      Window_Service_Cap, Surface_Service_Cap, Interpreter_Service_Cap,
+      Library_Role_Cap, Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
    --  makes below its own for each command (ADR 0025, #517), the screen
@@ -177,7 +177,9 @@ package Rose.Command_Signatures is
    --  Window_Service role, or the null cap when there is none (#1270), a
    --  surface of the display server that petal opens for the command for
    --  the Surface_Service role, or the null cap when there is no display
-   --  server (#1330), the shell's current directory, narrowed to the
+   --  server (#1330), petal's own interpreter, the object that runs only
+   --  background lines, for the Interpreter_Service role (ADR 0063,
+   --  section 8; #1720), the shell's current directory, narrowed to the
    --  role's view, for the three current-directory roles (ADR 0045,
    --  section 2), the package's directory in home/package-state for the
    --  Package_State role (ADR 0040) and in the library for the

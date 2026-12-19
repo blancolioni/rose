@@ -152,6 +152,7 @@ ping               bin      save
 dial               bin      save
 label              bin      save
 tick               bin      save
+button             bin      save
 notes              bin      save
 user               bin      save
 auth               bin      save
