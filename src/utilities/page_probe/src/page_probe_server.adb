@@ -15,7 +15,7 @@ package body Page_Probe_Server is
 
    use type Ada.Streams.Stream_Element;
    use type Ada.Streams.Stream_Element_Offset;
-   use type Rose.Words.Word_32;
+   use Rose.Words;
 
    Page_Size   : constant := 4096;
    Chunk_Pages : constant := 1024;

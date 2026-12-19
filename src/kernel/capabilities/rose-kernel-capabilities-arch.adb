@@ -45,12 +45,12 @@ package body Rose.Kernel.Capabilities.Arch is
 
       procedure Log
         (Port  : Word_16;
-         Value : Word_32;
+         Value : Word;
          Force : Boolean := False);
 
       procedure Log_Error
         (Port    : Word_16;
-         Value   : Word_32;
+         Value   : Word;
          Message : String);
 
       --------------------
@@ -67,7 +67,7 @@ package body Rose.Kernel.Capabilities.Arch is
            or else (Port_In
                     and then not Params.Control.Flags (Writable_Buffer))
          then
-            Log_Error (First_Port, Word_32 (Length), "bad block transfer");
+            Log_Error (First_Port, Word (Length), "bad block transfer");
             Rose.Kernel.Processes.Return_Error (Params, Request_Error);
             return;
          end if;
@@ -145,7 +145,7 @@ package body Rose.Kernel.Capabilities.Arch is
 
       procedure Log
         (Port  : Word_16;
-         Value : Word_32;
+         Value : Word;
          Force : Boolean := False)
       is
          use Rose.Boot.Console;
@@ -165,7 +165,7 @@ package body Rose.Kernel.Capabilities.Arch is
             when Data_16 =>
                Put (Word_16 (Value));
             when Data_32 =>
-               Put (Value);
+               Put (Word_32 (Value));
             when Data_64 =>
                Put ("64-bit port not available");
             end case;
@@ -179,7 +179,7 @@ package body Rose.Kernel.Capabilities.Arch is
 
       procedure Log_Error
         (Port    : Word_16;
-         Value   : Word_32;
+         Value   : Word;
          Message : String)
       is
       begin
@@ -237,7 +237,7 @@ package body Rose.Kernel.Capabilities.Arch is
             when Data_32 =>
                Rose.Arch.Port_Out_32
                  (Port  => First_Port,
-                  Value => Value);
+                  Value => Word_32 (Value));
             when Data_64 =>
                null;
          end case;
@@ -277,10 +277,10 @@ package body Rose.Kernel.Capabilities.Arch is
                      declare
                         Ports  : Word := Params.Data (Index);
                         Data   : constant array (1 .. 4) of Word_32 :=
-                                   (Params.Data (Index + 1),
-                                    Params.Data (Index + 2),
-                                    Params.Data (Index + 3),
-                                    Params.Data (Index + 4));
+                                   (Word_32 (Params.Data (Index + 1)),
+                                    Word_32 (Params.Data (Index + 2)),
+                                    Word_32 (Params.Data (Index + 3)),
+                                    Word_32 (Params.Data (Index + 4)));
                         Offset : Word_16;
                      begin
 
@@ -291,7 +291,8 @@ package body Rose.Kernel.Capabilities.Arch is
                            if Offset < 255
                              and then First_Port + Offset < Last_Port
                            then
-                              Log (First_Port + Offset, Data (I));
+                              Log (First_Port + Offset,
+                                   Word (Data (I)));
                               Rose.Arch.Port_Out_32
                                 (Port  => First_Port + Offset,
                                  Value => Data (I));

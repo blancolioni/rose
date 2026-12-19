@@ -3100,7 +3100,7 @@ package body Rose.Kernel.Processes is
       Next     : out Rose.Words.Word)
    is
       use Rose.Cap_Readings;
-      use type Rose.Words.Word_32;
+      use type Rose.Words.Word;
       package Layouts renames Rose.Capabilities.Layout;
 
       Table : Cap_Tables.Cap_Table renames Entry_Of (Pid).Caps;
@@ -3221,7 +3221,7 @@ package body Rose.Kernel.Processes is
       Next     : out Rose.Words.Word)
    is
       use Rose.Process_Readings;
-      use type Rose.Words.Word_32;
+      use type Rose.Words.Word;
       Now   : constant Rose.Words.Word_64 := Current_Tick;
       Start : constant Process_Id :=
                 (if First < 1 then 1
@@ -4810,7 +4810,7 @@ package body Rose.Kernel.Processes is
    begin
       Proc.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP => Address);
+          (Start_EIP => Rose.Words.Word_32 (Address));
       Set_Current_State (Process, Ready);
       Rose.Kernel.Processes.Queue.Queue_Process (Process);
    end Start_Process;
@@ -4940,6 +4940,21 @@ package body Rose.Kernel.Processes is
          Fail ("a message is queued");
          return;
       end if;
+
+      --  The buffers of Old_Pid's deferred calls move to New_Pid's slots
+      --  of the same index (#878), which have to be free. New_Pid's only
+      --  call so far was its launch, which it has answered.
+
+      for Slot in Shared_Page_Index loop
+         if (Old_Entry.Shared_Pages (Slot).Pid /= Null_Process_Id
+             or else Old_Entry.Shared_Pages (Slot).Held)
+           and then (New_Entry.Shared_Pages (Slot).Pid /= Null_Process_Id
+                     or else New_Entry.Shared_Pages (Slot).Held)
+         then
+            Fail ("the new process's shared slots are in use");
+            return;
+         end if;
+      end loop;
 
       for I in Registered_Endpoint_Index loop
          if Old_Entry.Endpoints (I).Endpoint /= 0 then
@@ -5191,6 +5206,47 @@ package body Rose.Kernel.Processes is
             end loop;
          end;
       end;
+
+      --  Each buffer that Old_Pid maps for a call it hasn't answered is
+      --  mapped at the same page in New_Pid, which answers the call now,
+      --  and the slot there is recorded against the same caller. Every
+      --  process's slots are at the same pages, so the buffer address in
+      --  the call's record is right in New_Pid too. A held slot (#1076)
+      --  maps the process's own page, which New_Pid's slot does already,
+      --  and moves with the reply cap that will free it (ADR 0032, #878).
+
+      for Slot in Shared_Page_Index loop
+         declare
+            Rec : constant Shared_Page_Record :=
+                    Old_Entry.Shared_Pages (Slot);
+            Page : constant Virtual_Page_Address :=
+                     New_Entry.Page_Ranges (Invocation_Range_Index).Base
+                     + Virtual_Page_Address (Slot) - 1;
+         begin
+            if Rec.Held then
+               New_Entry.Shared_Pages (Slot) := Rec;
+               New_Entry.Shared_Pages (Slot).Page := Page;
+               Old_Entry.Shared_Pages (Slot) :=
+                 (Page => Rec.Page, Pid => Null_Process_Id, others => <>);
+            elsif Rec.Pid /= Null_Process_Id then
+               Map_Page
+                 (Pid           => New_Pid,
+                  Virtual_Page  => Page,
+                  Physical_Page => Mapped_Physical_Page (Old_Pid, Rec.Page),
+                  Readable      => True,
+                  Writable      =>
+                    Entry_Of (Rec.Pid).Current_Params.Control.Flags
+                      (Rose.Invocation.Writable_Buffer),
+                  Executable    => False,
+                  User          => True);
+               New_Entry.Shared_Pages (Slot) :=
+                 (Page => Page, Pid => Rec.Pid, others => <>);
+               Restore_Slot (Old_Pid, Rec.Page);
+               Old_Entry.Shared_Pages (Slot) :=
+                 (Page => Rec.Page, Pid => Null_Process_Id, others => <>);
+            end if;
+         end;
+      end loop;
 
       New_Entry.Signals := New_Entry.Signals or Old_Entry.Signals;
       Old_Entry.Signals := 0;

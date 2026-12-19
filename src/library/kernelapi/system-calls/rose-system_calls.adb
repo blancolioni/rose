@@ -1189,8 +1189,8 @@ package body Rose.System_Calls is
       use Rose.Words;
    begin
       if Default_32_Bit then
-         Send_Native_Word (Params, Word_32 (Value mod 2 ** 32));
-         Send_Native_Word (Params, Word_32 (Value / 2 ** 32));
+         Send_Native_Word (Params, Word (Value mod 2 ** 32));
+         Send_Native_Word (Params, Word (Value / 2 ** 32));
       else
          Send_Native_Word (Params, Rose.Words.Word (Value));
       end if;
@@ -1220,7 +1220,8 @@ package body Rose.System_Calls is
               Params.Control.Last_Sent_Word + 1;
          end if;
 
-         Params.Data (Params.Control.Last_Sent_Word) := Value;
+         Params.Data (Params.Control.Last_Sent_Word) :=
+           Rose.Words.Word (Value);
       else
          Send_Word (Params, Rose.Words.Word_64 (Value));
       end if;

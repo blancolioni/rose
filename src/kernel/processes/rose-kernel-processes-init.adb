@@ -196,7 +196,7 @@ package body Rose.Kernel.Processes.Init is
 
       Current_Process.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP       => To_Word (Idle'Address),
+          (Start_EIP       => Rose.Words.Word_32 (To_Word (Idle'Address)),
            Privilege_Level => 0,
            Start_PSW       => 16#1200#,
            Code_Segment    => 16#08#,
@@ -426,11 +426,11 @@ package body Rose.Kernel.Processes.Init is
                   Launch_Params.Data (Word_Index) :=
                     Rose.Words.Word (Virt_Page);
                   Launch_Params.Data (Word_Index + 1) :=
-                    Rose.Words.Word (Virt_Page)
-                    + Rose.Words.Word
-                    (Align_Up_To_Page_Boundary
-                       (Rose.Addresses.Physical_Address (Memory_Size)))
-                      / Virtual_Page_Bytes;
+                    Rose.Words.Word
+                      (Rose.Addresses.Physical_Address (Virt_Page)
+                       + Align_Up_To_Page_Boundary
+                           (Rose.Addresses.Physical_Address (Memory_Size))
+                         / Virtual_Page_Bytes);
 
                   if Executable then
                      Proc.Code_Page := Phys_Page;

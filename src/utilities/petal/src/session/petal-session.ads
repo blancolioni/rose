@@ -281,6 +281,20 @@ package Petal.Session is
    --  Not_Readable if Path isn't an ordinary file that petal can open,
    --  as a special file or a scheme's isn't. Id is 0 unless List_Found.
 
+   procedure Set_Names_Server
+     (Admin : Rose.Capabilities.Capability;
+      Names : Rose.Capabilities.Capability);
+   --  Keep the caps of the session's names server (#1396): Admin, its
+   --  Directory_Names_Admin, and Names, its Directory_Names, which
+   --  commands with the Files.Named_Directories role are given. Name each
+   --  directory of the table there, read-only, as a Directory interface
+   --  (ADR 0045, section 3), and name there each directory that is added
+   --  to the table later. A name that the server refuses is reported.
+
+   function Names_Server return Rose.Capabilities.Capability;
+   --  The Directory_Names cap that Set_Names_Server kept, or null if
+   --  there is no names server yet. It is the session's: don't delete it.
+
    function Views return String;
    --  The text of //system/views, the views that the interfaces declare
    --  (ADR 0048, section 5; #1343), which is read the first time it is

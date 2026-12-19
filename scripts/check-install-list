@@ -5,7 +5,8 @@ usage: check-install-list LIST INSTALLER_ADS DRIVERS UTILITIES LIBRARY
 
 LIST is src/servers/restore/install.list, which the build copies to
 /rose/install/list, and restore-install reads. INSTALLER_ADS is
-restore-installer.ads, whose Install_Flag type gives the flags' names.
+restore-installer.ads, whose Install_Flag type gives the flags' names,
+and whose Max_List_Size is the biggest list that restore-install reads.
 DRIVERS, UTILITIES and LIBRARY are the top Makefile's lists, each one
 argument.
 
@@ -39,11 +40,23 @@ def flag_names(ads_path):
     return {n for n in names if n and n != "is_driver"}
 
 
+def max_list_size(ads_path):
+    with open(ads_path, encoding="utf-8") as f:
+        text = f.read()
+    match = re.search(
+        r"Max_List_Size\s*:\s*constant\s*:=\s*(\d+)(?:\s*\*\s*(\d+))?\s*;",
+        text)
+    if not match:
+        sys.exit(f"check-install-list: {ads_path}: no Max_List_Size")
+    return int(match.group(1)) * int(match.group(2) or 1)
+
+
 def main():
     if len(sys.argv) != 6:
         sys.exit(__doc__.strip().splitlines()[2])
     list_path, ads_path, drivers, utilities, library = sys.argv[1:]
     flags = flag_names(ads_path)
+    limit = max_list_size(ads_path)
     expected = {name: "drivers" for name in drivers.split()}
     expected.update({name: "bin" for name in utilities.split()})
     expected.update({name: "library" for name in library.split()})
@@ -55,7 +68,14 @@ def main():
         problems.append(f"check-install-list: {list_path}:{number}: {text}")
 
     with open(list_path, encoding="utf-8") as f:
-        lines = f.read().split("\n")
+        text = f.read()
+    lines = text.split("\n")
+
+    size = len(text.encode("utf-8"))
+    if size > limit:
+        problems.append(
+            f"check-install-list: {list_path}: {size} bytes, more than "
+            f"the {limit} (Max_List_Size) that restore-install reads")
 
     for number, line in enumerate(lines, 1):
         if len(line) > MAX_LINE:

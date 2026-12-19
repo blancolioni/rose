@@ -330,6 +330,9 @@ package body Rose.Command_Signatures is
                            elsif Key = "cap"
                              and then Name = "Current_Writable_Directory"
                            then Current_Writable_Directory_Cap
+                           elsif Key = "cap"
+                             and then Name = "Named_Directories"
+                           then Named_Directories_Cap
                            else Other_Role_Cap);
                      end;
                   end;

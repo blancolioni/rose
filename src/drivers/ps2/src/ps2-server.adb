@@ -1,4 +1,5 @@
 with Rose.Invocation;
+with Rose.Keyboard_Layouts;
 with Rose.Keys;
 with Rose.Server;
 with Rose.System_Calls;
@@ -13,7 +14,7 @@ with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Devices.Port_IO;
 
 with Mouse_Packets;
-with PS2.Key_Codes;
+with Scan_Codes;
 
 package body PS2.Server is
 
@@ -88,6 +89,11 @@ package body PS2.Server is
    Pointer_Listener      : Rose.Interfaces.Devices.Pointer_Listener.Client
      .Pointer_Listener_Client;
    --  The same for the mouse.
+
+   Keys     : Scan_Codes.Decoder;
+   Keyboard : Rose.Keyboard_Layouts.Keyboard_State;
+   --  The keyboard's bytes become keys at positions, and the layout
+   --  turns those into the keys they type (#1777).
 
    Mouse_Present : Boolean := False;
    Decoder       : Mouse_Packets.Decoder;
@@ -251,18 +257,27 @@ package body PS2.Server is
                end if;
             else
                declare
-                  Result : PS2.Key_Codes.Key_Press_Array (1 .. 4);
-                  Last   : Natural;
+                  Complete : Boolean;
+                  Position : Rose.Keyboard_Layouts.Key_Position;
+                  Pressed  : Boolean;
+                  Result   : Rose.Keyboard_Layouts.Key_Press_Array (1 .. 4);
+                  Last     : Natural := 0;
                begin
 
                   --  The keyboard gives keys, each with its modifiers in
                   --  one word (Rose.Keys.Pack). The console's line
                   --  discipline echoes them (#397, #454, #734).
 
-                  PS2.Key_Codes.Handle_Key
-                    (Scan_Code => Value,
-                     Result    => Result,
-                     Last      => Last);
+                  Scan_Codes.Put (Keys, Value, Complete, Position, Pressed);
+
+                  if Complete then
+                     Rose.Keyboard_Layouts.Handle_Key
+                       (State    => Keyboard,
+                        Position => Position,
+                        Pressed  => Pressed,
+                        Result   => Result,
+                        Last     => Last);
+                  end if;
 
                   if Have_Listener then
                      for Press of Result (1 .. Last) loop

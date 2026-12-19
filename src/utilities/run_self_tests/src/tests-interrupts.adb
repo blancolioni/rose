@@ -22,7 +22,7 @@ package body Tests.Interrupts is
    use type System.Address;
    use type System.Storage_Elements.Storage_Count;
    use type Rose.Capabilities.Capability;
-   use type Rose.Words.Word_32;
+   use Rose.Words;
 
    package Probes renames Rose.Interfaces.Processes.Interrupt_Probe.Client;
 

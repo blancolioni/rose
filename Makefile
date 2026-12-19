@@ -11,7 +11,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe
+DRIVERS=command ps2 input exec file records directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
@@ -330,11 +330,13 @@ test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
 	    && ./build/test_page_maps
 
-# The tests of the PS/2 mouse's packet decoder (#588), built and run on
+# The tests of the PS/2 mouse's packet decoder (#588), and of the
+# keyboard's scan codes and the keyboard layout (#1777), built and run on
 # the host, in a few seconds.  CI runs them.
 test-ps2:
 	cd src/drivers/ps2/tests && gprbuild -q -P mouse_packets_tests.gpr \
-	    && ./build/test_mouse_packets
+	    && ./build/test_mouse_packets \
+	    && gprbuild -q -P scan_codes_tests.gpr && ./build/test_scan_codes
 
 # The tests of the network server's protocol code: Ethernet, ARP and IPv4
 # (#296), built and run on the host, in a few seconds.  CI runs them.

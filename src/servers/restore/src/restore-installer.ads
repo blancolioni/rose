@@ -2,6 +2,11 @@ with Rose.Interfaces.Files.File_System.Client;
 
 package Restore.Installer is
 
+   Max_List_Size : constant := 64 * 1024;
+   --  The biggest install list (#1100) that restore-install reads, in
+   --  bytes. A program's line is about 50 bytes. check-install-list reads
+   --  this, and fails the build when the list is bigger (#1810).
+
    type Install_Action is (Launch, Save, Copy);
    --  Copy is for a file of the library (ADR 0050), which init copies
    --  to the same path in the library directory. Its only flag is
@@ -59,11 +64,12 @@ package Restore.Installer is
    --  updated, only by a test install, with self-tests on the kernel's
    --  command line (#1009). It comes after init's bits, so they don't
    --  move.
-   --  Requires_Input_Controller: the program is given the ps2 driver's
-   --  Input_Controller after its own caps, the keyboard and the mouse in
-   --  one cap, as the screen driver is (#588). Provides_Keyboard_Interface
-   --  is the program that publishes it; the others that read the
-   --  keyboard are given its Event_Source ancestor. A program has at most
+   --  Requires_Input_Controller: the program is given the
+   --  Input_Controller of the last program installed with
+   --  Provides_Keyboard_Interface after its own caps, the keyboard and
+   --  the mouse in one cap, as the screen driver is (#588). ps2 provides
+   --  it, then input, which requires ps2's (#1777); the others that read
+   --  the keyboard are given its Event_Source ancestor. A program has at most
    --  one of the Requires_ flags that give a cap.
    --  In the install list, /rose/install/list (#1100), a flag is named
    --  by its name in lower case, apart from Is_Driver, which the

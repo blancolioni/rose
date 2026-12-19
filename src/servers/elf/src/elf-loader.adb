@@ -175,7 +175,7 @@ package body Elf.Loader is
          return;
       end if;
 
-      Start := Header.E_Entry;
+      Start := Rose.Words.Word (Header.E_Entry);
       Scan_Program_Headers
         (Bank, Image, Base, Process, Header, Image_Size, Success);
       if not Success then
@@ -254,7 +254,7 @@ package body Elf.Loader is
       use Elf.Format;
       Segment_Base  : Rose.Objects.Object_Id;
       Segment_Bound : Rose.Objects.Object_Id;
-      Virtual_Bound : constant Word := V_Address + Memory_Size;
+      Virtual_Bound : constant Word := Word (V_Address + Memory_Size);
       Page_Bound    : constant Word :=
                         (Virtual_Bound + Rose.Limits.Page_Size - 1)
                         / Rose.Limits.Page_Size;
@@ -286,10 +286,10 @@ package body Elf.Loader is
             if not Writable then
                Add_Segment
                  (Item          => Process,
-                  Virtual_Base  => V_Address / Rose.Limits.Page_Size,
+                  Virtual_Base  => Word (V_Address / Rose.Limits.Page_Size),
                   Virtual_Bound => Page_Bound,
                   Region        => Image_Region,
-                  Region_Offset => File_Offset,
+                  Region_Offset => Word (File_Offset),
                   Flags         => Flags);
                if Rose.Interfaces.Processes.Process.Client.Has_Error then
                   Rose.Console_IO.Put_Line ("elf: segment refused");
@@ -338,7 +338,7 @@ package body Elf.Loader is
 
                   Hand_Over
                     (Process       => Process,
-                     Virtual_Base  => V_Address / Rose.Limits.Page_Size,
+                     Virtual_Base  => Word (V_Address / Rose.Limits.Page_Size),
                      Virtual_Bound => Page_Bound,
                      Region        => Region,
                      Flags         => Flags,

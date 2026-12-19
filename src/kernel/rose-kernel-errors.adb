@@ -47,7 +47,7 @@ package body Rose.Kernel.Errors is
      (IP : Rose.Words.Word)
    is
    begin
-      Fatal ("divide by zero exception", IP);
+      Fatal ("divide by zero exception", Word_32 (IP));
    end Handle_Divide_By_Zero;
 
    -------------------------

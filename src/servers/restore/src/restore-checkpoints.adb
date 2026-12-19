@@ -24,8 +24,7 @@ package body Restore.Checkpoints is
 
    use System.Storage_Elements;
    use Rose.Interfaces.Checkpoints.Log_Reader.Client;
-   use type Rose.Words.Word_32;
-   use type Rose.Words.Word_64;
+   use Rose.Words;
    use type Rose.Capabilities.Capability;
 
    Page_Size : constant := Rose.Limits.Page_Size;
@@ -832,10 +831,10 @@ package body Restore.Checkpoints is
                         Restore_Segment
                           (Item          => Mem,
                            Mem_Pid       => Natural (Mem_Process.Mem_Pid),
-                           Base          => Segment.Base,
-                           Bound         => Segment.Bound,
-                           Limit         => Segment.Limit,
-                           Flags         => Segment.Flags,
+                           Base          => Rose.Words.Word (Segment.Base),
+                           Bound         => Rose.Words.Word (Segment.Bound),
+                           Limit         => Rose.Words.Word (Segment.Limit),
+                           Flags         => Rose.Words.Word (Segment.Flags),
                            Region        =>
                              (if Is_Private
                               then Rose.Interfaces.Storage.Region.Client
@@ -851,10 +850,10 @@ package body Restore.Checkpoints is
                      Restore_Zero_Segment
                        (Item    => Mem,
                         Mem_Pid => Natural (Mem_Process.Mem_Pid),
-                        Base    => Segment.Base,
-                        Bound   => Segment.Bound,
-                        Limit   => Segment.Limit,
-                        Flags   => Segment.Flags);
+                        Base    => Rose.Words.Word (Segment.Base),
+                        Bound   => Rose.Words.Word (Segment.Bound),
+                        Limit   => Rose.Words.Word (Segment.Limit),
+                        Flags   => Rose.Words.Word (Segment.Flags));
                   end if;
 
                   --  Mem refuses a segment that overlaps another (#970),

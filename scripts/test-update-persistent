@@ -17,7 +17,9 @@
 #      as test-screen does, so that the screen driver holds the
 #      framebuffer and the keyboard;
 #   2. boots from the disk's first entry, with the framebuffer, signs in
-#      on login's page, and stops once a checkpoint has the session;
+#      on login's page, starts cat on the console, which waits in the
+#      console's Read with a buffer, moves back to the display, and stops
+#      once a checkpoint has the session;
 #   3. updates the disk from ISO_B, with the framebuffer. The update has
 #      to replace each of the processes in Replaced, which the kernel's
 #      log says: with the framebuffer, restore's own lines are only on the
@@ -27,8 +29,10 @@
 #      of the session shows, and take the password from the keyboard,
 #      which reaches it through the ps2 driver's caps to the old
 #      version's listeners; then Ctrl+Alt+D moves the console onto the
-#      screen, and a command typed there has to be drawn, which the new
-#      version of surface-console does.
+#      screen. A line typed there has to reach cat, whose Read the new
+#      version of surface-console answers, into the buffer that the kernel
+#      moved to it (#878); and a command typed after cat has to be drawn,
+#      which the new version does.
 #
 # It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -104,6 +108,19 @@ echo "Booting from the disk, for a checkpoint of the session"
 start_qemu
 choose_entry 0
 log_in
+
+# cat waits in surface-console's Read, with a buffer, through the
+# checkpoint and the update, so that the update has to move the call and
+# its buffer to the new version (#878). The display comes back before the
+# checkpoint, so that the restore shows the lock page on it.
+echo "Starting cat on the console"
+monitor "sendkey ctrl-alt-d"
+wait_for "petal>" 30 || fail "the console has no prompt"
+type_text "cat
+"
+sleep 3
+monitor "sendkey ctrl-alt-d"
+sleep 2
 wait_for_checkpoint 180 || fail "no checkpoint after signing in"
 # "Leaving checkpoint" comes before the log commits the checkpoint,
 # which says nothing when it has: stopped at once, QEMU can lose it,
@@ -145,6 +162,18 @@ mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: off\$" 30 "$mark" \
     || fail "the console didn't move off the display server"
+
+# The line is drawn twice: as it is typed, and as cat writes it back.
+type_text "moved read
+"
+waited=0
+while [ "$(screen | grep -c "^moved read")" -lt 2 ]; do
+    [ $waited -lt 30 ] || fail "cat's Read didn't move to the new version"
+    sleep 1
+    waited=$((waited + 1))
+done
+monitor "sendkey ctrl-d"
+sleep 2
 type_text "echo up""dated
 "
 wait_for "^updated" 30 || fail "the console on the new screen driver"

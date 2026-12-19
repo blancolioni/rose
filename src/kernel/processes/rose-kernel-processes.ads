@@ -770,9 +770,14 @@ package Rose.Kernel.Processes is
    --  Old_Pid wait for New_Pid, and go on waiting until Release_Calls.
    --  New_Pid's caps to mem's objects for it, whose identifier comes from
    --  its object id, take the identifier of the object id it takes.
-   --  Success is False, and nothing changes, if Old_Pid's calls are not
-   --  held, New_Pid lacks one of Old_Pid's endpoints, a message is queued
-   --  for Old_Pid, or New_Pid has no room for the endpoints or the caps.
+   --  The buffers of the calls that Old_Pid has received and not
+   --  answered move to New_Pid's shared slots of the same index, which
+   --  are at the same pages, so that New_Pid answers into them (ADR
+   --  0032, #878). Success is False, and nothing changes, if Old_Pid's
+   --  calls are not held, New_Pid lacks one of Old_Pid's endpoints, a
+   --  message is queued for Old_Pid, one of the shared slots that
+   --  Old_Pid's buffers would move to is in use, or New_Pid has no
+   --  room for the endpoints or the caps.
 
    function Handover_In_Progress return Boolean;
    --  True if any process has its calls held or is retired. A hold on

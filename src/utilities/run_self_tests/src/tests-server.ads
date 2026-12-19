@@ -7,4 +7,12 @@ package Tests.Server is
    --  first cap set for an endpoint is the one found; and objects removed
    --  from a second table are gone while the others stay.
 
+   function Endpoint_Limit_Test return Boolean;
+   --  A process can register more than 64 endpoints (#1199): this one
+   --  makes 70 more, and a probe's call through the last of them
+   --  reaches it and gets its reply. The endpoints stay registered
+   --  until the process ends, so the test leaves room for the tests
+   --  after it. Skipped without the Create_Endpoint cap, as when
+   --  petal runs it.
+
 end Tests.Server;

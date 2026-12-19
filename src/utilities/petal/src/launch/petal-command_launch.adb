@@ -7,6 +7,7 @@ with Interfaces;
 
 with Ada_Text_IO;
 
+with Rose.Core.Names_Client;
 with Rose.Core.Pipe_Client;
 with Rose.Core.Prompt_Client;
 with Rose.Core.Render_Client;
@@ -163,6 +164,14 @@ package body Petal.Command_Launch is
      Rose.Capabilities.Null_Capability;
    --  The console's Window_Opener for the session, for the Window_Service
    --  role (#1270), or null.
+
+   function Names_Service return Rose.Capabilities.Capability;
+   --  The Directory_Names cap of the session's names server, for the
+   --  Files.Named_Directories role (ADR 0045, section 3; #1396), or null
+   --  if petal can't start one. Petal starts it the first time, in its
+   --  own bank, which keeps it for the rest of the session, saved and
+   --  restored with petal, and names every directory of its table there
+   --  (Petal.Session.Set_Names_Server).
 
    Opener : Rose.Interfaces.Screens.Toolbar_Opener.Client
      .Toolbar_Opener_Client;
@@ -4162,6 +4171,18 @@ package body Petal.Command_Launch is
                              & " directory, which is fixed");
                      end if;
                   end;
+               when Named_Directories_Cap =>
+
+                  --  The session's names server (#1396), which petal
+                  --  starts the first time. It answers whatever petal is
+                  --  doing, so a background job has the role too.
+
+                  Caps (Role.Cap_Index + 1) := Names_Service;
+                  if Caps (Role.Cap_Index + 1)
+                    = Rose.Capabilities.Null_Capability
+                  then
+                     Fail ("petal has no names server to give the command");
+                  end if;
                when Remote_Hosts_Service_Cap =>
                   if Hosts_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no network to give the command");
@@ -4668,6 +4689,56 @@ package body Petal.Command_Launch is
       return Result;
    end Lower;
 
+
+   -------------------
+   -- Names_Service --
+   -------------------
+
+   function Names_Service return Rose.Capabilities.Capability is
+      Endpoint  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Admin_Cap : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Names_Cap : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+   begin
+      if Petal.Session.Names_Server /= Rose.Capabilities.Null_Capability then
+         return Petal.Session.Names_Server;
+      end if;
+
+      declare
+         Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Registry.Find ("names");
+      begin
+         Endpoint := Found.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
+      end;
+
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Rose.Core.Names_Client.Call
+        (Endpoint        => Endpoint,
+         Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
+         Admin           => Admin_Cap,
+         Names           => Names_Cap);
+      Rose.System_Calls.Delete_Cap (Endpoint);
+
+      if Admin_Cap = Rose.Capabilities.Null_Capability
+        or else Names_Cap = Rose.Capabilities.Null_Capability
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Petal.Session.Set_Names_Server (Admin_Cap, Names_Cap);
+      return Names_Cap;
+   exception
+      when Invocation_Error =>
+         if Endpoint /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Endpoint);
+         end if;
+         return Rose.Capabilities.Null_Capability;
+   end Names_Service;
 
    --------------------
    -- New_Report_Cap --

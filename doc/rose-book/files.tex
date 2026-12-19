@@ -361,6 +361,7 @@ The name means something only inside the program: another program's \code{//.} i
 Besides \code{.}, the table starts empty, apart from \code{//state} and \code{//cache} for a command with package state or a package library (see Section~\ref{_package_state_and_the_library}), and \code{//library/PACKAGE} for each library role it has (see Section~\ref{_files_installed_with_a_library}).
 A program adds a directory it holds, such as a \code{Directory} argument, with \code{Rose.Paths.Add\_Name}, under a name of its own choosing.
 A command with the role \code{Files.Named\_Directories} can also ask for a name that isn't in the table, as a read-only \code{Directory}.
+The session's names server answers, with petal's named directories, \code{//home}, \code{//system} and \code{//library}, each read-only (\issue{1396}).
 \item \textbf{Some paths raise \code{Name\_Error}:} a path that starts with one \code{/}, because the program has no root; \code{..} that would climb above \code{//.} or above a \code{//name}; an empty name between two \code{/}; a name that isn't in the table; and a \code{:} before the first \code{/}.
 A relative path's \code{..} is resolved against the default directory's full name, so after \code{Set\_Directory ("docs")}, \code{..} is \code{//.} and \code{../..} is refused.
 \item \textbf{A missing right raises \code{Use\_Error}.}

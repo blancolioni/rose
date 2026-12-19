@@ -40,6 +40,12 @@ caps               drivers  launch  provides_cap_sets
 
 ps2                drivers  launch  provides_keyboard_interface
 
+# input puts every keyboard and mouse in one Input_Controller (#1777, ADR
+# 0070 section 7): it takes ps2's, and provides its own in its place, so
+# the screen and the console read input, not ps2. It writes nothing.
+
+input              drivers  launch  requires_input_controller provides_keyboard_interface
+
 # With a framebuffer, the screen driver holds it, and the keys and the
 # mouse go to the screen (ADR 0022, #582, #653, #588). It is a command,
 # which an update replaces with its new version (#1094).
@@ -212,6 +218,12 @@ kind               bin      save
 rows               bin      save
 render             bin      save
 pipe               bin      save
+
+# A session's named directories, the Files.Named_Directories role
+# (#1396). Petal launches one in its own bank the first time a command
+# asks for the role.
+
+names              bin      save
 
 # One HTTP transfer for the http scheme (ADR 0057, section 4, #1382).
 # The http process launches it for each reader opened on a URL.
