@@ -1,0 +1,112 @@
+#!/bin/sh
+# Update test of the console on the VGA text page (#1094), under QEMU, in
+# text mode: an update replaces vga-console with its new version, which
+# takes over its screens, its modes, its lock and the calls that wait in
+# it, with the buffer of a Read (#878). test-update-persistent is the same
+# test of the framebuffer's processes.
+#
+#   scripts/test-update-console [ISO_A [ISO_B]]
+#
+# ISO_A and ISO_B are install images, images/rose.iso by default, and
+# ISO_B is ISO_A unless it is given: an update replaces every replaceable
+# server, whether or not its program changed. The test:
+#
+#   1. installs Rose on a new disk from ISO_A, as test-boot does;
+#   2. boots from the disk, in text mode with the serial console, logs in,
+#      starts cat, which waits in the console's Read with a buffer, and
+#      stops once a checkpoint has the session;
+#   3. updates the disk from ISO_B, in text mode with the serial console.
+#      The update has to complete, and the kernel's log has to show a new
+#      version of vga-console taking over;
+#   4. boots the new set from the disk, in text mode with the serial
+#      console. The new version of vga-console has to show the lock
+#      prompt, which the restore of the session shows, and take the
+#      password from the keyboard, whose listener cap reaches it. A line
+#      typed after the unlock has to reach cat, whose Read the new version
+#      answers into the buffer that the kernel moved to it; and a command
+#      typed after cat has to be drawn.
+#
+# It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
+# python3. It exits with 0 if everything passed, and keeps the disk image
+# and QEMU's files if anything failed.
+
+ISO_A=${1:-images/rose.iso}
+ISO_B=${2:-$ISO_A}
+
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+for iso in "$ISO_A" "$ISO_B"; do
+    [ -f "$iso" ] || { echo "no install image: $iso"; exit 2; }
+done
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+install_rose "$ISO_A"
+
+echo "Booting from the disk, for a checkpoint of the session"
+start_qemu
+choose_last_entry
+log_in
+
+# cat waits in vga-console's Read, with a buffer, through the checkpoint
+# and the update, so that the update has to move the call and its buffer
+# to the new version (#878).
+echo "Starting cat on the console"
+type_text "cat
+"
+sleep 3
+wait_for_checkpoint 180 || fail "no checkpoint after logging in"
+# "Leaving checkpoint" comes before the log commits the checkpoint, which
+# says nothing when it has: stopped at once, QEMU can lose it.
+sleep 10
+stop_qemu
+
+echo "Updating the disk from the install media, in text mode"
+mv "$WORK/serial" "$WORK/install-serial"
+start_qemu -boot d -drive file="$ISO_B",if=ide,index=1,media=cdrom
+# The menu's first entry boots hd0, and the next two update it: with the
+# framebuffer, and in text mode with the serial console.
+choose_entry 2
+wait_for_serial "kernel: restarting" 900 || fail "the update did not finish"
+stop_qemu
+cp "$CONSOLE" "$WORK/console-update"
+
+grep -q "update complete" "$WORK/console-update" \
+    || fail "the update did not complete"
+grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
+    | sed 's/[0-9]*\///g' | sort | uniq -c
+grep -a "/vga-console\[.*takes over from" "$WORK/serial" \
+    || fail "the update did not replace vga-console"
+
+echo "Booting the new set from the disk"
+mv "$WORK/serial" "$WORK/update-serial"
+start_qemu
+# The new set's serial-console entry is the one before "Previous".
+choose_entry_from_bottom 1
+wait_for "console is locked" 200 \
+    || fail "the restore did not show the lock prompt"
+unlock
+
+# The line is drawn twice: as it is typed, and as cat writes it back.
+type_text "moved read
+"
+waited=0
+while [ "$(screen | grep -c "^moved read")" -lt 2 ]; do
+    [ $waited -lt 30 ] || fail "cat's Read didn't move to the new version"
+    sleep 1
+    waited=$((waited + 1))
+done
+monitor "sendkey ctrl-d"
+wait_for "petal>" 30 || fail "cat did not end at the end of its input"
+type_text "echo up""dated
+"
+wait_for "^updated" 30 || fail "the new vga-console did not draw a command"
+
+stop_qemu
+echo "PASS: the update replaced vga-console, which still works"
+rm -rf "$WORK"
+exit 0

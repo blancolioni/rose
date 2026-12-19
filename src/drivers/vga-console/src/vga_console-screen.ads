@@ -1,3 +1,5 @@
+with Ada.Streams;
+
 with Text_Console;
 
 package VGA_Console.Screen is
@@ -40,5 +42,14 @@ package VGA_Console.Screen is
    procedure Redraw;
    --  After a restore: map the VGA text page again, and put back the
    --  screen and cursor as they were at the checkpoint.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Write both screens' cells, for a new version of the console to take
+   --  over (#1094).
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Read what Write_State wrote, and draw nothing: Redraw draws it.
 
 end VGA_Console.Screen;
