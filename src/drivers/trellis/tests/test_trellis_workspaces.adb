@@ -32,8 +32,13 @@ procedure Test_Trellis_Workspaces is
    function On (Kind : Action_Kind; Number : Workspace_Number) return Action
    is ((Kind => Kind, Workspace => Number, others => <>));
 
-   Chord : constant Word := Rose.Keys.Control + Rose.Keys.Alt;
-   Shift : constant Word := Rose.Keys.Shift;
+   Chord : constant Word_32 :=
+     Word_32 (Rose.Keys.Control) + Word_32 (Rose.Keys.Alt);
+   Shift : constant Word_32 := Word_32 (Rose.Keys.Shift);
+   Control : constant Word_32 := Word_32 (Rose.Keys.Control);
+   Down : constant Word_32 := Word_32 (Rose.Keys.Down);
+   Left : constant Word_32 := Word_32 (Rose.Keys.Left);
+   Up : constant Word_32 := Word_32 (Rose.Keys.Up);
 
    type Memory_Stream is new Ada.Streams.Root_Stream_Type with
       record
@@ -482,24 +487,24 @@ begin
    Check ("fixed: Ctrl+Alt+D, as its control code, is text mode",
           Fixed_Action (4, Chord).Kind = Text_Mode);
    Check ("fixed: Ctrl+Q alone is no chord",
-          Fixed_Action (Character'Pos ('q'), Rose.Keys.Control).Kind
+          Fixed_Action (Character'Pos ('q'), Control).Kind
           = No_Action);
    Check ("fixed: Ctrl+Alt+Down isn't fixed",
-          Fixed_Action (Rose.Keys.Down, Chord).Kind = No_Action);
+          Fixed_Action (Down, Chord).Kind = No_Action);
    Check ("built-in: Ctrl+Alt+Q reloads",
           Key_Action (Character'Pos ('q'), Chord).Kind = Reload);
    Check ("built-in: Ctrl+Alt+D is text mode",
           Key_Action (Character'Pos ('d'), Chord).Kind = Text_Mode);
 
-   Check ("no chord", Key_Action (Rose.Keys.Down, 0).Kind = No_Action);
+   Check ("no chord", Key_Action (Down, 0).Kind = No_Action);
    Check ("control alone",
-          Key_Action (Rose.Keys.Down, Rose.Keys.Control).Kind = No_Action);
-   Check ("down", Key_Action (Rose.Keys.Down, Chord).Kind = Focus_Next);
-   Check ("up", Key_Action (Rose.Keys.Up, Chord).Kind = Focus_Previous);
+          Key_Action (Down, Control).Kind = No_Action);
+   Check ("down", Key_Action (Down, Chord).Kind = Focus_Next);
+   Check ("up", Key_Action (Up, Chord).Kind = Focus_Previous);
    Check ("shift down",
-          Key_Action (Rose.Keys.Down, Chord + Shift).Kind = Swap_Next);
+          Key_Action (Down, Chord + Shift).Kind = Swap_Next);
    Check ("shift up",
-          Key_Action (Rose.Keys.Up, Chord + Shift).Kind = Swap_Previous);
+          Key_Action (Up, Chord + Shift).Kind = Swap_Previous);
    Check ("return", Key_Action (10, Chord).Kind = New_Terminal);
    Check ("shift return", Key_Action (13, Chord + Shift).Kind = Swap_Master);
    Check ("space", Key_Action (32, Chord).Kind = Next_Layout);
@@ -525,7 +530,7 @@ begin
    Check ("d is text mode", Key_Action (4, Chord).Kind = Text_Mode);
    Check ("D is text mode",
           Key_Action (Character'Pos ('D'), Chord + Shift).Kind = Text_Mode);
-   Check ("left passes", Key_Action (Rose.Keys.Left, Chord).Kind = No_Action);
+   Check ("left passes", Key_Action (Left, Chord).Kind = No_Action);
 
    --  The handover state (#1479).
 

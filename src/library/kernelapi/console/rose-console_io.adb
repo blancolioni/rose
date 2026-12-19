@@ -204,6 +204,11 @@ package body Rose.Console_IO is
    -- Put --
    ---------
 
+   procedure Put (Item : Rose.Words.Word) is
+   begin
+      Put (Rose.Words.Word_32 (Item));
+   end Put;
+
    procedure Put (Item : Rose.Words.Word_32) is
       use Rose.Words;
       N : Word_32 := Item;

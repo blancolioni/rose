@@ -210,6 +210,10 @@ package Rose.System_Calls is
 
    procedure Send_Word
      (Params : in out Rose.Invocation.Invocation_Record;
+      Value  : Rose.Words.Word);
+
+   procedure Send_Word
+     (Params : in out Rose.Invocation.Invocation_Record;
       Value  : Rose.Words.Word_64);
    --  If Params already holds as many words as an invocation carries, it
    --  gets the error Too_Many_Words instead of wrapping around (#985).

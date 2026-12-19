@@ -343,6 +343,11 @@ package body Rose.Boot.Console is
    -- Put --
    ---------
 
+   procedure Put (Item : Word) is
+   begin
+      Put (Word_32 (Item));
+   end Put;
+
    procedure Put (Item : Word_32) is
       N : Word_32 := Item;
       T : Word_32;

@@ -33,8 +33,11 @@ procedure Test_Trellis_Scripts is
 
    Area : constant Trellis_Workspaces.Rectangle := (0, 0, 1024, 768);
 
-   Chord : constant Word_32 := Rose.Keys.Control + Rose.Keys.Alt;
-   Shift : constant Word_32 := Rose.Keys.Shift;
+   Chord : constant Word_32 :=
+     Word_32 (Rose.Keys.Control) + Word_32 (Rose.Keys.Alt);
+   Shift : constant Word_32 := Word_32 (Rose.Keys.Shift);
+   Down : constant Word_32 := Word_32 (Rose.Keys.Down);
+   Up : constant Word_32 := Word_32 (Rose.Keys.Up);
 
    Header : constant String :=
               "import Trellis" & LF
@@ -392,7 +395,7 @@ procedure Test_Trellis_Scripts is
          & "foreign export skit ""onKey"" hostKeys :: Host.OnKey" & LF,
          Loaded);
       Check ("a keys that passes every key loads", Loaded);
-      On_Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Down, Chord, Result);
       Check ("it passes Ctrl+Alt+Down",
              Result.Count = 0 and then Result.Pass);
       Check_Fixed ("passing keys");
@@ -407,7 +410,7 @@ procedure Test_Trellis_Scripts is
          Loaded);
       Check ("a keys that fails loads", Loaded);
       Reports := 0;
-      On_Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Down, Chord, Result);
       Check ("it fails for Ctrl+Alt+Down",
              Result.Count = 0 and then not Result.Pass and then Reports > 0);
       Check_Fixed ("failing keys");
@@ -430,10 +433,10 @@ procedure Test_Trellis_Scripts is
           and then Result.Actions (1).Workspace = Workspace);
 
    begin
-      On_Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Down, Chord, Result);
       Check ("keys: Ctrl+Alt+Down focuses the next window",
              Gives (Focus_Next));
-      On_Key (D, Rose.Keys.Up, Chord + Shift, Result);
+      On_Key (D, Up, Chord + Shift, Result);
       Check ("keys: Ctrl+Alt+Shift+Up swaps with the previous",
              Gives (Swap_Previous));
       On_Key (D, 13, Chord, Result);
@@ -678,7 +681,7 @@ procedure Test_Trellis_Scripts is
    begin
       Check ("no handle before a load", not Is_Loaded);
 
-      On_Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Down, Chord, Result);
       Check ("the built-in keys without one",
              Result.Count = 1 and then Result.Actions (1).Kind = Focus_Next
              and then not Result.Pass);
@@ -847,7 +850,7 @@ procedure Test_Trellis_Scripts is
       On_Key (D, Character'Pos ('x'), Chord, Result);
       Check ("the user's keys: Ctrl+Alt+X is the next layout",
              Gives (Next_Layout));
-      On_Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Down, Chord, Result);
       Check ("the user's keys: Ctrl+Alt+Down, which they don't bind, "
              & "passes",
              Result.Count = 0 and then Result.Pass);
@@ -866,7 +869,7 @@ procedure Test_Trellis_Scripts is
       Set_Layout_Names (Read_File (Settings & "layouts"));
       Load_Installed (Loaded);
       Check ("the installed scripts then load alone", Loaded);
-      On_Key (D, Rose.Keys.Down, Chord, Result);
+      On_Key (D, Down, Chord, Result);
       Check ("the installed keys: Ctrl+Alt+Down focuses the next window",
              Gives (Focus_Next));
       On_Key (D, Character'Pos ('x'), Chord, Result);

@@ -1172,6 +1172,14 @@ package body Rose.System_Calls is
 
    procedure Send_Word
      (Params : in out Rose.Invocation.Invocation_Record;
+      Value  : Rose.Words.Word)
+   is
+   begin
+      Send_Native_Word (Params, Value);
+   end Send_Word;
+
+   procedure Send_Word
+     (Params : in out Rose.Invocation.Invocation_Record;
       Value  : Natural)
    is
    begin
