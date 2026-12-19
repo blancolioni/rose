@@ -1,6 +1,6 @@
 # 70. USB devices
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-19
 - **Related:** #1785 (the tracking issue), #1775 (this ADR), #1776 (`pci-memory`), #1777 (`input`), #1778 (`usb-uhci`), #1779 (`usb-hid`), #1780 (`usb-storage`), #1781 (restore), #1782 (`usb-ohci`), #1783 (hubs), #1784 (`usb-ehci`), #1773 (installing from a stick), [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0022](0022-display-server.md) (the screen holds the input), [ADR 0069](0069-the-x86-64-target.md) (x86_64)
 
