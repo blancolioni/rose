@@ -2,7 +2,7 @@ package body Text_Console.CP437 is
 
    type Upper_Byte is range 16#80# .. 16#FF#;
 
-   Upper : constant array (Upper_Byte) of UTF_8.Code_Point :=
+   Upper : constant array (Upper_Byte) of Rose.UTF_8.Code_Point :=
        (16#00C7#, 16#00FC#, 16#00E9#, 16#00E2#, 16#00E4#, 16#00E0#,
         16#00E5#, 16#00E7#, 16#00EA#, 16#00EB#, 16#00E8#, 16#00EF#,
         16#00EE#, 16#00EC#, 16#00C4#, 16#00C5#, 16#00C9#, 16#00E6#,
@@ -33,8 +33,8 @@ package body Text_Console.CP437 is
    -- To_Byte --
    -------------
 
-   function To_Byte (Code : UTF_8.Code_Point) return Byte is
-      use type UTF_8.Code_Point;
+   function To_Byte (Code : Rose.UTF_8.Code_Point) return Byte is
+      use type Rose.UTF_8.Code_Point;
    begin
       if Code < 16#80# then
          return Byte (Code);
@@ -53,10 +53,10 @@ package body Text_Console.CP437 is
    -- To_Code_Point --
    -------------------
 
-   function To_Code_Point (Item : Byte) return UTF_8.Code_Point is
+   function To_Code_Point (Item : Byte) return Rose.UTF_8.Code_Point is
    begin
       if Item < 16#80# then
-         return UTF_8.Code_Point (Item);
+         return Rose.UTF_8.Code_Point (Item);
       else
          return Upper (Upper_Byte (Item));
       end if;

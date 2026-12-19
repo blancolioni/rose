@@ -8,7 +8,7 @@ package body Text_Console.Screens is
 
    procedure Session_Draw
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Attributes);
    procedure Session_Scroll (Lines : Positive);
    procedure Session_Clear;
@@ -17,7 +17,7 @@ package body Text_Console.Screens is
 
    procedure Lock_Draw
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Attributes);
    procedure Lock_Scroll (Lines : Positive);
    procedure Lock_Clear;
@@ -64,7 +64,7 @@ package body Text_Console.Screens is
 
    procedure Load
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point)
+      Code        : Rose.UTF_8.Code_Point)
    is
    begin
       Session.Load (Column, Row, Code);
@@ -87,7 +87,7 @@ package body Text_Console.Screens is
 
    procedure Lock_Draw
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Attributes)
    is
    begin
@@ -231,7 +231,7 @@ package body Text_Console.Screens is
 
    procedure Session_Draw
      (Column, Row : Natural;
-      Code        : UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Attributes)
    is
    begin

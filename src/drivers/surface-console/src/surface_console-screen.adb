@@ -9,7 +9,7 @@ with Rose.Interfaces.Screens.Surface.Client;
 
 with Text_Console.Screens;
 with Text_Console.Serial;
-with Text_Console.UTF_8;
+with Rose.UTF_8;
 
 package body Surface_Console.Screen is
 
@@ -89,7 +89,7 @@ package body Surface_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Code        : Text_Console.UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes);
    procedure Scroll (Lines : Positive);
    procedure Clear;
@@ -189,7 +189,7 @@ package body Surface_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Code        : Text_Console.UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes)
    is
       Ink   : constant Pixel :=

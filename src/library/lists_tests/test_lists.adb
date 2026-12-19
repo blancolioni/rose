@@ -20,6 +20,7 @@ with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Lists_Test;
 
+with Test_Code_Points;
 with Test_Pipes; use Test_Pipes;
 
 procedure Test_Lists is
@@ -1738,6 +1739,10 @@ begin
          end;
       end;
    end;
+
+   --  Text as a list of Code_Point (#1724).
+
+   Test_Code_Points.Run (Failures);
 
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
