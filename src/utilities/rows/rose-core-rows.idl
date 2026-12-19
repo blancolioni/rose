@@ -1,0 +1,21 @@
+command Rose.Core.Rows : Streams.Standard_Output
+  with Summary     => "Write a field of each row of a record file.",
+       Description => """
+          Rows reads NAME, a record file in DIRECTORY (ADR 0047, section
+          5), which is the current directory if it is not given. With
+          FIELD, it writes that field's value in each row, one a line;
+          a field that is a record is named by its path, as origin.x, and
+          a row that has no value for it gives -. Without FIELD, it writes
+          one line, NAME: N rows of TYPE: FIELDS, with the record's type
+          id and the names of its fields. Petal's > makes a record file
+          for a command that writes records (#1317). Rows fails if NAME
+          isn't a record file, or FIELD isn't one of its fields.
+          """
+is
+   Name : String
+     with Help => "the record file";
+   Field : String := ""
+     with Help => "the field to write";
+   Directory : in Files.Directory
+     with Help => "the directory that holds it";
+end Rose.Core.Rows;

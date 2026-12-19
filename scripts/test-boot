@@ -358,6 +358,38 @@ set -- $rows
 in_section "longer-than-forty-characters" \
     && fail "a long name in the table was not cut"
 
+# ">" makes a record file for a command that writes records (#1317), of
+# Records.Sequence's kind (ADR 0047, section 1), which kind names and
+# rows reads: list's records are File_Info, whose type id is in
+# interfaces/endpoint-ids.txt. Text makes an ordinary file. A file's kind
+# is fixed when it is created, so text can't replace a record file's
+# records, and ">>" can't add records to one yet; the file keeps them.
+echo "Writing record files"
+check_section record-file 60
+in_section "^record-test.list: Records.Sequence$" \
+    || { show_section; fail "list > FILE did not make a record file"; }
+in_section "^record-test.list: [0-9][0-9]* rows of 16#714E_68F0_35E0_EF9D#: name, " \
+    || { show_section; fail "rows did not read the record file"; }
+in_section "^stories$" \
+    || { show_section; fail "rows FILE name did not write the names"; }
+check_section record-file-kinds 60
+in_section "^text-test.txt: ordinary file$" \
+    || { show_section; fail "cat > FILE did not make an ordinary file"; }
+in_section "^samples: directory$" \
+    || { show_section; fail "kind did not name a directory"; }
+in_section "there is no entry 'no-such-entry'" \
+    || { show_section; fail "kind did not refuse a missing entry"; }
+in_section "writes text, and 'record-test.list' is a record file" \
+    || { show_section; fail "text over a record file was not refused"; }
+in_section "can't add records to 'record-test.list', which has some already" \
+    || { show_section; fail "records >> a record file were not refused"; }
+in_section "'record-test.list' has no field 'nosuchfield'" \
+    || { show_section; fail "rows did not refuse a missing field"; }
+in_section "'text-test.txt' is not a record file" \
+    || { show_section; fail "rows did not refuse a text file"; }
+in_section "^stories$" \
+    || { show_section; fail "the record file lost its records"; }
+
 # Pipelines (ADR 0055; #341): each command's standard output is the next
 # one's standard input, through a pipe, and petal waits for all of them.
 # cat reads the text that the first cat writes; sort reads the records

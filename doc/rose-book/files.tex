@@ -118,6 +118,9 @@ A version of it appends, sets and deletes whole rows, and the file changes when 
 A program reads and writes one by row as a record it was built with through \code{Rose.Records.Direct}, a generic like \code{Ada.Direct\_IO} over the codec idle generates for the record.
 Opening a file of another record raises \code{Rose.Records.Type\_Error}, so a file is never read as a record it wasn't written as, and a version of an empty file is given the list's header first.
 A directory without a table makes only ordinary files, as the library does.
+Petal's \code{>} creates a record file for a command that writes records, and an ordinary file for one that writes text (\issue{1317}).
+A file's kind is fixed when it is created, so \code{>} replaces what it holds: records can go in an ordinary file, but text can't go in a record file, and \code{>>} can't yet add records to a record file that has some.
+\code{kind NAME} writes an entry's kind, and \code{rows NAME FIELD} writes a field of each row of a record file, or without \code{FIELD}, how many rows it has, its record's type id and its fields.
 \item \textbf{A file is not a stream.}
 It opens readers and writers, each a \code{Resource} that its client releases when it is done (\adr{0009}, \adr{0010}).
 A reader has its own position.

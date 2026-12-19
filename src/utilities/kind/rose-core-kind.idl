@@ -1,0 +1,20 @@
+command Rose.Core.Kind : Streams.Standard_Output
+  with Summary     => "Write what kind of entry a name is.",
+       Description => """
+          Kind writes one line, NAME: KIND, for the entry NAME in
+          DIRECTORY, which is the current directory if it is not given.
+          KIND is directory, special file, or ordinary file for a file of
+          text, and for a file of another kind, the name of the interface
+          that serves it, such as Records.Sequence for a record file
+          (ADR 0047, section 1), or its endpoint id if kind doesn't know
+          the name. A file's kind is fixed when it is created: petal's >
+          makes a record file for a command that writes records (#1317).
+          A file in a directory that doesn't record kinds is an ordinary
+          file. Kind fails if there is no entry NAME.
+          """
+is
+   Name : String
+     with Help => "the entry";
+   Directory : in Files.Directory
+     with Help => "the directory that holds it";
+end Rose.Core.Kind;
