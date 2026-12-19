@@ -114,8 +114,10 @@ begin
             --  1 MiB, as partitioning tools do.  The log ends where the
             --  GPT's backup entries start (#405).
 
-            --  The sizes are worked out in 32 bits, which is enough for a
-            --  disk of 2 TB: the run time has no 64-bit division.
+            --  The sizes are worked out in 64 bits, with no division by a
+            --  variable: this boot module has no run time for 64-bit
+            --  division.  A MiB is a power of two blocks, so swap is
+            --  rounded down to a MiB with a mask (#1799).
 
             use Rose.Devices.Partitions;
             MiB          : constant Rose.Words.Word_32 :=
@@ -130,10 +132,8 @@ begin
             Swap_Start      : constant Block_Address_Type :=
                                 Rose_Boot_Start + 16 * MiB_Blocks;
             Swap_Size       : constant Block_Address_Type :=
-                                Block_Address_Type
-                                  (Rose.Words.Word_32
-                                     (Last_Usable + 1 - Swap_Start)
-                                   / 2 / MiB * MiB);
+                                (Last_Usable + 1 - Swap_Start) / 2
+                                and not (MiB_Blocks - 1);
             Log_Start       : constant Block_Address_Type :=
                                 Swap_Start + Swap_Size;
          begin
