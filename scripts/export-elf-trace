@@ -1,4 +1,5 @@
 #!/bin/sh
+. "$(dirname "$0")/arch.sh"
 # Dump the kernel, and everything the build put in the modules and drivers
 # directories, to logs/.  The drivers directory also holds the utilities.
 # There are no lists here: a program that is built is dumped, and a file
@@ -27,12 +28,12 @@ mkdir -p logs
 list=`mktemp`
 trap 'rm -f $list' EXIT
 
-for path in build/i686/i686-unknown-rose build/i686/modules/* \
-            build/i686/drivers/*
+for path in build/$ARCH/$ARCH-unknown-rose build/$ARCH/modules/* \
+            build/$ARCH/drivers/*
 do
     test -f "$path" || { echo "export-elf-trace: no $path" >&2; exit 1; }
     case $path in
-        build/i686/i686-unknown-rose) name=kernel ;;
+        build/$ARCH/$ARCH-unknown-rose) name=kernel ;;
         *) name=`basename $path` ;;
     esac
     if [ "`cat ./logs/rose-$name.sha1 2> /dev/null`" != "`sha1sum < $path`" ]

@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
@@ -18,11 +19,11 @@ project Line_Editor_Test is
    package Builder is
       for Global_Configuration_Pragmas use "line_editor_test-pragmas.config";
       for Executable ("rose-core-line_editor_test_main.adb") use "line_editor_test-driver";
-      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/i686-rose");
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-g", "-m32", "-gnat12", "-fno-strict-aliasing", "-nostdlib", "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst") & Checks.Switches
+      for Default_Switches ("ada") use ("-g") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-nostdlib", "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst") & Checks.Switches
         & Checks.Optimisation_Switches;
    end Compiler;
 
@@ -31,7 +32,7 @@ project Line_Editor_Test is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use ("-m32", "-Wl,-T../../linker.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
    end Linker;
 
    package Pretty_Printer is

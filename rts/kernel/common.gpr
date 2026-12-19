@@ -9,7 +9,7 @@ abstract project Common is
    type Arch_Name  is ("i686");
 
    Mode  : Mode_Name  := "release";
-   Arch  : Arch_Name  := "i686";
+   Arch  : Arch_Name  := external ("ARCH", "i686");
 
    Source_Dir        := "src";
    Build_Dir         := "build/" & Arch;

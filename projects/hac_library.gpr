@@ -1,3 +1,4 @@
+with "arch.gpr";
 with "../rts/user/rose_rts.gpr";
 
 --  HAC, the HAC Ada Compiler (#1332), as a library for the programs built
@@ -24,7 +25,7 @@ with "../rts/user/rose_rts.gpr";
 library project HAC_Library is
 
    HAC_Dir   := "../src/utilities/hac/hac/src";
-   Build_Dir := "../build/i686/user/hac";
+   Build_Dir := "../build/" & Arch.Name & "/user/hac";
 
    for Languages use ("Ada");
    for Source_Dirs use
@@ -55,12 +56,12 @@ library project HAC_Library is
    package Builder is
       for Global_Configuration_Pragmas use "user-pragmas.config";
       for Default_Switches ("ada") use
-        ("-s", "-g", "-C", "--RTS=../rts/user/build/i686-rose");
+        ("-s", "-g", "-C", "--RTS=../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g", "-m32", "-fno-strict-aliasing", "-nostdlib", "-gnatws",
+        ("-g") & Arch.Target_Switches & ("-fno-strict-aliasing", "-nostdlib", "-gnatws",
          "-O2");
    end Compiler;
 

@@ -14,7 +14,17 @@ ifndef PARALLEL
 .NOTPARALLEL:
 endif
 
-ARCH=i686
+# The architecture (#1790, ADR 0069): make ARCH=... chooses it, and it is
+# exported so that the scripts and gprbuild (projects/arch.gpr) see it.
+ARCH ?= i686
+export ARCH
+
+# Compiling and linking C and assembler for the architecture.
+ifeq ($(ARCH),i686)
+ARCH_CFLAGS=-m32
+else
+$(error unknown ARCH $(ARCH))
+endif
 GCC=gcc
 
 # How each part of the build is optimised (#789). Each is built with -g
@@ -35,7 +45,7 @@ GCC=gcc
 
 # What the servers' C is compiled with, and the library's util.c, which
 # they link.
-GCC_OPTS=-std=gnu99 -ffreestanding -g -finline-limit=3000 -fno-strict-aliasing -Wall -Winline -Wno-format -Wno-char-subscripts -Werror -m32 -nostdinc -nostdlib
+GCC_OPTS=-std=gnu99 -ffreestanding -g -finline-limit=3000 -fno-strict-aliasing -Wall -Winline -Wno-format -Wno-char-subscripts -Werror $(ARCH_CFLAGS) -nostdinc -nostdlib
 UTIL=$(ROOT)/src/library/util.c
 
 # The IDL compiler, and the interfaces it compiles.  IDLE can be set in the

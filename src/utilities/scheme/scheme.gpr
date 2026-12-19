@@ -1,3 +1,4 @@
+with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
@@ -23,14 +24,14 @@ project Scheme is
       for Executable ("rose-core-scheme_main.adb") use "scheme-driver";
       for Default_Switches ("ada") use
         ("-s", "-k", "-g", "-C", "-j4",
-         "--RTS=../../../rts/user/build/i686-rose");
+         "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
    end Builder;
 
    --  Ada 2022, for the conditional expressions in calls.
 
    package Compiler is
       for Default_Switches ("ada") use
-        ("-g", "-m32", "-gnat2022", "-fno-strict-aliasing", "-nostdlib",
+        ("-g") & Arch.Target_Switches & ("-gnat2022", "-fno-strict-aliasing", "-nostdlib",
          "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
         & Checks.Switches & Checks.Optimisation_Switches;
    end Compiler;
@@ -41,7 +42,7 @@ project Scheme is
 
    package Linker is
       for Default_Switches ("ada") use
-        ("-m32", "-Wl,-T../../linker.ld", "-ffreestanding", "-nostdlib",
+        Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib",
          "../../../rts/user/start/start.o");
    end Linker;
 

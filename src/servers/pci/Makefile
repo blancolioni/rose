@@ -32,7 +32,7 @@ OBJECTS= \
 	$(BUILDDIR)/rose-words.o
 
 all: pci $(RELOC)
-	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/pci $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
+	$(GCC) -Wl,-T$(ROOT)/projects/linker/boot-module.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/pci $(OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 pci:
 	mkdir -p build/obj
@@ -42,5 +42,5 @@ pci:
 $(RELOC): $(OBJECTS)
 	$(GCC) -Wl,-r -nostdlib $(GCC_OPTS) -o $(RELOC) $(OBJECTS) -g
 
-$(BUILDDIR)/ada_rts.o: ../../library/asm/i686/ada_rts.s
-	$(GCC) -c -m32 ../../library/asm/i686/ada_rts.s -o $(BUILDDIR)/ada_rts.o
+$(BUILDDIR)/ada_rts.o: ../../library/asm/$(ARCH)/ada_rts.s
+	$(GCC) -c $(ARCH_CFLAGS) ../../library/asm/$(ARCH)/ada_rts.s -o $(BUILDDIR)/ada_rts.o

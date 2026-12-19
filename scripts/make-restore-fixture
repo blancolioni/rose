@@ -35,8 +35,9 @@ VERSION=$(sed -n 's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
     "$HERE/../src/base/rose-version.ads")
 OUT=${2:-images/fixtures/rose-$VERSION-hd0.qcow2}
 
-command -v qemu-system-i386 > /dev/null || {
-    echo "qemu-system-i386 not found"
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
     exit 2
 }
 . "$HERE/qemu-test-lib.sh"

@@ -1,3 +1,5 @@
+with "arch.gpr";
+
 project Server_Generic is
 
    for Source_Dirs use (
@@ -5,10 +7,10 @@ project Server_Generic is
      "../src/library/capabilities",
      "../src/library/libbase",
      "../src/library/kernelapi",
-     "../src/library/kernelapi/arch/i686",
+     "../src/library/kernelapi/arch/" & Arch.Name,
      "../src/idl/generated");
      
-   for Object_Dir use "../build/i686/obj";
+   for Object_Dir use "../build/" & Arch.Name & "/obj";
    
 end Server_Generic;
 

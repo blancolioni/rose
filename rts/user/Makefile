@@ -31,7 +31,7 @@ rts:
 	ar r $(ADALIB)/libgnat.a support/*.o
 
 init:	
-	gcc -c -m32 start/start.c -o start/start.o
+	gcc -c $(ARCH_CFLAGS) start/start.c -o start/start.o
 
 support: support/librose-util.a
 
