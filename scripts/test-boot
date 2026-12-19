@@ -799,6 +799,30 @@ check_section text-files-fixed 30
 in_section "writes to the current directory, which is fixed" \
     || { show_section; fail "petal gave a writable //system"; }
 
+# The Files.Named_Directories role (ADR 0045, section 3) is served by
+# the session's names server, which petal starts for the first command
+# that asks for it and fills from its table, read-only (#1396).
+# text_file_test -n reads //system/version, which only the role gives
+# it, and is refused a file created there and a name that no directory
+# has. A background job has the role too, since names, not petal,
+# answers it.
+check_section text-files-named 60
+in_section "^named version: " \
+    || { show_section; fail "//system/version was not read through the names role"; }
+in_section "^named create refused" \
+    || { show_section; fail "the names role gave a writable //system"; }
+in_section "^named unknown: .*there is no directory named //no-such-name" \
+    || { show_section; fail "an unknown //name was not refused as no directory"; }
+in_section "^text file names passed" \
+    || { show_section; fail "text_file_test -n failed"; }
+check_section text-files-named-job 60
+in_section "^named: started" \
+    || { show_section; fail "text_file_test -n & didn't start a job"; }
+in_section "^text file names passed" \
+    || { show_section; fail "the names role failed in a background job"; }
+in_section "^named: completed" \
+    || { show_section; fail "the background text_file_test -n didn't complete"; }
+
 # Ada.Directories (ADR 0056, #1331). directories_test works in the
 # directory adt, under the home directory: it creates a path, moves the
 # default directory, searches, renames, copies and deletes, then makes its

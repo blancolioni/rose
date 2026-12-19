@@ -1,3 +1,4 @@
+with Ada.Exceptions;
 with Ada.Integer_Text_IO;
 with Ada.IO_Exceptions;
 with Ada.Streams.Stream_IO;
@@ -6,14 +7,18 @@ with Ada.Text_IO;
 procedure Rose.Core.Text_File_Test
   (Current_Writable_Directory : in out
      Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
+   Named_Directories          : in out
+     Rose.Interfaces.Files.Directory_Names.Directory_Names_Object'Class;
    Name                       : String;
    Fail_Part_Way              : Boolean := False;
    Leave_Open                 : Boolean := False;
-   Check                      : Boolean := False)
+   Check                      : Boolean := False;
+   Named                      : Boolean := False)
 is
-   pragma Unreferenced (Current_Writable_Directory);
+   pragma Unreferenced (Current_Writable_Directory, Named_Directories);
    --  The run-time system opens Name in the current directory itself
-   --  (ADR 0045). The command asks for the role so that petal gives it.
+   --  (ADR 0045), and a //name through the Named_Directories role. The
+   --  command asks for the roles so that petal gives them.
 
    use Ada.Text_IO;
 
@@ -45,6 +50,12 @@ is
    --  Write NAME.bin with Ada.Streams.Stream_IO, add to it, and fail
    --  unless it reads back, sizes and seeks as it should (#1425).
 
+   procedure Check_Named;
+   --  Read //system/version, which only the Named_Directories role gives
+   --  (#1396), and fail unless creating NAME in //system is refused, as
+   --  the role's directories are read-only (ADR 0045, section 3), and a
+   --  name that no directory has is refused as such.
+
    --------------------
    -- Check_Contents --
    --------------------
@@ -75,6 +86,46 @@ is
       when Ada.IO_Exceptions.Use_Error =>
          null;
    end Check_Delete_Refused;
+
+   -----------------
+   -- Check_Named --
+   -----------------
+
+   procedure Check_Named is
+      File   : File_Type;
+      Buffer : String (1 .. 80);
+      Last   : Natural;
+   begin
+      Open (File, In_File, "//system/version");
+      if End_Of_File (File) then
+         Fail ("//system/version is empty");
+      end if;
+      Get_Line (File, Buffer, Last);
+      Close (File);
+      if Last = 0 then
+         Fail ("//system/version starts with an empty line");
+      end if;
+      Put_Line ("named version: " & Buffer (1 .. Last));
+
+      begin
+         Create (File, Out_File, "//system/" & Name);
+         Close (File);
+         Fail ("created //system/" & Name);
+      exception
+         when Ada.IO_Exceptions.Use_Error =>
+            Put_Line ("named create refused");
+      end;
+
+      begin
+         Open (File, In_File, "//no-such-name/" & Name);
+         Close (File);
+         Fail ("opened //no-such-name/" & Name);
+      exception
+         when E : Ada.IO_Exceptions.Name_Error =>
+            Put_Line ("named unknown: "
+                      & Ada.Exceptions.Exception_Message (E));
+      end;
+   end Check_Named;
 
    ---------------------
    -- Check_Number_IO --
@@ -330,7 +381,11 @@ is
 
 begin
 
-   if Check then
+   if Named then
+      Check_Named;
+      Put_Line ("text file names passed");
+
+   elsif Check then
       Check_Contents;
       Open (File, In_File, New_Name);
       Expect_End (File);
