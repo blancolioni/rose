@@ -126,7 +126,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -242,6 +242,12 @@ test-ui:
 # run on the host, in a few seconds.  CI runs them.
 test-launch-manifests:
 	cd src/library/rose/tests 	    && gprbuild -q -P launch_manifests_tests.gpr 	    && ./build/test_launch_manifests
+
+# The tests of the text of a command's --help (#1529), built and run on
+# the host, in a few seconds.  CI runs them.
+test-command-help:
+	cd src/library/rose/tests && gprbuild -q -P command_help_tests.gpr \
+	    && ./build/test_command_help
 
 # The tests of the paths and value spellings of a configuration
 # (ADR 0042, #732), built and run on the host, in a few seconds.  CI

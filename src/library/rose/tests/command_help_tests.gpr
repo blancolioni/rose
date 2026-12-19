@@ -1,0 +1,32 @@
+project Command_Help_Tests is
+
+   --  The tests of Rose.Command_Signatures.Help, the text of a command's
+   --  --help (#1529), built and run on the host with its own GNAT and
+   --  run-time system:
+   --
+   --     gprbuild -P command_help_tests.gpr && ./build/test_command_help
+   --
+   --  or "make test-command-help" at the top. The packages need only the
+   --  root package Rose.
+
+   for Source_Dirs use (".", "..", "../..");
+   for Source_Files use
+     ("test_command_help.adb",
+      "rose.ads",
+      "rose-command_signatures.ads",
+      "rose-command_signatures.adb",
+      "rose-command_signatures-help.ads",
+      "rose-command_signatures-help.adb",
+      "rose-launch_manifests.ads",
+      "rose-launch_manifests.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_command_help.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Command_Help_Tests;

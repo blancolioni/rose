@@ -11,6 +11,69 @@ package body Rose.Command_Signatures.Help is
       --  The name of the package's directory in the library: lower case,
       --  with "-" for "." (ADR 0040, section 2).
 
+      function Reaches_Files (Role : Role_Cap_Record) return Boolean
+      is (Role.Kind in Package_State_Cap | Package_Library_Cap
+                     | Library_Role_Cap
+                     | Current_Directory_Cap | Current_Fixed_Directory_Cap
+                     | Current_Writable_Directory_Cap
+                     | Named_Directories_Cap);
+      --  Whether Role gives the command files: a directory, or the names
+      --  of directories.
+
+      function Rank (Role : Role_Cap_Record) return Positive
+      is (case Role.Kind is
+             when Package_State_Cap | Package_Library_Cap => 1,
+             when Library_Role_Cap                        => 2,
+             when others                                  => 3);
+      --  Where Role comes in the list of files: the command's own
+      --  package's roles first, then the libraries of other packages,
+      --  then the current directory and the named directories.
+
+      function Role_Name (Role : Role_Cap_Record) return String;
+      --  The role's name as the command's IDL declares it, with its
+      --  group, as Files.Package_State.
+
+      function Bound_To (Role : Role_Cap_Record) return String;
+      --  What petal binds Role to.
+
+      function Note (Role : Role_Cap_Record) return String
+      is (case Role.Kind is
+             when Package_State_Cap   => "(read as //state, with //cache)",
+             when Package_Library_Cap => "(read as //state)",
+             when others              => "");
+      --  How the program names what Role gives, if not by the directory:
+      --  //state and //cache are names for what the package roles give,
+      --  and not roles of their own (ADR 0060, section 6).
+
+      --------------
+      -- Bound_To --
+      --------------
+
+      function Bound_To (Role : Role_Cap_Record) return String is
+         Own_Package : constant String :=
+                         Directory_Name (Value (Item, Item.Package_Name));
+      begin
+         case Role.Kind is
+            when Package_State_Cap =>
+               return "//home/package-state/" & Own_Package;
+            when Package_Library_Cap =>
+               return "//library/" & Own_Package;
+            when Library_Role_Cap =>
+               return "//library/"
+                 & Directory_Name (Value (Item, Role.Library));
+            when Current_Directory_Cap =>
+               return "the current directory, read-only";
+            when Current_Fixed_Directory_Cap =>
+               return "the current directory, fixed";
+            when Current_Writable_Directory_Cap =>
+               return "the current directory, writable";
+            when Named_Directories_Cap =>
+               return "the directories in petal's table, read-only";
+            when others =>
+               return "";
+         end case;
+      end Bound_To;
+
       --------------------
       -- Directory_Name --
       --------------------
@@ -27,6 +90,20 @@ package body Rose.Command_Signatures.Help is
          end loop;
          return Result;
       end Directory_Name;
+
+      ---------------
+      -- Role_Name --
+      ---------------
+
+      function Role_Name (Role : Role_Cap_Record) return String is
+         Member_Name : constant String := Cap_Name (Item, Role.Cap_Index);
+      begin
+         if Member_Name = "" then
+            return Value (Item, Role.Name);
+         else
+            return Member_Name;
+         end if;
+      end Role_Name;
 
    begin
       Put ("Usage: " & Name);
@@ -96,25 +173,54 @@ package body Rose.Command_Signatures.Help is
       Put_Line ("      --help     display this help and exit");
       Put_Line ("      --version  output version information and exit");
 
-      --  The library roles (ADR 0062): the packages whose installed files
-      --  the command reads, and the name it reads them by. The command's
-      --  own package roles aren't listed yet (#1529).
+      --  The files the command can reach (#1529): each role that gives a
+      --  directory, by its name, and what petal binds it to, so that what
+      --  a command reads and keeps shows in its help (ADR 0040, section
+      --  1; ADR 0060, section 6; ADR 0062, section 2). The package's own
+      --  roles come first, then other packages' library roles, then the
+      --  current directory and the named directories, each in the order
+      --  the command declares them. A note that doesn't fit on the line
+      --  goes on the next one, under the directory.
 
       if (for some Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) =>
-            Role.Kind = Library_Role_Cap)
+            Reaches_Files (Role))
       then
-         Put_Line ("");
-         Put_Line ("Library files:");
-         for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
-            if Role.Kind = Library_Role_Cap then
-               declare
-                  Package_Name : constant String := Value (Item, Role.Library);
-               begin
-                  Put_Line ("  " & Package_Name & "  //library/"
-                            & Directory_Name (Package_Name));
-               end;
-            end if;
-         end loop;
+         declare
+            Width : Natural := 0;
+         begin
+            for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
+               if Reaches_Files (Role) then
+                  Width := Natural'Max (Width, Role_Name (Role)'Length);
+               end if;
+            end loop;
+
+            Put_Line ("");
+            Put_Line ("Files:");
+            for Group in 1 .. 3 loop
+               for Role of Item.Role_Caps (1 .. Item.Role_Cap_Count) loop
+                  if Reaches_Files (Role) and then Rank (Role) = Group then
+                     declare
+                        Role_Text : constant String := Role_Name (Role);
+                        Line      : constant String :=
+                                      "  " & Role_Text
+                                      & (1 .. Width - Role_Text'Length + 2
+                                         => ' ')
+                                      & Bound_To (Role);
+                        Role_Note : constant String := Note (Role);
+                     begin
+                        if Role_Note = "" then
+                           Put_Line (Line);
+                        elsif Line'Length + 2 + Role_Note'Length <= 79 then
+                           Put_Line (Line & "  " & Role_Note);
+                        else
+                           Put_Line (Line);
+                           Put_Line ((1 .. Width + 4 => ' ') & Role_Note);
+                        end if;
+                     end;
+                  end if;
+               end loop;
+            end loop;
+         end;
       end if;
 
       if Item.Description.Last >= Item.Description.First then

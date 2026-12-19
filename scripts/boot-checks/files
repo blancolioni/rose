@@ -28,3 +28,6 @@ directories_test adt
 echo == state
 state_test first
 state_test second
+echo == help-files
+state_test --help
+text_file_test --help
