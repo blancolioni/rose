@@ -37,7 +37,7 @@ package Rose.Checkpoints is
    --  sends the interrupt to.
 
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
-   Kernel_Table_Version : constant := 14;
+   Kernel_Table_Version : constant := 15;
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
    --  of a capability's header, version 6 the derivation records
@@ -48,9 +48,10 @@ package Rose.Checkpoints is
    --  (#234), version 11 the 20-word one, with eight data words
    --  (#985), version 12 the error code in the control word (#990), and
    --  version 13 the control word's reserved bits next to the flags
-   --  (#994), and version 14 0.4.1's interfaces, with no change to the
+   --  (#994), version 14 0.4.1's interfaces, with no change to the
    --  layout: 0.4.0 wrote version 13, and 0.4.1 refuses its checkpoints
-   --  (ADR 0031, section 8; #1138).
+   --  (ADR 0031, section 8; #1138), and version 15 a table of 128
+   --  endpoints in each process (#1199).
 
    Max_Saved_Processes : constant := 2 ** 16 - 1;
    --  The most processes a checkpoint can have: the memory server
@@ -218,7 +219,7 @@ package Rose.Checkpoints is
                             + 4;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
-   --  tables no longer fit a page. With 64 endpoints it is 2,224.
+   --  tables no longer fit a page. With 128 endpoints it is 3,292.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.
