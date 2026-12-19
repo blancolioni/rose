@@ -773,7 +773,9 @@ package Rose.Kernel.Processes is
    --  The buffers of the calls that Old_Pid has received and not
    --  answered move to New_Pid's shared slots of the same index, which
    --  are at the same pages, so that New_Pid answers into them (ADR
-   --  0032, #878). Success is False, and nothing changes, if Old_Pid's
+   --  0032, #878). The interrupts that Old_Pid handles are sent to copies
+   --  of its handler caps in New_Pid (#1094). Success is False, and
+   --  nothing changes, if Old_Pid's
    --  calls are not held, New_Pid lacks one of Old_Pid's endpoints, a
    --  message is queued for Old_Pid, one of the shared slots that
    --  Old_Pid's buffers would move to is in use, or New_Pid has no

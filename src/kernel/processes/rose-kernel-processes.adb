@@ -5027,6 +5027,34 @@ package body Rose.Kernel.Processes is
          end if;
       end loop;
 
+      --  One for each interrupt that Old_Pid handles (#1094).
+
+      declare
+         procedure Count
+           (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
+            Object    : Rose.Objects.Object_Id;
+            Cap       : Rose.Capabilities.Capability);
+
+         -----------
+         -- Count --
+         -----------
+
+         procedure Count
+           (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
+            Object    : Rose.Objects.Object_Id;
+            Cap       : Rose.Capabilities.Capability)
+         is
+            pragma Unreferenced (Interrupt, Cap);
+         begin
+            if Object = Old_Oid then
+               Needed := Needed + 1;
+            end if;
+         end Count;
+
+      begin
+         Rose.Kernel.Interrupts.Iterate_Cap_Handlers (Count'Access);
+      end;
+
       declare
          Spare      : Rose.Capabilities.Capability_Array (1 .. Needed);
          Next_Spare : Positive := 1;
@@ -5204,6 +5232,36 @@ package body Rose.Kernel.Processes is
                end if;
                It := It.Waiting_Next;
             end loop;
+         end;
+
+         --  An interrupt that Old_Pid handles names its object id, which
+         --  New_Pid takes, and one of its caps, which New_Pid gets a copy
+         --  of. The cap names an endpoint of Old_Pid's at the index that
+         --  New_Pid now has it at, so the copy is right as it is. New_Pid
+         --  can't register the interrupt itself: it has a handler (#1094).
+
+         declare
+            function Move
+              (Cap : Rose.Capabilities.Capability)
+               return Rose.Capabilities.Capability;
+
+            ----------
+            -- Move --
+            ----------
+
+            function Move
+              (Cap : Rose.Capabilities.Capability)
+               return Rose.Capabilities.Capability
+            is
+               New_Cap : constant Rose.Capabilities.Capability :=
+                           Take_Spare;
+            begin
+               Set_Cap (New_Pid, New_Cap, Cap_Layout (Old_Pid, Cap));
+               return New_Cap;
+            end Move;
+
+         begin
+            Rose.Kernel.Interrupts.Move_Cap_Handlers (Old_Oid, Move'Access);
          end;
       end;
 

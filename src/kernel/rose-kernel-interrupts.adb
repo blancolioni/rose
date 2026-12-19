@@ -162,6 +162,32 @@ package body Rose.Kernel.Interrupts is
       end loop;
    end Iterate_Cap_Handlers;
 
+   -----------------------
+   -- Move_Cap_Handlers --
+   -----------------------
+
+   procedure Move_Cap_Handlers
+     (Object : Rose.Objects.Object_Id;
+      Move   : not null access function
+        (Cap : Rose.Capabilities.Capability)
+         return Rose.Capabilities.Capability)
+   is
+      use type Rose.Objects.Object_Id;
+   begin
+      for Index in 1 .. Interrupt_Handler_Count loop
+         declare
+            It : Interrupt_Handler_Record renames
+                   Interrupt_Handler_Table (Index);
+         begin
+            if It.Spec = Capability_Handler
+              and then It.Handler_Object = Object
+            then
+               It.Handler_Cap := Move (It.Handler_Cap);
+            end if;
+         end;
+      end loop;
+   end Move_Cap_Handlers;
+
    ------------------------
    -- Send_Interrupt_Cap --
    ------------------------
