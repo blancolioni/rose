@@ -36,7 +36,9 @@ package Rose.Replacement is
    --  the caps it holds.
    --
    --  The deferred calls move to the new version with nothing for the
-   --  server to do (#879). Their reply caps can be in only one place, so
+   --  server to do (#879), with their buffers, which the kernel maps
+   --  into the new version at the same address when it swaps the two
+   --  (#878). Their reply caps can be in only one place, so
    --  Replies gives them out once, in a set that the old version keeps a
    --  cap to. Whichever version next serves a call takes them from the
    --  set: the new version, once it has taken over, which defers each
@@ -156,8 +158,8 @@ package Rose.Replacement is
 
    Bad_State : exception;
    --  The state is not one that this package wrote, or, in a handover, it
-   --  has a deferred call that can't move: one with a buffer, which was
-   --  mapped into the old version only (#878), or with caps.
+   --  has a deferred call that can't move: one that sent caps, or, in a
+   --  state from before #878, one with a buffer.
 
    Bad_Start : exception;
    --  A server is given both a version to take over and a saved state.

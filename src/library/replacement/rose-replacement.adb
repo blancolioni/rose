@@ -1,5 +1,7 @@
 with Ada.Unchecked_Deallocation;
 
+with System.Storage_Elements;
+
 with Rose.Interfaces.Caps.Constructor.Client;
 with Rose.Interfaces.Caps.Releasable_Cap_Set.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
@@ -22,9 +24,15 @@ package body Rose.Replacement is
    use type Rose.Words.Word_32;
 
    Magic   : constant Rose.Words.Word_32 := 16#5245_504C#;
-   Version : constant Rose.Words.Word_32 := 2;
+   Version : constant Rose.Words.Word_32 := 3;
    --  The header of a state, and the version of this package's part.
-   --  Version 2 has the deferred calls (#879).
+   --  Version 2 has the deferred calls (#879). Version 3 adds each
+   --  call's buffer, which the kernel maps into the new version at the
+   --  same address when it swaps the two (#878). A version 2 state
+   --  marks a call with a buffer as one that can't move.
+
+   First_Version : constant Rose.Words.Word_32 := 2;
+   --  The oldest version that Read_Prefix reads.
 
    type Element_Array_Access is access Stream_Element_Array;
 
@@ -245,8 +253,10 @@ package body Rose.Replacement is
    function Can_Move
      (Call : Rose.Invocation.Invocation_Record)
       return Boolean;
-   --  Call can be answered by the new version: it has no buffer, which
-   --  is mapped into the old version only (#878), and no caps.
+   --  Call can be answered by the new version: it sent no caps, which
+   --  are in the old version's cap table, and the state doesn't name.
+   --  Its buffer, if it has one, moves to the new version at the swap
+   --  (#878).
 
    function Is_Handover_Call
      (Identifier : Rose.Objects.Capability_Identifier)
@@ -447,7 +457,7 @@ package body Rose.Replacement is
          Pending_Calls, Movable);
       if not Movable then
          raise Bad_State with
-           "Rose.Replacement: a deferred call has a buffer or caps";
+           "Rose.Replacement: a deferred call can't move";
       end if;
 
       --  The reply caps are taken from the set only once this version
@@ -480,12 +490,6 @@ package body Rose.Replacement is
    is
       use Rose.Invocation;
    begin
-      if Call.Control.Flags (Send_Buffer)
-        or else Call.Control.Flags (Writable_Buffer)
-      then
-         return False;
-      end if;
-
       if Call.Control.Flags (Send_Caps) then
          for Index in 0 .. Call.Control.Last_Sent_Cap loop
             if Call.Caps (Index) /= Rose.Capabilities.Null_Capability then
@@ -681,7 +685,9 @@ package body Rose.Replacement is
 
       Rose.Words.Word_32'Read (Input, Header);
       Rose.Words.Word_32'Read (Input, Format);
-      if Header /= Magic or else Format /= Version then
+      if Header /= Magic
+        or else Format not in First_Version .. Version
+      then
          raise Bad_State with
            "Rose.Replacement: not a state that it can read";
       end if;
@@ -715,6 +721,18 @@ package body Rose.Replacement is
             Rose.Objects.Capability_Identifier'Read (Input, Identifier);
             Rose.Invocation.Control_Word'Read (Input, Control);
             Rose.Invocation.Parameter_Words'Read (Input, Data);
+            if Format >= 3 then
+               declare
+                  Address : System.Storage_Elements.Integer_Address;
+               begin
+                  System.Storage_Elements.Integer_Address'Read
+                    (Input, Address);
+                  Call.Buffer_Address :=
+                    System.Storage_Elements.To_Address (Address);
+                  System.Storage_Elements.Storage_Count'Read
+                    (Input, Call.Buffer_Length);
+               end;
+            end if;
             Boolean'Read (Input, Can_Go);
             Movable := Movable and then Can_Go;
             Call.Control := Control;
@@ -1141,6 +1159,15 @@ package body Rose.Replacement is
            (Into'Access, Call.Identifier);
          Rose.Invocation.Control_Word'Write (Into'Access, Call.Control);
          Rose.Invocation.Parameter_Words'Write (Into'Access, Call.Data);
+
+         --  The buffer is at the same address in the new version, where
+         --  the kernel maps it when it swaps the two (#878).
+
+         System.Storage_Elements.Integer_Address'Write
+           (Into'Access,
+            System.Storage_Elements.To_Integer (Call.Buffer_Address));
+         System.Storage_Elements.Storage_Count'Write
+           (Into'Access, Call.Buffer_Length);
          Boolean'Write (Into'Access, Can_Move (Call));
       end loop;
 
