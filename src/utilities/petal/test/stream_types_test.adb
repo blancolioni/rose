@@ -97,6 +97,30 @@ procedure Stream_Types_Test is
      & "stream output 1" & LF
      & "stream error 2" & LF;
 
+   --  Text named as a stream of Code_Point (ADR 0013, section 3; #1724),
+   --  by a stream line and by a carries line (idle#177).
+
+   Code_Point_Metadata : constant String :=
+     "rose-command 1" & LF
+     & "name echo" & LF
+     & "stream input 0 Code_Point" & LF
+     & "stream output 1 Code_Point" & LF
+     & "stream error 2" & LF;
+
+   Code_Point_Argument_Metadata : constant String :=
+     "rose-command 1" & LF
+     & "name upper" & LF
+     & "argument Input" & LF
+     & "type interface Streams.Reader" & LF
+     & "carries Code_Point" & LF
+     & "default Streams.Standard_Input" & LF
+     & "place cap 0" & LF
+     & "argument Output" & LF
+     & "type interface Streams.Writer" & LF
+     & "carries Code_Point" & LF
+     & "default Streams.Standard_Output" & LF
+     & "place cap 1" & LF;
+
    Item : Signature;
 
    Of_T  : Boolean;
@@ -113,6 +137,18 @@ begin
           "text to records is refused");
    Check (Connect ("Core.Files.File_Info", "Search.Location") = View_Mapping,
           "one record to another needs a view");
+
+   --  Code_Point is text (#1724).
+
+   Check (Connect ("Code_Point", "Code_Point") = Direct,
+          "Code_Point to Code_Point");
+   Check (Connect ("Code_Point", "") = Direct
+          and then Connect ("", "Code_Point") = Direct,
+          "Code_Point is the same as text");
+   Check (Connect ("Core.Files.File_Info", "Code_Point") = Text_Adapter,
+          "records to Code_Point need the text adapter");
+   Check (Connect ("Code_Point", "Core.Files.File_Info") = Refused,
+          "Code_Point to records is refused");
 
    Parse (Metadata, Item);
    Check (Item.Valid, "the metadata parses");
@@ -204,6 +240,54 @@ begin
    Parse (Render_Metadata, Item);
    Output_Type (Item, Of_T, Known, Id);
    Check (not Of_T and then not Known, "render's output has no id");
+
+   --  A stream of Code_Point is text (#1724).
+
+   Parse (Code_Point_Metadata, Item);
+   Check (Item.Valid and then Item.Stream_Count = 3,
+          "the Code_Point metadata parses");
+   Check (Item.Streams (1).Kind = Input_Stream
+          and then Item.Streams (1).Cap_Index = 0
+          and then not Is_Typed (Item.Streams (1))
+          and then Item.Streams (1).Code_Points,
+          "standard input of Code_Point is text, at cap 0");
+   Check (Item.Streams (2).Kind = Output_Stream
+          and then Item.Streams (2).Cap_Index = 1
+          and then not Is_Typed (Item.Streams (2))
+          and then Value (Item, Item.Streams (2).Record_Name) = ""
+          and then Item.Streams (2).Code_Points,
+          "standard output of Code_Point is text, at cap 1");
+   Check (not Is_Typed (Item.Streams (3))
+          and then not Item.Streams (3).Code_Points,
+          "standard error names no element");
+   Check (not Writes_Records (Item), "Code_Point output writes text");
+   Output_Type (Item, Of_T, Known, Id);
+   Check (not Of_T and then not Known and then Id = 0,
+          "Code_Point output has no type id");
+
+   Parse (Code_Point_Argument_Metadata, Item);
+   Check (Item.Valid and then Item.Argument_Count = 2,
+          "the Code_Point argument metadata parses");
+   Check (Is_Input_Stream (Item, Item.Arguments (1))
+          and then not Carries_Records (Item.Arguments (1))
+          and then Item.Arguments (1).Carries_Code_Points,
+          "an input that carries Code_Point is text");
+   Check (Is_Output_Stream (Item, Item.Arguments (2))
+          and then not Carries_Records (Item.Arguments (2))
+          and then Item.Arguments (2).Carries_Code_Points,
+          "an output that carries Code_Point is text");
+   Check (not Writes_Records (Item),
+          "an output that carries Code_Point writes text");
+   Output_Type (Item, Of_T, Known, Id);
+   Check (not Of_T and then not Known,
+          "an output that carries Code_Point has no type id");
+
+   --  A record stream after a Code_Point one isn't text.
+
+   Parse (Metadata, Item);
+   Check (Is_Typed (Item.Streams (2))
+          and then not Item.Streams (2).Code_Points,
+          "a later parse clears Code_Points");
 
    --  A command that isn't generic, parsed into the same Signature.
 

@@ -84,7 +84,10 @@ package Rose.Command_Signatures is
          --  for the first, N for the Nth after it.
          Carries         : Slice;
          --  For a stream, what it carries: the command's type parameter,
-         --  or a record and its type id; empty for text (idle#142).
+         --  or a record and its type id; empty for text (idle#142),
+         --  which includes Code_Point.
+         Carries_Code_Points : Boolean := False;
+         --  The stream names its text as Code_Point (#1724).
          Field_Of        : Slice;
          --  For "field of T", T: a field of the records of the input
          --  that carries T, by name (idle#142).
@@ -133,7 +136,16 @@ package Rose.Command_Signatures is
          --  The record that the stream carries, named by its interface,
          --  as Core.Files.File_Info, or empty for text (#1216). The
          --  metadata gives it, and the record's type id, after the cap.
+         Code_Points : Boolean := False;
+         --  The metadata names the stream's element as Code_Point, which
+         --  is text (ADR 0013, section 3; #1724): Record_Name is empty,
+         --  and the stream is passed and bound as any text stream is.
       end record;
+
+   Code_Point_Name : constant String := "Code_Point";
+   --  The element of a stream of text, as idle names it in a stream or
+   --  carries line (idle#177). It has no type id: a list of Code_Point
+   --  has no header (ADR 0048, section 5).
 
    type Stream_Array is array (1 .. Max_Streams) of Stream_Record;
 
