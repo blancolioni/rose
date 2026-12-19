@@ -209,8 +209,30 @@ package body Partition.Server is
       Bound      : in Rose.Words.Word_64;
       Block_Size : in Rose.Words.Word)
    is
-      use Rose.Words;
       pragma Unreferenced (Id);
+
+      function Divide_By_Ratio
+        (Count : Block_Address_Type)
+         return Block_Address_Type;
+
+      ---------------------
+      -- Divide_By_Ratio --
+      ---------------------
+
+      function Divide_By_Ratio
+        (Count : Block_Address_Type)
+         return Block_Address_Type
+      is
+         Ratio  : Block_Address_Type := Block_Size_Ratio;
+         Result : Block_Address_Type := Count;
+      begin
+         while Ratio > 1 loop
+            Ratio := Ratio / 2;
+            Result := Result / 2;
+         end loop;
+         return Result;
+      end Divide_By_Ratio;
+
    begin
       Device_Base_Address := Block_Address_Type (Start);
       Device_Block_Count :=
@@ -220,29 +242,29 @@ package body Partition.Server is
       Block_Size_Ratio :=
         Block_Address_Type (Partition_Block_Size / Device_Block_Size);
 
-      --  The division is of words, which the run-time system can do.
+      --  The ratio is a power of two, so the counts are shifted, in 64
+      --  bits: this boot module has no run time for 64-bit division, and
+      --  a disk of more than 2 ** 32 blocks needs all 64 (#1799).
 
-      Partition_Block_Count :=
-        Block_Address_Type
-          (Word (Device_Block_Count) / Word (Block_Size_Ratio));
+      Partition_Block_Count := Divide_By_Ratio (Device_Block_Count);
 
       Rose.Console_IO.Put
         ("partition: start ");
       Rose.Console_IO.Put
-        ((Natural (Device_Base_Address)
-         + Natural (Block_Size_Ratio) - 1)
-         / Natural (Block_Size_Ratio));
+        (Rose.Words.Word_64
+           (Divide_By_Ratio
+              (Device_Base_Address + Block_Size_Ratio - 1)));
 
       Rose.Console_IO.Put ("/");
       Rose.Console_IO.Put
-        (Natural (Device_Base_Address));
+        (Rose.Words.Word_64 (Device_Base_Address));
       Rose.Console_IO.Put
         (" blocks ");
       Rose.Console_IO.Put
-        (Natural (Partition_Block_Count));
+        (Rose.Words.Word_64 (Partition_Block_Count));
       Rose.Console_IO.Put ("/");
       Rose.Console_IO.Put
-        (Natural (Device_Block_Count));
+        (Rose.Words.Word_64 (Device_Block_Count));
       Rose.Console_IO.Put
         (" block size ");
       Rose.Console_IO.Put
@@ -254,9 +276,10 @@ package body Partition.Server is
       Rose.Console_IO.Put
         (" total ");
       Rose.Console_IO.Put
-        (Natural (Partition_Block_Count)
-         / 1024 * Natural (Partition_Block_Size)
-         / 1024);
+        (Natural
+           (Partition_Block_Count
+            * Block_Address_Type (Partition_Block_Size)
+            / 2 ** 20));
       Rose.Console_IO.Put ("M");
       Rose.Console_IO.New_Line;
    end Set_Range;
