@@ -92,4 +92,14 @@ package Surface_Console.Screen is
    --  The events that are ready: once the surface has a signal cap, this
    --  never waits, and returns nothing if there are none.
 
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Write which screen is shown, and both screens' cells, for a new
+   --  version of the console to take over (#1094).
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Read what Write_State wrote, and draw nothing: Move_To draws the
+   --  cells on the surface the console moves onto.
+
 end Surface_Console.Screen;

@@ -45,6 +45,10 @@ package body Text_Console.Cells is
    Decoder : UTF_8.Decoder;
    --  Where Put is in the UTF-8 it is given.
 
+   function Row_Bytes return Ada.Streams.Stream_Element_Offset
+   is (Ada.Streams.Stream_Element_Offset (Num_Columns * Cell'Size / 8));
+   --  The bytes of a row's cells in the state, which are the grid's.
+
    procedure Draw_Cell (Column, Row : Natural);
    --  Draw the cell from the grid.
 
@@ -275,6 +279,54 @@ package body Text_Console.Cells is
       end if;
    end Put_Code;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+      use type Ada.Streams.Stream_Element_Offset;
+      Columns : constant Positive := Positive'Input (Stream);
+      Rows    : constant Positive := Positive'Input (Stream);
+   begin
+      if Columns > Max_Columns or else Rows > Max_Rows then
+         raise Constraint_Error with "the cells are larger than the console's";
+      end if;
+
+      Num_Columns := Columns;
+      Num_Rows := Rows;
+      Natural'Read (Stream, Line);
+      Natural'Read (Stream, Column);
+      Boolean'Read (Stream, Wrap_Pending);
+      Attributes'Read (Stream, Current);
+
+      if Line >= Num_Rows or else Column >= Num_Columns then
+         raise Constraint_Error with "the cursor is off the cells";
+      end if;
+
+      for Row in 0 .. Num_Rows - 1 loop
+         declare
+            Bytes : Ada.Streams.Stream_Element_Array (1 .. Row_Bytes)
+              with Import, Address => Grid (Row, 0)'Address;
+            First : Ada.Streams.Stream_Element_Offset := Bytes'First;
+            Last  : Ada.Streams.Stream_Element_Offset;
+         begin
+
+            --  A stream from another process can give a row in parts.
+
+            while First <= Bytes'Last loop
+               Ada.Streams.Read
+                 (Stream.all, Bytes (First .. Bytes'Last), Last);
+               if Last < First then
+                  raise Constraint_Error with "the cells are cut short";
+               end if;
+               First := Last + 1;
+            end loop;
+         end;
+      end loop;
+   end Read_State;
+
    ------------
    -- Redraw --
    ------------
@@ -395,5 +447,32 @@ package body Text_Console.Cells is
       Column := 0;
       Wrap_Pending := False;
    end Set_Size;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Positive'Write (Stream, Num_Columns);
+      Positive'Write (Stream, Num_Rows);
+      Natural'Write (Stream, Line);
+      Natural'Write (Stream, Column);
+      Boolean'Write (Stream, Wrap_Pending);
+      Attributes'Write (Stream, Current);
+
+      --  Each row's cells are words, next to each other in the grid.
+
+      for Row in 0 .. Num_Rows - 1 loop
+         declare
+            Bytes : Ada.Streams.Stream_Element_Array (1 .. Row_Bytes)
+              with Import, Address => Grid (Row, 0)'Address;
+         begin
+            Ada.Streams.Write (Stream.all, Bytes);
+         end;
+      end loop;
+   end Write_State;
 
 end Text_Console.Cells;

@@ -416,6 +416,17 @@ package body Surface_Console.Screen is
       end if;
    end Read_Events;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Cells.Read_State (Stream);
+   end Read_State;
+
    ---------------------
    -- Release_Surface --
    ---------------------
@@ -518,5 +529,16 @@ package body Surface_Console.Screen is
    -----------
 
    function Width return Word is (Surface_Width);
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Cells.Write_State (Stream);
+   end Write_State;
 
 end Surface_Console.Screen;

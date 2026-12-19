@@ -1,9 +1,7 @@
-with Ada.Streams;
 with System.Storage_Elements;
 
 with Interfaces;
 
-with Rose.Capabilities;
 with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
@@ -404,7 +402,7 @@ package body Surface_Console.Server is
    --  the line discipline if Screen is shown, or for the unlock if it is
    --  the session's and the console is locked.
 
-   Server_Context    : Rose.Server.Server_Context;
+   Server_Context    : aliased Rose.Server.Server_Context;
    The_Console       : aliased Console;
    The_Lock_Terminal : aliased Console;
    The_Lock          : aliased Lock_Object;
@@ -432,6 +430,39 @@ package body Surface_Console.Server is
 
    Console_Buffer : Storage_Array (1 .. 4096)
      with Alignment => 4096;
+
+   Events_Signal_Cap : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+   --  The console's signal cap for the surface's events, which each
+   --  surface that it moves onto is given.
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of the state that Write_State writes (#1094).
+
+   Taken_Over : Boolean := False;
+   --  True if Read_State took the state of the version that this one
+   --  replaces.
+
+   type Surface_Kind is (No_Surface, Screen_Surface, Own_Window);
+   --  The surface the console is on, in the state: none, during a session
+   --  on the display server, the screen driver's, or the console's own
+   --  window on the display server.
+
+   Taken_Surface : Surface_Kind := No_Surface;
+   --  The surface that the old version was on.
+
+   Console_Id       : Rose.Objects.Capability_Identifier := 0;
+   Lock_Terminal_Id : Rose.Objects.Capability_Identifier := 0;
+   Lock_Id          : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id    : Rose.Objects.Capability_Identifier := 0;
+   Opener_Id        : Rose.Objects.Capability_Identifier := 0;
+   --  The identifiers that the old version's objects had, which clients'
+   --  caps name: the sessions', the lock process's, restore's, and those
+   --  of the session's copies of the opener.
+
+   Interrupt_Name : constant String := "interrupt";
+   Events_Name    : constant String := "events-signal";
+   --  The names of the server's caps in the state.
 
    -----------
    -- Clear --
@@ -461,6 +492,107 @@ package body Surface_Console.Server is
      (Item : in out Lock_Object)
       return Rose.Capabilities.Capability
    is (Lock_Server.Cap_Of (Server_Context, Item));
+
+   -------------------
+   -- Create_Server --
+   -------------------
+
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Console         : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
+   begin
+      Rose.System_Calls.Use_Buffer
+        (Console_Buffer'Address, Console_Buffer'Last);
+
+      --  The command's only role is Cap_Set_Service: its own caps are
+      --  install caps, in the slots that surface-console.driver puts them
+      --  in, which an update keeps (#1094).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Rescind_Cap     => Surface_Console.Rescind_Cap,
+         Create_Signal   => Create_Signal_Cap,
+         Handle_Signal   => Surface_Console.Handle_Signal_Cap);
+      Text_Console.Serial.Start
+        (Command_Line_Cap, Serial_Data_Cap, Serial_Status_Cap);
+
+      The_Lock_Terminal.Screen := Text_Console.Lock_Screen;
+
+      if Taken_Over then
+
+         --  The old version's objects, with their identifiers, so that
+         --  the caps that its clients hold reach this version. Its signal
+         --  caps reach this version too, since it takes over the old
+         --  version's endpoints: the surface, the display server and the
+         --  lock process keep theirs.
+
+         Console_Server.Attach
+           (Server_Context, The_Console'Access, Console_Id);
+         Lock_Terminal_Server.Attach
+           (Server_Context, The_Lock_Terminal'Access, Lock_Terminal_Id);
+         Lock_Server.Attach (Server_Context, The_Lock'Access, Lock_Id);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Server_Context, The_Console'Access, Restorable_Id);
+         Opener_Server.Attach
+           (Server_Context, The_Opener'Access, Opener_Id);
+
+         Text_Console.Interrupts.Hold (Locked);
+
+         --  Move onto the surface that the old version was on, which maps
+         --  its buffer here, and draw the cells on it.
+
+         Surface_Console.Screen.Notify (Events_Signal_Cap);
+         Surface_Console.Screen.Move_To
+           ((case Taken_Surface is
+               when No_Surface     => Rose.Capabilities.Null_Capability,
+               when Screen_Surface => Surface_Console.Surface_Cap,
+               when Own_Window     =>
+                 Surface_Console.Display.Own_Window_Surface));
+
+      else
+         Surface_Console.Screen.Open;
+
+         Console_Server.Publish (Server_Context, The_Console'Access);
+         Lock_Terminal_Server.Attach
+           (Server_Context, The_Lock_Terminal'Access);
+         Lock_Server.Attach (Server_Context, The_Lock'Access);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Server_Context, The_Console'Access);
+         Opener_Server.Attach (Server_Context, The_Opener'Access);
+
+         Events_Signal_Cap :=
+           Rose.System_Calls.Create_Signal_Cap (Events_Signal);
+         Surface_Console.Screen.Notify (Events_Signal_Cap);
+         Surface_Console.Display.Set_Requests
+           (Rose.System_Calls.Create_Signal_Cap (Request_Signal));
+         Surface_Console.Display.Set_Sign_Out
+           (Rose.System_Calls.Create_Signal_Cap (Sign_Out_Signal));
+         Surface_Console.Display.Set_Text_Mode
+           (Rose.System_Calls.Create_Signal_Cap (Text_Mode_Signal));
+      end if;
+
+      Text_Console.Interrupts.Set_Reader
+        (Console_Server.Identifier_Of
+           (Server_Context, The_Console'Access));
+
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Events_Signal, On_Events'Access);
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Request_Signal,
+         Surface_Console.Windows.Open_Window'Access);
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Sign_Out_Signal, On_Sign_Out'Access);
+      Rose.Server.Set_Signal_Handler
+        (Server_Context, Text_Mode_Signal, On_Text_Mode'Access);
+
+      Rose.Replacement.Attach
+        (Server_Context'Access, Write_State'Access, Cap_Set_Service);
+
+      Console := The_Console.Session_Console_Cap;
+      Control := Rose.Replacement.Replaceable_Cap;
+   end Create_Server;
 
    ------------------
    -- Disable_Echo --
@@ -897,6 +1029,57 @@ package body Surface_Console.Server is
       end if;
    end Read_Key;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State
+           with "surface-console: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Console_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Lock_Terminal_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Lock_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Opener_Id);
+
+      Boolean'Read (Stream, Lock_Taken);
+      Boolean'Read (Stream, Locked);
+      Boolean'Read (Stream, Session_Started);
+      Boolean'Read (Stream, Session_Editing);
+      Boolean'Read (Stream, Session_Echo);
+      Boolean'Read (Stream, Opener_Set);
+      Surface_Kind'Read (Stream, Taken_Surface);
+
+      Surface_Console.Screen.Read_State (Stream);
+      Surface_Console.Line_Discipline.Read_State (Stream);
+      Surface_Console.Display.Read_State (Stream, Named);
+      Surface_Console.Windows.Read_State (Stream, Named);
+
+      Text_Console.Interrupts.Set (Named.Cap (Interrupt_Name));
+      Events_Signal_Cap := Named.Cap (Events_Name);
+
+      if Taken_Surface = Own_Window
+        and then Surface_Console.Display.Own_Window_Surface
+                   = Rose.Capabilities.Null_Capability
+      then
+         raise Rose.Replacement.Bad_State
+           with "surface-console: no window to move onto";
+      end if;
+
+      Taken_Over := True;
+   end Read_State;
+
    --------------------
    -- Restorable_Cap --
    --------------------
@@ -1240,45 +1423,7 @@ package body Surface_Console.Server is
    ------------------
 
    procedure Start_Server is
-      Signal : Rose.Capabilities.Capability;
    begin
-      Rose.System_Calls.Use_Buffer
-        (Console_Buffer'Address, Console_Buffer'Last);
-
-      Surface_Console.Screen.Open;
-
-      The_Lock_Terminal.Screen := Text_Console.Lock_Screen;
-
-      Console_Server.Publish (Server_Context, The_Console'Access);
-      Text_Console.Interrupts.Set_Reader
-        (Console_Server.Identifier_Of
-           (Server_Context, The_Console'Access));
-      Lock_Terminal_Server.Attach (Server_Context, The_Lock_Terminal'Access);
-      Lock_Server.Attach (Server_Context, The_Lock'Access);
-      Rose.Interfaces.Processes.Restorable.Server.Attach
-        (Server_Context, The_Console'Access);
-      Opener_Server.Attach (Server_Context, The_Opener'Access);
-
-      Rose.Server.Set_Signal_Handler
-        (Server_Context, Events_Signal, On_Events'Access);
-      Signal := Rose.System_Calls.Create_Signal_Cap (Events_Signal);
-      Surface_Console.Screen.Notify (Signal);
-
-      Rose.Server.Set_Signal_Handler
-        (Server_Context, Request_Signal,
-         Surface_Console.Windows.Open_Window'Access);
-      Surface_Console.Display.Set_Requests
-        (Rose.System_Calls.Create_Signal_Cap (Request_Signal));
-
-      Rose.Server.Set_Signal_Handler
-        (Server_Context, Sign_Out_Signal, On_Sign_Out'Access);
-      Surface_Console.Display.Set_Sign_Out
-        (Rose.System_Calls.Create_Signal_Cap (Sign_Out_Signal));
-      Rose.Server.Set_Signal_Handler
-        (Server_Context, Text_Mode_Signal, On_Text_Mode'Access);
-      Surface_Console.Display.Set_Text_Mode
-        (Rose.System_Calls.Create_Signal_Cap (Text_Mode_Signal));
-
       Rose.Server.Start_Server (Server_Context);
    end Start_Server;
 
@@ -1548,5 +1693,81 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Screen.Put (Item.Screen, S);
    end Write;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Capabilities.Capability;
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability);
+      --  Name Cap, if it is a cap.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Named.Add (Name, Cap);
+         end if;
+      end Add;
+
+      Current : constant Rose.Capabilities.Capability :=
+                  Surface_Console.Screen.Current_Surface;
+      Kind    : Surface_Kind;
+
+   begin
+      if Current = Rose.Capabilities.Null_Capability then
+         Kind := No_Surface;
+      elsif Current = Surface_Console.Surface_Cap then
+         Kind := Screen_Surface;
+      elsif Current = Surface_Console.Display.Own_Window_Surface then
+         Kind := Own_Window;
+      else
+         raise Program_Error with "surface-console: on an unknown surface";
+      end if;
+
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Console_Server.Identifier_Of (Server_Context, The_Console'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Lock_Terminal_Server.Identifier_Of
+           (Server_Context, The_Lock_Terminal'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Lock_Server.Identifier_Of (Server_Context, The_Lock'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Server_Context, The_Console'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Opener_Server.Identifier_Of (Server_Context, The_Opener'Access));
+
+      Boolean'Write (Stream, Lock_Taken);
+      Boolean'Write (Stream, Locked);
+      Boolean'Write (Stream, Session_Started);
+      Boolean'Write (Stream, Session_Editing);
+      Boolean'Write (Stream, Session_Echo);
+      Boolean'Write (Stream, Opener_Set);
+      Surface_Kind'Write (Stream, Kind);
+
+      Surface_Console.Screen.Write_State (Stream);
+      Surface_Console.Line_Discipline.Write_State (Stream);
+      Surface_Console.Display.Write_State (Stream, Named);
+      Surface_Console.Windows.Write_State (Stream, Named);
+
+      Add (Interrupt_Name, Text_Console.Interrupts.Current);
+      Add (Events_Name, Events_Signal_Cap);
+   end Write_State;
 
 end Surface_Console.Server;

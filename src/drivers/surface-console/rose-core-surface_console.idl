@@ -1,0 +1,37 @@
+command Rose.Core.Surface_Console : Caps.Cap_Set_Service
+  with Summary     => "The persistent console on the screen's surface.",
+       Description => """
+          Surface-console is the console when the boot loader gives a
+          framebuffer, in place of vga-console on the VGA text page (ADR
+          0005, ADR 0022). It draws its cells on the screen driver's
+          surface, takes its keys from the surface's events, and serves
+          the session's and the lock's terminals (ADR 0018). It moves onto
+          the display server and back (#655), and opens the session's
+          windows there (#586). The install launches it once, as a
+          persistent process.
+
+          Its install caps are in fixed slots (src/drivers/surface-console/
+          src/surface_console.ads): those of surface-console.driver, and
+          the screen driver's surface, which the installer adds. An update
+          keeps them for the new version (#1094), so a new version uses
+          the same slots, and can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is both screens' cells, the line
+          discipline's modes, the lock, the session, the display server's
+          caps and the session's windows. What was typed and not read is
+          dropped, as at a restore (#523). A read that a client is waiting
+          in moves to the new version only if it has no buffer (#878):
+          Read_Key moves, and Read does not, so the update keeps the old
+          version while a Read waits.
+          Cap_Set_Service is its argument, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+          """,
+       Server      => Surface_Console_Server.Start_Server,
+       Replaceable => Surface_Console_Server
+is
+   Console : out Screens.Session_Console
+     with Help => "the console";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Surface_Console;

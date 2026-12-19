@@ -13,22 +13,25 @@ project Surface_Console is
    --  user_library.gpr (#1067), and the RTS's own units from rose_rts.gpr
    --  (#1080).
 
-   --  The RTS's own units, its interface specs among them, come from
-   --  rose_rts.gpr (#1080).
+   --  It is the command Rose.Core.Surface_Console, and a replaceable
+   --  server (#1094), whose packages for its own IDL file the Makefile
+   --  generates in build/generated.
 
    for Source_Dirs use
       ("src",
        "build/generated",
        "../text-console",
-       "../../library/drawing");
+       "../../library/drawing",
+       "../../library/replacement");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
-   for Main use ("surface_console-driver.adb");
+   for Main use ("rose-core-surface_console_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "pragmas.config";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
-      for Executable ("surface_console-driver.adb") use "surface-console";
+      for Executable ("rose-core-surface_console_main.adb")
+        use "surface-console";
    end Builder;
 
    package Compiler is

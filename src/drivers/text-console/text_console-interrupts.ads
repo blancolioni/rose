@@ -13,6 +13,10 @@ package Text_Console.Interrupts is
    --  Send Signal from now on, and delete the cap set before. The null
    --  cap sets none.
 
+   function Current return Rose.Capabilities.Capability;
+   --  The cap that Set set, or null: the console hands it over to a new
+   --  version of itself (#1094).
+
    procedure Drop (Signal : Rose.Capabilities.Capability);
    --  Delete Signal, unless it is the null cap: a cap that the console
    --  was given but doesn't keep, such as one for its lock screen.
