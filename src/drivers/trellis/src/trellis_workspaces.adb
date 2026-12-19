@@ -2,7 +2,7 @@ with Rose.Keys;
 
 package body Trellis_Workspaces is
 
-   use type Rose.Words.Word_32;
+   use Rose.Words;
 
    type Location is
       record
@@ -298,8 +298,8 @@ package body Trellis_Workspaces is
       return Action
    is
       Chord   : constant Rose.Words.Word_32 :=
-                  Rose.Keys.Control + Rose.Keys.Alt;
-      Shifted : constant Boolean := (State and Rose.Keys.Shift) /= 0;
+                  Word_32 (Rose.Keys.Control) + Word_32 (Rose.Keys.Alt);
+      Shifted : constant Boolean := (State and Word_32 (Rose.Keys.Shift)) /= 0;
 
       function Is_Letter (Letter : Character) return Boolean
       is (Code = Character'Pos (Letter)
@@ -447,8 +447,8 @@ package body Trellis_Workspaces is
       return Action
    is
       Chord   : constant Rose.Words.Word_32 :=
-                  Rose.Keys.Control + Rose.Keys.Alt;
-      Shifted : constant Boolean := (State and Rose.Keys.Shift) /= 0;
+                  Word_32 (Rose.Keys.Control) + Word_32 (Rose.Keys.Alt);
+      Shifted : constant Boolean := (State and Word_32 (Rose.Keys.Shift)) /= 0;
 
       Ratio_Step : constant := 5;
 
@@ -497,9 +497,9 @@ package body Trellis_Workspaces is
          end if;
       end;
 
-      if Code = Rose.Keys.Down then
+      if Code = Word_32 (Rose.Keys.Down) then
          return Simple (if Shifted then Swap_Next else Focus_Next);
-      elsif Code = Rose.Keys.Up then
+      elsif Code = Word_32 (Rose.Keys.Up) then
          return Simple (if Shifted then Swap_Previous else Focus_Previous);
       elsif Code = 10 or else Code = 13 then
          return Simple (if Shifted then Swap_Master else New_Terminal);

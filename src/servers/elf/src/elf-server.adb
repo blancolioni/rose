@@ -320,7 +320,7 @@ package body Elf.Server is
    is
       use type Rose.Invocation.Parameter_Word_Index;
       use type Rose.Words.Word;
-      W          : Rose.Words.Word_32 := 0;
+      W          : Rose.Words.Word := 0;
       Shift      : Natural := 0;
    begin
 
@@ -328,7 +328,7 @@ package body Elf.Server is
       --  name in the words after it (#524).
 
       Params.Control.Flags (Rose.Invocation.Send_Words) := True;
-      Params.Data (0) := Flags;
+      Params.Data (0) := Rose.Words.Word (Flags);
       Params.Control.Last_Sent_Word := 0;
       if Name'Length > 0 then
          Params.Control.Last_Sent_Word := 1;

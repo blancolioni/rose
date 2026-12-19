@@ -559,7 +559,8 @@ package body Trellis_Scripts is
       State  : Word_32;
       Result : out Key_Result)
    is
-      Chord : constant Word_32 := Rose.Keys.Control + Rose.Keys.Alt;
+      Chord : constant Word_32 :=
+                Word_32 (Rose.Keys.Control) + Word_32 (Rose.Keys.Alt);
       W     : constant Workspace_Number := Shown (D);
    begin
       Result := (others => <>);

@@ -1696,8 +1696,8 @@ package body Tests.Display is
             Events.Read (Buffer, Last);
             exit when Last /= Buffer'Last;
             if Word_At (Buffer, 1) = Size_Event
-              and then Word_At (Buffer, 5) = W
-              and then Word_At (Buffer, 9) = H
+              and then Word_At (Buffer, 5) = Word_32 (W)
+              and then Word_At (Buffer, 9) = Word_32 (H)
             then
                Surface.Get_Size (Got_W, Got_H);
                return Got_W = W and then Got_H = H;
@@ -2064,8 +2064,8 @@ package body Tests.Display is
             Events.Read (Buffer, Last);
             exit when Last /= Buffer'Last;
             if Word_At (Buffer, 1) = Size_Event
-              and then Word_At (Buffer, 5) = W
-              and then Word_At (Buffer, 9) = H
+              and then Word_At (Buffer, 5) = Word_32 (W)
+              and then Word_At (Buffer, 9) = Word_32 (H)
             then
                Surface.Get_Size (Got_W, Got_H);
                return Got_W = W and then Got_H = H;
@@ -2415,7 +2415,8 @@ package body Tests.Display is
       is
          Got_W, Got_H : Word;
       begin
-         if not Next_Event (Surface, Size_Event, W, H) then
+         if not Next_Event (Surface, Size_Event, Word_32 (W), Word_32 (H))
+         then
             return False;
          end if;
          Surface.Get_Size (Got_W, Got_H);
@@ -2498,7 +2499,7 @@ package body Tests.Display is
                Passed := Fail ("Ctrl+Alt+Down didn't move the focus");
             elsif not Next_Event (B, Key_Event, 16#78#, 0) then
                Passed := Fail ("the key after a binding didn't follow it");
-            elsif not Next_Event (B, Key_Event, 4, Ctrl_Alt) then
+            elsif not Next_Event (B, Key_Event, 4, Word_32 (Ctrl_Alt)) then
                Passed := Fail ("Ctrl+Alt+D didn't reach the surface");
             end if;
          end if;

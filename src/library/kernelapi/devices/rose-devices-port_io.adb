@@ -167,7 +167,7 @@ package body Rose.Devices.Port_IO is
       Params.Control.Last_Recv_Word := 0;
       Params.Cap := Port;
       Rose.System_Calls.Invoke_Capability (Params);
-      return Params.Data (0);
+      return Rose.Words.Word_32 (Params.Data (0));
    end Port_In_32;
 
    ----------------
@@ -205,7 +205,7 @@ package body Rose.Devices.Port_IO is
       Value : Rose.Words.Word_8)
    is
    begin
-      Rose.System_Calls.Client.Send (Port, Rose.Words.Word_32 (Value));
+      Rose.System_Calls.Client.Send (Port, Rose.Words.Word (Value));
    end Port_Out_8;
 
    ----------------
@@ -411,7 +411,7 @@ package body Rose.Devices.Port_IO is
                                others => False);
       Params.Control.Last_Sent_Word := 0;
       Params.Cap := Port;
-      Params.Data (0) := Value;
+      Params.Data (0) := Rose.Words.Word (Value);
       Rose.System_Calls.Invoke_Capability (Params);
    end Port_Out_32;
 
@@ -441,7 +441,7 @@ package body Rose.Devices.Port_IO is
                                others     => False);
       Params.Control.Last_Sent_Word := 4;
       Params.Data (0) := Rose.Words.Word (Offset) + 16#FFFF_FF00#;
-      Params.Data (1) := Value;
+      Params.Data (1) := Rose.Words.Word (Value);
       Params.Data (2) := 0;
       Params.Data (3) := 0;
       Params.Data (4) := 0;
