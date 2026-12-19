@@ -4,6 +4,8 @@ with Ada.IO_Exceptions;
 with Ada.Streams.Stream_IO;
 with Ada.Text_IO;
 
+with Rose.Paths;
+
 procedure Rose.Core.Text_File_Test
   (Current_Writable_Directory : in out
      Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
@@ -116,12 +118,20 @@ is
             Put_Line ("named create refused");
       end;
 
+      --  Text_IO refuses a name that the server doesn't have, and the
+      --  run-time system's walk says why.
+
+      Check_Refused ("//no-such-name/" & Name);
+
+      declare
+         Where : Rose.Paths.Location;
       begin
-         Open (File, In_File, "//no-such-name/" & Name);
-         Close (File);
-         Fail ("opened //no-such-name/" & Name);
+         Rose.Paths.Find ("//no-such-name/" & Name, Where);
+         Rose.Paths.Release (Where);
+         Fail ("found //no-such-name/" & Name);
       exception
          when E : Ada.IO_Exceptions.Name_Error =>
+            Rose.Paths.Release (Where);
             Put_Line ("named unknown: "
                       & Ada.Exceptions.Exception_Message (E));
       end;
