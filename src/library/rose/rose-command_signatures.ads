@@ -156,7 +156,7 @@ package Rose.Command_Signatures is
       Cap_Set_Service_Cap,
       Package_State_Cap, Package_Library_Cap,
       Current_Directory_Cap, Current_Fixed_Directory_Cap,
-      Current_Writable_Directory_Cap,
+      Current_Writable_Directory_Cap, Named_Directories_Cap,
       Replace_Process_Cap, Timer_Service_Cap, Remote_Hosts_Service_Cap,
       Status_Service_Cap, Resolver_Service_Cap, Http_Service_Cap,
       System_Statistics_Service_Cap, Session_Observer_Service_Cap,
@@ -193,7 +193,9 @@ package Rose.Command_Signatures is
    --  background lines, for the Interpreter_Service role (ADR 0063,
    --  section 8; #1720), the shell's current directory, narrowed to the
    --  role's view, for the three current-directory roles (ADR 0045,
-   --  section 2), the package's directory in home/package-state for the
+   --  section 2), the session's names server's Directory_Names for the
+   --  Named_Directories role (ADR 0045, section 3; #1396), the package's
+   --  directory in home/package-state for the
    --  Package_State role (ADR 0040) and in the library for the
    --  Package_Library role (ADR 0060), another package's directory in the
    --  library for a library role (ADR 0062), or a role the shell does not
