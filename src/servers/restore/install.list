@@ -229,6 +229,11 @@ names              bin      save
 # The http process launches it for each reader opened on a URL.
 
 http_reader        bin      save
+
+# A small HTTP server of a directory, with a status page (#1441). It
+# listens, so it runs under "sudo network".
+
+serve              bin      save
 stage              bin      save
 head               bin      save
 tail               bin      save
@@ -309,6 +314,13 @@ rose-core-tests/boot-checks/languages         library  copy  test_only
 rose-core-tests/boot-checks/jobs              library  copy  test_only
 rose-core-tests/boot-checks/nightly           library  copy  test_only
 rose-core-tests/boot-checks/Smoke.hs          library  copy  test_only
+
+# The site that the boot test serves with serve, and reads back with
+# copy (#1441).
+
+rose-core-tests/serve/index.html         library  copy  test_only
+rose-core-tests/serve/served.txt         library  copy  test_only
+rose-core-tests/serve/docs/notes.txt     library  copy  test_only
 
 # Raven's own Scheme test suite, which the boot test pipes into the
 # scheme command (#1037).

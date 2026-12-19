@@ -982,6 +982,7 @@ package body Init.Users is
       Clock_Admin     : Rose.Capabilities.Capability;
       Storage         : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
+      Local_Ports     : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability)
    is
@@ -1066,19 +1067,27 @@ package body Init.Users is
       end if;
 
       --  Its roles' caps, as src/utilities/rights/rose-core-rights.idl
-      --  declares them, each named (ADR 0052).
+      --  declares them, each named (ADR 0052). There are five, more than
+      --  an invocation carries, so they are named first and sent with
+      --  Send_Caps (#234).
 
+      Observer := Root_Observer;
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Caps.Create_Endpoint", Create_Endpoint);
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Streams.Standard_Output", Console);
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Time.Clock_Admin_Service", Clock_Admin);
-      Observer := Root_Observer;
-      Rose.Launch_Calls.Send_Cap
-        (Params, "Processes.System_Observer_Service", Observer);
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Time.Clock_Admin_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry,
+         "Processes.System_Observer_Service");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Network.Local_Ports_Service");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint, Console, Clock_Admin, Observer, Local_Ports));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);

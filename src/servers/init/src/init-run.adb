@@ -82,6 +82,12 @@ package body Init.Run is
    --  observe's Observing (ADR 0054, section 1), which gives an observer
    --  for a bank's Observer_Token, or null. Here for the same reason.
 
+   Network_Ports_Cap : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+   --  net's Local_Ports interface, from the installer, which init gives
+   --  to the rights broker and then deletes (#1441), or null. Here for
+   --  the same reason.
+
    procedure Start_Console_Lock
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -906,10 +912,14 @@ package body Init.Run is
             elsif Params.Data (1) = 92 then
 
                --  net is running. Cap 0 is its Remote_Hosts interface,
-               --  and cap 1 its Status (#297).
+               --  cap 1 its Status (#297), and cap 2, if there is one,
+               --  its Local_Ports (#1441).
 
                Network_Hosts_Cap := Params.Caps (0);
                Network_Status_Cap := Params.Caps (1);
+               if Rose.Invocation.Sent_Cap_Count (Params) > 2 then
+                  Network_Ports_Cap := Params.Caps (2);
+               end if;
             elsif Params.Data (1) = 91 then
 
                --  dns is running. Cap 0 is its Resolver (#300).
@@ -1253,9 +1263,10 @@ package body Init.Run is
            (Console_Stream_Cap, "init: unable to start auth" & NL);
       end if;
 
-      --  The rights broker, which holds the clock's Clock_Admin interface
-      --  and an observer of every process, and decides who may have them
-      --  (ADR 0021, ADR 0054). Init hands them over, and keeps no copy.
+      --  The rights broker, which holds the clock's Clock_Admin
+      --  interface, an observer of every process, and net's Local_Ports,
+      --  and decides who may have them (ADR 0021, ADR 0054, #1441). Init
+      --  hands them over, and keeps no copy.
 
       Init.Users.Start_Rights
         (Find_Cap        => Find_Cap,
@@ -1264,6 +1275,7 @@ package body Init.Run is
          Clock_Admin     => Clock_Admin_Cap,
          Storage         => Storage_Cap,
          Observing       => Observing_Cap,
+         Local_Ports     => Network_Ports_Cap,
          Rights          => Rights_Cap,
          Admin           => Rights_Admin_Cap);
       if Rights_Cap = Null_Capability
@@ -1274,6 +1286,10 @@ package body Init.Run is
       end if;
       Rose.System_Calls.Delete_Cap (Clock_Admin_Cap);
       Clock_Admin_Cap := Null_Capability;
+      if Network_Ports_Cap /= Null_Capability then
+         Rose.System_Calls.Delete_Cap (Network_Ports_Cap);
+         Network_Ports_Cap := Null_Capability;
+      end if;
 
       --  The system directory, with the null stream in it as null (ADR
       --  0035), and the library, with the files that restore gave init,

@@ -5,13 +5,16 @@ procedure Rose.Core.Rights
      Rose.Interfaces.Time.Clock_Admin.Clock_Admin_Object'Class;
    System_Observer_Service : in out
      Rose.Interfaces.Processes.Observer.Observer_Object'Class;
+   Local_Ports_Service     : in out
+     Rose.Interfaces.Network.Local_Ports.Local_Ports_Object'Class;
    Rights                  : out Rose.Capabilities.Capability;
    Admin                   : out Rose.Capabilities.Capability)
 is
 begin
    Rights_Server.Create_Server
      (Clock_Admin => Clock_Admin_Service.Clock_Admin_Cap,
-      Observer    => System_Observer_Service.Observer_Cap);
+      Observer    => System_Observer_Service.Observer_Cap,
+      Local_Ports => Local_Ports_Service.Local_Ports_Cap);
    Rights := Rights_Server.Rights_Cap;
    Admin := Rights_Server.Admin_Cap;
 end Rose.Core.Rights;

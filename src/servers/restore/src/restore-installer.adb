@@ -93,10 +93,12 @@ package body Restore.Installer is
    Clock_Ancestor         : constant := 1;
    --  The ancestor of Clock_Admin (interfaces/clock_admin.idl).
 
-   Remote_Hosts_Ancestor  : constant := 1;
+   Remote_Hosts_Ancestor   : constant := 1;
+   Local_Ports_Ancestor    : constant := 2;
    Network_Status_Ancestor : constant := 4;
    --  The ancestors of Network.Stack (interfaces/network-stack.idl,
-   --  #297), after which come Local_Ports, Full_Access and Configuration.
+   --  #297): Remote_Hosts, Local_Ports, Full_Access, Status and
+   --  Configuration.
 
    Event_Source_Ancestor  : constant := 1;
    --  The keyboard's ancestor of Input_Controller, which ps2 and input
@@ -288,8 +290,11 @@ package body Restore.Installer is
    procedure Send_Clock (Admin_Cap : Rose.Capabilities.Capability);
 
    procedure Send_Network (Stack_Cap : Rose.Capabilities.Capability);
-   --  Give init the Remote_Hosts and Status ancestors of net's
-   --  Network.Stack (#297), and keep them for Requires_Network (#300).
+   --  Give init the Remote_Hosts, Status and Local_Ports ancestors of
+   --  net's Network.Stack (#297), and keep the first two for
+   --  Requires_Network (#300). Init gives Local_Ports to the rights
+   --  broker, for the Local_Ports_Service role (ADR 0007, section 3;
+   --  #1441).
 
    procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability);
    --  Give init dns's Network.Resolver (#300).
@@ -1737,6 +1742,11 @@ package body Restore.Installer is
                       then Rose.Capabilities.Null_Capability
                       else Get_Ancestor_Interface
                         (Stack_Cap, Network_Status_Ancestor));
+      Ports_Cap  : constant Rose.Capabilities.Capability :=
+                     (if Stack_Cap = Rose.Capabilities.Null_Capability
+                      then Rose.Capabilities.Null_Capability
+                      else Get_Ancestor_Interface
+                        (Stack_Cap, Local_Ports_Ancestor));
       Params     : aliased Rose.Invocation.Invocation_Record;
    begin
       if Hosts_Cap = Rose.Capabilities.Null_Capability
@@ -1752,9 +1762,18 @@ package body Restore.Installer is
       Rose.System_Calls.Initialize_Send (Params, Init_Cap);
       Rose.System_Calls.Send_Cap (Params, Hosts_Cap);
       Rose.System_Calls.Send_Cap (Params, Status_Cap);
+      if Ports_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Send_Cap (Params, Ports_Cap);
+      end if;
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(92));
       Rose.System_Calls.Invoke_Capability (Params);
+
+      --  Init has its own copy of Local_Ports, and restore needs none.
+
+      if Ports_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Ports_Cap);
+      end if;
    end Send_Network;
 
    -------------------
