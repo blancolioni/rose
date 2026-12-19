@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-01, accepted 2026-12-06
 - **Related:** #705 (this decision), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server, and its #586 and #1270 amendments), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (configuration as a tree), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0052](0052-launch-arguments-by-name.md) (launch arguments by name, which petal's startup argument needs), #731 (the configuration server), #732 (the `Rose.Configuration` library), #587 (display tests)
+- **Amended by:** [ADR 0068](0068-a-users-own-display.md), where a user can override every leaf of the settings but four, not only the background; the console finds the overrides itself and gives them with `Screens.Display.Set_Overrides`, with no `Session_Console.Set_Display_Settings` and no `Screens.Display_Settings`; and Ctrl+Alt+Q applies a change at once (section 5); and where a user's own layouts and key bindings are scripts in those settings, except three chords that trellis keeps (section 7)
 
 ## Context
 
@@ -94,6 +95,8 @@ Trellis reads the following leaves. Paths are relative to the tree it is given.
 
 ### 5. A user's own background, while they are signed in
 
+Amended by [ADR 0068](0068-a-users-own-display.md). A user overrides every leaf but four, not only the background. The console, which holds the user's `User` cap for the start script, finds the overrides at sign-in on the display and at each Ctrl+Alt+D, and gives them to trellis with `Screens.Display.Set_Overrides`; the supervisor doesn't change. Ctrl+Alt+Q applies a change at once. The section below is as first written.
+
 The defaults are the same for everyone. A user who wants something else overrides them, as ADR 0042, section 7, describes.
 
 - **The overrides are in `home/package-state/display/settings/`,** and have the same shape as the defaults. To set an image, a user copies a QOI file to `//home/package-state/display/settings/background/image`. To set a colour, they write a one-line file to `.../background/colour`.
@@ -144,6 +147,8 @@ The defaults are the same for everyone. A user who wants something else override
 - **Graphical programs, such as a clock or a paint program, need a surface.** Today a session can open only a terminal window. A way for a command to get a surface of its own is a separate decision. Until there is one, the script can open terminals and run commands.
 
 ### 7. What isn't configured
+
+Amended by [ADR 0068](0068-a-users-own-display.md). The layouts and the key bindings are scripts in the settings ([ADR 0059](0059-scripted-layouts.md), [ADR 0065](0065-trellis-scripts-in-haskell.md)), and a user can override them. Three chords stay trellis's own: Shift+Ctrl+Alt+Q, Ctrl+Alt+Q and Ctrl+Alt+D.
 
 - **The layout.** A checkpoint saves the tiles and their windows, and a restore brings them back.
 - **The key chords.** ADR 0022 fixes them so that the display can always be used with the keyboard alone.
