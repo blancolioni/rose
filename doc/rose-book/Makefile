@@ -7,9 +7,10 @@ LAYOUT_CHECK := --check \
 PROCESS_DIAGRAM := python3 $(ROSE)/scripts/process-diagram.py -o build/layouts
 
 # The book, as PDF (pdflatex) and HTML (make4ht).  rose-book.tex
-# includes the chapters.  The packages, on Fedora: texlive-scheme-basic,
-# texlive-collection-latexrecommended, texlive-make4ht, texlive-tex4ht,
-# texlive-upquote, and librsvg2-tools for rsvg-convert.
+# includes the chapters.  The packages, on Fedora, are the README's:
+# texlive-latex, texlive-lm, texlive-tools, texlive-booktabs,
+# texlive-xcolor, texlive-hyperref, texlive-listings, texlive-upquote,
+# texlive-make4ht, texlive-tex4ht, and librsvg2-tools for rsvg-convert.
 #
 # This only builds the book.  The website's copy is published from the
 # main branch by the rose-book timer in the rose-os.org repository.
