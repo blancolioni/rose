@@ -48,7 +48,7 @@ package body Screen.Framebuffer is
    function Convert (Pixel : Word_32) return Word_32;
    --  Pixel, which is XRGB, in the framebuffer's format.
 
-   function Get_Word (Offset : Storage_Offset) return Word;
+   function Get_Word (Offset : Storage_Offset) return Word_32;
    --  The little-endian word at Offset in Tag
 
    function Get_Field (Offset : Storage_Offset) return Field
@@ -61,7 +61,8 @@ package body Screen.Framebuffer is
    --  True if a colour can't be converted to
 
    function Pages_Needed return Word
-   is ((Get_Word (8) mod 4096 + Get_Word (16) * Get_Word (24) + 4095)
+   is ((Word (Get_Word (8) mod 4096)
+        + Word (Get_Word (16)) * Word (Get_Word (24)) + 4095)
        / 4096);
    --  The pages that the framebuffer in Tag covers
 
@@ -136,11 +137,11 @@ package body Screen.Framebuffer is
    -- Get_Word --
    --------------
 
-   function Get_Word (Offset : Storage_Offset) return Word is
-      Result : Word := 0;
+   function Get_Word (Offset : Storage_Offset) return Word_32 is
+      Result : Word_32 := 0;
    begin
       for I in reverse Offset .. Offset + 3 loop
-         Result := Result * 256 + Word (Tag (I));
+         Result := Result * 256 + Word_32 (Tag (I));
       end loop;
       return Result;
    end Get_Word;
@@ -265,15 +266,15 @@ package body Screen.Framebuffer is
    begin
       Read_Tag (Usable);
       Resized := Usable
-        and then (Get_Word (20) /= Screen_Width
-                  or else Get_Word (24) /= Screen_Height);
+        and then (Word (Get_Word (20)) /= Screen_Width
+                  or else Word (Get_Word (24)) /= Screen_Height);
 
       --  The same address, so that it is in the range, and a mode that
       --  the range has room for. A range from before #1587 has only the
       --  pages of the mode it was granted in.
 
       Shown := Usable
-        and then Get_Word (8) = Base
+        and then Word (Get_Word (8)) = Base
         and then Pages_Needed <= Range_Pages
         and then (May_Resize or else not Resized);
 
@@ -298,10 +299,10 @@ package body Screen.Framebuffer is
       Green := Get_Field (34);
       Blue := Get_Field (36);
       Native := Red = (16, 8) and then Green = (8, 8) and then Blue = (0, 8);
-      Base := Get_Word (8);
-      Pitch := Get_Word (16);
-      Screen_Width := Get_Word (20);
-      Screen_Height := Get_Word (24);
+      Base := Word (Get_Word (8));
+      Pitch := Word (Get_Word (16));
+      Screen_Width := Word (Get_Word (20));
+      Screen_Height := Word (Get_Word (24));
    end Take_Geometry;
 
    -----------
