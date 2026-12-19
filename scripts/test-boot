@@ -336,14 +336,16 @@ in_section "Wide_Wide text test $lambda" \
 # test install's library has a list of Core.Files.File_Info to sort: the
 # rows come out by size, sizes scaled, and a long name cut. The sample's
 # times are 0, which the display shows as unknown (ADR 0053, #1401),
-# whether or not render's clock is trusted (#1403).
+# whether or not render's clock is trusted (#1403). The table has
+# File_Info's default columns, from interfaces/columns.txt (#1403):
+# sort reads the list file, whose header says its records.
 echo "Showing records at the console"
 check_section records 60
 in_section "4.8 MiB" || { show_section; fail "sort's records were not shown as a table"; }
 show_section | head -6
-unknown='unknown  *unknown'
+unknown='unknown'
 rows=$(show_section | grep -n \
-    -e '^name  *kind  *size  *created  *modified$' \
+    -e '^name  *kind  *size  *modified$' \
     -e "^samples  *directory  *0 B  *$unknown\$" \
     -e "^notes.txt  *ordinary_file  *1.2 KiB  *$unknown\$" \
     -e "^zork1.z3  *ordinary_file  *90 KiB  *$unknown\$" \
@@ -369,7 +371,7 @@ in_section "^Rose Version " \
 check_section pipe-records 60
 show_section | head -4
 rows=$(show_section | grep -n \
-    -e '^name  *kind  *size  *created  *modified$' \
+    -e '^name  *kind  *size  *modified$' \
     -e '^stories  *directory ' \
     -e '^samples  *directory ' \
     | cut -d: -f1 | tr '\n' ' ')
@@ -395,7 +397,7 @@ check_section pipe-views 30
     -eq 1 ] \
     || { show_section; fail "//system/views has no default view of File_Info as Dated"; }
 check_section pipe-since 60
-in_section '^name  *kind  *size  *created  *modified$' \
+in_section '^name  *kind  *size  *modified$' \
     || { show_section; fail "list //library | since 1970-01-02 showed no table"; }
 in_section '^stories  *directory ' \
     || { show_section; fail "list //library | since 1970-01-02 lost stories"; }
@@ -435,6 +437,26 @@ in_section "^petal: " \
 check_section since-text-file 30
 in_section "'//system/version' is not a list of records" \
     || { show_section; fail "since on a text file was not refused"; }
+
+# columns, a pipeline's last word, chooses the columns of the table at
+# the console (#1403), in its order. Render refuses a field that the
+# records don't have, and petal refuses columns that has no table to
+# choose from, or isn't last.
+check_section pipe-columns 60
+in_section '^name  *size$' \
+    || { show_section; fail "list //library | columns name,size showed no such table"; }
+in_section '^stories  *0 B$' \
+    || { show_section; fail "list //library | columns name,size lost stories"; }
+check_section pipe-columns-unknown 60
+in_section "^render: the records have no field 'colour'" \
+    || { show_section; fail "an unknown column was not refused"; }
+in_section '^stories ' \
+    && { show_section; fail "a table was shown with an unknown column"; }
+check_section pipe-columns-refused 30
+in_section "doesn't write a table to the console, so columns" \
+    || { show_section; fail "columns after text was not refused"; }
+in_section "columns can only end a pipeline" \
+    || { show_section; fail "columns before the end of a pipeline was not refused"; }
 
 # Records to a command that reads text go through render, in canonical
 # form: one JSON object to a line (ADR 0055, section 3). Text to a

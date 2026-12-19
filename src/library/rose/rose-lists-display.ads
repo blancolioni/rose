@@ -99,11 +99,27 @@ package Rose.Lists.Display is
    type Table is tagged private;
    --  A list's table, built up a record at a time.
 
+   Column_Error : exception;
+   --  Start was given a column that the list's records don't have.
+
    procedure Start
-     (Item   : in out Table;
-      Header : Storage_Array);
+     (Item    : in out Table;
+      Header  : Storage_Array;
+      Columns : String := "";
+      Lenient : Boolean := False);
    --  Begin a table of the list whose header is Header, all of it. Raises
-   --  Format_Error if it is malformed.
+   --  Format_Error if it is malformed. Columns chooses the table's columns
+   --  (#1403): "" for every value of the records, in their order, or
+   --  names separated by commas, as "name,size,modified", for those
+   --  values in that order. A name is a value's dotted path, as the
+   --  header row shows it, or the path of a nested record, for each of
+   --  its values; case, and spaces around a name, are ignored, and a name
+   --  given twice is shown twice. Raises Column_Error, with a message
+   --  that says why, if a name is empty or the records have no such
+   --  value. With Lenient, as for a record's default columns, which may
+   --  name a field that a list written before the record gained it
+   --  lacks, such a name, or an empty one, is passed over instead, and
+   --  if every name is, the table shows every value.
 
    function Started (Item : Table) return Boolean;
 
@@ -148,6 +164,8 @@ private
          Is_Started : Boolean := False;
          Schema     : Rose.Lists.Schema.Schema;
          Columns    : Natural := 0;
+         Values     : Width_Vectors.Vector;
+         --  The value that each column shows.
          Rows       : Natural := 0;
          Cells      : Cell_Vectors.Vector;
          --  The header's cells, then each row's, Columns to a row, cut.

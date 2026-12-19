@@ -20,12 +20,30 @@ command Rose.Core.Render
           the time alone for today. Petal gives it the clock, or the null
           cap for a pipeline's canonical stage, and without a clock, or
           with one that can't be trusted, a time is shown with its date.
+
+          Columns chooses a table's columns (#1403): the names of the
+          records' fields, separated by commas, as name,size,modified,
+          shown in that order. A nested record's name shows each of its
+          fields. Case is ignored. If the records have no such field,
+          render says so, and writes no table. Without Columns, the table
+          shows Default_Columns, passing over a field that the records
+          lack, as a list written before its record gained the field
+          does; if it names none that they have, or is empty, the table
+          shows every field. Petal gives the record's default columns
+          from //system/views as Default_Columns, and those that a
+          pipeline's last word, columns, names as Columns. The canonical
+          form has every field, whatever the columns.
           """,
        Server      => Render_Server.Start_Server
 is
    Canonical : Boolean := False
      with Short_Name => 'c',
           Help       => "write JSON lines, not a table";
+   Columns : String := ""
+     with Help => "the fields that the table shows, separated by commas";
+   Default_Columns : String := ""
+     with Help => "the record's default columns; fields the records lack"
+                  & " are passed over";
    Input : out Streams.Releasable_Writer
      with Help => "the writer that takes the list; releasing it ends the"
                   & " list";

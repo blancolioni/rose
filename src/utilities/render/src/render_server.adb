@@ -1,5 +1,7 @@
 with Ada.Containers.Vectors;
+with Ada.Exceptions;
 with Ada.Streams;
+with Ada.Strings.Unbounded;
 with Ada.Text_IO;
 with Interfaces;
 with System.Storage_Elements;
@@ -36,6 +38,11 @@ package body Render_Server is
    --  The bytes written that aren't yet a whole header or record.
 
    Rows         : Rose.Lists.Display.Table;
+   Columns_Text : Ada.Strings.Unbounded.Unbounded_String;
+   Is_Lenient   : Boolean := False;
+   --  The columns that the table shows, or "" for every field, and
+   --  whether they are the record's defaults, whose missing fields are
+   --  passed over.
    Lines        : Rose.Lists.Text.Text_Table;
    --  The table that rows are shown in, or the field table that lines
    --  are written from.
@@ -115,13 +122,25 @@ package body Render_Server is
                                      + Rose.Lists.Schema.Header_Prefix
                                      .. Header'Last));
                      else
-                        Rows.Start (Header);
+                        Rows.Start
+                          (Header,
+                           Ada.Strings.Unbounded.To_String (Columns_Text),
+                           Is_Lenient);
                      end if;
                   end;
                   Current := In_Records;
                exception
                   when Rose.Lists.Format_Error =>
                      Current := Not_A_List;
+
+                  --  A column that the records don't have: there is no
+                  --  table to show, and the rest of the list is dropped.
+
+                  when E : Rose.Lists.Display.Column_Error =>
+                     Ada.Text_IO.Put_Line
+                       ("render: " & Ada.Exceptions.Exception_Message (E));
+                     Ada.Text_IO.Flush;
+                     Current := Ended;
                end;
 
             when In_Records =>
@@ -163,12 +182,17 @@ package body Render_Server is
 
    procedure Create_Server
      (Canonical : Boolean;
+      Columns   : String;
+      Defaults  : String;
       Clock     : Rose.Capabilities.Capability;
       Input     : out Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
    begin
       Is_Canonical := Canonical;
+      Is_Lenient := Columns = "";
+      Columns_Text := Ada.Strings.Unbounded.To_Unbounded_String
+        (if Is_Lenient then Defaults else Columns);
 
       --  A table's times are as short as the clock allows: without a
       --  clock, or with one that is a guess, the table has no Now, and

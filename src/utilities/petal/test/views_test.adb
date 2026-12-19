@@ -53,7 +53,23 @@ procedure Views_Test is
      & " Moment => X" & LF
      & "16#70# view Named of Only_Named.Rec as Core.Dates.Dated"
      & " Moment => X" & LF
-     & "16#80# Core.Files.File_Info as Core.Dates.Dated Moment => X";
+     & "16#80# Core.Files.File_Info as Core.Dates.Dated Moment => X" & LF
+     & "16#714E_68F0_35E0_EF9D# columns Core.Files.File_Info"
+     & " name,kind,size,modified  " & LF
+     & "16#714E_68F0_35E0_EF9D# columns Core.Files.File_Info name" & LF
+     & "16#90# columns Two.Words a,b c" & LF
+     & "16#A0# columns Short.Rec" & LF
+     & "16#B0# column Odd.Rec a,b" & LF
+     & "columns No_Id.Rec x,y";
+
+   procedure Try_Columns
+     (Source   : String;
+      Id       : Interfaces.Unsigned_64;
+      Expected : String;
+      Found    : Boolean;
+      Message  : String);
+   --  Look up the default columns of Source, by name and by Id, in
+   --  Id_Table, and check that both are Expected, if Found.
 
    procedure Check (Condition : Boolean; Message : String);
 
@@ -111,6 +127,34 @@ procedure Views_Test is
              and then (Result /= Found or else Text (First .. Last) = Fields),
              Message);
    end Try;
+
+   -----------------
+   -- Try_Columns --
+   -----------------
+
+   procedure Try_Columns
+     (Source   : String;
+      Id       : Interfaces.Unsigned_64;
+      Expected : String;
+      Found    : Boolean;
+      Message  : String)
+   is
+      By_Name, By_Id : Boolean;
+      First, Id_First : Positive;
+      Last, Id_Last   : Natural;
+   begin
+      Find_Columns (Id_Table, Source, By_Name, First, Last);
+      Find_Columns_Id (Id_Table, Id, By_Id, Id_First, Id_Last);
+      Check (By_Name = Found
+             and then (not Found or else Id_Table (First .. Last) = Expected),
+             Message & " (by name)");
+      if Id /= 0 then
+         Check (By_Id = Found
+                and then (not Found
+                          or else Id_Table (Id_First .. Id_Last) = Expected),
+                Message & " (by id)");
+      end if;
+   end Try_Columns;
 
    ------------
    -- Try_Id --
@@ -198,6 +242,23 @@ begin
         Text => Id_Table);
    Try ("Bad_Id.Rec", "Core.Dates.Dated", No_View, "",
         "by name: a line whose id isn't one", Text => Id_Table);
+
+   --  Default columns (#1403), which the views pass over.
+
+   Try_Columns ("Core.Files.File_Info", File_Info_Id,
+                "name,kind,size,modified", True,
+                "columns: the first line for a record");
+   Try_Columns ("core.files.FILE_INFO", 0, "name,kind,size,modified", True,
+                "columns: names without regard to case");
+   Try_Columns ("Log.Entry_Info", 16#20#, "", False,
+                "columns: a record without them");
+   Try_Columns ("Two.Words", 16#90#, "", False,
+                "columns: fields with a space in them");
+   Try_Columns ("Short.Rec", 16#A0#, "", False, "columns: no fields");
+   Try_Columns ("Odd.Rec", 16#B0#, "", False, "columns: not columns");
+   Try_Columns ("No_Id.Rec", 0, "x,y", True, "columns: a line without an id");
+   Try_Id (File_Info_Id, "Core.Dates.Dated", Found, "Moment => Modified",
+           "Core.Files.File_Info", "id: columns lines aren't views");
 
    Check (Is_Id ("16#714E_68F0_35E0_EF9D#") and then Is_Id ("16#0#")
           and then not Is_Id ("16##") and then not Is_Id ("16#_1#")

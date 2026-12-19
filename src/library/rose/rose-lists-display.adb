@@ -102,14 +102,15 @@ package body Rose.Lists.Display is
       Bytes : Storage_Array)
    is
    begin
-      for Value in 1 .. Item.Columns loop
+      for Column in 1 .. Item.Columns loop
          declare
             Text : constant String :=
-              Cut (Cell (Item.Schema, Value, Bytes, Item.Now));
+              Cut (Cell (Item.Schema, Item.Values (Column), Bytes,
+                         Item.Now));
          begin
             Item.Cells.Append (Text);
-            Item.Widths (Value) :=
-              Natural'Max (Item.Widths (Value), Width (Text));
+            Item.Widths (Column) :=
+              Natural'Max (Item.Widths (Column), Width (Text));
          end;
       end loop;
       Item.Rows := Item.Rows + 1;
@@ -626,19 +627,125 @@ package body Rose.Lists.Display is
    -----------
 
    procedure Start
-     (Item   : in out Table;
-      Header : Storage_Array)
+     (Item    : in out Table;
+      Header  : Storage_Array;
+      Columns : String := "";
+      Lenient : Boolean := False)
    is
+      function Lower (Text : String) return String;
+      --  Text, with its ASCII capitals in lower case, as value names are.
+
+      function Trim (Text : String) return String;
+      --  Text without the spaces around it.
+
+      procedure Choose (Name : String);
+      --  Add the columns of the values that Name names.
+
+      ------------
+      -- Choose --
+      ------------
+
+      procedure Choose (Name : String) is
+         Key   : constant String := Lower (Trim (Name));
+         Found : Boolean := False;
+      begin
+         if Key = "" then
+            if Lenient then
+               return;
+            end if;
+            raise Column_Error with "a column has no name";
+         end if;
+
+         for Value in 1 .. Item.Schema.Value_Count loop
+            declare
+               Path : constant String := Item.Schema.Value_Name (Value);
+            begin
+               if Path = Key
+                 or else (Path'Length > Key'Length
+                          and then Path (Path'First
+                                         .. Path'First + Key'Length - 1)
+                                     = Key
+                          and then Path (Path'First + Key'Length) = '.')
+               then
+                  Item.Values.Append (Value);
+                  Found := True;
+               end if;
+            end;
+         end loop;
+
+         if not Found and then not Lenient then
+            raise Column_Error with "the records have no field '"
+              & Trim (Name) & "'";
+         end if;
+      end Choose;
+
+      -----------
+      -- Lower --
+      -----------
+
+      function Lower (Text : String) return String is
+         Result : String := Text;
+      begin
+         for Ch of Result loop
+            if Ch in 'A' .. 'Z' then
+               Ch := Character'Val (Character'Pos (Ch) + 32);
+            end if;
+         end loop;
+         return Result;
+      end Lower;
+
+      ----------
+      -- Trim --
+      ----------
+
+      function Trim (Text : String) return String is
+         First : Positive := Text'First;
+         Last  : Natural := Text'Last;
+      begin
+         while First <= Last and then Text (First) = ' ' loop
+            First := First + 1;
+         end loop;
+         while Last >= First and then Text (Last) = ' ' loop
+            Last := Last - 1;
+         end loop;
+         return Text (First .. Last);
+      end Trim;
+
    begin
+      Item.Is_Started := False;
       Item.Schema := Rose.Lists.Schema.Read (Header);
-      Item.Columns := Item.Schema.Value_Count;
+      Item.Values.Clear;
+
+      if Trim (Columns) /= "" then
+         declare
+            Start : Positive := Columns'First;
+         begin
+            for Index in Columns'First .. Columns'Last + 1 loop
+               if Index > Columns'Last or else Columns (Index) = ',' then
+                  Choose (Columns (Start .. Index - 1));
+                  Start := Index + 1;
+               end if;
+            end loop;
+         end;
+      end if;
+
+      --  No columns, or none that the records have: every value.
+
+      if Item.Values.Is_Empty then
+         for Value in 1 .. Item.Schema.Value_Count loop
+            Item.Values.Append (Value);
+         end loop;
+      end if;
+
+      Item.Columns := Natural (Item.Values.Length);
       Item.Rows := 0;
       Item.Cells.Clear;
       Item.Widths.Clear;
       Item.Numeric.Clear;
-      for Value in 1 .. Item.Columns loop
+      for Column in 1 .. Item.Columns loop
          declare
-            Name : constant String := Cut (Item.Schema.Value_Name (Value));
+            Value : constant Positive := Item.Values (Column);
+            Name  : constant String := Cut (Item.Schema.Value_Name (Value));
          begin
             Item.Cells.Append (Name);
             Item.Widths.Append (Width (Name));

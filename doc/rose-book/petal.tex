@@ -432,13 +432,28 @@ Render writes the list as a table, in its display form (\adr{0049}):
 
 \begin{lstlisting}
 petal> list //library
-name     kind       size
-stories  directory   0 B
-display  directory   0 B
-samples  directory   0 B
+name     kind       size  modified
+stories  directory   0 B  09:12
+display  directory   0 B  09:12
+samples  directory   0 B  09:12
 \end{lstlisting}
 
 Units are scaled to three significant figures, times are written in UTC, and a string longer than 40 characters is cut, with \code{\ldots{}} at the end.
+A table shows a record's default columns, which \code{interfaces/columns.txt} gives (\issue{1403}), or every field of a record that has none: \code{Core.Files.File\_Info}'s are \code{name}, \code{kind}, \code{size} and \code{modified}, so a listing fits an 80-column console.
+\code{columns}, as the last word of a pipeline, chooses the columns instead, in its order:
+
+\begin{lstlisting}
+petal> list //library | columns name,created
+name     created
+stories  09:12
+display  09:12
+samples  09:12
+\end{lstlisting}
+
+\code{columns} is petal's own, not a command, and names the fields separated by commas, without spaces between them, or in double quotes; a nested record's name shows each of its fields.
+Render refuses a field named with \code{columns} that the records don't have, and shows no table; a default column that a list lacks, as one written before its record gained the field, is passed over.
+Petal refuses \code{columns} anywhere but at the end of a pipeline, and after a command that doesn't write records to the console, as one that writes text, or is redirected to a file.
+Only the display changes: a file, or a command after a \code{|}, still gets every field.
 Render needs every row before it knows the widths of the columns, so the table appears when the command ends.
 
 Text can't become records, so a command that reads records from the console is refused before it starts:
@@ -457,10 +472,10 @@ A pipeline can have up to eight commands:
 
 \begin{lstlisting}
 petal> list //library | sort -r name
-name     kind       size
-stories  directory   0 B
-samples  directory   0 B
-display  directory   0 B
+name     kind       size  modified
+stories  directory   0 B  09:12
+samples  directory   0 B  09:12
+display  directory   0 B  09:12
 \end{lstlisting}
 
 Petal binds every command of the pipeline before any of them starts, so a mistake anywhere in the line is reported, and nothing runs.
@@ -490,14 +505,14 @@ A list file works as well: petal finds its record from the type id in the list's
 
 \begin{lstlisting}
 petal> list //library | since 2026-12-01
-name     kind       size  created           modified
-stories  directory   0 B  2026-12-18 18:41  2026-12-18 18:41
+name     kind       size  modified
+stories  directory   0 B  2026-12-18 18:41
 petal> ps | since 2026-12-01
 petal: since: reads its records through a view of Core.Dates.Dated, and there is no view of Core.Processes.Process_Info as Core.Dates.Dated
 petal> list //library > library.list
 petal> since 2026-12-01 library.list
-name     kind       size  created           modified
-stories  directory   0 B  2026-12-18 18:41  2026-12-18 18:41
+name     kind       size  modified
+stories  directory   0 B  2026-12-18 18:41
 petal> since 2026-12-01 //system/version
 petal: since: reads its records through a view of Core.Dates.Dated, and '//system/version' is not a list of records
 \end{lstlisting}
