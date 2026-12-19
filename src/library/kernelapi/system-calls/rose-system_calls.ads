@@ -149,6 +149,15 @@ package Rose.System_Calls is
       To       : out String;
       Last     : out Natural);
 
+   function Get_Word
+     (Params : Rose.Invocation.Invocation_Record;
+      Index  : Rose.Invocation.Parameter_Word_Index)
+      return Rose.Words.Word
+   is (Rose.Invocation.Sent_Word (Params, Index));
+   --  The word at Index, for the IDL type Word: one data word, as wide as
+   --  the machine's word (ADR 0069, #188). A word that wasn't sent reads
+   --  as 0.
+
    function Get_Word_32
      (Params : Rose.Invocation.Invocation_Record;
       Index  : Rose.Invocation.Parameter_Word_Index)
