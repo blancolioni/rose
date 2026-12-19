@@ -114,11 +114,13 @@ package body Petal.Session is
    function Entry_Grant
      (Directory : Directory_Access;
       Index     : Positive;
-      Writable  : Boolean)
+      View      : Directory_View)
       return Rose.Capabilities.Capability;
    --  The interface cap of the directory at Index, as a command is
-   --  granted it: its Writable_Directory interface if Writable, which
-   --  only a writable Directory has, or else its Directory interface.
+   --  granted it, narrowed to View: its Writable_Directory interface,
+   --  which only a writable Directory has, its Fixed_Directory interface,
+   --  or its Directory interface. The null cap if Directory can't give
+   --  View.
 
    function Special_File_Cap
      (Directory : Directory_Access;
@@ -129,10 +131,11 @@ package body Petal.Session is
 
    function Grant_Of
      (Directory : Directory_Access;
-      Writable  : Boolean)
+      View      : Directory_View)
       return Rose.Capabilities.Capability;
-   --  Petal's own grant of Directory: the cap of its Writable_Directory
-   --  interface if Writable, or else of its Directory interface. The
+   --  Petal's own grant of Directory, narrowed to View: the cap of its
+   --  Writable_Directory interface, or the null cap if it is fixed, of
+   --  its Fixed_Directory interface, or of its Directory interface. The
    --  client keeps it.
 
    Max_Directories : constant := 16;
@@ -673,28 +676,6 @@ package body Petal.Session is
    -------------------
 
    procedure Current_Grant
-     (Writable : Boolean;
-      Grant    : out Rose.Capabilities.Capability;
-      Found    : out Boolean)
-   is
-      Directory : constant Directory_Access := Current_Directory;
-   begin
-      Grant := Rose.Capabilities.Null_Capability;
-      if Directory /= null then
-         Grant := Grant_Of (Directory, Writable);
-      end if;
-      Found := Grant /= Rose.Capabilities.Null_Capability;
-   exception
-      when Invocation_Error =>
-         Grant := Rose.Capabilities.Null_Capability;
-         Found := False;
-   end Current_Grant;
-
-   ------------------------
-   -- Current_View_Grant --
-   ------------------------
-
-   procedure Current_View_Grant
      (View  : Directory_View;
       Grant : out Rose.Capabilities.Capability;
       Found : out Boolean)
@@ -702,30 +683,15 @@ package body Petal.Session is
       Directory : constant Directory_Access := Current_Directory;
    begin
       Grant := Rose.Capabilities.Null_Capability;
-
-      --  Narrowing is free: each view is an interface of the directory
-      --  petal holds, whose client asks for its cap the first time and
-      --  keeps it.
-
       if Directory /= null then
-         case View is
-            when Read_Only_View =>
-               Grant := Grant_Of (Directory, Writable => False);
-            when Fixed_View =>
-               Grant :=
-                 (if Directory.Writable
-                  then Directory.Writable_Client.Fixed_Directory_Cap
-                  else Directory.Fixed_Client.Fixed_Directory_Cap);
-            when Writable_View =>
-               Grant := Grant_Of (Directory, Writable => True);
-         end case;
+         Grant := Grant_Of (Directory, View);
       end if;
       Found := Grant /= Rose.Capabilities.Null_Capability;
    exception
       when Invocation_Error =>
          Grant := Rose.Capabilities.Null_Capability;
          Found := False;
-   end Current_View_Grant;
+   end Current_Grant;
 
    ---------------------
    -- End_Redirection --
@@ -828,39 +794,66 @@ package body Petal.Session is
    function Entry_Grant
      (Directory : Directory_Access;
       Index     : Positive;
-      Writable  : Boolean)
+      View      : Directory_View)
       return Rose.Capabilities.Capability
    is
    begin
-      if Writable then
-         if not Directory.Writable then
-            return Rose.Capabilities.Null_Capability;
-         end if;
+      case View is
+         when Writable_View =>
+            if not Directory.Writable then
+               return Rose.Capabilities.Null_Capability;
+            end if;
 
-         declare
-            Item : Rose.Interfaces.Files.Writable_Directory
-              .Writable_Directory_Object'Class :=
-                Directory.Writable_Client.Get_Writable_Directory (Index);
-         begin
-            return Item.Writable_Directory_Cap;
-         end;
-      elsif Directory.Writable then
-         declare
-            Item : Rose.Interfaces.Files.Directory
-              .Directory_Object'Class :=
-                Directory.Writable_Client.Get_Directory (Index);
-         begin
-            return Item.Directory_Cap;
-         end;
-      else
-         declare
-            Item : Rose.Interfaces.Files.Directory
-              .Directory_Object'Class :=
-                Directory.Fixed_Client.Get_Directory (Index);
-         begin
-            return Item.Directory_Cap;
-         end;
-      end if;
+            declare
+               Item : Rose.Interfaces.Files.Writable_Directory
+                 .Writable_Directory_Object'Class :=
+                   Directory.Writable_Client.Get_Writable_Directory (Index);
+            begin
+               return Item.Writable_Directory_Cap;
+            end;
+
+         when Fixed_View =>
+
+            --  A child of a fixed directory is fixed too, and a writable
+            --  directory gives a fixed view of its child as well.
+
+            if Directory.Writable then
+               declare
+                  Item : Rose.Interfaces.Files.Fixed_Directory
+                    .Fixed_Directory_Object'Class :=
+                      Directory.Writable_Client.Get_Fixed_Directory (Index);
+               begin
+                  return Item.Fixed_Directory_Cap;
+               end;
+            else
+               declare
+                  Item : Rose.Interfaces.Files.Fixed_Directory
+                    .Fixed_Directory_Object'Class :=
+                      Directory.Fixed_Client.Get_Fixed_Directory (Index);
+               begin
+                  return Item.Fixed_Directory_Cap;
+               end;
+            end if;
+
+         when Read_Only_View =>
+            if Directory.Writable then
+               declare
+                  Item : Rose.Interfaces.Files.Directory
+                    .Directory_Object'Class :=
+                      Directory.Writable_Client.Get_Directory (Index);
+               begin
+                  return Item.Directory_Cap;
+               end;
+            else
+               declare
+                  Item : Rose.Interfaces.Files.Directory
+                    .Directory_Object'Class :=
+                      Directory.Fixed_Client.Get_Directory (Index);
+               begin
+                  return Item.Directory_Cap;
+               end;
+            end if;
+      end case;
    end Entry_Grant;
 
    -----------------
@@ -971,10 +964,10 @@ package body Petal.Session is
    ----------------
 
    procedure Find_Grant
-     (Path     : String;
-      Writable : Boolean;
-      Grant    : out Rose.Capabilities.Capability;
-      Found    : out Boolean)
+     (Path  : String;
+      View  : Directory_View;
+      Grant : out Rose.Capabilities.Capability;
+      Found : out Boolean)
    is
       Kept : Boolean := False;
       --  True if Grant is a cap of its own, for Release_Files.
@@ -988,7 +981,7 @@ package body Petal.Session is
       procedure Look (Directory : Directory_Access; Name : String) is
          Index : Natural;
       begin
-         if Writable and then not Directory.Writable then
+         if View = Writable_View and then not Directory.Writable then
             Set_Error ("'" & Path & "' can't be written");
             return;
          end if;
@@ -996,7 +989,7 @@ package body Petal.Session is
          --  A named directory itself: petal's own grant, which it keeps.
 
          if Name = "" then
-            Grant := Grant_Of (Directory, Writable);
+            Grant := Grant_Of (Directory, View);
             return;
          end if;
 
@@ -1008,7 +1001,7 @@ package body Petal.Session is
          then
             Set_Error ("'" & Path & "' is not a directory");
          else
-            Grant := Entry_Grant (Directory, Index, Writable);
+            Grant := Entry_Grant (Directory, Index, View);
             Kept := Grant /= Rose.Capabilities.Null_Capability;
             if not Kept then
                Set_Error ("cannot open '" & Path & "'");
@@ -1102,23 +1095,30 @@ package body Petal.Session is
 
    function Grant_Of
      (Directory : Directory_Access;
-      Writable  : Boolean)
+      View      : Directory_View)
       return Rose.Capabilities.Capability
    is
    begin
-      --  The read-only grant is the cap of the directory's Directory
-      --  interface, which has only the lookup operations (ADR 0003,
-      --  section 1). The client asks for it the first time, and keeps it.
+      --  Narrowing is free: each view is an interface of the directory
+      --  petal holds, whose client asks for its cap the first time and
+      --  keeps it. The read-only grant is the cap of the directory's
+      --  Directory interface, which has only the lookup operations (ADR
+      --  0003, section 1).
 
-      if Writable then
-         return (if Directory.Writable
-                 then Directory.Writable_Client.Writable_Directory_Cap
-                 else Rose.Capabilities.Null_Capability);
-      elsif Directory.Writable then
-         return Directory.Writable_Client.Directory_Cap;
-      else
-         return Directory.Fixed_Client.Directory_Cap;
-      end if;
+      case View is
+         when Writable_View =>
+            return (if Directory.Writable
+                    then Directory.Writable_Client.Writable_Directory_Cap
+                    else Rose.Capabilities.Null_Capability);
+         when Fixed_View =>
+            return (if Directory.Writable
+                    then Directory.Writable_Client.Fixed_Directory_Cap
+                    else Directory.Fixed_Client.Fixed_Directory_Cap);
+         when Read_Only_View =>
+            return (if Directory.Writable
+                    then Directory.Writable_Client.Directory_Cap
+                    else Directory.Fixed_Client.Directory_Cap);
+      end case;
    end Grant_Of;
 
    -----------------
@@ -2019,7 +2019,7 @@ package body Petal.Session is
       declare
          Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client
            := Rose.Interfaces.Files.Directory.Client.From_Cap
-                (Grant_Of (Directories (Root).Directory, Writable => False));
+                (Grant_Of (Directories (Root).Directory, Read_Only_View));
       begin
          Names_Admin.Set_Directory (Root_Name (Root), Directory);
       end;

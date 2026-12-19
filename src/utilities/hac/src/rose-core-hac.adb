@@ -19,6 +19,7 @@ with HAC_Sys.PCode.Interpreter;
 with HAT;
 
 with Rose.Clock;
+with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Paths;
 
@@ -40,7 +41,7 @@ is
    procedure Use_Directory;
    --  Make Directory the current directory of Rose.Paths, with the view
    --  its type gives, so that the program's names are resolved in it
-   --  (ADR 0045 and 0056).
+   --  (ADR 0045 and 0056). With Verbosity, say which view it is.
 
    procedure Run (BD : in out HAC_Sys.Builder.Build_Data);
    --  Run the compiled program, and fail if it ends with an exception
@@ -111,16 +112,38 @@ is
    -------------------
 
    procedure Use_Directory is
+      use Rose.Interfaces.Files.Fixed_Directory;
       use Rose.Interfaces.Files.Writable_Directory;
+
+      procedure Say (View : String);
+
+      ---------
+      -- Say --
+      ---------
+
+      procedure Say (View : String) is
+      begin
+         if Verbosity > 0 then
+            HAC_Pkg.PLCE ("HAC: the program's directory is " & View);
+         end if;
+      end Say;
+
    begin
       if Directory in Writable_Directory_Object'Class then
          Rose.Paths.Use_Role
            ("Files.Current_Writable_Directory",
             Writable_Directory_Object'Class (Directory)
               .Writable_Directory_Cap);
+         Say ("writable");
+      elsif Directory in Fixed_Directory_Object'Class then
+         Rose.Paths.Use_Role
+           ("Files.Current_Fixed_Directory",
+            Fixed_Directory_Object'Class (Directory).Fixed_Directory_Cap);
+         Say ("fixed");
       else
          Rose.Paths.Use_Role
            ("Files.Current_Directory", Directory.Directory_Cap);
+         Say ("read-only");
       end if;
    end Use_Directory;
 

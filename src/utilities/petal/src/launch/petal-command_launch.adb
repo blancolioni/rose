@@ -678,8 +678,8 @@ package body Petal.Command_Launch is
    --  or of a new file if there is none, and commits it (ADR 0026).
 
    type Interface_Kind is
-     (Directory_Kind, Writable_Directory_Kind, File_Kind, Writable_File_Kind,
-      Transactional_File_Kind, Other_Kind);
+     (Directory_Kind, Fixed_Directory_Kind, Writable_Directory_Kind,
+      File_Kind, Writable_File_Kind, Transactional_File_Kind, Other_Kind);
    --  What petal binds a name to, for one interface of an argument's list.
 
    function Form_Name
@@ -699,6 +699,8 @@ package body Petal.Command_Launch is
       return Interface_Kind
    is (if Form_Name (Item, Argument, Form) = "Files.Directory"
        then Directory_Kind
+       elsif Form_Name (Item, Argument, Form) = "Files.Fixed_Directory"
+       then Fixed_Directory_Kind
        elsif Form_Name (Item, Argument, Form) = "Files.Writable_Directory"
        then Writable_Directory_Kind
        elsif Is_File_Name (Form_Name (Item, Argument, Form))
@@ -711,6 +713,16 @@ package body Petal.Command_Launch is
        then Transactional_File_Kind
        else Other_Kind);
    --  The kind of the interface Form of Argument's list.
+
+   function View_Of
+     (Item     : Signature;
+      Argument : Argument_Record)
+      return Petal.Session.Directory_View
+   is (if Is_Writable_Directory (Item, Argument)
+       then Petal.Session.Writable_View
+       else Petal.Session.Read_Only_View);
+   --  The view of a directory that Argument, an in Directory or an in
+   --  Writable_Directory, is granted.
 
    procedure Launch
      (Command_Name : String;
@@ -1425,10 +1437,13 @@ package body Petal.Command_Launch is
          Text         : String;
          From_Current : Boolean);
       --  Bind Text to argument Index, whose type is a list of interfaces
-      --  (ADR 0012, section 6). Petal looks the name up once, at the most
-      --  it can get, and then passes the last interface of the list that
-      --  what it got can be, with its selector. A list of directories
-      --  that isn't given, From_Current, is the current directory.
+      --  (ADR 0012, section 6). Petal looks a file up once, at the most it
+      --  can get, and then passes the last interface of the list that
+      --  what it got can be, with its selector. A directory gets the
+      --  widest view that the list accepts and petal holds: writable,
+      --  fixed, which a writable directory narrows to, or read-only
+      --  (#1453). A list of directories that isn't given, From_Current, is
+      --  the current directory.
 
       procedure Fail (Message : String);
 
@@ -1530,7 +1545,8 @@ package body Petal.Command_Launch is
          Folders  : constant Boolean :=
            (for all Form in 0 .. Forms =>
               Kind_Of (Item, Argument, Form)
-                in Directory_Kind | Writable_Directory_Kind);
+                in Directory_Kind | Fixed_Directory_Kind
+                 | Writable_Directory_Kind);
 
          procedure Choose (Form : Natural; Cap : Rose.Capabilities.Capability);
          --  Pass interface Form of the list, with Cap.
@@ -1630,54 +1646,57 @@ package body Petal.Command_Launch is
 
          elsif Folders then
 
-            --  The directory, writable if petal holds it so.
+            --  The directory, at the widest view that the list accepts
+            --  and petal holds, tried from the widest down: writable if
+            --  petal holds it writable, then fixed, which petal has of a
+            --  writable directory as well as a fixed one, then read-only
+            --  (#1453). A list without the wider views starts lower.
 
             declare
-               Writable_Cap : Rose.Capabilities.Capability;
-               Read_Cap     : Rose.Capabilities.Capability :=
-                 Rose.Capabilities.Null_Capability;
-               Writable     : Boolean;
-               Readable     : Boolean := False;
+               use Petal.Session;
+               Found : Boolean := False;
             begin
-               if From_Current then
-                  Petal.Session.Current_Grant (True, Writable_Cap, Writable);
-               else
-                  Petal.Session.Find_Grant
-                    (Text, True, Writable_Cap, Writable);
-               end if;
-               if not Writable then
-                  if From_Current then
-                     Petal.Session.Current_Grant (False, Read_Cap, Readable);
-                  else
-                     Petal.Session.Find_Grant
-                       (Text, False, Read_Cap, Readable);
-                  end if;
-               end if;
-
-               for Form in reverse 0 .. Forms loop
-                  if Writable then
-                     Choose (Form, Writable_Cap);
-                     return;
-                  elsif Readable
-                    and then Kind_Of (Item, Argument, Form) = Directory_Kind
-                  then
-                     Choose (Form, Read_Cap);
-                     return;
-                  end if;
+               for View in reverse Directory_View loop
+                  declare
+                     Kind : constant Interface_Kind :=
+                       (case View is
+                           when Writable_View  => Writable_Directory_Kind,
+                           when Fixed_View     => Fixed_Directory_Kind,
+                           when Read_Only_View => Directory_Kind);
+                     Cap  : Rose.Capabilities.Capability;
+                  begin
+                     for Form in reverse 0 .. Forms loop
+                        if Kind_Of (Item, Argument, Form) = Kind then
+                           if From_Current then
+                              Current_Grant (View, Cap, Found);
+                           else
+                              Find_Grant (Text, View, Cap, Found);
+                           end if;
+                           if Found then
+                              Choose (Form, Cap);
+                              return;
+                           end if;
+                           exit;
+                        end if;
+                     end loop;
+                  end;
                end loop;
+
+               --  Path_Error says why the last, narrowest, lookup failed:
+               --  "can't be written" if the list accepts only writable
+               --  directories, and the path is fixed.
 
                Fail (if From_Current
                      then "missing argument " & Argument_Name (Index)
-                     elsif not Writable and then not Readable
-                     then Petal.Session.Path_Error
-                     else "cannot write '" & Text & "'");
+                     else Path_Error);
             end;
 
          else
             Fail ("cannot bind " & Argument_Name (Index)
                   & ": a list of interfaces can only be files (File,"
                   & " Writable_File, Transactional_Writable_File) or"
-                  & " directories (Directory, Writable_Directory)");
+                  & " directories (Directory, Fixed_Directory,"
+                  & " Writable_Directory)");
          end if;
       end Bind_List;
 
@@ -2343,8 +2362,7 @@ package body Petal.Command_Launch is
                      Found : Boolean;
                   begin
                      Petal.Session.Find_Grant
-                       (Text, Is_Writable_Directory (Item, Argument),
-                        Value.Cap, Found);
+                       (Text, View_Of (Item, Argument), Value.Cap, Found);
                      if not Found then
                         Fail (Petal.Session.Path_Error);
                      end if;
@@ -2427,7 +2445,8 @@ package body Petal.Command_Launch is
                               Found : Boolean;
                            begin
                               Petal.Session.Find_Grant
-                                (Text, False, Grant, Found);
+                                (Text, Petal.Session.Read_Only_View, Grant,
+                                 Found);
                               if Found and then From_Line then
                                  Value.Into_Directory := True;
                                  Value.Path := Where;
@@ -2757,8 +2776,7 @@ package body Petal.Command_Launch is
                   Found : Boolean;
                begin
                   Petal.Session.Current_Grant
-                    (Is_Writable_Directory (Item, Argument),
-                     Values (Index).Cap, Found);
+                    (View_Of (Item, Argument), Values (Index).Cap, Found);
                   if Found then
                      Values (Index).Is_Set := True;
                   else
@@ -4153,7 +4171,7 @@ package body Petal.Command_Launch is
                   declare
                      Found : Boolean;
                   begin
-                     Petal.Session.Current_View_Grant
+                     Petal.Session.Current_Grant
                        ((case Role.Kind is
                            when Current_Directory_Cap =>
                               Petal.Session.Read_Only_View,

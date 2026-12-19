@@ -254,6 +254,7 @@ What petal does with a word depends on the argument's type:
 \code{String} & Its text, as it is in the line. \\
 \code{in Files.Directory} & A path to a directory. The command gets a read-only grant of it: the directory's \code{Directory} interface, which can only look names up (\adr{0003}). If it isn't given, it is the current directory. \\
 \code{in Files.Writable\_Directory} & A path to a directory, whose \code{Writable\_Directory} interface the command gets, so its changes take effect as it makes them (\adr{0012}). There is none in \code{system}. \\
+\code{Files.Fixed\_Directory}, in a list of directories & A path to a directory, whose \code{Fixed\_Directory} interface the command gets: it can write the directory's files, but can't add, rename or delete a name in it (\adr{0036}). Petal has this view of every directory that it holds, and it is the widest that \code{system} and \code{library} give. Petal binds it only as an interface of a list, below (\issue{1453}). \\
 \code{in Files.File}, \code{in Text.Lines} & A path to an ordinary file, whose read-only interface the command gets. \\
 \code{in Files.Writable\_File}, \code{in Text.Writable\_Lines} & A path to an existing file, whose writable interface the command gets, and whose changes take effect as it makes them. \\
 \code{in Files.Transactional\_Writable\_File}, \code{in Text.Transactional\_Lines} & A path to a file, of which petal makes a new version for the command, which the command commits (\adr{0026}). If there is no such file, petal creates it first, so a command that fails leaves it empty (\adr{0027}). \\
@@ -267,7 +268,12 @@ What petal does with a word depends on the argument's type:
 
 A word for a network argument is never a path, and a word for a file argument is never an address.
 
-An argument whose type is a list of interfaces (\adr{0012}, section 6) is bound once: petal looks the path up at the most it can get, and passes the last interface of the list that the result can be, with a selector that says which.
+An argument whose type is a list of interfaces (\adr{0012}, section 6) is bound once, and petal passes one interface of the list, with a selector that says which.
+The list must be all files or all directories.
+For a list of files, petal looks the path up at the most it can get, and passes the last interface of the list that the result can be.
+A list of directories, such as \code{hac}'s \code{Files.Directory or Files.Fixed\_Directory or Files.Writable\_Directory}, gets the widest view that the list accepts and petal holds (\issue{1453}): \code{Writable\_Directory} if petal holds the directory writable, as under \code{//home}; otherwise \code{Fixed\_Directory}, which petal has of every directory, writable or fixed, as \code{//system} and \code{//library} are; otherwise \code{Directory}.
+A list that accepts only \code{Writable\_Directory} can't be given a fixed directory.
+If a list of directories isn't given, and its first interface is \code{Files.Directory} or \code{Files.Writable\_Directory}, it is the current directory.
 An argument of any other interface type can't be given at the prompt, and petal says which kinds it can bind.
 
 A command that completes with an interpreter, such as \code{scheme}, runs in a bank below petal's own.
