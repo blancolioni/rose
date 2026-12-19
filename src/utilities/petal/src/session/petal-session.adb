@@ -5,7 +5,12 @@ with Ada_Text_IO;
 
 with Rose.System_Calls;
 
+with System.Storage_Elements;
+
+with Rose.Objects;
+
 with Rose.Interfaces.Files.Directory;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
 with Rose.Interfaces.Files.Scheme.Client;
@@ -19,6 +24,7 @@ with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
+with Rose.Interfaces.Records.Sequence;
 
 with Petal.Read;
 
@@ -26,6 +32,7 @@ package body Petal.Session is
 
    use type Rose.Capabilities.Capability;
    use type Rose.Interfaces.Files.Directory.File_Kind;
+   use type System.Storage_Elements.Storage_Count;
 
    package Directory_Clients renames Rose.Interfaces.Files.Writable_Directory
      .Client;
@@ -38,6 +45,10 @@ package body Petal.Session is
      .Client;
    package Version_Clients renames
      Rose.Interfaces.Files.Transactional_Writable_File.Client;
+   package Kinded_Directory renames
+     Rose.Interfaces.Files.Kinded_Writable_Directory;
+   package Kinded_Clients renames
+     Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 
    Invocation_Error : exception
      renames Rose.Interfaces.Objects.Invocation_Error;
@@ -338,10 +349,41 @@ package body Petal.Session is
      (Directory : Directory_Access;
       Name      : String;
       Version   : out Version_Clients.Transactional_Writable_File_Client;
-      Result    : out Version_Lookup);
+      Result    : out Version_Lookup;
+      Records   : Boolean := False);
    --  A version of the file Name in Directory, which is created first if
-   --  there is no entry Name, for New_Version and Redirect_Output.
-   --  Version is opened only if Result is Version_Made.
+   --  there is no entry Name, for New_Version and Redirect_Output: a
+   --  record file if Records, and the directory can make one, and
+   --  otherwise an ordinary file. Version is opened only if Result is
+   --  Version_Made.
+
+   procedure Open_Kinded
+     (Directory : Directory_Access;
+      Method    : Natural;
+      Client    : out Kinded_Clients.Kinded_Writable_Directory_Client;
+      Opened    : out Boolean);
+   --  A client of Directory as a Kinded_Writable_Directory (ADR 0047)
+   --  that has only the cap of the subprogram whose index constant is
+   --  Method, Entry_Kind_Index or Create_File_Of_Kind_Index, which petal
+   --  asks Directory's writable interface for. Petal holds a
+   --  Writable_Directory client, and a client opened on its interface
+   --  cap would delete that cap when it was closed. Opened is False, and
+   --  Client isn't opened, if Directory is fixed or doesn't send the cap.
+
+   function Create_Record_File
+     (Directory : Directory_Access;
+      Name      : String)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class;
+   --  Create the file Name in Directory as a file of Records.Sequence's
+   --  kind (ADR 0047, section 1; #1317). Raise Invocation_Error if
+   --  Directory can't.
+
+   function Is_Record_File
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Boolean;
+   --  True if entry Index of Directory is a file of Records.Sequence's
+   --  kind, and False if it isn't, or if Directory can't say.
 
    procedure Close_Version
      (Version : in out Version_Clients.Transactional_Writable_File_Client);
@@ -528,6 +570,38 @@ package body Petal.Session is
       when Invocation_Error =>
          null;
    end Close_Version;
+
+   ------------------------
+   -- Create_Record_File --
+   ------------------------
+
+   function Create_Record_File
+     (Directory : Directory_Access;
+      Name      : String)
+      return Rose.Interfaces.Files.Writable_File.Writable_File_Object'Class
+   is
+      Kinded : Kinded_Clients.Kinded_Writable_Directory_Client;
+      Opened : Boolean;
+   begin
+      Open_Kinded
+        (Directory, Kinded_Directory.Create_File_Of_Kind_Index,
+         Kinded, Opened);
+      if not Opened then
+         raise Invocation_Error;
+      end if;
+
+      return File : constant Rose.Interfaces.Files.Writable_File
+        .Writable_File_Object'Class :=
+          Kinded.Create_File_Of_Kind
+            (Name, Rose.Interfaces.Records.Sequence.Sequence_Interface)
+      do
+         Kinded_Clients.Close (Kinded);
+      end return;
+   exception
+      when Invocation_Error =>
+         Kinded_Clients.Close (Kinded);
+         raise;
+   end Create_Record_File;
 
    -----------------------
    -- Current_Directory --
@@ -1088,6 +1162,35 @@ package body Petal.Session is
       end loop;
    end In_Directory;
 
+   --------------------
+   -- Is_Record_File --
+   --------------------
+
+   function Is_Record_File
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Boolean
+   is
+      use type Rose.Objects.Endpoint_Id;
+      Kinded : Kinded_Clients.Kinded_Writable_Directory_Client;
+      Opened : Boolean;
+      Result : Boolean := False;
+   begin
+      Open_Kinded
+        (Directory, Kinded_Directory.Entry_Kind_Index, Kinded, Opened);
+      if Opened then
+         begin
+            Result := Kinded.Entry_Kind (Index)
+              = Rose.Interfaces.Records.Sequence.Sequence_Interface;
+         exception
+            when Invocation_Error =>
+               Result := False;
+         end;
+         Kinded_Clients.Close (Kinded);
+      end if;
+      return Result;
+   end Is_Record_File;
+
    ----------------
    -- Keep_Found --
    ----------------
@@ -1208,7 +1311,8 @@ package body Petal.Session is
      (Directory : Directory_Access;
       Name      : String;
       Version   : out Version_Clients.Transactional_Writable_File_Client;
-      Result    : out Version_Lookup)
+      Result    : out Version_Lookup;
+      Records   : Boolean := False)
    is
       Index : Natural;
    begin
@@ -1241,7 +1345,9 @@ package body Petal.Session is
          function Target_File
            return Rose.Interfaces.Files.Writable_File
              .Writable_File_Object'Class;
-         --  The file Name, made first if there is no entry Name (ADR 0027).
+         --  The file Name, made first if there is no entry Name (ADR 0027):
+         --  a record file for Records (#1317), or, if Directory can't make
+         --  one, an ordinary file, as it was before files had kinds.
 
          -----------------
          -- Target_File --
@@ -1253,6 +1359,14 @@ package body Petal.Session is
          is
          begin
             if Index = 0 then
+               if Records then
+                  begin
+                     return Create_Record_File (Directory, Saved_Name);
+                  exception
+                     when Invocation_Error =>
+                        null;
+                  end;
+               end if;
                return Directory.Writable_Client.Create_File (Saved_Name);
             elsif Directory.Writable then
                return Directory.Writable_Client.Get_Writable_File (Index);
@@ -1351,6 +1465,67 @@ package body Petal.Session is
       end if;
       return Result;
    end Open_Directory;
+
+   -----------------
+   -- Open_Kinded --
+   -----------------
+
+   procedure Open_Kinded
+     (Directory : Directory_Access;
+      Method    : Natural;
+      Client    : out Kinded_Clients.Kinded_Writable_Directory_Client;
+      Opened    : out Boolean)
+   is
+      No_Cap : constant Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Cap    : Rose.Capabilities.Capability := No_Cap;
+
+      function Only (Index : Natural) return Rose.Capabilities.Capability
+      is (if Index = Method then Cap else No_Cap);
+
+   begin
+      Opened := False;
+      if Directory.Writable then
+         Cap := Rose.System_Calls.Get_Interface_Cap
+           (Directory.Writable_Client.Get_Interface_Cap, Method);
+      end if;
+      if Cap = No_Cap then
+         return;
+      end if;
+
+      Kinded_Clients.Open_Cap_Set
+        (Client,
+         Entry_Count            => No_Cap,
+         Entry_Name             => No_Cap,
+         Entry_Kind_Of          => No_Cap,
+         Find_Entry             => No_Cap,
+         Get_Branch             => No_Cap,
+         Get_Leaf               => No_Cap,
+         Created                => No_Cap,
+         Modified               => No_Cap,
+         Entry_File_Kind        => No_Cap,
+         Entry_Size             => No_Cap,
+         Entry_Created          => No_Cap,
+         Entry_Modified         => No_Cap,
+         Get_Ordinary_File      => No_Cap,
+         Get_Directory          => No_Cap,
+         Get_Special_Reader     => No_Cap,
+         Get_Writable_File      => No_Cap,
+         Get_Fixed_Directory    => No_Cap,
+         Get_Special_File       => No_Cap,
+         Get_Writable_Directory => No_Cap,
+         Create_File            => No_Cap,
+         Create_Directory       => No_Cap,
+         Rename                 => No_Cap,
+         Delete_File            => No_Cap,
+         Delete_Directory       => No_Cap,
+         Add_Special_File       => No_Cap,
+         Entry_Kind             =>
+           Only (Kinded_Directory.Entry_Kind_Index),
+         Create_File_Of_Kind    =>
+           Only (Kinded_Directory.Create_File_Of_Kind_Index));
+      Opened := True;
+   end Open_Kinded;
 
    -----------------
    -- Open_Reader --
@@ -1918,10 +2093,11 @@ package body Petal.Session is
    ---------------------
 
    procedure Redirect_Output
-     (Path   : String;
-      Append : Boolean;
-      Output : out Rose.Capabilities.Capability;
-      Result : out Version_Lookup)
+     (Path    : String;
+      Append  : Boolean;
+      Records : Boolean;
+      Output  : out Rose.Capabilities.Capability;
+      Result  : out Version_Lookup)
    is
       procedure Open (Directory : Directory_Access; Name : String);
 
@@ -1958,7 +2134,25 @@ package body Petal.Session is
             return;
          end if;
 
-         Make_Version (Directory, Name, Output_File, Result);
+         --  A file's kind is fixed when its name is created (ADR 0047,
+         --  section 1), so text can't replace a record file's records.
+         --  Records added to a record file that has some would need to be
+         --  of the type its header names, which isn't checked yet
+         --  (#1317).
+
+         if Index /= 0 and then Is_Record_File (Directory, Index) then
+            if not Records then
+               Result := Record_File;
+               return;
+            elsif Append
+              and then Directory.Writable_Client.Entry_Size (Index) /= 0
+            then
+               Result := Appending_Records;
+               return;
+            end if;
+         end if;
+
+         Make_Version (Directory, Name, Output_File, Result, Records);
       exception
          when Invocation_Error =>
             Result := No_Version;

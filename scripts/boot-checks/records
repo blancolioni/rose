@@ -1,2 +1,19 @@
 echo == records
 sort size //library/samples/files.list
+echo == record-file
+list //library > record-test.list
+kind record-test.list
+rows record-test.list
+rows record-test.list name
+echo == record-file-kinds
+cat //system/version > text-test.txt
+kind text-test.txt
+kind samples //library
+kind no-such-entry
+cat //system/version > record-test.list
+list //library >> record-test.list
+rows record-test.list nosuchfield
+rows text-test.txt
+rows record-test.list name
+remove record-test.list
+remove text-test.txt

@@ -207,6 +207,8 @@ leander            bin      save
 aragain            bin      save
 sort               bin      save
 since              bin      save
+kind               bin      save
+rows               bin      save
 render             bin      save
 pipe               bin      save
 
