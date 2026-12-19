@@ -145,6 +145,20 @@ package body VGA_Console.Screen is
       Text_Console.Serial.Put (Text);
    end Put;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Boolean'Read (Stream, Taken_Over);
+      if Taken_Over then
+         Cells.Read_State (Stream);
+      end if;
+   end Read_State;
+
    ------------
    -- Redraw --
    ------------
@@ -249,5 +263,22 @@ package body VGA_Console.Screen is
 
       Taken_Over := True;
    end Take_Over;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      --  Until the first Put, the cells are the boot console's, which are
+      --  still on the page for the new version to take.
+
+      Boolean'Write (Stream, Taken_Over);
+      if Taken_Over then
+         Cells.Write_State (Stream);
+      end if;
+   end Write_State;
 
 end VGA_Console.Screen;

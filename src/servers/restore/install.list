@@ -60,7 +60,7 @@ screen             drivers  launch  requires_framebuffer requires_input_controll
 # the VGA text page, and reads the keyboard itself.
 
 surface-console    drivers  launch  requires_framebuffer requires_screen is_command provides_console provides_surface_console provides_input_stream
-vga-console        drivers  launch  requires_no_framebuffer requires_keyboard_interface provides_console provides_input_stream
+vga-console        drivers  launch  requires_no_framebuffer requires_keyboard_interface is_command provides_console provides_input_stream
 command            drivers  launch
 
 # The clock is persistent, so that a restore carries its time on

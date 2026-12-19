@@ -1,9 +1,7 @@
-with Ada.Streams;
 with System.Storage_Elements;
 
 with Interfaces;
 
-with Rose.Capabilities;
 with Rose.Keys;
 with Rose.Objects;
 with Rose.Server;
@@ -203,7 +201,7 @@ package body VGA_Console.Server is
    --  the line discipline if Screen is shown, or for the unlock if it is
    --  the session's and the console is locked.
 
-   Server_Context    : Rose.Server.Server_Context;
+   Server_Context    : aliased Rose.Server.Server_Context;
    The_Console       : aliased Console;
    The_Lock_Terminal : aliased Console;
    The_Lock          : aliased Lock_Object;
@@ -221,6 +219,23 @@ package body VGA_Console.Server is
 
    Console_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the console's objects with the
+   --  identifiers below, which are the old version's.
+
+   Console_Id       : Rose.Objects.Capability_Identifier := 0;
+   Lock_Terminal_Id : Rose.Objects.Capability_Identifier := 0;
+   Lock_Id          : Rose.Objects.Capability_Identifier := 0;
+   Listener_Id      : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id    : Rose.Objects.Capability_Identifier := 0;
+
+   Interrupt_Name : constant String := "interrupt";
+   --  The session's Interrupt signal cap, in the handover's named caps.
 
    -----------
    -- Clear --
@@ -249,6 +264,89 @@ package body VGA_Console.Server is
      (Item : in out Lock_Object)
       return Rose.Capabilities.Capability
    is (Lock_Server.Cap_Of (Server_Context, Item));
+
+   -------------------
+   -- Create_Server --
+   -------------------
+
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Console         : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
+   begin
+      Rose.System_Calls.Use_Buffer
+        (Console_Buffer'Address, Console_Buffer'Last);
+
+      --  The command's only role is Cap_Set_Service: its own caps are
+      --  install caps, in the slots that vga-console.driver puts them in,
+      --  which an update keeps (#1094).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap);
+      Text_Console.Serial.Start
+        (Command_Line_Cap, Serial_Data_Cap, Serial_Status_Cap);
+
+      The_Lock_Terminal.Screen := Text_Console.Lock_Screen;
+
+      if Taken_Over then
+
+         --  The old version's objects, with their identifiers, so that
+         --  the caps that its clients hold reach this version: the
+         --  keyboard's listener cap among them, so the keyboard needs
+         --  nothing.
+
+         Terminal_Server.Attach
+           (Server_Context, The_Console'Access, Console_Id);
+         Lock_Terminal_Server.Attach
+           (Server_Context, The_Lock_Terminal'Access, Lock_Terminal_Id);
+         Lock_Server.Attach (Server_Context, The_Lock'Access, Lock_Id);
+         Rose.Interfaces.Devices.Event_Listener.Server.Attach
+           (Server_Context, The_Console'Access, Listener_Id);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Server_Context, The_Console'Access, Restorable_Id);
+
+         Text_Console.Interrupts.Hold (Locked);
+
+         --  Put back the screen that is shown, as a restore does.
+
+         VGA_Console.Screen.Redraw;
+
+      else
+         VGA_Console.Screen.Map;
+
+         Terminal_Server.Publish (Server_Context, The_Console'Access);
+         Lock_Terminal_Server.Attach
+           (Server_Context, The_Lock_Terminal'Access);
+         Lock_Server.Attach (Server_Context, The_Lock'Access);
+         Rose.Interfaces.Devices.Event_Listener.Server.Attach
+           (Server_Context, The_Console'Access);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Server_Context, The_Console'Access);
+
+         --  The console reads the keyboard itself (#454).
+
+         declare
+            Keyboard : Rose.Interfaces.Devices.Event_Source.Client
+              .Event_Source_Client;
+         begin
+            Rose.Interfaces.Devices.Event_Source.Client
+              .Open (Keyboard, Event_Source_Cap);
+            Rose.Interfaces.Devices.Event_Source.Client.Add_Listener
+              (Keyboard, The_Console);
+         end;
+      end if;
+
+      Text_Console.Interrupts.Set_Reader
+        (Terminal_Server.Identifier_Of
+           (Server_Context, The_Console'Access));
+
+      Rose.Replacement.Attach
+        (Server_Context'Access, Write_State'Access, Cap_Set_Service);
+
+      Console := Terminal_Server.Cap_Of (Server_Context, The_Console);
+      Control := Rose.Replacement.Replaceable_Cap;
+   end Create_Server;
 
    ------------------
    -- Disable_Echo --
@@ -467,6 +565,42 @@ package body VGA_Console.Server is
    end Read_Key;
 
    ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State
+           with "vga-console: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Console_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Lock_Terminal_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Lock_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Listener_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+
+      Boolean'Read (Stream, Lock_Taken);
+      Boolean'Read (Stream, Locked);
+      Boolean'Read (Stream, Session_Editing);
+      Boolean'Read (Stream, Session_Echo);
+
+      VGA_Console.Screen.Read_State (Stream);
+      VGA_Console.Line_Discipline.Read_State (Stream);
+
+      Text_Console.Interrupts.Set (Named.Cap (Interrupt_Name));
+
+      Taken_Over := True;
+   end Read_State;
+
+   ----------------
    -- Reader_Cap --
    ----------------
 
@@ -625,34 +759,7 @@ package body VGA_Console.Server is
    ------------------
 
    procedure Start_Server is
-      Keyboard : Rose.Interfaces.Devices.Event_Source.Client
-        .Event_Source_Client;
    begin
-      Rose.System_Calls.Use_Buffer
-        (Console_Buffer'Address, Console_Buffer'Last);
-
-      VGA_Console.Screen.Map;
-
-      The_Lock_Terminal.Screen := Text_Console.Lock_Screen;
-
-      Terminal_Server.Publish (Server_Context, The_Console'Access);
-      Text_Console.Interrupts.Set_Reader
-        (Terminal_Server.Identifier_Of
-           (Server_Context, The_Console'Access));
-      Lock_Terminal_Server.Attach (Server_Context, The_Lock_Terminal'Access);
-      Lock_Server.Attach (Server_Context, The_Lock'Access);
-      Rose.Interfaces.Devices.Event_Listener.Server.Attach
-        (Server_Context, The_Console'Access);
-      Rose.Interfaces.Processes.Restorable.Server.Attach
-        (Server_Context, The_Console'Access);
-
-      --  The console reads the keyboard itself (#454).
-
-      Rose.Interfaces.Devices.Event_Source.Client
-        .Open (Keyboard, Event_Source_Cap);
-      Rose.Interfaces.Devices.Event_Source.Client.Add_Listener
-        (Keyboard, The_Console);
-
       Rose.Server.Start_Server (Server_Context);
    end Start_Server;
 
@@ -770,6 +877,52 @@ package body VGA_Console.Server is
    begin
       VGA_Console.Screen.Put (Item.Screen, S);
    end Write;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Terminal_Server.Identifier_Of (Server_Context, The_Console'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Lock_Terminal_Server.Identifier_Of
+           (Server_Context, The_Lock_Terminal'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Lock_Server.Identifier_Of (Server_Context, The_Lock'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Devices.Event_Listener.Server.Identifier_Of
+           (Server_Context, The_Console'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Server_Context, The_Console'Access));
+
+      Boolean'Write (Stream, Lock_Taken);
+      Boolean'Write (Stream, Locked);
+      Boolean'Write (Stream, Session_Editing);
+      Boolean'Write (Stream, Session_Echo);
+
+      VGA_Console.Screen.Write_State (Stream);
+      VGA_Console.Line_Discipline.Write_State (Stream);
+
+      if Text_Console.Interrupts.Current
+        /= Rose.Capabilities.Null_Capability
+      then
+         Named.Add (Interrupt_Name, Text_Console.Interrupts.Current);
+      end if;
+   end Write_State;
 
    ----------------
    -- Writer_Cap --
