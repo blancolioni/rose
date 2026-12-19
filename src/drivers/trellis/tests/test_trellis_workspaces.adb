@@ -378,6 +378,20 @@ begin
           and then Layout_Of (D, 2) = Tall);
    Check ("image", Image (Layout_Of (D, 1)) = "full");
 
+   --  A workspace whose layout is gone takes the first there is (ADR
+   --  0068, section 3).
+
+   Apply (D, (Kind => Set_Layout, Layout => To_Name ("mine"),
+              others => <>),
+          (To_Name ("mine"), Tall, Full));
+   Check ("a user's layout", Image (Layout_Of (D, 1)) = "mine");
+   Keep_Layouts (D, (Full, Tall));
+   Check ("a gone layout takes the first", Layout_Of (D, 1) = Full);
+   Check ("a layout there is stays", Layout_Of (D, 2) = Tall);
+   Keep_Layouts (D, (1 .. 0 => Full));
+   Check ("no layouts changes nothing", Layout_Of (D, 1) = Full
+          and then Layout_Of (D, 2) = Tall);
+
    Check ("parameter default", Parameter (D, 1, Ratio, 7) = 7);
    Apply (D, (Kind => Set_Parameter, Key => Ratio, Value => 30,
               others => <>),

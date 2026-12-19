@@ -433,6 +433,11 @@ package body Trellis_Server is
    --  Set_Overrides (ADR 0068, section 3): Config's first layer, in front
    --  of Settings_Cap, or null if there are none.
 
+   Overrides_Scripts : Boolean := False;
+   --  Whether the overrides have a leaf under scripts, or a layouts leaf,
+   --  or may have, after a reload: if the overrides had or have one,
+   --  Set_Overrides loads the scripts again (ADR 0068, section 3).
+
    type Pixel_Array is array (Natural range <>) of Rose.Drawing.Pixel;
    type Pixel_Array_Access is access Pixel_Array;
 
@@ -641,9 +646,13 @@ package body Trellis_Server is
    procedure Load_Scripts;
    --  Read the scripts and their settings (ADR 0059, section 7), and
    --  load the scripts into a new machine, which replaces the one in use
-   --  if they load (Trellis_Scripts). They are read from the installed
-   --  settings only: a user's own scripts and layouts come with #1734,
-   --  with the fallback to the installed ones when theirs fail.
+   --  if they load (Trellis_Scripts). They are read through Config, so a
+   --  user's own script, or layouts list, takes the place of the
+   --  installed one, leaf by leaf (ADR 0068, section 3). If they don't
+   --  load with the user's, the installed scripts are loaded alone
+   --  (section 6). A workspace whose layout is gone then takes the first
+   --  of the layouts there are. The budget and the heap are always the
+   --  installed settings' (section 1).
 
    procedure Reload_Settings;
    --  (reload): read the settings again, the background's among them,
@@ -652,8 +661,9 @@ package body Trellis_Server is
    procedure Apply_Overrides;
    --  Make Config the overrides, if there are any, in front of the
    --  installed settings; report a reserved leaf that the overrides have;
-   --  and compose the background, read the toolbar's settings and lay
-   --  out again, as a reload does, without loading the scripts.
+   --  compose the background and read the toolbar's settings; load the
+   --  scripts again, if the overrides it had or has have a script or a
+   --  layouts leaf; and lay out again, as a reload does.
 
    procedure Update_Focus;
    --  Send a Focus event to each window whose focus has changed since it
@@ -744,10 +754,15 @@ package body Trellis_Server is
 
    procedure Apply_Overrides is
 
+      Had_Scripts : constant Boolean := Overrides_Scripts;
+
       procedure Check_Reserved
         (Own  : in out Rose.Configuration.Settings;
          Path : String);
       --  Report Path if the overrides, Own, have it.
+
+      procedure Found (Name : String);
+      --  Note that the overrides have an entry under scripts.
 
       --------------------
       -- Check_Reserved --
@@ -768,6 +783,16 @@ package body Trellis_Server is
             null;
       end Check_Reserved;
 
+      -----------
+      -- Found --
+      -----------
+
+      procedure Found (Name : String) is
+         pragma Unreferenced (Name);
+      begin
+         Overrides_Scripts := True;
+      end Found;
+
    begin
       Rose.Configuration.Close (Config);
       Rose.Configuration.Add_Layer (Config, Overrides_Cap);
@@ -777,6 +802,7 @@ package body Trellis_Server is
       --  user's overrides (ADR 0068, section 1): one that is there is
       --  reported, as a bad leaf is, and the installed value is used.
 
+      Overrides_Scripts := False;
       if Overrides_Cap /= Rose.Capabilities.Null_Capability then
          declare
             Own : Rose.Configuration.Settings :=
@@ -786,12 +812,28 @@ package body Trellis_Server is
             Check_Reserved (Own, "scripts/heap");
             Check_Reserved (Own, "sign-in/height");
             Check_Reserved (Own, "sign-in/width");
+
+            --  A user without scripts or layouts of their own costs no
+            --  load of the scripts (ADR 0068, section 3). If the overrides
+            --  can't be read, the scripts are loaded, which reports why.
+
+            begin
+               Overrides_Scripts := Rose.Configuration.Has (Own, "layouts");
+               Rose.Configuration.Iterate_Children
+                 (Own, "scripts", Found'Access);
+            exception
+               when others =>
+                  Overrides_Scripts := True;
+            end;
             Rose.Configuration.Close (Own);
          end;
       end if;
 
       Compose_Background;
       Read_Toolbar_Settings;
+      if Had_Scripts or else Overrides_Scripts then
+         Load_Scripts;
+      end if;
       Lay_Out;
       Update_Focus;
    end Apply_Overrides;
@@ -1703,16 +1745,13 @@ package body Trellis_Server is
 
       type Leaf_Names is array (1 .. Max_Names) of Leaf_Name;
 
-      Has_Scripts : Boolean := False;
-
-      procedure Found (Name : String);
-      --  Note that the branch scripts has an entry.
-
-      procedure Load_Branch (Branch : String);
-      --  Load each leaf of Branch, in order of its name.
-
-      procedure Load_Leaf (Path : String);
-      --  Read the leaf at Path, and load it as a script.
+      procedure Load_From
+        (From   : in out Rose.Configuration.Settings;
+         Label  : String;
+         Loaded : out Boolean);
+      --  Load the scripts in From, and its layouts list. Loaded is False
+      --  if they failed to load, and True if they loaded, or From has
+      --  none. Label is what the message of a load says was loaded.
 
       function Setting
         (Path    : String;
@@ -1720,102 +1759,162 @@ package body Trellis_Server is
          return Positive;
       --  The setting at Path, a positive number, or Default.
 
-      -----------
-      -- Found --
-      -----------
-
-      procedure Found (Name : String) is
-         pragma Unreferenced (Name);
-      begin
-         Has_Scripts := True;
-      end Found;
-
-      -----------------
-      -- Load_Branch --
-      -----------------
-
-      procedure Load_Branch (Branch : String) is
-         Names : Leaf_Names;
-         Count : Natural := 0;
-
-         procedure Take (Name : String);
-
-         ----------
-         -- Take --
-         ----------
-
-         procedure Take (Name : String) is
-            Position : Positive;
-         begin
-            if Count = Max_Names or else Name'Length > Max_Name then
-               Trellis_Scripts.Fail_Load
-                 (Branch & ": left out " & Name);
-               return;
-            end if;
-
-            --  In order of name: layers promise none.
-
-            Position := Count + 1;
-            while Position > 1
-              and then Names (Position - 1).Text
-                         (1 .. Names (Position - 1).Last) > Name
-            loop
-               Names (Position) := Names (Position - 1);
-               Position := Position - 1;
-            end loop;
-            Names (Position).Text (1 .. Name'Length) := Name;
-            Names (Position).Last := Name'Length;
-            Count := Count + 1;
-         end Take;
-
-      begin
-         Rose.Configuration.Iterate_Children
-           (Installed, Branch, Take'Access);
-         for I in 1 .. Count loop
-            Load_Leaf (Branch & "/" & Names (I).Text (1 .. Names (I).Last));
-         end loop;
-      end Load_Branch;
-
       ---------------
-      -- Load_Leaf --
+      -- Load_From --
       ---------------
 
-      procedure Load_Leaf (Path : String) is
-         use Ada.Streams;
-         Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
-           .Releasable_Reader_Client;
-         Buffer : Stream_Element_Array (1 .. 512);
-         Last   : Stream_Element_Offset;
-         Length : Natural := 0;
-      begin
-         Rose.Configuration.Open_Reader (Installed, Path, Reader);
+      procedure Load_From
+        (From   : in out Rose.Configuration.Settings;
+         Label  : String;
+         Loaded : out Boolean)
+      is
+         Has_Scripts : Boolean := False;
+
+         procedure Found (Name : String);
+         --  Note that the branch scripts has an entry.
+
+         procedure Load_Branch (Branch : String);
+         --  Load each leaf of Branch, in order of its name.
+
+         procedure Load_Leaf (Path : String);
+         --  Read the leaf at Path, and load it as a script.
+
+         -----------
+         -- Found --
+         -----------
+
+         procedure Found (Name : String) is
+            pragma Unreferenced (Name);
          begin
-            loop
-               Reader.Read (Buffer, Last);
-               exit when Last < Buffer'First;
-               for Element of Buffer (Buffer'First .. Last) loop
-                  if Length = Script_Text'Last then
-                     raise Constraint_Error with "too long";
-                  end if;
-                  Length := Length + 1;
-                  Script_Text (Length) := Character'Val (Element);
+            Has_Scripts := True;
+         end Found;
+
+         -----------------
+         -- Load_Branch --
+         -----------------
+
+         procedure Load_Branch (Branch : String) is
+            Names : Leaf_Names;
+            Count : Natural := 0;
+
+            procedure Take (Name : String);
+
+            ----------
+            -- Take --
+            ----------
+
+            procedure Take (Name : String) is
+               Position : Positive;
+            begin
+               if Count = Max_Names or else Name'Length > Max_Name then
+                  Trellis_Scripts.Fail_Load
+                    (Branch & ": left out " & Name);
+                  return;
+               end if;
+
+               --  In order of name: layers promise none.
+
+               Position := Count + 1;
+               while Position > 1
+                 and then Names (Position - 1).Text
+                            (1 .. Names (Position - 1).Last) > Name
+               loop
+                  Names (Position) := Names (Position - 1);
+                  Position := Position - 1;
                end loop;
+               Names (Position).Text (1 .. Name'Length) := Name;
+               Names (Position).Last := Name'Length;
+               Count := Count + 1;
+            end Take;
+
+         begin
+            Rose.Configuration.Iterate_Children
+              (From, Branch, Take'Access);
+            for I in 1 .. Count loop
+               Load_Leaf (Branch & "/" & Names (I).Text (1 .. Names (I).Last));
             end loop;
+         end Load_Branch;
+
+         ---------------
+         -- Load_Leaf --
+         ---------------
+
+         procedure Load_Leaf (Path : String) is
+            use Ada.Streams;
+            Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+              .Releasable_Reader_Client;
+            Buffer : Stream_Element_Array (1 .. 512);
+            Last   : Stream_Element_Offset;
+            Length : Natural := 0;
+         begin
+            Rose.Configuration.Open_Reader (From, Path, Reader);
+            begin
+               loop
+                  Reader.Read (Buffer, Last);
+                  exit when Last < Buffer'First;
+                  for Element of Buffer (Buffer'First .. Last) loop
+                     if Length = Script_Text'Last then
+                        raise Constraint_Error with "too long";
+                     end if;
+                     Length := Length + 1;
+                     Script_Text (Length) := Character'Val (Element);
+                  end loop;
+               end loop;
+            exception
+               when others =>
+                  Rose.Interfaces.Streams.Releasable_Reader.Client.Close
+                    (Reader);
+                  raise;
+            end;
+            Rose.Interfaces.Streams.Releasable_Reader.Client.Close (Reader);
+            Trellis_Scripts.Load_Script (Path, Script_Text (1 .. Length));
          exception
-            when others =>
-               Rose.Interfaces.Streams.Releasable_Reader.Client.Close
-                 (Reader);
-               raise;
+            when E : others =>
+               Trellis_Scripts.Fail_Load
+                 (Path & ": not read: "
+                  & Ada.Exceptions.Exception_Name (E) & " "
+                  & Ada.Exceptions.Exception_Message (E));
+         end Load_Leaf;
+
+      begin
+         Loaded := True;
+
+         begin
+            Trellis_Scripts.Set_Layout_Names
+              (Rose.Configuration.Get_String (From, "layouts", ""));
+         exception
+            when E : others =>
+               Ada.Text_IO.Put_Line
+                 ("trellis: layouts takes its default: "
+                  & Ada.Exceptions.Exception_Name (E));
+               Trellis_Scripts.Set_Layout_Names ("");
          end;
-         Rose.Interfaces.Streams.Releasable_Reader.Client.Close (Reader);
-         Trellis_Scripts.Load_Script (Path, Script_Text (1 .. Length));
-      exception
-         when E : others =>
-            Trellis_Scripts.Fail_Load
-              (Path & ": not read: "
-               & Ada.Exceptions.Exception_Name (E) & " "
-               & Ada.Exceptions.Exception_Message (E));
-      end Load_Leaf;
+
+         --  Without scripts, trellis has the built-in layouts and keys,
+         --  and no machine.
+
+         Rose.Configuration.Iterate_Children
+           (From, "scripts", Found'Access);
+         if not Has_Scripts then
+            return;
+         end if;
+
+         Trellis_Scripts.Set_Budget
+           (Setting ("scripts/budget", Trellis_Scripts.Default_Budget));
+         Trellis_Scripts.Start_Load
+           (Spaces, Setting ("scripts/heap", Trellis_Scripts.Default_Heap));
+
+         Load_Branch ("scripts/library");
+         Load_Branch ("scripts/layouts");
+         if Rose.Configuration.Has (From, "scripts/keys") then
+            Load_Leaf ("scripts/keys");
+         end if;
+
+         Trellis_Scripts.Finish_Load (Spaces, Tiles_Area, Loaded);
+         if Loaded then
+            Ada.Text_IO.Put_Line ("trellis: " & Label & " loaded");
+         end if;
+      end Load_From;
 
       -------------
       -- Setting --
@@ -1845,49 +1944,31 @@ package body Trellis_Server is
             return Default;
       end Setting;
 
+      Loaded : Boolean;
+
    begin
       if Rose.Configuration.Layer_Count (Installed) = 0 then
          return;
       end if;
 
-      begin
-         Trellis_Scripts.Set_Layout_Names
-           (Rose.Configuration.Get_String (Installed, "layouts", ""));
-      exception
-         when E : others =>
+      if Overrides_Cap = Rose.Capabilities.Null_Capability then
+         Load_From (Config, "scripts", Loaded);
+      else
+         Load_From (Config, "scripts, through the user's settings", Loaded);
+
+         --  A user's scripts that fail cost only that user: the installed
+         --  scripts are loaded alone, and the built-ins are used only if
+         --  they fail too (ADR 0068, section 6).
+
+         if not Loaded then
             Ada.Text_IO.Put_Line
-              ("trellis: layouts takes its default: "
-               & Ada.Exceptions.Exception_Name (E));
-            Trellis_Scripts.Set_Layout_Names ("");
-      end;
-
-      --  Without scripts, trellis has the built-in layouts and keys, and
-      --  no machine.
-
-      Rose.Configuration.Iterate_Children (Installed, "scripts", Found'Access);
-      if not Has_Scripts then
-         return;
-      end if;
-
-      Trellis_Scripts.Set_Budget
-        (Setting ("scripts/budget", Trellis_Scripts.Default_Budget));
-      Trellis_Scripts.Start_Load
-        (Spaces, Setting ("scripts/heap", Trellis_Scripts.Default_Heap));
-
-      Load_Branch ("scripts/library");
-      Load_Branch ("scripts/layouts");
-      if Rose.Configuration.Has (Installed, "scripts/keys") then
-         Load_Leaf ("scripts/keys");
-      end if;
-
-      declare
-         Loaded : Boolean;
-      begin
-         Trellis_Scripts.Finish_Load (Spaces, Tiles_Area, Loaded);
-         if Loaded then
-            Ada.Text_IO.Put_Line ("trellis: scripts loaded");
+              ("trellis: the user's scripts failed to load:"
+               & " loading the installed scripts alone");
+            Load_From (Installed, "the installed scripts", Loaded);
          end if;
-      end;
+      end if;
+
+      Trellis_Workspaces.Keep_Layouts (Spaces, Trellis_Scripts.Layouts);
    end Load_Scripts;
 
    ----------
@@ -2772,6 +2853,15 @@ package body Trellis_Server is
       --  and lays the workspace out in its new area (ADR 0058, section 5).
 
       Read_Toolbar_Settings;
+
+      --  The user may have made scripts of their own since the overrides
+      --  were given: they are loaded now, and the next Set_Overrides
+      --  loads the scripts again, so that none of them stays after a
+      --  sign-out (ADR 0068, section 3).
+
+      if Overrides_Cap /= Rose.Capabilities.Null_Capability then
+         Overrides_Scripts := True;
+      end if;
       Load_Scripts;
       Lay_Out;
       Update_Focus;

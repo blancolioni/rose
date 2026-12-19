@@ -243,6 +243,14 @@ package Trellis_Workspaces with Pure is
    --  the layouts there are, in Next_Layout's order: Set_Layout of any
    --  other does nothing. A Server_Action, or No_Action, changes nothing.
 
+   procedure Keep_Layouts
+     (D       : in out Display;
+      Layouts : Name_Array);
+   --  Give each workspace whose layout isn't one of Layouts the first of
+   --  them (ADR 0068, section 3): a user's own layout leaves with their
+   --  overrides, and so does a layout that a reload no longer finds.
+   --  Nothing changes if Layouts is empty.
+
    function Fixed_Action
      (Code  : Rose.Words.Word_32;
       State : Rose.Words.Word_32)
