@@ -93,7 +93,7 @@ The update boot installs every program on the install media again, as the instal
 A persistent process is replaced with its new version only if its server implements `Replaceable` (#824), which is part of 0.4.0. Otherwise it keeps the code it was installed with.
 
 - **Replaceable.** The old version exports its state, with the caps it holds in a cap set (#825), and the new version reads it at launch. The kernel then moves the old process's object ids to the new one, so clients keep their caps, and the old process ends. If the new version refuses the state, it ends, and the old one carries on. #824 has the design, and its own ADR decides the details.
-- **Which ones.** The long-lived servers whose state can be handed over, such as `file`, `directory`, `auth` and the user server, and drivers whose devices can be. Amended by #1094: from 0.5.0, the screen driver, `surface-console`, `vga-console` and `ps2` are, and the other persistent processes follow them. A console's handover moves a client's pending `Read_Key`, and since #878 a pending `Read` too, whose buffer the kernel moves to the new version.
+- **Which ones.** The long-lived servers whose state can be handed over, such as `file`, `directory`, `auth` and the user server, and drivers whose devices can be. Amended by #1094: from 0.5.0, the screen driver, `surface-console`, `vga-console`, `ps2` and `clock` are, and the other persistent processes follow them. A console's handover moves a client's pending `Read_Key`, and since #878 a pending `Read` too, whose buffer the kernel moves to the new version.
 - **Which ones not.**
   - `exec`, which launches the new versions.
   - The command registry, which the updater uses.
