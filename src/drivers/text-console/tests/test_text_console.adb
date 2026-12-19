@@ -2,24 +2,24 @@ with Ada.Command_Line;
 with Ada.Text_IO;
 
 with Text_Console.CP437;
-with Text_Console.UTF_8;
+with Rose.UTF_8;
 
 procedure Test_Text_Console is
 
-   --  The tests of Text_Console.UTF_8 and Text_Console.CP437 (#742), run
+   --  The tests of Rose.UTF_8 and Text_Console.CP437 (#742), run
    --  on the host. Each check is reported, and the exit status is 1 if
    --  any failed.
 
    use Text_Console;
-   use type UTF_8.Code_Point;
+   use type Rose.UTF_8.Code_Point;
    use type CP437.Byte;
 
    Failures : Natural := 0;
    Checks   : Natural := 0;
 
-   type Code_Array is array (Positive range <>) of UTF_8.Code_Point;
+   type Code_Array is array (Positive range <>) of Rose.UTF_8.Code_Point;
 
-   R : constant UTF_8.Code_Point := UTF_8.Replacement;
+   R : constant Rose.UTF_8.Code_Point := Rose.UTF_8.Replacement;
 
    procedure Check (Name : String; Ok : Boolean);
 
@@ -60,16 +60,16 @@ procedure Test_Text_Console is
    ------------
 
    function Decode (Text : String) return Code_Array is
-      Decoder : UTF_8.Decoder;
+      Decoder : Rose.UTF_8.Decoder;
       Result  : Code_Array (1 .. 2 * Text'Length);
       Last    : Natural := 0;
    begin
       for Ch of Text loop
          declare
-            First, Second : UTF_8.Code_Point;
-            Count         : UTF_8.Output_Count;
+            First, Second : Rose.UTF_8.Code_Point;
+            Count         : Rose.UTF_8.Output_Count;
          begin
-            UTF_8.Feed (Decoder, Ch, First, Second, Count);
+            Rose.UTF_8.Feed (Decoder, Ch, First, Second, Count);
             if Count >= 1 then
                Last := Last + 1;
                Result (Last) := First;
@@ -93,9 +93,9 @@ begin
 
    for Code of Edges loop
       declare
-         Text : constant String := UTF_8.Encode (Code);
+         Text : constant String := Rose.UTF_8.Encode (Code);
       begin
-         Check ("U+" & UTF_8.Code_Point'Image (Code) & " round trips in"
+         Check ("U+" & Rose.UTF_8.Code_Point'Image (Code) & " round trips in"
                 & Natural'Image (Text'Length) & " bytes",
                 Decode (Text) = (1 => Code)
                 and then Text'Length =
@@ -107,33 +107,34 @@ begin
    end loop;
 
    Check ("e acute is C3 A9",
-          UTF_8.Encode (16#E9#) = Bytes ((16#C3#, 16#A9#)));
+          Rose.UTF_8.Encode (16#E9#) = Bytes ((16#C3#, 16#A9#)));
    Check ("the euro sign is E2 82 AC",
-          UTF_8.Encode (16#20AC#) = Bytes ((16#E2#, 16#82#, 16#AC#)));
+          Rose.UTF_8.Encode (16#20AC#) = Bytes ((16#E2#, 16#82#, 16#AC#)));
 
    --  A sequence split between two writes: one decoder, fed byte by
    --  byte, gives nothing until the last byte.
 
    declare
-      Decoder : UTF_8.Decoder;
-      First, Second : UTF_8.Code_Point;
-      Count : UTF_8.Output_Count;
-      Text : constant String := UTF_8.Encode (16#20AC#);
+      Decoder : Rose.UTF_8.Decoder;
+      First, Second : Rose.UTF_8.Code_Point;
+      Count : Rose.UTF_8.Output_Count;
+      Text : constant String := Rose.UTF_8.Encode (16#20AC#);
    begin
-      UTF_8.Feed (Decoder, Text (1), First, Second, Count);
+      Rose.UTF_8.Feed (Decoder, Text (1), First, Second, Count);
       Check ("the first byte of three gives nothing",
-             Count = 0 and then UTF_8.Pending (Decoder));
-      UTF_8.Feed (Decoder, Text (2), First, Second, Count);
+             Count = 0 and then Rose.UTF_8.Pending (Decoder));
+      Rose.UTF_8.Feed (Decoder, Text (2), First, Second, Count);
       Check ("the second gives nothing", Count = 0);
-      UTF_8.Feed (Decoder, Text (3), First, Second, Count);
+      Rose.UTF_8.Feed (Decoder, Text (3), First, Second, Count);
       Check ("the last gives the euro sign",
              Count = 1 and then First = 16#20AC#
-             and then not UTF_8.Pending (Decoder));
+             and then not Rose.UTF_8.Pending (Decoder));
    end;
 
    Check ("text with characters of each length",
-          Decode ("a" & UTF_8.Encode (16#E9#) & UTF_8.Encode (16#20AC#)
-                  & UTF_8.Encode (16#1_F600#) & "z")
+          Decode ("a" & Rose.UTF_8.Encode (16#E9#)
+                  & Rose.UTF_8.Encode (16#20AC#)
+                  & Rose.UTF_8.Encode (16#1_F600#) & "z")
           = (16#61#, 16#E9#, 16#20AC#, 16#1_F600#, 16#7A#));
 
    --  Bytes that aren't UTF-8.
@@ -162,11 +163,11 @@ begin
           Decode (Bytes ((16#F0#, 16#9F#, 16#0A#))) = (R, 16#0A#));
 
    Check ("Is_Character: a surrogate isn't one",
-          not UTF_8.Is_Character (16#D800#)
-          and then not UTF_8.Is_Character (16#DFFF#)
-          and then not UTF_8.Is_Character (16#11_0000#)
-          and then UTF_8.Is_Character (16#10_FFFF#)
-          and then UTF_8.Is_Character (16#FFFD#));
+          not Rose.UTF_8.Is_Character (16#D800#)
+          and then not Rose.UTF_8.Is_Character (16#DFFF#)
+          and then not Rose.UTF_8.Is_Character (16#11_0000#)
+          and then Rose.UTF_8.Is_Character (16#10_FFFF#)
+          and then Rose.UTF_8.Is_Character (16#FFFD#));
 
    --  Code page 437.
 

@@ -7,14 +7,17 @@ project Text_Console_Tests is
    --     gprbuild -P text_console_tests.gpr && ./build/test_text_console
    --
    --  or "make test-text-console" at the top. The units under test need
-   --  only their parent, Text_Console.
+   --  only their parents, Text_Console and Rose. The UTF-8 codec is
+   --  Rose.UTF_8, in the shared library (#1724).
 
-   for Source_Dirs use (".", "..");
+   for Source_Dirs use
+     (".", "..", "../../../library", "../../../library/rose");
    for Source_Files use
      ("test_text_console.adb",
       "text_console.ads",
-      "text_console-utf_8.ads",
-      "text_console-utf_8.adb",
+      "rose.ads",
+      "rose-utf_8.ads",
+      "rose-utf_8.adb",
       "text_console-cp437.ads",
       "text_console-cp437.adb");
    for Object_Dir use "build";

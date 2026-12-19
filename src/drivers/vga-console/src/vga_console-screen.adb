@@ -9,7 +9,7 @@ with Rose.Devices.Port_IO;
 with Text_Console.CP437;
 with Text_Console.Screens;
 with Text_Console.Serial;
-with Text_Console.UTF_8;
+with Rose.UTF_8;
 
 package body VGA_Console.Screen is
 
@@ -42,7 +42,7 @@ package body VGA_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Code        : Text_Console.UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes);
    --  Draw Code with the page's glyph for it, from code page 437, or a
    --  black square if it has none (#742).
@@ -88,7 +88,7 @@ package body VGA_Console.Screen is
 
    procedure Draw
      (Column, Row : Natural;
-      Code        : Text_Console.UTF_8.Code_Point;
+      Code        : Rose.UTF_8.Code_Point;
       Attribute   : Text_Console.Attributes)
    is
    begin

@@ -519,6 +519,11 @@ in_section "^petal: " \
 check_section pipe-refused 30
 in_section "reads records, and the command before it writes text" \
     || { show_section; fail "cat //system/version | sort name was not refused"; }
+
+# A stream of Code_Point is text (#1724), so it is refused the same way.
+check_section pipe-code-point-refused 30
+in_section "reads records, and the command before it writes text" \
+    || { show_section; fail "code_point_test | sort name was not refused"; }
 check_section pipe-closed 60
 in_section "^closed done" \
     || { show_section; fail "cat //library/stories/zork1.z3 | echo did not finish"; }
@@ -1091,6 +1096,20 @@ console_since "$mark" | grep -q "^utf8: é € ł Ω" \
     || { console_since "$mark" | tail; fail "the serial line did not get the UTF-8 as it was written"; }
 wait_for "^utf8: é ■ ■ Ω" 20 \
     || { screen | grep "utf8"; fail "the VGA screen did not show é and Ω, and ■ for € and ł"; }
+cat_line=$(console_since "$mark" | tr -d '\r' | grep "^utf8: ")
+
+# A command that writes the same line as a stream of Code_Point (#1724)
+# sends the console the same bytes, which it draws the same way.
+echo "Writing a stream of Code_Point to the console"
+mark=$(console_mark)
+type_text "code_point_test
+"
+wait_for_console "^utf8: " 30 "$mark" \
+    || { console_since "$mark" | tail; fail "code_point_test did not finish"; }
+[ "$(console_since "$mark" | tr -d '\r' | grep "^utf8: ")" = "$cat_line" ] \
+    || { console_since "$mark" | tail; fail "the serial line did not get the same bytes from code_point_test as from cat"; }
+wait_for_count "^utf8: é ■ ■ Ω" 2 20 \
+    || { screen | grep "utf8"; fail "the VGA screen did not show code_point_test's line as cat's"; }
 
 # kilo seldom changes, and its check takes two minutes, so only the
 # nightly runs it (#1642).

@@ -3,7 +3,7 @@ with System.Storage_Elements;
 with Rose.Trace;
 with Rose.Unsaved_Memory;
 
-with Text_Console.UTF_8;
+with Rose.UTF_8;
 
 package body Text_Console.Line_Discipline is
 
@@ -75,7 +75,7 @@ package body Text_Console.Line_Discipline is
    is (Key < 128);
 
    function Is_Text (Key : Rose.Keys.Key_Code) return Boolean
-   is (Key >= 16#A0# and then UTF_8.Is_Character (Natural (Key)));
+   is (Key >= 16#A0# and then Rose.UTF_8.Is_Character (Natural (Key)));
    --  Key is a character beyond ASCII that can be typed: not a C1
    --  control, a surrogate, or a named key (#742).
 
@@ -134,7 +134,8 @@ package body Text_Console.Line_Discipline is
    -----------------
 
    procedure Append_Text (Key : Rose.Keys.Key_Code) is
-      Text : constant String := UTF_8.Encode (UTF_8.Code_Point (Key));
+      Text : constant String :=
+        Rose.UTF_8.Encode (Rose.UTF_8.Code_Point (Key));
    begin
       if Input_Last + Text'Length <= Input_Buffer'Last then
          for Ch of Text loop
@@ -388,23 +389,24 @@ package body Text_Console.Line_Discipline is
 
    procedure Set_Editing (Enabled : Boolean) is
 
-      Decoder : UTF_8.Decoder;
+      Decoder : Rose.UTF_8.Decoder;
 
       procedure Queue (Element : Storage_Element);
       --  Add the character that Element ends to the keys, as the key
       --  that typed it. What was typed is UTF-8 (#742).
 
-      procedure Queue_Key (Code : UTF_8.Code_Point);
+      procedure Queue_Key (Code : Rose.UTF_8.Code_Point);
 
       -----------
       -- Queue --
       -----------
 
       procedure Queue (Element : Storage_Element) is
-         First, Second : UTF_8.Code_Point;
-         Count         : UTF_8.Output_Count;
+         First, Second : Rose.UTF_8.Code_Point;
+         Count         : Rose.UTF_8.Output_Count;
       begin
-         UTF_8.Feed (Decoder, Character'Val (Element), First, Second, Count);
+         Rose.UTF_8.Feed
+           (Decoder, Character'Val (Element), First, Second, Count);
          if Count >= 1 then
             Queue_Key (First);
          end if;
@@ -417,7 +419,7 @@ package body Text_Console.Line_Discipline is
       -- Queue_Key --
       ---------------
 
-      procedure Queue_Key (Code : UTF_8.Code_Point) is
+      procedure Queue_Key (Code : Rose.UTF_8.Code_Point) is
       begin
          if Key_Count < Max_Keys then
             Keys (First_Key + Key_Index (Key_Count)) :=
@@ -481,7 +483,7 @@ package body Text_Console.Line_Discipline is
                if Is_Character (Key) then
                   declare
                      Text : constant String :=
-                       UTF_8.Encode (UTF_8.Code_Point (Key));
+                       Rose.UTF_8.Encode (Rose.UTF_8.Code_Point (Key));
                   begin
                      exit when Last + Text'Length > Buffer'Last;
                      for Ch of Text loop

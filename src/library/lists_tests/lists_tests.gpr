@@ -19,6 +19,10 @@ project Lists_Tests is
    package Compiler is
       for Default_Switches ("ada") use ("-g", "-gnat12", "-gnata");
       for Switches ("test_lists.adb") use Checked;
+      for Switches ("test_code_points.adb") use Checked;
+      for Switches ("rose-utf_8.adb") use Checked;
+      for Switches ("rose-code_points.ads") use Checked;
+      for Switches ("rose-lists-code_points.adb") use Checked;
       for Switches ("rose-lists.ads") use Checked;
       for Switches ("rose-lists-format.adb") use Checked;
       for Switches ("rose-lists-typed.adb") use Checked;

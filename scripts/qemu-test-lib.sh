@@ -231,6 +231,18 @@ wait_for () {
     done
 }
 
+wait_for_count () {
+    # wait_for_count TEXT COUNT SECONDS: wait until COUNT lines on the
+    # screen have TEXT
+    deadline=$(( $(date +%s) + $3 ))
+    while :; do
+        [ "$(screen | grep -c -- "$1")" -ge "$2" ] && return 0
+        check_panic
+        [ "$(date +%s)" -lt "$deadline" ] || return 1
+        sleep 1
+    done
+}
+
 wait_for_serial () {
     # wait_for_serial TEXT SECONDS: wait until TEXT is in the serial log
     deadline=$(( $(date +%s) + $2 ))

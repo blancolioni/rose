@@ -34,8 +34,6 @@ project vga_console is
        "text_console-screens.adb",
        "text_console-serial.ads",
        "text_console-serial.adb",
-       "text_console-utf_8.ads",
-       "text_console-utf_8.adb",
        "vga_console-screen.ads",
        "vga_console-screen.adb",
        "vga_console-server.ads",

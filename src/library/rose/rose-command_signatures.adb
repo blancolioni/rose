@@ -187,6 +187,14 @@ package body Rose.Command_Signatures is
                            Start := I + 1;
                         end if;
                      end loop;
+
+                     --  "stream output 1 Code_Point" is text (#1724).
+
+                     if Value (Result, Stream.Record_Name) = Code_Point_Name
+                     then
+                        Stream.Record_Name := (others => <>);
+                        Stream.Code_Points := True;
+                     end if;
                   end;
                end if;
             elsif Key = "member" then
@@ -440,7 +448,17 @@ package body Rose.Command_Signatures is
                      Argument.Mode :=
                        (if Item = "out" then Out_Mode else In_Mode);
                   elsif Key = "carries" then
-                     Argument.Carries := Field;
+
+                     --  "carries Code_Point" is text (#1724).
+
+                     if Value (Result, First_Word (Result.Text, Field))
+                       = Code_Point_Name
+                     then
+                        Argument.Carries := (others => <>);
+                        Argument.Carries_Code_Points := True;
+                     else
+                        Argument.Carries := Field;
+                     end if;
                   elsif Key = "field" then
                      Argument.Field_Of := Field;
                   elsif Key = "view" then
