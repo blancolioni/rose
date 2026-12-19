@@ -1,6 +1,6 @@
 # 68. A user's own display
 
-- **Status:** Accepted
+- **Status:** Accepted. Implemented in #1326 (PR #1747), #1733 (PR #1737) and #1734 (PR #1752), and in the book (#1735).
 - **Date:** 2026-12-18
 - **Related:** #1716 (this decision), #1326 (a user's own background, which this decision takes in), project 54 (Display server), [ADR 0022](0022-display-server.md) (the display server), [ADR 0042](0042-configuration-as-a-tree.md) (configuration, section 7: installed defaults and overrides), [ADR 0051](0051-display-configuration.md) (display configuration), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0059](0059-scripted-layouts.md) (scripted layouts), [ADR 0065](0065-trellis-scripts-in-haskell.md) (trellis scripts in Haskell), [ADR 0067](0067-signing-in-on-the-display.md) (signing in on the display), #1715 (no terminal at sign-in)
 - **Amends:** [ADR 0051](0051-display-configuration.md), section 5 (overrides of every leaf, not only the background, and its open question) and section 7 (what isn't configured); [ADR 0059](0059-scripted-layouts.md), section 4 (three chords that no script binds)

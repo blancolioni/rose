@@ -142,7 +142,7 @@ When the password is right, \code{login} empties both fields and draws the page 
 Signing in on the display opens no terminal (\issue{1715}).
 The sign-in page goes, and the background shows, with the toolbar and whatever the user's start script opens (see Section~\ref{_the_start_script}).
 Without a start script, nothing opens, and Ctrl+Alt+Return opens a terminal.
-What opens at sign-in is the user's to configure: today with the start script, and later with trellis's per-user configuration (\issue{1716}).
+What opens at sign-in is the user's to configure, with the start script, and so is the rest of the display (see Section~\ref{_a_user_s_own_display}).
 
 \begin{itemize}
 \item \textbf{Signing in on the display takes the console's own window away.}
@@ -236,6 +236,7 @@ A checkpoint saves the buffer with trellis's other memory.
 The defaults are in \code{//library/display/settings}: a black colour, the photograph of a rose that GRUB's menu shows, and \code{fill}.
 \code{//library/display/README} gives the photograph's credit and licence.
 Everyone can read the defaults, and nobody can change them, since the library is read-only (see Chapter~\ref{_files_and_directories}).
+A signed-in user's own background goes in front of them (see Section~\ref{_a_user_s_own_display}).
 Init gives the console the settings directory once it has made the library, with \code{Surface\_Console.Set\_Display\_Settings}.
 
 Images are QOI (``Quite OK Image''), which is lossless and needs a decoder of only about a page of code.
@@ -363,6 +364,7 @@ Control and Alt together are the display's modifier.
 Trellis acts on the chords in the first table itself, and no window sees them, except while the display is locked (see Section~\ref{_signing_in}).
 It gives every other key to the focused window, chords with Control and Alt among them.
 Trellis's \code{keys} script binds them (see Section~\ref{_trellis_s_scripts}), and the table gives the installed bindings, which are also the ones built into trellis (\adr{0059}, section 4).
+Three are marked fixed: trellis acts on them before it asks a script, and no script binds them, so that a user's own \code{keys} can't take away the way off the display (\adr{0068}, section 5).
 
 \begin{longtable}{@{}L{0.36}L{0.60}@{}}
 \caption{Trellis's chords}\\
@@ -386,9 +388,9 @@ Ctrl+Alt+1 to 9 & Shows that workspace. \\
 Ctrl+Shift+Alt+1 to 9 & Moves the focused window to that workspace. \\
 Ctrl+Alt+W & Asks the focused window's client to close it. \\
 Ctrl+Alt+Return & Asks for a new terminal window. \\
-Ctrl+Alt+Q & Reads trellis's settings and scripts again. \\
-Ctrl+Shift+Alt+Q & Signs out (see Section~\ref{_signed_in_and_signing_out}). \\
-Ctrl+Alt+D & Moves the console off the display, and ends trellis (see Section~\ref{_reaching_the_display}). \\
+Ctrl+Alt+Q & Reads trellis's settings and scripts again. Fixed. \\
+Ctrl+Shift+Alt+Q & Signs out (see Section~\ref{_signed_in_and_signing_out}). Fixed. \\
+Ctrl+Alt+D & Moves the console off the display, and ends trellis (see Section~\ref{_reaching_the_display}). Fixed. \\
 \bottomrule
 \end{longtable}
 
@@ -449,6 +451,47 @@ Loading the scripts takes a few seconds when trellis starts, and a second or two
 A new version of trellis that takes over from a running one (\adr{0032}) loads the scripts again, into a Leander handle of its own.
 The workspaces come through the handover, with their windows, layouts and parameters, so a value that a script keeps in a parameter survives, and nothing else of a script's needs to.
 
+\section{A User's Own Display}
+\label{_a_user_s_own_display}
+
+The settings in \code{//library/display/settings} are the installer's, and the same for everyone.
+A signed-in user can override them in their home, leaf by leaf, without changing anyone else's display (\adr{0068}; \issue{1716}).
+
+The overrides are in \code{//home/package-state/display/settings}, and have the same shape as the installed settings.
+A leaf there is used in place of the installed leaf with the same name, and every other leaf is the installed one.
+So a user with only a green background writes one file:
+
+\begin{lstlisting}
+mkdir settings package-state/display
+mkdir background package-state/display/settings
+cat > package-state/display/settings/background/colour
+#00a000
+\end{lstlisting}
+
+and has the installed toolbar, layouts and keys with it.
+
+\begin{itemize}
+\item \textbf{Every leaf can be overridden but four:} the background, the toolbar, the \code{layouts} list, and the scripts (see Section~\ref{_trellis_s_scripts}).
+A user's own \code{scripts/keys}, a layout under \code{scripts/layouts}, or a module under \code{scripts/library} replaces the installed one, and a user's layout can still import the installed \code{Layouts}.
+\item \textbf{The four that can't be overridden:} \code{scripts/budget} and \code{scripts/heap}, which bound what a script costs in trellis, which every user shares, and \code{sign-in/width} and \code{sign-in/height}, which the sign-in page uses before anyone has signed in.
+Trellis reports a user's own, and uses the installed value.
+\item \textbf{The console finds the overrides when the session reaches the display:} at sign-in on the display, and at each Ctrl+Alt+D.
+It gives them to trellis, which puts them in front of the installed settings.
+\item \textbf{Ctrl+Alt+Q applies a change at once:} trellis reads the settings and scripts again, the user's in front of the installed ones.
+\item \textbf{Scripts are loaded again only for a user who has their own,} a leaf under \code{scripts} or a \code{layouts} leaf.
+That takes a few seconds at sign-in, and again at sign-out, when the installed scripts come back.
+A user with only a background pays nothing.
+\item \textbf{If a user's scripts fail to load,} trellis reports why, as for any failed load, and loads the installed scripts alone.
+It uses its built-in layouts and bindings only if the installed scripts fail too.
+\item \textbf{A workspace whose layout is gone,} such as a user's own after sign-out, takes the first in \code{layouts}.
+\item \textbf{The way off the display is always there.}
+Shift+Ctrl+Alt+Q, Ctrl+Alt+Q and Ctrl+Alt+D are trellis's own, and no script sees them (see Section~\ref{_key_chords}), so a user's own \code{keys} can't take them away.
+\item \textbf{At sign-out the console takes the overrides back} before the display locks, so the sign-in page and the next user see the installed settings.
+\item \textbf{A checkpoint keeps them,} with the rest of trellis, so a restore needs nothing new.
+\end{itemize}
+
+What opens at sign-in is still the start script (see Section~\ref{_the_start_script}), and there is no installed one: a user without one gets an empty display.
+
 \section{Closing a Window}
 \label{_closing_a_window}
 
@@ -478,7 +521,6 @@ It is a rose, unless the window under it has chosen a shape: an arrow, a text ba
 \label{_not_yet_2}
 
 \begin{itemize}
-\item A user's own background while they are signed in (\issue{1326}).
 \item Several buttons in one toolbar surface, as a launcher bar (\issue{1720}).
 \item Changing a toolbar surface's width, moving a surface between the toolbar and the windows, and reaching the toolbar from the keyboard (\adr{0058}, open questions).
 \item Display tests with host, nested and QEMU screendumps (\issue{587}).
