@@ -1,0 +1,12 @@
+command Rose.Core.Code_Point_Test : Streams.Standard_Output (Code_Point)
+  with Summary     => "Write a line of text as a stream of Code_Point.",
+       Description => """
+          Code_Point_Test writes the line of the boot test's utf8 file,
+          utf8: followed by e acute, the euro sign, l with a stroke and
+          omega, as Wide_Wide_Characters through its standard output's
+          Code_Point writer (ADR 0013, section 3; #1724). The writer packs
+          them as UTF-8, so the console gets the same bytes as it does
+          from cat of the file.
+          """
+is
+end Rose.Core.Code_Point_Test;
