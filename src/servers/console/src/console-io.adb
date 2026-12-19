@@ -195,6 +195,12 @@ package body Console.IO is
             New_Line;
             Offset := Current_Offset;
          else
+            if Offset >= Num_Lines * Num_Columns then
+               --  A line longer than what is left of the screen: scroll
+               --  before writing past its end (#1799).
+               Update_Cursor_Position (Offset);
+               Offset := Current_Offset;
+            end if;
             Console_Memory (Offset) :=
               Current_Colour + Character'Pos (Text (I));
             Offset := Offset + 1;
