@@ -779,15 +779,15 @@ package body Surface_Console.Server is
       Buffer : Stream_Element_Array (1 .. 16 * Event_Bytes);
       Last   : Stream_Element_Offset;
 
-      function Get_Word (Offset : Stream_Element_Offset) return Word;
+      function Get_Word (Offset : Stream_Element_Offset) return Word_32;
       --  The word at Offset in Buffer, in the machine's byte order
 
-      function Image (Value : Word) return String;
+      function Image (Value : Word_32) return String;
       --  Value in decimal, with no space before it
 
-      function Signed_Image (Value : Word) return String
+      function Signed_Image (Value : Word_32) return String
       is (if Value >= 2 ** 31
-          then "-" & Image (Word'Last - Value + 1)
+          then "-" & Image (Word_32'Last - Value + 1)
           else Image (Value));
       --  Value, an Integer_32 word, in decimal
 
@@ -795,11 +795,11 @@ package body Surface_Console.Server is
       -- Get_Word --
       --------------
 
-      function Get_Word (Offset : Stream_Element_Offset) return Word is
-         Result : Word := 0;
+      function Get_Word (Offset : Stream_Element_Offset) return Word_32 is
+         Result : Word_32 := 0;
       begin
          for I in reverse Offset .. Offset + 3 loop
-            Result := Result * 256 + Word (Buffer (I));
+            Result := Result * 256 + Word_32 (Buffer (I));
          end loop;
          return Result;
       end Get_Word;
@@ -808,10 +808,10 @@ package body Surface_Console.Server is
       -- Image --
       -----------
 
-      function Image (Value : Word) return String is
+      function Image (Value : Word_32) return String is
          Digits_Of : String (1 .. 10);
          First     : Positive := Digits_Of'Last + 1;
-         Rest      : Word := Value;
+         Rest      : Word_32 := Value;
       begin
          loop
             First := First - 1;
@@ -836,8 +836,8 @@ package body Surface_Console.Server is
             while Start + Event_Bytes - 1 <= Last loop
                if Get_Word (Start) = Key_Event
                  and then Is_Display_Key
-                   (Get_Word (Start + 4) mod 2 ** 24,
-                    Get_Word (Start + 8) mod 8)
+                   (Word (Get_Word (Start + 4) mod 2 ** 24),
+                    Word (Get_Word (Start + 8) mod 8))
                then
 
                   --  Ctrl+Alt+D moves the console onto the display
@@ -849,8 +849,8 @@ package body Surface_Console.Server is
                   Toggle := True;
                elsif Get_Word (Start) = Key_Event then
                   Surface_Console.Line_Discipline.On_Key
-                    (Get_Word (Start + 4) mod 2 ** 24,
-                     Get_Word (Start + 8) mod 8);
+                    (Word (Get_Word (Start + 4) mod 2 ** 24),
+                     Word (Get_Word (Start + 8) mod 8));
 
                --  The display server has given the console's surface a
                --  new size, and a new buffer (#655).

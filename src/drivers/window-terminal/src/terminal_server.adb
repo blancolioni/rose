@@ -358,18 +358,18 @@ package body Terminal_Server is
       Buffer : Stream_Element_Array (1 .. 16 * Event_Bytes);
       Last   : Stream_Element_Offset;
 
-      function Get_Word (Offset : Stream_Element_Offset) return Word;
+      function Get_Word (Offset : Stream_Element_Offset) return Word_32;
       --  The word at Offset in Buffer, in the machine's byte order
 
       --------------
       -- Get_Word --
       --------------
 
-      function Get_Word (Offset : Stream_Element_Offset) return Word is
-         Result : Word := 0;
+      function Get_Word (Offset : Stream_Element_Offset) return Word_32 is
+         Result : Word_32 := 0;
       begin
          for I in reverse Offset .. Offset + 3 loop
-            Result := Result * 256 + Word (Buffer (I));
+            Result := Result * 256 + Word_32 (Buffer (I));
          end loop;
          return Result;
       end Get_Word;
@@ -387,10 +387,11 @@ package body Terminal_Server is
          begin
             while Start + Event_Bytes - 1 <= Last loop
                declare
-                  Kind      : constant Word := Get_Word (Start);
+                  Kind      : constant Word := Word (Get_Word (Start));
                   Code      : constant Word :=
-                                Get_Word (Start + 4) mod 2 ** 24;
-                  Modifiers : constant Word := Get_Word (Start + 8) mod 8;
+                                Word (Get_Word (Start + 4) mod 2 ** 24);
+                  Modifiers : constant Word :=
+                                Word (Get_Word (Start + 8) mod 8);
                begin
 
                   --  A key with Control and Alt that reaches a window is

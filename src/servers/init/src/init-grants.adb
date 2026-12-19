@@ -73,7 +73,7 @@ package body Init.Grants is
 
    function Get_Word
      (Offset : System.Storage_Elements.Storage_Offset)
-      return Word;
+      return Word_32;
    --  The little-endian word at Offset in Tag_Buffer
 
    ----------
@@ -261,13 +261,13 @@ package body Init.Grants is
 
    function Get_Word
      (Offset : System.Storage_Elements.Storage_Offset)
-      return Word
+      return Word_32
    is
       use System.Storage_Elements;
-      Result : Word := 0;
+      Result : Word_32 := 0;
    begin
       for I in reverse Offset .. Offset + 3 loop
-         Result := Result * 256 + Word (Tag_Buffer (I));
+         Result := Result * 256 + Word_32 (Tag_Buffer (I));
       end loop;
       return Result;
    end Get_Word;
