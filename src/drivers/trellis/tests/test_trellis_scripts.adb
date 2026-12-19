@@ -85,6 +85,16 @@ procedure Test_Trellis_Scripts is
 
    procedure Load_Text (Text : String; Loaded : out Boolean);
 
+   procedure Load_With_User
+     (User_Layout : String;
+      User_Keys   : String;
+      Loaded      : out Boolean);
+   --  Load the installed scripts as Load_Installed does, with a user's
+   --  own leaves in front of them, as trellis reads them through the
+   --  overrides (ADR 0068, section 3): User_Layout, if it isn't empty,
+   --  as scripts/layouts/mine, among the installed layouts by name, and
+   --  User_Keys, if it isn't empty, in place of the installed keys.
+
    function Read_File (Path : String) return String;
 
    procedure Test_Failed_Loads;
@@ -98,6 +108,10 @@ procedure Test_Trellis_Scripts is
    procedure Test_No_Machine;
    procedure Test_On_Key_Failures;
    procedure Test_Reload;
+   procedure Test_User_Scripts;
+   --  A user's own layout and keys over the installed scripts, a user's
+   --  keys that fail and the installed scripts loaded alone after them,
+   --  and a workspace whose layout is gone (ADR 0068, sections 3, 6).
 
    -----------
    -- Check --
@@ -211,6 +225,41 @@ procedure Test_Trellis_Scripts is
       end if;
       Finish_Load (D, Area, Loaded);
    end Load_Texts;
+
+   --------------------
+   -- Load_With_User --
+   --------------------
+
+   procedure Load_With_User
+     (User_Layout : String;
+      User_Keys   : String;
+      Loaded      : out Boolean)
+   is
+      D : constant Display := Display_Of (0);
+   begin
+      Start_Load (D, Library_Path => To_String (Share));
+      Load_Script ("scripts/library/layouts",
+                   Read_File (Settings & "scripts/library/layouts"));
+      for Name of Name_Array'(To_Name ("full"), To_Name ("grid"),
+                              To_Name ("mine"), To_Name ("tall"),
+                              To_Name ("wide"))
+      loop
+         if Image (Name) /= "mine" then
+            Load_Script ("scripts/layouts/" & Image (Name),
+                         Read_File (Settings & "scripts/layouts/"
+                                    & Image (Name)));
+         elsif User_Layout /= "" then
+            Load_Script ("scripts/layouts/mine", User_Layout);
+         end if;
+      end loop;
+      if User_Keys /= "" then
+         Load_Script ("scripts/keys", User_Keys);
+      else
+         Load_Script ("scripts/keys",
+                      Read_File (Settings & "scripts/keys"));
+      end if;
+      Finish_Load (D, Area, Loaded);
+   end Load_With_User;
 
    ---------------
    -- Read_File --
@@ -752,6 +801,87 @@ procedure Test_Trellis_Scripts is
       Check ("and again, unchanged", Loaded and then Layouts'Length = 4);
    end Test_Reload;
 
+   -----------------------
+   -- Test_User_Scripts --
+   -----------------------
+
+   procedure Test_User_Scripts is
+      D      : Display := Display_Of (2, "mine");
+      Loaded : Boolean;
+      Result : Key_Result;
+
+      Mine : constant String :=
+               Exporting
+                 ("Mine", "mine",
+                  "import Layouts (tall)" & LF & LF
+                  & "f :: Layout" & LF
+                  & "f = tall" & LF);
+      --  A user's layout, which imports the installed library.
+
+      User_Keys : constant String :=
+                    "module UserKeys where" & LF & Header
+                    & "onKey :: Env -> Int -> Int -> [Action]" & LF
+                    & "onKey env key mods = "
+                    & "if key == 120 then [NextLayout] else []" & LF
+                    & "hostKeys :: Host.OnKey" & LF
+                    & "hostKeys = keys onKey" & LF
+                    & "foreign export skit ""onKey"" hostKeys :: Host.OnKey"
+                    & LF;
+      --  A user's keys: Ctrl+Alt+X is the next layout, and nothing else
+      --  is bound, sign-out among them.
+
+      function Gives (Kind : Action_Kind) return Boolean
+      is (Result.Count = 1 and then Result.Actions (1).Kind = Kind
+          and then not Result.Pass);
+
+   begin
+      Set_Layout_Names ("mine tall full");
+      Reports := 0;
+      Load_With_User (Mine, User_Keys, Loaded);
+      Check ("a user's layout and keys load over the installed scripts",
+             Loaded and then Reports = 0);
+      Check ("the user's layout, which imports the installed library, "
+             & "is the first",
+             Layouts'Length = 3 and then Image (Layouts (1)) = "mine");
+
+      On_Key (D, Character'Pos ('x'), Chord, Result);
+      Check ("the user's keys: Ctrl+Alt+X is the next layout",
+             Gives (Next_Layout));
+      On_Key (D, Rose.Keys.Down, Chord, Result);
+      Check ("the user's keys: Ctrl+Alt+Down, which they don't bind, "
+             & "passes",
+             Result.Count = 0 and then Result.Pass);
+      On_Key (D, Character'Pos ('Q'), Chord + Shift, Result);
+      Check ("the user's keys: Shift+Ctrl+Alt+Q still signs out",
+             Gives (Sign_Out));
+
+      --  A user's keys that fail: the load fails, and trellis loads the
+      --  installed scripts alone (ADR 0068, section 6).
+
+      Reports := 0;
+      Load_With_User ("", "module BrokenKeys where" & LF & "onKey = (" & LF,
+                      Loaded);
+      Check ("a user's keys that don't compile fail the load",
+             not Loaded and then Reports > 0);
+      Set_Layout_Names (Read_File (Settings & "layouts"));
+      Load_Installed (Loaded);
+      Check ("the installed scripts then load alone", Loaded);
+      On_Key (D, Rose.Keys.Down, Chord, Result);
+      Check ("the installed keys: Ctrl+Alt+Down focuses the next window",
+             Gives (Focus_Next));
+      On_Key (D, Character'Pos ('x'), Chord, Result);
+      Check ("the installed keys: Ctrl+Alt+X passes",
+             Result.Count = 0 and then Result.Pass);
+
+      --  The user's layout is gone, and its workspace takes the first.
+
+      Check ("the user's layout is gone",
+             (for all Name of Layouts => Image (Name) /= "mine"));
+      Keep_Layouts (D, Layouts);
+      Check ("its workspace takes the first layout, tall",
+             Image (Layout_Of (D, 1)) = "tall");
+   end Test_User_Scripts;
+
    Loaded : Boolean;
 
 begin
@@ -777,6 +907,7 @@ begin
    Test_On_Key_Failures;
    Test_Fixed_Chords;
    Test_Long_Names;
+   Test_User_Scripts;
 
    Set_Layout_Names (Read_File (Settings & "layouts"));
    Test_Reload;

@@ -417,6 +417,26 @@ package body Trellis_Workspaces is
       return True;
    end Is_Valid;
 
+   ------------------
+   -- Keep_Layouts --
+   ------------------
+
+   procedure Keep_Layouts
+     (D       : in out Display;
+      Layouts : Name_Array)
+   is
+   begin
+      if Layouts'Length = 0 then
+         return;
+      end if;
+
+      for S of D.Spaces loop
+         if (for all Layout of Layouts => Layout /= S.Layout) then
+            S.Layout := Layouts (Layouts'First);
+         end if;
+      end loop;
+   end Keep_Layouts;
+
    ----------------
    -- Key_Action --
    ----------------
