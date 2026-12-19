@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-19
 - **Related:** #1762 (the tracking issue), #185 (boot into long mode), #186 (exception, interrupt and system call entry), #187 (`src/arch/x86_64`), #188 (`Rose.Words`), #189 (the invocation record), #190 (one `ARCH` setting), #461 (`invlpg` on x86_64), #191 (multiprocessor support, 0.7.0)
-- **Amended by:** #1791, where a `Word` is the machine's word, because invocation data words carry addresses (decisions 1, 4 and 6)
+- **Amended by:** #1791, where a `Word` is the machine's word, because invocation data words carry addresses (decisions 1, 4 and 6); #188, where the state a replaced program hands over uses the machine's types (decisions 1 and 6)
 
 ## Context
 
@@ -36,9 +36,11 @@ The choices below decide how much of that has to change. Most of the cost is in 
 
 Anything with a width of its own spells it, as `Word_8`, `Word_16`, `Word_32` or `Word_64`, and is the same on both architectures:
 
-- **stored formats:** checkpoint tables, the log, the store, structured files, file systems and the state a replaced program hands over;
+- **stored formats:** checkpoint tables, the log, the store, structured files and file systems;
 - **hardware formats:** device registers, PCI configuration, DMA descriptors, multiboot tags, ELF fields and page table entries;
 - **arithmetic that depends on 32 bits:** hashes, sequence numbers that wrap, and values compared with `2 ** 31` to read them as signed.
+
+The state a replaced program hands over is not a stored format in this sense. The old program and its replacement run on the same machine, and a checkpoint that holds the state belongs to one architecture (decision 6). Its fields use the types of the values they hold: a size, a position or a count in memory is a `Word` or a `Storage_Count`, and grows with the machine. A fixed 32-bit width there would build the 4 GB process limit of decision 2 into the format, and that limit is not permanent. Amended by #188: this list first included handover state.
 
 `Rose.Addresses.Physical_Address` and `Virtual_Address` are declared from `Word`. Code that converts between `System.Address` and `Word` moves to the address types.
 
@@ -89,7 +91,8 @@ i686 already saves the 512-byte `fxsave` area lazily: `CR0.TS` is set when the p
 A checkpoint holds the kernel's process tables, which hold saved registers, FPU state and invocation records in the architecture's layout. A system checkpointed on one architecture is never restored on the other:
 
 - the checkpoint header records the architecture, and restore refuses a checkpoint for the other one;
-- `Kernel_Table_Version` keeps one number for both, and changes when either layout does.
+- `Kernel_Table_Version` keeps one number for both, and changes when either layout does;
+- the state a replaced program hands over belongs to the running system in the same way, and uses the machine's types (decision 1).
 
 Files and the store are the same on both, because their formats spell their widths (decision 1), so a later "move to x86_64" could copy files across. It isn't planned.
 
