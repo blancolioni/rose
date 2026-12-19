@@ -363,7 +363,12 @@ in_section "longer-than-forty-characters" \
 # rows reads: list's records are File_Info, whose type id is in
 # interfaces/endpoint-ids.txt. Text makes an ordinary file. A file's kind
 # is fixed when it is created, so text can't replace a record file's
-# records, and ">>" can't add records to one yet; the file keeps them.
+# records. ">>" adds records of the file's record after its own, without
+# their list's header (#1755): list's, and sort's of list's, whose type
+# petal doesn't know, so only the records command checks it. ps's records
+# are refused, by petal, which knows their type, and by the records
+# command when sort writes them. Records can't be added to an ordinary
+# file that isn't empty.
 echo "Writing record files"
 check_section record-file 60
 in_section "^record-test.list: Records.Sequence$" \
@@ -381,8 +386,18 @@ in_section "there is no entry 'no-such-entry'" \
     || { show_section; fail "kind did not refuse a missing entry"; }
 in_section "writes text, and 'record-test.list' is a record file" \
     || { show_section; fail "text over a record file was not refused"; }
-in_section "can't add records to 'record-test.list', which has some already" \
-    || { show_section; fail "records >> a record file were not refused"; }
+in_section "writes records of another type than 'record-test.list' holds" \
+    || { show_section; fail "ps >> a record file of File_Info was not refused"; }
+in_section "can't add records to 'text-test.txt', an ordinary file that isn't empty" \
+    || { show_section; fail "records >> a text file were not refused"; }
+counts=$(show_section \
+    | sed -n 's/^record-test.list: \([0-9][0-9]*\) rows of .*/\1/p' \
+    | tr '\n' ' ')
+set -- $counts
+[ $# -eq 4 ] && [ "$1" -gt 0 ] && [ "$2" -eq $(( $1 * 2 )) ] \
+    && [ "$3" -eq $(( $1 * 3 )) ] && [ "$4" -eq "$3" ] \
+    || { show_section; fail "records >> a record file are wrong (rows: $counts)"; }
+show_section | grep -a "^petal: "
 in_section "'record-test.list' has no field 'nosuchfield'" \
     || { show_section; fail "rows did not refuse a missing field"; }
 in_section "'text-test.txt' is not a record file" \

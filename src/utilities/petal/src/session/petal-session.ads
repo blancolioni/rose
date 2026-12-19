@@ -152,8 +152,8 @@ package Petal.Session is
       Record_File, Appending_Records);
    --  Bad_Path: Path_Error says why the path couldn't be resolved.
    --  Record_File: the file holds records, and the command writes text.
-   --  Appending_Records: ">>" would add records to a record file that
-   --  has some already (#1317).
+   --  Appending_Records: ">>" would add records to an ordinary file
+   --  that isn't empty (#1755).
 
    procedure New_Version
      (Path   : String;
@@ -195,9 +195,12 @@ package Petal.Session is
    --  one if the directory can't make files of a kind. A file's kind is
    --  fixed when its name is created: ">" replaces what the file holds,
    --  and records can go in an ordinary file, but text can't go in a
-   --  record file (Result is Record_File). Neither can records be added
-   --  to a record file that has some (Appending_Records), until ">>"
-   --  checks that the new ones are of the same type.
+   --  record file (Result is Record_File). Records that ">>" adds to a
+   --  record file go after its own, without their list's header, if they
+   --  are of its record, which the records command checks as they are
+   --  written (#1755). Records can't be added to an ordinary file that
+   --  isn't empty (Appending_Records), where they would follow text, or
+   --  make a second list.
 
    function Redirection_Writer return Rose.Capabilities.Capability;
    --  The Writer interface of the writer that Redirect_Output made, for a

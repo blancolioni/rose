@@ -181,7 +181,7 @@ This is how Haskell passes type-class dictionaries: the bound is the constraint,
 
 Added for #140, which builds the header of section 5. Words are little-endian, and a string is its length in a word, then its bytes, then zeros up to a multiple of four, as in a record's encoding (idle#113).
 
-As built (#1317): a list that `>` writes to a new file is a record file (ADR 0047, section 5), served as `Records.Sequence`, and is still read as a list.
+As built (#1317): a list that `>` writes to a new file is a record file (ADR 0047, section 5), served as `Records.Sequence`, and is still read as a list. A list appended to a record file of the same record, with `>>`, loses its header, so the file's bytes stay one list (#1755).
 
 - **A typed stream is a byte stream whose bytes are a list.** It is a `Streams.Reader` or `Streams.Writer`, not an interface generic over its element (ADR 0013 section 2), so idle needs no generic interfaces. The list's header names its record, and a role will name it in a command's signature.
 - **The header:**

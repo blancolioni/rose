@@ -1,4 +1,5 @@
 with Ada.Text_IO;
+with Interfaces;
 
 with Petal.Stream_Types;
 with Rose.Command_Signatures;
@@ -10,6 +11,7 @@ procedure Stream_Types_Test is
 
    use Petal.Stream_Types;
    use Rose.Command_Signatures;
+   use type Interfaces.Unsigned_64;
 
    Failures : Natural := 0;
 
@@ -97,6 +99,10 @@ procedure Stream_Types_Test is
 
    Item : Signature;
 
+   Of_T  : Boolean;
+   Known : Boolean;
+   Id    : Interfaces.Unsigned_64;
+
 begin
    Check (Connect ("", "") = Direct, "text to text");
    Check (Connect ("Core.Files.File_Info", "Core.Files.File_Info") = Direct,
@@ -180,6 +186,24 @@ begin
    Parse (Metadata, Item);
    Check (Writes_Records (Item),
           "a standard output that carries a record writes records");
+
+   --  The type id of what a command writes, for ">>" (#1755).
+
+   Parse (Metadata, Item);
+   Output_Type (Item, Of_T, Known, Id);
+   Check (Known and then not Of_T and then Id = 1,
+          "a typed standard output gives its record's id");
+   Parse (Generic_Metadata, Item);
+   Output_Type (Item, Of_T, Known, Id);
+   Check (Known and then not Of_T and then Id = 16#0123_4567_89AB_CDEF#,
+          "an output argument gives its record's id");
+   Parse (T_Output_Metadata, Item);
+   Output_Type (Item, Of_T, Known, Id);
+   Check (Of_T and then not Known and then Id = 0,
+          "an output of T has no id in the metadata");
+   Parse (Render_Metadata, Item);
+   Output_Type (Item, Of_T, Known, Id);
+   Check (not Of_T and then not Known, "render's output has no id");
 
    --  A command that isn't generic, parsed into the same Signature.
 

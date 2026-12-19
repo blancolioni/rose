@@ -11,7 +11,15 @@ kind text-test.txt
 kind samples //library
 kind no-such-entry
 cat //system/version > record-test.list
+rows record-test.list
 list //library >> record-test.list
+rows record-test.list
+list //library | sort name >> record-test.list
+rows record-test.list
+ps >> record-test.list
+ps | sort name >> record-test.list
+rows record-test.list
+list //library >> text-test.txt
 rows record-test.list nosuchfield
 rows text-test.txt
 rows record-test.list name
