@@ -12,6 +12,12 @@ package body Text_Console.Interrupts is
    Is_Held       : Boolean := False;
    Reader        : Rose.Objects.Capability_Identifier := 0;
 
+   -------------
+   -- Current --
+   -------------
+
+   function Current return Rose.Capabilities.Capability is (Interrupt_Cap);
+
    ----------
    -- Drop --
    ----------

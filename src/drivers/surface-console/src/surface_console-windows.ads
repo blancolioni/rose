@@ -1,4 +1,7 @@
+with Ada.Streams;
+
 with Rose.Capabilities;
+with Rose.Replacement;
 with Rose.Words;
 
 with Rose.Interfaces.Screens.Toolbar_Display;
@@ -108,5 +111,19 @@ package Surface_Console.Windows is
    procedure Open_Window;
    --  Ctrl+Alt+Return, from the display server: Open, and ignore a
    --  failure, which Open has traced.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps);
+   --  Name the session's caps, the opener's and the terminal's, the start
+   --  script's bank, and each window's surface, for a new version of the
+   --  console to take over (#1094). Nothing else is written: Stream is
+   --  for a later format.
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps);
+   --  Take the caps that Write_State named, and open each window's
+   --  surface again. A surface that can't be opened is forgotten.
 
 end Surface_Console.Windows;

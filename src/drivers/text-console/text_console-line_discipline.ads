@@ -85,4 +85,15 @@ package Text_Console.Line_Discipline is
    --  as at logout: this is how the console signs out the session
    --  signed in at it (#1715).
 
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Write whether line editing and echo are on, for a new version of
+   --  the console to take over (#1094). What was typed and not read isn't
+   --  written: it may be a password, and the new version starts with
+   --  nothing typed, as a restore does (#523).
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Read what Write_State wrote.
+
 end Text_Console.Line_Discipline;
