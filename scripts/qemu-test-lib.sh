@@ -16,8 +16,15 @@
 #
 # The tests choose the menu's last entry, which is the serial-console one,
 # and read results from CONSOLE, where nothing scrolls away, rather than
-# from the screen. The kernel's log is in $WORK/serial, from COM1. Both
-# files go on from one boot to the next.
+# from the screen. The kernel's log is in $WORK/serial, from COM1. QEMU
+# empties both files each time it starts, so a test that needs a boot's
+# text after the next boot copies it first.
+#
+# With PS2_TRACE set, start_qemu keeps each boot's CONSOLE and serial in
+# console.prev and serial.prev, and logs QEMU's PS/2 keyboard to
+# $WORK/ps2-N.log for boot N (qemu-ps2-trace.py, which needs gdb), and
+# the keys the test types go to $WORK/keys.log. Then a lost key shows
+# whether QEMU dropped it or Rose did (#1830).
 #
 # WORK is made in ROSE_TEST_DIR, ~/scratch by default, and not in /tmp:
 # where /tmp is a small tmpfs, the disk images of a few tests, which a
@@ -36,6 +43,10 @@ NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio, which start_qemu gives the guest
 # (#293), or none, as under Bochs. check_install requires the virtio-net
 # driver's test only with the card (#295).
+if [ -n "$PS2_TRACE" ]; then
+    command -v gdb > /dev/null || { echo "PS2_TRACE needs gdb" >&2; exit 2; }
+    export KEYLOG=$WORK/keys.log
+fi
 first_user=fraser
 first_password=rose
 
@@ -56,6 +67,10 @@ start_qemu () {
     # http test (#1382). HERE, the scripts' directory, must have no comma,
     # which would end QEMU's option.
     rm -f "$MONITOR"
+    if [ -n "$PS2_TRACE" ]; then
+        [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
+        [ -f "$WORK/serial" ] && cat "$WORK/serial" >> "$WORK/serial.prev"
+    fi
     "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
         -serial file:"$CONSOLE" \
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
@@ -64,6 +79,17 @@ start_qemu () {
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
     sleep 2
+    if [ -n "$PS2_TRACE" ]; then
+        ps2_boot=$(( ${ps2_boot:-0} + 1 ))
+        PS2LOG=$WORK/ps2-$ps2_boot.log gdb -p "$(cat "$WORK/pid")" -batch \
+            -iex "set debuginfod enabled on" -x "$HERE/qemu-ps2-trace.py" \
+            > "$WORK/gdb-$ps2_boot.out" 2>&1 &
+        # gdb fetches QEMU's symbols first, which can take a while.
+        for i in $(seq 60); do
+            grep -q attached "$WORK/ps2-$ps2_boot.log" 2>/dev/null && break
+            sleep 1
+        done
+    fi
 }
 
 monitor () {
