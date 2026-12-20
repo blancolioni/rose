@@ -27,16 +27,8 @@ package Rose.Addresses is
    Memory_Page_Size   : constant := 2**Memory_Page_Bits;
    type Memory_Page_Offset is mod Memory_Page_Size;
 
-   type Virtual_Address is new Rose.Words.Word_32;
+   type Virtual_Address is new Rose.Words.Word;
    subtype Virtual_Bytes is Virtual_Address;
-
-   type Kernel_Address is
-     new Virtual_Address range 16#F000_0000# .. 16#FFFF_FFFF#;
-
-   type Kernel_Page_Address is
-     new Virtual_Page_Address range
-       Virtual_Page_Address (Kernel_Address'First / Virtual_Page_Bytes)
-         .. Virtual_Page_Address (Kernel_Address'Last / Virtual_Page_Bytes);
 
    function Page_Object_Id_To_Physical_Page_Address
      (Object_Id : Rose.Objects.Page_Object_Id)
