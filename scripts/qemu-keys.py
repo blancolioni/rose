@@ -12,8 +12,13 @@ Keys are sent at a steady pace, whether or not a checkpoint is running.
 Until ADR 0030, a key typed during a checkpoint could be lost, and this
 waited for each checkpoint to end (#795, #807). It no longer does, so
 the boot tests catch a key that goes missing.
+
+With KEYLOG set to a file, each key is added to it as a line "TIME
+sendkey NAME", with the host's time, to compare with the PS/2 trace
+that qemu-test-lib.sh writes when PS2_TRACE is set (#1830).
 """
 
+import os
 import socket
 import sys
 import time
@@ -50,8 +55,13 @@ def main():
     connection = socket.socket(socket.AF_UNIX)
     connection.connect(sys.argv[1])
     connection.settimeout(1)
+    log = None
+    if os.environ.get("KEYLOG"):
+        log = open(os.environ["KEYLOG"], "a", buffering=1)
     for name in keys:
         connection.sendall(("sendkey " + name + "\n").encode())
+        if log:
+            log.write("%.6f sendkey %s\n" % (time.time(), name))
         time.sleep(0.15)
     time.sleep(0.5)
 
