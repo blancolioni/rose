@@ -5,14 +5,18 @@ test-screen uses it to see what a graphical command drew, such as dial's
 face (#1330), and that it has gone once the window is closed.  The screen
 dump is fb-text.py's.
 
-Usage: fb-count.py MONITOR RED GREEN BLUE [--centre]
+Usage: fb-count.py MONITOR RED GREEN BLUE [--centre [--digest]]
 
 MONITOR is QEMU's monitor socket.  It writes the number of pixels whose
 colour is exactly RED, GREEN, BLUE, each from 0 to 255.  With --centre,
 it writes the mean column and row of those pixels after the count, so
-that test-screen can see dial's second hand move (#1378).
+that test-screen can see dial's second hand move (#1378).  With
+--digest as well, it writes a digest of which pixels have the colour
+after those, so that two drawings that differ in any pixel differ: two
+times can draw the same number of pixels with the same centre (#1821).
 """
 
+import hashlib
 import importlib.util
 import os
 import sys
@@ -30,9 +34,11 @@ def fb_text():
 
 
 def main():
-    centre = sys.argv[5:] == ["--centre"]
+    digest = sys.argv[5:] == ["--centre", "--digest"]
+    centre = digest or sys.argv[5:] == ["--centre"]
     if len(sys.argv) != 5 and not centre:
-        print("usage: fb-count.py MONITOR RED GREEN BLUE [--centre]",
+        print("usage: fb-count.py MONITOR RED GREEN BLUE "
+              "[--centre [--digest]]",
               file=sys.stderr)
         return 2
 
@@ -45,16 +51,21 @@ def main():
     count = 0
     columns = 0
     rows = 0
+    found = hashlib.sha1()
     for offset in range(0, width * height * 3, 3):
         if pixels[offset:offset + 3] == colour:
             count += 1
             columns += (offset // 3) % width
             rows += (offset // 3) // width
+            found.update((offset // 3).to_bytes(4, "little"))
     if centre:
         if count == 0:
-            print("0 0 0")
+            reading = [0, 0, 0]
         else:
-            print(count, columns // count, rows // count)
+            reading = [count, columns // count, rows // count]
+        if digest:
+            reading.append(found.hexdigest()[:12])
+        print(*reading)
     else:
         print(count)
     return 0

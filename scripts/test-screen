@@ -107,8 +107,10 @@ face_pixels () {
 
 label_text () {
     # The number of pixels in the colour of label's text (#1719), which
-    # nothing else draws, and their mean column and row.
-    python3 "$HERE/fb-count.py" "$MONITOR" 236 196 72 --centre
+    # nothing else draws, their mean column and row, and a digest of
+    # which pixels they are: two times can draw the same number of
+    # pixels with the same centre, such as 6 and 9 (#1821).
+    python3 "$HERE/fb-count.py" "$MONITOR" 236 196 72 --centre --digest
 }
 
 notes_header () {
@@ -638,7 +640,7 @@ before=$(label_text)
 sleep 3
 after=$(label_text)
 echo "label's text: $before, then $after"
-read -r text column row <<EOF
+read -r text column row digest <<EOF
 $before
 EOF
 [ "${text:-0}" -ge 50 ] \
@@ -652,7 +654,7 @@ echo "Cancelling tick | label"
 type_text "cancel time
 "
 sleep 5
-read -r text column row <<EOF
+read -r text column row digest <<EOF
 $(label_text)
 EOF
 [ "${text:-1}" -eq 0 ] \
@@ -679,7 +681,7 @@ type_text "toolbar left 96 button Clock \"toolbar right 48 dial &bclock\" &clock
 wait_for_console "^window: toolbar surface open\$" 30 "$mark" \
     || fail "button didn't get a toolbar surface"
 sleep 3
-read -r text column row <<EOF
+read -r text column row digest <<EOF
 $(label_text)
 EOF
 echo "button's label: ${text:-no} pixels, centred at ${column:-?},${row:-?}"
@@ -738,7 +740,7 @@ sleep 2
 type_text "cancel clock-button
 "
 sleep 5
-read -r text column row <<EOF
+read -r text column row digest <<EOF
 $(label_text)
 EOF
 [ "${text:-1}" -eq 0 ] \
