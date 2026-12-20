@@ -248,8 +248,9 @@ package body Rose.Kernel.Processes is
    --  Report that the message queued for Pid is lost, because a message
    --  of Kind for Endpoint takes its place (#1014).
 
-   Page_Fault_Address : Rose.Words.Word_32;
+   Page_Fault_Address : Rose.Addresses.Virtual_Address;
    pragma Import (C, Page_Fault_Address, "page_fault_address");
+   --  CR2, saved by the page fault entry (mp.s).
 
    function Handle_Page_Fault
      (Code : Rose.Words.Word)
@@ -1620,7 +1621,7 @@ package body Rose.Kernel.Processes is
    is
       use type Rose.Words.Word;
       Virtual_Address : constant Rose.Addresses.Virtual_Address :=
-                          Rose.Addresses.Virtual_Address (Page_Fault_Address);
+                          Page_Fault_Address;
       Virtual_Page    : constant Rose.Addresses.Virtual_Page_Address :=
                           Rose.Addresses.Virtual_Address_To_Page
                             (Virtual_Address);
@@ -1825,11 +1826,10 @@ package body Rose.Kernel.Processes is
 
    function Has_Checked_Record
      (Pid     : Process_Id;
-      Address : Rose.Words.Word_32)
+      Address : Rose.Addresses.Virtual_Address)
       return Boolean
    is
       use type Rose.Kernel.Page_Table.Change_Count;
-      use type Rose.Words.Word_32;
       Checked : Checked_Record renames Checked_Of (Pid).all;
    begin
       return Checked.Valid
@@ -4512,7 +4512,7 @@ package body Rose.Kernel.Processes is
 
    procedure Set_Checked_Record
      (Pid     : Process_Id;
-      Address : Rose.Words.Word_32)
+      Address : Rose.Addresses.Virtual_Address)
    is
    begin
       Checked_Of (Pid).all :=

@@ -8,7 +8,7 @@ with Rose.Kernel.Physical_Memory;
 
 package body Rose.Kernel.Modules.Init is
 
-   Boot_Mapped_Bound : Rose.Words.Word_32;
+   Boot_Mapped_Bound : Physical_Address;
    pragma Import (C, Boot_Mapped_Bound, "boot_mapped_bound");
    --  boot.s maps physical memory below this at Kernel_Virtual_Base
 
@@ -124,7 +124,7 @@ package body Rose.Kernel.Modules.Init is
       Rose.Boot.Console.Put (": ");
       Rose.Boot.Console.Put_Line (Mod_Text);
 
-      if Bound > Physical_Address (Boot_Mapped_Bound) then
+      if Bound > Boot_Mapped_Bound then
          Rose.Kernel.Panic.Panic
            ("boot module is above the boot mapping: ", Bound);
       end if;

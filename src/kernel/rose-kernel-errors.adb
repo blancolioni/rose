@@ -32,9 +32,9 @@ package body Rose.Kernel.Errors is
       Rose.Boot.Console.Put ("Fatal: ");
       Rose.Boot.Console.Put (Message);
       Rose.Boot.Console.Put (": ");
-      Rose.Boot.Console.Put (Word_32 (Mem1));
+      Rose.Boot.Console.Put (Mem1);
       Rose.Boot.Console.Put ("  ");
-      Rose.Boot.Console.Put (Word_32 (Mem2));
+      Rose.Boot.Console.Put (Mem2);
       Rose.Boot.Console.New_Line;
       Rose.Arch.Halt;
    end Fatal;

@@ -239,9 +239,16 @@ package body Page_Probe_Server is
    end Hex;
 
    function Hex (X : System.Address) return String is
+      use System.Storage_Elements;
+      Digit : constant String := "0123456789ABCDEF";
+      Text  : String (1 .. System.Address'Size / 4);
+      Y     : Integer_Address := To_Integer (X);
    begin
-      return Hex (Rose.Words.Word_32
-                  (System.Storage_Elements.To_Integer (X)));
+      for I in reverse Text'Range loop
+         Text (I) := Digit (Natural (Y mod 16) + 1);
+         Y := Y / 16;
+      end loop;
+      return Text;
    end Hex;
 
    -----------

@@ -590,14 +590,14 @@ package Rose.Kernel.Processes is
 
    function Has_Checked_Record
      (Pid     : Process_Id;
-      Address : Rose.Words.Word_32)
+      Address : Rose.Addresses.Virtual_Address)
       return Boolean;
    --  True if an invocation record at Address passed the check for Pid,
    --  and no page table has changed since, so that it still would (#717).
 
    procedure Set_Checked_Record
      (Pid     : Process_Id;
-      Address : Rose.Words.Word_32);
+      Address : Rose.Addresses.Virtual_Address);
    --  Remember that an invocation record at Address has passed the check
    --  for Pid.
 
@@ -1032,7 +1032,6 @@ private
          --  request for heap (Wait_For_Heap, #1544). Not saved: only boot
          --  modules launch processes.
          Shared_Pages      : Shared_Page_Array;
-         Saved_Stack_Value : Rose.Words.Word_32;
          Command_Endpoint  : Rose.Objects.Endpoint_Index := 0;
          --  The command endpoint of a command (ADR 0002), or zero.
          Faults_At_Create  : Natural := 0;
@@ -1080,7 +1079,7 @@ private
 
    type Checked_Record is
       record
-         Address : Rose.Words.Word_32 := 0;
+         Address : Rose.Addresses.Virtual_Address := 0;
          Changes : Rose.Kernel.Page_Table.Change_Count := 0;
          Valid   : Boolean := False;
       end record;
@@ -1215,9 +1214,6 @@ private
 
    Process_Invocation_Record : aliased Rose.Invocation.Invocation_Record;
    pragma Export (C, Process_Invocation_Record, "invocation_record");
-
-   Saved_Process_Address : Rose.Words.Word_32;
-   pragma Export (C, Saved_Process_Address, "saved_process_address");
 
    Idle_State : Rose.Words.Word_32;
    pragma Export (C, Idle_State, "idle_state");
