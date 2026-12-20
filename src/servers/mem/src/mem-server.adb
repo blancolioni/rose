@@ -948,6 +948,7 @@ package body Mem.Server is
             Mem.Processes.Take_Released (Base, Bound);
             exit when Base = 0 and then Bound = 0;
             Mem.Processes.Drop_Region_Segments (Base, Bound);
+            Mem.Page_Cache.Forget_Range (Base, Bound);
          end;
       end loop;
    end Drain_Released;

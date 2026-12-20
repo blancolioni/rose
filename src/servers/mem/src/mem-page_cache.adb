@@ -1,3 +1,5 @@
+with Mem.Physical_Map;
+
 package body Mem.Page_Cache is
 
    use type Rose.Addresses.Physical_Page_Address;
@@ -131,6 +133,28 @@ package body Mem.Page_Cache is
          Cache (Index).Used := False;
       end if;
    end Forget;
+
+   ------------------
+   -- Forget_Range --
+   ------------------
+
+   procedure Forget_Range
+     (Base  : Rose.Objects.Object_Id;
+      Bound : Rose.Objects.Object_Id)
+   is
+   begin
+      for Item of Cache loop
+         if Item.Used
+           and then Item.Page >= Base
+           and then Item.Page < Bound
+         then
+            Item.Used := False;
+            if Item.Mappings = 0 then
+               Mem.Physical_Map.Deallocate_Page (Item.Physical);
+            end if;
+         end if;
+      end loop;
+   end Forget_Range;
 
    --------------
    -- Index_Of --

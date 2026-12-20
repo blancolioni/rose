@@ -47,6 +47,16 @@ package Mem.Page_Cache is
    --  Physical is not a cached page, or only one process maps it: a page
    --  that can be unmapped to use its memory again (#1116).
 
+   procedure Forget_Range
+     (Base  : Rose.Objects.Object_Id;
+      Bound : Rose.Objects.Object_Id);
+   --  Take every store page from Base to Bound - 1 out of the cache: the
+   --  store has released their region, and gives the pages to another
+   --  once mem has taken the range (#1297), so a cached copy would be
+   --  read in place of the new region's page. A page that nothing maps
+   --  is freed. A mapped one is freed by whoever unmaps it last, as a
+   --  page that was never cached is (Release).
+
    procedure Forget (Physical : Rose.Addresses.Physical_Page_Address);
    --  Take Physical out of the cache, if it is there, because its last
    --  mapping has gone and its memory is used again.
