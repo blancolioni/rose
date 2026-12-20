@@ -187,7 +187,14 @@ start_qemu
 boot_with pointer-trace
 wait_for_page 200 \
     || fail "the new screen driver did not show the lock page"
-page_locked || fail "the restore showed a new sign-in, not the lock page"
+if ! page_locked; then
+    # Keep what was on the screen: the restored lock page is shown before
+    # the new login draws its own, and the check may have seen it part
+    # drawn, or showing older contents (#1908).
+    monitor "screendump $WORK/not-locked.ppm"
+    sleep 1
+    fail "the restore showed a new sign-in, not the lock page"
+fi
 sign_in_on_page
 
 # The new window-terminal draws the cells that it took over on the same
