@@ -179,6 +179,10 @@ package body PS2.Server is
    function Status return Rose.Words.Word_8
    is (Rose.Devices.Port_IO.Port_In_8 (Read_Status_Cap));
 
+   procedure Put_Keyboard_Byte (Value : Rose.Words.Word_8);
+   --  Decode Value, a byte from the keyboard, and send the keys that it
+   --  completes to the listener, if there is one yet.
+
    procedure Send_Pointer (Event : Mouse_Packets.Pointer_Event);
 
    ------------------
@@ -331,36 +335,7 @@ package body PS2.Server is
                   end;
                end if;
             else
-               declare
-                  Complete : Boolean;
-                  Position : Rose.Keyboard_Layouts.Key_Position;
-                  Pressed  : Boolean;
-                  Result   : Rose.Keyboard_Layouts.Key_Press_Array (1 .. 4);
-                  Last     : Natural := 0;
-               begin
-
-                  --  The keyboard gives keys, each with its modifiers in
-                  --  one word (Rose.Keys.Pack). The console's line
-                  --  discipline echoes them (#397, #454, #734).
-
-                  Scan_Codes.Put (Keys, Value, Complete, Position, Pressed);
-
-                  if Complete then
-                     Rose.Keyboard_Layouts.Handle_Key
-                       (State    => Keyboard,
-                        Position => Position,
-                        Pressed  => Pressed,
-                        Result   => Result,
-                        Last     => Last);
-                  end if;
-
-                  if Have_Listener then
-                     for Press of Result (1 .. Last) loop
-                        Listener.On_Event
-                          (Rose.Keys.Pack (Press.Key, Press.Modifiers));
-                     end loop;
-                  end if;
-               end;
+               Put_Keyboard_Byte (Value);
             end if;
          end;
       end loop;
@@ -408,6 +383,41 @@ package body PS2.Server is
    is (Rose.Interfaces.Devices.Input_Controller.Server.Cap_Of
          (Context, Item,
           Rose.Interfaces.Devices.Input_Controller.Pointer_Source_Interface));
+
+   -----------------------
+   -- Put_Keyboard_Byte --
+   -----------------------
+
+   procedure Put_Keyboard_Byte (Value : Rose.Words.Word_8) is
+      Complete : Boolean;
+      Position : Rose.Keyboard_Layouts.Key_Position;
+      Pressed  : Boolean;
+      Result   : Rose.Keyboard_Layouts.Key_Press_Array (1 .. 4);
+      Last     : Natural := 0;
+   begin
+
+      --  The keyboard gives keys, each with its modifiers in one word
+      --  (Rose.Keys.Pack). The console's line discipline echoes them
+      --  (#397, #454, #734).
+
+      Scan_Codes.Put (Keys, Value, Complete, Position, Pressed);
+
+      if Complete then
+         Rose.Keyboard_Layouts.Handle_Key
+           (State    => Keyboard,
+            Position => Position,
+            Pressed  => Pressed,
+            Result   => Result,
+            Last     => Last);
+      end if;
+
+      if Have_Listener then
+         for Press of Result (1 .. Last) loop
+            Listener.On_Event
+              (Rose.Keys.Pack (Press.Key, Press.Modifiers));
+         end loop;
+      end if;
+   end Put_Keyboard_Byte;
 
    ----------------
    -- Read_State --
@@ -532,7 +542,9 @@ package body PS2.Server is
          Value      : out Rose.Words.Word_8;
          Ok         : out Boolean);
       --  Wait for a byte from the mouse, or from the controller itself.
-      --  A byte from the other is dropped: a key typed now is lost.
+      --  A byte from the controller while the mouse's is awaited is a
+      --  key, which goes to the listener (#1908); one from the mouse
+      --  while the controller's is awaited is dropped.
 
       function To_Mouse (Value : Rose.Words.Word_8) return Boolean;
       --  Send Value to the mouse; True if it acknowledged it.
@@ -594,6 +606,8 @@ package body PS2.Server is
                   if ((State and Aux_Data) /= 0) = From_Mouse then
                      Ok := True;
                      return;
+                  elsif From_Mouse then
+                     Put_Keyboard_Byte (Value);
                   end if;
                end if;
             end;
@@ -627,17 +641,26 @@ package body PS2.Server is
       Mouse_Packets.Reset (Decoder, Wheel => False);
       Mouse_Packets.Reset (Combiner);
 
-      --  Drop whatever is waiting, so that the replies read below are
-      --  the replies.
+      --  Take whatever is waiting, so that the replies read below are
+      --  the replies. After a restore, the screen shows the restored
+      --  surfaces before this runs, and a key typed at them is waiting
+      --  here: it goes to the listener, not away (#1908). A key that
+      --  comes in the moment before the controller's reply to
+      --  Read_Configuration is still taken for that reply.
 
       for I in 1 .. 32 loop
-         exit when (Status and Output_Full) = 0;
          declare
-            Value : constant Rose.Words.Word_8 :=
-              Rose.Devices.Port_IO.Port_In_8 (Read_Key_Cap);
-            pragma Unreferenced (Value);
+            State : constant Rose.Words.Word_8 := Status;
          begin
-            null;
+            exit when (State and Output_Full) = 0;
+            declare
+               Value : constant Rose.Words.Word_8 :=
+                 Rose.Devices.Port_IO.Port_In_8 (Read_Key_Cap);
+            begin
+               if (State and Aux_Data) = 0 then
+                  Put_Keyboard_Byte (Value);
+               end if;
+            end;
          end;
       end loop;
 
