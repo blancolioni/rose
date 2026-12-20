@@ -1,6 +1,18 @@
 project Kernel_X86_64 is
 
-   for Source_Dirs use ("../src", "../src/base", "../src/kernel", "../src/devices", "../src/boot", "../src/asm/x86_64", "../src/arch/x86_64", "../src/kernel/processes", "../src/kernel/modules", "../src/kernel/arch/x86_64", "../src/library/capabilities", "../build/version");
+   --  As projects/kernel_i686.gpr, for x86_64 (ADR 0069, #190):
+   --
+   --  * -mcmodel=kernel: the kernel is linked in the top 2 GB;
+   --  * -mno-red-zone: interrupts arrive on the kernel's own stack, below
+   --    whatever a leaf procedure keeps there;
+   --  * -mgeneral-regs-only: the kernel must not touch the SSE or x87
+   --    registers, which hold the state of the process that last used
+   --    them until it is switched lazily (decision 5). GCC uses SSE on
+   --    x86_64 even to copy records; on i686 it never did unasked.
+
+   for Source_Dirs use ("../src", "../src/base", "../src/kernel", "../src/devices", "../src/boot", "../src/asm/x86_64", "../src/arch/x86_64", "../src/kernel/capabilities", "../src/kernel/checkpoint", "../src/kernel/processes", 
+      "../src/kernel/modules", "../src/kernel/arch/x86_64", "../src/library/capabilities", "../src/formats",
+      "../build/x86_64/kernel/interfaces", "../build/version");
    for Object_Dir use "../build/x86_64/kernel/obj";
 
    package Builder is
@@ -9,7 +21,7 @@ project Kernel_X86_64 is
    end Builder;
 
    package Compiler is
-      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatVa", "-gnatyabcefhiklmnoprst", "-gnata", "-gnato", "-gnatp", "-gnat12", "-fno-strict-aliasing", "-m64", "-mcmodel=large");
+      for Default_Switches ("ada") use ("-g", "-gnatp", "-fno-strict-aliasing", "-m64", "-mcmodel=kernel", "-mno-red-zone", "-mgeneral-regs-only", "-O3", "-gnat2020", "-gnatVa", "-gnatw.f.h.welc.cfkm.mop.pq.tuv.vwx.xy.a.bg", "-gnatyABM79OSabcdefhiklnoprstux");
    end Compiler;
 
    package Binder is
@@ -24,3 +36,4 @@ project Kernel_X86_64 is
    end Pretty_Printer;
 
 end Kernel_X86_64;
+

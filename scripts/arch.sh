@@ -6,6 +6,7 @@ ARCH=${ARCH:-i686}
 
 case "$ARCH" in
     i686) QEMU_SYSTEM=qemu-system-i386 ;;
+    x86_64) QEMU_SYSTEM=qemu-system-x86_64 ;;
     *)
         echo "unknown ARCH $ARCH" >&2
         exit 2

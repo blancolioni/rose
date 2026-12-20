@@ -22,6 +22,8 @@ export ARCH
 # Compiling and linking C and assembler for the architecture.
 ifeq ($(ARCH),i686)
 ARCH_CFLAGS=-m32
+else ifeq ($(ARCH),x86_64)
+ARCH_CFLAGS=-m64
 else
 $(error unknown ARCH $(ARCH))
 endif
