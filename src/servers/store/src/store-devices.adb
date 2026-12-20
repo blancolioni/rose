@@ -164,12 +164,20 @@ package body Store.Devices is
          Zero_Reads     : Natural := 0;
          Writes         : Natural := 0;
          Bank           : Natural := 0;
+         Released       : Boolean := False;
       end record;
    --  A region.  Root is the region that its page ids were reserved for,
    --  which is the region itself unless it is a subregion, and
    --  Mapped_Pages the pages that have space on a device, which only a
    --  root region keeps.  Bank is the bank that the region
    --  is charged to, which is its parent's for a subregion.
+   --
+   --  A region that has been released keeps its Base and Bound, with
+   --  Released set and In_Use not, until mem takes it (Take_Released),
+   --  so that mem can drop the segments that still map it (#1297). Its
+   --  slot isn't used again until then. Its caps and its space are gone
+   --  already, and it isn't saved in a checkpoint: mem takes every
+   --  released region before it saves its own tables.
 
    Region_Count : Natural := 0;
    --  The highest region index used. A released region's index is used
@@ -398,6 +406,16 @@ package body Store.Devices is
    procedure Ring_Ended;
    --  If processes are queued to be ended, tell mem, by a send that
    --  doesn't wait.
+
+   Released_Cap   : Rose.Capabilities.Capability := 0;
+   Released_Count : Natural := 0;
+   --  Mem's signal cap for released regions (Set_Released), and how
+   --  many slots hold a released region that mem hasn't taken.
+
+   procedure Raise_Released;
+   --  If any region is waiting for mem to take it, raise Released_Cap.
+   --  A signal never waits, and stays raised until mem receives, so
+   --  it isn't lost when mem is busy.
 
    procedure Delete_Cap (Cap : Rose.Capabilities.Capability)
      renames Rose.System_Calls.Delete_Cap;
@@ -1869,6 +1887,7 @@ package body Store.Devices is
    begin
       for Index in 1 .. Max_Regions loop
          if not Regions (Index).In_Use
+           and then not Regions (Index).Released
            and then Slot (Index).Region_Generation
              < Rose.Checkpoints.Retired_Generation
          then
@@ -2226,6 +2245,20 @@ package body Store.Devices is
 
    end Put;
 
+   --------------------
+   -- Raise_Released --
+   --------------------
+
+   procedure Raise_Released is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Released_Count > 0 and then Released_Cap /= 0 then
+         Rose.System_Calls.Initialize_Send (Params, Released_Cap);
+         Rose.System_Calls.Invoke_Capability (Params);
+      end if;
+   end Raise_Released;
+
    ----------
    -- Read --
    ----------
@@ -2475,8 +2508,19 @@ package body Store.Devices is
          Delete_Cap (Region.Access_Cap);
 
          Uncharge (Region.Bank, Freed, 1);
-         Region := (others => <>);
+
+         --  Processes other than its holder may still map it, so mem
+         --  is told, and drops their segments (#1297).
+
+         Region :=
+           (Base     => Region.Base,
+            Bound    => Region.Bound,
+            Released => True,
+            others   => <>);
+         Released_Count := Released_Count + 1;
       end;
+
+      Raise_Released;
 
       --  The slot's next region has another identifier, so the caps that
       --  clients still hold don't reach it (#967).
@@ -2562,7 +2606,8 @@ package body Store.Devices is
             Reads          => 0,
             Zero_Reads     => 0,
             Writes         => 0,
-            Bank           => Bank);
+            Bank           => Bank,
+            Released       => False);
 
          Charge (Bank, 0, 1);
 
@@ -2888,7 +2933,8 @@ package body Store.Devices is
            Reads          => 0,
            Zero_Reads     => 0,
            Writes         => 0,
-           Bank           => Root_Bank);
+           Bank           => Root_Bank,
+           Released       => False);
 
       --  The region's bank comes with the table pages, and the banks are
       --  charged once they are all restored (Finish_Bank_Restore).
@@ -3008,6 +3054,21 @@ package body Store.Devices is
       Ended_Cap := Ended;
       Ring_Ended;
    end Set_Ended;
+
+   ------------------
+   -- Set_Released --
+   ------------------
+
+   procedure Set_Released
+     (Id       : Rose.Objects.Capability_Identifier;
+      Released : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Delete_Cap (Released_Cap);
+      Released_Cap := Released;
+      Raise_Released;
+   end Set_Released;
 
    --------------------
    -- Slots_For_Page --
@@ -3177,6 +3238,43 @@ package body Store.Devices is
       Ended_Count := Ended_Count - 1;
       return Ended_Queue (Ended_Count + 1);
    end Take_Ended;
+
+   -------------------
+   -- Take_Released --
+   -------------------
+
+   procedure Take_Released
+     (Id    : Rose.Objects.Capability_Identifier;
+      Base  : out Rose.Objects.Object_Id;
+      Bound : out Rose.Objects.Object_Id)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Base := 0;
+      Bound := 0;
+
+      if Released_Count = 0 then
+         return;
+      end if;
+
+      for Index in 1 .. Region_Count loop
+         declare
+            Region : Region_Record renames Regions (Index).all;
+         begin
+            if Region.Released then
+               Base := Region.Base;
+               Bound := Region.Bound;
+               Region := (others => <>);
+               Released_Count := Released_Count - 1;
+               return;
+            end if;
+         end;
+      end loop;
+
+      --  The count and the slots disagree: no slot is released after all.
+
+      Released_Count := 0;
+   end Take_Released;
 
    --------------
    -- Uncharge --
