@@ -50,15 +50,20 @@ package body Rose.Kernel.Capabilities.Meta is
          return;
       end if;
 
+      --  The endpoint's id, in Word_64_Words words, and the cap's
+      --  identifier after it.
+
       Endpoint_Id := Rose.Objects.Endpoint_Id (Params.Data (0));
 
-      if Params.Control.Last_Sent_Word >= 1 then
+      if not Object_Fits_In_Word and then Params.Control.Last_Sent_Word >= 1
+      then
          Endpoint_Id := Endpoint_Id
            + 2 ** 32 * Rose.Objects.Endpoint_Id (Params.Data (1));
       end if;
 
-      if Params.Control.Last_Sent_Word >= 2 then
-         Identifier := Rose.Objects.Capability_Identifier (Params.Data (2));
+      if Params.Control.Last_Sent_Word >= Word_64_Words then
+         Identifier :=
+           Rose.Objects.Capability_Identifier (Params.Data (Word_64_Words));
       end if;
 
       if Endpoint_Id /= 0 then

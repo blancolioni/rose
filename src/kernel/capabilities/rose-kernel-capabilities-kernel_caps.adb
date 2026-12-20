@@ -809,6 +809,7 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
             declare
                use Rose.Kernel.Processes;
                use type Rose.Words.Word;
+               use type Rose.Invocation.Parameter_Word_Index;
                Success : Boolean;
             begin
                if Params.Data (0) > 63 then
@@ -820,7 +821,9 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                  (Interrupt =>
                     Rose.Arch.Interrupts.Interrupt_Vector (Params.Data (0)),
                   Object    => Rose.Invocation.Get_Object_Id (Params.all, 1),
-                  Cap       => Rose.Capabilities.Capability (Params.Data (3)),
+                  Cap       =>
+                    Rose.Capabilities.Capability
+                      (Params.Data (1 + Rose.Invocation.Word_64_Words)),
                   Success   => Success);
                if not Success then
                   Rose.Boot.Console.Put_Line
@@ -846,17 +849,22 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                New_Cap  : Rose.Capabilities.Capability;
             begin
                if not Params.Control.Flags (Rose.Invocation.Send_Words)
-                 or else Params.Control.Last_Sent_Word < 4
+                 or else Params.Control.Last_Sent_Word
+                   < 2 * Rose.Invocation.Word_64_Words
                then
                   Return_Error (Params, Rose.Invocation.Request_Error);
                   return;
                end if;
 
+               --  The process's object id, the endpoint's id and the
+               --  cap's identifier, each 64-bit value Word_64_Words words.
+
                Pid :=
                  To_Process_Id (Rose.Invocation.Get_Object_Id (Params.all, 0));
                Endpoint :=
-                 Rose.Objects.Endpoint_Id (Params.Data (2))
-                 + 2 ** 32 * Rose.Objects.Endpoint_Id (Params.Data (3));
+                 Rose.Objects.Endpoint_Id
+                   (Rose.Invocation.Get_Object_Id
+                      (Params.all, Rose.Invocation.Word_64_Words));
 
                --  Only the endpoints the process registered itself: this
                --  makes no new ones.
@@ -879,7 +887,8 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                  (Current_Process_Id, New_Cap,
                   Rose.Capabilities.Layout.Endpoint_Capability
                     (To_Object_Id (Pid), Local,
-                     Rose.Objects.Capability_Identifier (Params.Data (4))));
+                     Rose.Objects.Capability_Identifier
+                       (Params.Data (2 * Rose.Invocation.Word_64_Words))));
 
                Params.all :=
                  (Control =>
@@ -1100,7 +1109,9 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
             begin
                if Params.Control.Flags (Rose.Invocation.Send_Words) then
                   Except := Rose.Objects.Endpoint_Id (Params.Data (0));
-                  if Params.Control.Last_Sent_Word >= 1 then
+                  if not Rose.Invocation.Object_Fits_In_Word
+                    and then Params.Control.Last_Sent_Word >= 1
+                  then
                      Except := Except
                        + 2 ** 32 * Rose.Objects.Endpoint_Id (Params.Data (1));
                   end if;

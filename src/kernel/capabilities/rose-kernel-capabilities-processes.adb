@@ -317,7 +317,6 @@ package body Rose.Kernel.Capabilities.Processes is
          when Command_Endpoint_Endpoint =>
             declare
                use Rose.Capabilities;
-               use type Rose.Invocation.Parameter_Word_Index;
                use type Rose.Objects.Endpoint_Id;
                use type Rose.Objects.Endpoint_Index;
                Endpoint_Id    : Rose.Objects.Endpoint_Id := 0;
@@ -325,12 +324,12 @@ package body Rose.Kernel.Capabilities.Processes is
                Receive_Cap    : Capability := Null_Capability;
                Endpoint_Cap   : Capability := Null_Capability;
             begin
-               if Params.Control.Flags (Rose.Invocation.Send_Words)
-                 and then Params.Control.Last_Sent_Word >= 1
+               if Rose.Invocation.Sent_Word_Count (Params.all)
+                 >= Rose.Invocation.Word_64_Words
                then
                   Endpoint_Id :=
-                    Rose.Objects.Endpoint_Id (Params.Data (0))
-                    + 2 ** 32 * Rose.Objects.Endpoint_Id (Params.Data (1));
+                    Rose.Objects.Endpoint_Id
+                      (Rose.Invocation.Get_Object_Id (Params.all, 0));
                end if;
 
                if Endpoint_Id = 0 then

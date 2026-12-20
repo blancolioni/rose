@@ -226,6 +226,17 @@ is
    Object_Fits_In_Word : constant Boolean :=
                            Rose.Objects.Object_Id'Size <= Word'Size;
 
+   Word_64_Words : constant := 64 / Standard'Word_Size;
+   --  The data words that a 64-bit value takes (Word_64, Integer_64,
+   --  Object_Id, Endpoint_Id): two on i686, the low half first, and one
+   --  on x86_64 (ADR 0069, decision 4). A word sent after one is that
+   --  many words further on, and the code that idle generates places it
+   --  with this (#1770).
+
+   pragma Compile_Time_Error
+     (Object_Fits_In_Word /= (Word_64_Words = 1),
+      "an object id doesn't take Word_64_Words words");
+
    function Sent_Word_Count (Params : Invocation_Record) return Natural
    is (if Params.Control.Flags (Send_Words)
        then Natural (Params.Control.Last_Sent_Word) + 1
