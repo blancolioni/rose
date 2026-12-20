@@ -13,6 +13,10 @@ with Rose.Kernel.Processes.Queue;
 
 package body Rose.Kernel.Processes.Snapshot is
 
+   pragma Compile_Time_Error
+     (Max_Shared_Pages > Rose.Checkpoints.Max_Saved_Shared,
+      "a checkpoint can't save every shared slot (#1910)");
+
    use System.Storage_Elements;
    use Rose.Words;
 
@@ -1153,12 +1157,9 @@ package body Rose.Kernel.Processes.Snapshot is
       --  (#1076).
 
       --  The slots that are lent are saved one after another, each with
-      --  its page, which says which slot it is, since there are more
-      --  slots than saved entries (#1910). A restore finds a slot by its
-      --  page, so this reads as it did when entry I was slot I. If more
-      --  slots are lent than there are entries, the buffers that don't
-      --  fit whole aren't mapped again after a restore, and their callers
-      --  make their calls again (Resume_Blocked_Call).
+      --  its page, which says which slot it is. A restore finds a slot by
+      --  its page. There is an entry for every slot (#1910), so every
+      --  buffer that is lent is mapped again after a restore.
 
       declare
          Saved : Natural := 0;
