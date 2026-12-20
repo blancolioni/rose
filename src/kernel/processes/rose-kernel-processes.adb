@@ -9,6 +9,7 @@ with Rose.Interfaces.Processes.Signalled;
 
 with Rose.Arch.Interrupts;
 with Rose.Kernel.Cap_Tables;
+with Rose.Kernel.Capabilities.Processes;
 with Rose.Kernel.Checkpoint_Copies;
 with Rose.Kernel.Clock;
 with Rose.Kernel.Derivations;
@@ -5153,6 +5154,22 @@ package body Rose.Kernel.Processes is
                         end if;
                         Layout.Header.Endpoint := Map (J);
                      end if;
+                     Layout.Payload :=
+                       Process_Payload (Old_Oid, Identifier_Of (Layout));
+                     Set_Cap (New_Pid, Cap, Layout);
+
+                  --  New_Pid's signal caps name its object id too, and
+                  --  follow it to the one that it takes, or the signals
+                  --  that it asked for, such as a timer's, would go to
+                  --  Old_Pid once its caps are rebuilt from the object id,
+                  --  as after a restore (#1262).
+
+                  elsif Layout.Header.Cap_Type = Process_Cap
+                    and then Layout.Header.Endpoint
+                      = Rose.Kernel.Capabilities.Processes
+                          .Signal_Process_Endpoint
+                    and then Object_Of (Layout) = New_Oid
+                  then
                      Layout.Payload :=
                        Process_Payload (Old_Oid, Identifier_Of (Layout));
                      Set_Cap (New_Pid, Cap, Layout);
