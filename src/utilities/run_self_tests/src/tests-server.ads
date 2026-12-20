@@ -15,4 +15,10 @@ package Tests.Server is
    --  after it. Skipped without the Create_Endpoint cap, as when
    --  petal runs it.
 
+   function Offset_Buffer_Test return Boolean;
+   --  A server sees a lent buffer that starts part way into a page and
+   --  crosses into the next where it is, and its writes reach the
+   --  caller's buffer and nothing beside it (#1649). Skipped without the
+   --  Create_Endpoint cap.
+
 end Tests.Server;

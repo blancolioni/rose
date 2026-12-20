@@ -238,6 +238,8 @@
 16#A853_13E9_A38E_87B4#  rose.interfaces.processes.interrupt_probe.map_region(in capability)
 16#2E99_1A87_AE9E_9764#  rose.interfaces.processes.interrupt_probe.read_region return word_32
 16#7FF3_9BCA_9E06_ABB4#  rose.interfaces.processes.interrupt_probe.remap_region(in capability) return word_32
+16#3ADB_7C26_815C_1FE7#  rose.interfaces.processes.interrupt_probe.call_server_at(in capability; in word_32; in word_32)
+16#2C43_0EC8_35A4_847B#  rose.interfaces.processes.interrupt_probe.slice_state return word_32
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault

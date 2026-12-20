@@ -255,14 +255,17 @@ package body Rose.Kernel.Processes is
      (Code : Rose.Words.Word)
       return Rose.Kernel.Interrupts.Interrupt_Handler_Status;
 
-   procedure Share_Page
+   procedure Share_Pages
      (From_Process : Rose.Kernel.Processes.Process_Id;
       To_Process   : Rose.Kernel.Processes.Process_Id;
       Address      : Rose.Addresses.Virtual_Page_Address;
+      Count        : Positive;
       Writable     : Boolean;
       Shared       : out Rose.Addresses.Virtual_Page_Address);
-   --  Map From_Process's page Address into the first free shared slot of
-   --  To_Process, and set Shared to the slot's page.
+   --  Map From_Process's Count pages from Address into Count shared slots
+   --  of To_Process that are next to each other, and set Shared to the
+   --  first slot's page. A buffer of several pages is then whole in the
+   --  server too, and never runs into another caller's slot (#1649).
 
    procedure Disable_Write_Pages
      (Process : in out Kernel_Process_Entry);
@@ -3817,34 +3820,36 @@ package body Rose.Kernel.Processes is
          To.Current_Params.Buffer_Address := System.Null_Address;
          To.Current_Params.Buffer_Length := 0;
 
+      elsif Params.Control.Flags (Rose.Invocation.Send_Buffer)
+        and then Natural (Params.Buffer_Length) = 0
+      then
+         To.Current_Params.Buffer_Address := System.Null_Address;
+         To.Current_Params.Buffer_Length := 0;
+
       elsif Params.Control.Flags (Rose.Invocation.Send_Buffer) then
          declare
-            use Rose.Words;
             Virtual   : constant Virtual_Address :=
                           To_Virtual_Address (Params.Buffer_Address);
-            Page      : Rose.Addresses.Virtual_Page_Address :=
+            Base      : constant Rose.Addresses.Virtual_Page_Address :=
                           Rose.Addresses.Virtual_Address_To_Page
                             (Virtual);
-            Base      : constant Rose.Addresses.Virtual_Page_Address :=
-                          Page;
-            Remaining : Rose.Words.Word :=
-                          Rose.Words.Word (Params.Buffer_Length);
+            Last      : constant Rose.Addresses.Virtual_Page_Address :=
+                          Rose.Addresses.Virtual_Address_To_Page
+                            (Virtual
+                             + Virtual_Address (Params.Buffer_Length) - 1);
+            Count     : constant Positive := Natural (Last - Base) + 1;
+            --  The pages from the buffer's first byte to its last, which
+            --  is one more than its length gives when it crosses a page
+            --  boundary that its length doesn't account for (#1649).
+
             Writable  : constant Boolean :=
                           Params.Control.Flags
                             (Rose.Invocation.Writable_Buffer);
-            First     : Rose.Addresses.Virtual_Page_Address := 0;
             Shared    : Rose.Addresses.Virtual_Page_Address;
          begin
-            while Remaining > 0 loop
-               Share_Page
-                 (From_Process_Id, To_Process_Id, Page, Writable, Shared);
-               if First = 0 then
-                  First := Shared;
-               end if;
-               Page := Page + 1;
-               Remaining := Remaining
-                 - Word'Min (Remaining, Virtual_Page_Bytes);
-            end loop;
+            Share_Pages
+              (From_Process_Id, To_Process_Id, Base, Count, Writable,
+               Shared);
 
             --  The server writes a writable buffer through its slot, which
             --  mem doesn't see, so a caller's pages are checked again
@@ -3852,21 +3857,24 @@ package body Rose.Kernel.Processes is
 
             if Writable and then From.Flags (Wait_Reply) then
                From.Lent_Buffer_Page := Base;
-               From.Lent_Buffer_Pages := Natural (Page - Base);
+               From.Lent_Buffer_Pages := Count;
             end if;
 
             --  The server maps these pages until it replies, so mem must
             --  not unmap them (#972).
 
             From.Pinned_Page := Base;
-            From.Pinned_Pages := Natural (Page - Base);
+            From.Pinned_Pages := Count;
 
             --  The buffer is where its first page was mapped, which is
             --  not the first slot if the server holds another buffered
-            --  request (#529).
+            --  request (#529), and as far into that page as it is into
+            --  its own (#1649).
 
             To.Current_Params.Buffer_Address :=
-              To_System_Address (Virtual_Page_To_Address (First));
+              To_System_Address
+                (Virtual_Page_To_Address (Shared)
+                 + Virtual mod Virtual_Page_Bytes);
          end;
 
       end if;
@@ -4651,55 +4659,53 @@ package body Rose.Kernel.Processes is
       end if;
    end Set_Receive_Cap;
 
-   ----------------
-   -- Share_Page --
-   ----------------
+   -----------------
+   -- Share_Pages --
+   -----------------
 
-   procedure Share_Page
+   procedure Share_Pages
      (From_Process : Rose.Kernel.Processes.Process_Id;
       To_Process   : Rose.Kernel.Processes.Process_Id;
       Address      : Rose.Addresses.Virtual_Page_Address;
+      Count        : Positive;
       Writable     : Boolean;
       Shared       : out Rose.Addresses.Virtual_Page_Address)
    is
       use Rose.Words;
-      Physical_Page      : constant Physical_Page_Address :=
-                                Mapped_Physical_Page
-                               (Pid          => From_Process,
-                                Virtual_Page => Address);
-      P                  : constant Kernel_Process_Access :=
-                             Entry_Of (To_Process);
-      Index              : Shared_Page_Index := 1;
-      Virtual_Page       : Virtual_Page_Address :=
-                             P.Shared_Pages (Index).Page;
+      P     : constant Kernel_Process_Access := Entry_Of (To_Process);
+      Start : Shared_Page_Count := 0;
+
+      function Run_Fits
+        (First    : Shared_Page_Index;
+         Use_Held : Boolean)
+         return Boolean
+      is (for all Index in First .. First + Shared_Page_Count (Count) - 1
+          => P.Shared_Pages (Index).Pid = 0
+             or else (Use_Held and then P.Shared_Pages (Index).Held));
+      --  True if the Count slots from First are free, or with Use_Held,
+      --  held for interrupted calls.
+
    begin
 
-      while Index < Max_Shared_Pages
-        and then P.Shared_Pages (Index).Pid /= 0
-      loop
-         Index := Index + 1;
-         Virtual_Page := Virtual_Page + 1;
-      end loop;
+      --  A slot held for an interrupted call is taken only when there
+      --  aren't enough free ones. A late write could then reach this
+      --  buffer, but a server that never answers its interrupted calls
+      --  would otherwise stop the system when its slots run out (#1076).
 
-      --  A slot held for an interrupted call is taken only when none is
-      --  free. A late write could then reach this buffer, but a server
-      --  that never answers its interrupted calls would otherwise stop
-      --  the system when its slots run out (#1076).
-
-      if P.Shared_Pages (Index).Pid /= 0 then
-         for Held_Index in Shared_Page_Index loop
-            if P.Shared_Pages (Held_Index).Held then
-               Index := Held_Index;
-               Virtual_Page := P.Shared_Pages (1).Page
-                 + Virtual_Page_Address (Held_Index) - 1;
-               exit;
-            end if;
+      if Count <= Max_Shared_Pages then
+         for Use_Held in Boolean loop
+            for First in 1 .. Shared_Page_Index (Max_Shared_Pages - Count + 1)
+            loop
+               if Run_Fits (First, Use_Held) then
+                  Start := First;
+                  exit;
+               end if;
+            end loop;
+            exit when Start /= 0;
          end loop;
       end if;
 
-      if P.Shared_Pages (Index).Pid /= 0
-        and then not P.Shared_Pages (Index).Held
-      then
+      if Start = 0 then
          Rose.Boot.Console.Put ("share page ");
          Debug.Put (From_Process);
          Rose.Boot.Console.Put (" -> ");
@@ -4716,40 +4722,56 @@ package body Rose.Kernel.Processes is
          Panic.Panic ("ran out of shared buffers");
       end if;
 
-      P.Shared_Pages (Index) := Shared_Page_Record'
-        (Page   => Virtual_Page,
-         Pid    => From_Process,
-         others => <>);
-      Shared := Virtual_Page;
+      Shared := P.Shared_Pages (1).Page + Virtual_Page_Address (Start) - 1;
 
-      Map_Page
-        (Pid           => To_Process,
-         Virtual_Page  => Virtual_Page,
-         Physical_Page => Physical_Page,
-         Readable      => True,
-         Writable      => Writable,
-         Executable    => False,
-         User          => True);
+      for Offset in 0 .. Count - 1 loop
+         declare
+            Slot          : constant Shared_Page_Index :=
+                              Start + Shared_Page_Count (Offset);
+            From_Page     : constant Virtual_Page_Address :=
+                              Address + Virtual_Page_Address (Offset);
+            Virtual_Page  : constant Virtual_Page_Address :=
+                              Shared + Virtual_Page_Address (Offset);
+            Physical_Page : constant Physical_Page_Address :=
+                              Mapped_Physical_Page
+                                (Pid          => From_Process,
+                                 Virtual_Page => From_Page);
+         begin
+            P.Shared_Pages (Slot) := Shared_Page_Record'
+              (Page   => Virtual_Page,
+               Pid    => From_Process,
+               others => <>);
 
-      if Log_Shared_Buffers
-        or else (Entry_Of (From_Process).Flags (Trace)
-                 and then Entry_Of (To_Process).Flags (Trace))
-      then
-         Debug.Put (From_Process);
-         Rose.Boot.Console.Put (": share page with ");
-         Debug.Put (To_Process);
-         Rose.Boot.Console.New_Line;
+            Map_Page
+              (Pid           => To_Process,
+               Virtual_Page  => Virtual_Page,
+               Physical_Page => Physical_Page,
+               Readable      => True,
+               Writable      => Writable,
+               Executable    => False,
+               User          => True);
 
-         Rose.Boot.Console.Put (" from ");
-         Rose.Boot.Console.Put (Rose.Words.Word (Address) * 4096);
-         Rose.Boot.Console.Put (" [");
-         Rose.Boot.Console.Put (Rose.Words.Word (Physical_Page) * 4096);
-         Rose.Boot.Console.Put ("] to ");
-         Rose.Boot.Console.Put (Rose.Words.Word (Virtual_Page) * 4096);
-         Rose.Boot.Console.New_Line;
-      end if;
+            if Log_Shared_Buffers
+              or else (Entry_Of (From_Process).Flags (Trace)
+                       and then Entry_Of (To_Process).Flags (Trace))
+            then
+               Debug.Put (From_Process);
+               Rose.Boot.Console.Put (": share page with ");
+               Debug.Put (To_Process);
+               Rose.Boot.Console.New_Line;
 
-   end Share_Page;
+               Rose.Boot.Console.Put (" from ");
+               Rose.Boot.Console.Put (Rose.Words.Word (From_Page) * 4096);
+               Rose.Boot.Console.Put (" [");
+               Rose.Boot.Console.Put
+                 (Rose.Words.Word (Physical_Page) * 4096);
+               Rose.Boot.Console.Put ("] to ");
+               Rose.Boot.Console.Put (Rose.Words.Word (Virtual_Page) * 4096);
+               Rose.Boot.Console.New_Line;
+            end if;
+         end;
+      end loop;
+   end Share_Pages;
 
    ------------------
    -- Show_Address --

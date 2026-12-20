@@ -23,6 +23,7 @@ package body Probe_Server is
    use type Rose.Capabilities.Capability;
    use type System.Storage_Elements.Integer_Address;
    use type System.Storage_Elements.Storage_Element;
+   use type System.Storage_Elements.Storage_Offset;
 
    --  The object and the context are the package's, at library level, as
    --  the server keeps access values to them.
@@ -45,8 +46,23 @@ package body Probe_Server is
               (others => Probe_Fill)
      with Alignment => 4096;
    --  The buffer that the probe lends the server it calls. It starts a
-   --  page, as the kernel gives the server the address of the buffer's
-   --  first page, not of the buffer within it.
+   --  page, so that it is on one page.
+
+   Wide_Buffer : System.Storage_Elements.Storage_Array (0 .. 8191)
+     with Alignment => 4096;
+   --  The buffer of two pages that Call_Server_At lends a slice of.
+
+   Slice_Offset  : System.Storage_Elements.Storage_Offset := 0;
+   Slice_Length  : System.Storage_Elements.Storage_Offset := 0;
+   Slice_Pending : Boolean := False;
+   --  The slice of Wide_Buffer that Call_Server_At lends, and whether
+   --  the pending call lends it rather than Buffer.
+
+   function Wide_Fill
+     (Index : System.Storage_Elements.Storage_Offset)
+      return System.Storage_Elements.Storage_Element
+   is (System.Storage_Elements.Storage_Element (Index mod 251));
+   --  What Wide_Buffer (Index) starts as.
 
    Pending_Server : Rose.Capabilities.Capability :=
                       Rose.Capabilities.Null_Capability;
@@ -167,6 +183,16 @@ package body Probe_Server is
       Signal : Rose.Words.Word_32)
       return Rose.Words.Word_32;
 
+   overriding procedure Call_Server_At
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability;
+      Offset : Rose.Words.Word_32;
+      Length : Rose.Words.Word_32);
+
+   overriding function Slice_State
+     (Item : in out Probe_Object)
+      return Rose.Words.Word_32;
+
    overriding procedure Map_Region
      (Item   : in out Probe_Object;
       Region : Rose.Capabilities.Capability);
@@ -248,10 +274,22 @@ package body Probe_Server is
    procedure Call_Pending_Server is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      Buffer := (others => Probe_Fill);
       Rose.System_Calls.Initialize_Send (Params, Pending_Server);
-      Rose.System_Calls.Send_Buffer
-        (Params, Buffer'Length, Buffer'Address, Writable => True);
+
+      if Slice_Pending then
+         for Index in Wide_Buffer'Range loop
+            Wide_Buffer (Index) := Wide_Fill (Index);
+         end loop;
+         Rose.System_Calls.Send_Buffer
+           (Params, Slice_Length, Wide_Buffer (Slice_Offset)'Address,
+            Writable => True);
+         Slice_Pending := False;
+      else
+         Buffer := (others => Probe_Fill);
+         Rose.System_Calls.Send_Buffer
+           (Params, Buffer'Length, Buffer'Address, Writable => True);
+      end if;
+
       Rose.System_Calls.Invoke_Capability (Params);
 
       Last_Error :=
@@ -280,6 +318,34 @@ package body Probe_Server is
 
       Pending_Server := Server;
    end Call_Server;
+
+   --------------------
+   -- Call_Server_At --
+   --------------------
+
+   overriding procedure Call_Server_At
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability;
+      Offset : Rose.Words.Word_32;
+      Length : Rose.Words.Word_32)
+   is
+      pragma Unreferenced (Item);
+      use type Rose.Words.Word_32;
+   begin
+      if Offset >= Wide_Buffer'Length
+        or else Length = 0
+        or else Length > Wide_Buffer'Length - Offset
+      then
+         Rose.System_Calls.Delete_Cap (Server);
+         Last_Error := Client_Failed;
+         return;
+      end if;
+
+      Slice_Offset := System.Storage_Elements.Storage_Offset (Offset);
+      Slice_Length := System.Storage_Elements.Storage_Offset (Length);
+      Slice_Pending := True;
+      Pending_Server := Server;
+   end Call_Server_At;
 
    -------------
    -- Compute --
@@ -464,6 +530,29 @@ package body Probe_Server is
       when Rose.Interfaces.Objects.Invocation_Error =>
          return 0;
    end Remap_Region;
+
+   -----------------
+   -- Slice_State --
+   -----------------
+
+   overriding function Slice_State
+     (Item : in out Probe_Object)
+      return Rose.Words.Word_32
+   is
+      pragma Unreferenced (Item);
+      use System.Storage_Elements;
+   begin
+      for Index in Wide_Buffer'Range loop
+         if Wide_Buffer (Index)
+           /= (if Index in Slice_Offset .. Slice_Offset + Slice_Length - 1
+               then Reply_Fill
+               else Wide_Fill (Index))
+         then
+            return 0;
+         end if;
+      end loop;
+      return 1;
+   end Slice_State;
 
    ------------------
    -- Start_Server --

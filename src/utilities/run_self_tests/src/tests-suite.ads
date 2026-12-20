@@ -73,6 +73,7 @@ package Tests.Suite is
                    Tests.Processes.Signal_Test'Access,
                    Tests.Interrupts.Interrupt_Test'Access,
                    Tests.Server.Endpoint_Limit_Test'Access,
+                   Tests.Server.Offset_Buffer_Test'Access,
                    Tests.Directories.Directory_Test'Access,
                    Tests.Directories.Null_Directory_Test'Access,
                    Tests.Directories.Version_Test'Access,

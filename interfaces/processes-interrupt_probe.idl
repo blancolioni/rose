@@ -55,4 +55,17 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  there (#970). Mem drops the first segment when its region is
    --  released (#1297).
 
+   procedure Call_Server_At
+     (Server : Capability;
+      Offset : Word_32;
+      Length : Word_32);
+   --  As Call_Server without Handle, but lend Length bytes of a buffer
+   --  of two pages, from Offset bytes into it. Each byte of the buffer
+   --  starts as its index mod 251 (#1649).
+
+   function Slice_State return Word_32;
+   --  After Call_Server_At: 1 if each byte that the probe lent is
+   --  16#AA#, and every other byte of the buffer is as it started, and 0
+   --  otherwise.
+
 end Processes.Interrupt_Probe;
