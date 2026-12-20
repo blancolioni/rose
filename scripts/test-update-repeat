@@ -35,7 +35,7 @@
 #      consistent.
 #
 # It takes about twenty minutes with the default COUNT, and needs
-# qemu-system-i386, qemu-img and python3. It exits with 0 if everything
+# $QEMU_SYSTEM, qemu-img and python3. It exits with 0 if everything
 # passed, and keeps the disk image and QEMU's files if anything failed.
 
 HERE=$(cd "$(dirname "$0")" && pwd)

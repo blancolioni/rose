@@ -22,7 +22,7 @@
 #      erase, which has to install a new system over the checkpoint;
 #   9. boots from the disk, which has to restore the new system.
 #
-# It takes about ten minutes, and needs qemu-system-i386, qemu-img and
+# It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 

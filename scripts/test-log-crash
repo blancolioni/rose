@@ -28,7 +28,7 @@
 #      checkpoint, stops the machine, and check-log.py has to find the log
 #      consistent.
 #
-# It takes about half an hour, and needs qemu-system-i386, qemu-img and
+# It takes about half an hour, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk images
 # and QEMU's files if anything failed.
 

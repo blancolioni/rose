@@ -26,7 +26,7 @@
 # time that the machine was off, so across the restore it must not go
 # back, and must not grow by more than the real time that passed.
 #
-# It takes about ten minutes, and needs qemu-system-i386, qemu-img and
+# It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed.
 
 ISO=${1:-images/rose.iso}

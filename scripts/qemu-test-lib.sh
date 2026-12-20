@@ -8,8 +8,9 @@
 # It sets WORK, a new directory for the test's files, DISK, the test's
 # disk image, MONITOR, QEMU's monitor, CONSOLE, the copy of the console
 # that the menu's serial-console entries write to COM2 (#904), and the
-# first user's name and password.  The tests need qemu-system-i386,
-# qemu-img and python3.
+# first user's name and password.  The tests need $QEMU_SYSTEM, the
+# QEMU for ARCH (scripts/arch.sh: qemu-system-i386 for i686 and
+# qemu-system-x86_64 for x86_64), qemu-img and python3.
 #
 # The machine has QEMU_MEMORY megabytes, 64 unless the test sets it
 # before sourcing this.

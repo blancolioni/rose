@@ -21,7 +21,7 @@
 #
 # It is not one of the CI tests: it takes about ten minutes, and the
 # letters have to be typed before a checkpoint that the next boot
-# restores. It needs qemu-system-i386, qemu-img and python3. It exits
+# restores. It needs $QEMU_SYSTEM, qemu-img and python3. It exits
 # with 0 if everything passed, and keeps the disk image and QEMU's files
 # if anything failed.
 

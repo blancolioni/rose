@@ -38,7 +38,7 @@
 #      the new version of virtio_net, and names have to be looked up by
 #      the new version of dns, on the endpoints it took over.
 #
-# It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
+# It takes about fifteen minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 

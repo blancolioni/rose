@@ -64,7 +64,8 @@ cp $GRUB_DIR/boot.img $OUT/boot.img
 put_word_64 $OUT/boot.img $BIOS_BOOT_START $((0x5c))
 
 # core.img's first sector loads the rest of it from the block list at
-# its end (0x1f4), which starts at block 2 by default.
+# its end (0x1f4), which starts at block 2 by default. i386-pc is GRUB's
+# BIOS platform, for x86_64 as well (scripts/build-env.sh).
 
 "$GRUB_MKIMAGE" -O i386-pc -o $OUT/core.img \
     -p '(hd0,gpt2)/boot/grub' biosdisk part_gpt fat
