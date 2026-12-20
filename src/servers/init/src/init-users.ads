@@ -35,6 +35,7 @@ package Init.Users is
    procedure Start_Observe
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
       Mem_Observer    : Rose.Capabilities.Capability;
       Store_Observer  : Rose.Capabilities.Capability;
       Statistics      : out Rose.Capabilities.Capability;
@@ -46,7 +47,9 @@ package Init.Users is
    --  #1266), or null caps if it can't be launched. Init holds those four
    --  for observe alone, and gives Statistics out for the public
    --  System_Statistics_Service role. Observing gives an observer only
-   --  for a bank's Observer_Token.
+   --  for a bank's Observer_Token. Cap_Sets is the cap set server's
+   --  Constructor, its Cap_Set_Service role, with which an update can
+   --  replace it (#1094).
 
    procedure Start_Auth
      (Find_Cap        : Rose.Capabilities.Capability;

@@ -8,7 +8,8 @@ all: observe
 # is a command, Rose.Core.Observe, which init launches once with the
 # kernel's Process_Readings cap and the read-only interfaces of mem and
 # the store. It is built with the userland run-time system, and serves
-# its interfaces through the user-mode IDL target.
+# its interfaces through the user-mode IDL target. It is a replaceable
+# server (#1094), which an update replaces with its new version.
 
 observe:
 	mkdir -p build/obj
