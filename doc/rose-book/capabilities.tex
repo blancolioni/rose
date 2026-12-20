@@ -558,10 +558,19 @@ A capability is invoked by making a system call using an \emph{invocation record
 \begin{figure}[H]
 \centering
 \includegraphics[width=\linewidth]{invocation-record}
-\caption{Invocation record}
+\caption{Invocation record on i686}
 \end{figure}
 
-The diagram above is generated from \code{Rose.Invocation.Invocation\_Record}.
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{invocation-record-x86-64}
+\caption{Invocation record on x86\_64}
+\end{figure}
+
+The diagrams above are generated from \code{Rose.Invocation.Invocation\_Record}.
+The parameter words and the buffer's address and length are machine words, since they can carry addresses (\adr{0069}), so the record is 80 bytes on i686 and 120 on x86\_64.
+The first 24 bytes are the same on both, and so are the capabilities, which stay 32 bits.
+\code{Rose.Invocation} computes the offsets from the word size, and the build checks the offsets that \code{mp.s} uses against them (\issue{189}).
 
 \begin{itemize}
 \item \code{Flags} says what the invocation is, and which of the fields below are in use (see the table).

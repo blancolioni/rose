@@ -1,0 +1,53 @@
+# The invocation record on x86_64, drawn by scripts/bitlayout.py beside
+# the i686 one in capabilities.yaml.
+#
+# The rows are 32 bits, as there, so that the two line up: the header
+# and the capabilities are the same, and the parameter words and the
+# buffer fields, which are machine words, take two rows each (ADR 0069,
+# #189).
+#
+# "make check-layouts" compares this with Rose.Invocation as the host's
+# 64-bit GNAT lays it out, until there is an x86_64 RTS (#1765).
+
+word: 32
+
+diagrams:
+  invocation-record-x86-64:
+    title: Invocation record on x86_64
+    rows:
+      - - [16, Flags]
+        - [1, r]
+        - [3, SW]
+        - [3, RW]
+        - [2, SC]
+        - [2, RC]
+        - [5, Error]
+      - {words: 1, name: Capability}
+      - {words: 1, name: Reply Capability}
+      - {words: 2, name: Endpoint Id}
+      - {words: 1, name: Identifier}
+      - {words: 16, name: Parameter words (8 x 64 bits), height: 2}
+      - {words: 4, name: Capabilities (4)}
+      - {words: 2, name: Buffer address}
+      - {words: 2, name: Buffer length}
+    check:
+      records:
+        - record: Rose.Invocation.Control_Word
+          fields:
+            Flags: Flags
+            SW: Last_Sent_Word
+            RW: Last_Recv_Word
+            SC: Last_Sent_Cap
+            RC: Last_Recv_Cap
+            Error: Error
+            r: Reserved
+        - record: Rose.Invocation.Invocation_Record
+          fields:
+            Capability: Cap
+            Reply Capability: Reply_Cap
+            Endpoint Id: Endpoint
+            Identifier: Identifier
+            Parameter words (8 x 64 bits): Data
+            Capabilities (4): Caps
+            Buffer address: Buffer_Address
+            Buffer length: Buffer_Length
