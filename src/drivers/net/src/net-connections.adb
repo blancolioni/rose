@@ -207,6 +207,28 @@ package body Net.Connections is
       end loop;
    end Abort_All;
 
+   -----------------
+   -- Add_Aborted --
+   -----------------
+
+   procedure Add_Aborted
+     (Item        : in out Connections;
+      Id          : Valid_Connection_Id;
+      Remote      : IPv4_Address;
+      Remote_Port : Port_Number;
+      Local_Port  : Port_Number)
+   is
+   begin
+      Item.Table (Id) :=
+        (In_Use      => True,
+         Owned       => True,
+         Remote      => Remote,
+         Remote_Port => Remote_Port,
+         Local_Port  => Local_Port,
+         others      => <>);
+      Fail (Item, 0, Id, Reset, Send_Reset => False);
+   end Add_Aborted;
+
    ---------------
    -- Advertise --
    ---------------
@@ -561,6 +583,19 @@ package body Net.Connections is
          end if;
       end loop;
    end Listen;
+
+   ---------------
+   -- Listen_At --
+   ---------------
+
+   procedure Listen_At
+     (Item : in out Connections;
+      Id   : Valid_Listener_Id;
+      Port : Port_Number)
+   is
+   begin
+      Item.Listeners (Id) := (Open => True, Port => Port, Changed => False);
+   end Listen_At;
 
    ----------------
    -- Local_Port --

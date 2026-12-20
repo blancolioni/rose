@@ -121,6 +121,21 @@ package body Rose.Server is
 
    In_Use     : Identifier_Sets.Set;
    Last_Given : Rose.Objects.Capability_Identifier := 0;
+
+   package Endpoint_Vectors is
+     new Ada.Containers.Vectors
+       (Index_Type   => Positive,
+        Element_Type => Rose.Objects.Endpoint_Id,
+        "="          => Rose.Objects."=");
+
+   Registered      : Endpoint_Vectors.Vector;
+   Taken_Endpoints : Endpoint_Vectors.Vector;
+   --  The endpoints that the process has registered with the kernel, and
+   --  those that the old version had, which Register_Endpoints registers
+   --  (#1262).
+
+   procedure Note_Endpoint (Endpoint_Id : Rose.Objects.Endpoint_Id);
+   --  Add Endpoint_Id to Registered, unless it is there.
    --  The identifiers of the process's objects, which are its own,
    --  whichever context serves them (idle#84). New_Identifier counts on
    --  from the last one it gave out and never gives one out again
@@ -260,6 +275,7 @@ package body Rose.Server is
    begin
       Rose.System_Calls.Server.Create_Anonymous_Endpoint
         (Rose.System_Calls.Create_Endpoint_Capability, Endpoint_Id);
+      Note_Endpoint (Endpoint_Id);
    end Create_Anonymous_Endpoint;
 
    ---------------------
@@ -272,6 +288,7 @@ package body Rose.Server is
       return Rose.Capabilities.Capability
    is
    begin
+      Note_Endpoint (Endpoint_Id);
       return Rose.System_Calls.Server.Create_Endpoint
         (Rose.System_Calls.Create_Endpoint_Capability,
          Endpoint_Id, Identifier);
@@ -498,6 +515,17 @@ package body Rose.Server is
       return Last_Given;
    end New_Identifier;
 
+   -------------------
+   -- Note_Endpoint --
+   -------------------
+
+   procedure Note_Endpoint (Endpoint_Id : Rose.Objects.Endpoint_Id) is
+   begin
+      if not Registered.Contains (Endpoint_Id) then
+         Registered.Append (Endpoint_Id);
+      end if;
+   end Note_Endpoint;
+
    -----------------------
    -- Publish_Interface --
    -----------------------
@@ -519,6 +547,24 @@ package body Rose.Server is
          Rose.System_Calls.Invoke_Capability (Params);
       end;
    end Publish_Interface;
+
+   --------------------
+   -- Read_Endpoints --
+   --------------------
+
+   procedure Read_Endpoints
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+      Count       : Natural;
+      Endpoint_Id : Rose.Objects.Endpoint_Id;
+   begin
+      Taken_Endpoints.Clear;
+      Natural'Read (Stream, Count);
+      for I in 1 .. Count loop
+         Rose.Objects.Endpoint_Id'Read (Stream, Endpoint_Id);
+         Taken_Endpoints.Append (Endpoint_Id);
+      end loop;
+   end Read_Endpoints;
 
    ----------------------
    -- Read_Identifiers --
@@ -672,6 +718,27 @@ package body Rose.Server is
    begin
       Add_Handler (Context, Endpoint, null, null, Handler, Owns);
    end Register_Context_Handler;
+
+   ------------------------
+   -- Register_Endpoints --
+   ------------------------
+
+   procedure Register_Endpoints is
+      use type Rose.Capabilities.Capability;
+   begin
+      if Rose.System_Calls.Create_Endpoint_Capability
+        = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      for Endpoint_Id of Taken_Endpoints loop
+         if not Registered.Contains (Endpoint_Id) then
+            Create_Anonymous_Endpoint (Endpoint_Id);
+         end if;
+      end loop;
+      Taken_Endpoints.Clear;
+   end Register_Endpoints;
 
    ----------------------
    -- Register_Handler --
@@ -1017,6 +1084,20 @@ package body Rose.Server is
          end if;
       end loop;
    end Update_Deferred_Calls;
+
+   ---------------------
+   -- Write_Endpoints --
+   ---------------------
+
+   procedure Write_Endpoints
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Natural'Write (Stream, Natural (Registered.Length));
+      for Endpoint_Id of Registered loop
+         Rose.Objects.Endpoint_Id'Write (Stream, Endpoint_Id);
+      end loop;
+   end Write_Endpoints;
 
    -----------------------
    -- Write_Identifiers --

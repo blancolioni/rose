@@ -99,7 +99,9 @@ package Rose.Replacement is
    --  the reply caps of Context's deferred calls, each in a new set from
    --  Cap_Set_Service, the cap set server's Constructor. Context is kept,
    --  to attach the reader of each State to, and to take the reply caps
-   --  in before it serves a call.
+   --  in before it serves a call. A new version registers here each
+   --  endpoint of the old one that it hasn't, so the server calls it
+   --  after Rose.System_Calls.Use_Capabilities (#1262).
 
    function Replaceable_Cap return Rose.Capabilities.Capability;
    --  The cap of the Replaceable interface, once it is attached.

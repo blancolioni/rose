@@ -7,7 +7,8 @@
 # input, which passes ps2's keys on to vga-console, with its new version;
 # the clock with its new version, which carries the time on; dns with its
 # new version, which takes over its name servers' endpoints; virtio_net
-# with its new version, which takes over the network card; and
+# with its new version, which takes over the network card; net with its
+# new version, which takes over its address and endpoints; and
 # null_stream, observe and http, each with its new version, which takes
 # over its objects: the null stream, the observers it gave out, and the
 # schemes and URLs it made. test-update-persistent is the same test of
@@ -28,7 +29,7 @@
 #      the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
 #      The update has to complete, and the kernel's log has to show new
-#      versions of vga-console, ps2, input, clock, dns, virtio_net,
+#      versions of vga-console, ps2, input, clock, dns, virtio_net, net,
 #      null_stream, observe and http taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
@@ -39,13 +40,15 @@
 #      and a command typed after cat has to be drawn. Then uptime has to
 #      say more than it did before the checkpoint, which the new version
 #      of clock carries on from, the gateway has to answer pings through
-#      the new version of virtio_net, and names have to be looked up by
-#      the new version of dns, on the endpoints it took over. The new
-#      version of observe has to give the system's totals, and the
-#      session's processes to petal's observer, which it took over;
-#      reading //system/null has to give the new version of null_stream's
-#      end of file; and the URL has to be copied again, through the scheme
-#      and the URL's object that the new version of http took over.
+#      the new versions of virtio_net and net, and names have to be
+#      looked up by the new version of dns, on the endpoints that it and
+#      net took over. The new version of observe has to give the system's
+#      totals, and the session's processes to petal's observer, which it
+#      took over; reading //system/null has to give the new version of
+#      null_stream's end of file; and the URL has to be copied again,
+#      through the scheme and the URL's object that the new version of
+#      http took over, over a connection that the new version of net
+#      opens.
 #
 # It takes about fifteen minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -133,7 +136,7 @@ grep -q "update complete" "$WORK/console-update" \
     || fail "the update did not complete"
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2 input clock dns virtio_net null_stream observe http; do
+for name in vga-console ps2 input clock dns virtio_net net null_stream observe http; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -176,16 +179,18 @@ echo "uptime says $up_after seconds, and said $up_before before"
 [ "$up_after" -gt "$up_before" ] \
     || fail "uptime did not go on from $up_before: it says $up_after"
 
-# The new virtio_net carries the frames: QEMU's gateway answers echoes.
+# The new virtio_net carries the frames, and the new net keeps its
+# address: QEMU's gateway answers echoes.
 type_text "ping -c 2 10.0.2.2
 "
 wait_for "^2 sent, 2 received" 60 \
-    || fail "the gateway didn't answer pings through the new virtio_net"
+    || fail "the gateway didn't answer pings through the new virtio_net and net"
 
-# The new dns looks names up on the endpoints that it took over: its
-# cache started empty. Whether example.org answers echoes through QEMU
-# depends on the machine that runs it, so only the lookup is required,
-# as in test-boot: ping runs, and counts what it sent.
+# The new dns looks names up on the endpoints that it took over, which
+# the new net reopened: its cache started empty. Whether example.org
+# answers echoes through QEMU depends on the machine that runs it, so
+# only the lookup is required, as in test-boot: ping runs, and counts
+# what it sent.
 type_text "ping -c 1 example.org
 "
 wait_for "^1 sent, " 60 || fail "the new dns didn't resolve example.org"
@@ -242,6 +247,6 @@ wait_for "^Hello from the http fixture\." 60 \
     || fail "the new http didn't copy the URL"
 
 stop_qemu
-echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, null_stream, observe and http, which still work"
+echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, net, null_stream, observe and http, which still work"
 rm -rf "$WORK"
 exit 0

@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-11
-- **Amended by:** #878, where a deferred call's buffer moves to the new version with its reply cap (sections 4 and 6)
+- **Amended by:** #878, where a deferred call's buffer moves to the new version with its reply cap (sections 4 and 6); and by #1262, where the state carries the old version's endpoints, and the new version registers those it lacks, and the new version's signal caps follow it to the object id it takes (sections 6 and 9)
 - **Related:** #824 (this decision), #825 (userland cap sets), #831 (directory, auth and the user server), #830 (the update boot replaces servers), #116 (derivation records), #234 (four caps an invocation), [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0008](0008-install-boot-and-pager-path.md) (install boot and pager path), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0031](0031-updating-an-installation.md) (updating an installation), #881 (saved state, section 10)
 
 ## Context
@@ -77,7 +77,7 @@ No checkpoint starts while a handover is in progress, and no handover starts whi
 
 When the new version's launch call has completed, the caller commits the replacement (`Replacement.Commit`), and mem makes the switch:
 
-1. **The kernel swaps the two processes' object ids, and gives the new version the old version's endpoint table.** The new version now answers the old version's object id, with each of the old version's endpoints at the same index, so that every client's cap names the same endpoint id and identifier as before. The kernel moves the new version's own caps to its endpoints, and its endpoints that the old version didn't have, to the indices they now have. The swap fails, with nothing changed, if the new version lacks one of the old version's endpoints. The old version takes the new one's launch-time object id, and is retired: calls to it fail until mem ends it. This is mem's kernel operation, and it is the only part that needs the kernel (#862). Amended by #878: the swap also moves the buffers of the old version's deferred calls, below.
+1. **The kernel swaps the two processes' object ids, and gives the new version the old version's endpoint table.** The new version now answers the old version's object id, with each of the old version's endpoints at the same index, so that every client's cap names the same endpoint id and identifier as before. The kernel moves the new version's own caps to its endpoints, and its endpoints that the old version didn't have, to the indices they now have. Amended by #1262: its signal caps, which name its object id, name the one that it takes too. The swap fails, with nothing changed, if the new version lacks one of the old version's endpoints. The old version takes the new one's launch-time object id, and is retired: calls to it fail until mem ends it. This is mem's kernel operation, and it is the only part that needs the kernel (#862). Amended by #878: the swap also moves the buffers of the old version's deferred calls, below.
 2. **Mem swaps its own records** of the two processes: the object id, the kernel process cap, and its own caps for the process, whose identifier comes from the object id. The kernel gives the new version's caps to mem the identifier of the object id it takes, in the swap. Mem then calls the store's **`Process_Banks.Hand_Over (Old, New)`**. The store swaps the two banks' owners, so that each bank stays with the process that uses it, and moves every sub-bank of the old bank, with its subtree and its charges, under the new bank.
 3. **The kernel releases the held calls,** which now reach the new version.
 4. **Mem ends the old version** as it ends any process. Its bank, which now holds only the old version's own storage, is destroyed.
@@ -106,7 +106,7 @@ The processes that the old version launched, such as the directory server's file
 - **The children don't notice.** Their own banks, owners and dependents (#448) are unchanged, and so are mem's records of them, which are keyed by their object ids.
 - **It covers banks that aren't processes'.** Auth makes each user's bank a sub-bank of its own (#450), and those move too.
 
-The new version's `Rose.Server` reattaches its objects to the identifiers it has been given, which the state records. The new version can also create endpoints that the old one didn't have, for operations that the new release adds (ADR 0031, section 2). A client finds them by asking for the newer interface, which descends from the old one, and keeps using the old one if it doesn't.
+The new version's `Rose.Server` reattaches its objects to the identifiers it has been given, which the state records. Amended by #1262: the state also lists the endpoints that the old version registered, and `Rose.Replacement.Attach` registers each one that the new version hasn't. A server registers an interface's endpoints when it attaches its first object of that interface, so a server whose objects come and go, such as `net`, may have registered endpoints that the new version, with only the live objects, would never register. The new version can also create endpoints that the old one didn't have, for operations that the new release adds (ADR 0031, section 2). A client finds them by asking for the newer interface, which descends from the old one, and keeps using the old one if it doesn't.
 
 Caps that clients hold, including caps derived from the old version's (#116), name the object id, endpoint and identifier, not the process, so they reach the new version with nothing changed.
 
@@ -136,7 +136,7 @@ The update test (ADR 0031, section 6) replaces `file`, whose open files have to 
 - **It is a command,** `Rose.Core.File`, with the `Replaceable` aspect. The directory launches each file with `Launch_Command` and the command's generated client (idle#103), so the caller has the new process's command endpoint for `Allow`, and the launch call can carry `Previous`.
 - **Each file runs in a bank of its own,** below the directory's. The new version is launched against the same bank, which deleting the entry destroys.
 - **Its state** is the contents of the file and of its version, and the version, readers and writers that are open, each with its identifier, and a reader with its position.
-- **A new version has every endpoint that the old one had,** whether or not it has a version, a reader or a writer open: it attaches one of each that it never gives out, as `Rose.Replacement` attaches a state reader. Otherwise the kernel refuses the swap.
+- **A new version has every endpoint that the old one had,** whether or not it has a version, a reader or a writer open: it attaches one of each that it never gives out, as `Rose.Replacement` attaches a state reader. Otherwise the kernel refuses the swap. Since #1262, `Rose.Replacement` registers the old version's endpoints itself, so this is no longer needed.
 
 ### 10. A saved state, of which a handover is a case
 

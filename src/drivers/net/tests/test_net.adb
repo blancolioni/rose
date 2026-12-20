@@ -181,6 +181,7 @@ procedure Test_Net is
    procedure Test_Link;
    procedure Test_Loopback;
    procedure Test_Pings;
+   procedure Test_State;
    procedure Test_TCP;
    procedure Test_UDP;
 
@@ -2646,6 +2647,143 @@ procedure Test_Net is
              not Started and then P.Next_Deadline = Time'Last);
    end Test_Pings;
 
+   ----------------
+   -- Test_State --
+   ----------------
+
+   procedure Test_State is
+
+      --  What a new version of net takes over from the old one (#1262).
+
+      use Ada.Streams;
+
+      type Memory_Stream is new Root_Stream_Type with
+         record
+            Data : Stream_Element_Array (1 .. 1024) := (others => 0);
+            Last : Stream_Element_Offset := 0;
+            Next : Stream_Element_Offset := 1;
+         end record;
+
+      overriding procedure Read
+        (Stream : in out Memory_Stream;
+         Item   : out Stream_Element_Array;
+         Last   : out Stream_Element_Offset);
+
+      overriding procedure Write
+        (Stream : in out Memory_Stream;
+         Item   : Stream_Element_Array);
+
+      Device : aliased Recorder;
+      L      : aliased Net.Links.Link (Device'Access);
+      D      : Net.Datagrams.Endpoints (L'Access);
+      T      : Net.Connections.Connections (L'Access);
+      Old    : aliased Net.DHCP_Clients.Client (L'Access);
+      Taken  : aliased Net.DHCP_Clients.Client (L'Access);
+      Saved  : aliased Memory_Stream;
+
+      Next_Xid : Unsigned_32 := 16#2000#;
+
+      function Random return Unsigned_32;
+
+      ------------
+      -- Random --
+      ------------
+
+      function Random return Unsigned_32 is
+      begin
+         Next_Xid := Next_Xid + 1;
+         return Next_Xid;
+      end Random;
+
+      ----------
+      -- Read --
+      ----------
+
+      overriding procedure Read
+        (Stream : in out Memory_Stream;
+         Item   : out Stream_Element_Array;
+         Last   : out Stream_Element_Offset)
+      is
+         Count : constant Stream_Element_Offset :=
+           Stream_Element_Offset'Min
+             (Item'Length, Stream.Last - Stream.Next + 1);
+      begin
+         Item (Item'First .. Item'First + Count - 1) :=
+           Stream.Data (Stream.Next .. Stream.Next + Count - 1);
+         Stream.Next := Stream.Next + Count;
+         Last := Item'First + Count - 1;
+      end Read;
+
+      -----------
+      -- Write --
+      -----------
+
+      overriding procedure Write
+        (Stream : in out Memory_Stream;
+         Item   : Stream_Element_Array)
+      is
+      begin
+         Stream.Data (Stream.Last + 1 .. Stream.Last + Item'Length) := Item;
+         Stream.Last := Stream.Last + Item'Length;
+      end Write;
+
+      Endpoint : Net.Datagrams.Endpoint_Id;
+      Listener : Net.Connections.Listener_Id;
+      Buffer   : Octets (1 .. 16);
+      Last     : Index;
+      Got      : Net.Connections.Receive_Result;
+
+   begin
+      L.Start (Our_MAC);
+      D.Start;
+      D.Set_Port_Receiver (68, Old'Unchecked_Access);
+      T.Start (Random'Unrestricted_Access);
+
+      --  The DHCP client carries on where the old one was.
+
+      Old.Start (0, Random'Unrestricted_Access);
+      Old.Write_State (Saved'Access);
+      Taken.Read_State (Random'Unrestricted_Access, Saved'Access);
+      Check ("a DHCP client takes over where the old one was",
+             Taken.Current_State = Net.DHCP_Clients.Selecting
+             and then Taken.Next_Deadline = Old.Next_Deadline
+             and then Taken.Name_Server_Count = Old.Name_Server_Count
+             and then Saved.Next = Saved.Last + 1);
+
+      --  A datagram endpoint opens at its old index and port.
+
+      D.Reopen (3, Gateway_IP, 53, 50_000);
+      Check ("an endpoint reopens at its index and port",
+             D.Is_Open (3) and then D.Local_Port (3) = 50_000);
+      D.Open (Gateway_IP, 53, 0, Endpoint);
+      Check ("a new endpoint takes another index and port",
+             Endpoint /= 3 and then Endpoint /= Net.Datagrams.No_Endpoint
+             and then D.Local_Port (Endpoint) /= 50_000);
+
+      --  A listener listens at its old index.
+
+      T.Listen_At (2, 8080);
+      Check ("a listener listens at its index", T.Is_Listening (2));
+      T.Listen (8080, Listener);
+      Check ("its port is taken",
+             Listener = Net.Connections.No_Listener);
+
+      --  A connection is reset, as at a restore, and its held calls
+      --  are told.
+
+      T.Clear_Changed;
+      T.Add_Aborted (5, Gateway_IP, 80, 49_999);
+      T.Receive (0, 5, Buffer, Last, Got);
+      Check ("an aborted connection is owned, closed and reset",
+             T.Is_Owned (5)
+             and then T.State (5) = Net.Connections.Closed
+             and then T.Failure (5) = Net.Connections.Reset
+             and then T.Local_Port (5) = 49_999
+             and then T.Remote_Port (5) = 80
+             and then Got = Net.Connections.Failed);
+      Check ("an aborted connection has changed", T.Has_Changed);
+   end Test_State;
+
    --------------
    -- Test_TCP --
    --------------
@@ -2966,6 +3104,7 @@ begin
    Test_Connections;
    Test_DHCP;
    Test_DHCP_Client;
+   Test_State;
 
    Ada.Text_IO.Put_Line
      (Natural'Image (Checks - Failures) & " of" & Natural'Image (Checks)

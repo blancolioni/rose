@@ -236,6 +236,32 @@ package body Net.DHCP_Clients is
       return (if Item.Current = Stopped then Time'Last else Item.Deadline);
    end Next_Deadline;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Item   : in out Client;
+      Random : not null Random_Function;
+      Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Item.Random := Random;
+      State'Read (Stream, Item.Current);
+      Interfaces.Unsigned_32'Read (Stream, Item.Xid);
+      Time'Read (Stream, Item.Deadline);
+      Time'Read (Stream, Item.Wait);
+      Natural'Read (Stream, Item.Requests);
+      IPv4_Address'Read (Stream, Item.Offered);
+      IPv4_Address'Read (Stream, Item.Offer_Server);
+      IPv4_Address'Read (Stream, Item.Lease_Server);
+      Time'Read (Stream, Item.Renew_At);
+      Time'Read (Stream, Item.Rebind_At);
+      Time'Read (Stream, Item.Expire_At);
+      Net.DHCP.Address_Array'Read (Stream, Item.Name_Servers);
+      Natural'Read (Stream, Item.Name_Count);
+   end Read_State;
+
    ----------------------
    -- Receive_Datagram --
    ----------------------
@@ -545,5 +571,29 @@ package body Net.DHCP_Clients is
             end if;
       end case;
    end Tick;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Item   : Client;
+      Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      State'Write (Stream, Item.Current);
+      Interfaces.Unsigned_32'Write (Stream, Item.Xid);
+      Time'Write (Stream, Item.Deadline);
+      Time'Write (Stream, Item.Wait);
+      Natural'Write (Stream, Item.Requests);
+      IPv4_Address'Write (Stream, Item.Offered);
+      IPv4_Address'Write (Stream, Item.Offer_Server);
+      IPv4_Address'Write (Stream, Item.Lease_Server);
+      Time'Write (Stream, Item.Renew_At);
+      Time'Write (Stream, Item.Rebind_At);
+      Time'Write (Stream, Item.Expire_At);
+      Net.DHCP.Address_Array'Write (Stream, Item.Name_Servers);
+      Natural'Write (Stream, Item.Name_Count);
+   end Write_State;
 
 end Net.DHCP_Clients;

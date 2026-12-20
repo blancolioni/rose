@@ -100,6 +100,17 @@ package Net.Datagrams is
    --  (ADR 0007, section 9). Endpoint is No_Endpoint if there are
    --  Max_Endpoints already.
 
+   procedure Reopen
+     (Item        : in out Endpoints;
+      Endpoint    : Valid_Endpoint_Id;
+      Remote      : IPv4_Address;
+      Remote_Port : Port_Number;
+      Local_Port  : Port_Number)
+     with Pre => not Is_Open (Item, Endpoint) and then Remote_Port /= 0;
+   --  Open Endpoint for Remote and Remote_Port, from Local_Port: a new
+   --  version of net takes over the endpoints that the old one had open,
+   --  with their indices and ports (#1262). Nothing is queued on it.
+
    procedure Close
      (Item     : in out Endpoints;
       Endpoint : Valid_Endpoint_Id);

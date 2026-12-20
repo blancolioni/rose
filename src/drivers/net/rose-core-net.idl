@@ -1,0 +1,36 @@
+command Rose.Core.Net : Caps.Cap_Set_Service
+  with Summary     => "The network stack.",
+       Description => """
+          Net serves Network.Stack (ADR 0007, #296): the network, as
+          Full_Access, Remote_Hosts and Local_Ports, its Configuration
+          and its Status, on the card's Devices.Network_Device. The
+          install launches it once, as a persistent process.
+
+          Its install caps are in fixed slots (src/drivers/net/src/
+          net-server.ads): the caps of net.driver, then the card's
+          Network_Device and the console, which the install gives for
+          requires_network_device. An update keeps them for the new
+          version (#1094), so a new version uses the same slots, and
+          can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, ADR 0007 section 8, #1262). Its state is the
+          identifiers of its objects, with the address, port or network
+          that each one names; its address, its name servers and its
+          DHCP lease; its datagram endpoints, with their ports and the
+          caps of their holders' signals; its listeners; and the
+          connections that it has given out. As at a restore, the
+          neighbours, the echoes and the queued datagrams are gone, and
+          the connections are reset, so that their held calls fail; the
+          held Echo and Connect calls start again. Cap_Set_Service is
+          its argument, which the handover passes on (#901), so a new
+          version is launched with Previous alone.
+          """,
+       Server      => Net_Server.Start_Server,
+       Replaceable => Net_Server
+is
+   Stack   : out Network.Stack
+     with Help => "the network stack";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Net;
