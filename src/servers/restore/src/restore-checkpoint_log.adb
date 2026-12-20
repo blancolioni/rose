@@ -53,6 +53,7 @@ package body Restore.Checkpoint_Log is
          Interface_Major : Rose.Words.Word_16 := 0;
          Interface_Minor : Rose.Words.Word_16 := 0;
          Interface_Level : Rose.Words.Word_32 := 0;
+         Architecture    : Rose.Words.Word_32 := 0;
       end record;
 
    Last_Summary : Entry_Summary;
@@ -174,6 +175,16 @@ package body Restore.Checkpoint_Log is
    --  Report that the entry at Location, whose kernel tables are in
    --  Kernel_Header, was written with interfaces that this boot set
    --  doesn't have, and count it as refused.
+
+   procedure Refuse_Architecture
+     (Location     : Rose.Words.Word_64;
+      Architecture : Rose.Words.Word_32);
+   --  Report that the entry at Location was written for Architecture,
+   --  which isn't this one, and count it as refused (ADR 0069, decision
+   --  6; #1768).
+
+   procedure Put_Architecture (Architecture : Rose.Words.Word_32);
+   --  Print Architecture's name.
 
    -----------------
    -- Check_Entry --
@@ -338,6 +349,8 @@ package body Restore.Checkpoint_Log is
          Last_Summary.Interface_Major := Kernel_Header.Interface_Major;
          Last_Summary.Interface_Minor := Kernel_Header.Interface_Minor;
          Last_Summary.Interface_Level := Kernel_Header.Interface_Level;
+         Last_Summary.Architecture :=
+           Rose.Checkpoints.Written_For (Kernel_Header);
       end if;
 
       if Kernel_Header.Version /= Rose.Checkpoints.Kernel_Table_Version then
@@ -356,6 +369,14 @@ package body Restore.Checkpoint_Log is
                Rose.Console_IO.New_Line;
             end if;
          end;
+         return False;
+      end if;
+
+      if Rose.Checkpoints.Written_For (Kernel_Header)
+        /= Rose.Checkpoints.This_Architecture
+      then
+         Refuse_Architecture
+           (Location, Rose.Checkpoints.Written_For (Kernel_Header));
          return False;
       end if;
 
@@ -827,6 +848,23 @@ package body Restore.Checkpoint_Log is
                            and then Kernel_Header.Interface_Hash = Hash));
    end Interfaces_Readable;
 
+   ----------------------
+   -- Put_Architecture --
+   ----------------------
+
+   procedure Put_Architecture (Architecture : Rose.Words.Word_32) is
+   begin
+      case Architecture is
+         when Rose.Checkpoints.Architecture_I686 =>
+            Rose.Console_IO.Put ("i686");
+         when Rose.Checkpoints.Architecture_X86_64 =>
+            Rose.Console_IO.Put ("x86_64");
+         when others =>
+            Rose.Console_IO.Put ("machine ");
+            Rose.Console_IO.Put (Architecture);
+      end case;
+   end Put_Architecture;
+
    --------------------
    -- Put_Last_Entry --
    --------------------
@@ -842,6 +880,8 @@ package body Restore.Checkpoint_Log is
       Rose.Console_IO.Put (": kernel tables version ");
       Rose.Console_IO.Put (Natural (Last_Summary.Version));
       if Last_Summary.Version = Rose.Checkpoints.Kernel_Table_Version then
+         Rose.Console_IO.Put (" for ");
+         Put_Architecture (Last_Summary.Architecture);
          Rose.Console_IO.Put (", interfaces ");
          Rose.Console_IO.Put (Natural (Last_Summary.Interface_Major));
          Rose.Console_IO.Put (".");
@@ -851,6 +891,25 @@ package body Restore.Checkpoint_Log is
       end if;
       Rose.Console_IO.New_Line;
    end Put_Last_Entry;
+
+   -------------------------
+   -- Refuse_Architecture --
+   -------------------------
+
+   procedure Refuse_Architecture
+     (Location     : Rose.Words.Word_64;
+      Architecture : Rose.Words.Word_32)
+   is
+   begin
+      Refused_Count := Refused_Count + 1;
+      Rose.Console_IO.Put ("restore: log: entry at ");
+      Rose.Console_IO.Put (Natural (Location));
+      Rose.Console_IO.Put (": written for ");
+      Put_Architecture (Architecture);
+      Rose.Console_IO.Put ("; this boot set is for ");
+      Put_Architecture (Rose.Checkpoints.This_Architecture);
+      Rose.Console_IO.New_Line;
+   end Refuse_Architecture;
 
    -----------------------
    -- Refuse_Interfaces --
