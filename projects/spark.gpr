@@ -52,6 +52,7 @@ project Spark is
       "rose-command_line.adb",
       "rose-command_line-items.ads",
       "rose-command_line-items.adb",
+      "elf-headers.ads",
       "elf-segments.ads",
       "elf-segments.adb",
       "rose-devices.ads",

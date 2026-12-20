@@ -9,20 +9,31 @@ with Rose.Interfaces.Processes.Segment;
 with Rose.Interfaces.Storage.Region.Client;
 with Rose.Trace;
 
+with Elf.Headers;
 with Elf.Segments;
 
 package body Elf.Loader is
 
    Read_Buffer    : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size);
-   Header_Buffer  : Elf.Segments.Program_Header_Array
+   type Elf32_Header_Array is
+     array (Positive range <>) of Rose.Formats.ELF.Elf32_Program_Header;
+   type Elf64_Header_Array is
+     array (Positive range <>) of Rose.Formats.ELF.Elf64_Program_Header;
+
+   Headers_32     : Elf32_Header_Array
+     (1 .. Elf.Segments.Max_Program_Headers);
+   Headers_64     : Elf64_Header_Array
+     (1 .. Elf.Segments.Max_Program_Headers);
+   Entry_Buffer   : Elf.Segments.Entry_Array
      (1 .. Elf.Segments.Max_Program_Headers);
    Segment_Buffer : Elf.Segments.Segment_List;
    Copy_Buffer    : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size);
-   --  A page of the image, its program headers, and the segments they
-   --  describe, here rather than on the stack, which is a page in the
-   --  boot servers (#1004). Elf loads one program at a time.
+   --  A page of the image, its program headers as the image has them and
+   --  in one form for either class, and the segments they describe, here
+   --  rather than on the stack, which is a page in the boot servers
+   --  (#1004). Elf loads one program at a time.
 
    use Rose.Interfaces.Storage.Region.Client;
    use Rose.Interfaces.Storage.Region_Access.Client;
@@ -66,21 +77,17 @@ package body Elf.Loader is
       Item   : System.Address;
       Size   : System.Storage_Elements.Storage_Count);
 
-   procedure Read_Header
-     (Region : Region_Access_Client;
-      Base   : Rose.Objects.Object_Id;
-      Header : out Rose.Formats.ELF.Elf32_Header);
-
    procedure Scan_Program_Headers
      (Bank      : Bank_Client;
       Region     : Region_Access_Client;
       Base       : Rose.Objects.Object_Id;
       Process    : Process_Client;
-      Header     : Rose.Formats.ELF.Elf32_Header;
+      Info       : Elf.Headers.Header_Info;
       Image_Size : Rose.Words.Word_64;
       Success    : out Boolean);
    --  Add the segments of the image to Process.  The headers are not
-   --  trusted: Success is False if they are not valid (see Elf.Segments).
+   --  trusted: Success is False if they are not valid (see Elf.Segments),
+   --  or if the entry point is not in an executable segment.
 
    procedure Process_Program_Header
      (Top_Bank    : Bank_Client;
@@ -142,8 +149,11 @@ package body Elf.Loader is
    is
       use type Rose.Objects.Object_Id;
       use type Rose.Words.Word_64;
-      use type Rose.Formats.ELF.E_Machines;
-      Header      : Rose.Formats.ELF.Elf32_Header;
+      use type System.Storage_Elements.Storage_Offset;
+      Header_32   : Rose.Formats.ELF.Elf32_Header;
+      Header_64   : Rose.Formats.ELF.Elf64_Header;
+      Info        : Elf.Headers.Header_Info;
+      Valid       : Boolean;
       Base, Bound : Rose.Objects.Object_Id;
       Image_Size  : Rose.Words.Word_64;
    begin
@@ -168,28 +178,57 @@ package body Elf.Loader is
          return;
       end if;
 
-      Read_Header (Image, Base, Header);
+      --  The identification says the class, which says how the rest of
+      --  the file header is laid out (#1763).
+
+      Read (Image, Base, 0,
+            Header_32'Address, Header_32'Size / System.Storage_Unit);
+
+      if Rose.Formats.ELF.Class_Of (Header_32.E_Ident)
+        = Rose.Formats.ELF.ELFCLASS64
+      then
+         if Image_Size
+           < Rose.Formats.ELF.Elf64_Header'Size / System.Storage_Unit
+         then
+            Rose.Console_IO.Put_Line ("elf: image is too small");
+            Success := False;
+            return;
+         end if;
+
+         Read (Image, Base, 0,
+               Header_64'Address, Header_64'Size / System.Storage_Unit);
+         Valid := Rose.Formats.ELF.Valid (Header_64);
+         Info := Elf.Headers.To_Info (Header_64);
+      else
+         Valid := Rose.Formats.ELF.Valid (Header_32);
+         Info := Elf.Headers.To_Info (Header_32);
+      end if;
+
       Rose.Trace.Event ("header read");
-      if not Rose.Formats.ELF.Valid (Header)
-        or else not Elf.Segments.Table_Fits (Header, Image_Size)
+      if not Valid
+        or else not Elf.Segments.Table_Fits (Info, Image_Size)
       then
          Rose.Console_IO.Put_Line ("elf: invalid header");
          Success := False;
          return;
       end if;
 
-      if Header.E_Machine /= Rose.Formats.ELF.This_Machine then
+      if not Elf.Headers.For_This_Machine (Info) then
          Rose.Console_IO.Put_Line ("elf: image is for another machine");
          Success := False;
          return;
       end if;
 
-      Start := Rose.Words.Word (Header.E_Entry);
       Scan_Program_Headers
-        (Bank, Image, Base, Process, Header, Image_Size, Success);
+        (Bank, Image, Base, Process, Info, Image_Size, Success);
       if not Success then
          return;
       end if;
+
+      --  The entry point is in an executable segment, which is below the
+      --  stack (Scan_Program_Headers), so it fits in a Word.
+
+      Start := Rose.Words.Word (Info.Entry_Point);
       Rose.Trace.Event ("segments added");
 
       --  The stack and the heap belong to the process: mem releases them
@@ -402,21 +441,6 @@ package body Elf.Loader is
       end loop;
    end Read;
 
-   -----------------
-   -- Read_Header --
-   -----------------
-
-   procedure Read_Header
-     (Region : Region_Access_Client;
-      Base   : Rose.Objects.Object_Id;
-      Header : out Rose.Formats.ELF.Elf32_Header)
-   is
-      use System.Storage_Elements;
-   begin
-      Read (Region, Base, 0,
-            Header'Address, Header'Size / System.Storage_Unit);
-   end Read_Header;
-
    --------------------------
    -- Scan_Program_Headers --
    --------------------------
@@ -426,27 +450,58 @@ package body Elf.Loader is
       Region     : Region_Access_Client;
       Base       : Rose.Objects.Object_Id;
       Process    : Process_Client;
-      Header     : Rose.Formats.ELF.Elf32_Header;
+      Info       : Elf.Headers.Header_Info;
       Image_Size : Rose.Words.Word_64;
       Success    : out Boolean)
    is
       use System.Storage_Elements;
-      PH_Count : constant Natural := Natural (Header.E_Phnum);
+      PH_Count : constant Natural := Info.Table_Count;
       --  At most Elf.Segments.Max_Program_Headers, by Table_Fits.
-      PHs      : Elf.Segments.Program_Header_Array renames
-                   Header_Buffer (1 .. PH_Count);
+      Entries  : Elf.Segments.Entry_Array renames
+                   Entry_Buffer (1 .. PH_Count);
       List     : Elf.Segments.Segment_List renames Segment_Buffer;
    begin
-      Read
-        (Region => Region,
-         Base   => Base,
-         Offset => Storage_Count (Header.E_Phoff),
-         Item   => PHs'Address,
-         Size   => PHs'Size / System.Storage_Unit);
+      if Info.Class = Rose.Formats.ELF.ELFCLASS64 then
+         declare
+            PHs : Elf64_Header_Array renames Headers_64 (1 .. PH_Count);
+         begin
+            Read
+              (Region => Region,
+               Base   => Base,
+               Offset => Storage_Count (Info.Table_Offset),
+               Item   => PHs'Address,
+               Size   => PHs'Size / System.Storage_Unit);
+            for I in PHs'Range loop
+               Entries (I) := Elf.Headers.To_Entry (PHs (I));
+            end loop;
+         end;
+      else
+         declare
+            PHs : Elf32_Header_Array renames Headers_32 (1 .. PH_Count);
+         begin
+            Read
+              (Region => Region,
+               Base   => Base,
+               Offset => Storage_Count (Info.Table_Offset),
+               Item   => PHs'Address,
+               Size   => PHs'Size / System.Storage_Unit);
+            for I in PHs'Range loop
+               Entries (I) := Elf.Headers.To_Entry (PHs (I));
+            end loop;
+         end;
+      end if;
 
-      Elf.Segments.Describe (PHs, Image_Size, Stack_Base, List, Success);
+      Elf.Segments.Describe
+        (Entries, Image_Size, Stack_Base, List, Success);
       if not Success then
          Rose.Console_IO.Put_Line ("elf: invalid program headers");
+         return;
+      end if;
+
+      if not Elf.Segments.Contains (List, Info.Entry_Point) then
+         Rose.Console_IO.Put_Line
+           ("elf: the entry point is not in an executable segment");
+         Success := False;
          return;
       end if;
 

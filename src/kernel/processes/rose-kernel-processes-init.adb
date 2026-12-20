@@ -482,10 +482,16 @@ package body Rose.Kernel.Processes.Init is
             Rose.Kernel.Panic.Panic ("boot module: not an ELF image");
          end if;
 
-         if Machine (Image) /= This_Machine then
+         if Machine (Image) /= This_Machine
+           or else Class (Image) /= This_Class
+         then
             Rose.Kernel.Panic.Panic
               ("boot module: for another machine: ",
                Rose.Words.Word (Machine (Image)));
+         end if;
+
+         if not Fits (Image) then
+            Rose.Kernel.Panic.Panic ("boot module: not below 4 GB");
          end if;
 
          --  a page directory, a stack page and its page table, and a

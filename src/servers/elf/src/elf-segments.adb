@@ -4,22 +4,12 @@ is
 
    use type Rose.Formats.ELF.Program_Header_Type;
 
-   function To_Segment
-     (Header : Rose.Formats.ELF.Elf32_Program_Header) return Segment
-   is (File_Offset     => Header.P_Offset,
-       File_Size       => Header.P_FileSz,
-       Virtual_Address => Header.P_VAddr,
-       Memory_Size     => Header.P_MemSz,
-       Readable        => (Header.P_Flags and 4) = 4,
-       Writable        => (Header.P_Flags and 2) = 2,
-       Executable      => (Header.P_Flags and 1) = 1);
-
    --------------
    -- Describe --
    --------------
 
    procedure Describe
-     (Headers    : Program_Header_Array;
+     (Entries    : Entry_Array;
       Image_Size : Rose.Words.Word_64;
       Limit      : Rose.Words.Word_64;
       List       : out Segment_List;
@@ -29,17 +19,19 @@ is
       List := (Count => 0, Items => (others => (others => <>)));
       Success := False;
 
-      for I in Headers'Range loop
-         pragma Loop_Invariant (List.Count <= I - Headers'First);
+      for I in Entries'Range loop
+         pragma Loop_Invariant (List.Count <= I - Entries'First);
          pragma Loop_Invariant (Valid (List, Image_Size, Limit));
 
-         if Headers (I).P_Type = Rose.Formats.ELF.PT_LOAD then
+         if Entries (I).Segment_Type = Rose.Formats.ELF.PT_LOAD then
+            if not Valid_Entry (Entries (I), Image_Size, Limit) then
+               return;
+            end if;
+
             declare
-               Item : constant Segment := To_Segment (Headers (I));
+               Item : constant Segment := To_Segment (Entries (I));
             begin
-               if not Valid (Item, Image_Size, Limit) then
-                  return;
-               end if;
+               pragma Assert (Valid (Item, Image_Size, Limit));
 
                for J in 1 .. List.Count loop
                   pragma Loop_Invariant
