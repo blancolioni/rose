@@ -1,0 +1,67 @@
+#!/bin/sh
+# Check that the invocation record offsets in src/asm/ARCH/mp.s match the
+# layout of Rose.Invocation.Invocation_Record (#189, ADR 0069 decision 4).
+#
+# mp.s copies the record in and out of the kernel by its own constants
+# (INVOKE_HEADER_WORDS, INVOKE_DATA, INVOKE_CAPS, INVOKE_BUFFER), and the
+# record's layout follows the machine's word and address. This compiles a
+# unit that compares the two, so that a change to either that the other
+# doesn't follow stops the build.
+#
+# Usage: check-invocation-offsets ARCH [GCC-SWITCH...]
+# The switches are the kernel's target switches, such as -m32. The src/asm
+# Makefile runs it before it assembles mp.s.
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+arch=$1
+shift
+mp=$root/src/asm/$arch/mp.s
+
+get() {
+    sed -n "s/^\.set $1, *\([0-9][0-9]*\).*/\1/p" "$mp"
+}
+
+header=$(get INVOKE_HEADER_WORDS)
+data=$(get INVOKE_DATA)
+caps=$(get INVOKE_CAPS)
+buffer=$(get INVOKE_BUFFER)
+
+if [ -z "$header" ] || [ -z "$data" ] || [ -z "$caps" ] || [ -z "$buffer" ]
+then
+    echo "check-invocation-offsets: $mp doesn't set INVOKE_HEADER_WORDS," \
+         "INVOKE_DATA, INVOKE_CAPS and INVOKE_BUFFER" >&2
+    exit 1
+fi
+
+dir=$root/build/$arch/invocation-check
+rm -rf "$dir"
+mkdir -p "$dir"
+
+cat > "$dir/invocation_offsets_check.adb" <<ADA
+with Rose.Invocation; use Rose.Invocation;
+
+procedure Invocation_Offsets_Check is
+   pragma Compile_Time_Error
+     ($header * Word_Bytes /= Data_Offset,
+      "mp.s: INVOKE_HEADER_WORDS words are not the header");
+   pragma Compile_Time_Error
+     ($data /= Data_Offset,
+      "mp.s: INVOKE_DATA is not Rose.Invocation.Data_Offset");
+   pragma Compile_Time_Error
+     ($caps /= Caps_Offset,
+      "mp.s: INVOKE_CAPS is not Rose.Invocation.Caps_Offset");
+   pragma Compile_Time_Error
+     ($buffer /= Buffer_Offset,
+      "mp.s: INVOKE_BUFFER is not Rose.Invocation.Buffer_Offset");
+begin
+   null;
+end Invocation_Offsets_Check;
+ADA
+
+cd "$dir" || exit 1
+gcc -c -gnatc -gnat2022 "$@" --RTS="$root/rts/kernel/build/$arch" \
+    -I"$root/src/base" -I"$root/src/library/capabilities" \
+    invocation_offsets_check.adb
+status=$?
+cd "$root" && rm -rf "$dir"
+exit $status

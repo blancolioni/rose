@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 
 with Rose.Addresses;
+with Rose.Invocation;
 with Rose.Limits;
 with Rose.Objects;
 with Rose.Words;
@@ -142,7 +143,9 @@ package Rose.Checkpoints is
    Max_Saved_Shared    : constant := 8;
 
    Saved_Register_Bytes   : constant := 64;
-   Saved_Invocation_Bytes : constant := 80;
+   Saved_Invocation_Bytes : constant := Rose.Invocation.Record_Bytes;
+   --  A checkpoint belongs to one architecture (ADR 0069 decision 6), and
+   --  saves invocation records in its layout: 80 bytes on i686.
    Saved_FPU_Bytes        : constant := 512;
 
    --  Page range flags.

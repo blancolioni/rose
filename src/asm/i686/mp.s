@@ -30,7 +30,9 @@
 # The invocation record, Rose.Invocation.Invocation_Record (#892). The
 # kernel copies in the first two words and what the control word says was
 # sent, and copies out the six header words and what was sent. The bit
-# positions are fixed by the representation clause of Control_Word.
+# positions are fixed by the representation clause of Control_Word. The
+# offsets below are checked against Rose.Invocation's before this file is
+# assembled (scripts/check-invocation-offsets, #189).
 .set INVOKE_HEADER_WORDS, 6        # Control .. Identifier and Unused
 .set INVOKE_DATA, 24               # Data, Max_Parameter_Words words
 .set INVOKE_CAPS, 56               # Caps, Max_Capabilities words

@@ -123,6 +123,25 @@ is
    type Capability_Words is
      array (Capability_Index) of Rose.Capabilities.Capability;
 
+   --  The invocation record's layout follows the machine (ADR 0069
+   --  decision 4, #189). The header and control word are the same on
+   --  every architecture; the data words are machine words; the caps stay
+   --  32-bit slot numbers; and the buffer's address and length are as wide
+   --  as an address. That makes the record 80 bytes on i686, and 120 on
+   --  x86_64. src/asm/ARCH/mp.s copies the record by these offsets, and
+   --  scripts/check-invocation-offsets checks its copies of them.
+
+   Word_Bytes    : constant := Standard'Word_Size / 8;
+   Address_Bytes : constant := Standard'Address_Size / 8;
+   Data_Offset   : constant := 24;
+   Caps_Offset   : constant := Data_Offset + Max_Parameter_Words * Word_Bytes;
+   Buffer_Offset : constant := Caps_Offset + Max_Capabilities * 4;
+   Record_Bytes  : constant := Buffer_Offset + 2 * Address_Bytes;
+
+   pragma Compile_Time_Error
+     (Word'Size /= 8 * Word_Bytes,
+      "a data word is not the machine's word");
+
    type Control_Word_Header is new Word_8;
 
    type Word_1 is mod 2;
@@ -175,10 +194,10 @@ is
          Buffer_Address : System.Address := System.Null_Address;
          Buffer_Length  : System.Storage_Elements.Storage_Count := 0;
       end record
-     with Size => 20 * 4 * 8;
+     with Size => Record_Bytes * 8;
 
-   --  The layout is fixed, because the kernel, every process and every
-   --  checkpoint share it. The book's diagram,
+   --  The layout is fixed for each architecture, because the kernel, every
+   --  process and every checkpoint share it. The book's diagram,
    --  doc/rose-book/layouts/capabilities.yaml, is checked against it.
 
    for Invocation_Record use
@@ -188,10 +207,14 @@ is
          Reply_Cap      at   8 range  0 .. 31;
          Endpoint       at  12 range  0 .. 63;
          Identifier     at  20 range  0 .. 31;
-         Data           at  24 range  0 .. 8 * 32 - 1;
-         Caps           at  56 range  0 .. 4 * 32 - 1;
-         Buffer_Address at  72 range  0 .. 31;
-         Buffer_Length  at  76 range  0 .. 31;
+         Data           at Data_Offset
+           range 0 .. Max_Parameter_Words * Word_Bytes * 8 - 1;
+         Caps           at Caps_Offset
+           range 0 .. Max_Capabilities * 32 - 1;
+         Buffer_Address at Buffer_Offset
+           range 0 .. Address_Bytes * 8 - 1;
+         Buffer_Length  at Buffer_Offset + Address_Bytes
+           range 0 .. Address_Bytes * 8 - 1;
       end record;
 
    type Invocation_Access is access all Invocation_Record;
