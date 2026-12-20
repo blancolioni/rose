@@ -5,6 +5,8 @@
 #
 # ISO is the install image, images/rose.iso by default. The test:
 #
+#   0. boots the install media on a machine with 32 MB, which the kernel
+#      has to refuse, saying how much memory Rose needs (#1346);
 #   1. installs Rose on a new disk, waits for the install to finish, and
 #      checks that init's derive test (#116) and swap test (#862) passed,
 #      and that hold_pages filled its 96 MiB (#975);
@@ -53,6 +55,24 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 # A password that is nowhere else on the disk, so that the end of the
 # test can look for it there (#1059).
 first_password=k9ojx3wq
+
+# Rose needs Rose.Limits.Min_Memory_MB, 64 MB, and the kernel refuses to
+# boot a machine with less, before it starts anything (#1346).
+echo "Booting the install media with 32 MB, which has to be refused"
+qemu-img create -f raw "$DISK" 1M > /dev/null
+memory=$QEMU_MEMORY
+QEMU_MEMORY=32
+start_qemu -boot d -drive file="$ISO",if=ide,index=1,media=cdrom
+QEMU_MEMORY=$memory
+choose_last_entry
+refusal="Rose needs at least 64 MB of memory, and this machine has 32 MB."
+wait_for_serial "$refusal" 30 \
+    || fail "the kernel did not refuse a machine with 32 MB"
+grep -a -q "Init: Kernel" "$WORK/serial" \
+    && fail "the kernel went on booting a machine with 32 MB"
+echo "$refusal"
+stop_qemu
+cp "$WORK/serial" "$WORK/small-memory-serial"
 
 install_rose "$ISO"
 

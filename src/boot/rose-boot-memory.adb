@@ -1,14 +1,19 @@
 with Rose.Addresses;
+with Rose.Arch;
 with Rose.Boot.Console;
 with Rose.Kernel.Command_Line;
 with Rose.Kernel.Modules;
 with Rose.Kernel.Physical_Memory;
+with Rose.Limits;
 with Rose.Multiboot;
 with Rose.Words;                       use Rose.Words;
 
 package body Rose.Boot.Memory is
 
    Report_Memory_Allocation : constant Boolean := True;
+
+   Available_Bytes : Word_64 := 0;
+   --  The bytes of the available regions of the memory map
 
    procedure Process_Multiboot_Info;
    --  Record the physical memory locations of modules and command line.
@@ -20,6 +25,54 @@ package body Rose.Boot.Memory is
 
    procedure Process_Memory_Map;
    --  Process the multiboot-supplied memory map
+
+   procedure Check_Memory_Size;
+   --  Say how much memory the machine has, and if it is less than
+   --  Rose.Limits.Min_Memory_MB, say so and stop for good (#1346).
+
+   -----------------------
+   -- Check_Memory_Size --
+   -----------------------
+
+   procedure Check_Memory_Size is
+      MB    : constant := 2 ** 20;
+      Bytes : Word_64;
+      Size  : Natural;
+   begin
+      --  The available regions of the memory map, or without one, the
+      --  memory above 1 MB and the first MB. Some of the first MB is
+      --  the BIOS's, so this is rounded up to whole MB: a 64 MB QEMU
+      --  machine has 63.5 MB available.
+
+      if Rose.Multiboot.Have_Memory_Map then
+         Bytes := Available_Bytes;
+      elsif Rose.Multiboot.Have_Physical_Memory_Range then
+         Bytes := 1024 * (Word_64 (Rose.Multiboot.Physical_Memory_High)
+                          + 1024);
+      else
+         Rose.Boot.Console.Put_Line ("Memory: unknown");
+         return;
+      end if;
+
+      Size := Natural ((Bytes + MB - 1) / MB);
+
+      Rose.Boot.Console.Put ("Memory: ");
+      Rose.Boot.Console.Put (Size);
+      Rose.Boot.Console.Put_Line (" MB");
+
+      if Size < Rose.Limits.Min_Memory_MB then
+         Rose.Boot.Console.Enable_Display;
+         Rose.Boot.Console.Put ("Rose needs at least ");
+         Rose.Boot.Console.Put (Natural'(Rose.Limits.Min_Memory_MB));
+         Rose.Boot.Console.Put (" MB of memory, and this machine has ");
+         Rose.Boot.Console.Put (Size);
+         Rose.Boot.Console.Put_Line (" MB.");
+         loop
+            Rose.Arch.Disable_Interrupts;
+            Rose.Arch.Halt;
+         end loop;
+      end if;
+   end Check_Memory_Size;
 
    ----------------------
    -- Configure_Memory --
@@ -36,6 +89,7 @@ package body Rose.Boot.Memory is
         (Base, Bound);
 
       Configure_Physical_Memory;
+      Check_Memory_Size;
    end Configure_Memory;
 
    -------------------------------
@@ -99,6 +153,8 @@ package body Rose.Boot.Memory is
          if not Available then
             return;
          end if;
+
+         Available_Bytes := Available_Bytes + (High - Low);
 
          if Report_Memory_Allocation then
             Rose.Boot.Console.Put ("Allocating ");
