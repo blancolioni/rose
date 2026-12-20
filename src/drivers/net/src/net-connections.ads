@@ -231,6 +231,15 @@ package Net.Connections is
    --  Accept connections to Port. Id is No_Listener if something is
    --  listening on Port already, or there are Max_Listeners.
 
+   procedure Listen_At
+     (Item : in out Connections;
+      Id   : Valid_Listener_Id;
+      Port : Port_Number)
+     with Pre => not Is_Listening (Item, Id) and then Port /= 0;
+   --  Listen on Port with the listener Id: a new version of net takes
+   --  over the listeners that the old one had, with their indices
+   --  (#1262). Nothing is waiting to be accepted.
+
    procedure Stop_Listening
      (Item : in out Connections;
       Now  : Time;
@@ -293,6 +302,18 @@ package Net.Connections is
    --  that have taken too long to close.
 
    procedure Abort_All (Item : in out Connections);
+
+   procedure Add_Aborted
+     (Item        : in out Connections;
+      Id          : Valid_Connection_Id;
+      Remote      : IPv4_Address;
+      Remote_Port : Port_Number;
+      Local_Port  : Port_Number);
+   --  An owned connection Id between Local_Port and Remote's
+   --  Remote_Port, failed with Reset, as Abort_All leaves one: a new
+   --  version of net takes over the connections that the old one had
+   --  given out, which a handover resets, as a restore does (ADR 0007,
+   --  section 8; #1262). It has changed, so that its held calls fail.
    --  Reset every connection, without telling the far end, and keep the
    --  listeners with no connections waiting, as at a restore (ADR 0007,
    --  section 6). Owned connections fail with Reset; the others are

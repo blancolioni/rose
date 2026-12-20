@@ -337,6 +337,26 @@ package body Net.Datagrams is
       Item.Table (Endpoint).Queued := 0;
    end Release_Slots;
 
+   ------------
+   -- Reopen --
+   ------------
+
+   procedure Reopen
+     (Item        : in out Endpoints;
+      Endpoint    : Valid_Endpoint_Id;
+      Remote      : IPv4_Address;
+      Remote_Port : Port_Number;
+      Local_Port  : Port_Number)
+   is
+   begin
+      Item.Table (Endpoint) :=
+        (Open        => True,
+         Remote      => Remote,
+         Remote_Port => Remote_Port,
+         Local_Port  => Local_Port,
+         others      => <>);
+   end Reopen;
+
    ----------
    -- Send --
    ----------

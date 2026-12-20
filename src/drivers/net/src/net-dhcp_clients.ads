@@ -1,3 +1,4 @@
+with Ada.Streams;
 with Interfaces;
 
 with Net.Datagrams;
@@ -82,6 +83,22 @@ package Net.DHCP_Clients is
    --  The system was down for a time that the client can't know, and the
    --  kernel's tick count started again. Ask to keep the address that the
    --  link has (INIT-REBOOT), or Start again if there is none.
+
+   procedure Write_State
+     (Item   : Client;
+      Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  The client's state, for a new version of net (#1262): where it
+   --  is, its lease, its deadlines, and the name servers that the lease
+   --  gave. Its deadlines are the kernel's time, which goes on in the
+   --  same boot.
+
+   procedure Read_State
+     (Item   : in out Client;
+      Random : not null Random_Function;
+      Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  The state that the old version wrote, with Random for the
+   --  transaction ids from now on. The client carries on from there, and
+   --  sends nothing until its next deadline or message.
 
    function Next_Deadline (Item : Client) return Time;
 
