@@ -24,6 +24,11 @@ package body Text_Console.Serial is
 
    Tag : Storage_Array (1 .. 512) := (others => 0);
 
+   At_Line_Start : Boolean := False;
+   --  True if the last character written to COM2 ended a line. A trace
+   --  starts a line of its own when it isn't, so that the copy's text,
+   --  such as petal's prompt, doesn't run into it (#1830).
+
    type Escape_State is (Normal, Escape, Control_Sequence);
    State : Escape_State := Normal;
    --  Where the copy is in an escape sequence: after ESC, or after
@@ -160,6 +165,8 @@ package body Text_Console.Serial is
       Status_Cap := Status;
       Enabled := Has_Argument (Command_Line, "serial-console");
       Tracing := Has_Argument (Command_Line, "pointer-trace");
+      At_Line_Start := False;
+      --  A restored console doesn't know where the port's line is.
    end Start;
 
    -----------
@@ -169,6 +176,9 @@ package body Text_Console.Serial is
    procedure Trace (Text : String) is
    begin
       if Tracing then
+         if not At_Line_Start then
+            Write ((1 => Character'Val (10)));
+         end if;
          Write (Text & Character'Val (10));
       end if;
    end Trace;
@@ -203,6 +213,10 @@ package body Text_Console.Serial is
 
       Start : Positive := Text'First;
    begin
+      if Text'Length > 0 then
+         At_Line_Start := Text (Text'Last) = Character'Val (10);
+      end if;
+
       while Start <= Text'Last loop
          declare
             Last   : constant Natural :=
