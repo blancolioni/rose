@@ -286,6 +286,33 @@ package body Mem.Virtual_Map is
       Stopped := False;
    end End_Checkpoint;
 
+   ----------------
+   -- Free_Pages --
+   ----------------
+
+   procedure Free_Pages (Wanted : Natural) is
+      Page  : Rose.Addresses.Physical_Page_Address;
+      Freed : Boolean;
+   begin
+      --  Nothing here writes to the console. The console calls a driver
+      --  that is a launched process, whose pages mem may have dropped, so
+      --  a call to the console can wait on a fault that only mem can
+      --  handle (as with the store in #914).
+
+      while Natural (Mem.Physical_Map.Available_Pages) < Wanted loop
+         Mem.Page_Cache.Evict (Page, Freed);
+         if not Freed then
+            Drop_Clean_Page (Page, Freed);
+         end if;
+         if Freed then
+            Mem.Physical_Map.Deallocate_Page (Page);
+         else
+            Write_Changed_Pages (Freed);
+            exit when not Freed;
+         end if;
+      end loop;
+   end Free_Pages;
+
    ------------------
    -- Is_Candidate --
    ------------------
@@ -356,33 +383,11 @@ package body Mem.Virtual_Map is
 
    procedure Keep_Reserve is
       use type Rose.Words.Word;
-      Page  : Rose.Addresses.Physical_Page_Address;
-      Freed : Boolean;
    begin
-      --  Nothing here writes to the console. The console calls a driver
-      --  that is a launched process, whose pages mem may have dropped, so
-      --  a call to the console can wait on a fault that only mem can
-      --  handle (as with the store in #914).
-
-      if Mem.Physical_Map.Available_Pages >= Rose.Limits.Reserve_Low_Pages
+      if Mem.Physical_Map.Available_Pages < Rose.Limits.Reserve_Low_Pages
       then
-         return;
+         Free_Pages (Rose.Limits.Reserve_High_Pages);
       end if;
-
-      while Mem.Physical_Map.Available_Pages
-        < Rose.Limits.Reserve_High_Pages
-      loop
-         Mem.Page_Cache.Evict (Page, Freed);
-         if not Freed then
-            Drop_Clean_Page (Page, Freed);
-         end if;
-         if Freed then
-            Mem.Physical_Map.Deallocate_Page (Page);
-         else
-            Write_Changed_Pages (Freed);
-            exit when not Freed;
-         end if;
-      end loop;
    end Keep_Reserve;
 
    --------------------------

@@ -140,6 +140,11 @@ package Mem.Page_Table is
    function Table_Size return Natural;
    --  How many pages the table can track now, used or free (#1562).
 
+   function Growth_Pages (Count : Natural) return Natural;
+   --  The free pages, beyond Rose.Limits.Reserve_High_Pages, that
+   --  Ensure_Entries (Count) needs to grow the table by the least it
+   --  would, or 0 if Count entries are free (#1814).
+
    function Ensure_Entries (Count : Natural) return Boolean;
    --  True if Insert can track Count more pages. If fewer entries are
    --  free, the table grows first, by a quarter or by what Count needs,
