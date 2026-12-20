@@ -106,6 +106,29 @@ package Rose.Server is
    --  New_Identifier gives out none of them, and give out new ones from
    --  after the highest of them.
 
+   --  The kernel swaps the two versions only if the new one has every
+   --  endpoint that the old one registered (ADR 0032, section 6). A
+   --  server registers an interface's endpoints when it attaches its
+   --  first object of that interface, so which ones it has depends on
+   --  what it has served: the old version writes them, and the new one
+   --  registers those it lacks (#1262).
+
+   procedure Write_Endpoints
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Write the endpoints that the process has registered, in the order
+   --  it registered them.
+
+   procedure Read_Endpoints
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  Keep the endpoints that Write_Endpoints wrote, for
+   --  Register_Endpoints.
+
+   procedure Register_Endpoints;
+   --  Register each endpoint that Read_Endpoints kept and the process
+   --  hasn't registered. It needs the cap to create endpoints
+   --  (Rose.System_Calls.Use_Capabilities): without it, nothing is
+   --  registered.
+
    procedure Receive_Message
      (Context : in out Server_Context);
    --  wait for a single message on one of the context endpoints

@@ -24,12 +24,14 @@ package body Rose.Replacement is
    use type Rose.Words.Word_32;
 
    Magic   : constant Rose.Words.Word_32 := 16#5245_504C#;
-   Version : constant Rose.Words.Word_32 := 3;
+   Version : constant Rose.Words.Word_32 := 4;
    --  The header of a state, and the version of this package's part.
    --  Version 2 has the deferred calls (#879). Version 3 adds each
    --  call's buffer, which the kernel maps into the new version at the
    --  same address when it swaps the two (#878). A version 2 state
-   --  marks a call with a buffer as one that can't move.
+   --  marks a call with a buffer as one that can't move. Version 4 adds
+   --  the endpoints that the old version registered, which the new one
+   --  registers in Attach if it lacks them (#1262).
 
    First_Version : constant Rose.Words.Word_32 := 2;
    --  The oldest version that Read_Prefix reads.
@@ -390,6 +392,12 @@ package body Rose.Replacement is
       Rose.Interfaces.Streams.Releasable_Reader.Server.Attach
         (Context.all, Endpoint_Reader'Access);
       Rose.Server.Set_Receive_Hook (Context.all, Before_Call'Access);
+
+      --  The kernel swaps the two versions only if this one has each of
+      --  the old one's endpoints, some of which it may not have needed
+      --  yet (#1262).
+
+      Rose.Server.Register_Endpoints;
       Attached := True;
    end Attach;
 
@@ -693,6 +701,9 @@ package body Rose.Replacement is
       end if;
 
       Rose.Server.Read_Identifiers (Input);
+      if Format >= 4 then
+         Rose.Server.Read_Endpoints (Input);
+      end if;
 
       Natural'Read (Input, Count);
       for I in 1 .. Count loop
@@ -1140,6 +1151,7 @@ package body Rose.Replacement is
       Rose.Words.Word_32'Write (Into'Access, Magic);
       Rose.Words.Word_32'Write (Into'Access, Version);
       Rose.Server.Write_Identifiers (Into'Access);
+      Rose.Server.Write_Endpoints (Into'Access);
 
       Natural'Write (Into'Access, Natural (Named.Caps.Length));
       for Index in 1 .. Named.Caps.Last_Index loop
