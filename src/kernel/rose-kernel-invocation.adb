@@ -83,13 +83,13 @@ package body Rose.Kernel.Invocation is
    -----------------------------
 
    procedure Fault_Invocation_Record
-     (Address : Rose.Words.Word_32)
+     (Address : Rose.Addresses.Virtual_Address)
    is
       use Rose.Kernel.Processes;
    begin
       Rose.Kernel.Processes.Debug.Put (Current_Process_Id);
       Rose.Boot.Console.Put (": invalid invocation record at ");
-      Rose.Boot.Console.Put (Address);
+      Rose.Boot.Console.Put (Rose.Words.Word (Address));
       Rose.Boot.Console.New_Line;
       Set_Current_State (Current_Process_Id, Faulted);
       Rose.Kernel.Processes.Queue.Choose_Process;
@@ -248,14 +248,14 @@ package body Rose.Kernel.Invocation is
    --------------------------------
 
    function Is_Valid_Invocation_Record
-     (Address : Rose.Words.Word_32)
+     (Address : Rose.Addresses.Virtual_Address)
       return Rose.Words.Word_32
    is
       use Rose.Addresses;
       use Rose.Kernel.Processes;
       Record_Bytes : constant Virtual_Address :=
                        Rose.Invocation.Invocation_Record'Size / 8;
-      First        : constant Virtual_Address := Virtual_Address (Address);
+      First        : constant Virtual_Address := Address;
       Pid          : constant Process_Id := Current_Process_Id;
 
       function Is_Mapped return Boolean;

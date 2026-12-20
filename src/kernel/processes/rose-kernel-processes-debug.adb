@@ -120,12 +120,6 @@ package body Rose.Kernel.Processes.Debug is
       Put ("  ss:");
       Put (Proc.Stack.SS);
       New_Line;
-      if Saved_Process_Address /= 0 then
-         Put ("  saved address: ");
-         Put (Saved_Process_Address);
-         New_Line;
-      end if;
-
       if Show_Stack then
          declare
             ESP        : constant Word_32 := Proc.Stack.ESP;

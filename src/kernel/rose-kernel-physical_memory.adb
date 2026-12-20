@@ -165,17 +165,17 @@ package body Rose.Kernel.Physical_Memory is
            or else Mem.Base > Bound
          then
             Rose.Boot.Console.Put ("while attempting to allocate region ");
-            Rose.Boot.Console.Put (Rose.Words.Word_32 (Base));
+            Rose.Boot.Console.Put (Base);
             Rose.Boot.Console.Put (" -- ");
-            Rose.Boot.Console.Put (Rose.Words.Word_32 (Bound));
+            Rose.Boot.Console.Put (Bound);
             Rose.Boot.Console.New_Line;
 
             Rose.Boot.Console.Put ("  memory base = ");
-            Rose.Boot.Console.Put (Rose.Words.Word_32 (Mem.Base));
+            Rose.Boot.Console.Put (Mem.Base);
             Rose.Boot.Console.New_Line;
 
             Rose.Boot.Console.Put ("  memory bound = ");
-            Rose.Boot.Console.Put (Rose.Words.Word_32 (Mem.Bound));
+            Rose.Boot.Console.Put (Mem.Bound);
             Rose.Boot.Console.New_Line;
 
             Errors.Fatal ("weird things in physical memory",

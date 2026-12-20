@@ -345,7 +345,11 @@ package body Rose.Boot.Console is
 
    procedure Put (Item : Word) is
    begin
-      Put (Word_32 (Item));
+      if Word'Size > 32 then
+         Put (Word_64 (Item));
+      else
+         Put (Word_32 (Item));
+      end if;
    end Put;
 
    procedure Put (Item : Word_32) is
@@ -428,7 +432,7 @@ package body Rose.Boot.Console is
 
    procedure Put (Addr : Physical_Address) is
    begin
-      Put (Word_32 (Addr));
+      Put (Word (Addr));
    end Put;
 
    ---------

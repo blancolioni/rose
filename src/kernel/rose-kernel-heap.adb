@@ -13,7 +13,7 @@ package body Rose.Kernel.Heap is
 
    Log_Heap : constant Boolean := False;
 
-   Boot_Mapped_Bound : Rose.Words.Word_32;
+   Boot_Mapped_Bound : Physical_Address;
    pragma Import (C, Boot_Mapped_Bound, "boot_mapped_bound");
    --  boot.s maps physical memory below this at Kernel_Virtual_Base
 
@@ -434,7 +434,7 @@ package body Rose.Kernel.Heap is
       Heap_Bound :=
         Virtual_Address (Heap_Phys_Bound) + Kernel_Virtual_Base;
 
-      if Heap_Phys_Bound > Physical_Address (Boot_Mapped_Bound) then
+      if Heap_Phys_Bound > Boot_Mapped_Bound then
          Kernel.Panic.Panic
            ("kernel heap is above the boot mapping: ", Heap_Phys_Bound);
       end if;
