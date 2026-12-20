@@ -19,7 +19,7 @@ with Rose.Kernel.Capabilities.Physical_Memory;
 
 with Rose.Init_Capabilities;
 
-with Rose.Formats.ELF;
+with Rose.Formats.ELF.Images;
 with Rose.Interfaces.Processes.Memory;
 
 with Rose.Boot.Console;
@@ -255,6 +255,7 @@ package body Rose.Kernel.Processes.Init is
 
       declare
          use Rose.Formats.ELF;
+         use Rose.Formats.ELF.Images;
          Image                   : constant Elf_Image := Load (Base, Length);
          Proc                    : constant Kernel_Process_Access :=
                                      Entry_Of (Pid);
@@ -268,8 +269,8 @@ package body Rose.Kernel.Processes.Init is
 
          procedure Count_Program_Header
            (Segment_Type : Program_Header_Type;
-            File_Offset  : Rose.Formats.ELF.Elf_Addr;
-            V_Address    : Rose.Formats.ELF.Elf_Addr;
+            File_Offset  : Rose.Formats.ELF.Elf32_Address;
+            V_Address    : Rose.Formats.ELF.Elf32_Address;
             File_Size    : Rose.Words.Word_32;
             Memory_Size  : Rose.Words.Word_32;
             Alignment    : Rose.Words.Word_32;
@@ -283,8 +284,8 @@ package body Rose.Kernel.Processes.Init is
 
          procedure Count_Program_Header
            (Segment_Type : Program_Header_Type;
-            File_Offset  : Rose.Formats.ELF.Elf_Addr;
-            V_Address    : Rose.Formats.ELF.Elf_Addr;
+            File_Offset  : Rose.Formats.ELF.Elf32_Address;
+            V_Address    : Rose.Formats.ELF.Elf32_Address;
             File_Size    : Rose.Words.Word_32;
             Memory_Size  : Rose.Words.Word_32;
             Alignment    : Rose.Words.Word_32;
@@ -330,8 +331,8 @@ package body Rose.Kernel.Processes.Init is
 
          procedure Load_Program_Header
            (Segment_Type : Program_Header_Type;
-            File_Offset  : Rose.Formats.ELF.Elf_Addr;
-            V_Address    : Rose.Formats.ELF.Elf_Addr;
+            File_Offset  : Rose.Formats.ELF.Elf32_Address;
+            V_Address    : Rose.Formats.ELF.Elf32_Address;
             File_Size    : Rose.Words.Word_32;
             Memory_Size  : Rose.Words.Word_32;
             Alignment    : Rose.Words.Word_32;
@@ -345,8 +346,8 @@ package body Rose.Kernel.Processes.Init is
 
          procedure Load_Program_Header
            (Segment_Type : Program_Header_Type;
-            File_Offset  : Rose.Formats.ELF.Elf_Addr;
-            V_Address    : Rose.Formats.ELF.Elf_Addr;
+            File_Offset  : Rose.Formats.ELF.Elf32_Address;
+            V_Address    : Rose.Formats.ELF.Elf32_Address;
             File_Size    : Rose.Words.Word_32;
             Memory_Size  : Rose.Words.Word_32;
             Alignment    : Rose.Words.Word_32;
@@ -481,10 +482,16 @@ package body Rose.Kernel.Processes.Init is
             Rose.Kernel.Panic.Panic ("boot module: not an ELF image");
          end if;
 
+         if Machine (Image) /= This_Machine then
+            Rose.Kernel.Panic.Panic
+              ("boot module: for another machine: ",
+               Rose.Words.Word (Machine (Image)));
+         end if;
+
          --  a page directory, a stack page and its page table, and a
          --  page table for the system call page
          Heap_Pages := 4;
-         Rose.Formats.ELF.Scan_Program_Headers
+         Rose.Formats.ELF.Images.Scan_Program_Headers
            (Image, Count_Program_Header'Access);
 
          if Physical_Bytes (Heap_Pages) * Physical_Page_Bytes
@@ -543,7 +550,7 @@ package body Rose.Kernel.Processes.Init is
 
          Rose.Kernel.Page_Table.Init_User_Page_Directory (Directory_VP);
 
-         Rose.Formats.ELF.Scan_Program_Headers
+         Rose.Formats.ELF.Images.Scan_Program_Headers
            (Image, Load_Program_Header'Access);
 
          Proc.Stack_Page := Rose.Kernel.Heap.Allocate_Page;

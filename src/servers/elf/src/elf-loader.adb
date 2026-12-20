@@ -1,5 +1,6 @@
 with System.Storage_Elements;
 
+with Rose.Formats.ELF;
 with Rose.Limits;
 with Rose.Objects;
 
@@ -8,7 +9,6 @@ with Rose.Interfaces.Processes.Segment;
 with Rose.Interfaces.Storage.Region.Client;
 with Rose.Trace;
 
-with Elf.Format;
 with Elf.Segments;
 
 package body Elf.Loader is
@@ -69,14 +69,14 @@ package body Elf.Loader is
    procedure Read_Header
      (Region : Region_Access_Client;
       Base   : Rose.Objects.Object_Id;
-      Header : out Elf.Format.Elf_Header);
+      Header : out Rose.Formats.ELF.Elf32_Header);
 
    procedure Scan_Program_Headers
      (Bank      : Bank_Client;
       Region     : Region_Access_Client;
       Base       : Rose.Objects.Object_Id;
       Process    : Process_Client;
-      Header     : Elf.Format.Elf_Header;
+      Header     : Rose.Formats.ELF.Elf32_Header;
       Image_Size : Rose.Words.Word_64;
       Success    : out Boolean);
    --  Add the segments of the image to Process.  The headers are not
@@ -87,9 +87,9 @@ package body Elf.Loader is
       Image_Region : Region_Access_Client;
       Process      : Process_Client;
       Base_Object  : Rose.Objects.Object_Id;
-      Segment_Type : Elf.Format.Program_Header_Type;
-      File_Offset  : Elf.Format.Elf_Address;
-      V_Address    : Elf.Format.Elf_Address;
+      Segment_Type : Rose.Formats.ELF.Program_Header_Type;
+      File_Offset  : Rose.Formats.ELF.Elf32_Address;
+      V_Address    : Rose.Formats.ELF.Elf32_Address;
       File_Size    : Rose.Words.Word_32;
       Memory_Size  : Rose.Words.Word_32;
       Readable     : Boolean;
@@ -142,7 +142,8 @@ package body Elf.Loader is
    is
       use type Rose.Objects.Object_Id;
       use type Rose.Words.Word_64;
-      Header      : Elf.Format.Elf_Header;
+      use type Rose.Formats.ELF.E_Machines;
+      Header      : Rose.Formats.ELF.Elf32_Header;
       Base, Bound : Rose.Objects.Object_Id;
       Image_Size  : Rose.Words.Word_64;
    begin
@@ -159,7 +160,9 @@ package body Elf.Loader is
               * Rose.Limits.Page_Size
          else 0);
 
-      if Image_Size < Elf.Format.Elf_Header'Size / System.Storage_Unit then
+      if Image_Size
+        < Rose.Formats.ELF.Elf32_Header'Size / System.Storage_Unit
+      then
          Rose.Console_IO.Put_Line ("elf: image is too small");
          Success := False;
          return;
@@ -167,10 +170,16 @@ package body Elf.Loader is
 
       Read_Header (Image, Base, Header);
       Rose.Trace.Event ("header read");
-      if not Elf.Format.Valid (Header)
+      if not Rose.Formats.ELF.Valid (Header)
         or else not Elf.Segments.Table_Fits (Header, Image_Size)
       then
          Rose.Console_IO.Put_Line ("elf: invalid header");
+         Success := False;
+         return;
+      end if;
+
+      if Header.E_Machine /= Rose.Formats.ELF.This_Machine then
+         Rose.Console_IO.Put_Line ("elf: image is for another machine");
          Success := False;
          return;
       end if;
@@ -239,9 +248,9 @@ package body Elf.Loader is
       Image_Region : Region_Access_Client;
       Process      : Process_Client;
       Base_Object  : Rose.Objects.Object_Id;
-      Segment_Type : Elf.Format.Program_Header_Type;
-      File_Offset  : Elf.Format.Elf_Address;
-      V_Address    : Elf.Format.Elf_Address;
+      Segment_Type : Rose.Formats.ELF.Program_Header_Type;
+      File_Offset  : Rose.Formats.ELF.Elf32_Address;
+      V_Address    : Rose.Formats.ELF.Elf32_Address;
       File_Size    : Rose.Words.Word_32;
       Memory_Size  : Rose.Words.Word_32;
       Readable     : Boolean;
@@ -251,7 +260,7 @@ package body Elf.Loader is
    is
       use type Rose.Objects.Object_Id;
       use Rose.Words;
-      use Elf.Format;
+      use Rose.Formats.ELF;
       Segment_Base  : Rose.Objects.Object_Id;
       Segment_Bound : Rose.Objects.Object_Id;
       Virtual_Bound : constant Word := Word (V_Address + Memory_Size);
@@ -400,7 +409,7 @@ package body Elf.Loader is
    procedure Read_Header
      (Region : Region_Access_Client;
       Base   : Rose.Objects.Object_Id;
-      Header : out Elf.Format.Elf_Header)
+      Header : out Rose.Formats.ELF.Elf32_Header)
    is
       use System.Storage_Elements;
    begin
@@ -417,7 +426,7 @@ package body Elf.Loader is
       Region     : Region_Access_Client;
       Base       : Rose.Objects.Object_Id;
       Process    : Process_Client;
-      Header     : Elf.Format.Elf_Header;
+      Header     : Rose.Formats.ELF.Elf32_Header;
       Image_Size : Rose.Words.Word_64;
       Success    : out Boolean)
    is
@@ -450,7 +459,7 @@ package body Elf.Loader is
                Image_Region => Region,
                Process      => Process,
                Base_Object  => Base,
-               Segment_Type => Elf.Format.PT_LOAD,
+               Segment_Type => Rose.Formats.ELF.PT_LOAD,
                File_Offset  => Item.File_Offset,
                V_Address    => Item.Virtual_Address,
                File_Size    => Item.File_Size,

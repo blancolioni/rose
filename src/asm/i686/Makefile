@@ -34,6 +34,7 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-devices-console.o \
 	$(BUILDDIR)/rose-formats.o \
 	$(BUILDDIR)/rose-formats-elf.o \
+	$(BUILDDIR)/rose-formats-elf-images.o \
 	$(BUILDDIR)/rose-invocation.o \
 	$(BUILDDIR)/rose-invocation-trace.o \
 	$(BUILDDIR)/rose-kernel.o \
