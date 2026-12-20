@@ -11,23 +11,34 @@ project DNS is
    --  own units from rose_rts.gpr (#1080). Net and Net.Addresses come
    --  from net's protocol code, which needs nothing from Rose.
 
-   for Source_Dirs use ("src", "../net/src");
+   --  It is the command Rose.Core.DNS, and a replaceable server (#1094),
+   --  whose packages for its own IDL file the Makefile generates in
+   --  build/generated.
+
+   for Source_Dirs use
+      ("src",
+       "build/generated",
+       "../../library/replacement",
+       "../net/src");
    for Source_Files use
      ("dns.ads", "dns.adb",
-      "dns-driver.adb",
+      "dns_server.ads",
       "dns-messages.ads", "dns-messages.adb",
       "dns-resolvers.ads", "dns-resolvers.adb",
       "dns-server.ads", "dns-server.adb",
+      "rose-core-dns.ads", "rose-core-dns.adb",
+      "rose-core-dns_main.adb", "rose-core-dns_metadata.ads",
+      "rose-replacement.ads", "rose-replacement.adb",
       "net.ads", "net.adb",
       "net-addresses.ads", "net-addresses.adb");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
-   for Main use ("dns-driver.adb");
+   for Main use ("rose-core-dns_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "dns-pragmas.config";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
-      for Executable ("dns-driver.adb") use "dns";
+      for Executable ("rose-core-dns_main.adb") use "dns";
    end Builder;
 
    package Compiler is
