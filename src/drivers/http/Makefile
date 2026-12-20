@@ -11,7 +11,8 @@ all: http
 # system, and serves its interfaces through the user-mode IDL target.
 # Its URL parsing, in Http.URLs, needs nothing from Rose, and tests/ tests
 # it on the host ("make test-http" at the top). The Http root package is
-# http_reader's.
+# http_reader's. It is a replaceable server (#1094), which an update
+# replaces with its new version.
 
 http:
 	mkdir -p build/obj

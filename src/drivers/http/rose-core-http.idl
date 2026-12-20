@@ -1,4 +1,5 @@
-command Rose.Core.Http : Caps.Create_Endpoint, Caps.Create_Signal
+command Rose.Core.Http
+  : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Cap_Set_Service
   with Summary     => "Serve the http scheme.",
        Description => """
           Http serves the http scheme (ADR 0057, section 3). Init launches
@@ -17,11 +18,24 @@ command Rose.Core.Http : Caps.Create_Endpoint, Caps.Create_Signal
           Scheme and URL objects hold authority, not state, and are kept
           for good: there is no release for them. The same URL from the
           same scheme gives the same object.
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is every scheme, with the caps of
+          its Remote_Hosts and Resolver, and every URL, with its scheme,
+          the cap of its service, its host field and its target, each
+          with the identifier that holders' caps name, and the reader
+          cap of the last transfer. The transfers that are running are
+          http_reader processes of their own, which carry on. Its roles
+          and Reader_Launch are handed over (#901), with Cap_Set_Service,
+          so a new version is launched with Previous alone.
           """,
-       Server      => Http_Server.Start_Server
+       Server      => Http_Server.Start_Server,
+       Replaceable => Http_Server
 is
    Reader_Launch : in Processes.Launch
      with Help => "the launch interface of the http_reader command";
    Service : out Network.HTTP
      with Help => "the interface that schemes are made with";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
 end Rose.Core.Http;

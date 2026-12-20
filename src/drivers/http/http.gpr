@@ -12,10 +12,13 @@ project Http is
    --  user_library.gpr (#1067), and the RTS's own units from rose_rts.gpr
    --  (#1080). The Http root package is http_reader's.
 
+   --  It is a replaceable server (#1094), so it has Rose.Replacement.
+
    for Source_Dirs use
       ("src",
        "build/generated",
-       "../../utilities/http_reader/src");
+       "../../utilities/http_reader/src",
+       "../../library/replacement");
    for Source_Files use
      ("http.ads",
       "http-urls.ads", "http-urls.adb",
@@ -24,7 +27,8 @@ project Http is
       "rose-core-http_main.adb",
       "rose-core-http_metadata.ads",
       "rose-core-http_reader_client.ads",
-      "rose-core-http_reader_client.adb");
+      "rose-core-http_reader_client.adb",
+      "rose-replacement.ads", "rose-replacement.adb");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
    for Main use ("rose-core-http_main.adb");
