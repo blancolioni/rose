@@ -21,4 +21,16 @@ package Tests.Server is
    --  caller's buffer and nothing beside it (#1649). Skipped without the
    --  Create_Endpoint cap.
 
+   function Large_Buffer_Test return Boolean;
+   --  Buffers up to 64 KiB, and what happens past them (#1910). A probe
+   --  lends this process 16 pages, and it holds the call, and sees every
+   --  byte. Calls that it holds already, such as its launch, take slots
+   --  too, so it has no 16 free in a row: a second probe's calls that lend
+   --  16 pages fail with Request_Would_Block, and this process goes on to
+   --  receive the plain calls that the probe makes after each. Once it
+   --  has answered, the first probe finds its writes in its buffer. A
+   --  call that lends 17 pages fails with Buffer_Too_Large and reaches
+   --  nobody. Skipped without the Create_Endpoint cap. If its slots are
+   --  never full, it says so, and doesn't check those calls.
+
 end Tests.Server;
