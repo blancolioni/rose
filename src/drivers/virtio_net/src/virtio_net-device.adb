@@ -67,7 +67,9 @@ package body Virtio_Net.Device is
       end record;
 
    Rx, Tx  : Queue_Record;
-   Tx_Busy : array (0 .. Tx_Buffers - 1) of Boolean := (others => False);
+   type Busy_Array is array (0 .. Tx_Buffers - 1) of Boolean;
+
+   Tx_Busy : Busy_Array := (others => False);
    MAC     : Word_64 := 0;
 
    function Avail_Base (Q : Queue_Record) return Integer_Address
@@ -289,6 +291,20 @@ package body Virtio_Net.Device is
    begin
       Target := Value;
    end Put_64;
+
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Queue_Record'Read (Stream, Rx);
+      Queue_Record'Read (Stream, Tx);
+      Busy_Array'Read (Stream, Tx_Busy);
+      Word_64'Read (Stream, MAC);
+   end Read_State;
 
    -------------
    -- Receive --
@@ -535,5 +551,19 @@ package body Virtio_Net.Device is
    begin
       return Get_16 (Used_Base (Q) + 2);
    end Used_Index;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class)
+   is
+   begin
+      Queue_Record'Write (Stream, Rx);
+      Queue_Record'Write (Stream, Tx);
+      Busy_Array'Write (Stream, Tx_Busy);
+      Word_64'Write (Stream, MAC);
+   end Write_State;
 
 end Virtio_Net.Device;

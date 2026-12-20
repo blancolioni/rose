@@ -1,0 +1,33 @@
+command Rose.Core.Virtio_Net : Caps.Cap_Set_Service
+  with Summary     => "The driver of QEMU's virtio network card.",
+       Description => """
+          Virtio_Net serves Devices.Network_Device for QEMU's virtio
+          network card, through the legacy interface in I/O port BAR 0
+          (#295). The install launches it once, as a persistent process,
+          and gives its Network_Device to net.
+
+          Its install caps are in fixed slots (src/drivers/virtio_net/
+          src/virtio_net.ads): the caps of virtio_net.driver, then the
+          console, which the install gives for requires_console. An
+          update keeps them for the new version (#1094), so a new version
+          uses the same slots, and can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the identifiers of its objects,
+          and the card as the old version left it: where it is in each
+          queue, which transmit buffers are in use, and the card's
+          address, with the caps of net's signal and of the interrupt's
+          acknowledgement. The new version maps the same DMA pages and
+          carries on, without resetting the card, and the kernel sends
+          it the interrupt that the old version registered.
+          Cap_Set_Service is its argument, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+          """,
+       Server      => Virtio_Net_Server.Start_Server,
+       Replaceable => Virtio_Net_Server
+is
+   Device  : out Devices.Network_Device
+     with Help => "the network card";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Virtio_Net;

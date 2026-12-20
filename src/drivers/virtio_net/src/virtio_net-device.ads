@@ -56,4 +56,19 @@ package Virtio_Net.Device is
    --  card. Never waits: Last is Frame'First - 1 if no frame is waiting.
    --  A frame longer than Frame is cut short.
 
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  The driver's side of the card, for a new version (#1094): where it
+   --  is in each queue, which transmit buffers are in use, and the
+   --  card's address. The queues themselves are in the DMA pages, which
+   --  the new version maps, and the card goes on using.
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class);
+   --  The same, as the old version wrote it. The old version can still
+   --  take its interrupt after it has written its state, which takes
+   --  back finished transmit buffers: the new version then takes them
+   --  back again, which changes nothing, since nothing can be sent until
+   --  it serves its first call.
+
 end Virtio_Net.Device;

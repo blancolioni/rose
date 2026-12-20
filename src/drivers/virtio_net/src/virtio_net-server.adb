@@ -1,8 +1,8 @@
-with Ada.Streams;
 with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.Server;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
@@ -77,7 +77,7 @@ package body Virtio_Net.Server is
    --  Send_Frame fails with this, which the stack treats as a frame lost
    --  on the wire
 
-   Context       : Rose.Server.Server_Context;
+   Context       : aliased Rose.Server.Server_Context;
    The_Card      : aliased Card_Object;
    The_Interrupt : aliased Interrupt_Object;
 
@@ -92,6 +92,26 @@ package body Virtio_Net.Server is
    Signal_Cap : Rose.Capabilities.Capability :=
                   Rose.Capabilities.Null_Capability;
    --  The client's signal, from Notify
+
+   Invocation_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
+     with Alignment => 4096;
+   --  For the calls with buffers that the handover makes.
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the objects with the identifiers
+   --  below, which are the old version's, and carries on with the card.
+
+   Network_Device_Id : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id     : Rose.Objects.Capability_Identifier := 0;
+   Interrupt_Id      : Rose.Objects.Capability_Identifier := 0;
+
+   Signal_Name      : constant String := "signal";
+   Acknowledge_Name : constant String := "acknowledge";
+   --  Signal_Cap and Ack_Cap, in the handover's named caps.
 
    --  The test of a test install (self-tests on the kernel's command
    --  line): an ARP request for QEMU's gateway, and another once the
@@ -138,6 +158,11 @@ package body Virtio_Net.Server is
    procedure Send_ARP_Request;
    --  Ask who has 10.0.2.2, QEMU's gateway, from 10.0.2.15
 
+   procedure Start_Card (Has_Console : Boolean);
+   --  Find the card, start it, and publish Network_Device, as a fresh
+   --  driver does. Without the console, which means no card, or if the
+   --  card won't start, Network_Device is published all the same.
+
    -----------------
    -- Acknowledge --
    -----------------
@@ -155,51 +180,63 @@ package body Virtio_Net.Server is
    -- Create_Server --
    -------------------
 
-   procedure Create_Server is
-      Has_Console : constant Boolean := Open_Console;
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Device          : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
+      Has_Console : Boolean;
+   begin
+      Rose.System_Calls.Use_Buffer
+        (Invocation_Buffer'Address, Invocation_Buffer'Last);
+
+      --  The command's only role is Cap_Set_Service: its own caps are
+      --  install caps, in the slots that virtio_net.driver and the
+      --  install put them in, which an update keeps (#1094).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap);
+
       --  Before anything is attached: without a card, the console's slot
       --  is empty, but the caps that attaching makes would fill it, and
       --  the driver would then send to its own endpoint and wait for good
       --  (#296).
-      Started     : Boolean;
-   begin
-      Rose.Interfaces.Processes.Restorable.Server.Attach
-        (Context, The_Card'Access);
 
-      --  Network_Device is published with or without a card, so that
-      --  the installer, which waits for it, can give it to net (#296).
-      --  Without a card, its MAC address is 0, and it has no frames.
+      Has_Console := Open_Console;
 
-      if not Has_Console then
-         Rose.Interfaces.Devices.Network_Device.Server.Publish
-           (Context, The_Card'Access);
-         return;
+      if Taken_Over then
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Context, The_Card'Access, Restorable_Id);
+
+         if Has_Card then
+
+            --  The interrupt comes to Handle_Interrupt's endpoint, through
+            --  the cap that the kernel copied from the old version, so
+            --  this version needs the endpoint, but no cap of its own to
+            --  it. The card and its queues are as the old version left
+            --  them, in the DMA pages, which this version maps too.
+
+            Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach
+              (Context, The_Interrupt'Access, Interrupt_Id);
+            Rose.Server.Create_Anonymous_Endpoint
+              (Rose.Interfaces.Devices.Interrupt_Handler
+                 .Handle_Interrupt_Endpoint);
+            Virtio_Net.Device.Map_Pages;
+         end if;
+
+         Rose.Interfaces.Devices.Network_Device.Server.Attach
+           (Context, The_Card'Access, Network_Device_Id);
+      else
+         Start_Card (Has_Console);
       end if;
 
-      Virtio_Net.Device.Map_Pages;
-      Enable_PCI;
-      Virtio_Net.Device.Start (Started);
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
 
-      if not Started then
-         Put_Line ("virtio-net: the card did not start");
-         Rose.Interfaces.Devices.Network_Device.Server.Publish
-           (Context, The_Card'Access);
-         return;
-      end if;
-
-      Has_Card := True;
-
-      Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach
-        (Context, The_Interrupt'Access);
-      Register_IRQ;
-      Rose.Interfaces.Devices.Network_Device.Server.Publish
-        (Context, The_Card'Access);
-
-      if Has_Argument (Command_Line_Cap, "self-tests") then
-         Put_Line ("virtio-net test: card started: ok");
-         Test := Waiting_First;
-         Send_ARP_Request;
-      end if;
+      Device :=
+        Rose.Interfaces.Devices.Network_Device.Server.Cap_Of
+          (Context, The_Card);
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    ----------------
@@ -429,6 +466,36 @@ package body Virtio_Net.Server is
       end if;
    end Raise_Signal;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "virtio-net: unknown format";
+      end if;
+
+      Boolean'Read (Stream, Has_Card);
+      Rose.Objects.Capability_Identifier'Read (Stream, Network_Device_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+      if Has_Card then
+         Rose.Objects.Capability_Identifier'Read (Stream, Interrupt_Id);
+         Virtio_Net.Device.Read_State (Stream);
+      end if;
+
+      Signal_Cap := Named.Cap (Signal_Name);
+      Ack_Cap := Named.Cap (Acknowledge_Name);
+
+      Taken_Over := True;
+   end Read_State;
+
    -------------------
    -- Receive_Frame --
    -------------------
@@ -615,6 +682,52 @@ package body Virtio_Net.Server is
       end if;
    end Send_Frame;
 
+   ----------------
+   -- Start_Card --
+   ----------------
+
+   procedure Start_Card (Has_Console : Boolean) is
+      Started : Boolean;
+   begin
+      Rose.Interfaces.Processes.Restorable.Server.Attach
+        (Context, The_Card'Access);
+
+      --  Network_Device is published with or without a card, so that
+      --  the installer, which waits for it, can give it to net (#296).
+      --  Without a card, its MAC address is 0, and it has no frames.
+
+      if not Has_Console then
+         Rose.Interfaces.Devices.Network_Device.Server.Publish
+           (Context, The_Card'Access);
+         return;
+      end if;
+
+      Virtio_Net.Device.Map_Pages;
+      Enable_PCI;
+      Virtio_Net.Device.Start (Started);
+
+      if not Started then
+         Put_Line ("virtio-net: the card did not start");
+         Rose.Interfaces.Devices.Network_Device.Server.Publish
+           (Context, The_Card'Access);
+         return;
+      end if;
+
+      Has_Card := True;
+
+      Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach
+        (Context, The_Interrupt'Access);
+      Register_IRQ;
+      Rose.Interfaces.Devices.Network_Device.Server.Publish
+        (Context, The_Card'Access);
+
+      if Has_Argument (Command_Line_Cap, "self-tests") then
+         Put_Line ("virtio-net test: card started: ok");
+         Test := Waiting_First;
+         Send_ARP_Request;
+      end if;
+   end Start_Card;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -623,5 +736,42 @@ package body Virtio_Net.Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Boolean'Write (Stream, Has_Card);
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Devices.Network_Device.Server.Identifier_Of
+           (Context, The_Card'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Context, The_Card'Access));
+      if Has_Card then
+         Rose.Objects.Capability_Identifier'Write
+           (Stream,
+            Rose.Interfaces.Devices.Interrupt_Handler.Server.Identifier_Of
+              (Context, The_Interrupt'Access));
+         Virtio_Net.Device.Write_State (Stream);
+      end if;
+
+      if Signal_Cap /= Rose.Capabilities.Null_Capability then
+         Named.Add (Signal_Name, Signal_Cap);
+      end if;
+
+      if Ack_Cap /= Rose.Capabilities.Null_Capability then
+         Named.Add (Acknowledge_Name, Ack_Cap);
+      end if;
+   end Write_State;
 
 end Virtio_Net.Server;
