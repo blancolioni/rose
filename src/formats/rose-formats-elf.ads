@@ -138,10 +138,17 @@ package Rose.Formats.ELF is
 
    for Elf64_Header'Size use 64 * 8;
 
+   function Class_Of (Ident : E_Identifier) return Natural
+   is (Natural (Ident (EI_Class)));
+   --  ELFCLASS32 or ELFCLASS64, if Ident is that of an ELF file; which of
+   --  the two layouts the rest of its file header has.
+
    function Valid (Header : Elf32_Header) return Boolean;
-   --  The header is that of a 32-bit, little-endian ELF file of the current
-   --  version.  It may be for another machine (This_Machine), and nothing
-   --  else about it is checked: see Elf.Segments for the program headers.
+   function Valid (Header : Elf64_Header) return Boolean;
+   --  The header is that of a little-endian ELF file of the current
+   --  version, of the class of the record.  It may be for another machine
+   --  (This_Machine), and nothing else about it is checked: see
+   --  Elf.Segments for the program headers.
 
    type Program_Header_Type is new Rose.Words.Word_32;
 
@@ -221,6 +228,13 @@ private
    function Valid (Header : Elf32_Header) return Boolean
    is (Header.E_Ident (0 .. 3) = Magic (0 .. 3)
        and then Header.E_Ident (EI_Class) = ELFCLASS32
+       and then Header.E_Ident (EI_Data) = ELFDATA2LSB
+       and then Header.E_Ident (EI_Version) = EV_Current
+       and then Header.E_Version = EV_Current);
+
+   function Valid (Header : Elf64_Header) return Boolean
+   is (Header.E_Ident (0 .. 3) = Magic (0 .. 3)
+       and then Header.E_Ident (EI_Class) = ELFCLASS64
        and then Header.E_Ident (EI_Data) = ELFDATA2LSB
        and then Header.E_Ident (EI_Version) = EV_Current
        and then Header.E_Version = EV_Current);

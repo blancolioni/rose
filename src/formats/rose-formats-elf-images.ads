@@ -5,7 +5,10 @@ with Rose.Words;
 package Rose.Formats.ELF.Images is
 
    --  The kernel's reader of the boot modules, which are ELF images that
-   --  the boot loader put in memory.
+   --  the boot loader put in memory.  A boot module has the kernel's own
+   --  class (This_Class), and lies below 4 GB like every process (ADR
+   --  0069, decision 2), so what it says of its segments is given in 32
+   --  bits whatever the class (#1763).
 
    type Elf_Image is private;
 
@@ -15,15 +18,26 @@ package Rose.Formats.ELF.Images is
       return Elf_Image;
 
    function Is_Valid (Image : Elf_Image) return Boolean;
-   --  The image has a Valid header.
+   --  The image has a Valid header of either class.
+
+   function Class (Image : Elf_Image) return Natural
+     with Pre => Is_Valid (Image);
+   --  ELFCLASS32 or ELFCLASS64.
 
    function Machine (Image : Elf_Image) return E_Machines
      with Pre => Is_Valid (Image);
-   --  The machine that the image is for, which a boot module the kernel
-   --  can run shares with the kernel (This_Machine).
+   --  The machine that the image is for.  A boot module that the kernel
+   --  can run has the kernel's machine and class (This_Machine and
+   --  This_Class).
+
+   function Fits (Image : Elf_Image) return Boolean
+     with Pre => Is_Valid (Image) and then Class (Image) = This_Class;
+   --  The entry point and the loadable segments of the image, in the image
+   --  and in memory, are below 4 GB, as an image of ELFCLASS32 always is.
 
    function Start_Address (Image : Elf_Image) return Elf32_Address
-     with Pre => Is_Valid (Image);
+     with Pre => Is_Valid (Image) and then Class (Image) = This_Class
+                 and then Fits (Image);
 
    procedure Scan_Program_Headers
      (Image   : Elf_Image;
@@ -37,7 +51,10 @@ package Rose.Formats.ELF.Images is
                    Readable     : Boolean;
                    Writable     : Boolean;
                    Executable   : Boolean))
-     with Pre => Is_Valid (Image);
+     with Pre => Is_Valid (Image) and then Class (Image) = This_Class
+                 and then Fits (Image);
+   --  Process each program header of the image, in the layout of the
+   --  kernel's class.
 
 private
 
