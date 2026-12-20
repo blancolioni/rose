@@ -1,0 +1,34 @@
+command Rose.Core.Input : Caps.Cap_Set_Service
+  with Summary     => "Every keyboard and mouse, in one Input_Controller.",
+       Description => """
+          Input puts the keyboards and mice in one Input_Controller
+          (#1777, ADR 0070 section 7). It listens to ps2's
+          Input_Controller, and passes on its keys and pointer movement
+          to its own listeners, so that the screen and vga-console read
+          input, not ps2. The install launches it once, as a persistent
+          process.
+
+          Its install caps are in fixed slots (src/drivers/input/src/
+          input.ads): the endpoint cap of input.driver, then ps2's
+          Input_Controller, which the install gives for
+          requires_input_controller. An update keeps them for the new
+          version (#1094), so a new version uses the same slots, and
+          can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the identifiers of its
+          Input_Controller and of the listener that ps2 sends to, and its
+          listeners' caps. ps2's caps name the listener, which moves to
+          the new version, so the new version doesn't listen to ps2
+          again. Cap_Set_Service is its argument, which the handover
+          passes on (#901), so a new version is launched with Previous
+          alone.
+          """,
+       Server      => Input_Server.Start_Server,
+       Replaceable => Input_Server
+is
+   Controller : out Devices.Input_Controller
+     with Help => "every keyboard and mouse";
+   Control    : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Input;
