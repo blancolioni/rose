@@ -108,21 +108,28 @@ stop_qemu
 
 echo "Booting from the disk, for a checkpoint of the session"
 start_qemu
-choose_entry 0
+# pointer-trace has the console write "display: on" to COM2 once trellis
+# has started, as on the update boot below.
+boot_with pointer-trace
 log_in
 
 # cat waits in surface-console's Read, with a buffer, through the
 # checkpoint and the update, so that the update has to move the call and
 # its buffer to the new version (#878). The display comes back before the
-# checkpoint, so that the restore shows the lock page on it.
+# checkpoint, so that the restore shows the lock page on it. The
+# checkpoint has to come after trellis has started: one taken while it
+# starts has the console waiting in its launch call, and this test is of
+# the update, not of that (#1846).
 echo "Starting cat on the console"
 monitor "sendkey ctrl-alt-d"
 wait_for "petal>" 30 || fail "the console has no prompt"
 type_text "cat
 "
 sleep 3
+mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
-sleep 2
+wait_for_console "^display: on\$" 120 "$mark" \
+    || fail "the display didn't come back"
 wait_for_checkpoint 180 || fail "no checkpoint after signing in"
 # "Leaving checkpoint" comes before the log commits the checkpoint,
 # which says nothing when it has: stopped at once, QEMU can lose it,
