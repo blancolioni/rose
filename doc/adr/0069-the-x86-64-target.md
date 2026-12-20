@@ -80,6 +80,8 @@ The record keeps its header and control word, and its caps stay 32-bit slot numb
 
 Amended by #1791. This kept the data words at 32 bits and moved only the buffer fields, for an 88-byte record on x86_64.
 
+A 64-bit value (`Word_64`, `Integer_64`, `Object_Id`, `Endpoint_Id`) takes one data word on x86_64, and two on i686, low half first. `Rose.Invocation.Word_64_Words` says how many, and the words after such a value are placed with it, in the kernel and in the code that idle generates, which is the same for both architectures (#1770).
+
 The representation clause is declared per architecture, and the offsets that `mp.s` uses are generated from it, or checked against it by a build step, so the two can't drift.
 
 ### 5. FPU and SSE state are switched as on i686
