@@ -1,0 +1,34 @@
+command Rose.Core.Clock : Caps.Cap_Set_Service
+  with Summary     => "The clock: the monotonic time and the real time.",
+       Description => """
+          Clock serves the monotonic time, counted from the kernel's
+          ticks, and the real time, which it reads from the RTC when it
+          starts and which an administrator can set (ADR 0020, ADR 0021).
+          The install launches it once, as a persistent process, so that
+          a restore carries its time on, and gives its Clock_Admin to
+          what needs the time.
+
+          Its install caps are in fixed slots (src/drivers/clock/src/
+          clock.ads): those of clock.driver, the tick count and the RTC's
+          ports. An update keeps them for the new version (#1094), so a
+          new version uses the same slots, and can't ask for more
+          (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the time: the tick count and
+          the monotonic time that it counts from, the real time's offset
+          from the monotonic time, the latest readings, and whether the
+          real time is trusted. The handover is within one boot, whose
+          tick count both versions read, so the new version carries on
+          from that state, and doesn't read the RTC again.
+          Cap_Set_Service is its argument, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+          """,
+       Server      => Clock_Server.Start_Server,
+       Replaceable => Clock_Server
+is
+   Admin   : out Time.Clock_Admin
+     with Help => "the clock, with the right to set it";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Clock;
