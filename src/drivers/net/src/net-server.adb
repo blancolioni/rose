@@ -415,7 +415,7 @@ package body Net.Server is
    --  Stop listening, reset the connections that haven't been accepted,
    --  and detach the listener.
 
-   Context   : Rose.Server.Server_Context;
+   Context   : aliased Rose.Server.Server_Context;
    Card      : Rose.Interfaces.Devices.Network_Device.Client
                  .Network_Device_Client;
    Device    : aliased Card_Device;
@@ -515,6 +515,71 @@ package body Net.Server is
 
    type Test_State is (Off, Waiting_Address, Waiting, Done);
    Test : Test_State := Off;
+
+   Invocation_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
+     with Alignment => 4096;
+   --  Addresses in requests go through the invoke buffer, and so does
+   --  the old version's state at a handover.
+
+   --  A handover (#1262).
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state.
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the objects with the identifiers
+   --  below, which are the old version's, and opens their endpoints,
+   --  listeners and connections again.
+
+   Start_Again : Boolean := False;
+   --  The Echo and Connect calls that the old version held moved here,
+   --  and are held again once this version serves: at the first timer
+   --  signal, they start again.
+
+   subtype Object_Id is Rose.Objects.Capability_Identifier;
+
+   Stack_Id      : Object_Id := 0;
+   Restorable_Id : Object_Id := 0;
+
+   Set_Ids        : array (1 .. Max_Sets) of Object_Id := (others => 0);
+   Host_Ids       : array (1 .. Max_Hosts) of Object_Id := (others => 0);
+   Service_Ids    : array (1 .. Max_Services) of Object_Id :=
+                      (others => 0);
+   Local_Port_Ids : array (1 .. Max_Local_Ports) of Object_Id :=
+                      (others => 0);
+   Endpoint_Ids   : array (Net.Datagrams.Valid_Endpoint_Id) of Object_Id :=
+                      (others => 0);
+   Endpoint_Ports : array (Net.Datagrams.Valid_Endpoint_Id)
+     of Net.Datagrams.Port_Number := (others => 0);
+   Listener_Ids   : array (Net.Connections.Valid_Listener_Id) of Object_Id
+     := (others => 0);
+
+   type Taken_Connection is
+      record
+         Remote      : IPv4_Address := Any_Address;
+         Remote_Port : Net.Connections.Port_Number := 0;
+         Local_Port  : Net.Connections.Port_Number := 0;
+         Identifier  : Object_Id := 0;
+      end record;
+
+   Taken_Connections : array (Net.Connections.Valid_Connection_Id)
+     of Taken_Connection;
+
+   Taken_Has_Address : Boolean := False;
+   Taken_Address     : IPv4_Address := Any_Address;
+   Taken_Prefix      : Net.Prefix_Length := 0;
+   Taken_Gateway     : IPv4_Address := Any_Address;
+
+   function Endpoint_Name
+     (Id : Net.Datagrams.Valid_Endpoint_Id)
+      return String
+   is ("datagram" & Net.Datagrams.Endpoint_Id'Image (Id));
+   --  The name of the signal cap that endpoint Id's holder gave.
+
+   procedure Take_Over;
+   --  Attach the objects that Read_State read, with their identifiers,
+   --  and open their endpoints, listeners and connections again.
 
    procedure Answer_Datagrams;
    --  Signal the holders of the endpoints that something has arrived for,
@@ -940,12 +1005,35 @@ package body Net.Server is
    -- Create_Server --
    -------------------
 
-   procedure Create_Server is
-      Has_Console : constant Boolean := Open_Console;
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Stack           : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
+      Has_Console : Boolean;
       MAC         : Rose.Words.Word_64 := 0;
    begin
-      Rose.Interfaces.Processes.Restorable.Server.Attach
-        (Context, The_Stack'Access);
+      Rose.System_Calls.Use_Buffer
+        (Invocation_Buffer'Address, Invocation_Buffer'Last);
+
+      --  The command's only role is Cap_Set_Service: its own caps are
+      --  install caps, in the slots that net.driver and the install put
+      --  them in, which an update keeps (#1262).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Rescind_Cap     => Rescind_Cap,
+         Create_Signal   => Create_Signal_Cap);
+
+      Has_Console := Open_Console;
+
+      if Taken_Over then
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Context, The_Stack'Access, Restorable_Id);
+      else
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Context, The_Stack'Access);
+      end if;
 
       --  Each connection can hold a Read and a Write, each listener an
       --  Accept_Connection, and each opening connection a Connect, as
@@ -1000,21 +1088,32 @@ package body Net.Server is
       Datagrams.Set_Port_Receiver
         (Net.DHCP.Client_Port, DHCP'Access);
 
-      Stack_Server.Publish (Context, The_Stack'Access);
+      if Taken_Over then
+         Stack_Server.Attach (Context, The_Stack'Access, Stack_Id);
+         Take_Over;
+      else
+         Stack_Server.Publish (Context, The_Stack'Access);
 
-      --  net configures itself (#299), as soon as it has a card.
+         --  net configures itself (#299), as soon as it has a card.
 
-      if Has_Card then
-         DHCP.Start (Now, Random_32'Access);
-      end if;
+         if Has_Card then
+            DHCP.Start (Now, Random_32'Access);
+         end if;
 
-      if Has_Card and then Has_Console
-        and then Has_Argument (Command_Line_Cap, "self-tests")
-      then
-         Start_Test;
+         if Has_Card and then Has_Console
+           and then Has_Argument (Command_Line_Cap, "self-tests")
+         then
+            Start_Test;
+         end if;
       end if;
 
       Reschedule;
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+
+      Stack := Stack_Server.Cap_Of (Context, The_Stack);
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    ------------------
@@ -1564,6 +1663,21 @@ package body Net.Server is
       Current : constant Time := Now;
    begin
       Timer_Due := Time'Last;
+
+      if Start_Again then
+         Start_Again := False;
+         for I in 1 .. Host_Count loop
+            Rose.Server.Unblock
+              (Context, Rose.Interfaces.Network.Host.Echo_Endpoint,
+               Host_Server.Identifier_Of (Context, Hosts (I)));
+         end loop;
+         for I in 1 .. Service_Count loop
+            Rose.Server.Unblock
+              (Context, Rose.Interfaces.Network.Service.Connect_Endpoint,
+               Service_Server.Identifier_Of (Context, Services (I)));
+         end loop;
+      end if;
+
       Link.Tick (Current);
       Pinger.Tick (Current);
       DHCP.Tick (Current);
@@ -1712,6 +1826,116 @@ package body Net.Server is
             raise Constraint_Error with "net: " & Failure_Text (Item.Id);
       end case;
    end Read;
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+      Present : Boolean;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "net: unknown format";
+      end if;
+
+      Object_Id'Read (Stream, Stack_Id);
+      Object_Id'Read (Stream, Restorable_Id);
+
+      Boolean'Read (Stream, Taken_Has_Address);
+      if Taken_Has_Address then
+         IPv4_Address'Read (Stream, Taken_Address);
+         Net.Prefix_Length'Read (Stream, Taken_Prefix);
+         IPv4_Address'Read (Stream, Taken_Gateway);
+      end if;
+
+      Natural'Read (Stream, Name_Server_Total);
+      for I in 1 .. Name_Server_Total loop
+         IPv4_Address'Read (Stream, Name_Servers (I));
+      end loop;
+
+      DHCP.Read_State (Random_32'Access, Stream);
+
+      Natural'Read (Stream, Set_Count);
+      for I in 1 .. Set_Count loop
+         Sets (I) := new Hosts_Object;
+         IPv4_Address'Read (Stream, Sets (I).Network);
+         Net.Prefix_Length'Read (Stream, Sets (I).Length);
+         Boolean'Read (Stream, Sets (I).Empty);
+         Object_Id'Read (Stream, Set_Ids (I));
+      end loop;
+
+      Natural'Read (Stream, Host_Count);
+      for I in 1 .. Host_Count loop
+         Hosts (I) := new Host_Object'(Target => Any_Address, Id => I);
+         IPv4_Address'Read (Stream, Hosts (I).Target);
+         Object_Id'Read (Stream, Host_Ids (I));
+      end loop;
+
+      Natural'Read (Stream, Service_Count);
+      for I in 1 .. Service_Count loop
+         Services (I) := new Service_Object;
+         IPv4_Address'Read (Stream, Services (I).Target);
+         Net.Datagrams.Port_Number'Read (Stream, Services (I).Port);
+         Object_Id'Read (Stream, Service_Ids (I));
+      end loop;
+
+      Natural'Read (Stream, Local_Port_Count);
+      for I in 1 .. Local_Port_Count loop
+         Local_Ports (I) := new Local_Port_Object;
+         Net.Connections.Port_Number'Read (Stream, Local_Ports (I).Port);
+         Object_Id'Read (Stream, Local_Port_Ids (I));
+      end loop;
+
+      for Id in Endpoints'Range loop
+         Boolean'Read (Stream, Present);
+         if Present then
+            declare
+               Item : Datagram_Object renames Endpoints (Id);
+            begin
+               Item.Endpoint := Id;
+               IPv4_Address'Read (Stream, Item.Target);
+               Net.Datagrams.Port_Number'Read (Stream, Item.Port);
+               Net.Datagrams.Port_Number'Read (Stream, Endpoint_Ports (Id));
+               Boolean'Read (Stream, Item.Notified);
+               Object_Id'Read (Stream, Endpoint_Ids (Id));
+               Item.Signal := Named.Cap (Endpoint_Name (Id));
+            end;
+         end if;
+      end loop;
+
+      for Id in Listener_Objects'Range loop
+         Boolean'Read (Stream, Present);
+         if Present then
+            Listener_Objects (Id).Id := Id;
+            Net.Connections.Port_Number'Read
+              (Stream, Listener_Objects (Id).Port);
+            Object_Id'Read (Stream, Listener_Ids (Id));
+         end if;
+      end loop;
+
+      for Id in Connection_Objects'Range loop
+         Boolean'Read (Stream, Present);
+         if Present then
+            declare
+               Taken : Taken_Connection renames Taken_Connections (Id);
+            begin
+               Connection_Objects (Id).Id := Id;
+               IPv4_Address'Read (Stream, Taken.Remote);
+               Net.Connections.Port_Number'Read (Stream, Taken.Remote_Port);
+               Net.Connections.Port_Number'Read (Stream, Taken.Local_Port);
+               Object_Id'Read (Stream, Taken.Identifier);
+            end;
+         end if;
+      end loop;
+
+      Taken_Over := True;
+   end Read_State;
+
    ----------------
    -- Reader_Cap --
    ----------------
@@ -2228,6 +2452,87 @@ package body Net.Server is
    is (Connection_Server.Cap_Of
          (Context, Item,
           Rose.Interfaces.Network.Connection.Stream_Interface));
+   ---------------
+   -- Take_Over --
+   ---------------
+
+   procedure Take_Over is
+      use type Net.Datagrams.Endpoint_Id;
+   begin
+      if Taken_Has_Address then
+         Link.Set_Address (Taken_Address, Taken_Prefix, Taken_Gateway);
+      end if;
+
+      for I in 1 .. Set_Count loop
+         Hosts_Server.Attach (Context, Sets (I), Set_Ids (I));
+      end loop;
+
+      for I in 1 .. Host_Count loop
+         Host_Server.Attach (Context, Hosts (I), Host_Ids (I));
+      end loop;
+
+      for I in 1 .. Service_Count loop
+         Service_Server.Attach (Context, Services (I), Service_Ids (I));
+      end loop;
+
+      for I in 1 .. Local_Port_Count loop
+         Local_Port_Server.Attach
+           (Context, Local_Ports (I), Local_Port_Ids (I));
+      end loop;
+
+      --  The endpoints keep their ports, so that their holders' Sends go
+      --  on from the same place, but nothing that was queued on them.
+
+      for Id in Endpoints'Range loop
+         if Endpoints (Id).Endpoint /= Net.Datagrams.No_Endpoint then
+            Datagrams.Reopen
+              (Id, Endpoints (Id).Target, Endpoints (Id).Port,
+               Endpoint_Ports (Id));
+            Datagram_Server.Attach
+              (Context, Endpoints (Id)'Access, Endpoint_Ids (Id));
+         end if;
+      end loop;
+
+      for Id in Listener_Objects'Range loop
+         if Listener_Objects (Id).Id /= Net.Connections.No_Listener then
+            Connections.Listen_At (Id, Listener_Objects (Id).Port);
+            Listener_Server.Attach
+              (Context, Listener_Objects (Id)'Access, Listener_Ids (Id));
+         end if;
+      end loop;
+
+      --  The connections are reset, as at a restore (ADR 0007, sections 6
+      --  and 8), and keep their objects until their holders release them:
+      --  their held calls fail at the first signal, which
+      --  Answer_Connections answers.
+
+      for Id in Connection_Objects'Range loop
+         if Connection_Objects (Id).Id /= Net.Connections.No_Connection then
+            declare
+               Taken : Taken_Connection renames Taken_Connections (Id);
+            begin
+               Connections.Add_Aborted
+                 (Id, Taken.Remote, Taken.Remote_Port, Taken.Local_Port);
+               Connection_Server.Attach
+                 (Context, Connection_Objects (Id)'Access, Taken.Identifier);
+            end;
+         end if;
+      end loop;
+
+      --  The calls that moved here are held again only when this version
+      --  serves, so a timer's signal starts the echoes and connections
+      --  again, and fails the held calls of the connections.
+
+      declare
+         Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
+           Timer.Set_Timer
+             (Rose.Words.Word (Milliseconds_Per_Tick), Timer_Signal);
+      begin
+         Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
+      end;
+      Start_Again := True;
+   end Take_Over;
+
    --------------
    -- Use_Dhcp --
    --------------
@@ -2271,6 +2576,130 @@ package body Net.Server is
             raise Constraint_Error with "net: " & Failure_Text (Item.Id);
       end case;
    end Write;
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      use type Net.Datagrams.Endpoint_Id;
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Object_Id'Write
+        (Stream, Stack_Server.Identifier_Of (Context, The_Stack'Access));
+      Object_Id'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Context, The_Stack'Access));
+
+      Boolean'Write (Stream, Link.Has_Address);
+      if Link.Has_Address then
+         IPv4_Address'Write (Stream, Link.Address);
+         Net.Prefix_Length'Write (Stream, Link.Prefix);
+         IPv4_Address'Write (Stream, Link.Gateway);
+      end if;
+
+      Natural'Write (Stream, Name_Server_Total);
+      for I in 1 .. Name_Server_Total loop
+         IPv4_Address'Write (Stream, Name_Servers (I));
+      end loop;
+
+      DHCP.Write_State (Stream);
+
+      Natural'Write (Stream, Set_Count);
+      for I in 1 .. Set_Count loop
+         IPv4_Address'Write (Stream, Sets (I).Network);
+         Net.Prefix_Length'Write (Stream, Sets (I).Length);
+         Boolean'Write (Stream, Sets (I).Empty);
+         Object_Id'Write
+           (Stream, Hosts_Server.Identifier_Of (Context, Sets (I)));
+      end loop;
+
+      Natural'Write (Stream, Host_Count);
+      for I in 1 .. Host_Count loop
+         IPv4_Address'Write (Stream, Hosts (I).Target);
+         Object_Id'Write
+           (Stream, Host_Server.Identifier_Of (Context, Hosts (I)));
+      end loop;
+
+      Natural'Write (Stream, Service_Count);
+      for I in 1 .. Service_Count loop
+         IPv4_Address'Write (Stream, Services (I).Target);
+         Net.Datagrams.Port_Number'Write (Stream, Services (I).Port);
+         Object_Id'Write
+           (Stream, Service_Server.Identifier_Of (Context, Services (I)));
+      end loop;
+
+      Natural'Write (Stream, Local_Port_Count);
+      for I in 1 .. Local_Port_Count loop
+         Net.Connections.Port_Number'Write (Stream, Local_Ports (I).Port);
+         Object_Id'Write
+           (Stream,
+            Local_Port_Server.Identifier_Of (Context, Local_Ports (I)));
+      end loop;
+
+      for Id in Endpoints'Range loop
+         declare
+            Item : Datagram_Object renames Endpoints (Id);
+            Open : constant Boolean :=
+              Item.Endpoint /= Net.Datagrams.No_Endpoint;
+         begin
+            Boolean'Write (Stream, Open);
+            if Open then
+               IPv4_Address'Write (Stream, Item.Target);
+               Net.Datagrams.Port_Number'Write (Stream, Item.Port);
+               Net.Datagrams.Port_Number'Write
+                 (Stream, Datagrams.Local_Port (Id));
+               Boolean'Write (Stream, Item.Notified);
+               Object_Id'Write
+                 (Stream,
+                  Datagram_Server.Identifier_Of (Context, Item'Access));
+               if Item.Signal /= Rose.Capabilities.Null_Capability then
+                  Named.Add (Endpoint_Name (Id), Item.Signal);
+               end if;
+            end if;
+         end;
+      end loop;
+
+      for Id in Listener_Objects'Range loop
+         declare
+            Item : Listener_Object renames Listener_Objects (Id);
+            Open : constant Boolean := Item.Id = Id;
+         begin
+            Boolean'Write (Stream, Open);
+            if Open then
+               Net.Connections.Port_Number'Write (Stream, Item.Port);
+               Object_Id'Write
+                 (Stream,
+                  Listener_Server.Identifier_Of (Context, Item'Access));
+            end if;
+         end;
+      end loop;
+
+      for Id in Connection_Objects'Range loop
+         declare
+            Item : Connection_Object renames Connection_Objects (Id);
+            Open : constant Boolean := Item.Id = Id;
+         begin
+            Boolean'Write (Stream, Open);
+            if Open then
+               IPv4_Address'Write
+                 (Stream, Net.Connections.Remote (Connections, Id));
+               Net.Connections.Port_Number'Write
+                 (Stream, Net.Connections.Remote_Port (Connections, Id));
+               Net.Connections.Port_Number'Write
+                 (Stream, Net.Connections.Local_Port (Connections, Id));
+               Object_Id'Write
+                 (Stream,
+                  Connection_Server.Identifier_Of (Context, Item'Access));
+            end if;
+         end;
+      end loop;
+   end Write_State;
+
    ----------------
    -- Writer_Cap --
    ----------------

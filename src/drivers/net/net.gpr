@@ -10,15 +10,22 @@ project Net is
    --  userland packages come from user_library.gpr (#1067), and the RTS's
    --  own units from rose_rts.gpr (#1080).
 
-   for Source_Dirs use ("src");
+   --  It is the command Rose.Core.Net, and a replaceable server (#1262),
+   --  whose packages for its own IDL file the Makefile generates in
+   --  build/generated.
+
+   for Source_Dirs use
+      ("src",
+       "build/generated",
+       "../../library/replacement");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
-   for Main use ("net-driver.adb");
+   for Main use ("rose-core-net_main.adb");
 
    package Builder is
       for Global_Configuration_Pragmas use "net-pragmas.config";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
-      for Executable ("net-driver.adb") use "net";
+      for Executable ("rose-core-net_main.adb") use "net";
    end Builder;
 
    package Compiler is

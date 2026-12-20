@@ -77,7 +77,7 @@ virtio_net         drivers  launch  requires_console is_command provides_network
 # The network stack (ADR 0007, #296), on the card's Network_Device. It
 # writes to the console only on a test install.
 
-net                drivers  launch  requires_network_device provides_network
+net                drivers  launch  requires_network_device is_command provides_network
 
 # The resolver (ADR 0007, section 4, #300), on net's Remote_Hosts and
 # Status. It writes nothing.
