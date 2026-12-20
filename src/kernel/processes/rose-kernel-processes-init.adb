@@ -1,7 +1,5 @@
 with System.Storage_Elements;
 
-with Ada.Unchecked_Conversion;
-
 with Rose.Arch;
 with Rose.Words;
 
@@ -182,8 +180,6 @@ package body Rose.Kernel.Processes.Init is
    ------------------------
 
    procedure Init_Process_Table is
-      function To_Word is
-        new Ada.Unchecked_Conversion (System.Address, Rose.Words.Word);
       Idle          : Rose.Words.Word;
       pragma Import (C, Idle, "idle");
    begin
@@ -196,7 +192,9 @@ package body Rose.Kernel.Processes.Init is
 
       Current_Process.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP       => Rose.Words.Word_32 (To_Word (Idle'Address)),
+          (Start_EIP       =>
+             Rose.Words.Word_32
+               (System.Storage_Elements.To_Integer (Idle'Address)),
            Privilege_Level => 0,
            Start_PSW       => 16#1200#,
            Code_Segment    => 16#08#,
