@@ -1,0 +1,36 @@
+#!/bin/sh
+# Check that inline assembly (System.Machine_Code) is only in the
+# architectures' directories, i686/ and x86_64/, so that a new use is seen
+# and given a body for each architecture (#1767, ADR 0069).
+#
+# The files in SAME are allowed elsewhere: their assembler is the same on
+# every architecture Rose has. Add a file there only if that is true, and
+# say why.
+#
+# Run from the top of the tree, by "make check-machine-code", which the
+# build runs. It looks at the files git tracks, so not at the submodules.
+# It prints each file that breaks the rule, and exits with 1 if there is
+# one.
+
+# file                                          why it is the same everywhere
+SAME="
+src/drivers/virtio_net/src/virtio_net-device.adb   no instruction: a memory clobber
+src/kernel/rose-kernel-panic.adb                  cli, hlt and jmp
+src/library/kernelapi/devices/rose-devices-gpt.adb rdtsc, into two 32-bit halves
+src/library/rose/rose-random.adb                  rdrand into 32 bits, cpuid, rdtsc
+"
+
+status=0
+
+for file in $(git ls-files '*.ads' '*.adb' | xargs grep -l 'Machine_Code'); do
+    case "$file" in
+        */i686/* | */x86_64/*) continue ;;
+    esac
+    if ! echo "$SAME" | grep -q "^$file "; then
+        echo "check-machine-code: $file: inline assembly outside the" \
+             "architectures' directories" >&2
+        status=1
+    fi
+done
+
+exit $status

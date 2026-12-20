@@ -1,10 +1,10 @@
 with Ada.Exceptions;
-with Interfaces;
-with System.Machine_Code;
 
 package body Rose.Unsaved_Memory.Stacks is
 
    use System.Storage_Elements;
+
+   Address_Bytes : constant := Standard'Address_Size / 8;
 
    type Call_Frame is
       record
@@ -16,17 +16,23 @@ package body Rose.Unsaved_Memory.Stacks is
          Failed      : Boolean;
          Failure     : Ada.Exceptions.Exception_Occurrence;
       end record;
-   --  The code that changes the stack reads the first three, at these
-   --  offsets: the procedure to call on the new stack (Run), its
-   --  argument (the frame's own address), and the address just past the
-   --  stack's end. Run reads the rest.
+   --  The code that changes the stack (Call_On_Stack) reads the first
+   --  three, at these offsets: the procedure to call on the new stack
+   --  (Run), its argument (the frame's own address), and the address just
+   --  past the stack's end. Run reads the rest.
 
    for Call_Frame use
       record
-         Entry_Point at 0 range 0 .. 31;
-         Self        at 4 range 0 .. 31;
-         Stack_Top   at 8 range 0 .. 31;
+         Entry_Point at 0 range 0 .. Standard'Address_Size - 1;
+         Self        at Address_Bytes range 0 .. Standard'Address_Size - 1;
+         Stack_Top   at 2 * Address_Bytes
+           range 0 .. Standard'Address_Size - 1;
       end record;
+
+   procedure Call_On_Stack (Frame : in out Call_Frame);
+   --  Move to the stack that ends at Frame.Stack_Top, call
+   --  Frame.Entry_Point (Frame.Self) there, and move back. It is
+   --  assembler, so its body is the architecture's (#1767).
 
    procedure Run (Frame_Address : System.Address)
      with Convention => C;
@@ -43,13 +49,8 @@ package body Rose.Unsaved_Memory.Stacks is
       Stack_Size : System.Storage_Elements.Storage_Count :=
         Default_Stack_Size)
    is
-      use System.Machine_Code;
       Base  : constant System.Address := Allocate (Stack_Size);
       Frame : Call_Frame;
-      Done  : Interfaces.Unsigned_32;
-      pragma Warnings (Off, Done);
-      --  Only there because eax holds the frame's address and Run may
-      --  change it.
    begin
       Frame.Entry_Point := Run'Address;
       Frame.Self := Frame'Address;
@@ -58,22 +59,7 @@ package body Rose.Unsaved_Memory.Stacks is
       Frame.Argument := Argument;
       Frame.Failed := False;
 
-      --  Keep the caller's stack pointer in esi, which Run keeps as it
-      --  is (it is callee-saved), move to the new stack, aligned for
-      --  the call as the i386 System V ABI asks, call Run with the
-      --  frame, and move back.
-
-      Asm ("movl %%esp, %%esi" & ASCII.LF & ASCII.HT
-           & "movl 8(%%eax), %%esp" & ASCII.LF & ASCII.HT
-           & "andl $-16, %%esp" & ASCII.LF & ASCII.HT
-           & "subl $12, %%esp" & ASCII.LF & ASCII.HT
-           & "pushl 4(%%eax)" & ASCII.LF & ASCII.HT
-           & "call *(%%eax)" & ASCII.LF & ASCII.HT
-           & "movl %%esi, %%esp",
-           Outputs  => Interfaces.Unsigned_32'Asm_Output ("=a", Done),
-           Inputs   => System.Address'Asm_Input ("0", Frame'Address),
-           Clobber  => "ecx, edx, esi, memory, cc",
-           Volatile => True);
+      Call_On_Stack (Frame);
 
       declare
          Stack : Storage_Array (1 .. Stack_Size)
@@ -87,6 +73,12 @@ package body Rose.Unsaved_Memory.Stacks is
          Ada.Exceptions.Reraise_Occurrence (Frame.Failure);
       end if;
    end Call;
+
+   -------------------
+   -- Call_On_Stack --
+   -------------------
+
+   procedure Call_On_Stack (Frame : in out Call_Frame) is separate;
 
    ---------
    -- Run --
