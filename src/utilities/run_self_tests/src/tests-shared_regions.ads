@@ -6,4 +6,10 @@ package Tests.Shared_Regions is
    --  unmapped address is used again, and that unmapping an address that
    --  isn't mapped raises Mapping_Error. Skipped without a bank.
 
+   function Released_Region_Test return Boolean;
+   --  A region released while another process maps it (#1297): a probe
+   --  maps this process's region and writes to it, the region is
+   --  released, and mem drops the probe's segment, so the probe's next
+   --  read faults, and its call fails. Skipped without a bank.
+
 end Tests.Shared_Regions;

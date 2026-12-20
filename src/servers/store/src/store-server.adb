@@ -88,7 +88,9 @@ package body Store.Server is
          Set_Ended           => Store.Devices.Set_Ended'Access,
          Take_Ended          => Store.Devices.Take_Ended'Access,
          Hand_Over           => Store.Devices.Hand_Over'Access,
-         Parent_Bank         => Store.Devices.Parent_Bank'Access);
+         Parent_Bank         => Store.Devices.Parent_Bank'Access,
+         Set_Released        => Store.Devices.Set_Released'Access,
+         Take_Released       => Store.Devices.Take_Released'Access);
       Rose.Interfaces.Storage.Dependent.Server.Attach_Interface
         (Server_Context,
          Release   => Store.Devices.Release_Dependent'Access,

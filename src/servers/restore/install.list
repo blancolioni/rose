@@ -64,9 +64,9 @@ vga-console        drivers  launch  requires_no_framebuffer requires_keyboard_in
 command            drivers  launch
 
 # The clock is persistent, so that a restore carries its time on
-# (ADR 0020).
+# (ADR 0020), and a command, which an update replaces (#1094).
 
-clock              drivers  launch  provides_clock
+clock              drivers  launch  is_command provides_clock
 
 # QEMU's virtio network card (#295). It writes to the console only on a
 # test install, or when the card won't start. Without a card, it serves a

@@ -64,4 +64,18 @@ interface Storage.Process_Banks is
    --  Process is launched against it, so that its bank is a sibling of
    --  Process's, as Hand_Over needs (ADR 0032, #866).
 
+   procedure Set_Released
+     (Released : Capability);
+   --  A signal cap of mem's, which the store raises when it releases a
+   --  region, so that mem asks Take_Released (#1297). Mem gives it again
+   --  at every boot.
+
+   procedure Take_Released
+     (Base  : out Object_Id;
+      Bound : out Object_Id);
+   --  The pages Base .. Bound - 1 of a region that has been released,
+   --  and that mem hasn't taken yet, or 0 and 0 if there is none. Mem
+   --  drops every segment that maps it. The region's slot isn't used
+   --  again until mem has taken it.
+
 end Storage.Process_Banks;

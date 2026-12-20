@@ -6,8 +6,12 @@ with Rose.Capabilities;
 with Rose.Shared_Regions;
 with Rose.Words;
 
+with Rose.Interfaces.Processes.Interrupt_Probe.Client;
+with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Storage.Region;
+with Rose.System_Calls.Own_Bank;
 
 with Tests.Registry;
 
@@ -35,6 +39,72 @@ package body Tests.Shared_Regions is
       Ada.Text_IO.Put (": " & Message);
       return False;
    end Fail;
+
+   --------------------------
+   -- Released_Region_Test --
+   --------------------------
+
+   function Released_Region_Test return Boolean is
+      package Probes renames
+        Rose.Interfaces.Processes.Interrupt_Probe.Client;
+
+      Region_Marker : constant Word_32 := 16#1297_0001#;
+      --  What the probe's Map_Region writes.
+   begin
+      Ada.Text_IO.Put ("Released region test");
+
+      if Tests.Registry.Bank = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no bank)");
+         return True;
+      end if;
+
+      declare
+         Bank     : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+                      Tests.Registry.Bank_Client.all;
+         Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+         renames Tests.Registry.Launcher ("process_probe").all;
+         Control  : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class :=
+             Launcher.Launch (Rose.System_Calls.Own_Bank.Cap);
+         Region   : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                      Bank.Reserve_Storage (Page_Size);
+         Probe    : Probes.Interrupt_Probe_Client;
+         Passed   : Boolean := True;
+      begin
+         Probe.Open (Control.Published_Interface);
+         Probe.Map_Region (Region.Region_Access_Cap);
+
+         if Probe.Read_Region /= Region_Marker then
+            Passed := Fail ("the probe didn't see its write");
+            Region.Release;
+         else
+            Region.Release;
+
+            --  The store raises mem's signal before Release returns, and
+            --  mem takes its signals before the next call it receives,
+            --  so by the time it gets the probe's Add_Segment, it has
+            --  dropped the probe's first segment. Had it not, it would
+            --  refuse the second, which overlaps the first. The probe
+            --  doesn't read the dropped pages: a fault there would stop
+            --  it until it is destroyed.
+
+            declare
+               Fresh : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                         Bank.Reserve_Storage (Page_Size);
+            begin
+               if Probe.Remap_Region (Fresh.Region_Access_Cap) /= 1 then
+                  Passed := Fail ("mem still maps the released region");
+               elsif Probe.Read_Region /= 0 then
+                  Passed := Fail ("the new region isn't the one mapped");
+               end if;
+               Fresh.Release;
+            end;
+         end if;
+
+         Control.Destroy;
+         return Passed;
+      end;
+   end Released_Region_Test;
 
    -------------------------
    -- Shared_Regions_Test --

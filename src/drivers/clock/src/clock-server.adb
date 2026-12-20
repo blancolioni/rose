@@ -1,5 +1,7 @@
-with Rose.Capabilities;
+with System.Storage_Elements;
+
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
@@ -53,8 +55,24 @@ package body Clock.Server is
 
    overriding procedure Restored (Item : in out Clock_Object);
 
-   Context   : Rose.Server.Server_Context;
+   Context   : aliased Rose.Server.Server_Context;
    The_Clock : aliased Clock_Object;
+
+   Invocation_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
+     with Alignment => 4096;
+   --  For the calls with buffers that the handover makes.
+
+   Format : constant Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the clock with the identifiers
+   --  below, which are the old version's, and Start_Server doesn't read
+   --  the RTC again.
+
+   Clock_Admin_Id : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id  : Rose.Objects.Capability_Identifier := 0;
 
    Tick_Nanoseconds : constant Word_64 := 10_000_150;
    --  The PIT's divisor is 11932, so a tick is 11932 / 1193181.8 s.
@@ -120,6 +138,46 @@ package body Clock.Server is
       return Rose.Capabilities.Capability
    is (Rose.Interfaces.Time.Clock_Admin.Server.Cap_Of
          (Context, Item, Rose.Interfaces.Time.Clock_Admin.Clock_Interface));
+
+   -------------------
+   -- Create_Server --
+   -------------------
+
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
+   begin
+      Rose.System_Calls.Use_Buffer
+        (Invocation_Buffer'Address, Invocation_Buffer'Last);
+
+      --  The command's only role is Cap_Set_Service: its own caps are
+      --  install caps, in the slots that clock.driver puts them in, which
+      --  an update keeps (#1094).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap);
+
+      if Taken_Over then
+         Rose.Interfaces.Time.Clock_Admin.Server.Attach
+           (Context, The_Clock'Access, Clock_Admin_Id);
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Context, The_Clock'Access, Restorable_Id);
+      else
+         Rose.Interfaces.Time.Clock_Admin.Server
+           .Publish (Context, The_Clock'Access);
+         Rose.Interfaces.Processes.Restorable.Server
+           .Attach (Context, The_Clock'Access);
+      end if;
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+
+      Admin :=
+        Rose.Interfaces.Time.Clock_Admin.Server.Cap_Of (Context, The_Clock);
+      Control := Rose.Replacement.Replaceable_Cap;
+   end Create_Server;
 
    ------------
    -- Divide --
@@ -217,6 +275,38 @@ package body Clock.Server is
 
    function Raw_Monotonic return Word_64
    is (Base_Mono + (Ticks - Base_Ticks) * Tick_Nanoseconds);
+
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Named);
+      Version : Word_32;
+   begin
+      Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "clock: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Clock_Admin_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+
+      --  The handover is within one boot, and the tick count is the
+      --  kernel's, so the old version's base is this version's too.
+
+      Word_64'Read (Stream, Base_Ticks);
+      Word_64'Read (Stream, Base_Mono);
+      Word_64'Read (Stream, Realtime_Offset);
+      Word_64'Read (Stream, Last_Mono);
+      Word_64'Read (Stream, Last_Real);
+      Boolean'Read (Stream, Trusted);
+
+      Taken_Over := True;
+   end Read_State;
 
    --------------
    -- Realtime --
@@ -340,15 +430,15 @@ package body Clock.Server is
 
    procedure Start_Server is
    begin
-      Rose.Interfaces.Time.Clock_Admin.Server
-        .Publish (Context, The_Clock'Access);
-      Rose.Interfaces.Processes.Restorable.Server
-        .Attach (Context, The_Clock'Access);
 
       --  Callers wait for the server while it finds the edge of the RTC's
-      --  second, which takes up to a second.
+      --  second, which takes up to a second. A version that took over
+      --  has the time already.
 
-      Initialize;
+      if not Taken_Over then
+         Initialize;
+      end if;
+
       Rose.Server.Start_Server (Context);
    end Start_Server;
 
@@ -368,5 +458,34 @@ package body Clock.Server is
       return Word_64 (Params.Data (0))
         + Word_64 (Params.Data (1)) * 2 ** 32;
    end Ticks;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Named);
+   begin
+      Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Time.Clock_Admin.Server.Identifier_Of
+           (Context, The_Clock'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Context, The_Clock'Access));
+
+      Word_64'Write (Stream, Base_Ticks);
+      Word_64'Write (Stream, Base_Mono);
+      Word_64'Write (Stream, Realtime_Offset);
+      Word_64'Write (Stream, Last_Mono);
+      Word_64'Write (Stream, Last_Real);
+      Boolean'Write (Stream, Trusted);
+   end Write_State;
 
 end Clock.Server;

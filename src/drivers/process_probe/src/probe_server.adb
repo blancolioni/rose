@@ -1,5 +1,12 @@
 with System.Storage_Elements;
 
+with Rose.Shared_Regions;
+with Rose.Interfaces.Processes.Process.Client;
+with Rose.Interfaces.Processes.Segment;
+with Rose.Interfaces.Storage.Region_Access.Client;
+
+with Rose.Capabilities.Standard;
+
 with Rose.Capabilities;
 with Rose.Invocation;
 with Rose.Server;
@@ -14,6 +21,7 @@ with Rose.Interfaces.Processes.Interrupt_Probe.Server;
 package body Probe_Server is
 
    use type Rose.Capabilities.Capability;
+   use type System.Storage_Elements.Integer_Address;
    use type System.Storage_Elements.Storage_Element;
    use type System.Storage_Elements.Storage_Offset;
 
@@ -90,6 +98,12 @@ package body Probe_Server is
 
    Interrupts : Rose.Words.Word_32 := 0;
    --  How many times the Interrupt handler has run.
+
+   Region_Marker : constant := 16#1297_0001#;
+   --  What Map_Region writes into the region's first word.
+
+   Mapped : System.Address := System.Null_Address;
+   --  Where Map_Region mapped its region.
 
    procedure On_Terminate;
    --  The handler of Terminate.
@@ -177,6 +191,19 @@ package body Probe_Server is
 
    overriding function Slice_State
      (Item : in out Probe_Object)
+      return Rose.Words.Word_32;
+
+   overriding procedure Map_Region
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability);
+
+   overriding function Read_Region
+     (Item : in out Probe_Object)
+      return Rose.Words.Word_32;
+
+   overriding function Remap_Region
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability)
       return Rose.Words.Word_32;
 
    Probe : aliased Probe_Object;
@@ -392,6 +419,28 @@ package body Probe_Server is
               then 1 else 0);
    end Ignore;
 
+   ----------------
+   -- Map_Region --
+   ----------------
+
+   overriding procedure Map_Region
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability)
+   is
+      pragma Unreferenced (Item);
+      Shared : Rose.Interfaces.Storage.Region_Access
+        .Region_Access_Object'Class :=
+          Rose.Interfaces.Storage.Region_Access.Client.From_Cap (Region);
+   begin
+      Mapped := Rose.Shared_Regions.Map (Shared);
+      declare
+         First : Rose.Words.Word_32
+           with Import, Volatile, Address => Mapped;
+      begin
+         First := Region_Marker;
+      end;
+   end Map_Region;
+
    ----------
    -- Name --
    ----------
@@ -431,6 +480,56 @@ package body Probe_Server is
    begin
       Terminating := True;
    end On_Terminate;
+
+   -----------------
+   -- Read_Region --
+   -----------------
+
+   overriding function Read_Region
+     (Item : in out Probe_Object)
+      return Rose.Words.Word_32
+   is
+      pragma Unreferenced (Item);
+      First : Rose.Words.Word_32
+        with Import, Volatile, Address => Mapped;
+   begin
+      return First;
+   end Read_Region;
+
+   ------------------
+   -- Remap_Region --
+   ------------------
+
+   overriding function Remap_Region
+     (Item   : in out Probe_Object;
+      Region : Rose.Capabilities.Capability)
+      return Rose.Words.Word_32
+   is
+      pragma Unreferenced (Item);
+      use Rose.Interfaces.Processes.Segment;
+      use type Rose.Words.Word;
+      Page   : constant Rose.Words.Word :=
+                 Rose.Words.Word
+                   (System.Storage_Elements.To_Integer (Mapped) / 4096);
+      Shared : Rose.Interfaces.Storage.Region_Access
+        .Region_Access_Object'Class :=
+          Rose.Interfaces.Storage.Region_Access.Client.From_Cap (Region);
+      Self   : Rose.Interfaces.Processes.Process.Client.Process_Client;
+   begin
+      Rose.Interfaces.Processes.Process.Client.Open
+        (Self, Rose.Capabilities.Standard.Process_Interface_Cap);
+      Self.Add_Segment
+        (Virtual_Base  => Page,
+         Virtual_Bound => Page + 1,
+         Region        => Shared,
+         Region_Offset => 0,
+         Flags         =>
+           Segment_Readable + Segment_Writable + Segment_Shared);
+      return 1;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return 0;
+   end Remap_Region;
 
    -----------------
    -- Slice_State --

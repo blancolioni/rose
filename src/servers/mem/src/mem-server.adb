@@ -75,6 +75,10 @@ package body Mem.Server is
    First_Growth_Bit : constant := 8;
    Max_Growers      : constant := 4;
 
+   Released_Bit : constant := First_Growth_Bit + Max_Growers;
+   --  The signal bit that the store raises when it releases a region
+   --  (Process_Banks.Set_Released, #1297).
+
    type Grower_Record is
       record
          Process : Process_Id := 0;
@@ -270,6 +274,10 @@ package body Mem.Server is
    --  were destroyed.
    --  End process Pid, and unless its bank is gone already, tell the store
    --  to destroy it (ADR 0015, #750).
+
+   procedure Drain_Released;
+   --  Drop the segments of every region that the store has released
+   --  since mem last asked (#1297).
 
    procedure Exit_Process
      (Id          : Rose.Objects.Capability_Identifier;
@@ -611,7 +619,13 @@ package body Mem.Server is
       --  and the store saves its queue of them, which a restore ends
       --  before any process runs (#1174). They end once mem's part is
       --  saved.
+      --
+      --  The store saved its tables before this call too, without the
+      --  regions released since. Mem drops their segments first, so that
+      --  its tables name no region that the store's don't have (#1297).
+      --  The signal that tells mem of them may not have come yet.
 
+      Drain_Released;
       Mem.Cleaning.Prepare_Checkpoint;
       Mem.Virtual_Map.Start_Checkpoint;
       Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
@@ -919,6 +933,24 @@ package body Mem.Server is
          end;
       end loop;
    end Drain_Ended;
+
+   --------------------
+   -- Drain_Released --
+   --------------------
+
+   procedure Drain_Released is
+      use type Rose.Objects.Object_Id;
+   begin
+      loop
+         declare
+            Base, Bound : Rose.Objects.Object_Id;
+         begin
+            Mem.Processes.Take_Released (Base, Bound);
+            exit when Base = 0 and then Bound = 0;
+            Mem.Processes.Drop_Region_Segments (Base, Bound);
+         end;
+      end loop;
+   end Drain_Released;
 
    -----------------
    -- End_Process --
@@ -1468,6 +1500,10 @@ package body Mem.Server is
       pragma Unreferenced (Id);
       use type Rose.Words.Word_32;
    begin
+      if (Bits and 2 ** Released_Bit) /= 0 then
+         Drain_Released;
+      end if;
+
       for Index in 1 .. Grower_Count loop
          if (Bits and 2 ** (First_Growth_Bit + Index - 1)) /= 0 then
             declare
@@ -1972,6 +2008,12 @@ package body Mem.Server is
 
       Mem.Processes.Set_Ended
         (Rose.Interfaces.Processes.Memory.Server.Get_Processes_Ended_Cap);
+
+      --  It tells mem of released regions by a signal, which isn't lost
+      --  when mem is busy (#1297).
+
+      Mem.Processes.Set_Released
+        (Rose.System_Calls.Create_Signal_Cap (Released_Bit));
    end Set_Process_Banks;
 
    -----------------------

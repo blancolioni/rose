@@ -41,6 +41,20 @@ interface Processes.Interrupt_Probe : Common.Named is
    --  Ask the kernel to ignore the named signal Signal (Rose.Signals):
    --  1 if it agrees, and 0 if it refuses (#1663).
 
+   procedure Map_Region (Region : Capability);
+   --  Map Region, a Storage.Region_Access, as a shared segment, and
+   --  write Region_Marker into its first word (#1297).
+
+   function Read_Region return Word_32;
+   --  The first word of the pages where Map_Region mapped its region.
+
+   function Remap_Region (Region : Capability) return Word_32;
+   --  Add a segment of Region, a Storage.Region_Access, at the pages
+   --  where Map_Region mapped its region: 1 if mem accepts it, and 0 if
+   --  mem refuses it, as it does while the first segment is still
+   --  there (#970). Mem drops the first segment when its region is
+   --  released (#1297).
+
    procedure Call_Server_At
      (Server : Capability;
       Offset : Word_32;

@@ -86,6 +86,18 @@ package Store.Devices is
       return Rose.Objects.Object_Id;
    --  The next process queued to be ended, or zero.
 
+   procedure Set_Released
+     (Id       : Rose.Objects.Capability_Identifier;
+      Released : Rose.Capabilities.Capability);
+   --  The signal cap to raise when a region is released (#1297).
+
+   procedure Take_Released
+     (Id    : Rose.Objects.Capability_Identifier;
+      Base  : out Rose.Objects.Object_Id;
+      Bound : out Rose.Objects.Object_Id);
+   --  A released region that mem hasn't taken, whose slot is then free,
+   --  or zeros.
+
    procedure Hand_Over
      (Id          : Rose.Objects.Capability_Identifier;
       Old_Process : Rose.Objects.Object_Id;
