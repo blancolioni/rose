@@ -5,8 +5,9 @@
 # the calls that wait in it, with the buffer of a Read (#878); ps2 with
 # its new version, to which the kernel sends the keyboard's interrupts;
 # input, which passes ps2's keys on to vga-console, with its new version;
-# the clock with its new version, which carries the time on; and dns
-# with its new version, which takes over its name servers' endpoints.
+# the clock with its new version, which carries the time on; dns with
+# its new version, which takes over its name servers' endpoints; and
+# virtio_net with its new version, which takes over the network card.
 # test-update-persistent is the same test of the framebuffer's
 # processes.
 #
@@ -23,7 +24,8 @@
 #      stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
 #      The update has to complete, and the kernel's log has to show new
-#      versions of vga-console, ps2, input, clock and dns taking over;
+#      versions of vga-console, ps2, input, clock, dns and virtio_net
+#      taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
 #      prompt, which the restore of the session shows, and take the
@@ -32,8 +34,9 @@
 #      new version answers into the buffer that the kernel moved to it;
 #      and a command typed after cat has to be drawn. Then uptime has to
 #      say more than it did before the checkpoint, which the new version
-#      of clock carries on from, and names have to be looked up by the
-#      new version of dns, on the endpoints it took over.
+#      of clock carries on from, the gateway has to answer pings through
+#      the new version of virtio_net, and names have to be looked up by
+#      the new version of dns, on the endpoints it took over.
 #
 # It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -110,7 +113,7 @@ grep -q "update complete" "$WORK/console-update" \
     || fail "the update did not complete"
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2 input clock dns; do
+for name in vga-console ps2 input clock dns virtio_net; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -153,6 +156,12 @@ echo "uptime says $up_after seconds, and said $up_before before"
 [ "$up_after" -gt "$up_before" ] \
     || fail "uptime did not go on from $up_before: it says $up_after"
 
+# The new virtio_net carries the frames: QEMU's gateway answers echoes.
+type_text "ping -c 2 10.0.2.2
+"
+wait_for "^2 sent, 2 received" 60 \
+    || fail "the gateway didn't answer pings through the new virtio_net"
+
 # The new dns looks names up on the endpoints that it took over: its
 # cache started empty. Whether example.org answers echoes through QEMU
 # depends on the machine that runs it, so only the lookup is required,
@@ -166,6 +175,6 @@ wait_for "no host 'nowhere.invalid'" 60 \
     || fail "the new dns found a host for nowhere.invalid"
 
 stop_qemu
-echo "PASS: the update replaced vga-console, ps2, input, clock and dns, which still work"
+echo "PASS: the update replaced vga-console, ps2, input, clock, dns and virtio_net, which still work"
 rm -rf "$WORK"
 exit 0
