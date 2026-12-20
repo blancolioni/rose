@@ -1,6 +1,6 @@
 with Rose.Words;
 
-with Elf.Format;
+with Rose.Formats.ELF;
 
 package Elf.Segments
   with SPARK_Mode
@@ -88,7 +88,7 @@ is
                Disjoint (List.Items (I), List.Items (J)))));
 
    function Table_Fits
-     (Header     : Elf.Format.Elf_Header;
+     (Header     : Rose.Formats.ELF.Elf32_Header;
       Image_Size : Rose.Words.Word_64)
       return Boolean
    is (Natural (Header.E_Phnum) <= Max_Program_Headers
@@ -100,7 +100,7 @@ is
    --  than the loader reads.
 
    type Program_Header_Array is
-     array (Positive range <>) of Elf.Format.Program_Header;
+     array (Positive range <>) of Rose.Formats.ELF.Elf32_Program_Header;
 
    procedure Describe
      (Headers    : Program_Header_Array;

@@ -6,13 +6,14 @@ RELOC=$(BUILDDIR)/elf.reloc.o
 OBJECTS= \
 	$(BUILDDIR)/elf.o \
 	$(BUILDDIR)/elf-driver.o \
-	$(BUILDDIR)/elf-format.o \
 	$(BUILDDIR)/elf-loader.o \
 	$(BUILDDIR)/elf-segments.o \
 	$(BUILDDIR)/elf-server.o \
 	$(BUILDDIR)/rose.o \
 	$(BUILDDIR)/rose-capabilities.o \
 	$(BUILDDIR)/rose-console_io.o \
+	$(BUILDDIR)/rose-formats.o \
+	$(BUILDDIR)/rose-formats-elf.o \
 	$(BUILDDIR)/rose-invocation.o \
 	$(BUILDDIR)/rose-interfaces.o \
 	$(BUILDDIR)/rose-interfaces-commands-command_endpoint.o \

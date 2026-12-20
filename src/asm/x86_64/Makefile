@@ -56,6 +56,7 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-devices.o \
 	$(BUILDDIR)/rose-devices-console.o \
 	$(BUILDDIR)/rose-formats-elf.o \
+	$(BUILDDIR)/rose-formats-elf-images.o \
 	$(BUILDDIR)/rose-kernel.o \
 	$(BUILDDIR)/rose-kernel-command_line.o \
 	$(BUILDDIR)/rose-kernel-cpu.o \

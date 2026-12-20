@@ -2,9 +2,10 @@ package body Elf.Segments
   with SPARK_Mode
 is
 
-   use type Elf.Format.Program_Header_Type;
+   use type Rose.Formats.ELF.Program_Header_Type;
 
-   function To_Segment (Header : Elf.Format.Program_Header) return Segment
+   function To_Segment
+     (Header : Rose.Formats.ELF.Elf32_Program_Header) return Segment
    is (File_Offset     => Header.P_Offset,
        File_Size       => Header.P_FileSz,
        Virtual_Address => Header.P_VAddr,
@@ -32,7 +33,7 @@ is
          pragma Loop_Invariant (List.Count <= I - Headers'First);
          pragma Loop_Invariant (Valid (List, Image_Size, Limit));
 
-         if Headers (I).P_Type = Elf.Format.PT_LOAD then
+         if Headers (I).P_Type = Rose.Formats.ELF.PT_LOAD then
             declare
                Item : constant Segment := To_Segment (Headers (I));
             begin
