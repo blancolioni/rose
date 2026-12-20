@@ -45,6 +45,20 @@ package Rose.Limits is
 
    Page_Size : constant := 2 ** 12;
 
+   Max_Command_Metadata : constant := 16_384;
+   --  The most bytes of a command's metadata, the .rose_command section
+   --  that idle writes in its executable (ADR 0002), that exec serves
+   --  and that a reader reads: restore, for a "previous cap" line, and
+   --  petal, to bind a command and write its help. Exec says at install
+   --  when a program's metadata is longer, and serves its first
+   --  Max_Command_Metadata bytes. It was 4096 until #1904, which cut off
+   --  trellis's 8,163, and with them the "previous cap" line that idle
+   --  writes near the end, so an update never replaced trellis.
+   --
+   --  A reader lends the server a buffer of this size, page aligned:
+   --  four of the server's eight shared pages (Max_Shared_Pages in
+   --  Rose.Kernel.Processes) for the call.
+
    Max_Physical_Pages : constant := 2 ** 20 - 1;
    Max_Virtual_Pages : constant := 2 ** 20 - 1;
 

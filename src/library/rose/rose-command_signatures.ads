@@ -1,4 +1,5 @@
 with Rose.Launch_Manifests;
+with Rose.Limits;
 
 package Rose.Command_Signatures is
 
@@ -9,7 +10,9 @@ package Rose.Command_Signatures is
    --  for the host (Rose.Command_Line.Host, #1101), so that both bind it
    --  the same way.
 
-   Max_Text      : constant := 4096;
+   Max_Text      : constant := Rose.Limits.Max_Command_Metadata;
+   --  The most metadata that a signature holds: as much as exec serves
+   --  (#1904). It was 4096.
    Max_Arguments : constant := 16;
    Max_Streams   : constant := 3;
    Max_Role_Caps : constant := Rose.Launch_Manifests.Max_Caps;

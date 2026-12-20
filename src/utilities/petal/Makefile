@@ -32,14 +32,14 @@ test:
 	mkdir -p build/test
 	cd build/test && gnatmake -gnata -I../../src -I../../src/launch \
 	    ../../test/privileges_test.adb && ./privileges_test
-	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 	    -I../../src -I../../src/launch -I../../../../library 	    -I../../../../library/rose 	    ../../test/stream_types_test.adb && ./stream_types_test
+	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 	    -I../../src -I../../src/launch -I../../../../library 	    -I../../../../library/rose -I../../../../base 	    ../../test/stream_types_test.adb && ./stream_types_test
 	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
 	    -I../../src -I../../src/launch -I../../../../library \
-	    -I../../../../library/rose \
+	    -I../../../../library/rose -I../../../../base \
 	    ../../test/command_lines_test.adb && ./command_lines_test
 	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
 	    -I../../src -I../../src/launch -I../../../../library \
-	    -I../../../../library/rose \
+	    -I../../../../library/rose -I../../../../base \
 	    ../../test/completion_words_test.adb && ./completion_words_test
 	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
 	    -I../../src -I../../src/launch ../../test/views_test.adb \

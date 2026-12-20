@@ -3,6 +3,7 @@ with System.Storage_Elements;
 with Ada.Containers.Vectors;
 
 with Rose.Invocation;
+with Rose.Limits;
 with Rose.Objects;
 
 with Rose.Server;
@@ -234,6 +235,13 @@ package body Exec.Server is
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
+   --  A Metadata reply doesn't go through it: the generated server
+   --  writes the text into the caller's buffer, which the kernel maps
+   --  into exec for the call (#1904).
+
+   Metadata_Text : String (1 .. Rose.Limits.Max_Command_Metadata);
+   --  A program's metadata, for Metadata and Is_Transient: too big for
+   --  exec's stack.
 
    ----------------------
    -- Close_Executable --
@@ -317,7 +325,7 @@ package body Exec.Server is
       return Boolean
    is
       Key  : constant String := "transient true";
-      Text : String (1 .. 4096);
+      Text : String renames Metadata_Text;
       Last : Natural;
       Line : Positive := 1;
    begin
@@ -559,11 +567,10 @@ package body Exec.Server is
      (Item : in out Program_Object)
       return String
    is
-      Text : String (1 .. 4096);
       Last : Natural;
    begin
-      Exec.Library.Get_Metadata (Newest (Item.Id), Text, Last);
-      return Text (1 .. Last);
+      Exec.Library.Get_Metadata (Newest (Item.Id), Metadata_Text, Last);
+      return Metadata_Text (1 .. Last);
    end Metadata;
 
    ------------

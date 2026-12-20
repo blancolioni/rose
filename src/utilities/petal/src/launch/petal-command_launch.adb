@@ -35,6 +35,7 @@ with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
 with Rose.Invocation;
 with Rose.Launch_Manifests;
+with Rose.Limits;
 with Rose.Objects;
 with Rose.System_Calls;
 with Rose.System_Calls.Server;
@@ -585,10 +586,12 @@ package body Petal.Command_Launch is
    --  Report why Read_Prefixes didn't read the prefixes of a command
    --  whose words are Words.
 
-   Metadata : String (1 .. Max_Text);
+   Metadata : String (1 .. Max_Text)
+     with Alignment => Rose.Limits.Page_Size;
    Current  : Signature;
    --  The metadata and signature of the command being run. They are too
-   --  big for petal's stack.
+   --  big for petal's stack. Exec writes the metadata straight into
+   --  Metadata, which is the buffer of the Metadata call (#1904).
 
    procedure Error (Message : String);
    --  Report Message on standard error.
@@ -4850,21 +4853,26 @@ package body Petal.Command_Launch is
    begin
 
       --  The metadata is read here, not through the client's Metadata,
-      --  which reads a string into a text of at most Rose.Texts
-      --  .Max_Length characters: metadata can be longer.
+      --  which reads it through petal's invocation buffer, a page:
+      --  metadata can be longer, up to Rose.Limits.Max_Command_Metadata
+      --  (#1904). Metadata is the call's buffer, and its pages are
+      --  touched first, as Rose.System_Calls.Receive_Buffer touches the
+      --  invocation buffer's, so that the kernel finds them mapped.
 
+      Metadata := (others => ' ');
       Rose.System_Calls.Initialize_Send (Params, Client.Get_Metadata_Cap);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Buffer (Params);
+      Params.Control.Flags (Rose.Invocation.Send_Buffer) := True;
+      Params.Control.Flags (Rose.Invocation.Writable_Buffer) := True;
+      Params.Buffer_Address := Metadata'Address;
+      Params.Buffer_Length := Metadata'Length;
       Rose.System_Calls.Invoke_Capability (Params);
       if Params.Control.Flags (Rose.Invocation.Error) then
          Last := 0;
       else
-         Rose.System_Calls.Copy_Text
-           (Params,
-            Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
-            Metadata,
-            Last);
+         Last := Natural'Min
+           (Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
+            Metadata'Last);
       end if;
       Parse (Metadata (1 .. Last), Into);
       Rose.Trace.Event ("metadata read, bytes ", Last);
