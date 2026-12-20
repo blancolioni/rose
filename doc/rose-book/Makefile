@@ -8,6 +8,13 @@ LAYOUT_CHECK := --check \
 	--ada-arg=$(ARCH_CFLAGS) --ada-arg=--RTS=$(ROSE)/rts/user/build/$(ARCH)-rose \
 	-I $(ROSE)/src/base -I $(ROSE)/src/library/capabilities
 
+# Layouts drawn for x86_64 are checked with the host's 64-bit GNAT and
+# its own RTS, as the host unit tests compile src/base, until there is
+# an x86_64 RTS to check them with (#1765, #189).
+X86_64_LAYOUTS := layouts/invocation-x86_64.yaml
+X86_64_LAYOUT_CHECK := --check --ada-arg=-m64 \
+	-I $(ROSE)/src/base -I $(ROSE)/src/library/capabilities
+
 PROCESS_DIAGRAM := python3 $(ROSE)/scripts/process-diagram.py -o build/layouts
 
 # The book, as PDF (pdflatex) and HTML (make4ht).  rose-book.tex
@@ -35,7 +42,9 @@ layouts:
 	done
 
 check-layouts:
-	$(BITLAYOUT) $(LAYOUT_CHECK) layouts/*.yaml
+	$(BITLAYOUT) $(LAYOUT_CHECK) \
+	  $(filter-out $(X86_64_LAYOUTS),$(wildcard layouts/*.yaml))
+	$(BITLAYOUT) $(X86_64_LAYOUT_CHECK) $(X86_64_LAYOUTS)
 
 # The file of each ADR, for \adr: \adrfile{0044}{0044-petal-paths-....md}.
 build/adrs.tex: $(wildcard ../adr/[0-9]*.md)
