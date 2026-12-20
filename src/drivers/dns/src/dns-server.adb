@@ -2,6 +2,7 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Invocation;
+with Rose.Objects;
 with Rose.Random;
 with Rose.Server;
 with Rose.System_Calls;
@@ -87,8 +88,11 @@ package body DNS.Server is
       record
          Open     : Boolean := False;
          Address  : IPv4_Address := 0;
+         Cap      : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
          Datagram : Datagram_Client.Datagram_Client;
       end record;
+   --  Cap is the endpoint's Datagram cap, which a new version takes over.
 
    type Host_Cap_Record is
       record
@@ -97,7 +101,7 @@ package body DNS.Server is
                      Rose.Capabilities.Null_Capability;
       end record;
 
-   Context      : Rose.Server.Server_Context;
+   Context      : aliased Rose.Server.Server_Context;
    Transport    : aliased UDP_Transport;
    Resolver     : DNS.Resolvers.Resolver (Transport'Access);
    The_Resolver : aliased Resolver_Object;
@@ -130,6 +134,32 @@ package body DNS.Server is
    Unblocking : Boolean := False;
    --  Answer_Finished is running Resolve's held calls again: each takes
    --  the outcome of its query, rather than starting one.
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the resolver with the identifiers
+   --  below, which are the old version's.
+
+   Resolver_Id   : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id : Rose.Objects.Capability_Identifier := 0;
+
+   Taken_Servers : DNS.Resolvers.Server_List (DNS.Resolvers.Server_Index) :=
+                     (others => 0);
+   Taken_Count   : DNS.Resolvers.Server_Count := 0;
+   --  The name servers of the version that this one took over from.
+
+   Look_Up_Again : Boolean := False;
+   --  This version took over, and the Resolve calls that moved to it
+   --  haven't looked their names up again. The old version's queries
+   --  didn't move, so at the first timer signal each of these calls
+   --  starts its own.
+
+   function Server_Name (Server : DNS.Resolvers.Server_Index) return String
+   is ("name server" & DNS.Resolvers.Server_Index'Image (Server));
+   --  The name of Server's Datagram cap, in the handover's named caps.
 
    procedure Answer_Finished;
    --  Answer the held Resolve calls whose queries have finished.
@@ -184,17 +214,30 @@ package body DNS.Server is
    -- Create_Server --
    -------------------
 
-   procedure Create_Server is
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Resolver        : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
+   is
    begin
       Rose.System_Calls.Use_Buffer
         (Invoke_Buffer'Address, Invoke_Buffer'Last);
 
-      Rose.Interfaces.Processes.Restorable.Server.Attach
-        (Context, The_Resolver'Access);
+      --  The command's only role is Cap_Set_Service: its own caps are
+      --  install caps, in the slots that dns.driver and the install put
+      --  them in, which an update keeps (#1094).
+
+      Rose.System_Calls.Use_Capabilities
+        (Create_Endpoint => Create_Endpoint_Cap,
+         Create_Signal   => Create_Signal_Cap);
 
       Rose.Interfaces.Network.Remote_Hosts.Client.Open (Hosts, Hosts_Cap);
       Rose.Interfaces.Network.Status.Client.Open (Status, Status_Cap);
       Rose.Interfaces.Time.Timer.Client.Open (Timer, Timer_Cap);
+
+      --  The endpoints that a new version took over were Notified with
+      --  the old version's signal, which moved to this one: its own
+      --  signals use the same bits.
 
       Timer_Signal := Rose.System_Calls.Create_Signal_Cap (Timer_Signal_Bit);
       Datagram_Signal :=
@@ -204,7 +247,35 @@ package body DNS.Server is
       Rose.Server.Set_Signal_Handler
         (Context, Datagram_Signal_Bit, On_Datagram_Signal'Access);
 
-      Resolver_Server.Publish (Context, The_Resolver'Access);
+      if Taken_Over then
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Context, The_Resolver'Access, Restorable_Id);
+         Resolver_Server.Attach (Context, The_Resolver'Access, Resolver_Id);
+         DNS.Server.Resolver.Set_Servers (Taken_Servers (1 .. Taken_Count));
+
+         --  The Resolve calls that moved here are deferred again only
+         --  when this version serves its first call, so they look their
+         --  names up again at a timer's signal.
+
+         declare
+            Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
+              Timer.Set_Timer
+                (Rose.Words.Word (Milliseconds_Per_Tick), Timer_Signal);
+         begin
+            Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
+         end;
+         Look_Up_Again := True;
+      else
+         Rose.Interfaces.Processes.Restorable.Server.Attach
+           (Context, The_Resolver'Access);
+         Resolver_Server.Publish (Context, The_Resolver'Access);
+      end if;
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+
+      Resolver := Resolver_Server.Cap_Of (Context, The_Resolver);
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    --------------
@@ -306,6 +377,16 @@ package body DNS.Server is
    procedure On_Timer_Signal is
    begin
       Timer_Due := Time'Last;
+
+      if Look_Up_Again then
+         Look_Up_Again := False;
+         Unblocking := True;
+         Rose.Server.Unblock
+           (Context, Rose.Interfaces.Network.Resolver.Resolve_Endpoint,
+            Resolver_Server.Identifier_Of (Context, The_Resolver'Access));
+         Unblocking := False;
+      end if;
+
       if Resolver.Next_Deadline /= Time'Last then
          Refresh_Servers;
          Resolver.Tick (Now);
@@ -326,6 +407,41 @@ package body DNS.Server is
       return Interfaces.Unsigned_16 (Random (1)) * 256
         + Interfaces.Unsigned_16 (Random (2));
    end Random_16;
+
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "dns: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Resolver_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+
+      DNS.Resolvers.Server_Count'Read (Stream, Taken_Count);
+      for Server in 1 .. Taken_Count loop
+         IPv4_Address'Read (Stream, Taken_Servers (Server));
+         Endpoints (Server).Address := Taken_Servers (Server);
+         Endpoints (Server).Cap := Named.Cap (Server_Name (Server));
+         if Endpoints (Server).Cap /= Rose.Capabilities.Null_Capability
+         then
+            Datagram_Client.Open
+              (Endpoints (Server).Datagram, Endpoints (Server).Cap);
+            Endpoints (Server).Open := True;
+         end if;
+      end loop;
+
+      Taken_Over := True;
+   end Read_State;
 
    ---------------------
    -- Refresh_Servers --
@@ -373,6 +489,7 @@ package body DNS.Server is
             Datagram_Client.Forget (Endpoints (Server).Datagram);
             Endpoints (Server).Open := False;
             Endpoints (Server).Address := 0;
+            Endpoints (Server).Cap := Rose.Capabilities.Null_Capability;
          end if;
       end loop;
 
@@ -391,6 +508,7 @@ package body DNS.Server is
                Endpoints (Server).Datagram.Notify (Datagram_Signal);
                Endpoints (Server).Open := True;
                Endpoints (Server).Address := List (Server);
+               Endpoints (Server).Cap := Opened.Datagram_Cap;
                Rose.System_Calls.Delete_Cap (Service.Service_Cap);
                Rose.System_Calls.Delete_Cap (Host.Host_Cap);
             end;
@@ -569,5 +687,34 @@ package body DNS.Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      Servers : constant DNS.Resolvers.Server_List := Resolver.Servers;
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Resolver_Server.Identifier_Of (Context, The_Resolver'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Processes.Restorable.Server.Identifier_Of
+           (Context, The_Resolver'Access));
+
+      DNS.Resolvers.Server_Count'Write
+        (Stream, DNS.Resolvers.Server_Count (Servers'Length));
+      for Server in Servers'Range loop
+         IPv4_Address'Write (Stream, Servers (Server));
+         if Endpoints (Server).Open then
+            Named.Add (Server_Name (Server), Endpoints (Server).Cap);
+         end if;
+      end loop;
+   end Write_State;
 
 end DNS.Server;

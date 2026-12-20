@@ -1,0 +1,33 @@
+command Rose.Core.DNS : Caps.Cap_Set_Service
+  with Summary     => "The resolver, which looks names up.",
+       Description => """
+          DNS serves Network.Resolver (ADR 0007, section 4, #300). It
+          looks names up with the name servers that net's Status gives,
+          over a datagram endpoint for each, which it opens on its own
+          Remote_Hosts. The install launches it once, as a persistent
+          process.
+
+          Its install caps are in fixed slots (src/drivers/dns/src/
+          dns-server.ads): the caps of dns.driver, then the network's
+          Remote_Hosts and Status, which the install gives for
+          requires_network. An update keeps them for the new version
+          (#1094), so a new version uses the same slots, and can't ask
+          for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the identifiers of its
+          Resolver, and the address and datagram cap of each name
+          server's endpoint, so that net's endpoints carry on. Its cache
+          and its queries start empty, as after a restore, and the
+          Resolve calls that wait look their names up again.
+          Cap_Set_Service is its argument, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+          """,
+       Server      => DNS_Server.Start_Server,
+       Replaceable => DNS_Server
+is
+   Resolver : out Network.Resolver
+     with Help => "the resolver";
+   Control  : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.DNS;
