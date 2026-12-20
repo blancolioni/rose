@@ -53,8 +53,8 @@ package body Rose.Kernel.Invocation is
       end if;
 
       if First < Virtual_Page_Bytes
-        or else First >= Kernel_Virtual_Base
-        or else Length > Kernel_Virtual_Base - First
+        or else First >= User_Virtual_Bound
+        or else Length > User_Virtual_Bound - First
       then
          Rose.Kernel.Processes.Debug.Put (Pid);
          Rose.Boot.Console.Put (": invalid buffer at ");
@@ -280,7 +280,7 @@ package body Rose.Kernel.Invocation is
 
    begin
       if First < Virtual_Page_Bytes
-        or else First >= Kernel_Virtual_Base - Record_Bytes
+        or else First >= User_Virtual_Bound - Record_Bytes
       then
          return 0;
       end if;

@@ -1,3 +1,5 @@
+with System.Storage_Elements;
+
 with Rose.Arch;
 with Rose.Words;
 
@@ -58,7 +60,14 @@ package body Rose.Kernel.Capabilities.Arch is
       --------------------
 
       procedure Block_Transfer (Port_In : Boolean) is
-         Length : constant Natural := Natural (Params.Buffer_Length);
+         use type System.Storage_Elements.Storage_Count;
+         Length : constant Natural :=
+                    Natural
+                      (System.Storage_Elements.Storage_Count'Min
+                         (Params.Buffer_Length,
+                          Rose.Init_Capabilities.Port_Block_Bytes + 1));
+         --  A length past Port_Block_Bytes is refused below. It is capped
+         --  first, so that it fits in a Natural at either width (#189).
       begin
          if Size /= Data_16
            or else Length = 0
