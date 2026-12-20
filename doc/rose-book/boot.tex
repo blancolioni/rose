@@ -369,11 +369,11 @@ Both boots restore the system if hd0 has a checkpoint, so booting the install me
 The install media's GRUB menu goes further: when hd0's boot partition has a GRUB menu, its default entry loads that menu, so the machine boots hd0's own modules even with the install media still in (\issue{413}).
 Its next two entries, \code{Update Rose on hd0} with the framebuffer and in text mode, put the install media's boot set on hd0 and keep the checkpoint (see Section~\ref{updating}), and installing again is the entry after them, \code{Install Rose}.
 
-A checkpoint that the boot set can't read, because of a table version it doesn't know or interfaces it doesn't have, is neither restored nor installed over (\issue{375}): \code{restore} says why and stops, before it has written anything to hd0.
+A checkpoint that the boot set can't read, because of a table version it doesn't know, interfaces it doesn't have, or another architecture's tables (\issue{1768}), is neither restored nor installed over (\issue{375}): \code{restore} says why and stops, before it has written anything to hd0.
 To put a new system on such a disk, the install media has a third entry, \code{Install Rose, erasing hd0} (\issue{836}).
 It puts \code{erase-hd0} on the kernel's command line, which \code{restore-install} reads through the boot loader's command line tag.
 Then, if hd0 has a checkpoint, readable or not, \code{restore-install} doesn't restore it.
-It shows where the checkpoint is, its kernel tables' version, and the interface level it was written with, and asks the person installing to type \code{erase}.
+It shows where the checkpoint is, its kernel tables' version, the architecture and interface level it was written with, and asks the person installing to type \code{erase}.
 For \code{erase}, it starts a new log and installs a new system, as on an empty disk.
 For anything else, it says that hd0 is unchanged and exits, and the system idles.
 

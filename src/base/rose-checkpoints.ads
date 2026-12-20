@@ -9,6 +9,7 @@ with Rose.Words;
 package Rose.Checkpoints is
 
    use type System.Storage_Elements.Storage_Offset;
+   use type Rose.Words.Word_32;
 
    --  A checkpoint log entry holds, in this order:
    --
@@ -54,6 +55,23 @@ package Rose.Checkpoints is
    --  (ADR 0031, section 8; #1138), and version 15 a table of 128
    --  endpoints in each process (#1199).
 
+   Architecture_I686   : constant := 3;
+   Architecture_X86_64 : constant := 62;
+   --  The architectures a checkpoint can be written for, numbered as ELF
+   --  numbers machines (EM_386 and EM_X86_64 in Rose.Formats.Elf).
+
+   This_Architecture : constant :=
+     (if Standard'Address_Size = 32
+      then Architecture_I686
+      else Architecture_X86_64);
+   --  The architecture this code is built for. A checkpoint holds the
+   --  kernel's tables in its layout, and is restored only on the same
+   --  one (ADR 0069, decision 6; #1768).
+
+   pragma Compile_Time_Error
+     (Standard'Address_Size /= 32 and then Standard'Address_Size /= 64,
+      "This_Architecture knows only i686 and x86_64 (ADR 0069)");
+
    Max_Saved_Processes : constant := 2 ** 16 - 1;
    --  The most processes a checkpoint can have: the memory server
    --  numbers its processes with 16 bits (Mem.Process_Id), and every
@@ -75,7 +93,8 @@ package Rose.Checkpoints is
      array (1 .. Max_Saved_Interrupts) of Saved_Interrupt
      with Pack, Size => Max_Saved_Interrupts * 128;
 
-   Kernel_Header_Bytes : constant := 40 + Max_Saved_Interrupts * 16 + 16;
+   Kernel_Header_Bytes : constant :=
+                           40 + Max_Saved_Interrupts * 16 + 16 + 4;
 
    type Kernel_Table_Header is
       record
@@ -106,12 +125,24 @@ package Rose.Checkpoints is
          --  checkpoint only if it has the same series and at least the
          --  same level, and at the same level, the same hash (ADR 0031,
          --  section 2).
+         Architecture    : Rose.Words.Word_32 := This_Architecture;
+         --  The architecture the checkpoint was written for. A
+         --  checkpoint written before it was added has zero here, and
+         --  was written for i686 (Written_For).
          Reserved        : System.Storage_Elements.Storage_Array
                              (1 .. Rose.Limits.Page_Size
                                   - Kernel_Header_Bytes) :=
                                (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
+
+   function Written_For
+     (Header : Kernel_Table_Header)
+      return Rose.Words.Word_32
+   is (if Header.Architecture = 0
+       then Architecture_I686
+       else Header.Architecture);
+   --  The architecture that Header's checkpoint was written for.
 
    --  A derivation record (ADR 0001).  The counts of the slots and the
    --  children that name it are not saved: a restore counts them again
