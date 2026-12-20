@@ -277,7 +277,8 @@ package body Mem.Server is
 
    procedure Drain_Released;
    --  Drop the segments of every region that the store has released
-   --  since mem last asked (#1297).
+   --  since mem last asked (#1297). The processes that the store has
+   --  queued to end are ended first (#1898).
 
    procedure Exit_Process
      (Id          : Rose.Objects.Capability_Identifier;
@@ -940,16 +941,47 @@ package body Mem.Server is
 
    procedure Drain_Released is
       use type Rose.Objects.Object_Id;
+
+      Max_Taken : constant := 16;
+
+      type Taken_Region is
+         record
+            Base, Bound : Rose.Objects.Object_Id := 0;
+         end record;
+
+      Taken : array (1 .. Max_Taken) of Taken_Region;
+      Count : Natural;
    begin
       loop
-         declare
-            Base, Bound : Rose.Objects.Object_Id;
-         begin
-            Mem.Processes.Take_Released (Base, Bound);
-            exit when Base = 0 and then Bound = 0;
-            Mem.Processes.Drop_Region_Segments (Base, Bound);
-            Mem.Page_Cache.Forget_Range (Base, Bound);
-         end;
+         Count := 0;
+         while Count < Max_Taken loop
+            declare
+               Base, Bound : Rose.Objects.Object_Id;
+            begin
+               Mem.Processes.Take_Released (Base, Bound);
+               exit when Base = 0 and then Bound = 0;
+               Count := Count + 1;
+               Taken (Count) := (Base, Bound);
+            end;
+         end loop;
+
+         exit when Count = 0;
+
+         --  A destroyed bank's regions are released before the store
+         --  queues the processes that it owned, and the store rings mem
+         --  for those by a send that doesn't wait, which is lost if mem
+         --  is waiting in Take_Released then. Once the store has answered
+         --  Take_Released, it has finished destroying the bank, so its
+         --  processes are queued: they end here, before their segments
+         --  are dropped, which would leave each one running with no
+         --  stack, and faulted for good when it touched it (#1898).
+
+         Drain_Ended;
+
+         for Region of Taken (1 .. Count) loop
+            Mem.Processes.Drop_Region_Segments (Region.Base, Region.Bound);
+            Mem.Page_Cache.Forget_Range (Region.Base, Region.Bound);
+         end loop;
       end loop;
    end Drain_Released;
 

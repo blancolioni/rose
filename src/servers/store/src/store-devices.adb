@@ -1300,7 +1300,9 @@ package body Store.Devices is
       end loop;
 
       --  A process whose own bank is going ends too (ADR 0015).  Mem ends
-      --  it, when it is told.
+      --  it, when it is told.  Its regions were released above, so mem
+      --  may already be asking Take_Released: it ends these processes
+      --  before it drops the segments of those regions (#1898).
 
       for Index in 1 .. Max_Banks loop
          if Slot (Index).Doomed
