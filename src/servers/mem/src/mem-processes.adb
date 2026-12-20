@@ -296,11 +296,13 @@ package body Mem.Processes is
    --  it. Success is False if there is no memory for it.
 
    procedure Unmap_Segment_Pages
-     (Process : Process_Id;
-      Segment : Segment_Record;
-      Unmap   : Boolean);
+     (Process    : Process_Id;
+      Segment    : Segment_Record;
+      Unmap      : Boolean;
+      Write_Back : Boolean := True);
    --  Forget the pages of Process in Segment, and free them, writing back
-   --  a shared page that nothing else maps if it has changed. If Unmap is
+   --  a shared page that nothing else maps if it has changed, unless
+   --  Write_Back is False, as when its region is gone. If Unmap is
    --  True, also remove them from the process's page table, which isn't
    --  needed when the process is gone.
 
@@ -625,6 +627,59 @@ package body Mem.Processes is
       Count.Count := Count.Count + 1;
       Count.Ticks := Count.Ticks + Ticks;
    end Count_Fault;
+
+   --------------------------
+   -- Drop_Region_Segments --
+   --------------------------
+
+   procedure Drop_Region_Segments
+     (Base  : Rose.Objects.Object_Id;
+      Bound : Rose.Objects.Object_Id)
+   is
+      use type Rose.Objects.Object_Id;
+      Empty : Segment_Record;
+   begin
+      if Base = 0 and then Bound = 0 then
+         return;
+      end if;
+
+      for Pid in 1 .. Last_Entry loop
+         if Process_Table (Entry_Of (Pid)).State /= Available then
+            declare
+               P : Memory_Process_Record renames
+                     Process_Table (Entry_Of (Pid));
+               I : Segment_Count := 1;
+            begin
+               while I <= P.Num_Segments loop
+                  if P.Segments (I).Region_Base = Base
+                    and then P.Segments (I).Region_Bound = Bound
+                  then
+                     Rose.Trace.Event
+                       ("mem: released region, pid ", Natural (Pid));
+                     Unmap_Segment_Pages
+                       (Pid, P.Segments (I),
+                        Unmap      => True,
+                        Write_Back => False);
+
+                     --  The region is gone, so its owner cap names
+                     --  nothing: it is deleted, not used to release.
+
+                     Rose.System_Calls.Delete_Cap (P.Segments (I).Owner);
+                     P.Segments (I).Owner :=
+                       Rose.Capabilities.Null_Capability;
+                     Close_Segment (P.Segments (I));
+                     P.Segments (I .. P.Num_Segments - 1) :=
+                       P.Segments (I + 1 .. P.Num_Segments);
+                     P.Segments (P.Num_Segments) := Empty;
+                     P.Num_Segments := P.Num_Segments - 1;
+                  else
+                     I := I + 1;
+                  end if;
+               end loop;
+            end;
+         end if;
+      end loop;
+   end Drop_Region_Segments;
 
    --------------
    -- End_Bank --
@@ -2610,6 +2665,18 @@ package body Mem.Processes is
       Process_Table (Entry_Of (Process)).Server := Cap;
    end Set_Published_Interface_Cap;
 
+   ------------------
+   -- Set_Released --
+   ------------------
+
+   procedure Set_Released (Released_Cap : Rose.Capabilities.Capability) is
+   begin
+      if Have_Banks then
+         Rose.Interfaces.Storage.Process_Banks.Client.Set_Released
+           (Process_Banks, Released_Cap);
+      end if;
+   end Set_Released;
+
    -----------------
    -- Shared_Page --
    -----------------
@@ -2726,6 +2793,23 @@ package body Mem.Processes is
    end Take_Held_Fault;
 
    -------------------
+   -- Take_Released --
+   -------------------
+
+   procedure Take_Released
+     (Base  : out Rose.Objects.Object_Id;
+      Bound : out Rose.Objects.Object_Id)
+   is
+   begin
+      Base := 0;
+      Bound := 0;
+      if Have_Banks then
+         Rose.Interfaces.Storage.Process_Banks.Client.Take_Released
+           (Process_Banks, Base, Bound);
+      end if;
+   end Take_Released;
+
+   -------------------
    -- Trace_Refusal --
    -------------------
 
@@ -2750,15 +2834,16 @@ package body Mem.Processes is
    -------------------------
 
    procedure Unmap_Segment_Pages
-     (Process : Process_Id;
-      Segment : Segment_Record;
-      Unmap   : Boolean)
+     (Process    : Process_Id;
+      Segment    : Segment_Record;
+      Unmap      : Boolean;
+      Write_Back : Boolean := True)
    is
       use Rose.Addresses;
 
       procedure Free (Position : Mem.Page_Table.Cursor);
 
-      procedure Write_Back
+      procedure Put_Back
         (Virtual_Page  : Virtual_Page_Address;
          Physical_Page : Physical_Page_Address);
       --  Put the contents of Physical_Page, which Virtual_Page of the
@@ -2783,8 +2868,8 @@ package body Mem.Processes is
          if Mem.Shared_Pages.Is_Shared (Physical) then
             Mem.Shared_Pages.Release (Physical, Last, Modified);
             if Last then
-               if Modified then
-                  Write_Back (Virtual, Physical);
+               if Modified and then Write_Back then
+                  Put_Back (Virtual, Physical);
                end if;
                Mem.Physical_Map.Deallocate_Page (Physical);
             end if;
@@ -2796,11 +2881,11 @@ package body Mem.Processes is
          end if;
       end Free;
 
-      ----------------
-      -- Write_Back --
-      ----------------
+      --------------
+      -- Put_Back --
+      --------------
 
-      procedure Write_Back
+      procedure Put_Back
         (Virtual_Page  : Virtual_Page_Address;
          Physical_Page : Physical_Page_Address)
       is
@@ -2834,7 +2919,7 @@ package body Mem.Processes is
 
       begin
          Mem.Virtual_Map.With_Page (Physical_Page, Put'Access);
-      end Write_Back;
+      end Put_Back;
 
    begin
       Mem.Page_Table.Iterate_Process_Pages

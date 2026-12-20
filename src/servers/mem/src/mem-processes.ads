@@ -140,6 +140,23 @@ package Mem.Processes is
    --  The next process to end because its bank was destroyed, from the
    --  store's Process_Banks, or 0.
 
+   procedure Set_Released (Released_Cap : Rose.Capabilities.Capability);
+   --  Give the store the signal cap to raise when it releases a region.
+
+   procedure Take_Released
+     (Base  : out Rose.Objects.Object_Id;
+      Bound : out Rose.Objects.Object_Id);
+   --  The pages of the next region that the store has released, from
+   --  its Process_Banks, or zeros.
+
+   procedure Drop_Region_Segments
+     (Base  : Rose.Objects.Object_Id;
+      Bound : Rose.Objects.Object_Id);
+   --  The store has released the region of pages Base .. Bound - 1:
+   --  remove every segment of every process that maps it, and free its
+   --  pages without writing them back, since the region is gone
+   --  (#1297). A process that touches the segment again faults.
+
    function Register_Process
      (Process_Cap : Rose.Capabilities.Capability;
       Boot_Module : Boolean)
