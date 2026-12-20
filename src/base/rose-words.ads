@@ -17,10 +17,12 @@ package Rose.Words is
    type Word_64 is mod 2**64;
    for Word_64'Size use 64;
 
-   type Word is new Word_32;
+   type Word is mod 2 ** Standard'Word_Size;
+   for Word'Size use Standard'Word_Size;
    --  The machine's word: as wide as an address, and the width of the
-   --  data words of an invocation (ADR 0069). A type of its own, so
-   --  that a Word never passes for a Word_32 or the other way round:
-   --  on x86_64 it is 64 bits.
+   --  data words of an invocation (ADR 0069). The compiler gives its
+   --  width: 32 bits on i686 and 64 on x86_64. Host unit tests, built
+   --  by the host's compiler, get the host's word. A type of its own,
+   --  so that a Word never passes for a Word_32 or the other way round.
 
 end Rose.Words;
