@@ -25,6 +25,7 @@ package Text_Console.Serial is
    procedure Trace (Text : String);
    --  Write Text and a line feed, if Start found pointer-trace, whether
    --  or not the console is copied: surface-console writes the pointer
-   --  events it reads, for scripts/test-screen (#588).
+   --  events it reads, for scripts/test-screen (#588). Text starts a line
+   --  of its own, after a line feed if the copy was in a line (#1830).
 
 end Text_Console.Serial;

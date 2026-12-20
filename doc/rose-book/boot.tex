@@ -271,6 +271,7 @@ The last entry of each menu, on the install media and on the boot disk, is a tex
 With it, every console also copies what it writes to the second serial port, COM2: the boot console, and then the persistent console, which reads the command line again whenever it is restored, so each boot's entry decides.
 Escape sequences are left out, so the copy is plain text, and the kernel's log stays on COM1, so the two never mix.
 The boot tests choose that entry, and read every result from QEMU's file for COM2 rather than from the screen, which scrolls past lines between two looks at it.
+The install media's test install that keeps the framebuffer has \code{serial-console} too, so \code{surface-console} copies in the same way, and \code{scripts/test-screen} adds it to the disk's entry when it boots the installed system (\issue{1830}).
 Without the argument, nothing is copied: a serial port takes about 11 KB a second, which would slow every redraw.
 
 \subsection{Writing the boot loader}

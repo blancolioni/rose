@@ -133,8 +133,10 @@ second_hand () {
 
 boot_with () {
     # boot_with ARGUMENT: boot the first entry of the disk's GRUB menu with
-    # ARGUMENT added to the kernel's command line. Home is pressed for
-    # twelve seconds, as choose_entry does; then e edits the entry. GRUB
+    # ARGUMENT and serial-console added to the kernel's command line, so
+    # that CONSOLE has the console's text as well as its trace (#1830).
+    # Home is pressed for twelve seconds, as choose_entry does; then e
+    # edits the entry. GRUB
     # shows the entry with a setparams line and a blank line first, so
     # Down twice goes to the multiboot2 command, End goes to the end of
     # it, and Ctrl-X boots.
@@ -149,7 +151,7 @@ boot_with () {
     monitor "sendkey down"
     monitor "sendkey down"
     monitor "sendkey end"
-    type_text " $1"
+    type_text " $1 serial-console"
     sleep 1
     monitor "sendkey ctrl-x"
 }
@@ -215,11 +217,19 @@ while [ $waited -lt 900 ]; do
 done
 grep -q -- "kernel: restarting" "$WORK/serial" \
     || fail "the install did not finish"
+# The install entry has serial-console, so the console copies what it
+# writes to CONSOLE too, where the self tests' results don't scroll away
+# (#1830). The next boot starts CONSOLE again, so keep the install's.
+cp "$CONSOLE" "$WORK/install-console"
 [ -n "$early" ] || fail "the console never showed the early messages"
-result=$(sort -u "$WORK/install-results.txt" | tail -1)
+result=$(grep -a "Test result:" "$CONSOLE" | tr -d '\r' | tail -1)
+[ -n "$result" ] || result=$(sort -u "$WORK/install-results.txt" | tail -1)
 [ -n "$result" ] || fail "the console never showed the install's self tests"
 echo "install: $result"
-passed "$result" || fail "not every install self test passed"
+passed "$result" || {
+    show_failed_tests
+    fail "not every install self test passed"
+}
 sleep 15
 stop_qemu
 

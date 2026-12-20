@@ -18,9 +18,9 @@ package Surface_Console with Pure is
    Serial_Status_Cap   : constant Rose.Capabilities.Capability := 6;
    Command_Line_Cap    : constant Rose.Capabilities.Capability := 7;
    --  COM2 and the kernel's command line, for a copy of what the console
-   --  writes when the command line has serial-console (#904). The menu's
-   --  serial-console entries are in text mode, so this console only
-   --  copies if one is added on a framebuffer.
+   --  writes when the command line has serial-console (#904): the
+   --  install media's test install with the framebuffer has it, for
+   --  scripts/test-screen, which adds it to the disk's entry too (#1830).
    Rescind_Cap         : constant Rose.Capabilities.Capability := 8;
    --  To rescind a session's Window_Opener when the session ends (#1270).
    Handle_Signal_Cap   : constant Rose.Capabilities.Capability := 9;
