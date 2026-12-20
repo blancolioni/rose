@@ -31,3 +31,5 @@ state_test second
 echo == help-files
 state_test --help
 text_file_test --help
+echo == help-long
+trellis --help
