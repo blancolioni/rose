@@ -98,6 +98,33 @@ package body Mem.Page_Table is
    --  spare, and more buckets if each now has more than two entries. It
    --  writes nothing to the console: it is on the path of a page fault.
 
+   function Pages_For
+     (Table : Mem.Own_Pages.Own_Table;
+      Bytes : Natural)
+      return Natural
+   is ((if Bytes > Table.Mapped
+        then (Bytes - Table.Mapped + Rose.Limits.Page_Size - 1)
+             / Rose.Limits.Page_Size
+        else 0));
+   --  The pages that Table needs for Bytes.
+
+   function Pages_For_Entries (Entries : Natural) return Natural
+   is (Pages_For (Mapped_Table, Entries * 8)
+       + Pages_For (Next_Table, Entries * 4)
+       + Pages_For (Dirty_Table, Entries * 4));
+   --  The pages that the table needs for Entries entries in all.
+
+   function Short_Of (Count : Natural) return Natural
+   is (Count - Natural'Min (Count, Free_Entries));
+   --  How many entries the table needs for Count to be free.
+
+   function Least_Growth (Short : Natural) return Natural
+   is (Natural'Min
+         (Max_Entries,
+          Natural (Table_Last) + (Short + 1023) / 1024 * 1024));
+   --  The size of the table if Grow adds only what Short more entries
+   --  need, rounded up to a page of Next_Page.
+
    procedure Rehash;
    --  Put every entry that is in use into its bucket, for Bucket_Bits.
    --  Free entries keep their list.
@@ -322,29 +349,13 @@ package body Mem.Page_Table is
 
    procedure Grow (Count : Natural) is
 
-      Page_Size : constant := Rose.Limits.Page_Size;
-
-      function Pages_For
-        (Table : Mem.Own_Pages.Own_Table;
-         Bytes : Natural)
-         return Natural
-      is ((if Bytes > Table.Mapped
-           then (Bytes - Table.Mapped + Page_Size - 1) / Page_Size
-           else 0));
-      --  The pages that Table needs for Bytes.
-
-      function Pages_For_Entries (Entries : Natural) return Natural
-      is (Pages_For (Mapped_Table, Entries * 8)
-          + Pages_For (Next_Table, Entries * 4)
-          + Pages_For (Dirty_Table, Entries * 4));
-
       function Can_Spare (Pages : Natural) return Boolean
       is (Natural (Mem.Physical_Map.Available_Pages)
           >= Pages + Rose.Limits.Reserve_High_Pages);
       --  Mem keeps Reserve_High_Pages free for the pages of processes,
       --  as Keep_Reserve does.
 
-      Short   : constant Natural := Count - Natural'Min (Count, Free_Entries);
+      Short   : constant Natural := Short_Of (Count);
       Current : constant Natural := Natural (Table_Last);
       Wanted  : Natural :=
                   Natural'Min
@@ -362,9 +373,7 @@ package body Mem.Page_Table is
       --  page of Next_Page.
 
       if not Can_Spare (Pages_For_Entries (Wanted)) then
-         Wanted := Natural'Min
-           (Max_Entries,
-            Current + (Short + 1023) / 1024 * 1024);
+         Wanted := Least_Growth (Short);
          if not Can_Spare (Pages_For_Entries (Wanted)) then
             return;
          end if;
@@ -419,6 +428,19 @@ package body Mem.Page_Table is
          end;
       end if;
    end Grow;
+
+   ------------------
+   -- Growth_Pages --
+   ------------------
+
+   function Growth_Pages (Count : Natural) return Natural is
+      Short : constant Natural := Short_Of (Count);
+   begin
+      if Short = 0 then
+         return 0;
+      end if;
+      return Pages_For_Entries (Least_Growth (Short));
+   end Growth_Pages;
 
    ----------------
    -- Initialize --

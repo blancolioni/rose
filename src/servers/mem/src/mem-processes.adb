@@ -1967,9 +1967,26 @@ package body Mem.Processes is
       --  them first, as for a page fault. A request from the kernel for
       --  heap could leave none, and a launch then failed although mem had
       --  clean pages to drop (#1562).
+      --
+      --  Keep_Reserve frees pages only below Reserve_Low_Pages, but the
+      --  table of mapped pages grows only while Reserve_High_Pages stay
+      --  free after it. Between the two, neither happened, and a launch
+      --  that needed the table to grow was refused (#1814). So mem frees
+      --  what the table's growth needs too, if it must grow.
 
       if not Boot_Module then
          Mem.Virtual_Map.Keep_Reserve;
+
+         declare
+            Growth : constant Natural :=
+                       Mem.Page_Table.Growth_Pages
+                         (Rose.Limits.Reserve_High_Pages + Launch_Entries);
+         begin
+            if Growth > 0 then
+               Mem.Virtual_Map.Free_Pages
+                 (Rose.Limits.Reserve_High_Pages + Growth);
+            end if;
+         end;
       end if;
 
       --  Few caps left: refuse the launch while every caller can still
