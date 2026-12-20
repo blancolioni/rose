@@ -6,9 +6,11 @@
 # screen driver, which hands over its surface, its buffer and its events;
 # surface-console, which hands over its screens, its lock, the display
 # server and the session's windows; input, which hands over its
-# listeners, and passes the keyboard's keys on to the screen driver; and
+# listeners, and passes the keyboard's keys on to the screen driver;
 # window-terminal, which hands over its cells, its Terminal and the Read
-# that its session waits in.
+# that its session waits in; and trellis, the display server, whose
+# metadata is longer than a page, so that restore found its Previous only
+# once exec served more (#1904).
 #
 #   scripts/test-update-persistent [ISO_A [ISO_B]]
 #
@@ -51,7 +53,7 @@ ISO_A=${1:-images/rose.iso}
 ISO_B=${2:-$ISO_A}
 
 # The persistent processes that the update has to replace (#1094).
-Replaced="screen surface-console input window-terminal"
+Replaced="screen surface-console input window-terminal trellis"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 
