@@ -1,5 +1,7 @@
 with Ada.Text_IO;
 
+with System.Storage_Elements;
+
 with Rose.Capabilities;
 with Rose.Invocation;
 with Rose.Objects;
@@ -31,6 +33,14 @@ package body Tests.Server is
    Limit_Endpoint_Base : constant Rose.Objects.Endpoint_Id :=
                            16#1199_0000_0000_0000#;
    --  The endpoints are this process's alone, so any ids will do.
+
+   Offset_Endpoint : constant Rose.Objects.Endpoint_Id :=
+                       16#1649_0000_0000_0001#;
+
+   Slice_Offset : constant := 4096 - 100;
+   Slice_Length : constant := 256;
+   --  The slice of the probe's two pages that it lends: it starts part
+   --  way into the first page and ends in the second.
 
    Object_Count : constant := 3_000;
 
@@ -250,5 +260,139 @@ package body Tests.Server is
 
       return True;
    end Instance_Test;
+
+   ------------------------
+   -- Offset_Buffer_Test --
+   ------------------------
+
+   function Offset_Buffer_Test return Boolean is
+      use System.Storage_Elements;
+      Create      : constant Rose.Capabilities.Capability :=
+                      Rose.System_Calls.Create_Endpoint_Capability;
+      Entry_Cap   : Rose.Capabilities.Capability;
+      Receive_Cap : Rose.Capabilities.Capability;
+      Passed      : Boolean := True;
+
+      function Fail (Message : String) return Boolean;
+      --  Report Message, and fail the test.
+
+      procedure Serve;
+      --  A probe calls Entry_Cap, lending its slice, and this process
+      --  receives the call, checks the slice, fills it, and replies.
+
+      ----------
+      -- Fail --
+      ----------
+
+      function Fail (Message : String) return Boolean is
+      begin
+         Ada.Text_IO.Put (": ");
+         Ada.Text_IO.Put (Message);
+         return False;
+      end Fail;
+
+      -----------
+      -- Serve --
+      -----------
+
+      procedure Serve is
+         Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+         renames Tests.Registry.Launcher ("process_probe").all;
+         Control  : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class :=
+             Launcher.Launch (Rose.System_Calls.Own_Bank.Cap);
+         Probe    : Probes.Interrupt_Probe_Client;
+         Call     : aliased Rose.Invocation.Invocation_Record;
+         Answer   : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Probe.Open (Control.Published_Interface);
+         Probe.Call_Server_At (Entry_Cap, Slice_Offset, Slice_Length);
+
+         Rose.System_Calls.Initialize_Receive (Call, Receive_Cap);
+         Rose.System_Calls.Expect_Buffer (Call);
+         Rose.System_Calls.Invoke_Capability (Call);
+
+         if Call.Control.Flags (Rose.Invocation.Error)
+           or else Call.Reply_Cap = Rose.Capabilities.Null_Capability
+         then
+            Control.Destroy;
+            Passed := Fail ("no call from the probe");
+            return;
+         end if;
+
+         if Call.Buffer_Length /= Slice_Length then
+            Passed := Fail ("the buffer has the wrong length");
+         elsif To_Integer (Call.Buffer_Address) mod 4096
+           /= Slice_Offset mod 4096
+         then
+            Passed := Fail ("the buffer isn't as far into its page as the"
+                            & " probe's is");
+         else
+            declare
+               Received : Storage_Array (0 .. Slice_Length - 1)
+                 with Import, Address => Call.Buffer_Address;
+            begin
+               for Index in Received'Range loop
+                  if Received (Index)
+                    /= Storage_Element ((Slice_Offset + Index) mod 251)
+                  then
+                     Passed := Fail ("the server doesn't see the probe's"
+                                     & " bytes");
+                     exit;
+                  end if;
+               end loop;
+               Received := (others => 16#AA#);
+            end;
+         end if;
+
+         Rose.System_Calls.Initialize_Reply (Answer, Call.Reply_Cap);
+         Rose.System_Calls.Invoke_Capability (Answer);
+
+         if not Passed then
+            null;
+         elsif Answer.Control.Flags (Rose.Invocation.Error) then
+            Passed := Fail ("the reply failed");
+         elsif Probe.Outcome /= 0 then
+            Passed := Fail ("the probe's call returned"
+                            & Rose.Words.Word_32'Image (Probe.Outcome));
+         elsif Probe.Slice_State /= 1 then
+            Passed := Fail ("the server's writes aren't the probe's slice");
+         end if;
+
+         Control.Destroy;
+      end Serve;
+
+   begin
+      Ada.Text_IO.Put ("Offset buffer test");
+
+      if Create = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no Create_Endpoint cap)");
+         return True;
+      end if;
+
+      Entry_Cap :=
+        Rose.System_Calls.Server.Create_Endpoint (Create, Offset_Endpoint);
+      Receive_Cap :=
+        Rose.System_Calls.Server.Create_Receive_Cap
+          (Create, Offset_Endpoint);
+
+      if Entry_Cap = Rose.Capabilities.Null_Capability
+        or else Receive_Cap = Rose.Capabilities.Null_Capability
+      then
+         if Entry_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Entry_Cap);
+         end if;
+         if Receive_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Receive_Cap);
+         end if;
+         return Fail ("no endpoint");
+      end if;
+
+      Serve;
+
+      Rose.System_Calls.Delete_Cap (Entry_Cap);
+      Rose.System_Calls.Delete_Cap (Receive_Cap);
+      return Passed;
+   end Offset_Buffer_Test;
 
 end Tests.Server;

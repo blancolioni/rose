@@ -235,6 +235,8 @@
 16#9458_A62A_C373_9077#  rose.interfaces.processes.interrupt_probe.compute(in capability)
 16#39C9_FB3E_ACE6_43C5#  rose.interfaces.processes.interrupt_probe.took return word_32
 16#EE62_EDBA_49A3_C813#  rose.interfaces.processes.interrupt_probe.ignore(in word_32) return word_32
+16#3ADB_7C26_815C_1FE7#  rose.interfaces.processes.interrupt_probe.call_server_at(in capability; in word_32; in word_32)
+16#2C43_0EC8_35A4_847B#  rose.interfaces.processes.interrupt_probe.slice_state return word_32
 16#E588_E5AE_03DC_FFD0#  interface rose.interfaces.processes.kernel_process
 16#A8C4_B51D_8634_B5F0#  rose.interfaces.processes.kernel_process.resume
 16#FFA5_351D_B0E0_169C#  rose.interfaces.processes.kernel_process.fault

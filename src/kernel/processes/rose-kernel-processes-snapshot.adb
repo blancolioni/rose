@@ -742,8 +742,14 @@ package body Rose.Kernel.Processes.Snapshot is
                     Virtual_Address_To_Page
                       (To_Virtual_Address (Params.Buffer_Address));
       Count     : constant Natural :=
-                    Natural ((Params.Buffer_Length + Page_Bytes - 1)
-                             / Page_Bytes);
+                    (if Params.Buffer_Length = 0 then 0
+                     else Natural
+                       (Virtual_Address_To_Page
+                          (To_Virtual_Address (Params.Buffer_Address)
+                           + Virtual_Address (Params.Buffer_Length) - 1)
+                        - First) + 1);
+      --  The pages from the buffer's first byte to its last, as
+      --  Send_Cap shared them (#1649).
       Base      : constant Virtual_Page_Address :=
                     S.Page_Ranges (Invocation_Range_Index).Base;
       Writable  : constant Boolean :=

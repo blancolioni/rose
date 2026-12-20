@@ -578,6 +578,7 @@ Otherwise it is null, so that a null \code{Reply Capability} means that no reply
 \item \code{Identifier} is the identifier of the capability that was invoked, the whole word.
 \item \code{Parameter words} and \code{Capabilities} are the words and capabilities that are sent, and where those that are received are put.
 \item \code{Buffer address} and \code{Buffer length} are the buffer that is shared with the receiver, if \code{Send\_Buffer} is set.
+The kernel maps every page that the buffer touches into slots of the receiver that are next to each other, and gives the receiver the buffer's address in them, as far into its first page as the caller's buffer is into its own (\issue{1649}).
 \end{itemize}
 
 A receiver can rely only on what was sent: the words up to \code{SW}, the capabilities up to \code{SC} and the buffer, each only when its flag is set.
