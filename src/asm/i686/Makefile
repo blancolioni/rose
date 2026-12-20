@@ -96,7 +96,8 @@ $(RELOC): $(OBJECTS)
 $(BUILDDIR)/boot.o: boot.s
 	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/boot.o -Iinclude boot.s
 
-$(BUILDDIR)/mp.o: mp.s
+$(BUILDDIR)/mp.o: mp.s ../../base/rose-invocation.ads ../../../scripts/check-invocation-offsets
+	sh ../../../scripts/check-invocation-offsets $(ARCH) -m32
 	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/mp.o -Iinclude mp.s
 
 $(BUILDDIR)/util.o: $(UTIL)
