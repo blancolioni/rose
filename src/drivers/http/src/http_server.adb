@@ -1,8 +1,10 @@
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
 
+with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
+with Rose.Words;
 
 with Rose.Core.Http_Reader_Client;
 
@@ -134,20 +136,71 @@ package body Http_Server is
    procedure Delete (Cap : in out Rose.Capabilities.Capability);
    --  Delete Cap, if it isn't null, and make it null.
 
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the objects with the identifiers
+   --  below, which are the old version's.
+
+   package Identifier_Vectors is
+     new Ada.Containers.Vectors
+       (Positive, Rose.Objects.Capability_Identifier,
+        Rose.Objects."=");
+
+   Http_Id    : Rose.Objects.Capability_Identifier := 0;
+   Scheme_Ids : Identifier_Vectors.Vector;
+   URL_Ids    : Identifier_Vectors.Vector;
+   --  The identifiers of Network.HTTP, and of each scheme and URL, in
+   --  the order of Schemes and URLs.
+
+   Last_Reader_Name : constant String := "last reader";
+
+   function Scheme_Name
+     (Index : Positive;
+      Cap   : String)
+      return String
+   is ("scheme" & Positive'Image (Index) & " " & Cap);
+
+   function URL_Name (Index : Positive) return String
+   is ("url" & Positive'Image (Index) & " service");
+   --  The names of the caps that the server holds, in the handover's
+   --  named caps.
+
    -------------------
    -- Create_Server --
    -------------------
 
    procedure Create_Server
-     (Create_Signal : Rose.Capabilities.Capability;
-      Reader_Launch : Rose.Capabilities.Capability;
-      Service       : out Rose.Capabilities.Capability)
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Reader_Launch   : Rose.Capabilities.Capability;
+      Service         : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
    is
    begin
       Create_Signal_Cap := Create_Signal;
       Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Reader_Launch);
-      Root_Server.Attach (Context, The_Http'Access);
+
+      if Taken_Over then
+         Root_Server.Attach (Context, The_Http'Access, Http_Id);
+         for Index in 1 .. Schemes.Last_Index loop
+            Scheme_Server.Attach
+              (Context, Schemes (Index), Scheme_Ids (Index));
+         end loop;
+         for Index in 1 .. URLs.Last_Index loop
+            Readable_Server.Attach (Context, URLs (Index), URL_Ids (Index));
+         end loop;
+      else
+         Root_Server.Attach (Context, The_Http'Access);
+      end if;
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+
       Service := The_Http.Http_Cap;
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    ------------
@@ -327,6 +380,72 @@ package body Http_Server is
         (Output);
    end Open_Reader;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+      Count   : Natural;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "http: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Http_Id);
+
+      Natural'Read (Stream, Count);
+      for Index in 1 .. Count loop
+         declare
+            Id : Rose.Objects.Capability_Identifier;
+         begin
+            Rose.Objects.Capability_Identifier'Read (Stream, Id);
+            Scheme_Ids.Append (Id);
+            Schemes.Append
+              (new Scheme_Object'
+                 (Hosts    => Named.Cap (Scheme_Name (Index, "hosts")),
+                  Resolver => Named.Cap (Scheme_Name (Index, "resolver"))));
+         end;
+      end loop;
+
+      Natural'Read (Stream, Count);
+      for Index in 1 .. Count loop
+         declare
+            Id     : Rose.Objects.Capability_Identifier;
+            Scheme : Natural;
+         begin
+            Rose.Objects.Capability_Identifier'Read (Stream, Id);
+            Natural'Read (Stream, Scheme);
+            if Scheme not in 1 .. Schemes.Last_Index then
+               raise Rose.Replacement.Bad_State
+                 with "http: a URL of no scheme";
+            end if;
+
+            declare
+               Host_Field : constant String := String'Input (Stream);
+               Target     : constant String := String'Input (Stream);
+            begin
+               URL_Ids.Append (Id);
+               URLs.Append
+                 (new URL_Object'
+                    (Scheme     => Schemes (Scheme),
+                     Service    => Named.Cap (URL_Name (Index)),
+                     Host_Field => To_Unbounded_String (Host_Field),
+                     Target     => To_Unbounded_String (Target)));
+            end;
+         end;
+      end loop;
+
+      Last_Reader := Named.Cap (Last_Reader_Name);
+
+      Taken_Over := True;
+   end Read_State;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -335,5 +454,71 @@ package body Http_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability);
+      --  Name Cap, if it is a cap.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name : String; Cap : Rose.Capabilities.Capability) is
+      begin
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Named.Add (Name, Cap);
+         end if;
+      end Add;
+
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Root_Server.Identifier_Of (Context, The_Http'Access));
+
+      --  Each scheme's identifier, and its caps by name.
+
+      Natural'Write (Stream, Natural (Schemes.Length));
+      for Index in 1 .. Schemes.Last_Index loop
+         Rose.Objects.Capability_Identifier'Write
+           (Stream, Scheme_Server.Identifier_Of (Context, Schemes (Index)));
+         Add (Scheme_Name (Index, "hosts"), Schemes (Index).Hosts);
+         Add (Scheme_Name (Index, "resolver"), Schemes (Index).Resolver);
+      end loop;
+
+      --  Each URL's identifier, the index of its scheme, its host field
+      --  and its target, and its service by name.
+
+      Natural'Write (Stream, Natural (URLs.Length));
+      for Index in 1 .. URLs.Last_Index loop
+         declare
+            URL    : constant URL_Access := URLs (Index);
+            Scheme : Natural := 0;
+         begin
+            for S in 1 .. Schemes.Last_Index loop
+               if Schemes (S) = URL.Scheme then
+                  Scheme := S;
+               end if;
+            end loop;
+
+            Rose.Objects.Capability_Identifier'Write
+              (Stream, Readable_Server.Identifier_Of (Context, URL));
+            Natural'Write (Stream, Scheme);
+            String'Output (Stream, To_String (URL.Host_Field));
+            String'Output (Stream, To_String (URL.Target));
+            Add (URL_Name (Index), URL.Service);
+         end;
+      end loop;
+
+      Add (Last_Reader_Name, Last_Reader);
+   end Write_State;
 
 end Http_Server;

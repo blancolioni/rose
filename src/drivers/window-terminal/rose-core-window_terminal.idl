@@ -1,5 +1,11 @@
+--  The command's metadata, its Description among them, has to fit in the
+--  4096 bytes that an update reads to find Previous
+--  (src/servers/restore/src/restore-replacing.adb), or the update leaves
+--  window-terminal unchanged (#1094).
+
 command Rose.Core.Window_Terminal
   : Caps.Create_Endpoint, Caps.Create_Signal, Caps.Handle_Signal, Caps.Rescind_Cap,
+    Caps.Cap_Set_Service,
     Commands.Find_Command, Time.Clock_Service, Time.Timer_Service,
     Users.Rights_Service, Files.System_Directory,
     Network.Remote_Hosts_Service, Network.Status_Service,
@@ -21,11 +27,21 @@ command Rose.Core.Window_Terminal
           when the terminal command asks for a window (#1270). The
           Window_Service role is the session's way to ask, which it
           passes on to the window's petal.
+
+          A new version can take over from a running one (ADR 0032,
+          #1094): its state is its cells, its modes, its objects'
+          identifiers and its signal caps, and what was typed and not
+          read is dropped (#523). The session's bank, below its own,
+          moves to the new version, with a Read that the session waits
+          in (#878). Its roles and arguments are handed over (#901).
           """,
-       Server      => Terminal_Server.Start_Server
+       Server      => Terminal_Server.Start_Server,
+       Replaceable => Terminal_Server
 is
    Surface : in Screens.Surface
      with Help => "the window, which the terminal draws on";
    User : in Users.User
      with Help => "the user whose session it runs";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
 end Rose.Core.Window_Terminal;

@@ -273,6 +273,13 @@ package body Surface_Console.Display is
    function Display_Server return Rose.Capabilities.Capability
    is (Display_Cap);
 
+   ---------------------
+   -- Cap_Set_Service --
+   ---------------------
+
+   function Cap_Set_Service return Rose.Capabilities.Capability
+   is (Service_Cap);
+
    ------------------
    -- Drop_Display --
    ------------------

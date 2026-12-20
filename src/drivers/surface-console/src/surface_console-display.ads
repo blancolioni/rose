@@ -63,6 +63,10 @@ package Surface_Console.Display is
    function Display_Server return Rose.Capabilities.Capability;
    --  The display server's Display, while the console is on it, or null.
 
+   function Cap_Set_Service return Rose.Capabilities.Capability;
+   --  The cap set server's Constructor, which Set_Server gave, or null:
+   --  each window-terminal is given it too, for its handover (#1094).
+
    function Sign_In_Surface return Rose.Capabilities.Capability;
    --  The display server's sign-in surface (ADR 0067, section 3), while
    --  the console is on it, or null. The console makes it with

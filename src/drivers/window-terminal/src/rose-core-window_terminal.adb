@@ -4,6 +4,9 @@ with Terminal_Server;
 
 procedure Rose.Core.Window_Terminal
   (Create_Signal    : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Cap_Set_Service  : in out
+     Rose.Interfaces.Caps.Bank_Constructor
+       .Bank_Constructor_Object'Class;
    Find_Command     : in out
      Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
    Clock_Service    : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
@@ -28,13 +31,15 @@ procedure Rose.Core.Window_Terminal
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    Surface          : in out
      Rose.Interfaces.Screens.Surface.Surface_Object'Class;
-   User             : in out Rose.Interfaces.Users.User.User_Object'Class)
+   User             : in out Rose.Interfaces.Users.User.User_Object'Class;
+   Control          : out Rose.Capabilities.Capability)
 is
 begin
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
    Terminal_Server.Create_Server
-     (Surface  => Surface.Surface_Cap,
+     (Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
+      Surface  => Surface.Surface_Cap,
       User     => User.User_Cap,
       Commands => Find_Command.Lookup_Cap,
       Clock    => Clock_Service.Clock_Cap,
@@ -47,5 +52,6 @@ begin
       Http     => Http_Service.Http_Cap,
       Stats    => System_Statistics_Service.System_Statistics_Cap,
       Observe  => Observing_Service.Observing_Cap,
-      Windows  => Window_Service.Window_Opener_Cap);
+      Windows  => Window_Service.Window_Opener_Cap,
+      Control  => Control);
 end Rose.Core.Window_Terminal;

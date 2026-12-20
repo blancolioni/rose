@@ -1195,6 +1195,7 @@ package body Init.Run is
       Init.Users.Start_Http
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
+         Cap_Sets        => Cap_Sets_Cap,
          Http            => Http_Cap);
       if Http_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
@@ -1209,6 +1210,7 @@ package body Init.Run is
       Init.Users.Start_Observe
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
+         Cap_Sets        => Cap_Sets_Cap,
          Mem_Observer    => Init.Boot.Mem_Observer_Cap,
          Store_Observer  => Init.Boot.Store_Observer_Cap,
          Statistics      => Statistics_Cap,

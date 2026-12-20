@@ -1,8 +1,8 @@
-with Ada.Streams;
 with System.Storage_Elements;
 
 with Interfaces;
 
+with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.System_Calls.Own_Bank;
@@ -142,12 +142,32 @@ package body Terminal_Server is
    --  A key has been typed: let a Read or a Read_Key that is held go
    --  ahead, if it can now.
 
-   Context      : Rose.Server.Server_Context;
+   Context      : aliased Rose.Server.Server_Context;
    The_Terminal : aliased Terminal_Object;
    The_Window   : aliased Window_Object;
 
    Invocation_Buffer : Storage_Array (1 .. 4096)
      with Alignment => 4096;
+
+   Events_Signal_Cap : Rose.Capabilities.Capability :=
+                         Rose.Capabilities.Null_Capability;
+   --  The terminal's signal cap for the window's events, which the
+   --  surface holds, and which a new version takes over (#1094).
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the objects with the identifiers
+   --  below, which are the old version's, and doesn't launch a session.
+
+   Terminal_Id : Rose.Objects.Capability_Identifier := 0;
+   Window_Id   : Rose.Objects.Capability_Identifier := 0;
+
+   Interrupt_Name : constant String := "interrupt";
+   Events_Name    : constant String := "events-signal";
+   --  The names of the server's caps in the state.
 
    -----------
    -- Clear --
@@ -177,7 +197,8 @@ package body Terminal_Server is
    -------------------
 
    procedure Create_Server
-     (Surface  : Rose.Capabilities.Capability;
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Surface  : Rose.Capabilities.Capability;
       User     : Rose.Capabilities.Capability;
       Commands : Rose.Capabilities.Capability;
       Clock    : Rose.Capabilities.Capability;
@@ -190,71 +211,119 @@ package body Terminal_Server is
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
-      Windows  : Rose.Capabilities.Capability)
+      Windows  : Rose.Capabilities.Capability;
+      Control  : out Rose.Capabilities.Capability)
    is
+      procedure Start_Session;
+      --  Open Surface, attach the terminal's objects, and launch session
+      --  on the terminal. If the session can't start, say so, release
+      --  Surface, and end.
+
+      -------------------
+      -- Start_Session --
+      -------------------
+
+      procedure Start_Session is
+      begin
+         Surface_Console.Screen.Open_On (Surface);
+
+         Terminal_Server_Interface.Publish (Context, The_Terminal'Access);
+         Text_Console.Interrupts.Set_Reader
+           (Terminal_Server_Interface.Identifier_Of
+              (Context, The_Terminal'Access));
+         Rose.Interfaces.Common.Resource.Server.Attach
+           (Context, The_Window'Access);
+
+         Rose.Server.Set_Signal_Handler
+           (Context, Events_Signal, On_Events'Access);
+         Events_Signal_Cap :=
+           Rose.System_Calls.Create_Signal_Cap (Events_Signal);
+         Surface_Console.Screen.Notify (Events_Signal_Cap);
+
+         --  The session runs the user's program on this terminal. Its
+         --  launch completes before it touches the terminal, which serves
+         --  it only once this returns.
+
+         declare
+            Lookup  : Rose.Interfaces.Commands.Lookup.Client
+              .Lookup_Client :=
+                Rose.Interfaces.Commands.Lookup.Client.From_Cap (Commands);
+            Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+                        Lookup.Find ("session");
+            Own     : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                        Rose.Interfaces.Storage.Bank.Client.From_Cap
+                          (Rose.System_Calls.Own_Bank.Cap);
+            Bank    : constant Rose.Interfaces.Storage.Bank
+              .Bank_Object'Class :=
+                Own.Create_Sub_Bank (0, 0);
+         begin
+            Rose.Core.Session_Client.Call
+              (Endpoint         => Program.Launch_Command (Bank.Bank_Cap),
+               Create_Endpoint  =>
+                 Rose.System_Calls.Create_Endpoint_Capability,
+               Rescind_Cap      => Rose.System_Calls.Rescind_Cap_Capability,
+               Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
+               Handle_Signal    => Rose.System_Calls.Handle_Signal_Capability,
+               Find_Command     => Commands,
+               Console          => The_Terminal.Terminal_Cap,
+               Clock_Service    => Clock,
+               Timer_Service    => Timer,
+               Rights_Service   => Rights,
+               System_Directory => System,
+               Remote_Hosts_Service => Hosts,
+               Status_Service   => Status,
+               Resolver_Service => Resolver,
+               Http_Service     => Http,
+               System_Statistics_Service => Stats,
+               Observing_Service => Observe,
+               Window_Service   => Windows,
+               User             => User,
+               Window           => The_Window.Resource_Cap);
+         end;
+
+      exception
+         when others =>
+            Surface_Console.Screen.Put
+              ("window-terminal: the session didn't start"
+               & Character'Val (13) & Character'Val (10));
+            Finish;
+      end Start_Session;
+
    begin
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
 
-      Surface_Console.Screen.Open_On (Surface);
+      if Taken_Over then
 
-      Terminal_Server_Interface.Publish (Context, The_Terminal'Access);
-      Text_Console.Interrupts.Set_Reader
-        (Terminal_Server_Interface.Identifier_Of
-           (Context, The_Terminal'Access));
-      Rose.Interfaces.Common.Resource.Server.Attach
-        (Context, The_Window'Access);
+         --  The session's caps name the old version's Terminal and window,
+         --  and the surface and the session's Set_Interrupt hold its signal
+         --  caps, which reach this version, since it takes over the old
+         --  version's endpoints. The session runs in a bank below the old
+         --  version's, which moves below this version's (ADR 0032, section
+         --  6), so it isn't launched again. A failure here fails the
+         --  launch, and the old version carries on, with its window.
 
-      Rose.Server.Set_Signal_Handler
-        (Context, Events_Signal, On_Events'Access);
-      Surface_Console.Screen.Notify
-        (Rose.System_Calls.Create_Signal_Cap (Events_Signal));
+         Terminal_Server_Interface.Attach
+           (Context, The_Terminal'Access, Terminal_Id);
+         Text_Console.Interrupts.Set_Reader (Terminal_Id);
+         Rose.Interfaces.Common.Resource.Server.Attach
+           (Context, The_Window'Access, Window_Id);
 
-      --  The session runs the user's program on this terminal. Its launch
-      --  completes before it touches the terminal, which serves it only
-      --  once this returns.
+         Rose.Server.Set_Signal_Handler
+           (Context, Events_Signal, On_Events'Access);
 
-      declare
-         Lookup  : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client :=
-                     Rose.Interfaces.Commands.Lookup.Client.From_Cap
-                       (Commands);
-         Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-                     Lookup.Find ("session");
-         Own     : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
-                     Rose.Interfaces.Storage.Bank.Client.From_Cap
-                       (Rose.System_Calls.Own_Bank.Cap);
-         Bank    : constant Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
-                     Own.Create_Sub_Bank (0, 0);
-      begin
-         Rose.Core.Session_Client.Call
-           (Endpoint         => Program.Launch_Command (Bank.Bank_Cap),
-            Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
-            Rescind_Cap      => Rose.System_Calls.Rescind_Cap_Capability,
-            Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
-            Handle_Signal    => Rose.System_Calls.Handle_Signal_Capability,
-            Find_Command     => Commands,
-            Console          => The_Terminal.Terminal_Cap,
-            Clock_Service    => Clock,
-            Timer_Service    => Timer,
-            Rights_Service   => Rights,
-            System_Directory => System,
-            Remote_Hosts_Service => Hosts,
-            Status_Service   => Status,
-            Resolver_Service => Resolver,
-            Http_Service     => Http,
-            System_Statistics_Service => Stats,
-            Observing_Service => Observe,
-            Window_Service   => Windows,
-            User             => User,
-            Window           => The_Window.Resource_Cap);
-      end;
+         --  Move onto the window, which maps its buffer here, and draw the
+         --  cells on it.
 
-   exception
-      when others =>
-         Surface_Console.Screen.Put
-           ("window-terminal: the session didn't start"
-            & Character'Val (13) & Character'Val (10));
-         Finish;
+         Surface_Console.Screen.Notify (Events_Signal_Cap);
+         Surface_Console.Screen.Move_To (Surface);
+      else
+         Start_Session;
+      end if;
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    ------------------
@@ -472,6 +541,41 @@ package body Terminal_Server is
    end Read_Key;
 
    ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State
+           with "window-terminal: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Terminal_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Window_Id);
+
+      Surface_Console.Screen.Read_State (Stream);
+      Surface_Console.Line_Discipline.Read_State (Stream);
+
+      Events_Signal_Cap := Named.Cap (Events_Name);
+      if Events_Signal_Cap = Rose.Capabilities.Null_Capability then
+         raise Rose.Replacement.Bad_State
+           with "window-terminal: no signal for the window's events";
+      end if;
+
+      Text_Console.Interrupts.Set (Named.Cap (Interrupt_Name));
+
+      Taken_Over := True;
+   end Read_State;
+
+   ----------------
    -- Reader_Cap --
    ----------------
 
@@ -605,6 +709,42 @@ package body Terminal_Server is
    begin
       Surface_Console.Screen.Put (S);
    end Write;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      use type Rose.Capabilities.Capability;
+      Interrupt : constant Rose.Capabilities.Capability :=
+                    Text_Console.Interrupts.Current;
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Terminal_Server_Interface.Identifier_Of
+           (Context, The_Terminal'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Rose.Interfaces.Common.Resource.Server.Identifier_Of
+           (Context, The_Window'Access));
+
+      --  The cells and the line discipline's modes, as surface-console
+      --  writes them for its own handover. What was typed and not read
+      --  isn't written (#523).
+
+      Surface_Console.Screen.Write_State (Stream);
+      Surface_Console.Line_Discipline.Write_State (Stream);
+
+      Named.Add (Events_Name, Events_Signal_Cap);
+      if Interrupt /= Rose.Capabilities.Null_Capability then
+         Named.Add (Interrupt_Name, Interrupt);
+      end if;
+   end Write_State;
 
    ----------------
    -- Writer_Cap --

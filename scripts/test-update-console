@@ -5,11 +5,13 @@
 # the calls that wait in it, with the buffer of a Read (#878); ps2 with
 # its new version, to which the kernel sends the keyboard's interrupts;
 # input, which passes ps2's keys on to vga-console, with its new version;
-# the clock with its new version, which carries the time on; dns with
-# its new version, which takes over its name servers' endpoints; and
-# virtio_net with its new version, which takes over the network card.
-# test-update-persistent is the same test of the framebuffer's
-# processes.
+# the clock with its new version, which carries the time on; dns with its
+# new version, which takes over its name servers' endpoints; virtio_net
+# with its new version, which takes over the network card; and
+# null_stream, observe and http, each with its new version, which takes
+# over its objects: the null stream, the observers it gave out, and the
+# schemes and URLs it made. test-update-persistent is the same test of
+# the framebuffer's processes.
 #
 #   scripts/test-update-console [ISO_A [ISO_B]]
 #
@@ -20,12 +22,14 @@
 #   1. installs Rose on a new disk from ISO_A, as test-boot does;
 #   2. boots from the disk, in text mode with the serial console, logs in,
 #      looks a name up, so that dns opens its name servers' endpoints,
-#      starts cat, which waits in the console's Read with a buffer, and
-#      stops once a checkpoint has the session;
+#      copies a URL from QEMU's http fixture, so that http makes the
+#      session's scheme and the URL's object, starts cat, which waits in
+#      the console's Read with a buffer, and stops once a checkpoint has
+#      the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
 #      The update has to complete, and the kernel's log has to show new
-#      versions of vga-console, ps2, input, clock, dns and virtio_net
-#      taking over;
+#      versions of vga-console, ps2, input, clock, dns, virtio_net,
+#      null_stream, observe and http taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
 #      prompt, which the restore of the session shows, and take the
@@ -36,7 +40,12 @@
 #      say more than it did before the checkpoint, which the new version
 #      of clock carries on from, the gateway has to answer pings through
 #      the new version of virtio_net, and names have to be looked up by
-#      the new version of dns, on the endpoints it took over.
+#      the new version of dns, on the endpoints it took over. The new
+#      version of observe has to give the system's totals, and the
+#      session's processes to petal's observer, which it took over;
+#      reading //system/null has to give the new version of null_stream's
+#      end of file; and the URL has to be copied again, through the scheme
+#      and the URL's object that the new version of http took over.
 #
 # It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -86,6 +95,17 @@ type_text "ping nothing.invalid
 wait_for "no host 'nothing.invalid'" 60 \
     || fail "dns didn't answer for nothing.invalid"
 
+# A URL from QEMU's http fixture (scripts/http-fixture.sh) makes http's
+# scheme for the session and the URL's object, which the new version of
+# http takes over, with the URL's service.
+type_text "copy http://10.0.2.100/hello.txt .
+"
+sleep 5
+type_text "cat hello.txt
+"
+wait_for "^Hello from the http fixture\." 60 \
+    || fail "copy did not copy the fixture's URL"
+
 # cat waits in vga-console's Read, with a buffer, through the checkpoint
 # and the update, so that the update has to move the call and its buffer
 # to the new version (#878).
@@ -113,7 +133,7 @@ grep -q "update complete" "$WORK/console-update" \
     || fail "the update did not complete"
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2 input clock dns virtio_net; do
+for name in vga-console ps2 input clock dns virtio_net null_stream observe http; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -174,7 +194,54 @@ type_text "ping nowhere.invalid
 wait_for "no host 'nowhere.invalid'" 60 \
     || fail "the new dns found a host for nowhere.invalid"
 
+# The new observe answers on the objects that it took over: Statistics,
+# which petal gives stats, and petal's observer of the session, which ps
+# reads. Through cat, each comes out as JSON, the totals in one object
+# and each process in one of its own.
+type_text "clear
+"
+sleep 2
+type_text "stats | cat
+"
+wait_for '"processes": *[1-9]' 30 \
+    || fail "the new observe didn't give the system's totals"
+type_text "ps | cat
+"
+wait_for '"name": *"ps"' 30 \
+    || fail "the new observe didn't list the session's processes"
+
+# The new null_stream serves //system/null: a write is discarded, and a
+# read gives end of file, so cat ends, and petal runs the next line.
+type_text "clear
+"
+sleep 2
+type_text "echo discarded > //system/null
+"
+sleep 2
+type_text "cat //system/null
+"
+sleep 2
+type_text "echo null""-read
+"
+wait_for "^null-read" 30 \
+    || fail "reading //system/null didn't end at once"
+if screen | grep -q "^discarded\|^petal: \|^cat: "; then
+    screen
+    fail "the new null_stream kept what was written, or refused it"
+fi
+
+# The new http copies the URL again: the scheme gives the URL's object
+# that it took over, which launches a transfer on the service that it
+# took over.
+type_text "copy http://10.0.2.100/hello.txt fetched.txt
+"
+sleep 5
+type_text "cat fetched.txt
+"
+wait_for "^Hello from the http fixture\." 60 \
+    || fail "the new http didn't copy the URL"
+
 stop_qemu
-echo "PASS: the update replaced vga-console, ps2, input, clock, dns and virtio_net, which still work"
+echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, null_stream, observe and http, which still work"
 rm -rf "$WORK"
 exit 0

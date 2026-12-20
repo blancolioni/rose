@@ -277,6 +277,20 @@ package body Observe_Server is
 
    The_Observing : aliased Observing_Object;
 
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the objects with the identifiers
+   --  below, which are the old version's.
+
+   Statistics_Id : Rose.Objects.Capability_Identifier := 0;
+   Observing_Id  : Rose.Objects.Capability_Identifier := 0;
+   Observer_Ids  : array (Observer_Array'Range)
+     of Rose.Objects.Capability_Identifier := (others => 0);
+   --  The identifiers of the observers in use, which holders' caps name.
+
    -----------------
    -- Checked_Cap --
    -----------------
@@ -334,22 +348,42 @@ package body Observe_Server is
    -------------------
 
    procedure Create_Server
-     (Process_Readings : Rose.Capabilities.Capability;
+     (Cap_Set_Service  : Rose.Capabilities.Capability;
+      Process_Readings : Rose.Capabilities.Capability;
       Process_Caps     : Rose.Capabilities.Capability;
       Memory_Observer  : Rose.Capabilities.Capability;
       Store_Observer   : Rose.Capabilities.Capability;
       Statistics       : out Rose.Capabilities.Capability;
-      Observing        : out Rose.Capabilities.Capability)
+      Observing        : out Rose.Capabilities.Capability;
+      Control          : out Rose.Capabilities.Capability)
    is
    begin
       Readings_Cap := Process_Readings;
       Caps_Cap := Process_Caps;
       Memory.Open (Mem_Client, Memory_Observer);
       Storage.Open (Store_Client, Store_Observer);
-      Root_Server.Attach (Context, The_Statistics'Access);
-      Observing_Server.Attach (Context, The_Observing'Access);
+
+      if Taken_Over then
+         Root_Server.Attach (Context, The_Statistics'Access, Statistics_Id);
+         Observing_Server.Attach
+           (Context, The_Observing'Access, Observing_Id);
+         for Index in Observers'Range loop
+            if Observers (Index).In_Use then
+               Observer_Server.Attach
+                 (Context, Observers (Index)'Access, Observer_Ids (Index));
+            end if;
+         end loop;
+      else
+         Root_Server.Attach (Context, The_Statistics'Access);
+         Observing_Server.Attach (Context, The_Observing'Access);
+      end if;
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+
       Statistics := The_Statistics.System_Statistics_Cap;
       Observing := The_Observing.Observing_Cap;
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    ------------------
@@ -855,6 +889,39 @@ package body Observe_Server is
    end Read_Page;
 
    ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Named);
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "observe: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Statistics_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Observing_Id);
+
+      for Index in Observers'Range loop
+         Boolean'Read (Stream, Observers (Index).In_Use);
+         if Observers (Index).In_Use then
+            Rose.Words.Word'Read (Stream, Observers (Index).Scope);
+            Boolean'Read (Stream, Observers (Index).Root);
+            Rose.Objects.Capability_Identifier'Read
+              (Stream, Observer_Ids (Index));
+         end if;
+      end loop;
+
+      Taken_Over := True;
+   end Read_State;
+
+   ----------------
    -- Read_Table --
    ----------------
 
@@ -918,5 +985,38 @@ package body Observe_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Named);
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Root_Server.Identifier_Of (Context, The_Statistics'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Observing_Server.Identifier_Of (Context, The_Observing'Access));
+
+      --  Each slot, and the scope and identifier of each observer in use.
+
+      for Index in Observers'Range loop
+         Boolean'Write (Stream, Observers (Index).In_Use);
+         if Observers (Index).In_Use then
+            Rose.Words.Word'Write (Stream, Observers (Index).Scope);
+            Boolean'Write (Stream, Observers (Index).Root);
+            Rose.Objects.Capability_Identifier'Write
+              (Stream,
+               Observer_Server.Identifier_Of
+                 (Context, Observers (Index)'Access));
+         end if;
+      end loop;
+   end Write_State;
 
 end Observe_Server;

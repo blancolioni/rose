@@ -16,9 +16,12 @@ project Null_Stream is
    --  The RTS's own units, its interface specs among them, come from
    --  rose_rts.gpr (#1080).
 
+   --  It is a replaceable server (#1094), so it has Rose.Replacement.
+
    for Source_Dirs use
       ("src",
-       "build/generated");
+       "build/generated",
+       "../../library/replacement");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
    for Main use ("rose-core-null_stream_main.adb");

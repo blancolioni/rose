@@ -5,8 +5,10 @@
 # and keeps the caps it was installed with. Those replaced so far are the
 # screen driver, which hands over its surface, its buffer and its events;
 # surface-console, which hands over its screens, its lock, the display
-# server and the session's windows; and input, which hands over its
-# listeners, and passes the keyboard's keys on to the screen driver.
+# server and the session's windows; input, which hands over its
+# listeners, and passes the keyboard's keys on to the screen driver; and
+# window-terminal, which hands over its cells, its Terminal and the Read
+# that its session waits in.
 #
 #   scripts/test-update-persistent [ISO_A [ISO_B]]
 #
@@ -19,8 +21,10 @@
 #      framebuffer and the keyboard;
 #   2. boots from the disk's first entry, with the framebuffer, signs in
 #      on login's page, starts cat on the console, which waits in the
-#      console's Read with a buffer, moves back to the display, and stops
-#      once a checkpoint has the session;
+#      console's Read with a buffer, moves back to the display, opens a
+#      terminal window with Ctrl+Alt+Return, runs a command in it, so
+#      that the window has text and its petal waits in the terminal's
+#      Read, and stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, with the framebuffer. The update has
 #      to replace each of the processes in Replaced, which the kernel's
 #      log says: with the framebuffer, restore's own lines are only on the
@@ -30,8 +34,11 @@
 #      of the session shows, and take the password from the keyboard,
 #      which reaches it through the ps2 driver's caps to input's
 #      listener and input's caps to the screen's, which the new versions
-#      have; then Ctrl+Alt+D moves the console onto the
-#      screen. A line typed there has to reach cat, whose Read the new
+#      have. The new version of window-terminal has to draw the window's
+#      text as it was, and a command typed in the window has to run, in
+#      the session whose Read moved to it; Ctrl+D then ends the window's
+#      session, which closes it. Then Ctrl+Alt+D moves the console onto
+#      the screen. A line typed there has to reach cat, whose Read the new
 #      version of surface-console answers, into the buffer that the kernel
 #      moved to it (#878); and a command typed after cat has to be drawn,
 #      which the new version does.
@@ -44,7 +51,7 @@ ISO_A=${1:-images/rose.iso}
 ISO_B=${2:-$ISO_A}
 
 # The persistent processes that the update has to replace (#1094).
-Replaced="screen surface-console input"
+Replaced="screen surface-console input window-terminal"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 
@@ -108,8 +115,9 @@ stop_qemu
 
 echo "Booting from the disk, for a checkpoint of the session"
 start_qemu
-# pointer-trace has the console write "display: on" to COM2 once trellis
-# has started, as on the update boot below.
+# pointer-trace has the console write what the test waits for to COM2,
+# such as "display: on" and "window: open", as on the update boot below.
+wait_for_grub_menu
 boot_with pointer-trace
 log_in
 
@@ -130,6 +138,22 @@ mark=$(console_mark)
 monitor "sendkey ctrl-alt-d"
 wait_for_console "^display: on\$" 120 "$mark" \
     || fail "the display didn't come back"
+
+# A terminal in a window (#586), whose window-terminal the update
+# replaces. Ctrl+Alt+Return opens it as the master, on the left, where
+# its text is on the screen's grid of cells, and it has the keys; the
+# console's own window is beside it. Its petal runs a command, and then
+# waits in the terminal's Read, with a buffer, which moves to the new
+# version with the window's cells.
+echo "Opening a terminal window"
+mark=$(console_mark)
+monitor "sendkey ctrl-alt-ret"
+wait_for_console "^window: open\$" 60 "$mark" \
+    || fail "Ctrl+Alt+Return didn't open a window"
+sleep 10
+type_text "echo before-upd""ate
+"
+wait_for "^before-update" 30 || fail "the terminal didn't run a command"
 wait_for_checkpoint 180 || fail "no checkpoint after signing in"
 # "Leaving checkpoint" comes before the log commits the checkpoint,
 # which says nothing when it has: stopped at once, QEMU can lose it,
@@ -165,6 +189,20 @@ wait_for_page 200 \
     || fail "the new screen driver did not show the lock page"
 page_locked || fail "the restore showed a new sign-in, not the lock page"
 sign_in_on_page
+
+# The new window-terminal draws the cells that it took over on the same
+# window, and the session's petal reads the next command from it.
+echo "Checking the terminal window"
+wait_for "^before-update" 60 \
+    || fail "the new window-terminal didn't draw the window's text"
+type_text "echo after-upd""ate
+"
+wait_for "^after-update" 30 || fail "a command typed in the window didn't run"
+
+# Ctrl+D ends the window's session, which closes the window: the console
+# leaves the display server only once no other window is open.
+monitor "sendkey ctrl-d"
+sleep 5
 
 echo "Moving the console onto the screen"
 mark=$(console_mark)

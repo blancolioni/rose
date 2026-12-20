@@ -1,10 +1,10 @@
-with Ada.Streams;
 with System.Storage_Elements;
 
 with Rose.Clock;
 with Rose.Objects;
 with Rose.Server;
 with Rose.System_Calls;
+with Rose.Words;
 
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Common.Tree.Client;
@@ -97,7 +97,19 @@ package body Null_Stream_Server is
 
    Launched : Rose.Interfaces.Core.Units.Time := 0;
    --  When the server was launched, which is both of the directory's
-   --  times, since it never changes (ADR 0053, section 5).
+   --  times, since it never changes (ADR 0053, section 5). A version
+   --  that took over keeps the old version's (#1094).
+
+   Format : constant Rose.Words.Word_32 := 1;
+   --  The version of this server's part of the state (#1094).
+
+   Taken_Over : Boolean := False;
+   --  Read_State has read the state of the version that this one takes
+   --  over from: Create_Server attaches the objects with the identifiers
+   --  below, which are the old version's, and doesn't read the clock.
+
+   Stream_Id    : Rose.Objects.Capability_Identifier := 0;
+   Directory_Id : Rose.Objects.Capability_Identifier := 0;
 
    overriding function Created
      (Item : in out Null_Directory)
@@ -346,27 +358,42 @@ package body Null_Stream_Server is
    -------------------
 
    procedure Create_Server
-     (Clock          : Rose.Capabilities.Capability;
-      Served         : out Rose.Capabilities.Capability;
-      Null_Directory : out Rose.Capabilities.Capability)
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability;
+      Served          : out Rose.Capabilities.Capability;
+      Null_Directory  : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
    begin
       Rose.System_Calls.Use_Buffer
         (Invoke_Buffer'Address, Invoke_Buffer'Last);
-      if Clock /= Rose.Capabilities.Null_Capability then
-         begin
-            Rose.Clock.Open (Clock);
-            Launched := Rose.Interfaces.Core.Units.Time (Rose.Clock.Realtime);
-         exception
-            when Program_Error =>
-               Launched := 0;
-         end;
+
+      if Taken_Over then
+         Stream_Server.Attach (Context, The_Stream'Access, Stream_Id);
+         Directory_Server.Attach
+           (Context, The_Directory'Access, Directory_Id);
+      else
+         if Clock /= Rose.Capabilities.Null_Capability then
+            begin
+               Rose.Clock.Open (Clock);
+               Launched :=
+                 Rose.Interfaces.Core.Units.Time (Rose.Clock.Realtime);
+            exception
+               when Program_Error =>
+                  Launched := 0;
+            end;
+         end if;
+         Stream_Server.Attach (Context, The_Stream'Access);
+         Directory_Server.Attach (Context, The_Directory'Access);
       end if;
-      Stream_Server.Attach (Context, The_Stream'Access);
-      Directory_Server.Attach (Context, The_Directory'Access);
+
+      Rose.Replacement.Attach
+        (Context'Access, Write_State'Access, Cap_Set_Service);
+
       Served := The_Stream.Stream_Cap;
       Null_Directory := The_Directory.Writable_Directory_Cap;
+      Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
    ----------------------
@@ -661,6 +688,30 @@ package body Null_Stream_Server is
       Last := Buffer'First - 1;
    end Read;
 
+   ----------------
+   -- Read_State --
+   ----------------
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Named);
+      use type Rose.Words.Word_32;
+      Version : Rose.Words.Word_32;
+   begin
+      Rose.Words.Word_32'Read (Stream, Version);
+      if Version /= Format then
+         raise Rose.Replacement.Bad_State with "null_stream: unknown format";
+      end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Stream_Id);
+      Rose.Objects.Capability_Identifier'Read (Stream, Directory_Id);
+      Rose.Interfaces.Core.Units.Time'Read (Stream, Launched);
+
+      Taken_Over := True;
+   end Read_State;
+
    ------------
    -- Refuse --
    ------------
@@ -699,5 +750,25 @@ package body Null_Stream_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   -----------------
+   -- Write_State --
+   -----------------
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps)
+   is
+      pragma Unreferenced (Named);
+   begin
+      Rose.Words.Word_32'Write (Stream, Format);
+
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Stream_Server.Identifier_Of (Context, The_Stream'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream,
+         Directory_Server.Identifier_Of (Context, The_Directory'Access));
+      Rose.Interfaces.Core.Units.Time'Write (Stream, Launched);
+   end Write_State;
 
 end Null_Stream_Server;

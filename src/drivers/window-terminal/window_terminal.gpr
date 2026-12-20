@@ -22,7 +22,8 @@ project Window_Terminal is
        "build/generated",
        "../surface-console/src",
        "../text-console",
-       "../../library/drawing");
+       "../../library/drawing",
+       "../../library/replacement");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
    for Main use ("rose-core-window_terminal_main.adb");

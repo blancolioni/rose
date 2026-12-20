@@ -1,4 +1,5 @@
-command Rose.Core.Null_Stream : Caps.Create_Endpoint, Time.Clock_Service
+command Rose.Core.Null_Stream
+  : Caps.Create_Endpoint, Caps.Cap_Set_Service, Time.Clock_Service
   with Summary     => "Serve the null stream.",
        Description => """
           Null_Stream serves the Stream that the system directory holds as
@@ -11,11 +12,21 @@ command Rose.Core.Null_Stream : Caps.Create_Endpoint, Time.Clock_Service
           0053, section 5), or 0 without one. It has no other state, so
           restoring it needs nothing, and one process serves every
           client.
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is when it was launched, and the
+          identifiers of the stream and the null directory, which
+          clients' caps name. Its roles, Cap_Set_Service among them, are
+          handed over (#901), so a new version is launched with Previous
+          alone.
           """,
-       Server      => Null_Stream_Server.Start_Server
+       Server      => Null_Stream_Server.Start_Server,
+       Replaceable => Null_Stream_Server
 is
    Served : out Streams.Stream
      with Help => "the null stream";
    Null_Directory : out Files.Writable_Directory
      with Help => "the null directory: empty, and refuses every change";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
 end Rose.Core.Null_Stream;
