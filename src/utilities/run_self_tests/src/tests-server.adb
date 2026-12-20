@@ -37,6 +37,9 @@ package body Tests.Server is
    Offset_Endpoint : constant Rose.Objects.Endpoint_Id :=
                        16#1649_0000_0000_0001#;
 
+   Large_Endpoint : constant Rose.Objects.Endpoint_Id :=
+                      16#1910_0000_0000_0001#;
+
    Slice_Offset : constant := 4096 - 100;
    Slice_Length : constant := 256;
    --  The slice of the probe's two pages that it lends: it starts part
@@ -260,6 +263,234 @@ package body Tests.Server is
 
       return True;
    end Instance_Test;
+
+   -----------------------
+   -- Large_Buffer_Test --
+   -----------------------
+
+   function Large_Buffer_Test return Boolean is
+      use System.Storage_Elements;
+      use type Rose.Invocation.Invocation_Error;
+      Large_Length : constant := 16 * 4096;
+      Create      : constant Rose.Capabilities.Capability :=
+                      Rose.System_Calls.Create_Endpoint_Capability;
+      Entry_Cap   : Rose.Capabilities.Capability;
+      Receive_Cap : Rose.Capabilities.Capability;
+      Passed      : Boolean := True;
+      Room        : Boolean := False;
+      --  A second 64 KiB buffer fitted, so the slots were never full.
+
+      function Fail (Message : String) return Boolean;
+      --  Report Message, and fail the test.
+
+      function Position
+        (Error : Rose.Invocation.Invocation_Error)
+         return Rose.Words.Word_32
+      is (Rose.Invocation.Invocation_Error'Pos (Error));
+
+      procedure Serve;
+      --  Launch the probes, and make and check their calls.
+
+      ----------
+      -- Fail --
+      ----------
+
+      function Fail (Message : String) return Boolean is
+      begin
+         Ada.Text_IO.Put (": ");
+         Ada.Text_IO.Put (Message);
+         return False;
+      end Fail;
+
+      -----------
+      -- Serve --
+      -----------
+
+      procedure Serve is
+         Launcher : Rose.Interfaces.Processes.Launch.Launch_Object'Class
+         renames Tests.Registry.Launcher ("process_probe").all;
+         First_Control  : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class :=
+             Launcher.Launch (Rose.System_Calls.Own_Bank.Cap);
+         Second_Control : Rose.Interfaces.Processes.Process_Control
+           .Process_Control_Object'Class :=
+             Launcher.Launch (Rose.System_Calls.Own_Bank.Cap);
+         First, Second : Probes.Interrupt_Probe_Client;
+         Call          : aliased Rose.Invocation.Invocation_Record;
+         Reply         : aliased Rose.Invocation.Invocation_Record;
+
+         procedure Take_Plain;
+         --  Receive the second probe's calls until one lends no buffer,
+         --  answering each.
+
+         ----------------
+         -- Take_Plain --
+         ----------------
+
+         procedure Take_Plain is
+            Plain_Call : aliased Rose.Invocation.Invocation_Record;
+            Answer     : aliased Rose.Invocation.Invocation_Record;
+            Plain      : Boolean;
+         begin
+            loop
+               Rose.System_Calls.Initialize_Receive
+                 (Plain_Call, Receive_Cap);
+               Rose.System_Calls.Expect_Buffer (Plain_Call);
+               Rose.System_Calls.Invoke_Capability (Plain_Call);
+
+               if Plain_Call.Control.Flags (Rose.Invocation.Error)
+                 or else Plain_Call.Reply_Cap
+                   = Rose.Capabilities.Null_Capability
+               then
+                  Passed := Fail ("no plain call");
+                  return;
+               end if;
+
+               Plain := not Plain_Call.Control.Flags
+                 (Rose.Invocation.Send_Buffer);
+               if not Plain then
+                  Room := True;
+               end if;
+
+               Rose.System_Calls.Initialize_Reply
+                 (Answer, Plain_Call.Reply_Cap);
+               Rose.System_Calls.Invoke_Capability (Answer);
+               exit when Plain;
+            end loop;
+         end Take_Plain;
+
+      begin
+         First.Open (First_Control.Published_Interface);
+         Second.Open (Second_Control.Published_Interface);
+
+         --  The first probe lends 16 pages, and this process holds the
+         --  call while it reads every byte.
+
+         First.Call_Server_At (Entry_Cap, 0, Large_Length);
+
+         Rose.System_Calls.Initialize_Receive (Call, Receive_Cap);
+         Rose.System_Calls.Expect_Buffer (Call);
+         Rose.System_Calls.Invoke_Capability (Call);
+
+         if Call.Control.Flags (Rose.Invocation.Error)
+           or else Call.Reply_Cap = Rose.Capabilities.Null_Capability
+         then
+            First_Control.Destroy;
+            Second_Control.Destroy;
+            Passed := Fail ("no 64 KiB call");
+            return;
+         end if;
+
+         if Call.Buffer_Length /= Large_Length then
+            Passed := Fail ("the 64 KiB call has the wrong length");
+         else
+            declare
+               Received : Storage_Array (0 .. Large_Length - 1)
+                 with Import, Address => Call.Buffer_Address;
+            begin
+               for Index in Received'Range loop
+                  if Received (Index) /= Storage_Element (Index mod 251)
+                  then
+                     Passed := Fail ("the server doesn't see page"
+                                     & Storage_Offset'Image (Index / 4096)
+                                     & " of the 64 KiB buffer");
+                     exit;
+                  end if;
+               end loop;
+            end;
+         end if;
+
+         --  The first call's 16 slots and those of this process's own
+         --  launch, which it holds until it ends, leave no 16 free slots
+         --  in a row. The second probe's calls that lend 16 pages fail,
+         --  whether this process was waiting when they came or took them
+         --  from its queue, and it receives the plain calls after them.
+
+         if Passed then
+            Second.Crowd_Server (Entry_Cap, 0, Large_Length);
+            Take_Plain;
+            if Passed then
+               Take_Plain;
+            end if;
+         end if;
+
+         if Call.Buffer_Length = Large_Length then
+            declare
+               Received : Storage_Array (0 .. Large_Length - 1)
+                 with Import, Address => Call.Buffer_Address;
+            begin
+               Received := (others => 16#AA#);
+            end;
+         end if;
+
+         Rose.System_Calls.Initialize_Reply (Reply, Call.Reply_Cap);
+         Rose.System_Calls.Invoke_Capability (Reply);
+
+         if not Passed then
+            null;
+         elsif Reply.Control.Flags (Rose.Invocation.Error) then
+            Passed := Fail ("the reply to the 64 KiB call failed");
+         elsif First.Outcome /= 0 then
+            Passed := Fail ("the 64 KiB call returned"
+                            & Rose.Words.Word_32'Image (First.Outcome));
+         elsif First.Slice_State /= 1 then
+            Passed := Fail ("the 64 KiB buffer doesn't have the writes");
+         elsif Room then
+            Ada.Text_IO.Put (" (the slots were never full)");
+         elsif Second.Crowd_State
+           /= Position (Rose.Invocation.Request_Would_Block) * 257
+         then
+            Passed := Fail ("calls with no free slots returned"
+                            & Rose.Words.Word_32'Image (Second.Crowd_State));
+         end if;
+
+         --  17 pages: 64 KiB that starts 100 bytes into a page.
+
+         if Passed then
+            First.Call_Server_At (Entry_Cap, 100, Large_Length);
+            if First.Outcome
+              /= Position (Rose.Invocation.Buffer_Too_Large)
+            then
+               Passed := Fail ("a call lending 17 pages returned"
+                               & Rose.Words.Word_32'Image (First.Outcome));
+            end if;
+         end if;
+
+         First_Control.Destroy;
+         Second_Control.Destroy;
+      end Serve;
+
+   begin
+      Ada.Text_IO.Put ("Large buffer test");
+
+      if Create = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no Create_Endpoint cap)");
+         return True;
+      end if;
+
+      Entry_Cap :=
+        Rose.System_Calls.Server.Create_Endpoint (Create, Large_Endpoint);
+      Receive_Cap :=
+        Rose.System_Calls.Server.Create_Receive_Cap (Create, Large_Endpoint);
+
+      if Entry_Cap = Rose.Capabilities.Null_Capability
+        or else Receive_Cap = Rose.Capabilities.Null_Capability
+      then
+         if Entry_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Entry_Cap);
+         end if;
+         if Receive_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Receive_Cap);
+         end if;
+         return Fail ("no endpoint");
+      end if;
+
+      Serve;
+
+      Rose.System_Calls.Delete_Cap (Entry_Cap);
+      Rose.System_Calls.Delete_Cap (Receive_Cap);
+      return Passed;
+   end Large_Buffer_Test;
 
    ------------------------
    -- Offset_Buffer_Test --

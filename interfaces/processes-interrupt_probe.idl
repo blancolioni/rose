@@ -60,12 +60,28 @@ interface Processes.Interrupt_Probe : Common.Named is
       Offset : Word_32;
       Length : Word_32);
    --  As Call_Server without Handle, but lend Length bytes of a buffer
-   --  of two pages, from Offset bytes into it. Each byte of the buffer
-   --  starts as its index mod 251 (#1649).
+   --  of eighteen pages, from Offset bytes into it. Each byte of the
+   --  buffer starts as its index mod 251 (#1649). Eighteen, so that it
+   --  can lend more than the 16 pages that a buffer can have (#1910).
 
    function Slice_State return Word_32;
    --  After Call_Server_At: 1 if each byte that the probe lent is
    --  16#AA#, and every other byte of the buffer is as it started, and 0
    --  otherwise.
+
+   procedure Crowd_Server
+     (Server : Capability;
+      Offset : Word_32;
+      Length : Word_32);
+   --  Reply, and then twice: call Server lending the slice as
+   --  Call_Server_At does, and then call Server with no buffer. The
+   --  server receives each plain call only once the call before it has
+   --  ended, so a test that holds every shared slot of the server can
+   --  see the lending calls fail (#1910).
+
+   function Crowd_State return Word_32;
+   --  After Crowd_Server: the errors of its two lending calls, as their
+   --  positions in Rose.Invocation.Invocation_Error, the first in bits 0
+   --  to 7 and the second in bits 8 to 15.
 
 end Processes.Interrupt_Probe;

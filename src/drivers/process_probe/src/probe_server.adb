@@ -48,9 +48,10 @@ package body Probe_Server is
    --  The buffer that the probe lends the server it calls. It starts a
    --  page, so that it is on one page.
 
-   Wide_Buffer : System.Storage_Elements.Storage_Array (0 .. 8191)
+   Wide_Buffer : System.Storage_Elements.Storage_Array (0 .. 18 * 4096 - 1)
      with Alignment => 4096;
-   --  The buffer of two pages that Call_Server_At lends a slice of.
+   --  The buffer of eighteen pages that Call_Server_At lends a slice of:
+   --  more than a buffer can have (Rose.Limits.Max_Buffer_Pages, #1910).
 
    Slice_Offset  : System.Storage_Elements.Storage_Offset := 0;
    Slice_Length  : System.Storage_Elements.Storage_Offset := 0;
@@ -68,6 +69,14 @@ package body Probe_Server is
                       Rose.Capabilities.Null_Capability;
    --  The server that Call_Server asked the probe to call, once it has
    --  replied.
+
+   Pending_Crowd : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  The server that Crowd_Server asked the probe to call, once it has
+   --  replied.
+
+   Crowd_Errors : Rose.Words.Word_32 := 0;
+   --  What Crowd_Server's lending calls returned (Crowd_State).
 
    Pending_Named : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
@@ -114,6 +123,17 @@ package body Probe_Server is
    procedure Call_Pending_Server;
    --  Call Pending_Server with Buffer, wait for the reply, and record
    --  what the call returned.
+
+   function Call_With_Buffer
+     (Server : Rose.Capabilities.Capability)
+      return Rose.Words.Word_32;
+   --  Call Server lending the slice of Wide_Buffer if Slice_Pending, and
+   --  Buffer if not, wait for the reply, and return its error as its
+   --  position in Invocation_Error, 0 if it succeeded.
+
+   procedure Crowd_Pending_Server;
+   --  Call Pending_Crowd as Crowd_Server says, and record what the
+   --  lending calls returned.
 
    procedure Call_Pending_Named;
    --  Ask Pending_Named's Name through a generated client, and record
@@ -192,6 +212,17 @@ package body Probe_Server is
    overriding function Slice_State
      (Item : in out Probe_Object)
       return Rose.Words.Word_32;
+
+   overriding procedure Crowd_Server
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability;
+      Offset : Rose.Words.Word_32;
+      Length : Rose.Words.Word_32);
+
+   overriding function Crowd_State
+     (Item : in out Probe_Object)
+      return Rose.Words.Word_32
+   is (Crowd_Errors);
 
    overriding procedure Map_Region
      (Item   : in out Probe_Object;
@@ -272,30 +303,9 @@ package body Probe_Server is
    -------------------------
 
    procedure Call_Pending_Server is
-      Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      Rose.System_Calls.Initialize_Send (Params, Pending_Server);
-
-      if Slice_Pending then
-         for Index in Wide_Buffer'Range loop
-            Wide_Buffer (Index) := Wide_Fill (Index);
-         end loop;
-         Rose.System_Calls.Send_Buffer
-           (Params, Slice_Length, Wide_Buffer (Slice_Offset)'Address,
-            Writable => True);
-         Slice_Pending := False;
-      else
-         Buffer := (others => Probe_Fill);
-         Rose.System_Calls.Send_Buffer
-           (Params, Buffer'Length, Buffer'Address, Writable => True);
-      end if;
-
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      Last_Error :=
-        (if Params.Control.Flags (Rose.Invocation.Error)
-         then Rose.Invocation.Invocation_Error'Pos (Params.Control.Error)
-         else 0);
+      Last_Error := Call_With_Buffer (Pending_Server);
+      Slice_Pending := False;
 
       Rose.System_Calls.Delete_Cap (Pending_Server);
       Pending_Server := Rose.Capabilities.Null_Capability;
@@ -347,6 +357,39 @@ package body Probe_Server is
       Pending_Server := Server;
    end Call_Server_At;
 
+   ----------------------
+   -- Call_With_Buffer --
+   ----------------------
+
+   function Call_With_Buffer
+     (Server : Rose.Capabilities.Capability)
+      return Rose.Words.Word_32
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Server);
+
+      if Slice_Pending then
+         for Index in Wide_Buffer'Range loop
+            Wide_Buffer (Index) := Wide_Fill (Index);
+         end loop;
+         Rose.System_Calls.Send_Buffer
+           (Params, Slice_Length, Wide_Buffer (Slice_Offset)'Address,
+            Writable => True);
+      else
+         Buffer := (others => Probe_Fill);
+         Rose.System_Calls.Send_Buffer
+           (Params, Buffer'Length, Buffer'Address, Writable => True);
+      end if;
+
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return (if Params.Control.Flags (Rose.Invocation.Error)
+              then Rose.Invocation.Invocation_Error'Pos
+                     (Params.Control.Error)
+              else 0);
+   end Call_With_Buffer;
+
    -------------
    -- Compute --
    -------------
@@ -387,6 +430,62 @@ package body Probe_Server is
          Took_Bits := Took_Bits or 2;
       end if;
    end Compute_Until_Interrupt;
+
+   --------------------------
+   -- Crowd_Pending_Server --
+   --------------------------
+
+   procedure Crowd_Pending_Server is
+      use type Rose.Words.Word_32;
+      Error : Rose.Words.Word_32;
+   begin
+      Crowd_Errors := 0;
+      Slice_Pending := True;
+
+      for Round in 0 .. 1 loop
+         Error := Call_With_Buffer (Pending_Crowd);
+         Crowd_Errors :=
+           Crowd_Errors + (if Round = 0 then Error else Error * 256);
+
+         declare
+            Params : aliased Rose.Invocation.Invocation_Record;
+         begin
+            Rose.System_Calls.Initialize_Send (Params, Pending_Crowd);
+            Rose.System_Calls.Invoke_Capability (Params);
+         end;
+      end loop;
+
+      Slice_Pending := False;
+      Rose.System_Calls.Delete_Cap (Pending_Crowd);
+      Pending_Crowd := Rose.Capabilities.Null_Capability;
+   end Crowd_Pending_Server;
+
+   ------------------
+   -- Crowd_Server --
+   ------------------
+
+   overriding procedure Crowd_Server
+     (Item   : in out Probe_Object;
+      Server : Rose.Capabilities.Capability;
+      Offset : Rose.Words.Word_32;
+      Length : Rose.Words.Word_32)
+   is
+      pragma Unreferenced (Item);
+      use type Rose.Words.Word_32;
+   begin
+      if Offset >= Wide_Buffer'Length
+        or else Length = 0
+        or else Length > Wide_Buffer'Length - Offset
+      then
+         Rose.System_Calls.Delete_Cap (Server);
+         Crowd_Errors := Client_Failed;
+         return;
+      end if;
+
+      Slice_Offset := System.Storage_Elements.Storage_Offset (Offset);
+      Slice_Length := System.Storage_Elements.Storage_Offset (Length);
+      Pending_Crowd := Server;
+   end Crowd_Server;
 
    ----------------------
    -- Handle_Interrupt --
@@ -574,6 +673,10 @@ package body Probe_Server is
 
          if Pending_Named /= Rose.Capabilities.Null_Capability then
             Call_Pending_Named;
+         end if;
+
+         if Pending_Crowd /= Rose.Capabilities.Null_Capability then
+            Crowd_Pending_Server;
          end if;
 
          if Pending_Compute /= Rose.Capabilities.Null_Capability then

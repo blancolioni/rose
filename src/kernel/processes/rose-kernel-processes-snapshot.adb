@@ -13,6 +13,10 @@ with Rose.Kernel.Processes.Queue;
 
 package body Rose.Kernel.Processes.Snapshot is
 
+   pragma Compile_Time_Error
+     (Max_Shared_Pages > Rose.Checkpoints.Max_Saved_Shared,
+      "a checkpoint can't save every shared slot (#1910)");
+
    use System.Storage_Elements;
    use Rose.Words;
 
@@ -1152,17 +1156,28 @@ package body Rose.Kernel.Processes.Snapshot is
       --  is free after a restore, as a slot is that nothing was lent
       --  (#1076).
 
-      for I in Shared_Page_Index loop
-         if P.Shared_Pages (I).Pid /= Null_Process_Id
-           and then not P.Shared_Pages (I).Held
-         then
-            Item.Shared (Positive (I)) :=
-              (Page   => Word_32 (P.Shared_Pages (I).Page),
-               Unused => 0,
-               Caller =>
-                 Word_64 (Entry_Of (P.Shared_Pages (I).Pid).Oid));
-         end if;
-      end loop;
+      --  The slots that are lent are saved one after another, each with
+      --  its page, which says which slot it is. A restore finds a slot by
+      --  its page. There is an entry for every slot (#1910), so every
+      --  buffer that is lent is mapped again after a restore.
+
+      declare
+         Saved : Natural := 0;
+      begin
+         for I in Shared_Page_Index loop
+            if P.Shared_Pages (I).Pid /= Null_Process_Id
+              and then not P.Shared_Pages (I).Held
+              and then Saved < Rose.Checkpoints.Max_Saved_Shared
+            then
+               Saved := Saved + 1;
+               Item.Shared (Saved) :=
+                 (Page   => Word_32 (P.Shared_Pages (I).Page),
+                  Unused => 0,
+                  Caller =>
+                    Word_64 (Entry_Of (P.Shared_Pages (I).Pid).Oid));
+            end if;
+         end loop;
+      end;
 
       for I in Registered_Endpoint_Index loop
          declare

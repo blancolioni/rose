@@ -450,8 +450,11 @@ package Rose.Kernel.Processes is
    --  them read-only, and mem can unmap them. So they are checked again
    --  with Check_Buffer_Pages, and a sender that fails is skipped: the
    --  reply cap its call made in Receiver_Id is deleted, and its call is
-   --  made again when mem has mapped the page (#768). Null_Process_Id if
-   --  no sender is waiting.
+   --  made again when mem has mapped the page (#768). A sender whose
+   --  buffer Receiver_Id has no shared slots for (Can_Lend_Buffer) is
+   --  skipped too, and its call fails with Request_Would_Block (#1910).
+   --  Null_Process_Id if no sender is waiting. Receiver_Id's current
+   --  invocation is the receive that takes the call.
 
    procedure Unblock_And_Send
      (From_Process_Id : Process_Id;
@@ -587,6 +590,29 @@ package Rose.Kernel.Processes is
    --  Fault_Call has been called for the first page that is not. The
    --  buffer is in user memory: Rose.Kernel.Invocation checked its range
    --  when Pid called.
+
+   function Buffer_Pages
+     (Params : Rose.Invocation.Invocation_Record)
+      return Natural;
+   --  The pages that the buffer that Params sends touches, from its first
+   --  byte to its last, as Send_Cap shares them (#1649): 0 if it sends
+   --  none.
+
+   function Can_Lend_Buffer
+     (Sender   : Process_Id;
+      Receiver : Process_Id;
+      Params   : Rose.Invocation.Invocation_Record;
+      Waited   : Boolean := False)
+      return Boolean;
+   --  False if delivering Sender's call Params to Receiver now would lend
+   --  Receiver a buffer, and Receiver has no run of shared slots for it,
+   --  free or held. The slots are the receiver's, and all its callers
+   --  share them, so a server that holds calls with large buffers can
+   --  have none: the call then fails with Request_Would_Block and isn't
+   --  delivered, rather than stop the kernel (#1910). It says so on the
+   --  console when it is False, and whether the call Waited for the
+   --  receiver. Receiver's current invocation is the receive that would
+   --  take the call, which says whether it expects a buffer (#2).
 
    function Has_Checked_Record
      (Pid     : Process_Id;
@@ -944,15 +970,25 @@ private
          Call   : Rose.Objects.Call_Number := 0;
          Caller : Rose.Objects.Object_Id := 0;
       end record;
-   --  Pid is the caller whose buffer the slot maps, or 0 if the slot is
-   --  free. A held slot was for a call that was cancelled, or whose
-   --  caller has ended: it maps the process's own invocation page again,
-   --  and isn't given to another call until the server drops its reply
-   --  cap for call number Call of the process whose object id is Caller,
-   --  as its reply does. So a late write into the buffer reaches neither
-   --  the caller's next buffer nor a frame that mem has freed (#1076).
+   --  A process's shared slots are the pages from
+   --  Invocation_Buffer_Range_Base where the kernel maps the buffers that
+   --  its callers lend it, a buffer of several pages in slots next to each
+   --  other (#1649). Pid is the caller whose buffer the slot maps, or 0
+   --  if the slot is free. A held slot was for a call that was cancelled,
+   --  or whose caller has ended: it maps the process's own invocation
+   --  page again, and isn't given to another call until the server drops
+   --  its reply cap for call number Call of the process whose object id
+   --  is Caller, as its reply does. So a late write into the buffer
+   --  reaches neither the caller's next buffer nor a frame that mem has
+   --  freed (#1076).
 
-   Max_Shared_Pages : constant := 8;
+   Max_Shared_Pages : constant := 32;
+   --  Room for two buffers of Rose.Limits.Max_Buffer_Pages, or more
+   --  smaller ones, among all of a process's callers at once. It was 8
+   --  from when every buffer was one page until #1910. The slots are in
+   --  one page table (Invocation_Buffer_Range_Base is 4 MiB aligned), and
+   --  each costs 24 bytes of every process entry. A checkpoint saves the
+   --  slots that are lent in Rose.Checkpoints.Max_Saved_Shared entries.
    type Shared_Page_Count is range 0 .. Max_Shared_Pages;
    subtype Shared_Page_Index is
      Shared_Page_Count range 1 .. Shared_Page_Count'Last;

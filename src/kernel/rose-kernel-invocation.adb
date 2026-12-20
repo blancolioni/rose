@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 
 with Rose.Addresses;
+with Rose.Limits;
 with Rose.Words;
 with Rose.Boot.Console;
 
@@ -29,6 +30,13 @@ package body Rose.Kernel.Invocation is
    --  given the page fault for the first page that is missing, and the
    --  call is made again when mem resumes the process. Either way, the
    --  next process is chosen.
+
+   function Lends_Too_Much
+     (Params : Rose.Invocation.Invocation_Record)
+      return Boolean;
+   --  True if Params invokes an endpoint cap, so calls another process,
+   --  and lends it a buffer of more than Rose.Limits.Max_Buffer_Pages
+   --  pages, which the receiver couldn't map (#1910).
 
    ------------------
    -- Check_Buffer --
@@ -120,6 +128,26 @@ package body Rose.Kernel.Invocation is
 
       if Poison_Invocations then
          Poison_Unsent (Params.all);
+      end if;
+
+      --  A call to another process lends at most Max_Buffer_Pages pages.
+      --  One that lends more fails, before its pages are faulted in, and
+      --  reaches nobody (#1910).
+
+      if Lends_Too_Much (Params.all) then
+         Rose.Kernel.Processes.Debug.Put (Pid);
+         Rose.Boot.Console.Put (": call fails: its buffer has ");
+         Rose.Boot.Console.Put
+           (Rose.Kernel.Processes.Buffer_Pages (Params.all));
+         Rose.Boot.Console.Put (" pages");
+         Rose.Boot.Console.New_Line;
+         Start_Invocation (Pid);
+         Rose.Kernel.Processes.Return_Error
+           (Params, Rose.Invocation.Buffer_Too_Large);
+         Set_Current_State (Pid, Ready);
+         Rose.Kernel.Processes.Set_Current_Invocation (Params.all);
+         Rose.Kernel.Processes.Queue.Choose_Process;
+         return;
       end if;
 
       --  The buffer is checked before anything else, so that a call
@@ -304,6 +332,31 @@ package body Rose.Kernel.Invocation is
       Set_Checked_Record (Pid, Address);
       return 1;
    end Is_Valid_Invocation_Record;
+
+   --------------------
+   -- Lends_Too_Much --
+   --------------------
+
+   function Lends_Too_Much
+     (Params : Rose.Invocation.Invocation_Record)
+      return Boolean
+   is
+      use Rose.Kernel.Processes;
+      use type Rose.Capabilities.Layout.Capability_Type;
+      Pid    : constant Process_Id := Current_Process_Id;
+      Layout : Rose.Capabilities.Layout.Capability_Layout;
+   begin
+      if Buffer_Pages (Params) <= Rose.Limits.Max_Buffer_Pages
+        or else Params.Control.Flags (Rose.Invocation.Next_Slot)
+        or else Params.Control.Flags (Rose.Invocation.Delete)
+        or else not Has_Cap (Pid, Params.Cap)
+      then
+         return False;
+      end if;
+
+      Get_Cap (Pid, Params.Cap, Layout);
+      return Layout.Header.Cap_Type = Rose.Capabilities.Layout.Endpoint_Cap;
+   end Lends_Too_Much;
 
    -------------------
    -- Poison_Unsent --

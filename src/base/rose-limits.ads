@@ -117,13 +117,25 @@ package Rose.Limits is
    --  page it went to (ADR 0028, sections 3 and 6; #974). Part of its
    --  writable data, like Mapped_Page_Table_Bytes.
 
+   Max_Buffer_Pages : constant := 16;
+   --  The most pages that a call can lend another process as its buffer,
+   --  64 KiB: the pages that the buffer touches, from its first byte to
+   --  its last, so a buffer of 64 KiB that doesn't start a page is
+   --  refused. The receiver maps the buffer in its shared slots, which
+   --  all of its callers share (Rose.Kernel.Processes.Max_Shared_Pages, 32
+   --  slots, room for two such buffers). A call to another process that
+   --  lends more fails with Buffer_Too_Large, and reaches nobody. Calls
+   --  to the kernel read their buffers in place, and aren't limited by
+   --  this (#1910).
+
    Page_Out_Batch_Pages : constant := 7;
    --  The changed pages that the memory server pages out in one batch,
    --  after a listing page, from which the log tags them without writing
    --  it (ADR 0064, section 2). It maps them next to each other to append
    --  them in one call, in a window of its writable data (#974). The
-   --  listing and the pages are lent to the log, and the kernel shares at
-   --  most 8 pages with a process at once (Max_Shared_Pages).
+   --  listing and the pages are lent to the log. It was chosen when the
+   --  kernel shared at most 8 pages with a process at once; a lent buffer
+   --  can now have Max_Buffer_Pages (#1910), but the batch stays as it is.
 
    Segment_Pages : constant := 256;
    --  The checkpoint log is divided into segments of Segment_Pages pages,

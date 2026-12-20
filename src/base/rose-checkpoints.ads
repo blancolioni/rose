@@ -39,7 +39,7 @@ package Rose.Checkpoints is
    --  sends the interrupt to.
 
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
-   Kernel_Table_Version : constant := 15;
+   Kernel_Table_Version : constant := 16;
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
    --  of a capability's header, version 6 the derivation records
@@ -52,8 +52,9 @@ package Rose.Checkpoints is
    --  version 13 the control word's reserved bits next to the flags
    --  (#994), version 14 0.4.1's interfaces, with no change to the
    --  layout: 0.4.0 wrote version 13, and 0.4.1 refuses its checkpoints
-   --  (ADR 0031, section 8; #1138), and version 15 a table of 128
-   --  endpoints in each process (#1199).
+   --  (ADR 0031, section 8; #1138), version 15 a table of 128
+   --  endpoints in each process (#1199), and version 16 32 saved shared
+   --  slots in each process (#1910).
 
    Architecture_I686   : constant := 3;
    Architecture_X86_64 : constant := 62;
@@ -171,7 +172,10 @@ package Rose.Checkpoints is
    Max_Saved_Ranges    : constant := 8;
    Max_Saved_Endpoints : constant := Rose.Objects.Max_Process_Endpoints;
    --  The kernel's table, saved whole (#1198)
-   Max_Saved_Shared    : constant := 8;
+   Max_Saved_Shared    : constant := 32;
+   --  As many as the kernel's shared slots (Max_Shared_Pages), so that
+   --  every buffer lent at a checkpoint is mapped again after a restore,
+   --  64 KiB ones too (#1910). It was 8 until version 16.
 
    Saved_Register_Bytes   : constant := 64;
    Saved_Invocation_Bytes : constant := Rose.Invocation.Record_Bytes;
@@ -263,7 +267,8 @@ package Rose.Checkpoints is
                             + 4;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
-   --  tables no longer fit a page. With 128 endpoints it is 3,292.
+   --  tables no longer fit a page. With 128 endpoints and 32 shared
+   --  slots it is 3,676.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.

@@ -588,6 +588,9 @@ Otherwise it is null, so that a null \code{Reply Capability} means that no reply
 \item \code{Parameter words} and \code{Capabilities} are the words and capabilities that are sent, and where those that are received are put.
 \item \code{Buffer address} and \code{Buffer length} are the buffer that is shared with the receiver, if \code{Send\_Buffer} is set.
 The kernel maps every page that the buffer touches into slots of the receiver that are next to each other, and gives the receiver the buffer's address in them, as far into its first page as the caller's buffer is into its own (\issue{1649}).
+A buffer lent to another process touches at most 16 pages, 64~KiB (\code{Rose.Limits.Max\_Buffer\_Pages}), counted from its first byte to its last: a call that lends more fails with \code{Buffer\_Too\_Large}, and reaches nobody.
+A process has 32 shared slots, which all of its callers share, so a server that holds calls with large buffers can have no run of slots for the next one, even counting held ones.
+That call fails with \code{Request\_Would\_Block}, and isn't delivered, whether the server was waiting for it or takes it from its queue later, and the server goes on to the next call (\issue{1910}).
 \end{itemize}
 
 A receiver can rely only on what was sent: the words up to \code{SW}, the capabilities up to \code{SC} and the buffer, each only when its flag is set.
@@ -628,7 +631,7 @@ A boot test with it shows any reader that goes past what was sent.
 \bottomrule
 \end{longtable}
 
-An invocation fails with an \code{Invocation\_Error}, in \code{Error}: \code{Invalid\_Capability} (the capability is null, has no handler, or is not valid), \code{Out\_Of\_Capabilities}, \code{Out\_Of\_Endpoints}, \code{Unknown\_Request}, \code{Request\_Error}, \code{No\_Access}, \code{Request\_Would\_Block}, \code{Closed}, \code{Invalid\_Endpoint}, \code{Invalid\_Operation}, \code{Invalid\_Object}, \code{Operation\_Not\_Implemented}, \code{Missing\_Data}, \code{Unknown\_Error}, \code{Undefined\_Error} and \code{Interrupted} (an \code{Interrupt} that the process handles cancelled the call or the receive, or refused it, or an \code{Interrupt} ended the process it called; see Section~\ref{named-signals}).
+An invocation fails with an \code{Invocation\_Error}, in \code{Error}: \code{Invalid\_Capability} (the capability is null, has no handler, or is not valid), \code{Out\_Of\_Capabilities}, \code{Out\_Of\_Endpoints}, \code{Unknown\_Request}, \code{Request\_Error}, \code{No\_Access}, \code{Request\_Would\_Block}, \code{Closed}, \code{Invalid\_Endpoint}, \code{Invalid\_Operation}, \code{Invalid\_Object}, \code{Operation\_Not\_Implemented}, \code{Missing\_Data}, \code{Unknown\_Error}, \code{Undefined\_Error}, \code{Interrupted} (an \code{Interrupt} that the process handles cancelled the call or the receive, or refused it, or an \code{Interrupt} ended the process it called; see Section~\ref{named-signals}) and \code{Buffer\_Too\_Large} (the call lends another process more than 16 pages; \issue{1910}).
 
 \label{continued-calls}%
 A call that needs more than four capabilities, as a command launch can (\issue{234}), is sent in parts: each part but the last has the \code{Continued} flag and carries up to four capabilities, and the receiver keeps them and replies with nothing; the last part carries the remaining capabilities, the words and the buffer, and gets the real reply.

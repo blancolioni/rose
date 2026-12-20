@@ -257,17 +257,27 @@ package body Rose.Kernel.Processes is
      (Code : Rose.Words.Word)
       return Rose.Kernel.Interrupts.Interrupt_Handler_Status;
 
+   function Free_Shared_Run
+     (Pid   : Process_Id;
+      Count : Positive)
+      return Shared_Page_Count;
+   --  The first of Count shared slots of Pid, next to each other, that
+   --  are free, or if there are none, that are free or held for
+   --  interrupted calls: 0 if there are neither (#1910).
+
    procedure Share_Pages
      (From_Process : Rose.Kernel.Processes.Process_Id;
       To_Process   : Rose.Kernel.Processes.Process_Id;
       Address      : Rose.Addresses.Virtual_Page_Address;
       Count        : Positive;
+      Start        : Shared_Page_Index;
       Writable     : Boolean;
       Shared       : out Rose.Addresses.Virtual_Page_Address);
-   --  Map From_Process's Count pages from Address into Count shared slots
-   --  of To_Process that are next to each other, and set Shared to the
-   --  first slot's page. A buffer of several pages is then whole in the
-   --  server too, and never runs into another caller's slot (#1649).
+   --  Map From_Process's Count pages from Address into To_Process's Count
+   --  shared slots from Start, which Free_Shared_Run found, and set Shared
+   --  to the first slot's page. A buffer of several pages is then whole
+   --  in the server too, and never runs into another caller's slot
+   --  (#1649).
 
    procedure Disable_Write_Pages
      (Process : in out Kernel_Process_Entry);
@@ -393,6 +403,66 @@ package body Rose.Kernel.Processes is
       Entry_Of (Pid).Oid := Next_Object_Id;
       Next_Object_Id := Next_Object_Id + 1;
    end Assign_Object_Id;
+
+   ------------------
+   -- Buffer_Pages --
+   ------------------
+
+   function Buffer_Pages
+     (Params : Rose.Invocation.Invocation_Record)
+      return Natural
+   is
+      use Rose.Words;
+      Length : constant Word_64 := Word_64 (Params.Buffer_Length);
+      Offset : constant Word_64 :=
+                 Word_64 (To_Virtual_Address (Params.Buffer_Address)
+                          mod Virtual_Page_Bytes);
+   begin
+      if not Params.Control.Flags (Rose.Invocation.Send_Buffer)
+        or else Length = 0
+      then
+         return 0;
+      end if;
+
+      --  In 64 bits, so that no length wraps: a length of up to 4 GiB
+      --  gives about a million pages.
+
+      return Natural ((Offset + Length - 1) / Virtual_Page_Bytes) + 1;
+   end Buffer_Pages;
+
+   ---------------------
+   -- Can_Lend_Buffer --
+   ---------------------
+
+   function Can_Lend_Buffer
+     (Sender   : Process_Id;
+      Receiver : Process_Id;
+      Params   : Rose.Invocation.Invocation_Record;
+      Waited   : Boolean := False)
+      return Boolean
+   is
+      Count : constant Natural := Buffer_Pages (Params);
+   begin
+      if Count = 0
+        or else not Entry_Of (Receiver).Current_Params.Control.Flags
+                      (Rose.Invocation.Send_Buffer)
+        or else Free_Shared_Run (Receiver, Count) /= 0
+      then
+         return True;
+      end if;
+
+      Debug.Put (Sender);
+      Rose.Boot.Console.Put (" -> ");
+      Debug.Put (Receiver);
+      Rose.Boot.Console.Put (": call fails: no run of ");
+      Rose.Boot.Console.Put (Count);
+      Rose.Boot.Console.Put (" free shared slots");
+      if Waited then
+         Rose.Boot.Console.Put (" (it waited)");
+      end if;
+      Rose.Boot.Console.New_Line;
+      return False;
+   end Can_Lend_Buffer;
 
    ------------------
    -- Can_Map_Page --
@@ -1551,6 +1621,50 @@ package body Rose.Kernel.Processes is
       end loop;
       return Cap_Tables.Max_Capability_Index - Used;
    end Free_Cap_Count;
+
+   ---------------------
+   -- Free_Shared_Run --
+   ---------------------
+
+   function Free_Shared_Run
+     (Pid   : Process_Id;
+      Count : Positive)
+      return Shared_Page_Count
+   is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+
+      function Run_Fits
+        (First    : Shared_Page_Index;
+         Use_Held : Boolean)
+         return Boolean
+      is (for all Index in First .. First + Shared_Page_Count (Count) - 1
+          => P.Shared_Pages (Index).Pid = 0
+             or else (Use_Held and then P.Shared_Pages (Index).Held));
+      --  True if the Count slots from First are free, or with Use_Held,
+      --  held for interrupted calls.
+
+   begin
+      if Count > Max_Shared_Pages then
+         return 0;
+      end if;
+
+      --  A slot held for an interrupted call is taken only when there
+      --  aren't enough free ones. A late write could then reach this
+      --  buffer, but a server that never answers its interrupted calls
+      --  would otherwise have its calls fail when its slots run out
+      --  (#1076).
+
+      for Use_Held in Boolean loop
+         for First in 1 .. Shared_Page_Index (Max_Shared_Pages - Count + 1)
+         loop
+            if Run_Fits (First, Use_Held) then
+               return First;
+            end if;
+         end loop;
+      end loop;
+
+      return 0;
+   end Free_Shared_Run;
 
    -------------
    -- Get_Cap --
@@ -2898,19 +3012,32 @@ package body Rose.Kernel.Processes is
 
             Check_Buffer_Pages (It.Pid, It.Current_Params, Mapped);
 
-            if Mapped then
+            if Mapped
+              and then Can_Lend_Buffer
+                (It.Pid, Receiver_Id, It.Current_Params, Waited => True)
+            then
                return It.Pid;
             end if;
 
-            --  The call is made again, so the reply cap that it made
-            --  goes (Rose.Kernel.Capabilities.Endpoint). Only an endpoint
-            --  call waits for a receiver, and endpoint caps are never
-            --  single use, so the call can be made again.
+            --  The call is made again, or fails, so the reply cap that it
+            --  made goes (Rose.Kernel.Capabilities.Endpoint). Only an
+            --  endpoint call waits for a receiver, and endpoint caps are
+            --  never single use, so the call can be made again.
 
             if It.Current_Params.Control.Flags
               (Rose.Invocation.Create_Reply_Cap)
             then
                Delete_Cap (Receiver_Id, It.Current_Params.Reply_Cap);
+            end if;
+
+            --  The receiver has no shared slots for the buffer, so the
+            --  call fails, as it would have if the receiver had been
+            --  waiting for it when it was made, and the receiver goes on
+            --  to the next (#1910).
+
+            if Mapped then
+               Wake_With_Error
+                 (It.Pid, Rose.Invocation.Request_Would_Block);
             end if;
          end;
       end loop;
@@ -3847,11 +3974,35 @@ package body Rose.Kernel.Processes is
             Writable  : constant Boolean :=
                           Params.Control.Flags
                             (Rose.Invocation.Writable_Buffer);
+            Start     : constant Shared_Page_Count :=
+                          Free_Shared_Run (To_Process_Id, Count);
             Shared    : Rose.Addresses.Virtual_Page_Address;
          begin
+
+            --  A call that the receiver has no slots for fails before it
+            --  is delivered (Can_Lend_Buffer), so there is always a run
+            --  here. If there weren't, the buffer would not be sent, as
+            --  for a buffer that isn't mapped, rather than stop the
+            --  kernel (#1910).
+
+            if Start = 0 then
+               Debug.Put (From_Process_Id);
+               Rose.Boot.Console.Put
+                 (": buffer not sent: no free shared slots");
+               Rose.Boot.Console.New_Line;
+               To.Current_Params.Control.Flags
+                 (Rose.Invocation.Send_Buffer) := False;
+               To.Current_Params.Control.Flags
+                 (Rose.Invocation.Writable_Buffer) := False;
+               To.Current_Params.Buffer_Address := System.Null_Address;
+               To.Current_Params.Buffer_Length := 0;
+               Set_Current_State (To_Process_Id, Ready);
+               return;
+            end if;
+
             Share_Pages
-              (From_Process_Id, To_Process_Id, Base, Count, Writable,
-               Shared);
+              (From_Process_Id, To_Process_Id, Base, Count, Start,
+               Writable, Shared);
 
             --  The server writes a writable buffer through its slot, which
             --  mem doesn't see, so a caller's pages are checked again
@@ -4670,60 +4821,13 @@ package body Rose.Kernel.Processes is
       To_Process   : Rose.Kernel.Processes.Process_Id;
       Address      : Rose.Addresses.Virtual_Page_Address;
       Count        : Positive;
+      Start        : Shared_Page_Index;
       Writable     : Boolean;
       Shared       : out Rose.Addresses.Virtual_Page_Address)
    is
       use Rose.Words;
       P     : constant Kernel_Process_Access := Entry_Of (To_Process);
-      Start : Shared_Page_Count := 0;
-
-      function Run_Fits
-        (First    : Shared_Page_Index;
-         Use_Held : Boolean)
-         return Boolean
-      is (for all Index in First .. First + Shared_Page_Count (Count) - 1
-          => P.Shared_Pages (Index).Pid = 0
-             or else (Use_Held and then P.Shared_Pages (Index).Held));
-      --  True if the Count slots from First are free, or with Use_Held,
-      --  held for interrupted calls.
-
    begin
-
-      --  A slot held for an interrupted call is taken only when there
-      --  aren't enough free ones. A late write could then reach this
-      --  buffer, but a server that never answers its interrupted calls
-      --  would otherwise stop the system when its slots run out (#1076).
-
-      if Count <= Max_Shared_Pages then
-         for Use_Held in Boolean loop
-            for First in 1 .. Shared_Page_Index (Max_Shared_Pages - Count + 1)
-            loop
-               if Run_Fits (First, Use_Held) then
-                  Start := First;
-                  exit;
-               end if;
-            end loop;
-            exit when Start /= 0;
-         end loop;
-      end if;
-
-      if Start = 0 then
-         Rose.Boot.Console.Put ("share page ");
-         Debug.Put (From_Process);
-         Rose.Boot.Console.Put (" -> ");
-         Debug.Put (To_Process);
-         Rose.Boot.Console.Put (": out of shared buffers");
-         Rose.Boot.Console.New_Line;
-
-         Rose.Boot.Console.Put ("currently sharing with");
-         for Rec of P.Shared_Pages loop
-            Rose.Boot.Console.Put (" ");
-            Debug.Put (Rec.Pid);
-         end loop;
-         Rose.Boot.Console.New_Line;
-         Panic.Panic ("ran out of shared buffers");
-      end if;
-
       Shared := P.Shared_Pages (1).Page + Virtual_Page_Address (Start) - 1;
 
       for Offset in 0 .. Count - 1 loop
@@ -5763,6 +5867,8 @@ package body Rose.Kernel.Processes is
          Rose.Boot.Console.Put_Line
            (if Error = Rose.Invocation.Interrupted
             then ": woken: interrupted"
+            elsif Error = Rose.Invocation.Request_Would_Block
+            then ": woken: no shared slots for its buffer"
             else ": woken: the process it waited on has gone");
       end if;
 
