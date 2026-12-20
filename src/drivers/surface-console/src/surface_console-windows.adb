@@ -451,13 +451,18 @@ package body Surface_Console.Windows is
                        (Windows_Cap);
          Bank    : constant Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
                      Windows.Create_Sub_Bank (0, 0);
+         Control : Rose.Capabilities.Capability;
       begin
+         --  The terminal's Replaceable interface, Control, isn't kept: an
+         --  update finds it for itself (#1094).
+
          Rose.Core.Window_Terminal_Client.Call
            (Endpoint         => Program.Launch_Command (Bank.Bank_Cap),
             Create_Endpoint  => Rose.System_Calls.Create_Endpoint_Capability,
             Create_Signal    => Rose.System_Calls.Create_Signal_Capability,
             Handle_Signal    => Rose.System_Calls.Handle_Signal_Capability,
             Rescind_Cap      => Rescind_Cap,
+            Cap_Set_Service  => Surface_Console.Display.Cap_Set_Service,
             Find_Command     => Commands_Cap,
             Clock_Service    => Clock_Cap,
             Timer_Service    => Timer_Cap,
@@ -471,7 +476,11 @@ package body Surface_Console.Windows is
             Observing_Service => Observing_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
-            User             => User_Cap);
+            User             => User_Cap,
+            Control          => Control);
+         if Control /= Null_Cap then
+            Rose.System_Calls.Delete_Cap (Control);
+         end if;
       end;
 
    exception
