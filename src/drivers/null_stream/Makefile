@@ -9,7 +9,8 @@ all: null_stream
 # is a command, Rose.Core.Null_Stream, which init launches once, for the
 # system directory: the spec of the command, its main and its metadata are
 # generated here. Rose.Core and the interfaces it uses come from the
-# userland library (projects/user_library.gpr, #1067).
+# userland library (projects/user_library.gpr, #1067). It is a replaceable
+# server (#1094), which an update replaces with its new version.
 
 null_stream:
 	mkdir -p build/obj

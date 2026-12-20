@@ -690,18 +690,27 @@ package body Tests.Registry is
         Launcher ("null_stream").all;
       Endpoint : constant Rose.Capabilities.Capability :=
         Program.Launch_Command (Rose.System_Calls.Own_Bank.Cap);
+      Control  : Rose.Capabilities.Capability;
    begin
       Served := Rose.Capabilities.Null_Capability;
       Null_Dir := Rose.Capabilities.Null_Capability;
       if Endpoint = Rose.Capabilities.Null_Capability then
          return;
       end if;
+
+      --  Its Replaceable interface, Control, isn't used here (#1094).
+
       Rose.Core.Null_Stream_Client.Call
         (Endpoint        => Endpoint,
          Create_Endpoint => Create_Endpoint,
+         Cap_Set_Service => Cap_Sets_Cap,
          Clock_Service   => Clock,
          Served          => Served,
-         Null_Directory  => Null_Dir);
+         Null_Directory  => Null_Dir,
+         Control         => Control);
+      if Control /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Control);
+      end if;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          Served := Rose.Capabilities.Null_Capability;

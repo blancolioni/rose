@@ -428,11 +428,12 @@ package body Init.Users is
          return;
       end if;
 
-      --  The null stream command's roles, Create_Endpoint and
-      --  Clock_Service, and its results Served and Null_Directory
-      --  (src/drivers/null_stream/rose-core-null_stream.idl). It deletes
-      --  its own caps with the Delete flag (#1022), as every program does
-      --  (#1023).
+      --  The null stream command's roles, Create_Endpoint, Cap_Set_Service
+      --  and Clock_Service, and its results Served, Null_Directory and
+      --  Control (src/drivers/null_stream/rose-core-null_stream.idl). It
+      --  deletes its own caps with the Delete flag (#1022), as every
+      --  program does (#1023). Control is its Replaceable interface, which
+      --  an update finds for itself (#1094), so init doesn't keep it.
 
       Endpoint := Launch_Command (Null_Launch);
       if Endpoint = Rose.Capabilities.Null_Capability then
@@ -443,10 +444,12 @@ package body Init.Users is
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Send_Cap
         (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Cap_Set_Service", Cap_Sets);
       Rose.Launch_Calls.Send_Cap (Params, "Time.Clock_Service", Clock);
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
-      Rose.System_Calls.Receive_Caps (Params, 2);
+      Rose.System_Calls.Receive_Caps (Params, 3);
       Rose.System_Calls.Invoke_Capability (Params);
 
       if Params.Control.Flags (Rose.Invocation.Error)
@@ -459,6 +462,9 @@ package body Init.Users is
 
       Null_Cap := Params.Caps (0);
       Null_Dir_Cap := Params.Caps (1);
+      if Params.Caps (2) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Params.Caps (2));
+      end if;
 
       Rose.Interfaces.Files.Writable_Directory.Client.Open
         (Directory, Served);
