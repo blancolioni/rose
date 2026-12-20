@@ -18,9 +18,13 @@ package Mem.Page_Cache is
 
    procedure Add
      (Page     : Rose.Objects.Page_Object_Id;
-      Physical : Rose.Addresses.Physical_Page_Address);
+      Physical : Rose.Addresses.Physical_Page_Address;
+      Replaced : out Rose.Addresses.Physical_Page_Address);
    --  Cache Physical, which holds the store page Page and has just been
-   --  mapped once. If the cache is full, Physical is not cached.
+   --  mapped once. If the cache is full, the page that nothing maps and
+   --  that was used longest ago makes way for it, and Replaced is that
+   --  page, which the caller frees; otherwise Replaced is zero. If every
+   --  cached page is mapped, Physical is not cached.
 
    procedure Acquire (Physical : Rose.Addresses.Physical_Page_Address);
    --  Count one more mapping of the cached page Physical.

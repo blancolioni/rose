@@ -1214,7 +1214,14 @@ package body Mem.Server is
                end if;
 
                if Store_Page /= 0 then
-                  Mem.Page_Cache.Add (Store_Page, Page);
+                  declare
+                     Replaced : Physical_Page_Address;
+                  begin
+                     Mem.Page_Cache.Add (Store_Page, Page, Replaced);
+                     if Replaced /= 0 then
+                        Mem.Physical_Map.Deallocate_Page (Replaced);
+                     end if;
+                  end;
                end if;
 
                Mem.Processes.Resume_Process (Pid);
