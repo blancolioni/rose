@@ -3,9 +3,10 @@
 # (#1094), under QEMU, with a framebuffer: an update replaces each running
 # one with its new version, which takes over its state and its objects,
 # and keeps the caps it was installed with. Those replaced so far are the
-# screen driver, which hands over its surface, its buffer and its events,
-# and surface-console, which hands over its screens, its lock, the display
-# server and the session's windows.
+# screen driver, which hands over its surface, its buffer and its events;
+# surface-console, which hands over its screens, its lock, the display
+# server and the session's windows; and input, which hands over its
+# listeners, and passes the keyboard's keys on to the screen driver.
 #
 #   scripts/test-update-persistent [ISO_A [ISO_B]]
 #
@@ -27,8 +28,9 @@
 #   4. boots the new set from the disk's first entry. The new version of
 #      the screen driver has to draw login's lock page, which the restore
 #      of the session shows, and take the password from the keyboard,
-#      which reaches it through the ps2 driver's caps to the old
-#      version's listeners; then Ctrl+Alt+D moves the console onto the
+#      which reaches it through the ps2 driver's caps to input's
+#      listener and input's caps to the screen's, which the new versions
+#      have; then Ctrl+Alt+D moves the console onto the
 #      screen. A line typed there has to reach cat, whose Read the new
 #      version of surface-console answers, into the buffer that the kernel
 #      moved to it (#878); and a command typed after cat has to be drawn,
@@ -42,7 +44,7 @@ ISO_A=${1:-images/rose.iso}
 ISO_B=${2:-$ISO_A}
 
 # The persistent processes that the update has to replace (#1094).
-Replaced="screen surface-console"
+Replaced="screen surface-console input"
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 

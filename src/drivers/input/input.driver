@@ -1,3 +1,4 @@
 create-endpoint
 # The installer gives the keyboard's Input_Controller (ps2's) after these
-# caps, for requires_input_controller (#1777).
+# caps, for requires_input_controller (#1777). Input is a command (#1094),
+# so they come after its Process cap and its own endpoint.
