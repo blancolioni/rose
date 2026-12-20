@@ -6,6 +6,7 @@
 
 Rose boots in one of two ways: from the install media, or from the boot disk, hd0.
 It needs a machine with at least 64 MB of memory, which is what the boot tests give QEMU and Bochs (\issue{1345}).
+The kernel refuses to boot a machine with less, so the install media doesn't install on it and a disk doesn't restore on it: it says, for example, \code{Rose needs at least 64 MB of memory, and this machine has 32 MB.}, and stops (\code{Rose.Limits.Min\_Memory\_MB}, \issue{1346}).
 In both, GRUB loads the kernel and the boot modules, and the kernel starts the first boot module, \code{init}, which starts the others in a fixed order.
 The \code{restore} server then restores the system from its last checkpoint, if there is one.
 \code{init} starts the checkpoint server.
