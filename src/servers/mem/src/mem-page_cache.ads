@@ -18,9 +18,13 @@ package Mem.Page_Cache is
 
    procedure Add
      (Page     : Rose.Objects.Page_Object_Id;
-      Physical : Rose.Addresses.Physical_Page_Address);
+      Physical : Rose.Addresses.Physical_Page_Address;
+      Replaced : out Rose.Addresses.Physical_Page_Address);
    --  Cache Physical, which holds the store page Page and has just been
-   --  mapped once. If the cache is full, Physical is not cached.
+   --  mapped once. If the cache is full, the page that nothing maps and
+   --  that was used longest ago makes way for it, and Replaced is that
+   --  page, which the caller frees; otherwise Replaced is zero. If every
+   --  cached page is mapped, Physical is not cached.
 
    procedure Acquire (Physical : Rose.Addresses.Physical_Page_Address);
    --  Count one more mapping of the cached page Physical.
@@ -42,6 +46,16 @@ package Mem.Page_Cache is
       return Boolean;
    --  Physical is not a cached page, or only one process maps it: a page
    --  that can be unmapped to use its memory again (#1116).
+
+   procedure Forget_Range
+     (Base  : Rose.Objects.Object_Id;
+      Bound : Rose.Objects.Object_Id);
+   --  Take every store page from Base to Bound - 1 out of the cache: the
+   --  store has released their region, and gives the pages to another
+   --  once mem has taken the range (#1297), so a cached copy would be
+   --  read in place of the new region's page. A page that nothing maps
+   --  is freed. A mapped one is freed by whoever unmaps it last, as a
+   --  page that was never cached is (Release).
 
    procedure Forget (Physical : Rose.Addresses.Physical_Page_Address);
    --  Take Physical out of the cache, if it is there, because its last
