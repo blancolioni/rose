@@ -14,6 +14,8 @@ The run-time system has no assertions, so the build leaves them off.
 \code{make prove} uses the userland run-time system.
 Alire installs gnatprove in \code{\textasciitilde{}/.alire/bin}, which need not be on the path: \code{make prove GNATPROVE=\textasciitilde{}/.alire/bin/gnatprove} finds it.
 It proves at level 1, which \code{PROVE\_LEVEL} changes.
+A check that isn't proved is an error, so \code{make prove} fails.
+CI runs it on every pull request, in a job of its own beside the build and the boot tests, so a change that breaks a proof fails CI (\issue{1417}).
 
 \section{Proved Packages}
 \label{_proved_packages}

@@ -2,10 +2,11 @@
 # Update test of the console on the VGA text page and the keyboard
 # (#1094), under QEMU, in text mode: an update replaces vga-console with
 # its new version, which takes over its screens, its modes, its lock and
-# the calls that wait in it, with the buffer of a Read (#878); and ps2
-# with its new version, to which the kernel sends the keyboard's
-# interrupts. test-update-persistent is the same test of the
-# framebuffer's processes.
+# the calls that wait in it, with the buffer of a Read (#878); ps2 with
+# its new version, to which the kernel sends the keyboard's interrupts;
+# and the clock with its new version, which carries the time on.
+# test-update-persistent is the same test of the framebuffer's
+# processes.
 #
 #   scripts/test-update-console [ISO_A [ISO_B]]
 #
@@ -19,14 +20,16 @@
 #      stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
 #      The update has to complete, and the kernel's log has to show new
-#      versions of vga-console and ps2 taking over;
+#      versions of vga-console, ps2 and clock taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
 #      prompt, which the restore of the session shows, and take the
 #      password from the new version of ps2, whose listener cap reaches
 #      it. A line typed after the unlock has to reach cat, whose Read the
 #      new version answers into the buffer that the kernel moved to it;
-#      and a command typed after cat has to be drawn.
+#      and a command typed after cat has to be drawn. Then uptime has to
+#      say more than it did before the checkpoint, which the new version
+#      of clock carries on from.
 #
 # It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
@@ -47,12 +50,27 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 }
 . "$HERE/qemu-test-lib.sh"
 
+read_uptime () {
+    # The last line on the screen that is only a number, which is what
+    # uptime -s writes.
+    screen | grep -E '^ *[0-9]+ *$' | tail -1 | tr -d ' '
+}
+
 install_rose "$ISO_A"
 
 echo "Booting from the disk, for a checkpoint of the session"
 start_qemu
 choose_last_entry
 log_in
+
+# The clock's monotonic time before the checkpoint, which the update
+# has to carry on from.
+type_text "uptime -s
+"
+sleep 5
+up_before=$(read_uptime)
+[ -n "$up_before" ] || fail "uptime wrote no time"
+echo "uptime says $up_before seconds before the checkpoint"
 
 # cat waits in vga-console's Read, with a buffer, through the checkpoint
 # and the update, so that the update has to move the call and its buffer
@@ -81,7 +99,7 @@ grep -q "update complete" "$WORK/console-update" \
     || fail "the update did not complete"
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2; do
+for name in vga-console ps2 clock; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -110,7 +128,21 @@ type_text "echo up""dated
 "
 wait_for "^updated" 30 || fail "the new vga-console did not draw a command"
 
+# The new clock carries on from the old one's time. The monotonic time
+# goes on from where the checkpoint left it, so uptime has to say more
+# than it did before the checkpoint: a clock that started afresh in the
+# update would count from that boot alone. The real time isn't checked:
+# the restore reads the RTC again, whichever version it restores.
+type_text "uptime -s
+"
+sleep 5
+up_after=$(read_uptime)
+[ -n "$up_after" ] || fail "uptime wrote no time"
+echo "uptime says $up_after seconds, and said $up_before before"
+[ "$up_after" -gt "$up_before" ] \
+    || fail "uptime did not go on from $up_before: it says $up_after"
+
 stop_qemu
-echo "PASS: the update replaced vga-console and ps2, which still work"
+echo "PASS: the update replaced vga-console, ps2 and clock, which still work"
 rm -rf "$WORK"
 exit 0

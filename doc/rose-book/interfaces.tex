@@ -122,6 +122,9 @@ It can't change the process's segments or act as the process (\issue{99}).
 \code{Store} reserves regions of persistent storage, backed by block arrays.
 A \code{Region} belongs to whoever reserved it, or was handed it, and is a \code{Resource} (\adr{0010}): \code{Release}, or closing a client, frees it, with its storage if it has its own, and neither the region nor its subregions can be used afterwards.
 A process that only uses a region holds its \code{Region\_Access}, which reads and writes its pages but can't release it; a \code{Region} client converts to one.
+Its holder can still release it while other processes map it.
+The store then tells the memory server, with a signal (\code{Process\_Banks.Take\_Released}), and the memory server drops every segment that maps the region, with any changes to its pages: a process that touches one of them again faults (\issue{1297}).
+The memory server also takes the released regions before it saves its tables at a checkpoint, so that no saved segment names a region that the store's tables don't have.
 A process that hands a region on calls its client's \code{Forget}, which deletes its caps without releasing the region (\issue{403}).
 A region's pages are charged to its bank when they are first written, not when it is reserved, and a page of zeroes takes no space.
 \code{Put} fails when the bank is at its limit or the store is full, and the page keeps what it had (\issue{945}).
