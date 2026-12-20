@@ -17,6 +17,13 @@ package Rose.Kernel is
    Invocation_Buffer_Range_Base  : constant := 16#EF00_0000#;
    Invocation_Buffer_Range_Bound : constant := 16#F000_0000#;
 
+   User_Virtual_Bound            : constant := 16#F000_0000#;
+   --  A process's pages are below this, on every architecture: on i686
+   --  the kernel starts here, and on x86_64 it is linked far above, but
+   --  a process still fits in the low 4 GB (ADR 0069, decision 2). The
+   --  kernel checks a buffer or an invocation record against this, not
+   --  against where the kernel is (#189).
+
    function Kernel_Physical_Base return Rose.Addresses.Physical_Address;
    function Kernel_Physical_Bound return Rose.Addresses.Physical_Address;
 

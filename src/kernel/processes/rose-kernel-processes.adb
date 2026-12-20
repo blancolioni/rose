@@ -3676,6 +3676,7 @@ package body Rose.Kernel.Processes is
       pragma Unreferenced (Sender_Cap);
       use Rose.Capabilities;
       use Rose.Invocation;
+      use type System.Storage_Elements.Storage_Count;
       From : Kernel_Process_Entry renames Entry_Of (From_Process_Id).all;
       To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
 
@@ -3712,8 +3713,8 @@ package body Rose.Kernel.Processes is
          end if;
 
          if First < Virtual_Page_Bytes
-           or else First >= Kernel_Virtual_Base
-           or else Length > Kernel_Virtual_Base - First
+           or else First >= User_Virtual_Bound
+           or else Length > User_Virtual_Bound - First
          then
             Debug.Put (From_Process_Id);
             Rose.Boot.Console.Put (": buffer not sent: outside user memory");
@@ -3821,7 +3822,7 @@ package body Rose.Kernel.Processes is
          To.Current_Params.Buffer_Length := 0;
 
       elsif Params.Control.Flags (Rose.Invocation.Send_Buffer)
-        and then Natural (Params.Buffer_Length) = 0
+        and then Params.Buffer_Length = 0
       then
          To.Current_Params.Buffer_Address := System.Null_Address;
          To.Current_Params.Buffer_Length := 0;
