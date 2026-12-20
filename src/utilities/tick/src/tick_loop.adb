@@ -116,7 +116,6 @@ package body Tick_Loop is
 
    procedure Run
      (Create_Signal : Rose.Capabilities.Capability;
-      Clock         : Rose.Capabilities.Capability;
       Timer         : Rose.Capabilities.Capability)
    is
    begin
@@ -126,7 +125,6 @@ package body Tick_Loop is
         (Context, Timer_Bit, On_Timer'Access);
 
       Rose.System_Calls.Use_Capabilities (Create_Signal => Create_Signal);
-      Rose.Clock.Open (Clock);
       Rose.Interfaces.Time.Timer.Client.Open (Tick_Loop.Timer, Timer);
 
       Timer_Signal := Rose.System_Calls.Create_Signal_Cap (Timer_Bit);

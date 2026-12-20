@@ -184,10 +184,8 @@ package body Render_Server is
      (Canonical : Boolean;
       Columns   : String;
       Defaults  : String;
-      Clock     : Rose.Capabilities.Capability;
       Input     : out Rose.Capabilities.Capability)
    is
-      use type Rose.Capabilities.Capability;
    begin
       Is_Canonical := Canonical;
       Is_Lenient := Columns = "";
@@ -196,12 +194,11 @@ package body Render_Server is
 
       --  A table's times are as short as the clock allows: without a
       --  clock, or with one that is a guess, the table has no Now, and
-      --  shows each time with its date (#1403).
+      --  shows each time with its date (#1403). The generated main has
+      --  opened the clock, if petal gave one (#1455).
 
-      if not Canonical and then Clock /= Rose.Capabilities.Null_Capability
-      then
+      if not Canonical and then Rose.Clock.Is_Open then
          begin
-            Rose.Clock.Open (Clock);
             if Rose.Clock.Realtime_Is_Trusted then
                Rows.Set_Now (Interfaces.Integer_64 (Rose.Clock.Realtime));
             end if;

@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-03
 - **Related:** #496 (this decision), #664 (real and complex arrays), #670 (floating-point Image and Value), [ADR 0016](0016-random-numbers.md) (the kernel's random source), [ADR 0020](0020-clock.md) (the clock)
+- **Amended by:** #1455, where a command with the `Time.Clock_Service` role has its clock opened at start-up, so its `Reset` uses the clock (section 3)
 
 ## Context
 
@@ -33,6 +34,8 @@ The trigonometric functions reduce the argument to `n pi/2 + r`, with `r` at mos
 ### 3. Reset uses the clock when the program has one
 
 Rose's `System.Random_Seed` body seeds from the clock if `Rose.Clock_Source` has one, which it has once the program has opened the clock, and otherwise from GNAT's default seed, 5489. So without a clock, `Reset` with no seed gives the same sequence on every run: the one that a generator gives when it is never reset.
+
+Amended by #1455: a command with the `Time.Clock_Service` role has its clock opened before its main runs (ADR 0020, section 6), so its `Reset` with no seed now seeds from the clock, where before it gave the fixed seed 5489 unless the command had opened the clock itself. A command without the role still gets 5489. Run_self_tests has the role, so `Numerics_Test` takes the clock away from `Rose.Clock_Source` for its check of `Reset` without a clock, and gives it back after.
 
 These generators give deterministic pseudo-random sequences, from seeds that are easy to guess. They are not a source of secrets, and their comments say so. Secrets come from the kernel's random source (ADR 0016).
 

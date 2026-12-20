@@ -371,7 +371,6 @@ package body Dial_Face is
 
    procedure Run
      (Create_Signal : Rose.Capabilities.Capability;
-      Clock         : Rose.Capabilities.Capability;
       Timer         : Rose.Capabilities.Capability;
       Surface       : Rose.Capabilities.Capability)
    is
@@ -384,7 +383,6 @@ package body Dial_Face is
         (Context, Events_Bit, On_Events'Access);
 
       Rose.System_Calls.Use_Capabilities (Create_Signal => Create_Signal);
-      Rose.Clock.Open (Clock);
       Rose.Interfaces.Time.Timer.Client.Open (Dial_Face.Timer, Timer);
       Rose.Interfaces.Screens.Surface.Client.Open
         (Dial_Face.Surface, Surface);

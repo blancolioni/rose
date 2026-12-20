@@ -18,7 +18,6 @@ with HAC_Sys.Co_Defs;
 with HAC_Sys.PCode.Interpreter;
 with HAT;
 
-with Rose.Clock;
 with Rose.Interfaces.Files.Fixed_Directory;
 with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Paths;
@@ -35,6 +34,11 @@ is
    pragma Unreferenced (Arguments);
    --  The run-time system reads the arguments itself, for
    --  Ada.Command_Line, from the generated main (ADR 0037).
+
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Ada.Calendar
+   --  (#1455): HAC times its compilation, and the program can read the
+   --  time.
 
    package Interpreter renames HAC_Sys.PCode.Interpreter;
 
@@ -158,10 +162,6 @@ is
       detail_level => Verbosity);
 
 begin
-   Rose.Clock.Open (Clock_Service.Clock_Cap);
-   --  Ada.Calendar reads the clock that this opens (Rose.Clock_Source):
-   --  HAC times its compilation, and the program can read the time.
-
    Use_Directory;
 
    HAC_Pkg.verbosity := Verbosity;

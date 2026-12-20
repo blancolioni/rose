@@ -23,6 +23,10 @@ procedure Rose.Core.Games.Aragain
    Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Story         : in out Rose.Interfaces.Files.File.File_Object'Class)
 is
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Rose.Clock and
+   --  Ada.Calendar (#1455).
+
    use type Z_Machine.Address;
 
    subtype Reader_Class is
@@ -95,7 +99,6 @@ is
    function Seed return Positive is
       use type Rose.Words.Word_64;
    begin
-      Rose.Clock.Open (Clock_Service.Clock_Cap);
       return Positive
         ((Rose.Clock.Realtime xor Rose.Clock.Monotonic)
          mod Rose.Words.Word_64 (Positive'Last - 1)) + 1;

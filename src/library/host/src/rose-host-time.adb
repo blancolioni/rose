@@ -1,6 +1,8 @@
 with Ada.Calendar.Formatting;
 with Ada.Real_Time;
 
+with Rose.Clock;
+
 package body Rose.Host.Time is
 
    use type Ada.Calendar.Time;
@@ -47,6 +49,19 @@ package body Rose.Host.Time is
             (Long_Long_Integer
                ((Span - Duration (Seconds)) * 1_000_000_000));
    end Nanoseconds;
+
+   ----------
+   -- Open --
+   ----------
+
+   procedure Open
+     (Item : in out Clock;
+      Name : String)
+   is
+      pragma Unreferenced (Item, Name);
+   begin
+      Rose.Clock.Open (Rose.Capabilities.Null_Capability);
+   end Open;
 
    --------------
    -- Realtime --

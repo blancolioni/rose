@@ -9,6 +9,10 @@ procedure Rose.Core.Dial
    Surface_Service : in out
      Rose.Interfaces.Screens.Surface.Surface_Object'Class)
 is
+   pragma Unreferenced (Clock_Service);
+   --  The generated main has opened the role's clock for Rose.Clock and
+   --  Ada.Calendar (#1455).
+
    use type Rose.Capabilities.Capability;
 begin
    --  Petal gives a null surface when the console has no display server
@@ -20,7 +24,6 @@ begin
 
    Dial_Face.Run
      (Create_Signal => Create_Signal.Cap_Cap,
-      Clock         => Clock_Service.Clock_Cap,
       Timer         => Timer_Service.Timer_Cap,
       Surface       => Surface_Service.Surface_Cap);
 end Rose.Core.Dial;

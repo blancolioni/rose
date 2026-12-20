@@ -142,7 +142,9 @@ package body Tests.Clock is
       if Tests.Registry.Clock = Rose.Capabilities.Null_Capability then
          return Fail ("no clock");
       end if;
-      Rose.Clock.Open (Tests.Registry.Clock);
+      if not Rose.Clock.Is_Open then
+         return Fail ("the role did not open the clock");
+      end if;
 
       declare
          First : constant Sample := Take_Sample;

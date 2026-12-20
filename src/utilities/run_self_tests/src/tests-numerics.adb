@@ -11,6 +11,12 @@ with Ada.Numerics.Long_Long_Real_Arrays;
 with Ada.Numerics.Long_Real_Arrays;
 with Ada.Text_IO;
 
+with Rose.Capabilities;
+with Rose.Clock;
+with Rose.Clock_Source;
+
+with Tests.Registry;
+
 package body Tests.Numerics is
 
    Passed : Boolean := True;
@@ -296,7 +302,23 @@ package body Tests.Numerics is
          Fail ("Discrete_Random with the same seed");
       end if;
 
-      Reset (First);
+      --  The generated main has opened the role's clock (#1455), so
+      --  take it away from the run-time system for Reset, as for a
+      --  program without the role, and give it back after.
+
+      declare
+         use type Rose.Capabilities.Capability;
+         Had_Clock : constant Boolean := Rose.Clock.Is_Open;
+      begin
+         Rose.Clock_Source.Set (null);
+         Reset (First);
+         if Had_Clock
+           and then Tests.Registry.Clock /= Rose.Capabilities.Null_Capability
+         then
+            Rose.Clock.Open (Tests.Registry.Clock);
+         end if;
+      end;
+
       Same := True;
       for I in 1 .. Count loop
          Same := Same and then Random (First) = Random (Never_Reset);
