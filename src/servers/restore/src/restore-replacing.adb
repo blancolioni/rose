@@ -1,6 +1,9 @@
+with System.Storage_Elements;
+
 with Rose.Console_IO;
 with Rose.Invocation;
 with Rose.Launch_Calls;
+with Rose.Limits;
 with Rose.System_Calls;
 with Rose.Words;
 
@@ -32,8 +35,19 @@ package body Restore.Replacing is
    Programs      : array (1 .. Max_Programs) of Program_Record;
    Program_Count : Natural := 0;
 
-   Metadata_Text : String (1 .. 4096);
-   --  A command's metadata, which says where Previous goes
+   Metadata_Text : String (1 .. Rose.Limits.Max_Command_Metadata)
+     with Alignment => Rose.Limits.Page_Size;
+   --  A command's metadata, which says where Previous goes. Exec writes
+   --  it here: it is the buffer of the Metadata call (Read_Metadata).
+
+   procedure Read_Metadata
+     (Launch : Rose.Capabilities.Capability;
+      Last   : out Natural);
+   --  Read into Metadata_Text the metadata of the command that Launch
+   --  launches, as much as exec serves. Restore's invocation buffer,
+   --  which the generated client reads it through, is a page, and idle
+   --  writes the "previous cap" line near the end of the metadata, past
+   --  4096 bytes for trellis (#1904).
 
    Completed : constant Rose.Words.Word := 0;
    --  The first word of the reply to a launch call whose command
@@ -121,6 +135,65 @@ package body Restore.Replacing is
       return Rose.Capabilities.Null_Capability;
    end Launch_Of;
 
+   -------------------
+   -- Read_Metadata --
+   -------------------
+
+   procedure Read_Metadata
+     (Launch : Rose.Capabilities.Capability;
+      Last   : out Natural)
+   is
+
+      procedure Ask (Length : Positive);
+      --  Ask for the metadata, lending the first Length bytes of
+      --  Metadata_Text, and set Last to as many as exec wrote.
+
+      ---------
+      -- Ask --
+      ---------
+
+      procedure Ask (Length : Positive) is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+
+         --  Touch the pages lent, as Rose.System_Calls.Receive_Buffer
+         --  does its own, so that the kernel finds them mapped.
+
+         Metadata_Text (1 .. Length) := (others => ' ');
+
+         Rose.System_Calls.Initialize_Send (Params, Launch);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Params.Control.Flags (Rose.Invocation.Send_Buffer) := True;
+         Params.Control.Flags (Rose.Invocation.Writable_Buffer) := True;
+         Params.Buffer_Address := Metadata_Text'Address;
+         Params.Buffer_Length :=
+           System.Storage_Elements.Storage_Count (Length);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Last := 0;
+         else
+            Last := Natural'Min
+              (Natural (Rose.System_Calls.Get_Word_32 (Params, 0)), Length);
+         end if;
+      end Ask;
+
+   begin
+      Last := 0;
+      if Launch = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      --  One page first, and all of Metadata_Text only if exec fills it:
+      --  each page lent takes one of exec's shared page slots, and only a
+      --  command with a long description, such as trellis, needs more.
+
+      Ask (Rose.Limits.Page_Size);
+      if Last = Rose.Limits.Page_Size then
+         Ask (Metadata_Text'Length);
+      end if;
+   end Read_Metadata;
+
    -------------
    -- Replace --
    -------------
@@ -181,8 +254,9 @@ package body Restore.Replacing is
 
    begin
       Rose.Interfaces.Processes.Launch.Client.Open (Launcher, New_Launch);
-      Rose.Interfaces.Processes.Launch.Client
-        .Metadata (Launcher, Metadata_Text, Last);
+      Read_Metadata
+        (Rose.Interfaces.Processes.Launch.Client.Get_Metadata_Cap (Launcher),
+         Last);
       if not Has_Previous (Metadata_Text (1 .. Last)) then
          return No_Metadata;
       end if;

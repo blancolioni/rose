@@ -7,12 +7,13 @@ project Command_Help_Tests is
    --     gprbuild -P command_help_tests.gpr && ./build/test_command_help
    --
    --  or "make test-command-help" at the top. The packages need only the
-   --  root package Rose.
+   --  root package Rose, and Rose.Limits from src/base.
 
-   for Source_Dirs use (".", "..", "../..");
+   for Source_Dirs use (".", "..", "../..", "../../../base");
    for Source_Files use
      ("test_command_help.adb",
       "rose.ads",
+      "rose-limits.ads",
       "rose-command_signatures.ads",
       "rose-command_signatures.adb",
       "rose-command_signatures-help.ads",

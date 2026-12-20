@@ -884,6 +884,13 @@ in_section "^  Files.Current_Writable_Directory  the current directory, writable
 in_section "^  Files.Named_Directories           the directories in petal's table, read-only$" \
     || { show_section; fail "--help did not list the named directories"; }
 
+# trellis's metadata is 8,163 bytes, and its arguments come after the
+# first 4096, which were all that exec served until #1904.
+echo "--help of a command with long metadata"
+check_section help-long 60
+in_section "the version of the server that this one replaces, or none" \
+    || { show_section; fail "trellis --help lost the end of its metadata"; }
+
 # Raven's Scheme libraries (#1524) are installed in the directory of the
 # package Language.Raven, which a command that links Raven reads through
 # its library role Language.Raven_Library. Running Raven on Rose is

@@ -233,6 +233,11 @@ package body Exec.Library is
    --  Find the .rose_command section of Program's ELF image, if it has
    --  one.
 
+   procedure Check_Metadata_Length (Program : Installed_Program_Record);
+   --  Say on the console if Program's metadata is longer than
+   --  Rose.Limits.Max_Command_Metadata, of which only that much is
+   --  served (#1904).
+
    procedure Read_Image
      (Program : Installed_Program_Record;
       Offset  : Storage_Count;
@@ -393,6 +398,31 @@ package body Exec.Library is
       end return;
    end Bank_Operations;
 
+   ---------------------------
+   -- Check_Metadata_Length --
+   ---------------------------
+
+   procedure Check_Metadata_Length (Program : Installed_Program_Record) is
+      Last : Natural := 0;
+   begin
+      if Program.Metadata_Length <= Rose.Limits.Max_Command_Metadata then
+         return;
+      end if;
+
+      for Index in Program.Name'Range loop
+         exit when Program.Name (Index) = ' ';
+         Last := Index;
+      end loop;
+
+      Exec.Output.Put_Line
+        ("exec: " & Program.Name (Program.Name'First .. Last)
+         & "'s metadata is "
+         & Image (Natural (Program.Metadata_Length))
+         & " bytes; only "
+         & Image (Rose.Limits.Max_Command_Metadata)
+         & " are served");
+   end Check_Metadata_Length;
+
    ---------------------
    -- Check_Processes --
    ---------------------
@@ -499,6 +529,7 @@ package body Exec.Library is
                      if Found then
                         Program.Metadata_Offset := Unsigned (Section, 16, 4);
                         Program.Metadata_Length := Unsigned (Section, 20, 4);
+                        Check_Metadata_Length (Program);
                         return;
                      end if;
                   end;

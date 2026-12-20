@@ -265,6 +265,26 @@ begin
                        & "the current directory, fixed"));
    end;
 
+   --  Metadata longer than a page, as trellis's is, is read to its end
+   --  (#1904): the lines after 4096 bytes count too.
+
+   declare
+      Long : constant String (1 .. 5_000) := (others => 'x');
+      Text : constant String :=
+               Help_Text
+                 (Header & "description " & Long & "/"
+                  & "role Files.Current_Directory/"
+                  & "cap Current_Directory Files.Directory 0/"
+                  & "member Files.Current_Directory 0/");
+   begin
+      Check ("a description of 5,000 bytes is written whole",
+             Has_Line (Text, Long));
+      Check ("a role past 4096 bytes is listed",
+             Has_Line (Text,
+                       "  Files.Current_Directory  "
+                       & "the current directory, read-only"));
+   end;
+
    --  A command with no role that reaches files has no Files section.
 
    declare
