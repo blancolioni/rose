@@ -1,7 +1,7 @@
 --  The architecture that Rose is built for (#1790, ADR 0069), and the
 --  switches that follow from it.  It is chosen by ARCH, in the environment
---  or as -XARCH, which mk/common.mk exports; i686 is the default, and so
---  far the only one.
+--  or as -XARCH, which mk/common.mk exports: i686, the default, or x86_64
+--  (#190).
 --
 --  A project that compiles or links for Rose withs this, and uses
 --  Arch.Name in the paths it builds into, Arch.Target_Switches when it
@@ -9,7 +9,7 @@
 
 abstract project Arch is
 
-   type Arch_Name is ("i686");
+   type Arch_Name is ("i686", "x86_64");
 
    Name : Arch_Name := external ("ARCH", "i686");
 
@@ -23,6 +23,11 @@ abstract project Arch is
       when "i686" =>
          Target_Switches := ("-m32");
          Processor_Switches := ("-march=i586");
+      when "x86_64" =>
+         --  Userland keeps the small code model: a process fits in the
+         --  low 4 GB (ADR 0069, decision 2).
+         Target_Switches := ("-m64");
+         Processor_Switches := ("-march=x86-64");
    end case;
 
    --  The shared linker scripts: command.ld for a command (it keeps the

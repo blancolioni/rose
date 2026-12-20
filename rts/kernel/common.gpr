@@ -6,7 +6,7 @@
 --  Licence         : See LICENCE in the root directory.
 abstract project Common is
    type Mode_Name  is ("debug", "release");
-   type Arch_Name  is ("i686");
+   type Arch_Name  is ("i686", "x86_64");
 
    Mode  : Mode_Name  := "release";
    Arch  : Arch_Name  := external ("ARCH", "i686");
@@ -43,6 +43,13 @@ abstract project Common is
          when "i686" =>
             Ada_Switches := Ada_Switches & ("-m32", "-march=" & Arch);
             Asm_Switches := Asm_Switches & ("--32", "-march=" & Arch);
+         when "x86_64" =>
+            --  The kernel's switches, as projects/kernel_x86_64.gpr has
+            --  them (#190).
+            Ada_Switches := Ada_Switches
+              & ("-m64", "-march=x86-64", "-mcmodel=kernel",
+                 "-mno-red-zone", "-mgeneral-regs-only");
+            Asm_Switches := Asm_Switches & ("--64");
       end case;
 
       for Default_Switches ("Ada") use Ada_Switches;
