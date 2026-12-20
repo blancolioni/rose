@@ -47,7 +47,7 @@
 #      end of file; and the URL has to be copied again, through the scheme
 #      and the URL's object that the new version of http took over.
 #
-# It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
+# It takes about fifteen minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 

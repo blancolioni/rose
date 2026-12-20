@@ -29,7 +29,7 @@
 # Only a fixture of the same series is restored: a later series refuses
 # it, as it should, and updating it is the update test's (#830).
 #
-# It takes about five minutes, and needs qemu-system-i386, qemu-img,
+# It takes about five minutes, and needs $QEMU_SYSTEM, qemu-img,
 # python3 and, to download the fixture, curl. It exits with 0 if
 # everything passed, and keeps the disk image and QEMU's files if
 # anything failed.

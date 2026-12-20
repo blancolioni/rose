@@ -27,7 +27,7 @@
 # isn't its first (#953), and to have used a freed segment again: one
 # segment has to have held two entries, as check-log.py -v lists them.
 #
-# It takes about an hour, and needs qemu-system-i386, qemu-img and python3.
+# It takes about an hour, and needs $QEMU_SYSTEM, qemu-img and python3.
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
 

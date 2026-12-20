@@ -38,7 +38,7 @@
 # third self-test runs (#724), and Leander's whole suite. CI runs one
 # small Leander program instead.
 #
-# It takes about ten minutes, and needs qemu-system-i386, qemu-img and
+# It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 

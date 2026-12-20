@@ -70,7 +70,7 @@
 #      the disk.
 #
 # The screen's text is read from QEMU's screen dumps by fb-text.py. It
-# takes about ten minutes, and needs qemu-system-i386, qemu-img and
+# takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 

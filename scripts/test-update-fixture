@@ -40,7 +40,7 @@
 # whether or not its program changed. Checking that a server reports the
 # new version needs a fixture from an earlier release.
 #
-# It takes about fifteen minutes, and needs qemu-system-i386, qemu-img and
+# It takes about fifteen minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 
