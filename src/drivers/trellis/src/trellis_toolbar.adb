@@ -90,7 +90,11 @@ package body Trellis_Toolbar is
       Taken : Word_64 := 0;
       Parts : Natural := 0;
    begin
-      if Width = 0 then
+      --  A width wider than the root never fits. Refusing it first keeps
+      --  the sum below from wrapping: Width can be as large as a Word,
+      --  and a Word is 64 bits on x86_64.
+
+      if Width = 0 or else Word_64 (Width) > Word_64 (Root_Width) then
          return False;
       end if;
 

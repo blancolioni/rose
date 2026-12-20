@@ -104,7 +104,8 @@ Every change keeps i686 building and passing its tests. `ARCH` defaults to i686.
 
 - The port is mostly in `src/arch`, `src/asm`, `src/kernel/arch`, the two run-time systems, the ELF loaders, and the build. Programs that send words don't change: their words grow with the machine. The formats they store don't change either, once each spells its width.
 - **Fixed widths spelled out (#1791):** a stored or hardware format declared with `Word` changes to `Word_32`, and arithmetic that depends on 32 bits says so. #1791 lists the places.
-- **New per-architecture code:** `Rose.Words.Word`, `Rose.Addresses`, the invocation record's representation clause, `Kernel_Address`, both run-time systems (`system.ads`, `start.c`, the unwinder's `dl_find_object` layout), and the inline assembly listed above.
+- **`Rose.Words.Word` takes its width from the compiler** (`Standard'Word_Size`), so it needs no per-architecture unit (#188). Host unit tests are built by the host's compiler, so on a 64-bit build host they already run with a 64-bit `Word`.
+- **New per-architecture code:** `Rose.Addresses`, the invocation record's representation clause, `Kernel_Address`, both run-time systems (`system.ads`, `start.c`, the unwinder's `dl_find_object` layout), and the inline assembly listed above.
 - **ELF64:** the kernel's init loader, `Rose.Formats.ELF` and the elf server read 64-bit images.
 - **idle's encodings follow `Word`.** A `Word_64` parameter is one data word on x86_64 and two on i686, as `Send_Object_Id` already does. A client and its server are always built for the same architecture, so they agree. What generated code writes into a buffer or a file spells its widths (#1770).
 - **The submodules** (HAC, Leander and Skit, Raven) are portable Ada, but each needs a 64-bit check.
