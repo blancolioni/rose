@@ -4,6 +4,7 @@
 # its new version, which takes over its screens, its modes, its lock and
 # the calls that wait in it, with the buffer of a Read (#878); ps2 with
 # its new version, to which the kernel sends the keyboard's interrupts;
+# input, which passes ps2's keys on to vga-console, with its new version;
 # and the clock with its new version, which carries the time on.
 # test-update-persistent is the same test of the framebuffer's
 # processes.
@@ -20,12 +21,12 @@
 #      stops once a checkpoint has the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
 #      The update has to complete, and the kernel's log has to show new
-#      versions of vga-console, ps2 and clock taking over;
+#      versions of vga-console, ps2, input and clock taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
 #      prompt, which the restore of the session shows, and take the
-#      password from the new version of ps2, whose listener cap reaches
-#      it. A line typed after the unlock has to reach cat, whose Read the
+#      password from the new version of ps2, through the new version of
+#      input, whose listener caps reach it. A line typed after the unlock has to reach cat, whose Read the
 #      new version answers into the buffer that the kernel moved to it;
 #      and a command typed after cat has to be drawn. Then uptime has to
 #      say more than it did before the checkpoint, which the new version
@@ -99,7 +100,7 @@ grep -q "update complete" "$WORK/console-update" \
     || fail "the update did not complete"
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2 clock; do
+for name in vga-console ps2 input clock; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -143,6 +144,6 @@ echo "uptime says $up_after seconds, and said $up_before before"
     || fail "uptime did not go on from $up_before: it says $up_after"
 
 stop_qemu
-echo "PASS: the update replaced vga-console, ps2 and clock, which still work"
+echo "PASS: the update replaced vga-console, ps2, input and clock, which still work"
 rm -rf "$WORK"
 exit 0
