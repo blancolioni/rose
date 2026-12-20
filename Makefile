@@ -110,7 +110,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids install-list programs copy-test-images library stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code install-list programs copy-test-images library stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library
@@ -126,7 +126,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -147,6 +147,12 @@ check-targets:
 # record only gains fields, each with a default (ADR 0048, #1209).
 check-endpoint-ids:
 	sh ./scripts/check-endpoint-ids
+
+# Check that inline assembly is only in the architectures' directories
+# (#1767, ADR 0069), apart from the uses that scripts/check-machine-code
+# lists as the same on every architecture.
+check-machine-code:
+	sh ./scripts/check-machine-code
 
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
@@ -753,7 +759,8 @@ USER_RTS_UNITS=rts/user/build/rose-units.lst
 user-library:
 	IDLE=$(IDLE) sh ./scripts/generate-user-interfaces
 	mkdir -p $(USER_LIBRARY)
-	{ ls build/$(ARCH)/user/interfaces/generated; ls src/library/rose; } \
+	{ ls build/$(ARCH)/user/interfaces/generated; ls src/library/rose; \
+	  ls src/library/rose/arch/$(ARCH); } \
 	    | grep -vxF -f $(USER_RTS_UNITS) | grep -v '^rose-directories\.' \
 	    | grep '\.ad[sb]$$' > $(USER_LIBRARY)/units.lst
 	gprbuild -p -j0 -P projects/user_library.gpr \

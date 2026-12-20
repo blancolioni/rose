@@ -32,7 +32,8 @@ library project User_Library is
    for Languages use ("Ada");
    for Source_Dirs use
      (Build_Dir & "/interfaces/generated",
-      "../src/library/rose");
+      "../src/library/rose",
+      "../src/library/rose/arch/" & Arch.Name);
    for Source_List_File use Build_Dir & "/library/units.lst";
    for Object_Dir use Build_Dir & "/library/obj";
    for Library_Dir use Build_Dir & "/library/lib";
