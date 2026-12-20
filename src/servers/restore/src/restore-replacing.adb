@@ -1,3 +1,5 @@
+with System.Storage_Elements;
+
 with Rose.Console_IO;
 with Rose.Invocation;
 with Rose.Launch_Calls;
@@ -141,30 +143,54 @@ package body Restore.Replacing is
      (Launch : Rose.Capabilities.Capability;
       Last   : out Natural)
    is
-      Params : aliased Rose.Invocation.Invocation_Record;
+
+      procedure Ask (Length : Positive);
+      --  Ask for the metadata, lending the first Length bytes of
+      --  Metadata_Text, and set Last to as many as exec wrote.
+
+      ---------
+      -- Ask --
+      ---------
+
+      procedure Ask (Length : Positive) is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+
+         --  Touch the pages lent, as Rose.System_Calls.Receive_Buffer
+         --  does its own, so that the kernel finds them mapped.
+
+         Metadata_Text (1 .. Length) := (others => ' ');
+
+         Rose.System_Calls.Initialize_Send (Params, Launch);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Params.Control.Flags (Rose.Invocation.Send_Buffer) := True;
+         Params.Control.Flags (Rose.Invocation.Writable_Buffer) := True;
+         Params.Buffer_Address := Metadata_Text'Address;
+         Params.Buffer_Length :=
+           System.Storage_Elements.Storage_Count (Length);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Last := 0;
+         else
+            Last := Natural'Min
+              (Natural (Rose.System_Calls.Get_Word_32 (Params, 0)), Length);
+         end if;
+      end Ask;
+
    begin
       Last := 0;
       if Launch = Rose.Capabilities.Null_Capability then
          return;
       end if;
 
-      --  Touch the buffer's pages, as Rose.System_Calls.Receive_Buffer
-      --  does its own, so that the kernel finds them mapped.
+      --  One page first, and all of Metadata_Text only if exec fills it:
+      --  each page lent takes one of exec's shared page slots, and only a
+      --  command with a long description, such as trellis, needs more.
 
-      Metadata_Text := (others => ' ');
-
-      Rose.System_Calls.Initialize_Send (Params, Launch);
-      Rose.System_Calls.Receive_Words (Params, 1);
-      Params.Control.Flags (Rose.Invocation.Send_Buffer) := True;
-      Params.Control.Flags (Rose.Invocation.Writable_Buffer) := True;
-      Params.Buffer_Address := Metadata_Text'Address;
-      Params.Buffer_Length := Metadata_Text'Length;
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      if not Params.Control.Flags (Rose.Invocation.Error) then
-         Last := Natural'Min
-           (Natural (Rose.System_Calls.Get_Word_32 (Params, 0)),
-            Metadata_Text'Last);
+      Ask (Rose.Limits.Page_Size);
+      if Last = Rose.Limits.Page_Size then
+         Ask (Metadata_Text'Length);
       end if;
    end Read_Metadata;
 
