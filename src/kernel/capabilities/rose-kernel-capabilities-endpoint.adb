@@ -17,6 +17,19 @@ package body Rose.Kernel.Capabilities.Endpoint is
       Identifier : Rose.Objects.Capability_Identifier;
       Params     : Rose.Invocation.Invocation_Access);
 
+   function Receiver_Is_Waiting
+     (Sender   : Rose.Kernel.Processes.Process_Id;
+      Receiver : Rose.Kernel.Processes.Process_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Boolean
+   is (not Rose.Kernel.Processes.Is_Held (Receiver, Endpoint, Sender)
+       and then Rose.Kernel.Processes.Is_Blocked_On_Endpoint
+                  (Pid            => Receiver,
+                   Endpoint_Index => Endpoint));
+   --  True if Receiver waits to receive Sender's call on Endpoint, which
+   --  is then delivered at once. A call to a process whose calls are held
+   --  waits, as if the process were busy (ADR 0032).
+
    ------------
    -- Handle --
    ------------
@@ -104,6 +117,18 @@ package body Rose.Kernel.Capabilities.Endpoint is
          return;
       end if;
 
+      --  A call that the receiver would take now, lending a buffer that
+      --  it has no shared slots for, fails before anything is made for
+      --  it. A call that waits for the receiver is checked when the
+      --  receiver takes it (Next_Blocked_Sender), and fails then (#1910).
+
+      if Receiver_Is_Waiting (Current_Process_Id, Pid, Endpoint_Index)
+        and then not Can_Lend_Buffer (Current_Process_Id, Pid, Params.all)
+      then
+         Return_Error (Params, Rose.Invocation.Request_Would_Block);
+         return;
+      end if;
+
       if Params.Control.Flags (Rose.Invocation.Create_Reply_Cap) then
          Params.Reply_Cap := Create_Cap (Pid);
 
@@ -169,14 +194,7 @@ package body Rose.Kernel.Capabilities.Endpoint is
       Params     : Rose.Invocation.Invocation_Access)
    is
       Receiver_Blocked : constant Boolean :=
-                           not Rose.Kernel.Processes.Is_Held
-                                 (Receiver, Endpoint, Sender)
-                           and then
-                             Rose.Kernel.Processes.Is_Blocked_On_Endpoint
-                               (Pid            => Receiver,
-                                Endpoint_Index => Endpoint);
-      --  A call to a process whose calls are held waits, as if the
-      --  process were busy (ADR 0032).
+                           Receiver_Is_Waiting (Sender, Receiver, Endpoint);
    begin
       if Receiver_Blocked then
          Rose.Kernel.Processes.Send_To_Endpoint

@@ -91,7 +91,8 @@ is
       Exception_Raised,
       Too_Many_Capabilities,
       Too_Many_Words,
-      Interrupted);
+      Interrupted,
+      Buffer_Too_Large);
    --  No_Invoke_Buffer is reported by the user library, and never by the
    --  kernel, when a process sends text or a storage array without having
    --  set up an invoke buffer (#239). Buffer_Too_Small is reported by the
@@ -103,7 +104,10 @@ is
    --  (idle#101), and Too_Many_Words when it sends more data words
    --  (#985). Interrupted is sent by the kernel, when an Interrupt that
    --  the process handles cancels its call or ends its receive, or
-   --  refuses its next one (#1076).
+   --  refuses its next one (#1076). Buffer_Too_Large is sent by the
+   --  kernel, when a call to another process lends a buffer of more than
+   --  Rose.Limits.Max_Buffer_Pages pages, and the call isn't delivered
+   --  (#1910). It is last, so that the others keep their numbers.
 
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Object_Id;

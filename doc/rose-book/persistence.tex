@@ -119,7 +119,7 @@ When fewer than 64 are free, it frees pages until 128 are (\code{Rose.Limits.Res
 It passes over the pages of a buffer lent to a call in progress, which the kernel has mapped for the call (\issue{972}).
 
 Changed pages go out in batches of up to seven, which \code{mem} maps side by side, after a listing page that names each one, and appends in one call, \code{Page\_Log.Append\_Batch}.
-Seven, because the kernel shares at most eight pages with a process at once.
+Seven, because the kernel shared at most eight pages with a process at once when batches were made; a lent buffer can now have sixteen (\issue{1910}), but the batch is as it was.
 \code{log} tags each page from the listing, and doesn't write the listing itself (see Section~\ref{_the_checkpoint_log}).
 A batch never spans two segments: if the open segment hasn't room for it, \code{log} starts the batch in the next one.
 Nothing is paged out once the log is down to its reserve (see Section~\ref{_cleaning}): changed pages then stay in memory until a checkpoint saves them.

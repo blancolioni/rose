@@ -65,6 +65,13 @@ package body Rose.Kernel.Capabilities.Receive is
          Rose.Kernel.Processes.Get_Current_Invocation
            (Receiver_Id, Params.all);
       else
+
+         --  Next_Blocked_Sender looks in the receiver's current invocation
+         --  to see whether it expects a buffer, as Send_Cap does (#2), to
+         --  fail a call that it has no shared slots for (#1910).
+
+         Rose.Kernel.Processes.Set_Current_Invocation (Params.all);
+
          declare
             Next_Sender : constant Rose.Kernel.Processes.Process_Id :=
                             Rose.Kernel.Processes.Next_Blocked_Sender
@@ -83,7 +90,6 @@ package body Rose.Kernel.Capabilities.Receive is
                     (Params, Rose.Invocation.Request_Would_Block);
                end if;
             else
-               Rose.Kernel.Processes.Set_Current_Invocation (Params.all);
                Rose.Kernel.Processes.Unblock_And_Send
                  (From_Process_Id => Next_Sender,
                   To_Process_Id   => Receiver_Id,

@@ -1152,17 +1152,31 @@ package body Rose.Kernel.Processes.Snapshot is
       --  is free after a restore, as a slot is that nothing was lent
       --  (#1076).
 
-      for I in Shared_Page_Index loop
-         if P.Shared_Pages (I).Pid /= Null_Process_Id
-           and then not P.Shared_Pages (I).Held
-         then
-            Item.Shared (Positive (I)) :=
-              (Page   => Word_32 (P.Shared_Pages (I).Page),
-               Unused => 0,
-               Caller =>
-                 Word_64 (Entry_Of (P.Shared_Pages (I).Pid).Oid));
-         end if;
-      end loop;
+      --  The slots that are lent are saved one after another, each with
+      --  its page, which says which slot it is, since there are more
+      --  slots than saved entries (#1910). A restore finds a slot by its
+      --  page, so this reads as it did when entry I was slot I. If more
+      --  slots are lent than there are entries, the buffers that don't
+      --  fit whole aren't mapped again after a restore, and their callers
+      --  make their calls again (Resume_Blocked_Call).
+
+      declare
+         Saved : Natural := 0;
+      begin
+         for I in Shared_Page_Index loop
+            if P.Shared_Pages (I).Pid /= Null_Process_Id
+              and then not P.Shared_Pages (I).Held
+              and then Saved < Rose.Checkpoints.Max_Saved_Shared
+            then
+               Saved := Saved + 1;
+               Item.Shared (Saved) :=
+                 (Page   => Word_32 (P.Shared_Pages (I).Page),
+                  Unused => 0,
+                  Caller =>
+                    Word_64 (Entry_Of (P.Shared_Pages (I).Pid).Oid));
+            end if;
+         end loop;
+      end;
 
       for I in Registered_Endpoint_Index loop
          declare
