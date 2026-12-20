@@ -488,12 +488,13 @@ rts:
 
 # Prove the packages that are in SPARK (projects/spark.gpr).  gnatprove comes
 # from Alire, which puts it in ~/.alire/bin, so GNATPROVE can name it.  The
-# level is 1, and the book says which packages are proved at it.
+# level is 1, and the book says which packages are proved at it.  A check
+# that isn't proved is an error, so that make prove fails, in CI too (#1417).
 GNATPROVE ?= gnatprove
 PROVE_LEVEL ?= 1
 
 prove: $(USER_RTS_LIB)
-	ROSE_USER_RTS=$(CURDIR)/$(USER_RTS) $(GNATPROVE) -P projects/spark.gpr --mode=all --level=$(PROVE_LEVEL) -j0
+	ROSE_USER_RTS=$(CURDIR)/$(USER_RTS) $(GNATPROVE) -P projects/spark.gpr --mode=all --level=$(PROVE_LEVEL) --checks-as-errors=on -j0
 
 interfaces: idl
 
