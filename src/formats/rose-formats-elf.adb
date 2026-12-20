@@ -1,5 +1,3 @@
-with Ada.Unchecked_Conversion;
-
 with Rose.Addresses;
 with Rose.Boot.Console;
 
@@ -46,10 +44,6 @@ package body Rose.Formats.ELF is
       return Elf_Image
    is
       use System.Storage_Elements;
-      function To_Address is
-        new Ada.Unchecked_Conversion (Word, System.Address);
-      function To_Word is
-        new Ada.Unchecked_Conversion (System.Address, Word);
 
       Header : Elf_Header;
       pragma Import (Ada, Header);
@@ -59,8 +53,7 @@ package body Rose.Formats.ELF is
       for Image'Address use Base;
       PHs    : array (1 .. Header.E_Phnum) of Program_Header;
       pragma Import (Ada, PHs);
-      for PHs'Address use
-        To_Address (To_Word (Base) + Word (Header.E_Phoff));
+      for PHs'Address use Base + Storage_Offset (Header.E_Phoff);
    begin
       if False then
          Report (Header);

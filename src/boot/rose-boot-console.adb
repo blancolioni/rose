@@ -1,5 +1,3 @@
-with Ada.Unchecked_Conversion;
-
 with Rose.Arch;
 with Rose.Multiboot;
 with Rose.Build;
@@ -420,10 +418,8 @@ package body Rose.Boot.Console is
    ---------
 
    procedure Put (Addr : System.Address) is
-      function To_Word is
-         new Ada.Unchecked_Conversion (System.Address, Word);
    begin
-      Put (To_Word (Addr));
+      Put (Word (System.Storage_Elements.To_Integer (Addr)));
    end Put;
 
    ---------
