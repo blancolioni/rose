@@ -15,9 +15,10 @@ package Mem.Virtual_Map is
    --  (#973). Success is False if there is no page.
 
    procedure Free_Pages (Wanted : Natural);
-   --  Free cached pages that nothing maps, and then clean pages, and then
-   --  changed pages, until Wanted pages are free, or there are no more
-   --  (#973). It writes nothing to the console.
+   --  Free clean pages of processes, and then cached pages that nothing
+   --  maps, and then changed pages, as Reclaim does, until Wanted pages
+   --  are free, or there are no more (#973). It writes nothing to the
+   --  console.
 
    procedure Keep_Reserve;
    --  If fewer than Rose.Limits.Reserve_Low_Pages are free, Free_Pages
@@ -27,10 +28,10 @@ package Mem.Virtual_Map is
    procedure Reclaim
      (Physical_Page : out Rose.Addresses.Physical_Page_Address;
       Success       : out Boolean);
-   --  Free a page that mem can read again when it is needed: a cached
-   --  page that nothing maps, a page of the cache of index pages, a clean
-   --  page of a process (#973), or else a batch of changed pages, paged
-   --  out to the log (#974).
+   --  Free a page that mem can read again when it is needed: a clean
+   --  page of a process (#973), a cached page that nothing maps, a page
+   --  of the cache of index pages, or else a batch of changed pages,
+   --  paged out to the log (#974).
 
    procedure Make_Room_For_Change (Success : out Boolean);
    --  If Rose.Limits.Max_Dirty_Pages persistent pages are changed, page

@@ -25,7 +25,8 @@ package body Mem.Page_Cache is
    Pages_Per_Entry : constant := 4;
    --  One entry for each four of mem's physical pages: room for what the
    --  persistent processes map, and for commands' pages, which Reclaim
-   --  gives back first when memory is short.
+   --  gives back when memory is short and no clean page of a process is
+   --  left.
 
    Cache_Base       : constant := 16#1500_0000#;
    By_Page_Base     : constant := 16#1580_0000#;
