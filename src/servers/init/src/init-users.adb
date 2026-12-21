@@ -24,6 +24,7 @@ with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Kind_Registry.Client;
+with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Records.Sequence;
 with Rose.Build;
 with Rose.Views;
@@ -745,6 +746,8 @@ package body Init.Users is
         Init.Calls.Find_In_Map (Find_Cap, "kinds");
       Records_Launch : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "records");
+      Zip_Launch     : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "zip");
 
       Kind_Table_Ancestor : constant := 1;
       --  Asked for its first ancestor, a Kind_Registry interface cap gives
@@ -752,6 +755,7 @@ package body Init.Users is
 
       Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Records  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Zip      : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Registry : Rose.Interfaces.Files.Kind_Registry.Client
         .Kind_Registry_Client;
       Endpoint : Rose.Capabilities.Capability;
@@ -807,6 +811,16 @@ package body Init.Users is
       Rose.Interfaces.Files.Kind_Registry.Client.Add_Kind
         (Registry, Rose.Interfaces.Records.Sequence.Sequence_Interface,
          Records);
+
+      --  The zip archive (ADR 0074), if the system has its command.
+
+      if Zip_Launch /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Processes.Launch.Client.Open (Zip, Zip_Launch);
+         Rose.Interfaces.Files.Kind_Registry.Client.Add_Kind
+           (Registry,
+            Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface,
+            Zip);
+      end if;
 
       if not Rose.Interfaces.Files.Kind_Registry.Client.Has_Error then
          Rose.System_Calls.Initialize_Send

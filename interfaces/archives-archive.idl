@@ -1,0 +1,11 @@
+--  A file whose contents are a tree of files: its bytes, and the read-only
+--  tree they hold (ADR 0074, section 1). Programs ask for this, or for
+--  Files.Directory, and don't care which format serves it; each format is
+--  a kind of its own that descends from it, such as Archives.Zip_Archive.
+--
+--  Its Files.File operations are the archive's bytes, and its directory
+--  operations are the root of its tree. Every tree operation fails if the
+--  bytes aren't an archive of the format, and the bytes still work.
+
+interface Archives.Archive : Files.File, Files.Kinded_Directory is
+end Archives.Archive;

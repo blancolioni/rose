@@ -165,6 +165,15 @@ package Zip_Trees is
      and then Tree.Is_Directory (Directory);
    --  Directory's child called Name, compared with its case, or No_Node
 
+   function Child_Index
+     (Tree      : Zip_Tree;
+      Directory : Valid_Node_Id;
+      Name      : String)
+      return Natural
+     with Pre => Tree.Is_Loaded and then Directory <= Tree.Last_Node
+     and then Tree.Is_Directory (Directory);
+   --  The index, for Child, of Directory's child called Name, or 0
+
    function Created
      (Tree : Zip_Tree;
       Node : Valid_Node_Id)
