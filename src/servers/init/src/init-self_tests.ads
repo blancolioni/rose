@@ -104,9 +104,11 @@ package Init.Self_Tests is
    function Observer_Sources_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Mem_Observer    : Rose.Capabilities.Capability;
-      Store_Observer  : Rose.Capabilities.Capability)
+      Store_Observer  : Rose.Capabilities.Capability;
+      Log_Observer    : Rose.Capabilities.Capability)
       return Boolean;
-   --  Ask mem's Memory_Observer and the store's Store_Observer (ADR 0054)
+   --  Ask mem's Memory_Observer, the store's Store_Observer and the log
+   --  server's Log_Observer (ADR 0054)
    --  about the processes in the first page of the kernel's process
    --  table, and about physical memory and the store, and check that the
    --  answers are plausible: some process has pages mapped, a bank and
@@ -138,7 +140,8 @@ package Init.Self_Tests is
 
    function Statistics_Test
      (Standard_Output : Rose.Capabilities.Capability;
-      Statistics      : Rose.Capabilities.Capability)
+      Statistics      : Rose.Capabilities.Capability;
+      Checkpointer    : Rose.Capabilities.Capability)
       return Boolean;
    --  Ask Statistics, the observe server's System_Statistics (ADR 0054,
    --  section 6), for each of its totals, and check that they are
@@ -146,8 +149,10 @@ package Init.Self_Tests is
    --  has had no more of the ticks than there are, there are processes, no
    --  more ready than there are and no more than the limit, some
    --  physical pages are in use, the root bank has pages, the store has
-   --  read or written, and the times only go up. It reports each check
-   --  on Standard_Output, and is True if they all passed.
+   --  read or written, and the times only go up. It takes a checkpoint
+   --  with Checkpointer, and checks that the pages written grew by at
+   --  least the pages that were dirty before it (#1930). It reports each
+   --  check on Standard_Output, and is True if they all passed.
 
    function Swap_Test
      (Find_Cap        : Rose.Capabilities.Capability;

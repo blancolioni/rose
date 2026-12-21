@@ -1,0 +1,3 @@
+--  The log server's read-only counts of its transfers (ADR 0054, #1930).
+--  Only init has it, and gives it to the observe server.
+role Checkpoints.Log_Observer_Service : Checkpoints.Log_Observer;

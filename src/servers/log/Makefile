@@ -21,6 +21,10 @@ PAGE_LOG_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-page_log.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-page_log-server.o
 
+LOG_OBSERVER_OBJECTS= \
+	$(BUILDDIR)/rose-interfaces-checkpoints-log_observer.o \
+	$(BUILDDIR)/rose-interfaces-checkpoints-log_observer-server.o
+
 STATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-state.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-state-server.o
@@ -48,6 +52,7 @@ OBJECTS= \
 	$(KERNEL_LOG_OBJECTS) \
 	$(LOG_READER_OBJECTS) \
 	$(PAGE_LOG_OBJECTS) \
+	$(LOG_OBSERVER_OBJECTS) \
 	$(STATE_OBJECTS)
 
 all: log $(RELOC)

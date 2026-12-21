@@ -912,6 +912,7 @@ package body Init.Users is
       Cap_Sets        : Rose.Capabilities.Capability;
       Mem_Observer    : Rose.Capabilities.Capability;
       Store_Observer  : Rose.Capabilities.Capability;
+      Log_Observer    : Rose.Capabilities.Capability;
       Statistics      : out Rose.Capabilities.Capability;
       Observing       : out Rose.Capabilities.Capability)
    is
@@ -928,6 +929,7 @@ package body Init.Users is
       if Observe_Launch = Rose.Capabilities.Null_Capability
         or else Mem_Observer = Rose.Capabilities.Null_Capability
         or else Store_Observer = Rose.Capabilities.Null_Capability
+        or else Log_Observer = Rose.Capabilities.Null_Capability
       then
          return;
       end if;
@@ -946,13 +948,14 @@ package body Init.Users is
       --  Rescind_Cap, which ends the caps to a released observer,
       --  Cap_Set_Service, for its handover to a new version (#1094), the
       --  kernel's Process_Readings and Process_Caps, and the observer
-      --  interfaces of mem and the store; and its results Statistics,
+      --  interfaces of mem, the store and the log server (#1930); and
+      --  its results Statistics,
       --  Observing and Control. Control is its Replaceable interface,
       --  which an update finds for itself, so init doesn't keep it.
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
-      --  Seven caps are more than one invocation carries, so Send_Caps
+      --  Eight caps are more than one invocation carries, so Send_Caps
       --  sends them, as many as it takes.
 
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
@@ -964,6 +967,8 @@ package body Init.Users is
         (Cap_Entry, "Processes.Memory_Observer_Service");
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Storage.Store_Observer_Service");
+      Rose.Launch_Calls.Add_Name
+        (Cap_Entry, "Checkpoints.Log_Observer_Service");
       Rose.System_Calls.Send_Caps
         (Params,
          (Create_Endpoint,
@@ -972,7 +977,8 @@ package body Init.Users is
           Rose.Init_Capabilities.Process_Readings_Cap,
           Rose.Init_Capabilities.Process_Caps_Cap,
           Mem_Observer,
-          Store_Observer));
+          Store_Observer,
+          Log_Observer));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 3);

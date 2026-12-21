@@ -551,7 +551,8 @@ package body Init.Run is
          if not Init.Self_Tests.Observer_Sources_Test
            (Standard_Output => Console_Stream_Cap,
             Mem_Observer    => Init.Boot.Mem_Observer_Cap,
-            Store_Observer  => Init.Boot.Store_Observer_Cap)
+            Store_Observer  => Init.Boot.Store_Observer_Cap,
+            Log_Observer    => Init.Boot.Log_Observer_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap,
@@ -562,7 +563,8 @@ package body Init.Run is
 
          if not Init.Self_Tests.Statistics_Test
            (Standard_Output => Console_Stream_Cap,
-            Statistics      => Statistics_Cap)
+            Statistics      => Statistics_Cap,
+            Checkpointer    => Init.Boot.Checkpointer_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: statistics test failed" & NL);
@@ -1233,8 +1235,8 @@ package body Init.Run is
 
       --  The observe server (ADR 0054, section 6), which alone gets the
       --  kernel's Process_Readings and Process_Caps caps and the observer
-      --  interfaces of mem and the store, before the self tests, which
-      --  test it.
+      --  interfaces of mem, the store and the log server, before the self
+      --  tests, which test it.
 
       Init.Users.Start_Observe
         (Find_Cap        => Find_Cap,
@@ -1242,6 +1244,7 @@ package body Init.Run is
          Cap_Sets        => Cap_Sets_Cap,
          Mem_Observer    => Init.Boot.Mem_Observer_Cap,
          Store_Observer  => Init.Boot.Store_Observer_Cap,
+         Log_Observer    => Init.Boot.Log_Observer_Cap,
          Statistics      => Statistics_Cap,
          Observing       => Observing_Cap);
       if Statistics_Cap = Rose.Capabilities.Null_Capability then

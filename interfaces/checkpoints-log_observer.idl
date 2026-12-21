@@ -1,0 +1,16 @@
+--  What the log server has moved to and from the log's devices, for
+--  observing the system (ADR 0054, sections 5 and 6; #1930). It only
+--  reads. Init holds it, and gives it to the observe server.
+
+interface Checkpoints.Log_Observer is
+
+   procedure Get_Transfers
+     (Reads  : out Word_64;
+      Writes : out Word_64);
+   --  The pages that the log server has read from and written to the
+   --  log's devices since boot: each checkpoint's pages, and its entry's
+   --  segment summaries, header and root; pages that mem paged out to
+   --  the log, and read back in; and what restore read through
+   --  Log_Reader. A page is 4096 bytes.
+
+end Checkpoints.Log_Observer;

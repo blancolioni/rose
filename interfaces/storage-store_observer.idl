@@ -19,8 +19,10 @@ interface Storage.Store_Observer is
       Regions : out Word_64;
       Reads   : out Word_64;
       Writes  : out Word_64);
-   --  What has been reserved from the root bank, and the pages read from
-   --  and written to the backing stores since boot.
+   --  What has been reserved from the root bank, and the pages that the
+   --  store has read from and written to the backing stores since boot.
+   --  The log server's transfers are counted by Checkpoints.Log_Observer
+   --  (#1930).
 
    procedure Find_Token
      (Token : Word_64;
