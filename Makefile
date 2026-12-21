@@ -113,7 +113,7 @@ endif
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code install-list programs copy-test-images library stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
-    raven-library ui-library dcf-library
+    raven-library ui-library dcf-library zip-library
 
 all:
 	$(MAKE) idl
@@ -126,7 +126,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library hac-library host-commands host-hac host-leander host-raven host-dcf test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -343,11 +343,18 @@ host-dcf:
 	        "run git submodule update --init"; exit 1; }
 	gprbuild -q -p -j0 -P src/library/dcf/dcf_tests.gpr
 
-test-host: host-commands host-hac host-raven host-dcf
+# Zip_Trees's tests (#1932): src/library/zip/zip_tests.gpr builds
+# zip_tree for the host from the same sources as src/library/zip/zip.gpr,
+# with DCF-Ada from dcf_tests.gpr. test-host runs them (scripts/test-zip).
+host-zip: host-dcf
+	gprbuild -q -p -j0 -P src/library/zip/zip_tests.gpr
+
+test-host: host-commands host-hac host-raven host-dcf host-zip
 	sh ./scripts/test-host
 	python3 ./scripts/test-hac
 	sh ./scripts/test-raven
 	python3 ./scripts/test-dcf
+	python3 ./scripts/test-zip
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -733,6 +740,7 @@ user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
 dcf-library: $(USER_RTS_LIB)
+zip-library: dcf-library
 ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
@@ -832,6 +840,15 @@ dcf-library:
 	        "run git submodule update --init"; exit 1; }
 	gprbuild -p -j0 -P src/library/dcf/dcf.gpr \
 	    -XROSE_DCF_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# Zip_Trees, a zip archive as a tree (#1932), as a library for the zip
+# kind's command and the zip viewer (ADR 0074): src/library/zip/zip.gpr,
+# on DCF-Ada. As with the user library, the programs see it as already
+# built, so it is built here.
+
+zip-library:
+	gprbuild -p -j0 -P src/library/zip/zip.gpr \
+	    -XROSE_ZIP_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 # Rose.UI, user interfaces in HTML and CSS (ADR 0066, #1668), as a
 # library for the programs that use it: src/library/ui/ui.gpr. As with
