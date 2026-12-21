@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""DCF-Ada's inflater, tested on the host (#1932).
+
+"make test-host" builds dcf_extract from the submodule
+src/library/dcf/dcf-ada with src/library/dcf/dcf_tests.gpr, which takes
+the same sources as src/library/dcf/dcf.gpr does for Rose, and runs this.
+
+It makes a tree of files under ROSE_TEST_DIR ($HOME/scratch by default),
+packs it into zip files with Python's zipfile in several ways, unpacks
+each with dcf_extract, and compares what comes out with the tree, byte
+for byte, file by file. The tree has empty files, nested and empty
+directories, a UTF-8 name, text that deflates well and random bytes that
+don't, and files over 1 MiB, DCF-Ada's buffer size.
+
+The archives:
+
+  stored      every file stored
+  deflated    every file deflated, at the default level
+  levels      deflated at levels 1 and 9, file by file
+  streamed    written to a stream that can't seek, so every entry has a
+              data descriptor after its data (general purpose flag bit 3)
+
+Then two that must fail:
+
+  bad-crc     a stored archive with one byte of a file's data changed,
+              which dcf_extract must refuse with DCF.UNZIP.CRC_ERROR
+  truncated   the deflated archive cut short, which it must refuse
+
+A directory is removed when its archive passes, and the whole test
+directory when everything passes.
+"""
+
+import filecmp
+import io
+import os
+import random
+import shutil
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+EXTRACT = os.path.abspath(
+    os.path.join(HERE, "..", "build", "host", "dcf", "dcf_extract"))
+TIMEOUT = 120
+
+failures = 0
+
+
+def report(passed, name, detail=""):
+    global failures
+    if not passed:
+        failures += 1
+    line = ("PASS" if passed else "FAIL") + " dcf: " + name
+    print(line + (": " + detail if detail else ""))
+
+
+def make_tree(root):
+    """The files to pack: a list of (archive name, path) and directories."""
+    rng = random.Random(1932)
+    words = ("archive directory entry inflate deflate window stream"
+             " reader seek offset tree file kind view").split()
+
+    def text(size):
+        out = []
+        length = 0
+        while length < size:
+            line = " ".join(rng.choice(words) for _ in range(12)) + "\n"
+            out.append(line)
+            length += len(line)
+        return "".join(out)[:size].encode()
+
+    contents = {
+        "empty": b"",
+        "one-byte": b"x",
+        "readme.txt": text(5000),
+        "src/main.adb": text(20000),
+        "src/nested/deep/leaf.txt": text(300),
+        "data/random.bin": rng.randbytes(200 * 1024),
+        "data/big-text.txt": text(3 * 1024 * 1024 + 17),
+        "data/big-random.bin": rng.randbytes(1024 * 1024 + 1),
+        "caf\u00e9.txt": "UTF-8 name\n".encode(),
+    }
+    directories = ["empty-dir/"]
+    files = []
+    for name, data in contents.items():
+        path = os.path.join(root, name)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+        files.append((name, path))
+    for name in directories:
+        os.makedirs(os.path.join(root, name), exist_ok=True)
+    return files, directories
+
+
+def pack(target, files, directories, compression, levels=None):
+    with zipfile.ZipFile(target, "w") as z:
+        for name in directories:
+            z.writestr(zipfile.ZipInfo(name), b"")
+        for i, (name, path) in enumerate(files):
+            level = levels[i % len(levels)] if levels else None
+            z.write(path, name, compress_type=compression,
+                    compresslevel=level)
+
+
+class Unseekable(io.RawIOBase):
+    """A stream that can't seek, so zipfile writes data descriptors."""
+
+    def __init__(self, f):
+        self.f = f
+
+    def writable(self):
+        return True
+
+    def write(self, b):
+        return self.f.write(b)
+
+
+def pack_streamed(target, files, directories):
+    with open(target, "wb") as out:
+        with zipfile.ZipFile(Unseekable(out), "w",
+                             compression=zipfile.ZIP_DEFLATED) as z:
+            for name in directories:
+                z.writestr(zipfile.ZipInfo(name), b"")
+            for name, path in files:
+                with open(path, "rb") as f:
+                    data = f.read()
+                with z.open(name, "w") as entry:
+                    entry.write(data)
+
+
+def extract(archive, directory):
+    os.makedirs(directory)
+    try:
+        run = subprocess.run([EXTRACT, archive, directory],
+                             capture_output=True, text=True,
+                             timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None, "timed out after %d s" % TIMEOUT
+    return run.returncode, run.stderr.strip()
+
+
+def compare(tree, directory, files, directories):
+    """Every file and directory, and nothing else, with the same bytes."""
+    expected = {name for name, _ in files}
+    expected |= {d.rstrip("/") for d in directories}
+    found = set()
+    for base, dirs, names in os.walk(directory):
+        for name in dirs + names:
+            path = os.path.join(base, name)
+            found.add(os.path.relpath(path, directory))
+    implied = set()
+    for name in expected:
+        parts = name.split("/")[:-1]
+        for i in range(1, len(parts) + 1):
+            implied.add("/".join(parts[:i]))
+    extra = found - expected - implied
+    missing = expected - found
+    if extra or missing:
+        return "missing %s, extra %s" % (sorted(missing), sorted(extra))
+    for name, path in files:
+        if not filecmp.cmp(path, os.path.join(directory, name),
+                           shallow=False):
+            return "%s differs" % name
+    for name in directories:
+        if not os.path.isdir(os.path.join(directory, name)):
+            return "%s isn't a directory" % name
+    return None
+
+
+def check_good(work, tree, name, archive, files, directories):
+    directory = os.path.join(work, name)
+    status, message = extract(archive, directory)
+    if status != 0:
+        report(False, name, message or "exit status %s" % status)
+        return
+    problem = compare(tree, directory, files, directories)
+    report(problem is None, name, problem or "")
+    if problem is None:
+        shutil.rmtree(directory)
+
+
+def check_bad(work, name, archive, expected):
+    directory = os.path.join(work, name)
+    status, message = extract(archive, directory)
+    if status is None:
+        report(False, name, message)
+    elif status == 0:
+        report(False, name, "dcf_extract accepted it")
+    elif expected and expected not in message:
+        report(False, name, "wrong failure: " + message)
+    else:
+        report(True, name, "refused (" + message.split(":")[1].strip() + ")")
+        shutil.rmtree(directory)
+
+
+def main():
+    if not os.access(EXTRACT, os.X_OK):
+        print("test-dcf: dcf_extract isn't built for the host"
+              " (make host-dcf)")
+        return 2
+
+    base = os.environ.get("ROSE_TEST_DIR",
+                          os.path.join(os.environ["HOME"], "scratch"))
+    os.makedirs(base, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="rose-dcf.", dir=base)
+    tree = os.path.join(work, "tree")
+    files, directories = make_tree(tree)
+
+    archives = os.path.join(work, "archives")
+    os.makedirs(archives)
+
+    def archive(name):
+        return os.path.join(archives, name + ".zip")
+
+    pack(archive("stored"), files, directories, zipfile.ZIP_STORED)
+    pack(archive("deflated"), files, directories, zipfile.ZIP_DEFLATED)
+    pack(archive("levels"), files, directories, zipfile.ZIP_DEFLATED,
+         levels=[1, 9])
+    pack_streamed(archive("streamed"), files, directories)
+
+    for name in ("stored", "deflated", "levels", "streamed"):
+        check_good(work, tree, name, archive(name), files, directories)
+
+    # One byte of readme.txt's data changed, in the stored archive, where
+    # the data is the file's own bytes and nothing else depends on it.
+    with open(archive("stored"), "rb") as f:
+        data = bytearray(f.read())
+    with open(os.path.join(tree, "readme.txt"), "rb") as f:
+        readme = f.read()
+    at = data.find(readme)
+    data[at + 100] ^= 0xFF
+    with open(archive("bad-crc"), "wb") as f:
+        f.write(data)
+    check_bad(work, "bad-crc", archive("bad-crc"), "CRC_ERROR")
+
+    with open(archive("deflated"), "rb") as f:
+        data = f.read()
+    with open(archive("truncated"), "wb") as f:
+        f.write(data[:len(data) // 2])
+    check_bad(work, "truncated", archive("truncated"), None)
+
+    if failures == 0:
+        shutil.rmtree(work)
+    else:
+        print("test-dcf: %d failed; files kept in %s" % (failures, work))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

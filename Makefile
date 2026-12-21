@@ -113,7 +113,7 @@ endif
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-machine-code install-list programs copy-test-images library stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
-    raven-library ui-library
+    raven-library ui-library dcf-library
 
 all:
 	$(MAKE) idl
@@ -126,7 +126,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-install-list install-list user-library leander-library raven-library ui-library hac-library host-commands host-hac host-leander host-raven test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library hac-library host-commands host-hac host-leander host-raven host-dcf test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -333,10 +333,21 @@ host-raven:
 	        "run git submodule update --init"; exit 1; }
 	gprbuild -q -p -j0 -P src/library/raven/raven_tests.gpr
 
-test-host: host-commands host-hac host-raven
+# DCF-Ada's tests (#1932), built for the host from the git submodule
+# src/library/dcf/dcf-ada with src/library/dcf/dcf_tests.gpr, which takes
+# the same sources as src/library/dcf/dcf.gpr does for Rose. test-host
+# runs them (scripts/test-dcf).
+host-dcf:
+	@test -f src/library/dcf/dcf-ada/dcf/src/dcf.ads || { \
+	    echo "host-dcf: no DCF-Ada sources in src/library/dcf/dcf-ada:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -q -p -j0 -P src/library/dcf/dcf_tests.gpr
+
+test-host: host-commands host-hac host-raven host-dcf
 	sh ./scripts/test-host
 	python3 ./scripts/test-hac
 	sh ./scripts/test-raven
+	python3 ./scripts/test-dcf
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -721,6 +732,7 @@ $(DRIVERS) $(UTILITIES): config interfaces version user-library
 user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
+dcf-library: $(USER_RTS_LIB)
 ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
@@ -808,6 +820,18 @@ raven-library:
 	        "run git submodule update --init"; exit 1; }
 	gprbuild -p -j0 -P src/library/raven/raven.gpr \
 	    -XROSE_RAVEN_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# DCF-Ada, the zip reader and inflater (#1932), as a library for the
+# programs that read zip archives (ADR 0074): src/library/dcf/dcf.gpr,
+# from the git submodule src/library/dcf/dcf-ada. As with the user
+# library, the programs see it as already built, so it is built here.
+
+dcf-library:
+	@test -f src/library/dcf/dcf-ada/dcf/src/dcf.ads || { \
+	    echo "dcf-library: no DCF-Ada sources in src/library/dcf/dcf-ada:" \
+	        "run git submodule update --init"; exit 1; }
+	gprbuild -p -j0 -P src/library/dcf/dcf.gpr \
+	    -XROSE_DCF_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 # Rose.UI, user interfaces in HTML and CSS (ADR 0066, #1668), as a
 # library for the programs that use it: src/library/ui/ui.gpr. As with

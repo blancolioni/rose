@@ -1,0 +1,32 @@
+--  DCF-Ada built for the host, with the same sources that dcf.gpr builds
+--  for Rose, for its tests (#1932): dcf_extract unpacks an archive into a
+--  directory, and scripts/test-dcf compares what it unpacks with the files
+--  the archives were made from. "make host-dcf" builds it, and test-host
+--  runs the tests.
+
+project Dcf_Tests is
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("dcf-ada/dcf/src", "host");
+   for Object_Dir use "../../../build/host/dcf/obj";
+   for Exec_Dir use "../../../build/host/dcf";
+   for Main use ("dcf_extract.adb");
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   --  As for the library: upstream's configuration pragmas, with
+   --  assertions and validity checks, without its style checks.
+
+   package Compiler is
+      for Local_Configuration_Pragmas use "dcf-ada/dcf/gnat.adc";
+      for Default_Switches ("ada") use
+        ("-g", "-O2", "-gnat2022", "-gnata", "-gnatVa", "-gnatws");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end Dcf_Tests;
