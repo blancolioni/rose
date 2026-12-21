@@ -7,6 +7,7 @@
 - **Amended by:** #1138, where the 0.4 series freezes its interfaces at 0.4.1, not 0.4.0 (section 8)
 - **Amended by:** #890, where 0.5.0 takes no update from 0.4 (section 7)
 - **Amended by:** #1904, where an update replaces `trellis` too (section 5)
+- **Amended by:** #1929, where a series is released first as release candidates, and freezes at the first (sections 2 and 9)
 
 ## Context
 
@@ -48,7 +49,7 @@ A boot set can restore a checkpoint if two things match.
 - **Table formats.** The table versions in the log entry, as now. A new table format in 0.4.x needs `restore` to read the old one as well, or the release can't be a 0.4.x.
 - **Interfaces.** Each log entry records an **interface level**: the release series, such as 0.4, and the number of lines in `interfaces/endpoint-ids.txt` when the boot set was built. A boot set restores an entry of the same series whose level is no higher than its own.
 
-For the level to mean anything, `endpoint-ids.txt` is **append-only within a series**. Once a series freezes, at X.Y.0, or at 0.4.1 for 0.4 (section 8), `make check-endpoint-ids` also compares the file with the one at the frozen release's tag, and fails if any line of it has changed or gone. A later 0.4.x can add interfaces and operations, and can't change or remove one. Changing one waits for 0.5.0, which starts a new series (section 7).
+For the level to mean anything, `endpoint-ids.txt` is **append-only within a series**. Once a series freezes, at its first release candidate, X.Y.0-rc1 (section 9), or at 0.4.1 for 0.4 (section 8), `make check-endpoint-ids` also compares the file with the one at the frozen release's tag, and fails if any line of it has changed or gone. A later 0.4.x can add interfaces and operations, and can't change or remove one. Changing one waits for 0.5.0, which starts a new series (section 7).
 
 **An interface or operation that is no longer wanted is retired, not removed.** A restored process may still call it, so it can't go away within the series:
 
@@ -109,7 +110,7 @@ The promise of section 2 still holds. A replaced server answers the same endpoin
 
 ### 6. Testing
 
-The restore test from the frozen release's image (#737) checks section 2 on every build. The image is a disk that the release where the series froze (0.4.1 for 0.4, section 8) installed and used, made by `scripts/make-restore-fixture` and uploaded to that release; `scripts/test-restore-fixture` writes the build's boot set onto a copy, restores it, and runs the self tests. A second test runs an update boot on the same image with the current install media, and checks:
+The restore test from the frozen release's image (#737) checks section 2 on every build. The image is a disk that the release where the series froze (its first release candidate, section 9, or 0.4.1 for 0.4, section 8) installed and used, made by `scripts/make-restore-fixture` and uploaded to that release; `scripts/test-restore-fixture` writes the build's boot set onto a copy, restores it, and runs the self tests. A second test runs an update boot on the same image with the current install media, and checks:
 
 - that hd0 then boots the new set;
 - that a command reports the new version;
@@ -144,7 +145,17 @@ Amended by #1138. 0.4.0 is a first draft of the 0.4 interfaces, and the series f
 - **The restore promise moves with the freeze.** A checkpoint holds endpoint ids, so a checkpoint made by 0.4.0 isn't promised to restore on 0.4.1 or later, and an update boot from 0.4.0 isn't promised to keep it. A checkpoint made by 0.4.1 restores on every later 0.4.x.
 - **0.4.1 refuses 0.4.0's checkpoints.** The interface level can't tell them apart from 0.4.1's, since 0.4.1 may have as many endpoint ids as 0.4.0 or more, so 0.4.1 writes kernel tables version 14 with the same layout, and `restore` refuses version 13 with a message that names 0.4.0. An update boot from 0.4.0 stops there, as for any refused checkpoint, and the disk needs a new install.
 - **The tests use 0.4.1's image.** The fixture of section 6 is made from 0.4.1 and uploaded to its release. `scripts/frozen-release` names the release where a series froze, and `check-endpoint-ids`, `test-restore-fixture` and `test-update-fixture` use it.
-- **Later series freeze at X.Y.0,** as sections 2 and 6 say. This is a one-off for 0.4.
+- **Later series freeze at their first release candidate,** X.Y.0-rc1 (section 9). This is a one-off for 0.4.
+
+### 9. Release candidates
+
+Amended by #1929. From 0.5 on, a series is released first as release candidates, and it freezes at the first of them, so that the people who try a candidate keep their installations.
+
+- **Versions.** The first candidate of X.Y.0 is X.Y.0-rc1, tagged `vX.Y.0-rc1`. Between candidates the branch reports the next one with `-dev`, such as `0.5.0-rc2-dev`. X.Y.0 is the last candidate with only its version changed.
+- **The series freezes at rc1.** Section 2 applies from `vX.Y.0-rc1`: `endpoint-ids.txt` is append-only, a new table format needs `restore` to read rc1's as well, and a fix that would change an interface adds or retires one instead. So a checkpoint made by rc1 restores on every later candidate, on X.Y.0 and on every X.Y.z, and the update boot keeps it.
+- **The tests use rc1's image.** `scripts/frozen-release` names X.Y.0-rc1. The fixture of section 6 is made from rc1's ISO and uploaded to its pre-release on GitHub, and `check-endpoint-ids` compares with its tag.
+- **A release branch from rc1.** `release/X.Y` is made at rc1's tag, and main moves to the next series. Fixes land on main first and are cherry-picked onto the branch, where the later candidates and X.Y.0 are tagged, and which then carries the X.Y.z releases. CI runs on pushes to `release/**` as well as to main.
+- **Publishing.** Each candidate is a GitHub pre-release with its ISO. `make publish-iso` publishes a version with `-rc` as `rose-rc.iso`, never as `rose.iso`, so the landing page offers it as a release candidate next to the last release until X.Y.0 is out.
 
 ## Consequences
 

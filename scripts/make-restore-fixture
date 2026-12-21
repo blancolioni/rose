@@ -19,12 +19,12 @@
 # test-restore-fixture logs in with.
 #
 # At the release where a series freezes its interfaces (scripts/
-# frozen-release: X.Y.0, or 0.4.1 for 0.4), the fixture of the release's
-# ISO is uploaded to the release on GitHub, as rose-X.Y.Z-hd0.qcow2, where
-# test-restore-fixture finds it:
+# frozen-release: X.Y.0-rc1, or 0.4.1 for 0.4), the fixture of the
+# release's ISO is uploaded to the release on GitHub, as
+# rose-VERSION-hd0.qcow2, where test-restore-fixture finds it:
 #
 #   scripts/make-restore-fixture images/rose.iso
-#   gh release upload vX.Y.Z images/fixtures/rose-X.Y.Z-hd0.qcow2
+#   gh release upload vX.Y.0-rc1 images/fixtures/rose-X.Y.0-rc1-hd0.qcow2
 #
 # It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3.

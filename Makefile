@@ -181,8 +181,8 @@ test:
 	sh ./scripts/test-boot
 
 # The restore test (#737): this build has to restore the checkpoint of a
-# disk installed by the release where its series froze, X.Y.0 (0.4.1 for
-# 0.4, scripts/frozen-release), whose fixture is on the GitHub release.
+# disk installed by the release where its series froze, X.Y.0-rc1 (0.4.1
+# for 0.4, scripts/frozen-release), whose fixture is on the GitHub release.
 # Until that release is out there is no fixture, and it passes with a
 # message.  CI runs it.
 test-restore:
@@ -683,16 +683,24 @@ iso:
 # Copy the ISO to the rose-os.org web root.  This doesn't build anything,
 # so run "make" first.  The copy goes to a temporary name and is renamed
 # into place, so a download never gets a half-written ISO.  Its version,
-# from Rose.Version, goes in rose.iso.version for the landing page.
+# from Rose.Version, goes in rose.iso.version for the landing page.  A
+# release candidate, whose version has "-rc" (ADR 0031, section 9), is
+# published as rose-rc.iso, with rose-rc.iso.version, so that it never
+# replaces the release the landing page offers.
 ISO_PUBLISH_DIR ?= /var/www/rose-os.org/html
+ISO_VERSION = $(shell sed -n \
+  's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
+  src/base/rose-version.ads)
+ISO_PUBLISH_NAME = $(if $(findstring -rc,$(ISO_VERSION)),rose-rc,rose)
 
 publish-iso:
 	test -f images/rose.iso
 	test -d $(ISO_PUBLISH_DIR)
-	cp images/rose.iso $(ISO_PUBLISH_DIR)/.rose.iso.new
-	mv -f $(ISO_PUBLISH_DIR)/.rose.iso.new $(ISO_PUBLISH_DIR)/rose.iso
-	sed -n 's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
-	  src/base/rose-version.ads > $(ISO_PUBLISH_DIR)/rose.iso.version
+	test -n "$(ISO_VERSION)"
+	cp images/rose.iso $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new
+	mv -f $(ISO_PUBLISH_DIR)/.$(ISO_PUBLISH_NAME).iso.new \
+	  $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso
+	echo "$(ISO_VERSION)" > $(ISO_PUBLISH_DIR)/$(ISO_PUBLISH_NAME).iso.version
 
 finished:
 	@echo Build finished at `date`

@@ -8,8 +8,8 @@
 # FIXTURE is a disk that make-restore-fixture wrote. Without it, the test
 # uses the fixture of this build's release series X.Y: the disk installed
 # by the release where the series froze its interfaces (scripts/
-# frozen-release: X.Y.0, or 0.4.1 for 0.4), rose-X.Y.Z-hd0.qcow2, which is
-# uploaded to that release on GitHub. It is downloaded once, to
+# frozen-release: X.Y.0-rc1, or 0.4.1 for 0.4), rose-VERSION-hd0.qcow2,
+# which is uploaded to that release on GitHub. It is downloaded once, to
 # images/fixtures. If the release has no fixture, which is so until it is
 # released, the test says so and passes.
 #

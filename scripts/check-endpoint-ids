@@ -16,7 +16,7 @@
 #
 # Within a release series the list is append-only (ADR 0031, section 2):
 # every line of the list at the tag of the release where the series froze
-# (scripts/frozen-release: vX.Y.0, or v0.4.1 for 0.4, #1138) must still be
+# (scripts/frozen-release: vX.Y.0-rc1, or v0.4.1 for 0.4) must still be
 # in the current list, unchanged, because a checkpoint from that release
 # holds those ids. New lines are allowed. The lists are compared
 # as sets, so the file stays sorted by name; the interface level is the
@@ -69,7 +69,10 @@ RELEASE=$(version_part Version_Release)
     exit 2
 }
 FROZEN=$(sh scripts/frozen-release "$MAJOR.$MINOR") || exit 2
+# The frozen release's last number, without a release candidate's -rcN:
+# 0.5.0-rc1 freezes the series before 0.5.0 (ADR 0031, section 9).
 FROZEN_RELEASE=${FROZEN##*.}
+FROZEN_RELEASE=${FROZEN_RELEASE%%-*}
 TAG=${ENDPOINT_IDS_TAG:-v$FROZEN}
 
 current=$(mktemp) || exit 2
