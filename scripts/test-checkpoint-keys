@@ -9,10 +9,11 @@
 #
 #   1. installs Rose on a new disk from the install menu's framebuffer
 #      test install, as test-screen does;
-#   2. boots from the disk, logs in, and types ROUNDS lines of the form
-#      "echo N" and 72 more characters, at the harness's pace of a key every
-#      0.15 s, so that about one line in three is typed while a checkpoint
-#      runs; each line's echo has to come back whole.
+#   2. boots from the disk, signs in on the display's sign-in page (ADR
+#      0067), moves the console onto the screen, and types ROUNDS lines of
+#      the form "echo N" and 72 more characters, at the harness's pace of a
+#      key every 0.15 s, so that about one line in three is typed while a
+#      checkpoint runs; each line's echo has to come back whole.
 #
 # Until ADR 0030, a persistent process that wrote to its memory during a
 # checkpoint was stopped until it ended, and the keyboard driver with it,
@@ -36,6 +37,9 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 screen () {
     python3 "$HERE/fb-text.py" "$MONITOR"
 }
+
+# log_in and unlock look for login's sign-in page too (ADR 0067).
+sign_in_page=yes
 
 checkpoints () {
     # checkpoints: the number of checkpoints that have started, and that
@@ -66,6 +70,14 @@ stop_qemu
 echo "Booting from the disk, which restores the install"
 start_qemu
 log_in
+
+# Signing in on the display opens no terminal (#1715): move the console
+# onto the screen, as test-screen does, and type the lines there. The boot
+# has no serial-console, so the console's prompt on the screen, which no
+# window shows after the sign-in, says that it has moved.
+monitor "sendkey ctrl-alt-d"
+wait_for "petal>" 30 \
+    || fail "the console didn't move off the display server"
 
 letters=abcdefghijklmnopqrstuvwxyz0123456789abcdefghijklmnopqrstuvwxyz0123456789
 lost=0
