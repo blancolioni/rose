@@ -1,0 +1,15 @@
+command Rose.Core.Hold_Caps : Caps.Create_Endpoint, Streams.Standard_Output
+  with Summary     => "Hold 2,000 capabilities across restores.",
+       Description => """
+          Hold_Caps is a test of a restore of a process with many
+          capabilities (#1924). Init launches it on a new install. It
+          makes 2,000 capabilities for an endpoint of its own, more than
+          the 1,428 that restore could read for one process before
+          #1924, checks that each of them names the endpoint, and
+          writes the result to standard output. Each time it is
+          restored, it checks them all again and writes the result. It
+          never completes.
+          """,
+       Server      => Caps_Holder.Start_Server
+is
+end Rose.Core.Hold_Caps;

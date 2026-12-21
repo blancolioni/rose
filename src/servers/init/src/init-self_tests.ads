@@ -294,6 +294,18 @@ package Init.Self_Tests is
    --  it is persistent, and checks every page again each time it is
    --  restored. True if it was launched and its pages were filled.
 
+   function Start_Caps_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_caps command, found through Find_Cap, with
+   --  Create_Endpoint and Standard_Output for its roles (#1924). It makes
+   --  2,000 caps for an endpoint of its own, more than restore could read
+   --  for one process before #1924; it is persistent, and checks them
+   --  each time it is restored. True if it was launched and its caps were
+   --  made.
+
    function Start_Timer_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

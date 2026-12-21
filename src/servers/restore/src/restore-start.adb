@@ -64,7 +64,8 @@ package body Restore.Start is
    procedure Finish
      (Restored     : Boolean;
       Updated      : Boolean := False;
-      After_Resume : access procedure := null)
+      After_Resume : access procedure := null;
+      Failed       : Boolean := False)
    is
    begin
       Rose.Console_IO.Put_Line ("restore: done");
@@ -73,9 +74,11 @@ package body Restore.Start is
       --  whether the installed programs are running already, restored
       --  from the checkpoint: 0 if not, 1 if they are, and 2 if they are
       --  and the update boot has written this boot set to hd0, so that
-      --  init restarts into it (#828).  After a restore, init replies
-      --  once it has started its last boot modules, and only then can
-      --  the restored processes run (see Restore.Checkpoints).
+      --  init restarts into it (#828).  3 says that they aren't, though
+      --  there was a checkpoint, which couldn't be restored (#1924).
+      --  After a restore, init replies once it has started its last boot
+      --  modules, and only then can the restored processes run (see
+      --  Restore.Checkpoints).
 
       declare
          Params : aliased Rose.Invocation.Invocation_Record;
@@ -84,7 +87,8 @@ package body Restore.Start is
          Rose.System_Calls.Send_Word
            (Params,
             Rose.Words.Word'
-              (if not Restored then 0 elsif Updated then 2 else 1));
+              (if Restored then (if Updated then 2 else 1)
+               elsif Failed then 3 else 0));
          Rose.System_Calls.Invoke_Capability (Params);
       end;
 

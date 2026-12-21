@@ -45,13 +45,16 @@ package Restore.Start is
    procedure Finish
      (Restored     : Boolean;
       Updated      : Boolean := False;
-      After_Resume : access procedure := null);
+      After_Resume : access procedure := null;
+      Failed       : Boolean := False);
    --  Tell init whether a checkpoint was restored, and if so, let the
    --  restored processes run once init replies.  Updated says that the
    --  update boot has written this boot set to hd0 (#828), so that init
    --  takes a checkpoint and restarts into it.  After_Resume, if there
    --  is one, runs once the restored processes are running, and init
-   --  waits for it before it takes the checkpoint (#829).  Never
-   --  returns.
+   --  waits for it before it takes the checkpoint (#829).  Failed, when
+   --  nothing was restored, says that there was a checkpoint, which
+   --  couldn't be restored: the system is on the disk, and init mustn't
+   --  say that there is none (#1924).  Never returns.
 
 end Restore.Start;

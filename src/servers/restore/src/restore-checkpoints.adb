@@ -54,13 +54,18 @@ package body Restore.Checkpoints is
      with Alignment => Page_Size;
    --  The derivation records, for the kernel.
 
-   Max_Process_Pages : constant := 8;
+   Max_Process_Pages : constant := 1 + Rose.Checkpoints.Max_Cap_Pages;
 
    Process_Pages : Storage_Array (1 .. Max_Process_Pages * Page_Size)
      with Alignment => Page_Size;
    Process_Item  : Rose.Checkpoints.Process_Record
      with Import, Address => Process_Pages'Address;
-   --  A process record page and its cap pages, for the kernel.
+   --  A process record page and its cap pages, for the kernel, which
+   --  reads them in place, so they aren't limited to the pages that a
+   --  call can lend another process (Rose.Limits.Max_Buffer_Pages). There
+   --  is room for a process with every cap it can have: until #1924
+   --  there were 8 pages, 1,428 caps, and a process with more lost the
+   --  whole checkpoint.
 
    type Restored_Process is
       record
@@ -720,18 +725,19 @@ package body Restore.Checkpoints is
                   end;
                end if;
 
+               --  No process can have more, so the record is damaged:
+               --  the log's check (Restore.Checkpoint_Log) finds this
+               --  first.
+
                if 1 + Cap_Pages > Max_Process_Pages then
                   Put_Process (Process_Item.Name);
                   Rose.Console_IO.Put
                     (Integer (Process_Item.Cap_Count));
                   Rose.Console_IO.Put (" caps in ");
                   Rose.Console_IO.Put (Cap_Pages);
-                  Rose.Console_IO.Put (" pages; restore reads at most ");
+                  Rose.Console_IO.Put (" pages; a process has at most ");
                   Rose.Console_IO.Put
-                    (Integer'((Max_Process_Pages - 1)
-                              * Rose.Checkpoints.Caps_Per_Page));
-                  Rose.Console_IO.Put (", in ");
-                  Rose.Console_IO.Put (Integer'(Max_Process_Pages - 1));
+                    (Integer'(Rose.Checkpoints.Max_Cap_Pages));
                   Rose.Console_IO.Put_Line (" pages");
                   return;
                end if;

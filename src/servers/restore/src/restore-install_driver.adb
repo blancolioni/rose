@@ -174,10 +174,18 @@ begin
 
    Restore.Start.Add_Storage;
 
+   --  A checkpoint that can't be restored is still a system, which only
+   --  the entry that erases hd0 may install over, after asking. Until
+   --  #1924 this installed instead, without asking, and init's advice
+   --  after a failed restore from the disk was to boot this media.
+
    if Checkpoint /= 0 then
       Restore.Start.Restore_Checkpoint (Checkpoint, Restored);
       if not Restored then
-         Rose.Console_IO.Put_Line ("restore: installing instead");
+         Rose.Console_IO.Put_Line
+           ("restore: hd0 is unchanged.  To erase it and install a new "
+            & "system, choose the install media's entry that erases hd0");
+         Restore.Start.Exit_Restore;
       end if;
    end if;
 

@@ -1,6 +1,8 @@
 --  The boot disk's restore server (#373).  It restores the last
---  checkpoint, and has no installer: if there is nothing to restore, it
---  says so, and init stops.
+--  checkpoint, and has no installer: if there is nothing to restore, or
+--  the checkpoint can't be restored, it says so, and init stops.  A
+--  checkpoint that can't be restored is still on the disk, so it doesn't
+--  say that there is no system (#1924).
 
 with Rose.Words;
 
@@ -22,9 +24,11 @@ begin
       Restore.Start.Restore_Checkpoint (Checkpoint, Restored);
    end if;
 
-   if not Restored then
+   if Checkpoint = 0 then
       Rose.Console_IO.Put_Line ("restore: no system on this disk");
    end if;
 
-   Restore.Start.Finish (Restored);
+   Restore.Start.Finish
+     (Restored => Restored,
+      Failed   => Checkpoint /= 0 and then not Restored);
 end Restore.Driver;

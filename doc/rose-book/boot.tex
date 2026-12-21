@@ -29,6 +29,7 @@ GRUB menu & \code{boot/iso/grub/grub.cfg}, on the ISO & \code{boot/hd0/grub.cfg}
 Modules & 15: \code{init-install}, \code{restore-install}, \code{isofs}, and the 12 that both boots load & 14: \code{init}, \code{restore}, and the 12 that both boots load \\
 A checkpoint on hd0 & Restored & Restored \\
 A checkpoint on hd0 that this boot set can't read & \code{restore} says why, and the system stays idle: nothing is installed over it & \code{restore} says why, and the system stays idle \\
+A checkpoint on hd0 that can't be restored & \code{restore} says why, and that hd0 is unchanged, and the system stays idle: nothing is installed over it (\issue{1924}) & \code{restore} says why, and \code{init} says that the system on the disk can't be restored, and the system stays idle \\
 No checkpoint on hd0 & A new system is installed from the install media, and GRUB is written to hd0 (see Section~\ref{first-boot}) & \code{init} says ``no system on this disk; boot the install media'', and the system stays idle \\
 \bottomrule
 \end{longtable}
@@ -166,8 +167,11 @@ Both \code{restore} servers start the same way:
 What happens if there is no checkpoint, or it cannot be restored, depends on the boot:
 
 \begin{itemize}
-\item The boot disk's \code{restore} says ``no system on this disk'' and tells \code{init}, which stops (see Table~\ref{boot-variants}).
-\item The install media's \code{restore-install} installs a new system (see Section~\ref{first-boot}).
+\item The boot disk's \code{restore} says ``no system on this disk'' if there is no checkpoint, and tells \code{init}, which stops (see Table~\ref{boot-variants}).
+If there is one, and it can't be restored, \code{restore} says why, and tells \code{init} so; \code{init} says that the system on the disk can't be restored, and stops.
+It doesn't say that there is no system, since the install media would only refuse the checkpoint too (\issue{1924}).
+\item The install media's \code{restore-install} installs a new system if there is no checkpoint (see Section~\ref{first-boot}).
+If there is one, and it can't be restored, it says that hd0 is unchanged, and stops: only the entry that erases hd0 installs over a checkpoint, and it asks first.
 \end{itemize}
 
 Either way, it finally tells \code{init} that it has finished, and whether it restored a checkpoint.
