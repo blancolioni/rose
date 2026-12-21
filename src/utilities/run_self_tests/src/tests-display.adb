@@ -512,6 +512,12 @@ package body Tests.Display is
    begin
       Ada.Text_IO.Put ("Background test");
 
+      if not Tests.Registry.Has_Command ("memory_surface") then
+         Ada.Text_IO.Put (" (skipped: no display)");
+         Test_Bank.Destroy;
+         return True;
+      end if;
+
       if Rose.System_Calls.Create_Signal_Capability
         = Rose.Capabilities.Null_Capability
       then
@@ -758,6 +764,14 @@ package body Tests.Display is
 
    begin
       Ada.Text_IO.Put ("Display test");
+
+      if not Tests.Registry.Has_Command ("memory_surface")
+        or else not Tests.Registry.Has_Command ("trellis")
+      then
+         Ada.Text_IO.Put (" (skipped: no display)");
+         Test_Bank.Destroy;
+         return True;
+      end if;
 
       --  Trellis is signalled by its root when the root has events, so it
       --  needs a cap to make signal caps, which it is given as the test's

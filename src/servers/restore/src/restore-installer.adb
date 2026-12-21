@@ -33,7 +33,9 @@ package body Restore.Installer is
       Flags : Install_Flag_Array)
       return Boolean;
    --  True if Name is a program only for the tests, and this isn't a
-   --  test install (#1009), in which case it says so on the console.
+   --  test install (#1009), or a program only for the display, and this
+   --  is a text-only install or the update of a text-only system (#1941),
+   --  in which case it says so on the console.
 
    type Array_Of_Capabilities is
      array (Positive range <>) of Rose.Capabilities.Capability;
@@ -532,6 +534,8 @@ package body Restore.Installer is
                Matches := Word = "provides_resolver";
             when Is_Command =>
                Matches := Word = "is_command";
+            when Display_Only =>
+               Matches := Word = "display_only";
          end case;
 
          if Matches then
@@ -745,16 +749,21 @@ package body Restore.Installer is
                        "a library file's action is copy, and nothing "
                        & "else is copied");
                return;
-            elsif Action = Copy
-              and then (Count > 4
-                        or else (Count = 4
-                                 and then Line (Fields (4).First
-                                                .. Fields (4).Last)
-                                   /= "test_only"))
-            then
-               Refuse (Line_Number,
-                       "a library file's only flag is test_only");
-               return;
+            elsif Action = Copy then
+               for I in 4 .. Count loop
+                  declare
+                     Flag : String renames
+                              Line (Fields (I).First .. Fields (I).Last);
+                  begin
+                     if Flag /= "test_only" and then Flag /= "display_only"
+                     then
+                        Refuse (Line_Number,
+                                "a library file's only flags are "
+                                & "test_only and display_only");
+                        return;
+                     end if;
+                  end;
+               end loop;
             end if;
 
             for I in 4 .. Count loop
@@ -1824,12 +1833,32 @@ package body Restore.Installer is
    Test_Install       : Boolean := False;
    --  Whether the kernel's command line has self-tests, once it is read.
 
+   Text_Only_Known : Boolean := False;
+   Text_Only       : Boolean := False;
+   --  Whether this is a text-only install, with text-only on the kernel's
+   --  command line, once it is read, or the update of a text-only system,
+   --  which Update finds out before it installs anything (#1941).
+
    function Skip_Test_Program
      (Name  : String;
       Flags : Install_Flag_Array)
       return Boolean
    is
    begin
+      if Flags (Display_Only) then
+         if not Text_Only_Known then
+            Text_Only := Restore.Command_Line.Has_Argument ("text-only");
+            Text_Only_Known := True;
+         end if;
+
+         if Text_Only then
+            Rose.Console_IO.Put ("restore: installing: ");
+            Rose.Console_IO.Put (Name);
+            Rose.Console_IO.Put_Line (": skipped: text-only install");
+            return True;
+         end if;
+      end if;
+
       if not Flags (Test_Only) then
          return False;
       end if;
@@ -1929,6 +1958,29 @@ package body Restore.Installer is
             & "commands are unchanged");
          return;
       end if;
+
+      --  A text-only system has no display server in its registry, and
+      --  an update leaves the display out of it too (#1941).
+
+      declare
+         Name     : constant String := "trellis";
+         Position : constant Natural :=
+                      Rose.Interfaces.Commands.Map.Client.First_Position
+                        (Map_Client, Name);
+         Found    : String (1 .. 64);
+         Last     : Natural := 0;
+      begin
+         if Position > 0 then
+            Rose.Interfaces.Commands.Map.Client.Name_At
+              (Map_Client, Position, Found, Last);
+         end if;
+         Text_Only := Found (1 .. Last) /= Name;
+         Text_Only_Known := True;
+         if Text_Only then
+            Rose.Console_IO.Put_Line
+              ("restore: a text-only system, so the display stays out");
+         end if;
+      end;
 
       Rose.Console_IO.Put_Line ("restore: installing the commands again");
       For_Each_Program

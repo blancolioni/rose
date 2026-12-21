@@ -28,6 +28,9 @@ package body Tests.Screen is
    function Fail (Message : String) return Boolean;
    --  Report Message, and fail the test.
 
+   function Surface_Test return Boolean;
+   --  Test_Surface_Test, when memory_surface is installed
+
    ----------
    -- Fail --
    ----------
@@ -102,11 +105,11 @@ package body Tests.Screen is
       return True;
    end Screen_Test;
 
-   -----------------------
-   -- Test_Surface_Test --
-   -----------------------
+   ------------------
+   -- Surface_Test --
+   ------------------
 
-   function Test_Surface_Test return Boolean is
+   function Surface_Test return Boolean is
       use Ada.Streams;
       use type System.Address;
 
@@ -199,6 +202,20 @@ package body Tests.Screen is
 
       Process.Destroy;
       return Passed;
+   end Surface_Test;
+
+   -----------------------
+   -- Test_Surface_Test --
+   -----------------------
+
+   function Test_Surface_Test return Boolean is
+   begin
+      if not Tests.Registry.Has_Command ("memory_surface") then
+         Ada.Text_IO.Put ("Test surface test (skipped: no display)");
+         return True;
+      end if;
+
+      return Surface_Test;
    end Test_Surface_Test;
 
 end Tests.Screen;
