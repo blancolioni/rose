@@ -9,13 +9,15 @@
 #      has to refuse, saying how much memory Rose needs (#1346);
 #   1. installs Rose on a new disk, waits for the install to finish, and
 #      checks that init's derive test (#116) and swap test (#862) passed,
-#      and that hold_pages filled its 96 MiB (#975);
+#      that hold_pages filled its 96 MiB (#975), and that hold_caps made
+#      its 2,000 caps (#1924);
 #   2. boots from the disk, which restores the checkpoint, checks that the
 #      kernel restored the derivation records that init gave hold_derived,
 #      and that a restored process names them, and that hold_derived
 #      found its derived capability working and revoked by rescinding its
 #      parent (#691), that hold_pages found its 96 MiB intact (#975),
-#      that hold_cap_set found its cap set intact (#825, #1310), and
+#      that hold_cap_set found its cap set intact (#825, #1310), that
+#      hold_caps found its 2,000 caps intact (#1924), and
 #      that hold_timer's timer fired after the restore (#1378);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
@@ -91,6 +93,12 @@ fi
 grep "hold_pages:" "$CONSOLE" | tail -1
 grep -q "hold_pages: filled 24576 pages: ok" "$CONSOLE" \
     || fail "hold_pages did not fill its pages at the install"
+
+# Hold_caps makes 2,000 caps, more than restore could read for one
+# process before #1924.
+grep "hold_caps:" "$CONSOLE" | tail -1
+grep -q "hold_caps: made: 2000 capabilities, and each names its endpoint: ok" \
+    "$CONSOLE" || fail "hold_caps did not make its caps at the install"
 
 # Hold_transient is transient (#524): it holds a marker in pages that no
 # checkpoint may save.
@@ -244,6 +252,15 @@ wait_for_console "hold_cap_set: restored" 120 \
 grep "hold_cap_set:" "$CONSOLE" | tail -1
 grep -q "hold_cap_set: restored: the set has its two capabilities" "$CONSOLE" \
     || fail "hold_cap_set did not find its cap set intact after the restore"
+
+# Hold_caps holds 2,000 caps, ten of a checkpoint's cap pages, which
+# restore has to read for one process (#1924), and checks each of them
+# when it is restored.
+wait_for_console "hold_caps: .*restore 1:" 60 \
+    || fail "hold_caps did not report the restore"
+grep "hold_caps:" "$CONSOLE" | tail -1
+grep -q "hold_caps: restore 1: 2000 capabilities, and each names its endpoint: ok" \
+    "$CONSOLE" || fail "hold_caps found its caps wrong after the restore"
 
 # Hold_timer keeps a two-second timer set. The timer is a boot module,
 # and loses its timers at every boot, so hold_timer sets its timer again

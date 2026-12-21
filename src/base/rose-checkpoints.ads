@@ -366,6 +366,14 @@ package Rose.Checkpoints is
      array (1 .. Caps_Per_Page) of Saved_Cap
      with Pack, Size => Caps_Per_Page * 160;
 
+   Max_Cap_Pages : constant :=
+                     (Rose.Limits.Max_Process_Caps + Caps_Per_Page - 1)
+                     / Caps_Per_Page;
+   --  The capability pages of a process with every capability it can
+   --  have: 80 pages of 204 for Rose.Limits.Max_Process_Caps, 16,127.
+   --  Restore reads a process's record and its capability pages into
+   --  one buffer, which has room for this many (#1924).
+
    type Cap_Page is
       record
          Caps     : Saved_Cap_Array;

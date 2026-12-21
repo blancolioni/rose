@@ -443,6 +443,7 @@ package body Restore.Checkpoint_Log is
          end if;
 
          if Process.Cap_Count > Process.Last_Cap
+           or else Process.Cap_Page_Count > Rose.Checkpoints.Max_Cap_Pages
            or else Process.Cap_Page_Count
              /= (Process.Cap_Count + Rose.Checkpoints.Caps_Per_Page - 1)
                / Rose.Checkpoints.Caps_Per_Page

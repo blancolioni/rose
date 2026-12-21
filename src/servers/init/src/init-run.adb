@@ -196,6 +196,9 @@ package body Init.Run is
       Updated            : Boolean := False;
       --  Set if, as well, the update boot has written the install
       --  media's boot set to hd0 (#828), so that init restarts into it.
+      Restore_Failed     : Boolean := False;
+      --  Set if nothing was restored, though there was a checkpoint: the
+      --  system is still on the disk (#1924).
       Restore_Reply_Cap    : Rose.Capabilities.Capability := 0;
       --  The reply cap of the restore server's last message.
 
@@ -516,6 +519,18 @@ package body Init.Run is
               (Console_Stream_Cap, "init: hold_cap_set did not start" & NL);
          end if;
 
+         --  A persistent holder of 2,000 caps, which checks them after a
+         --  restore (#1924).
+
+         if not Init.Self_Tests.Start_Caps_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: hold_caps did not start" & NL);
+         end if;
+
          --  A persistent holder of a timer, which says after a restore
          --  that its timer fired (#1378).
 
@@ -665,7 +680,8 @@ package body Init.Run is
             Rose.System_Calls.Invoke_Capability (Params);
             --  The restore server's last message has no caps.  Its first
             --  data word is 1 if it restored a checkpoint, and 2 if it
-            --  did, and updated hd0's boot set too.  The restore init
+            --  did, and updated hd0's boot set too, and 3 if there was a
+            --  checkpoint that it couldn't restore.  The restore init
             --  installs nothing, so that is the only message it takes.
 
             if not Install
@@ -674,6 +690,9 @@ package body Init.Run is
                Restored := Params.Control.Flags (Rose.Invocation.Send_Words)
                  and then Params.Data (0) in 1 .. 2;
                Updated := Restored and then Params.Data (0) = 2;
+               Restore_Failed :=
+                 Params.Control.Flags (Rose.Invocation.Send_Words)
+                 and then Params.Data (0) = 3;
                Restore_Reply_Cap := Params.Reply_Cap;
                exit;
             end if;
@@ -1089,12 +1108,22 @@ package body Init.Run is
 
       --  The restore init doesn't install.  If there was no checkpoint to
       --  restore, the system stays as it is, with this message on the
-      --  screen (#373).
+      --  screen (#373). If there was one, and it couldn't be restored,
+      --  the system is still on the disk: the install media would only
+      --  refuse it too, and installing over it needs the entry that
+      --  erases hd0 (#1924).
 
       if not Install and then not Restored then
-         Init.Calls.Send_String
-           (Console_Stream_Cap,
-            "init: no system on this disk; boot the install media" & NL);
+         if Restore_Failed then
+            Init.Calls.Send_String
+              (Console_Stream_Cap,
+               "init: the system on this disk can't be restored, and is "
+               & "unchanged; restore said why above" & NL);
+         else
+            Init.Calls.Send_String
+              (Console_Stream_Cap,
+               "init: no system on this disk; boot the install media" & NL);
+         end if;
          Init.Boot_Steps.End_Boot_Cap_Sets;
          Init.Calls.Send (Exit_Cap);
          return;
