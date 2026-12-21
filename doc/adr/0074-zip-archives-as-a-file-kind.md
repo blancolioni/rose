@@ -70,10 +70,10 @@ end Archives.Zip_Archive;
 ### 4. What it reads
 
 - **Stored and deflated entries,** which are nearly all of the zip files in use.
-- **ZIP64,** for archives and entries over 4 GiB.
+- **ZIP64 is detected and refused, for now.** A ZIP64 archive's tree fails with a message that says so, as section 6's archives do; it is never read as if it weren't ZIP64. A writer that doesn't know an entry's size, such as Info-ZIP reading a pipe, marks even a small archive as ZIP64, so this matters before files over 4 GiB can exist on Rose. Reading it is #1944, which amends this section.
 - **Names** in UTF-8 when the entry's language encoding flag is set, and in code page 437 otherwise, converted to UTF-8.
 - **Each entry's CRC-32** is checked as it is read. A mismatch makes the read that reaches the end of the entry fail, and every later read.
-- **An entry of another method,** such as bzip2 or LZMA, or an encrypted entry, is listed with its size and times, and opening it fails with a message that names the method. This is the one failure that isn't a type's. It is the same as a damaged file: the bytes are there but the server can't produce what they encode.
+- **An entry of another method,** such as bzip2 or LZMA, or an encrypted entry, is listed with its size and times, and opening it fails with a message that names the method. This is the one failure that isn't a type's. It is the same as a damaged file: the bytes are there but the server can't produce what they encode. Reading Deflate64, bzip2 and LZMA is #1945.
 
 ### 5. Reading costs the same anywhere in an entry
 
