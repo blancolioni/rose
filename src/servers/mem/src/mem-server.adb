@@ -761,6 +761,7 @@ package body Mem.Server is
 
       Mem.Calls.Load_Memory_Map;
       Mem.Page_Table.Initialize;
+      Mem.Page_Cache.Initialize;
       Mem.Shared_Pages.Initialize;
       Mem.Processes.Initialize;
 

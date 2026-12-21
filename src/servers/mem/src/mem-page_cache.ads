@@ -10,6 +10,11 @@ package Mem.Page_Cache is
    --  mappings; one that nothing maps stays cached until its memory is
    --  needed.
 
+   procedure Initialize;
+   --  Size the cache from mem's physical pages, and map its tables: once,
+   --  when mem starts, after the page table (#1834). Until then, and if
+   --  mem has no pages for them, nothing is cached.
+
    function Find
      (Page : Rose.Objects.Page_Object_Id)
       return Rose.Addresses.Physical_Page_Address;

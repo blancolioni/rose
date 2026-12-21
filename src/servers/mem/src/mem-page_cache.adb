@@ -1,3 +1,8 @@
+with System;
+
+with Rose.Console_IO;
+
+with Mem.Own_Pages;
 with Mem.Physical_Map;
 
 package body Mem.Page_Cache is
@@ -5,41 +10,80 @@ package body Mem.Page_Cache is
    use type Rose.Addresses.Physical_Page_Address;
    use type Rose.Objects.Object_Id;
 
-   Max_Cached_Pages : constant := 2048;
-   --  Enough for the read-only pages that the persistent processes map
-   --  after a restore, with room left for commands' pages (#1834). With
-   --  512, the persistent processes' pages filled the cache, every one
-   --  mapped, and no command's page was ever cached.
+   --  The cache is sized when mem starts, from its physical pages, and
+   --  mapped into mem at these addresses from mem's own pages, as the
+   --  page table is (#998). Each part has room for the largest cache,
+   --  and only the pages that this one needs are mapped (#1834).
 
-   Bucket_Count : constant := 4096;
-   --  Entries are found through two hash tables, one by store page and
-   --  one by physical page, each with twice as many buckets as entries,
-   --  so that a fault doesn't scan the whole cache (#1834).
+   Max_Entries : constant := 65_536;
+   Max_Buckets : constant := 2 * Max_Entries;
 
-   subtype Entry_Index is Natural range 0 .. Max_Cached_Pages;
+   Min_Entries : constant := 2048;
+   --  With 512, the persistent processes' pages filled the cache, every
+   --  one mapped, and no command's page was ever cached (#1834).
+
+   Pages_Per_Entry : constant := 4;
+   --  One entry for each four of mem's physical pages: room for what the
+   --  persistent processes map, and for commands' pages, which Reclaim
+   --  gives back first when memory is short.
+
+   Cache_Base       : constant := 16#1500_0000#;
+   By_Page_Base     : constant := 16#1580_0000#;
+   By_Physical_Base : constant := 16#15C0_0000#;
+
+   subtype Entry_Index is Natural range 0 .. Max_Entries;
    --  Zero ends a list.
-
-   subtype Bucket_Index is Natural range 0 .. Bucket_Count - 1;
 
    type Cached_Page is
       record
-         Used      : Boolean := False;
+         Used      : Boolean;
          Page      : Rose.Objects.Page_Object_Id;
-         Physical  : Rose.Addresses.Physical_Page_Address := 0;
-         Mappings  : Natural := 0;
-         Next_Page : Entry_Index := 0;
+         Physical  : Rose.Addresses.Physical_Page_Address;
+         Mappings  : Natural;
+         Next_Page : Entry_Index;
          --  The next entry in Page's bucket, or the next free entry
-         Next_Phys : Entry_Index := 0;
+         Next_Phys : Entry_Index;
          --  The next entry in Physical's bucket
-         Older     : Entry_Index := 0;
-         Newer     : Entry_Index := 0;
+         Older     : Entry_Index;
+         Newer     : Entry_Index;
          --  Neighbours in the list of entries that nothing maps
       end record;
+   --  Own_Pages fills the cache with zeros: an entry that isn't used.
 
-   Cache : array (1 .. Max_Cached_Pages) of Cached_Page;
+   type Cache_Array is array (1 .. Max_Entries) of Cached_Page;
+   type Bucket_Array is array (0 .. Max_Buckets - 1) of Entry_Index;
 
-   By_Page     : array (Bucket_Index) of Entry_Index := (others => 0);
-   By_Physical : array (Bucket_Index) of Entry_Index := (others => 0);
+   Entry_Bytes : constant Positive := Cache_Array'Component_Size / 8;
+   --  The bytes from one entry to the next
+
+   Cache : Cache_Array
+     with Import, Address => System'To_Address (Cache_Base);
+
+   By_Page : Bucket_Array
+     with Import, Address => System'To_Address (By_Page_Base);
+
+   By_Physical : Bucket_Array
+     with Import, Address => System'To_Address (By_Physical_Base);
+   --  Entries are found through two hash tables, one by store page and
+   --  one by physical page, each with at least twice as many buckets as
+   --  entries, so that a fault doesn't scan the whole cache (#1834).
+
+   Cache_Table       : Mem.Own_Pages.Own_Table :=
+                         (Base   => System'To_Address (Cache_Base),
+                          Mapped => 0);
+   By_Page_Table     : Mem.Own_Pages.Own_Table :=
+                         (Base   => System'To_Address (By_Page_Base),
+                          Mapped => 0);
+   By_Physical_Table : Mem.Own_Pages.Own_Table :=
+                         (Base   => System'To_Address (By_Physical_Base),
+                          Mapped => 0);
+
+   Last_Entry   : Entry_Index := 0;
+   --  The entries that Initialize mapped. Zero until then, and if it
+   --  could map none, so that nothing is cached.
+   Bucket_Count : Positive := 1;
+   --  A power of two, so that a bucket is a store or physical page
+   --  masked with Bucket_Count - 1: mem has no 64-bit division.
 
    Free_List   : Entry_Index := 0;
    --  Entries given back, linked by Next_Page
@@ -53,13 +97,15 @@ package body Mem.Page_Cache is
 
    function Page_Bucket
      (Page : Rose.Objects.Page_Object_Id)
-      return Bucket_Index
-   is (Bucket_Index (Page mod Bucket_Count));
+      return Natural
+   is (Natural (Page and Rose.Objects.Object_Id (Bucket_Count - 1)));
 
    function Physical_Bucket
      (Physical : Rose.Addresses.Physical_Page_Address)
-      return Bucket_Index
-   is (Bucket_Index (Physical mod Bucket_Count));
+      return Natural
+   is (Natural
+         (Physical
+          and Rose.Addresses.Physical_Page_Address (Bucket_Count - 1)));
 
    function Index_Of
      (Physical : Rose.Addresses.Physical_Page_Address)
@@ -106,10 +152,10 @@ package body Mem.Page_Cache is
       if Free_List /= 0 then
          Index := Free_List;
          Free_List := Cache (Index).Next_Page;
-      elsif Never_Used /= 0 then
+      elsif Never_Used /= 0 and then Never_Used <= Last_Entry then
          Index := Never_Used;
          Never_Used :=
-           (if Never_Used = Max_Cached_Pages then 0 else Never_Used + 1);
+           (if Never_Used = Last_Entry then 0 else Never_Used + 1);
       elsif Oldest /= 0 then
          Replaced := Cache (Oldest).Physical;
          Remove (Oldest);
@@ -174,7 +220,8 @@ package body Mem.Page_Cache is
      (Page : Rose.Objects.Page_Object_Id)
       return Rose.Addresses.Physical_Page_Address
    is
-      Index : Entry_Index := By_Page (Page_Bucket (Page));
+      Index : Entry_Index :=
+                (if Last_Entry = 0 then 0 else By_Page (Page_Bucket (Page)));
    begin
       while Index /= 0 loop
          if Cache (Index).Page = Page then
@@ -209,7 +256,7 @@ package body Mem.Page_Cache is
       --  A region is released rarely, so this goes through every entry
       --  rather than every page of the range, which can be far larger.
 
-      for Index in Cache'Range loop
+      for Index in 1 .. Last_Entry loop
          if Cache (Index).Used
            and then Cache (Index).Page >= Base
            and then Cache (Index).Page < Bound
@@ -230,7 +277,9 @@ package body Mem.Page_Cache is
      (Physical : Rose.Addresses.Physical_Page_Address)
       return Entry_Index
    is
-      Index : Entry_Index := By_Physical (Physical_Bucket (Physical));
+      Index : Entry_Index :=
+                (if Last_Entry = 0 then 0
+                 else By_Physical (Physical_Bucket (Physical)));
    begin
       while Index /= 0 loop
          if Cache (Index).Physical = Physical then
@@ -240,6 +289,54 @@ package body Mem.Page_Cache is
       end loop;
       return 0;
    end Index_Of;
+
+   ----------------
+   -- Initialize --
+   ----------------
+
+   procedure Initialize is
+      Physical : constant Natural :=
+                   Natural (Mem.Physical_Map.Available_Pages);
+      Entries  : constant Natural :=
+                   Natural'Min
+                     (Max_Entries,
+                      Natural'Max (Min_Entries,
+                                   Physical / Pages_Per_Entry));
+      Buckets  : Positive := 1;
+      Success  : Boolean;
+   begin
+      while Buckets < 2 * Entries loop
+         Buckets := Buckets * 2;
+      end loop;
+
+      --  Own_Pages fills the pages with zeros, so every bucket starts out
+      --  empty, and every entry unused.
+
+      Mem.Own_Pages.Extend (By_Page_Table, Buckets * 4, Success);
+      if Success then
+         Mem.Own_Pages.Extend (By_Physical_Table, Buckets * 4, Success);
+      end if;
+
+      if not Success then
+         Rose.Console_IO.Put_Line ("mem: no memory for the page cache");
+         return;
+      end if;
+
+      Mem.Own_Pages.Extend (Cache_Table, Entries * Entry_Bytes, Success);
+
+      --  Without every page, the cache has the entries that it has pages
+      --  for.
+
+      Bucket_Count := Buckets;
+      Last_Entry :=
+        Natural'Min (Entries, Cache_Table.Mapped / Entry_Bytes);
+
+      Rose.Console_IO.Put ("mem: page cache: ");
+      Rose.Console_IO.Put (Last_Entry);
+      Rose.Console_IO.Put (" entries, ");
+      Rose.Console_IO.Put (Bucket_Count);
+      Rose.Console_IO.Put_Line (" buckets");
+   end Initialize;
 
    ---------------------
    -- Is_Last_Mapping --
@@ -288,7 +385,7 @@ package body Mem.Page_Cache is
       -----------------
 
       procedure Unlink_Page is
-         Bucket : constant Bucket_Index := Page_Bucket (Item.Page);
+         Bucket : constant Natural := Page_Bucket (Item.Page);
          Prev   : Entry_Index := 0;
          Next   : Entry_Index := By_Page (Bucket);
       begin
@@ -310,7 +407,7 @@ package body Mem.Page_Cache is
       ---------------------
 
       procedure Unlink_Physical is
-         Bucket : constant Bucket_Index := Physical_Bucket (Item.Physical);
+         Bucket : constant Natural := Physical_Bucket (Item.Physical);
          Prev   : Entry_Index := 0;
          Next   : Entry_Index := By_Physical (Bucket);
       begin
