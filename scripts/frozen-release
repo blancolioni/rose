@@ -1,7 +1,8 @@
 #!/bin/sh
 # Print the release at which a release series froze its interfaces (ADR
-# 0031, sections 2 and 8): X.Y.0, except 0.4.1 for the 0.4 series, whose
-# 0.4.0 was a first draft (#1138).
+# 0031, sections 2, 8 and 9): its first release candidate, X.Y.0-rc1,
+# except 0.4.1 for the 0.4 series, whose 0.4.0 was a first draft (#1138),
+# and which had no release candidates.
 #
 #   scripts/frozen-release [SERIES]
 #
@@ -26,5 +27,5 @@ case $SERIES in
     "")  echo "frozen-release: no release series" >&2
          exit 2 ;;
     0.4) echo 0.4.1 ;;
-    *)   echo "$SERIES.0" ;;
+    *)   echo "$SERIES.0-rc1" ;;
 esac
