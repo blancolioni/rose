@@ -310,6 +310,8 @@ stages:
         # For mem, to append to the open entry and read pages back (ADR
         # 0028).
         page_log: Checkpoints.Page_Log.Page_Log_Interface
+        # For the observe server (ADR 0054, #1930).
+        log_observer: Checkpoints.Log_Observer.Log_Observer_Interface
 
     # Mem is launched before the log server, so it is given the log's
     # Page_Log once the log server is running, on every boot.

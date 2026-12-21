@@ -9,6 +9,7 @@ with Rose.Words;
 
 with Rose.Interfaces.Storage.Block_Array.Client;
 with Rose.Interfaces.Checkpoints.Kernel_Log.Server;
+with Rose.Interfaces.Checkpoints.Log_Observer.Server;
 with Rose.Interfaces.Checkpoints.Log_Reader.Server;
 with Rose.Interfaces.Checkpoints.Page_Log.Server;
 with Rose.Interfaces.Checkpoints.State.Server;
@@ -166,6 +167,11 @@ package body Log.Server is
    --  section 7). If there are more than Max_Listed, the oldest are not
    --  listed.
 
+   Pages_Read    : Rose.Words.Word_64 := 0;
+   Pages_Written : Rose.Words.Word_64 := 0;
+   --  The log pages that Operate has read and written since boot, which
+   --  Log_Observer serves (#1930).
+
    Cached_Location : Log_Location_Id := 0;
    Cached_Header   : Log.Header.Entry_Header_Type;
    Cursor_Segment  : Natural := 1;
@@ -318,6 +324,12 @@ package body Log.Server is
       Last_Entry    : out Rose.Words.Word;
       Last_Sequence : out Rose.Words.Word);
    --  Page_Log.Get_Space.
+
+   procedure Get_Transfers
+     (Id     : Rose.Objects.Capability_Identifier;
+      Reads  : out Rose.Words.Word_64;
+      Writes : out Rose.Words.Word_64);
+   --  Log_Observer.Get_Transfers.
 
    function Has_Segment
      (Header  : Log.Header.Entry_Header_Type;
@@ -1198,6 +1210,14 @@ package body Log.Server is
          Free_Segment    => Free_Segment'Access,
          Get_Space       => Get_Space'Access);
 
+      --  Attached last, so that the endpoints of the interfaces above
+      --  are where they were. Only init has it, for the observe server
+      --  (ADR 0054, #1930).
+
+      Rose.Interfaces.Checkpoints.Log_Observer.Server.Attach_Interface
+        (Server_Context => Log_Server,
+         Get_Transfers  => Get_Transfers'Access);
+
       for Page of Page_Buffer loop
          for Element of Page loop
             Element := 0;
@@ -1575,6 +1595,21 @@ package body Log.Server is
       Last_Entry := Rose.Words.Word (Root.Last_Entry);
       Last_Sequence := Rose.Words.Word (Root.Last_Sequence);
    end Get_Space;
+
+   -------------------
+   -- Get_Transfers --
+   -------------------
+
+   procedure Get_Transfers
+     (Id     : Rose.Objects.Capability_Identifier;
+      Reads  : out Rose.Words.Word_64;
+      Writes : out Rose.Words.Word_64)
+   is
+      pragma Unreferenced (Id);
+   begin
+      Reads := Pages_Read;
+      Writes := Pages_Written;
+   end Get_Transfers;
 
    -----------------
    -- Has_Segment --
@@ -1982,12 +2017,15 @@ package body Log.Server is
                   Start  => Start,
                   Count  => Count,
                   Blocks => Data);
+               Pages_Read := Pages_Read + Rose.Words.Word_64 (Page_Count);
             when Write =>
                Rose.Interfaces.Storage.Block_Array.Client.Write_Blocks
                  (Item   => Device.Client,
                   Start  => Start,
                   Count  => Count,
                   Blocks => Data);
+               Pages_Written :=
+                 Pages_Written + Rose.Words.Word_64 (Page_Count);
          end case;
       end;
 

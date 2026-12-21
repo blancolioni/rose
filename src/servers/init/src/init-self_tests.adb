@@ -10,6 +10,7 @@ with Rose.Words;
 with Rose.Init_Capabilities;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
+with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
@@ -828,12 +829,14 @@ package body Init.Self_Tests is
    function Observer_Sources_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Mem_Observer    : Rose.Capabilities.Capability;
-      Store_Observer  : Rose.Capabilities.Capability)
+      Store_Observer  : Rose.Capabilities.Capability;
+      Log_Observer    : Rose.Capabilities.Capability)
       return Boolean
    is
       use Rose.Words;
       package Memory renames Rose.Interfaces.Processes.Memory_Observer.Client;
       package Storage renames Rose.Interfaces.Storage.Store_Observer.Client;
+      package Logs renames Rose.Interfaces.Checkpoints.Log_Observer.Client;
 
       Passed       : Boolean := True;
       Mem_Client   : Memory.Memory_Observer_Client;
@@ -866,6 +869,8 @@ package body Init.Self_Tests is
              Mem_Observer /= Rose.Capabilities.Null_Capability);
       Check ("the store has a Store_Observer",
              Store_Observer /= Rose.Capabilities.Null_Capability);
+      Check ("the log server has a Log_Observer",
+             Log_Observer /= Rose.Capabilities.Null_Capability);
 
       if not Passed then
          return False;
@@ -938,6 +943,15 @@ package body Init.Self_Tests is
          Check ("the root bank has pages", Pages > 0);
          Check ("the root bank has regions", Regions > 0);
          Check ("the store has read or written", Reads + Writes > 0);
+      end;
+
+      declare
+         Log_Client    : Logs.Log_Observer_Client;
+         Reads, Writes : Rose.Words.Word_64;
+      begin
+         Logs.Open (Log_Client, Log_Observer);
+         Logs.Get_Transfers (Log_Client, Reads, Writes);
+         Check ("the log server has read or written", Reads + Writes > 0);
       end;
 
       return Passed;
@@ -2598,7 +2612,8 @@ package body Init.Self_Tests is
 
    function Statistics_Test
      (Standard_Output : Rose.Capabilities.Capability;
-      Statistics      : Rose.Capabilities.Capability)
+      Statistics      : Rose.Capabilities.Capability;
+      Checkpointer    : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Words.Word;
@@ -2673,6 +2688,29 @@ package body Init.Self_Tests is
          Check ("the root bank has pages", Pages > 0);
          Check ("the root bank has regions", Regions > 0);
          Check ("the store has read or written", Reads + Writes > 0);
+      end;
+
+      --  A checkpoint writes every dirty page, so the pages written grow
+      --  by at least those dirty before it: the log server's writes are
+      --  counted (#1930).
+
+      declare
+         Total, Free, Dirty     : Rose.Words.Word_64;
+         Reads, Before, After   : Rose.Words.Word_64;
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Client.Get_Storage_Transfers (Stats, Reads, Before);
+         Client.Get_Memory (Stats, Total, Free, Dirty);
+         Rose.System_Calls.Initialize_Send (Params, Checkpointer);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         Check ("a checkpoint is taken",
+                not Params.Control.Flags (Rose.Invocation.Error)
+                and then Params.Control.Flags (Rose.Invocation.Send_Words)
+                and then Params.Data (0) = 1);
+         Client.Get_Storage_Transfers (Stats, Reads, After);
+         Check ("a checkpoint writes at least the dirty pages",
+                After >= Before and then After - Before >= Dirty);
       end;
 
       return Passed;

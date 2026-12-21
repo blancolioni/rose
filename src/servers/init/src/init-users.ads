@@ -41,11 +41,13 @@ package Init.Users is
       Cap_Sets        : Rose.Capabilities.Capability;
       Mem_Observer    : Rose.Capabilities.Capability;
       Store_Observer  : Rose.Capabilities.Capability;
+      Log_Observer    : Rose.Capabilities.Capability;
       Statistics      : out Rose.Capabilities.Capability;
       Observing       : out Rose.Capabilities.Capability);
    --  Launch the observe command, with the kernel's Process_Readings and
-   --  Process_Caps caps and Mem_Observer and Store_Observer, the
-   --  read-only interfaces of mem and the store, and return its
+   --  Process_Caps caps and Mem_Observer, Store_Observer and
+   --  Log_Observer, the read-only interfaces of mem, the store and the
+   --  log server, and return its
    --  System_Statistics and Observing (ADR 0054, sections 1 and 6; #198,
    --  #1266), or null caps if it can't be launched. Init holds those four
    --  for observe alone, and gives Statistics out for the public

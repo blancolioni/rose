@@ -31,10 +31,11 @@ package Observe_Server is
       Process_Caps     : Rose.Capabilities.Capability;
       Memory_Observer  : Rose.Capabilities.Capability;
       Store_Observer   : Rose.Capabilities.Capability;
+      Log_Observer     : Rose.Capabilities.Capability;
       Statistics       : out Rose.Capabilities.Capability;
       Observing        : out Rose.Capabilities.Capability;
       Control          : out Rose.Capabilities.Capability);
-   --  Keep the four sources, and return the System_Statistics, Observing
+   --  Keep the five sources, and return the System_Statistics, Observing
    --  and Replaceable caps. One that took over attaches its objects, and
    --  the observers that the old version gave out, with the identifiers
    --  that holders' caps name. Cap_Set_Service is the cap set server's

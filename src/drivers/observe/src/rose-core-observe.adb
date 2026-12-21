@@ -10,6 +10,8 @@ procedure Rose.Core.Observe
      Rose.Interfaces.Processes.Memory_Observer.Memory_Observer_Object'Class;
    Store_Observer_Service  : in out
      Rose.Interfaces.Storage.Store_Observer.Store_Observer_Object'Class;
+   Log_Observer_Service    : in out
+     Rose.Interfaces.Checkpoints.Log_Observer.Log_Observer_Object'Class;
    Statistics              : out Rose.Capabilities.Capability;
    Observing               : out Rose.Capabilities.Capability;
    Control                 : out Rose.Capabilities.Capability)
@@ -25,6 +27,7 @@ begin
       Process_Caps     => Process_Caps.Cap_Cap,
       Memory_Observer  => Memory_Observer_Service.Memory_Observer_Cap,
       Store_Observer   => Store_Observer_Service.Store_Observer_Cap,
+      Log_Observer     => Log_Observer_Service.Log_Observer_Cap,
       Statistics       => Statistics,
       Observing        => Observing,
       Control          => Control);

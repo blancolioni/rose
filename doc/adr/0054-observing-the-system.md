@@ -2,7 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-02
-- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2); #198, step D3 (2026-12-08): a command takes the system observer as an optional role (section 2); #1446 (2026-12-08): the user observer comes from the token that the session's `User` gives (section 2); #1266 (2026-12-13): the caps are read through a kernel cap of their own, slot by slot, and listed by a command of their own, `inspect` (sections 3 and 6)
+- **Amended by:** #198, step D1 (2026-12-07): a bank names its scope with a token, not a `Bank_Observer` cap, and the roles carry `Processes.Observer` (sections 1, 2 and 6); #198, step D2 (2026-12-08): petal gets `Observing` through a role, and a new observer for each command (section 2); #198, step D3 (2026-12-08): a command takes the system observer as an optional role (section 2); #1446 (2026-12-08): the user observer comes from the token that the session's `User` gives (section 2); #1266 (2026-12-13): the caps are read through a kernel cap of their own, slot by slot, and listed by a command of their own, `inspect` (sections 3 and 6); #1930 (2026-12-21): the log server counts the pages it reads and writes, which `observe` adds to the store's (sections 5 and 6)
 - **Related:** #1341 (this decision), #198 (`ps` and `stats`), #1266 (inspecting another process's caps), #1038 (`caps`), [ADR 0014](0014-banks.md) (banks), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0021](0021-privilege.md) (privilege), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0048](0048-records-and-views.md) (records), [ADR 0049](0049-text-renderings.md) (text renderings)
 
 ## Context
@@ -94,15 +94,15 @@ role Processes.Observing_Service : Processes.Observing;
 - **Time:** ticks since boot, busy ticks and idle ticks, and `Time.Clock`'s monotonic reading.
 - **Processes:** how many there are, how many are ready, and the limit.
 - **Memory:** physical pages in all, free, mapped and dirty, and the kernel heap's used and free bytes.
-- **Storage:** the root bank's pages and regions, and the store's reads and writes.
+- **Storage:** the root bank's pages and regions, and the pages read from and written to the disks, by the store and by the log server (amended, #1930). The log server writes each checkpoint, and pages mem's memory out and in, without the store.
 - **Checkpoints:** when the last one ended, how long it took, and how many pages it wrote.
 
 These are totals, as the status line shows them now. They say how busy the machine is, which anyone at it can tell from how it responds, and nothing about which process is doing what. So the role is public.
 
 ### 6. Where it is served
 
-- **The sources keep their own numbers.** The kernel keeps per-process counters in its process table, mem keeps faults and mapped pages, and the store keeps banks and their usage.
-- **A persistent server, `observe`, puts them together** and applies the scope. Init launches it, with new kernel caps to read the process table and each process's cap slots (two caps, amended by #1266: `Process_Readings` and `Process_Caps`), and caps for mem's and the store's new read-only interfaces. Nothing else holds those caps, so the scope can't be bypassed.
+- **The sources keep their own numbers.** The kernel keeps per-process counters in its process table, mem keeps faults and mapped pages, the store keeps banks and their usage, and the log server keeps the pages it reads and writes (amended, #1930).
+- **A persistent server, `observe`, puts them together** and applies the scope. Init launches it, with new kernel caps to read the process table and each process's cap slots (two caps, amended by #1266: `Process_Readings` and `Process_Caps`), and caps for mem's, the store's and the log server's new read-only interfaces (the log server's amended, #1930: `Checkpoints.Log_Observer`). Nothing else holds those caps, so the scope can't be bypassed.
 - **It decides scope with the store's table** of which process owns which bank, which already survives a restore.
 - **It keeps no copies.** Each reading goes to the sources, so a list is as fresh as the call that makes it. A list is read process by process, and a record field by field, so neither is one instant.
 - **It serves a `Processes.Observer` for each bank token it is shown,** through `Processes.Observing`, and `Processes.System_Statistics`, to anyone. The store checks the token, and tells `observe` which bank it names and which processes are in its scope (`Storage.Store_Observer`). An observer is a `Common.Resource`: releasing it ends every cap to it, and `observe` serves at most 32 at once.

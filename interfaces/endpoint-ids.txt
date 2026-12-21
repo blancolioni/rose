@@ -20,6 +20,8 @@
 16#ED3F_DBA7_775D_A025#  rose.interfaces.checkpoints.kernel_log.append(in storage_array)
 16#363A_39C1_8655_404D#  rose.interfaces.checkpoints.kernel_log.commit
 16#5089_93FA_58F9_6AEA#  rose.interfaces.checkpoints.kernel_log.add_log_device(in interface rose.interfaces.storage.block_array)
+16#B6F8_0AB5_6064_FEFD#  interface rose.interfaces.checkpoints.log_observer
+16#DF02_76F5_96AB_BD67#  rose.interfaces.checkpoints.log_observer.get_transfers(out word_64; out word_64)
 16#3535_7DC2_DE7C_6538#  interface rose.interfaces.checkpoints.log_reader
 16#1597_207E_03B8_8CDF#  rose.interfaces.checkpoints.log_reader.first_entry return word_64
 16#5C4C_A5F1_405C_9B23#  rose.interfaces.checkpoints.log_reader.last_entry return word_64

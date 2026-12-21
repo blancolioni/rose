@@ -13,6 +13,7 @@ with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Observing.Server;
 with Rose.Interfaces.Processes.System_Statistics.Server;
 with Rose.Interfaces.Storage.Store_Observer.Client;
+with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 
 package body Observe_Server is
 
@@ -29,6 +30,7 @@ package body Observe_Server is
      Rose.Interfaces.Processes.Observing.Server;
    package Memory renames Rose.Interfaces.Processes.Memory_Observer.Client;
    package Storage renames Rose.Interfaces.Storage.Store_Observer.Client;
+   package Logs renames Rose.Interfaces.Checkpoints.Log_Observer.Client;
 
    Context : aliased Rose.Server.Server_Context;
 
@@ -38,6 +40,11 @@ package body Observe_Server is
                     Rose.Capabilities.Null_Capability;
    Mem_Client   : Memory.Memory_Observer_Client;
    Store_Client : Storage.Store_Observer_Client;
+   Log_Client   : Logs.Log_Observer_Client;
+   Have_Log     : Boolean := False;
+   --  The log server's Log_Observer (#1930). A version that took over
+   --  from one launched without it has none, and counts the store's
+   --  transfers alone.
 
    Readings_Buffer : Rose.Process_Readings.Process_Reading_Array
      with Alignment => Rose.Limits.Page_Size;
@@ -353,15 +360,21 @@ package body Observe_Server is
       Process_Caps     : Rose.Capabilities.Capability;
       Memory_Observer  : Rose.Capabilities.Capability;
       Store_Observer   : Rose.Capabilities.Capability;
+      Log_Observer     : Rose.Capabilities.Capability;
       Statistics       : out Rose.Capabilities.Capability;
       Observing        : out Rose.Capabilities.Capability;
       Control          : out Rose.Capabilities.Capability)
    is
+      use type Rose.Capabilities.Capability;
    begin
       Readings_Cap := Process_Readings;
       Caps_Cap := Process_Caps;
       Memory.Open (Mem_Client, Memory_Observer);
       Storage.Open (Store_Client, Store_Observer);
+      Have_Log := Log_Observer /= Rose.Capabilities.Null_Capability;
+      if Have_Log then
+         Logs.Open (Log_Client, Log_Observer);
+      end if;
 
       if Taken_Over then
          Root_Server.Attach (Context, The_Statistics'Access, Statistics_Id);
@@ -620,9 +633,20 @@ package body Observe_Server is
       Writes : out Rose.Words.Word_64)
    is
       pragma Unreferenced (Item);
-      Pages, Regions : Rose.Words.Word_64;
+      Pages, Regions        : Rose.Words.Word_64;
+      Log_Reads, Log_Writes : Rose.Words.Word_64 := 0;
    begin
       Storage.Get_Store_Usage (Store_Client, Pages, Regions, Reads, Writes);
+
+      --  The log server writes the checkpoints, and reads and writes the
+      --  pages that mem pages out, without the store (#1930).
+
+      if Have_Log then
+         Logs.Get_Transfers (Log_Client, Log_Reads, Log_Writes);
+      end if;
+
+      Reads := Reads + Log_Reads;
+      Writes := Writes + Log_Writes;
    end Get_Storage_Transfers;
 
    ---------------

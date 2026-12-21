@@ -35,6 +35,10 @@ interface Processes.System_Statistics is
    procedure Get_Storage_Transfers
      (Reads  : out Word_64;
       Writes : out Word_64);
-   --  The pages read from and written to the backing stores since boot.
+   --  The pages read from and written to the backing stores since boot:
+   --  the store's, and the log server's, among them every checkpoint and
+   --  every page that mem pages out and in (#1930). What the boot loader
+   --  reads, and what the installer writes before the system runs, are
+   --  left out.
 
 end Processes.System_Statistics;
