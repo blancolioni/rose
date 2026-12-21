@@ -7,7 +7,7 @@
 - **Amended by:** #1138, where the 0.4 series freezes its interfaces at 0.4.1, not 0.4.0 (section 8)
 - **Amended by:** #890, where 0.5.0 takes no update from 0.4 (section 7)
 - **Amended by:** #1904, where an update replaces `trellis` too (section 5)
-- **Amended by:** PR_NUMBER, where a series is released first as release candidates, and freezes at the first (sections 2 and 9)
+- **Amended by:** #1929, where a series is released first as release candidates, and freezes at the first (sections 2 and 9)
 
 ## Context
 
@@ -149,7 +149,7 @@ Amended by #1138. 0.4.0 is a first draft of the 0.4 interfaces, and the series f
 
 ### 9. Release candidates
 
-Amended by PR_NUMBER. From 0.5 on, a series is released first as release candidates, and it freezes at the first of them, so that the people who try a candidate keep their installations.
+Amended by #1929. From 0.5 on, a series is released first as release candidates, and it freezes at the first of them, so that the people who try a candidate keep their installations.
 
 - **Versions.** The first candidate of X.Y.0 is X.Y.0-rc1, tagged `vX.Y.0-rc1`. Between candidates the branch reports the next one with `-dev`, such as `0.5.0-rc2-dev`. X.Y.0 is the last candidate with only its version changed.
 - **The series freezes at rc1.** Section 2 applies from `vX.Y.0-rc1`: `endpoint-ids.txt` is append-only, a new table format needs `restore` to read rc1's as well, and a fix that would change an interface adds or retires one instead. So a checkpoint made by rc1 restores on every later candidate, on X.Y.0 and on every X.Y.z, and the update boot keeps it.
