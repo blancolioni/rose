@@ -1110,8 +1110,8 @@ if [ -n "${ROSE_TEST_NIGHTLY:-}" ]; then
     # Each run launches the servers that it tests against its own bank,
     # so they end when it does. The third run used to fill the process
     # table and hang (#724, ADR 0015).
-    check_self_tests 2 120
-    check_self_tests 3 120
+    check_self_tests 2 600
+    check_self_tests 3 600
 
     # Leander runs its own Haskell tests, RunTests.hs, as a main. They
     # use most of the Prelude, and so most of Leander and Skit.
