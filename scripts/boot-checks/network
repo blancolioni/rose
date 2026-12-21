@@ -29,6 +29,30 @@ cat status.html
 echo == serve-404
 copy http://127.0.0.1/missing.txt missing.txt
 cat missing.txt
+echo == serve-caps-before
+sudo observe inspect serve | cat
+copy http://127.0.0.1/status status.html
+copy http://127.0.0.1/ index.html
+copy http://127.0.0.1/served.txt .
+copy http://127.0.0.1/docs/notes.txt .
+copy http://127.0.0.1/status status.html
+copy http://127.0.0.1/ index.html
+copy http://127.0.0.1/served.txt .
+copy http://127.0.0.1/docs/notes.txt .
+copy http://127.0.0.1/status status.html
+copy http://127.0.0.1/ index.html
+copy http://127.0.0.1/served.txt .
+copy http://127.0.0.1/docs/notes.txt .
+copy http://127.0.0.1/status status.html
+copy http://127.0.0.1/ index.html
+copy http://127.0.0.1/served.txt .
+copy http://127.0.0.1/docs/notes.txt .
+copy http://127.0.0.1/status status.html
+copy http://127.0.0.1/ index.html
+copy http://127.0.0.1/served.txt .
+copy http://127.0.0.1/docs/notes.txt .
+echo == serve-caps-after
+sudo observe inspect serve | cat
 echo == serve-stop
 cancel site
 echo == end

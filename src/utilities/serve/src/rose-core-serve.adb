@@ -74,7 +74,8 @@ is
 
    procedure Close_Connection (Connection : in out Connection_Class);
    --  Release Connection, which sends what is buffered and then closes
-   --  it, and delete serve's caps for it.
+   --  it, and delete serve's caps for it, whether or not the release
+   --  succeeds.
 
    procedure Send (Connection : in out Connection_Class; Text : String);
    --  Write Text to Connection, in pieces of at most Chunk_Size.
@@ -201,12 +202,17 @@ is
          when Rose.Interfaces.Objects.Invocation_Error =>
 
             --  Net has already closed it: after a restore, every call
-            --  but Release fails, and Release does nothing the second
-            --  time. Either way the caps go.
+            --  but Release fails. Either way the caps go.
 
             null;
       end;
-      Connection_Clients.Close
+
+      --  Forget, not Close: Close would release the connection again,
+      --  and once net has released it, it has detached it and taken
+      --  back its caps, so that second Release fails and Close raises
+      --  before it deletes any of serve's caps (#1923).
+
+      Connection_Clients.Forget
         (Connection_Clients.Connection_Client (Connection));
    end Close_Connection;
 
@@ -282,56 +288,67 @@ is
       end if;
 
       declare
-         File   : Rose.Interfaces.Files.File.File_Object'Class :=
+         File : Rose.Interfaces.Files.File.File_Object'Class :=
            Within.Get_Ordinary_File (Index);
-         Reader : Rose.Interfaces.Streams.Releasable_Reader
-           .Releasable_Reader_Object'Class := File.Open_Reader;
-         Buffer : Stream_Element_Array (1 .. Chunk_Size);
-         Got    : Stream_Element_Offset;
-         Left   : Stream_Element_Count := Stream_Element_Count (Size);
-
-         procedure Close_Both;
-         --  Release the reader, and delete serve's caps for it and the
-         --  file.
-
-         ----------------
-         -- Close_Both --
-         ----------------
-
-         procedure Close_Both is
-         begin
-            begin
-               Reader.Release;
-            exception
-               when Rose.Interfaces.Objects.Invocation_Error =>
-                  null;
-            end;
-            Reader_Clients.Close
-              (Reader_Clients.Releasable_Reader_Client (Reader));
-            File_Clients.Close (File_Clients.File_Client (File));
-         end Close_Both;
-
       begin
+         declare
+            Reader : Rose.Interfaces.Streams.Releasable_Reader
+              .Releasable_Reader_Object'Class := File.Open_Reader;
+            Buffer : Stream_Element_Array (1 .. Chunk_Size);
+            Got    : Stream_Element_Offset;
+            Left   : Stream_Element_Count := Stream_Element_Count (Size);
 
-         --  No more than the Content-Length that was sent: a file that
-         --  has grown since is cut short, and one that has shrunk ends
-         --  the response early, which the client sees as a short body.
+            procedure Close_Reader;
+            --  Release the reader, and delete serve's caps for it,
+            --  whether or not the release succeeds. Forget, not Close,
+            --  as in Close_Connection: Close would release it again.
 
-         while Left > 0 loop
-            Reader.Read (Buffer, Got);
-            exit when Got < Buffer'First;
-            declare
-               Count : constant Stream_Element_Offset :=
-                 Stream_Element_Offset'Min (Got, Left);
+            ------------------
+            -- Close_Reader --
+            ------------------
+
+            procedure Close_Reader is
             begin
-               Connection.Write (Buffer (1 .. Count));
-               Left := Left - Count;
-            end;
-         end loop;
-         Close_Both;
+               begin
+                  Reader.Release;
+               exception
+                  when Rose.Interfaces.Objects.Invocation_Error =>
+                     null;
+               end;
+               Reader_Clients.Forget
+                 (Reader_Clients.Releasable_Reader_Client (Reader));
+            end Close_Reader;
+
+         begin
+
+            --  No more than the Content-Length that was sent: a file that
+            --  has grown since is cut short, and one that has shrunk ends
+            --  the response early, which the client sees as a short body.
+
+            while Left > 0 loop
+               Reader.Read (Buffer, Got);
+               exit when Got < Buffer'First;
+               declare
+                  Count : constant Stream_Element_Offset :=
+                    Stream_Element_Offset'Min (Got, Left);
+               begin
+                  Connection.Write (Buffer (1 .. Count));
+                  Left := Left - Count;
+               end;
+            end loop;
+            Close_Reader;
+         exception
+            when others =>
+               Close_Reader;
+               raise;
+         end;
+         File_Clients.Close (File_Clients.File_Client (File));
+
+      --  This handler closes the file also when Open_Reader raises.
+
       exception
          when others =>
-            Close_Both;
+            File_Clients.Close (File_Clients.File_Client (File));
             raise;
       end;
    end Send_File;

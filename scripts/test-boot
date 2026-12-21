@@ -1095,6 +1095,24 @@ if [ "$NETWORK_CARD" = virtio ]; then
     check_section serve-404 60
     in_section "Not Found" \
         && { show_section; fail "a 404 from serve was copied"; }
+
+    # serve deletes its caps for each connection, and for each file it
+    # sends (#1923): before the fix, every request left four caps behind,
+    # and the live instance ran out after about 3,900. Twenty more
+    # requests, after the ones above have opened every client that serve
+    # keeps, must leave it holding no more caps than before them.
+    echo "Counting serve's caps"
+    check_section serve-caps-before 120
+    serve_caps_before=$(printf '%s\n' "$section" \
+        | grep -a -c '"process_name": *"serve"')
+    check_section serve-caps-after 60
+    serve_caps_after=$(printf '%s\n' "$section" \
+        | grep -a -c '"process_name": *"serve"')
+    echo "serve holds $serve_caps_before caps, then $serve_caps_after"
+    [ "$serve_caps_before" -gt 0 ] \
+        || { show_section; fail "inspect showed none of serve's caps"; }
+    [ "$serve_caps_after" -le "$serve_caps_before" ] \
+        || fail "serve kept caps from 20 requests ($serve_caps_before, then $serve_caps_after)"
     check_section serve-stop 30
     in_section "site: cancelled" \
         || { show_section; fail "serve's job was not cancelled"; }
