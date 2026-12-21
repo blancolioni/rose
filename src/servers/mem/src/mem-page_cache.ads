@@ -31,6 +31,19 @@ package Mem.Page_Cache is
    --  caller frees; otherwise Replaced is zero. If every cached page is
    --  mapped, Physical is not cached.
 
+   procedure Add_Unmapped
+     (Page     : Rose.Objects.Page_Object_Id;
+      Physical : Rose.Addresses.Physical_Page_Address;
+      Added    : out Boolean);
+   --  Cache Physical, which holds the store page Page and which nothing
+   --  maps yet: a page read ahead of a fault (#1835). It takes only an
+   --  entry that is free, and never makes another page give way, so that
+   --  a page that may never be used doesn't push out one that was. Added
+   --  is False if no entry is free; the caller then frees Physical.
+
+   function Free_Entries return Natural;
+   --  How many pages Add_Unmapped can take now.
+
    procedure Acquire (Physical : Rose.Addresses.Physical_Page_Address);
    --  Count one more mapping of the cached page Physical.
 

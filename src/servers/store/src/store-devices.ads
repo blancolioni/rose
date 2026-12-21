@@ -156,6 +156,18 @@ package Store.Devices is
       Page : in     Rose.Objects.Object_Id;
       Data :    out System.Storage_Elements.Storage_Array);
 
+   procedure Get_Pages
+     (Id    : in     Rose.Objects.Capability_Identifier;
+      Page  : in     Rose.Objects.Object_Id;
+      Count : in     Natural;
+      Data  :    out System.Storage_Elements.Storage_Array);
+   --  As Count calls of Get, one page after another in Data, with the
+   --  pages that are next to each other on a device read in one request
+   --  (#1835). Count is at most Max_Get_Pages.
+
+   Max_Get_Pages : constant := 16;
+   --  64 KiB, the largest block that Storage.Block_Array reads at once
+
    procedure Put
      (Id   : in     Rose.Objects.Capability_Identifier;
       Page : in     Rose.Objects.Object_Id;

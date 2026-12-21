@@ -88,6 +88,8 @@ package body Mem.Page_Cache is
 
    Free_List   : Entry_Index := 0;
    --  Entries given back, linked by Next_Page
+   Free_Count  : Natural := 0;
+   --  How many entries Free_List has
    Never_Used  : Entry_Index := 1;
    --  The first entry that has never been used, or zero when all have
 
@@ -122,6 +124,17 @@ package body Mem.Page_Cache is
    procedure Remove (Index : Positive);
    --  Take entry Index out of the cache, and give it back.
 
+   function Take_Free return Entry_Index;
+   --  An entry that is free, from those given back or else one that has
+   --  never been used, or zero if there is none.
+
+   procedure Insert
+     (Index    : Positive;
+      Page     : Rose.Objects.Page_Object_Id;
+      Physical : Rose.Addresses.Physical_Page_Address;
+      Mappings : Natural);
+   --  Use the free entry Index for Physical, which holds Page.
+
    -------------
    -- Acquire --
    -------------
@@ -146,37 +159,38 @@ package body Mem.Page_Cache is
       Physical : Rose.Addresses.Physical_Page_Address;
       Replaced : out Rose.Addresses.Physical_Page_Address)
    is
-      Index : Entry_Index;
+      Index : Entry_Index := Take_Free;
    begin
       Replaced := 0;
 
-      if Free_List /= 0 then
-         Index := Free_List;
-         Free_List := Cache (Index).Next_Page;
-      elsif Never_Used /= 0 and then Never_Used <= Last_Entry then
-         Index := Never_Used;
-         Never_Used :=
-           (if Never_Used = Last_Entry then 0 else Never_Used + 1);
-      elsif Oldest /= 0 then
+      if Index = 0 and then Oldest /= 0 then
          Replaced := Cache (Oldest).Physical;
          Remove (Oldest);
-         Index := Free_List;
-         Free_List := Cache (Index).Next_Page;
-      else
-         return;
+         Index := Take_Free;
       end if;
 
-      Cache (Index) := (Used      => True,
-                        Page      => Page,
-                        Physical  => Physical,
-                        Mappings  => 1,
-                        Next_Page => By_Page (Page_Bucket (Page)),
-                        Next_Phys => By_Physical (Physical_Bucket (Physical)),
-                        Older     => 0,
-                        Newer     => 0);
-      By_Page (Page_Bucket (Page)) := Index;
-      By_Physical (Physical_Bucket (Physical)) := Index;
+      if Index /= 0 then
+         Insert (Index, Page, Physical, Mappings => 1);
+      end if;
    end Add;
+
+   ------------------
+   -- Add_Unmapped --
+   ------------------
+
+   procedure Add_Unmapped
+     (Page     : Rose.Objects.Page_Object_Id;
+      Physical : Rose.Addresses.Physical_Page_Address;
+      Added    : out Boolean)
+   is
+      Index : constant Entry_Index := Take_Free;
+   begin
+      Added := Index /= 0;
+      if Added then
+         Insert (Index, Page, Physical, Mappings => 0);
+         Append_Unmapped (Index);
+      end if;
+   end Add_Unmapped;
 
    ---------------------
    -- Append_Unmapped --
@@ -270,6 +284,17 @@ package body Mem.Page_Cache is
       end loop;
    end Forget_Range;
 
+   ------------------
+   -- Free_Entries --
+   ------------------
+
+   function Free_Entries return Natural is
+   begin
+      return Free_Count
+        + (if Never_Used = 0 or else Never_Used > Last_Entry then 0
+           else Last_Entry - Never_Used + 1);
+   end Free_Entries;
+
    --------------
    -- Index_Of --
    --------------
@@ -338,6 +363,29 @@ package body Mem.Page_Cache is
       Rose.Console_IO.Put (Bucket_Count);
       Rose.Console_IO.Put_Line (" buckets");
    end Initialize;
+
+   ------------
+   -- Insert --
+   ------------
+
+   procedure Insert
+     (Index    : Positive;
+      Page     : Rose.Objects.Page_Object_Id;
+      Physical : Rose.Addresses.Physical_Page_Address;
+      Mappings : Natural)
+   is
+   begin
+      Cache (Index) := (Used      => True,
+                        Page      => Page,
+                        Physical  => Physical,
+                        Mappings  => Mappings,
+                        Next_Page => By_Page (Page_Bucket (Page)),
+                        Next_Phys => By_Physical (Physical_Bucket (Physical)),
+                        Older     => 0,
+                        Newer     => 0);
+      By_Page (Page_Bucket (Page)) := Index;
+      By_Physical (Physical_Bucket (Physical)) := Index;
+   end Insert;
 
    ---------------------
    -- Is_Last_Mapping --
@@ -442,6 +490,7 @@ package body Mem.Page_Cache is
       Item.Next_Phys := 0;
       Item.Next_Page := Free_List;
       Free_List := Index;
+      Free_Count := Free_Count + 1;
    end Remove;
 
    ---------------------
@@ -464,5 +513,24 @@ package body Mem.Page_Cache is
       Item.Older := 0;
       Item.Newer := 0;
    end Remove_Unmapped;
+
+   ---------------
+   -- Take_Free --
+   ---------------
+
+   function Take_Free return Entry_Index is
+      Index : Entry_Index := 0;
+   begin
+      if Free_List /= 0 then
+         Index := Free_List;
+         Free_List := Cache (Index).Next_Page;
+         Free_Count := Free_Count - 1;
+      elsif Never_Used /= 0 and then Never_Used <= Last_Entry then
+         Index := Never_Used;
+         Never_Used :=
+           (if Never_Used = Last_Entry then 0 else Never_Used + 1);
+      end if;
+      return Index;
+   end Take_Free;
 
 end Mem.Page_Cache;

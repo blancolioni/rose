@@ -127,8 +127,18 @@ package body Store.Devices is
    --  The backing store that holds Page, or zero.
 
    procedure Read_Device
-     (Page : Device_Page;
-      Data : out System.Storage_Elements.Storage_Array);
+     (Page  : Device_Page;
+      Data  : out System.Storage_Elements.Storage_Array;
+      Count : Positive := 1);
+   --  Read Count pages from Page, which must be on one backing store, in
+   --  one request.
+
+   Read_Buffer_Bytes : constant := Max_Get_Pages * Rose.Limits.Page_Size;
+   Read_Buffer : System.Storage_Elements.Storage_Array
+     (1 .. Read_Buffer_Bytes)
+     with Alignment => Rose.Limits.Page_Size;
+   --  Where Read_Device reads more than one page, which Get_Pages then
+   --  copies to the caller's buffer (#1835).
 
    procedure Write_Device
      (Page : Device_Page;
@@ -1564,6 +1574,90 @@ package body Store.Devices is
 
    end Get;
 
+   ---------------
+   -- Get_Pages --
+   ---------------
+
+   procedure Get_Pages
+     (Id    : in     Rose.Objects.Capability_Identifier;
+      Page  : in     Rose.Objects.Object_Id;
+      Count : in     Natural;
+      Data  :    out System.Storage_Elements.Storage_Array)
+   is
+      use System.Storage_Elements;
+      Region_Index : constant Natural := Region_Slot (Id);
+      Page_Bytes   : constant Storage_Count := Rose.Limits.Page_Size;
+   begin
+      if Region_Index not in 1 .. Region_Count
+        or else Count not in 1 .. Max_Get_Pages
+        or else Data'Length < Storage_Count (Count) * Page_Bytes
+        or else Page < Regions (Region_Index).Base
+        or else Page + Rose.Objects.Object_Id (Count)
+                  > Regions (Region_Index).Bound
+      then
+         Rose.Console_IO.Put ("store: get pages: invalid region/pages: ");
+         Rose.Console_IO.Put (Region_Index);
+         Rose.Console_IO.Put ("/");
+         Rose.Console_IO.Put (Page);
+         Rose.Console_IO.Put ("/");
+         Rose.Console_IO.Put (Count);
+         Rose.Console_IO.New_Line;
+         Data := (others => 0);
+         return;
+      end if;
+
+      declare
+         Region    : Region_Record renames Regions (Region_Index).all;
+         Locations : array (1 .. Max_Get_Pages) of Device_Page;
+         Success   : Boolean;
+         First     : Positive := 1;
+      begin
+         for I in 1 .. Count loop
+            Tree.Find (Key_Of (Page + Rose.Objects.Object_Id (I - 1)),
+                       Locations (I), Success);
+            if not Success then
+               Rose.Console_IO.Put_Line
+                 ("store: get pages: no space to read the block map");
+            end if;
+         end loop;
+
+         --  Each run of pages that are next to each other on one device
+         --  is one request. A page with no space is zeroes, as for Get.
+
+         while First <= Count loop
+            declare
+               Last : Positive := First;
+               Base : constant Storage_Offset :=
+                        Data'First + Storage_Offset (First - 1) * Page_Bytes;
+            begin
+               if Locations (First) = No_Page then
+                  Data (Base .. Base + Page_Bytes - 1) := (others => 0);
+                  Region.Zero_Reads := Region.Zero_Reads + 1;
+               else
+                  while Last < Count
+                    and then Locations (Last + 1) /= No_Page
+                    and then Locations (Last + 1) = Locations (Last) + 1
+                    and then Store_Of (Locations (Last + 1))
+                               = Store_Of (Locations (First))
+                  loop
+                     Last := Last + 1;
+                  end loop;
+
+                  Read_Device
+                    (Locations (First),
+                     Data (Base
+                           .. Base
+                              + Storage_Offset (Last - First + 1) * Page_Bytes
+                              - 1),
+                     Count => Last - First + 1);
+                  Region.Reads := Region.Reads + (Last - First + 1);
+               end if;
+               First := Last + 1;
+            end;
+         end loop;
+      end;
+   end Get_Pages;
+
    ----------------------
    -- Get_Process_Bank --
    ----------------------
@@ -2306,11 +2400,45 @@ package body Store.Devices is
    -----------------
 
    procedure Read_Device
-     (Page : Device_Page;
-      Data : out System.Storage_Elements.Storage_Array)
+     (Page  : Device_Page;
+      Data  : out System.Storage_Elements.Storage_Array;
+      Count : Positive := 1)
    is
       Store : constant Natural := Store_Of (Page);
       Start : constant Natural := Rose.Trace.Ticks;
+
+      procedure Read_Pages
+        (This    : in out Backing_Store_Record;
+         Success : out Boolean);
+      --  Read Count pages into Read_Buffer in one call, which lends the
+      --  device that buffer: the store's invocation buffer is a page,
+      --  and a generated call would zero a larger one every time.
+
+      ----------------
+      -- Read_Pages --
+      ----------------
+
+      procedure Read_Pages
+        (This    : in out Backing_Store_Record;
+         Success : out Boolean)
+      is
+         use System.Storage_Elements;
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Params,
+            Rose.Interfaces.Storage.Block_Array.Client.Get_Read_Blocks_Cap
+              (This.Client));
+         Rose.System_Calls.Send_Word
+           (Params, Rose.Words.Word_64 (Page - This.First));
+         Rose.System_Calls.Send_Word (Params, Count);
+         Rose.System_Calls.Send_Buffer
+           (Params, Storage_Count (Count) * Rose.Limits.Page_Size,
+            Read_Buffer'Address, Writable => True);
+         Rose.System_Calls.Invoke_Capability (Params);
+         Success := not Params.Control.Flags (Rose.Invocation.Error);
+      end Read_Pages;
+
    begin
       if Store = 0 then
          Rose.Console_IO.Put ("store: no backing store has page ");
@@ -2323,12 +2451,50 @@ package body Store.Devices is
       declare
          This : Backing_Store_Record renames Backing_Stores (Store);
       begin
-         Rose.Interfaces.Storage.Block_Array.Client.Read_Blocks
-           (Item   => This.Client,
-            Start  => Rose.Interfaces.Storage.Block_Array.Block_Address_Type
-              (Page - This.First),
-            Count  => 1,
-            Blocks => Data);
+         if Count = 1 then
+            Rose.Interfaces.Storage.Block_Array.Client.Read_Blocks
+              (Item   => This.Client,
+               Start  =>
+                 Rose.Interfaces.Storage.Block_Array.Block_Address_Type
+                   (Page - This.First),
+               Count  => Count,
+               Blocks => Data);
+         else
+            declare
+               use System.Storage_Elements;
+               Bytes   : constant Storage_Count :=
+                           Storage_Count (Count) * Rose.Limits.Page_Size;
+               Success : Boolean;
+            begin
+               Read_Pages (This, Success);
+               if Success then
+                  Data (Data'First .. Data'First + Bytes - 1) :=
+                    Read_Buffer (1 .. Bytes);
+               else
+
+                  --  A page at a time, as before #1835, so that a
+                  --  failure is handled as it always was.
+
+                  for I in 1 .. Count loop
+                     Rose.Interfaces.Storage.Block_Array.Client.Read_Blocks
+                       (Item   => This.Client,
+                        Start  =>
+                          Rose.Interfaces.Storage.Block_Array
+                            .Block_Address_Type
+                              (Page + Device_Page (I - 1) - This.First),
+                        Count  => 1,
+                        Blocks =>
+                          Data (Data'First
+                                + Storage_Offset (I - 1)
+                                  * Rose.Limits.Page_Size
+                                .. Data'First
+                                   + Storage_Offset (I)
+                                     * Rose.Limits.Page_Size
+                                   - 1));
+                  end loop;
+               end if;
+            end;
+         end if;
          This.Reads := This.Reads + 1;
          This.Read_Ticks := This.Read_Ticks + (Rose.Trace.Ticks - Start);
       end;
