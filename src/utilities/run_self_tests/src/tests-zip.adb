@@ -59,6 +59,12 @@ package body Tests.Zip is
    function Run (Bank : Rose.Capabilities.Capability) return Boolean;
    --  The test, with its processes in Bank.
 
+   procedure Write_Archive
+     (File : in out Writable_File_Class;
+      Data : Stream_Element_Array);
+   --  Replace File's bytes with Data, a piece at a time, since a write
+   --  carries no more than the invocation buffer.
+
    function Fail (Message : String) return Boolean;
    --  Put Message, and return False.
 
@@ -297,7 +303,7 @@ package body Tests.Zip is
 
          --  The archive's root.
 
-         Tests.Files.Rewrite (File, Tests.Zip_Data.Good);
+         Write_Archive (File, Tests.Zip_Data.Good);
          if Archive.Size /= Tests.Zip_Data.Good'Length
            or else Archive.Entry_Count /= 5
            or else Archive.Entry_Name (1) /= "docs"
@@ -427,7 +433,7 @@ package body Tests.Zip is
          --  Bytes that aren't an archive: the tree fails, and the bytes
          --  work.
 
-         Tests.Files.Rewrite (File, Tests.Zip_Data.Bad);
+         Write_Archive (File, Tests.Zip_Data.Bad);
          if not Tree_Fails (Archive)
            or else Archive.Size /= Tests.Zip_Data.Bad'Length
          then
@@ -437,7 +443,7 @@ package body Tests.Zip is
          --  The archive again: the tree is back, and what was given out
          --  from the old one fails.
 
-         Tests.Files.Rewrite (File, Tests.Zip_Data.Good);
+         Write_Archive (File, Tests.Zip_Data.Good);
          if Archive.Entry_Count /= 5 then
             return Fail (": a rewritten archive has no tree");
          end if;
@@ -475,6 +481,31 @@ package body Tests.Zip is
       when Rose.Interfaces.Objects.Invocation_Error =>
          return True;
    end Tree_Fails;
+
+   -------------------
+   -- Write_Archive --
+   -------------------
+
+   procedure Write_Archive
+     (File : in out Writable_File_Class;
+      Data : Stream_Element_Array)
+   is
+      Piece : constant Stream_Element_Offset := 1024;
+      First : Stream_Element_Offset := Data'First;
+   begin
+      Tests.Files.Rewrite
+        (File,
+         Data (First .. Stream_Element_Offset'Min (Data'Last,
+                                                   First + Piece - 1)));
+      First := First + Piece;
+      while First <= Data'Last loop
+         Tests.Files.Append
+           (File,
+            Data (First .. Stream_Element_Offset'Min (Data'Last,
+                                                      First + Piece - 1)));
+         First := First + Piece;
+      end loop;
+   end Write_Archive;
 
    --------------
    -- Zip_Test --
