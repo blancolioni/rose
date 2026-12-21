@@ -509,6 +509,8 @@ package body Restore.Checkpoints is
       Record_Pages    : Natural;
       Record_Count    : Natural;
       Next_Object_Id  : Rose.Objects.Object_Id;
+      Table_Version   : Rose.Words.Word_32;
+      Saved_Tick      : Rose.Words.Word_64;
       Shared_Pages    : Natural := 0;
       Buffer_Pages    : Natural := 0;
    begin
@@ -544,6 +546,8 @@ package body Restore.Checkpoints is
       Next_Object_Id := Rose.Objects.Object_Id (Kernel_Header.Next_Object_Id);
       Record_Pages := Natural (Kernel_Header.Record_Page_Count);
       Record_Count := Natural (Kernel_Header.Record_Count);
+      Table_Version := Kernel_Header.Version;
+      Saved_Tick := Kernel_Header.Saved_Tick;
 
       --  The table of restored processes is in the heap, with room for
       --  the checkpoint's processes, and each entry's table of the memory
@@ -756,6 +760,19 @@ package body Restore.Checkpoints is
                     (Storage_Offset (C) * Page_Size + 1
                      .. Storage_Offset (C + 1) * Page_Size) := Page;
                end loop;
+
+               --  The kernel takes the process's age at the checkpoint,
+               --  as zero minus Created_Tick (Restore_Process). Version
+               --  16, of 0.5, saved the age itself (#1951).
+
+               declare
+                  Age : constant Rose.Words.Word_64 :=
+                          (if Table_Version = 16
+                           then Process_Item.Created_Tick
+                           else Saved_Tick - Process_Item.Created_Tick);
+               begin
+                  Process_Item.Created_Tick := 0 - Age;
+               end;
 
                Rose.System_Calls.Initialize_Send (Params, Restore_Process_Cap);
                Rose.System_Calls.Send_Object_Id (Params, Next_Object_Id);

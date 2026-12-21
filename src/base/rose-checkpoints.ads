@@ -39,7 +39,8 @@ package Rose.Checkpoints is
    --  sends the interrupt to.
 
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
-   Kernel_Table_Version : constant := 16;
+   Kernel_Table_Version        : constant := 17;
+   Oldest_Kernel_Table_Version : constant := 16;
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
    --  of a capability's header, version 6 the derivation records
@@ -54,7 +55,15 @@ package Rose.Checkpoints is
    --  layout: 0.4.0 wrote version 13, and 0.4.1 refuses its checkpoints
    --  (ADR 0031, section 8; #1138), version 15 a table of 128
    --  endpoints in each process (#1199), and version 16 32 saved shared
-   --  slots in each process (#1910).
+   --  slots in each process (#1910), and version 17 each process's
+   --  creation tick in place of its age, with the tick of the
+   --  checkpoint in the header, so that a process record changes only
+   --  when the process does (#1951).
+
+   --  Restore reads versions Oldest_Kernel_Table_Version to
+   --  Kernel_Table_Version: those of the bridge release, 0.5.N, and
+   --  of this series (ADR 0031, section 7). It converts a version 16
+   --  process record as it loads it (Restore.Checkpoints).
 
    Architecture_I686   : constant := 3;
    Architecture_X86_64 : constant := 62;
@@ -95,7 +104,8 @@ package Rose.Checkpoints is
      with Pack, Size => Max_Saved_Interrupts * 128;
 
    Kernel_Header_Bytes : constant :=
-                           40 + Max_Saved_Interrupts * 16 + 16 + 4;
+                           40 + Max_Saved_Interrupts * 16 + 16 + 4
+                           + 4 + 8;
 
    type Kernel_Table_Header is
       record
@@ -130,6 +140,12 @@ package Rose.Checkpoints is
          --  The architecture the checkpoint was written for. A
          --  checkpoint written before it was added has zero here, and
          --  was written for i686 (Written_For).
+         Unused          : Rose.Words.Word_32 := 0;
+         Saved_Tick      : Rose.Words.Word_64 := 0;
+         --  The kernel's tick when it wrote the tables. Each process
+         --  record has the tick it was created at, in the same count, so
+         --  its age at the checkpoint is Saved_Tick - Created_Tick.
+         --  Version 16 has zero here.
          Reserved        : System.Storage_Elements.Storage_Array
                              (1 .. Rose.Limits.Page_Size
                                   - Kernel_Header_Bytes) :=
@@ -322,12 +338,17 @@ package Rose.Checkpoints is
          CPU_Ticks        : Rose.Words.Word_64 := 0;
          Invocations      : Rose.Words.Word_64 := 0;
          Received         : Rose.Words.Word_64 := 0;
-         Age_Ticks        : Rose.Words.Word_64 := 0;
+         Created_Tick     : Rose.Words.Word_64 := 0;
          Faults           : Rose.Words.Word_64 := 0;
-         --  The process's counters (ADR 0054, section 4). Age_Ticks is
-         --  the ticks from its creation to the checkpoint, so that its
-         --  age carries on after a restore. A record saved before they
-         --  were added has zeros here, and the counts start again.
+         --  The process's counters (ADR 0054, section 4). Created_Tick is
+         --  the tick it was created at, which doesn't change from one
+         --  checkpoint to the next (#1951); its age at the checkpoint is
+         --  the header's Saved_Tick - Created_Tick. Version 16 has the age
+         --  here instead. Restore_Process takes the age as zero minus this
+         --  field, which Restore.Checkpoints sets for either version, so
+         --  that the age carries on after a restore. A record saved before
+         --  the counters were added has zeros here, and the counts start
+         --  again.
          Handled_Signals  : Rose.Words.Word_32 := 0;
          --  Bit N is set if the process handles the named signal N
          --  (Rose.Signals, #1075). A record saved before it was added has

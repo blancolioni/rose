@@ -345,7 +345,10 @@ package body Restore.Checkpoint_Log is
       Last_Summary := (Location => Location,
                        Version  => Kernel_Header.Version,
                        others   => <>);
-      if Kernel_Header.Version = Rose.Checkpoints.Kernel_Table_Version then
+      if Kernel_Header.Version in
+        Rose.Checkpoints.Oldest_Kernel_Table_Version
+          .. Rose.Checkpoints.Kernel_Table_Version
+      then
          Last_Summary.Interface_Major := Kernel_Header.Interface_Major;
          Last_Summary.Interface_Minor := Kernel_Header.Interface_Minor;
          Last_Summary.Interface_Level := Kernel_Header.Interface_Level;
@@ -353,7 +356,10 @@ package body Restore.Checkpoint_Log is
            Rose.Checkpoints.Written_For (Kernel_Header);
       end if;
 
-      if Kernel_Header.Version /= Rose.Checkpoints.Kernel_Table_Version then
+      if Kernel_Header.Version not in
+        Rose.Checkpoints.Oldest_Kernel_Table_Version
+          .. Rose.Checkpoints.Kernel_Table_Version
+      then
          declare
             From_0_4_0 : constant Boolean := Kernel_Header.Version = 13;
             --  Read before Refuse_Version prints: sending a line to the
@@ -880,7 +886,10 @@ package body Restore.Checkpoint_Log is
       Rose.Console_IO.Put (Natural (Last_Summary.Location));
       Rose.Console_IO.Put (": kernel tables version ");
       Rose.Console_IO.Put (Natural (Last_Summary.Version));
-      if Last_Summary.Version = Rose.Checkpoints.Kernel_Table_Version then
+      if Last_Summary.Version in
+        Rose.Checkpoints.Oldest_Kernel_Table_Version
+          .. Rose.Checkpoints.Kernel_Table_Version
+      then
          Rose.Console_IO.Put (" for ");
          Put_Architecture (Last_Summary.Architecture);
          Rose.Console_IO.Put (", interfaces ");

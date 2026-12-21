@@ -548,7 +548,9 @@ package body Rose.Kernel.Processes.Snapshot is
          P.CPU_Ticks := Item.CPU_Ticks;
          P.Invocations := Item.Invocations;
          P.Received := Item.Received;
-         P.Created_Tick := Current_Tick - Item.Age_Ticks;
+         P.Created_Tick := Current_Tick + Item.Created_Tick;
+         --  Restore.Checkpoints has set the field to minus the
+         --  process's age.
          P.Faults := Item.Faults;
          P.Handled_Signals := Item.Handled_Signals;
          P.Ignored_Signals := Item.Ignored_Signals;
@@ -1121,7 +1123,7 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.CPU_Ticks := P.CPU_Ticks;
       Item.Invocations := P.Invocations;
       Item.Received := P.Received;
-      Item.Age_Ticks := Current_Tick - P.Created_Tick;
+      Item.Created_Tick := P.Created_Tick;
       Item.Faults := P.Faults;
       Item.Handled_Signals := P.Handled_Signals;
       Item.Ignored_Signals := P.Ignored_Signals;
@@ -1305,6 +1307,7 @@ package body Rose.Kernel.Processes.Snapshot is
          Header.Interface_Level := Rose.Interface_Level.Level;
          Header.Interface_Hash := Rose.Interface_Level.Hash;
          Header.Architecture := Rose.Checkpoints.This_Architecture;
+         Header.Saved_Tick := Current_Tick;
          Rose.Kernel.Interrupts.Iterate_Cap_Handlers (Save_Interrupt'Access);
          if not Success then
             Page_Count := 0;
