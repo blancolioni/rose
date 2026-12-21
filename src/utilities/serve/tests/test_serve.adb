@@ -6,6 +6,8 @@ with Http.Messages;
 with Http.Requests;              use Http.Requests;
 with Http.Responses;
 
+with Rose.Version;
+
 procedure Test_Serve is
 
    --  The tests of serve's HTTP code (#1441), run on the host. Each check
@@ -198,13 +200,16 @@ procedure Test_Serve is
              = "HTTP/1.1 200 OK" & CRLF
                & "Content-Type: text/plain" & CRLF
                & "Content-Length: 12" & CRLF
-               & "Connection: close" & CRLF & CRLF);
+               & "Connection: close" & CRLF
+               & "Server: Rose/" & Rose.Version.Version_String
+               & " (" & Rose.Version.Version_Name & ")" & CRLF & CRLF);
       Check ("head with fields",
              Head (405, "text/html", 0, Field ("Allow", "GET, HEAD"))
              = "HTTP/1.1 405 Method Not Allowed" & CRLF
                & "Content-Type: text/html" & CRLF
                & "Content-Length: 0" & CRLF
                & "Connection: close" & CRLF
+               & "Server: " & Server & CRLF
                & "Allow: GET, HEAD" & CRLF & CRLF);
       Check ("reason 404", Reason (404) = "Not Found");
       Check ("error page escapes",

@@ -156,6 +156,7 @@ package body Http.Responses is
         & Field ("Content-Length",
                  Length_Image (Length_Image'First + 1 .. Length_Image'Last))
         & Field ("Connection", "close")
+        & Field ("Server", Server)
         & Fields
         & CRLF;
    end Head;

@@ -120,6 +120,9 @@ package body Serve_Status is
       procedure Add_Process (Process : Rose.Objects.Object_Id);
       --  Add a row for Process. Raises Invocation_Error if it has ended.
 
+      procedure Add_Columns;
+      --  Add what the columns of the table of processes mean (#1842).
+
       procedure Add_Processes;
       --  Add the table of the processes that Observer sees.
 
@@ -138,6 +141,43 @@ package body Serve_Status is
          Append (Text, Line);
          Append (Text, NL);
       end Add;
+
+      -----------------
+      -- Add_Columns --
+      -----------------
+
+      procedure Add_Columns is
+
+         procedure Column (Name, Meaning : String);
+         --  Add the column Name, and what it means.
+
+         ------------
+         -- Column --
+         ------------
+
+         procedure Column (Name, Meaning : String) is
+         begin
+            Add ("<dt>" & Name & "</dt><dd>" & Meaning & "</dd>");
+         end Column;
+
+      begin
+         Add ("<h3>What the columns mean</h3>");
+         Add ("<dl>");
+         Column ("Name", "The process's name.");
+         Column ("State",
+                 "What it is doing now: running; ready, waiting for the"
+                 & " processor; receiving, waiting for a message; calling,"
+                 & " waiting for a reply; paging, waiting for a page of"
+                 & " its memory from storage; or starting, interrupted,"
+                 & " faulted or killed.");
+         Column ("CPU", "The processor time it has used.");
+         Column ("Age", "How long ago it started.");
+         Column ("Memory", "The memory it has in use now.");
+         Column ("Calls", "The calls and messages it has sent.");
+         Column ("Received", "The messages it has received.");
+         Add ("</dl>");
+         Add ("<p>At most " & Image (Max_Rows) & " processes are listed.</p>");
+      end Add_Columns;
 
       -----------------
       -- Add_Process --
@@ -300,6 +340,8 @@ package body Serve_Status is
       Add ("<meta name=""viewport"""
            & " content=""width=device-width, initial-scale=1"">");
       Add ("<title>Rose: live status</title>");
+      Add ("<link rel=""icon"" href=""favicon.svg"" "
+           & "type=""image/svg+xml"">");
       Add ("<style>");
       Add ("body { font-family: sans-serif; max-width: 52em;"
            & " margin: 2em auto; padding: 0 1em; }");
@@ -308,6 +350,7 @@ package body Serve_Status is
            & " vertical-align: top; }");
       Add (".n { text-align: right; font-variant-numeric: tabular-nums; }");
       Add ("tr:nth-child(even) td { background: #f2f2f2; }");
+      Add ("dt { font-weight: bold; } dd { margin: 0 0 0.4em 1.5em; }");
       Add ("</style></head><body>");
       Add ("<h1>Rose: live status</h1>");
       Add ("<p>" & Http.Responses.Escape (Rose.Version.Full_Name)
@@ -319,6 +362,7 @@ package body Serve_Status is
       Add ("<h2>Processes</h2>");
       Add ("<p>The processes of the user that runs serve.</p>");
       Add_Processes;
+      Add_Columns;
       Add ("<p><a href=""./"">Home</a></p>");
       Add ("</body></html>");
       return To_String (Text);
