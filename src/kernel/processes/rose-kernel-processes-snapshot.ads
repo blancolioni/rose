@@ -34,7 +34,10 @@ package Rose.Kernel.Processes.Snapshot is
    --  Resume_Restored_Process, which decides what happens to a call
    --  that it was blocked in.  Next_Object_Id is the next object id
    --  from the checkpoint's header, and new processes have ids from
-   --  there on.  Success is False if the record is not valid, its object
+   --  there on.  The record's Created_Tick is zero minus the process's
+   --  age at the checkpoint, not the tick it was saved with: the caller
+   --  converts it (Restore.Checkpoints), so that the process is as old
+   --  as it was then.  Success is False if the record is not valid, its object
    --  id is a boot module's or a live process's, or there is no free
    --  entry.
 
