@@ -299,10 +299,12 @@ package body Mem.Virtual_Map is
       --  a call to the console can wait on a fault that only mem can
       --  handle (as with the store in #914).
 
+      --  Clean pages first, then cached ones, as for Reclaim (#1834).
+
       while Natural (Mem.Physical_Map.Available_Pages) < Wanted loop
-         Mem.Page_Cache.Evict (Page, Freed);
+         Drop_Clean_Page (Page, Freed);
          if not Freed then
-            Drop_Clean_Page (Page, Freed);
+            Mem.Page_Cache.Evict (Page, Freed);
          end if;
          if Freed then
             Mem.Physical_Map.Deallocate_Page (Page);
@@ -502,15 +504,19 @@ package body Mem.Virtual_Map is
       Success       : out Boolean)
    is
    begin
-      --  Read-only pages first, then index pages: a lookup that misses
-      --  the cache of index pages costs up to two reads of the log. Then
-      --  a clean page of a process, which costs one (#973).
-      Mem.Page_Cache.Evict (Physical_Page, Success);
+      --  A clean page of a process first, chosen by the clock hand
+      --  (#973). Cached pages that nothing maps are the pages of the
+      --  commands that ran last, which run again soon: taking them first
+      --  emptied the cache at each launch once memory was short, and a
+      --  command read its pages again every time (#1834). Then index
+      --  pages, after read-only pages, since a lookup that misses the
+      --  cache of index pages costs up to two reads of the log.
+      Drop_Clean_Page (Physical_Page, Success);
       if not Success then
-         Mem.Log_Index.Evict (Physical_Page, Success);
+         Mem.Page_Cache.Evict (Physical_Page, Success);
       end if;
       if not Success then
-         Drop_Clean_Page (Physical_Page, Success);
+         Mem.Log_Index.Evict (Physical_Page, Success);
       end if;
       if not Success then
          Write_Changed_Pages (Success);
