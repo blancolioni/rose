@@ -20,11 +20,29 @@ The archives:
   streamed    written to a stream that can't seek, so every entry has a
               data descriptor after its data (general purpose flag bit 3)
 
-Then two that must fail:
+Two that DCF-Ada lists in full but can't extract every entry of, where
+each such entry must fail with Unsupported_Entry, naming why, and the
+rest must unpack as above:
+
+  methods     readme.txt compressed with bzip2 and src/main.adb with LZMA,
+              the rest deflated
+  encrypted   a stored archive with one-byte marked as encrypted (general
+              purpose flag bit 0), in its local and central headers
+
+Then those that must fail:
 
   bad-crc     a stored archive with one byte of a file's data changed,
               which dcf_extract must refuse with DCF.UNZIP.CRC_ERROR
   truncated   the deflated archive cut short, which it must refuse
+  duplicate   two entries with the same name: DCF.ZIP.DUPLICATE_NAME
+  zip64       ZIP64 archives, which aren't read yet (#1944), must be
+              refused with DCF.ZIP.ZIP64_ARCHIVE, and never misread:
+              zipfile's force_zip64, seekable (only the local headers are
+              ZIP64) and streamed, and Info-ZIP reading a pipe, which marks
+              even a small archive as ZIP64 (skipped without zip)
+
+The tree has readme.txt and README.TXT, since names are compared with
+their case (Load's Case_Sensitive).
 
 A directory is removed when its archive passes, and the whole test
 directory when everything passes.
@@ -35,9 +53,11 @@ import io
 import os
 import random
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
+import warnings
 import zipfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -75,6 +95,7 @@ def make_tree(root):
         "empty": b"",
         "one-byte": b"x",
         "readme.txt": text(5000),
+        "README.TXT": text(700),
         "src/main.adb": text(20000),
         "src/nested/deep/leaf.txt": text(300),
         "data/random.bin": rng.randbytes(200 * 1024),
@@ -132,14 +153,38 @@ def pack_streamed(target, files, directories):
 
 
 def extract(archive, directory):
+    """Exit status, the UNSUPPORTED messages, and standard error."""
     os.makedirs(directory)
     try:
         run = subprocess.run([EXTRACT, archive, directory],
                              capture_output=True, text=True,
                              timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
-        return None, "timed out after %d s" % TIMEOUT
-    return run.returncode, run.stderr.strip()
+        return None, [], "timed out after %d s" % TIMEOUT
+    unsupported = [line[len("UNSUPPORTED "):]
+                   for line in run.stdout.splitlines()
+                   if line.startswith("UNSUPPORTED ")]
+    return run.returncode, unsupported, run.stderr.strip()
+
+
+def set_flag(data, name, bit):
+    """Set general purpose flag bit in name's local and central headers."""
+    data = bytearray(data)
+    encoded = name.encode()
+    for signature, flag_at, name_length_at, name_at in (
+            (b"PK\x03\x04", 6, 26, 30), (b"PK\x01\x02", 8, 28, 46)):
+        start = 0
+        while True:
+            at = data.find(signature, start)
+            if at < 0:
+                raise ValueError("no header for " + name)
+            length = struct.unpack_from("<H", data, at + name_length_at)[0]
+            if data[at + name_at:at + name_at + length] == encoded:
+                flags = struct.unpack_from("<H", data, at + flag_at)[0]
+                struct.pack_into("<H", data, at + flag_at, flags | 1 << bit)
+                break
+            start = at + 4
+    return bytes(data)
 
 
 def compare(tree, directory, files, directories):
@@ -170,21 +215,32 @@ def compare(tree, directory, files, directories):
     return None
 
 
-def check_good(work, tree, name, archive, files, directories):
+def check_good(work, tree, name, archive, files, directories,
+               unsupported=()):
+    """Unpacks, with exactly the entries in unsupported refused."""
     directory = os.path.join(work, name)
-    status, message = extract(archive, directory)
+    status, refused, message = extract(archive, directory)
     if status != 0:
         report(False, name, message or "exit status %s" % status)
         return
+    if sorted(refused) != sorted(unsupported):
+        report(False, name, "refused %s, expected %s"
+               % (sorted(refused), sorted(unsupported)))
+        return
+    skipped = {entry.split(":")[0] for entry in unsupported}
+    files = [(n, p) for n, p in files if n not in skipped]
     problem = compare(tree, directory, files, directories)
-    report(problem is None, name, problem or "")
     if problem is None:
+        report(True, name, "refused " + "; ".join(sorted(unsupported))
+               if unsupported else "")
         shutil.rmtree(directory)
+    else:
+        report(False, name, problem)
 
 
 def check_bad(work, name, archive, expected):
     directory = os.path.join(work, name)
-    status, message = extract(archive, directory)
+    status, _, message = extract(archive, directory)
     if status is None:
         report(False, name, message)
     elif status == 0:
@@ -224,6 +280,25 @@ def main():
     for name in ("stored", "deflated", "levels", "streamed"):
         check_good(work, tree, name, archive(name), files, directories)
 
+    methods = {"readme.txt": zipfile.ZIP_BZIP2,
+               "src/main.adb": zipfile.ZIP_LZMA}
+    with zipfile.ZipFile(archive("methods"), "w") as z:
+        for d in directories:
+            z.writestr(zipfile.ZipInfo(d), b"")
+        for name, path in files:
+            z.write(path, name,
+                    compress_type=methods.get(name, zipfile.ZIP_DEFLATED))
+    check_good(work, tree, "methods", archive("methods"), files, directories,
+               unsupported=["readme.txt: compressed with bzip2",
+                            "src/main.adb: compressed with LZMA"])
+
+    with open(archive("stored"), "rb") as f:
+        data = set_flag(f.read(), "one-byte", 0)
+    with open(archive("encrypted"), "wb") as f:
+        f.write(data)
+    check_good(work, tree, "encrypted", archive("encrypted"), files,
+               directories, unsupported=["one-byte: encrypted"])
+
     # One byte of readme.txt's data changed, in the stored archive, where
     # the data is the file's own bytes and nothing else depends on it.
     with open(archive("stored"), "rb") as f:
@@ -241,6 +316,43 @@ def main():
     with open(archive("truncated"), "wb") as f:
         f.write(data[:len(data) // 2])
     check_bad(work, "truncated", archive("truncated"), None)
+
+    with zipfile.ZipFile(archive("duplicate"), "w") as z:
+        z.writestr("twice.txt", b"first\n")
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            z.writestr("twice.txt", b"second\n")
+    check_bad(work, "duplicate", archive("duplicate"), "DUPLICATE_NAME")
+
+    small = [(name, path) for name, path in files
+             if os.path.getsize(path) < 100000]
+    with zipfile.ZipFile(archive("zip64-forced"), "w",
+                         zipfile.ZIP_DEFLATED) as z:
+        for name, path in small:
+            with open(path, "rb") as f, \
+                    z.open(name, "w", force_zip64=True) as entry:
+                entry.write(f.read())
+    check_bad(work, "zip64-forced", archive("zip64-forced"),
+              "ZIP64_ARCHIVE")
+
+    with open(archive("zip64-streamed"), "wb") as out:
+        with zipfile.ZipFile(Unseekable(out), "w",
+                             compression=zipfile.ZIP_DEFLATED) as z:
+            for name, path in small:
+                with open(path, "rb") as f, \
+                        z.open(name, "w", force_zip64=True) as entry:
+                    entry.write(f.read())
+    check_bad(work, "zip64-streamed", archive("zip64-streamed"),
+              "ZIP64_ARCHIVE")
+
+    if shutil.which("zip"):
+        with open(os.path.join(tree, "readme.txt"), "rb") as f, \
+                open(archive("zip64-pipe"), "wb") as out:
+            subprocess.run(["zip", "-q", "-", "-"], stdin=f, stdout=out,
+                           check=True)
+        check_bad(work, "zip64-pipe", archive("zip64-pipe"), "ZIP64_ARCHIVE")
+    else:
+        print("SKIP dcf: zip64-pipe: no zip command")
 
     if failures == 0:
         shutil.rmtree(work)
