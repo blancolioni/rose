@@ -2,9 +2,12 @@
 --
 --  Unpack every entry of the zip file ARCHIVE into DIRECTORY with DCF-Ada,
 --  checking each entry's CRC-32, for scripts/test-dcf (#1932). An entry
---  whose name ends in / is made as a directory. On any failure, write the
---  exception's name and message to standard error and exit with 1; with
---  the wrong arguments, exit with 2.
+--  whose name ends in / is made as a directory. An entry that DCF-Ada
+--  lists but can't extract, such as one compressed with bzip2, isn't
+--  written: extracting it must raise Unsupported_Entry, and its message is
+--  written to standard output as "UNSUPPORTED message". On any other
+--  failure, write the exception's name and message to standard error and
+--  exit with 1; with the wrong arguments, exit with 2.
 
 with Ada.Command_Line;
 with Ada.Directories;
@@ -20,7 +23,36 @@ procedure DCF_Extract is
 
    use Ada.Command_Line;
 
+   --  A stream that discards what is written to it, for the entries that
+   --  must fail to extract.
+
+   type Discard_Stream is new Ada.Streams.Root_Stream_Type with null record;
+
+   overriding procedure Read
+     (Stream : in out Discard_Stream;
+      Item   :    out Ada.Streams.Stream_Element_Array;
+      Last   :    out Ada.Streams.Stream_Element_Offset);
+
+   overriding procedure Write
+     (Stream : in out Discard_Stream;
+      Item   :        Ada.Streams.Stream_Element_Array) is null;
+
    procedure Extract_Archive (Archive_Name, Directory : String);
+
+   ----------
+   -- Read --
+   ----------
+
+   overriding procedure Read
+     (Stream : in out Discard_Stream;
+      Item   :    out Ada.Streams.Stream_Element_Array;
+      Last   :    out Ada.Streams.Stream_Element_Offset)
+   is
+      use type Ada.Streams.Stream_Element_Offset;
+   begin
+      Last := Item'First - 1;
+      raise Program_Error with "Discard_Stream can't be read";
+   end Read;
 
    ---------------------
    -- Extract_Archive --
@@ -42,6 +74,25 @@ procedure DCF_Extract is
          Name : constant String := File.Name;
          Path : constant String := Directory & "/" & Name;
       begin
+         if not File.Readable then
+            declare
+               Discard : Discard_Stream;
+            begin
+               DCF.Unzip.Streams.Extract
+                 (Destination      => Discard,
+                  Archive_Info     => Info,
+                  File             => File,
+                  Verify_Integrity => True);
+               raise Program_Error with
+                 Name & " isn't readable, but extracting it succeeded";
+            exception
+               when E : DCF.Zip.Unsupported_Entry =>
+                  Ada.Text_IO.Put_Line
+                    ("UNSUPPORTED " & Ada.Exceptions.Exception_Message (E));
+            end;
+            return;
+         end if;
+
          if Name'Length > 0 and then Name (Name'Last) = '/' then
             Ada.Directories.Create_Path (Path);
             return;
