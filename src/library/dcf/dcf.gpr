@@ -1,0 +1,47 @@
+with "../../../projects/arch.gpr";
+with "../../../rts/user/rose_rts.gpr";
+
+--  DCF-Ada (onox/dcf-ada, forked as blancolioni/dcf-ada), as a library
+--  for programs built with the userland run-time system: the zip kind's
+--  command and the zip viewer (ADR 0074, #1932), which read zip archives
+--  with its inflater.
+--
+--  The sources are the git submodule dcf-ada/, on its rose branch, which
+--  carries Rose's changes to upstream. Upstream's dcf.gpr uses a
+--  configuration project that Alire generates, so Rose builds the library
+--  with this project instead, and the host tests with dcf_tests.gpr.
+--
+--  The top-level Makefile's dcf-library target builds this, with
+--  ROSE_DCF_LIBRARY_BUILT=false, before the programs that import it.
+
+library project Dcf is
+
+   Build_Dir := "../../../build/" & Arch.Name & "/user/dcf";
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("dcf-ada/dcf/src");
+   for Object_Dir use Build_Dir & "/obj";
+   for Library_Dir use Build_Dir & "/lib";
+   for Library_Name use "dcf";
+   for Library_Kind use "static";
+   for Externally_Built use external ("ROSE_DCF_LIBRARY_BUILT", "true");
+
+   package Builder is
+      for Global_Configuration_Pragmas use
+        "../../../projects/user-pragmas.config";
+      for Default_Switches ("ada") use
+        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+   end Builder;
+
+   --  DCF-Ada is compiled with upstream's configuration pragmas, with
+   --  assertions, contracts and validity checks, but without its style
+   --  checks, which are upstream's concern.
+
+   package Compiler is
+      for Local_Configuration_Pragmas use "dcf-ada/dcf/gnat.adc";
+      for Default_Switches ("ada") use
+        ("-g") & Arch.Target_Switches & ("-fno-strict-aliasing", "-nostdlib", "-gnat2022",
+         "-gnata", "-gnatVa", "-gnatws", "-O2");
+   end Compiler;
+
+end Dcf;

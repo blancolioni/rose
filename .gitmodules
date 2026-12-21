@@ -14,3 +14,7 @@
 	path = src/library/raven/raven
 	url = https://github.com/blancolioni/raven.git
 	branch = main
+[submodule "src/library/dcf/dcf-ada"]
+	path = src/library/dcf/dcf-ada
+	url = https://github.com/blancolioni/dcf-ada.git
+	branch = rose
