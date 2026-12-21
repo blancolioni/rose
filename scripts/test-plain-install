@@ -5,7 +5,7 @@
 #
 # ISO is the install image, images/rose.iso by default. The test installs
 # Rose with the install media's text mode entry with the serial console,
-# the one before the test install, and checks that:
+# the third from the bottom, and checks that:
 #
 #   1. restore-install skips the programs that only the tests use, and
 #      init runs none of its tests and starts no holder;
@@ -13,6 +13,11 @@
 #      and run a command;
 #   3. net has an address from DHCP without the tests' help, after the
 #      restore, so ping reaches QEMU's gateway (#299).
+#
+# With ROSE_TEST_TEXT_ONLY set, it installs with the text-only entry with
+# the serial console, the second from the bottom, and checks as well that
+# restore-install skips the display server and the programs and files
+# that only the display uses (#1941).
 #
 # It isn't part of "make test", or of CI. It takes about five minutes,
 # exits with 0 if everything passed, and keeps the disk image and QEMU's
@@ -33,12 +38,21 @@ hold_cap_set hold_caps hold_timer swap_probe page_probe hold_pages
 hold_transient
 replaceable_test text_file_test directories_test code_point_test"
 
+# What a text-only install leaves out: display_only in the install list.
+DISPLAY_PROGRAMS="trellis window-terminal dial label button notes
+display/README rose-core-demos/notes.html"
+
 [ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
 qemu-img create -f raw "$DISK" "${ROSE_TEST_DISK_SIZE:-6G}" > /dev/null
 
-echo "Installing, without the tests"
 start_qemu -boot d -drive file="$ISO",if=ide,index=1,media=cdrom
-choose_entry_from_bottom 1
+if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+    echo "Installing, text only, without the tests"
+    choose_entry_from_bottom 2
+else
+    echo "Installing, without the tests"
+    choose_entry_from_bottom 3
+fi
 wait_for_install 400 || fail "the install did not finish"
 sleep 15
 stop_qemu
@@ -49,6 +63,18 @@ for program in $TEST_PROGRAMS; do
         "$CONSOLE" || fail "$program was installed"
 done
 echo "restore-install skipped the test programs"
+
+if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+    for program in $DISPLAY_PROGRAMS; do
+        grep -q "restore: installing: $program: skipped: text-only install" \
+            "$CONSOLE" || fail "$program was installed"
+    done
+    echo "restore-install skipped the display"
+else
+    if grep -q "skipped: text-only install" "$CONSOLE"; then
+        fail "the plain install skipped the display"
+    fi
+fi
 
 for text in "init: a test install" "running self tests" "^hold_" \
             "replace test" "exec forward test"; do

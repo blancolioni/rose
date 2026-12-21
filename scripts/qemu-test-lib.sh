@@ -440,7 +440,14 @@ install_rose () {
 
     echo "Installing"
     start_qemu -boot d -drive file="$1",if=ide,index=1,media=cdrom
-    choose_last_entry
+
+    # The test install is the last entry, and the text-only test install
+    # the one above it (#1941).
+    if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
+        choose_entry_from_bottom 1
+    else
+        choose_last_entry
+    fi
 
     # When the install is complete, the system restarts from the disk.
     # It says "install complete" on the screen first, but login can clear

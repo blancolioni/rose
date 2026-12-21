@@ -154,6 +154,11 @@ package Tests.Registry is
    type Launcher_Reference is
      not null access all Rose.Interfaces.Processes.Launch.Launch_Object'Class;
 
+   function Has_Command (Name : String) return Boolean;
+   --  True if the command registry has the program Name. A text-only
+   --  install leaves the display's programs out (#1941), and the tests
+   --  that need them are skipped.
+
    function Launcher (Name : String) return Launcher_Reference;
    --  The shared client of the Launch interface of the program Name. The
    --  registry asks the command registry for it the first time, and

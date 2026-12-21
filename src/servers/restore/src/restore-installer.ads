@@ -9,9 +9,10 @@ package Restore.Installer is
 
    type Install_Action is (Launch, Save, Copy);
    --  Copy is for a file of the library (ADR 0050), which init copies
-   --  to the same path in the library directory. Its only flag is
-   --  Test_Only, for a file that only a test install copies. Init reads
-   --  the action's position, so they keep their order.
+   --  to the same path in the library directory. Its only flags are
+   --  Test_Only, for a file that only a test install copies, and
+   --  Display_Only, for one that a text-only install leaves out. Init
+   --  reads the action's position, so they keep their order.
 
    type Install_Flag is
      (Provides_Keyboard_Interface,
@@ -36,7 +37,8 @@ package Restore.Installer is
       Provides_Network,
       Requires_Network,
       Provides_Resolver,
-      Is_Command);
+      Is_Command,
+      Display_Only);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -101,6 +103,14 @@ package Restore.Installer is
    --  in place of the one that it publishes. The update boot installs it
    --  again, so that a replaceable one is replaced with its new version
    --  (#1094). It must come after the cap set server in the list.
+
+   --  Display_Only: the program or library file is only for the display
+   --  server and the programs that draw on it, and a text-only install,
+   --  with text-only on the kernel's command line, leaves it out (#1941).
+   --  An update leaves it out of a system that has no trellis in its
+   --  command registry, which is a text-only one. A line with Test_Only
+   --  as well is installed only by a test install that isn't text-only.
+   --  It comes after init's bits, so they don't move.
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

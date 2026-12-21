@@ -410,7 +410,7 @@ A process that depends on state a checkpoint cannot hold, such as a device or th
 When a new system has been installed, \code{init} launches \code{checkpoint}.
 On a test install it then runs the tests (below). It then launches \code{auth}, asks the person installing for the first user's name and password (\issue{456}), creates that user, with a home directory (\adr{0003}), through \code{auth}, and checks that the user can log in. It then says that the system is installed, waits for enter, launches the console supervisor, \code{supervisor}, and restarts from the disk once the install's checkpoint is written (\issue{413}).
 
-A test install is one with \code{self-tests} on the kernel's command line, which only two of the install media's menu entries have (\issue{1009}): the last, in text mode, which \code{scripts/test-boot} and the other QEMU tests choose, and the one after the erasing install, which keeps the framebuffer, for \code{scripts/test-screen} (\issue{1088}).
+A test install is one with \code{self-tests} on the kernel's command line, which only three of the install media's menu entries have (\issue{1009}): the last, in text mode, which \code{scripts/test-boot} and the other QEMU tests choose, the text-only one above it (below), and the one after the erasing install, which keeps the framebuffer, for \code{scripts/test-screen} (\issue{1088}).
 
 \begin{itemize}
 \item \code{restore-install} installs the programs that only the tests use: the holders, the probes, \code{replaceable\_test} and \code{run\_self\_tests}. Any other install skips them, and an update without \code{self-tests} doesn't update them.
@@ -418,6 +418,12 @@ A test install is one with \code{self-tests} on the kernel's command line, which
 \end{itemize}
 
 Any other install does none of this, so a user's system holds no test processes, and its checkpoint none of their pages.
+
+A text-only install is one with \code{text-only} on the kernel's command line, which two of the install media's entries have, both in text mode with the serial console: one plain and one a test install (\issue{1941}).
+\code{restore-install} leaves out what the install list marks \code{display\_only}: the display server, \code{trellis}, and \code{window-terminal}, the commands that only draw on a surface, such as \code{dial} and \code{notes}, and the display's settings in the library.
+Without a framebuffer nothing launches the display server, so a text-mode system never uses them, and a smaller system needs less memory.
+On a text-only test install the self tests that need the display, which run \code{trellis} on \code{memory\_surface}, are skipped.
+The update boot leaves the display out of a system whose command registry has no \code{trellis}, so a text-only system stays text-only without a word on the update's command line.
 
 \code{supervisor} is a persistent command (\issue{526}).
 Its roles give it the console, the system caps, the command registry, the timer, the clock, the rights broker and the system directory, and its argument is \code{auth}.

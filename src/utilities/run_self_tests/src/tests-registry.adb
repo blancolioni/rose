@@ -183,6 +183,15 @@ package body Tests.Registry is
          return Rose.Capabilities.Null_Capability;
    end File_Endpoint;
 
+   -----------------
+   -- Has_Command --
+   -----------------
+
+   function Has_Command (Name : String) return Boolean is
+   begin
+      return Registry.Name_At (Registry.First_Position (Name)) = Name;
+   end Has_Command;
+
    ----------
    -- Http --
    ----------

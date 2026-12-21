@@ -17,10 +17,15 @@
 # The category library is for files, not programs (ADR 0050). Its action
 # is copy, which copies the file at the path NAME below
 # /rose/install/library to the same path in //library, read-only. Its
-# only flag is test_only, for a file that only a test install copies. The
-# update boot leaves the library as it is. A package's files are in
-# library/<package>, which has no directory called cache (ADR 0060,
-# section 2).
+# only flags are test_only, for a file that only a test install copies,
+# and display_only. The update boot leaves the library as it is. A
+# package's files are in library/<package>, which has no directory called
+# cache (ADR 0060, section 2).
+#
+# display_only marks a program or file that only the display server and
+# the programs that draw on it use. A text-only install, with text-only on
+# the kernel's command line, leaves it out, and so does the update of a
+# system that has no trellis in its command registry (#1941).
 #
 # restore-install refuses a line it can't read, and says why on the
 # console. scripts/check-install-list checks this file against the
@@ -120,21 +125,21 @@ process_probe      drivers  save    test_only
 # Saved, not launched, and only in a test install: the display server's
 # tests launch it as a stand-in for the screen (#583).
 
-memory_surface     drivers  save    test_only
+memory_surface     drivers  save    test_only display_only
 
 # Saved, not launched: the display server (ADR 0022, #583), which runs on
 # a surface it is given. The console on the screen's surface launches it
 # when Ctrl+Alt+D is typed, and the install gives that console its Launch
 # cap once it has finished (#655). The self tests run it too.
 
-trellis            drivers  save    provides_display_server
+trellis            drivers  save    provides_display_server display_only
 
 # Saved, not launched: a terminal in a window of the display server, and
 # the session that it runs, for the user signed in at the console. The
 # console launches window-terminal when Ctrl+Alt+Return is typed on the
 # display server (#586), or when the terminal command asks it to (#1270).
 
-window-terminal    drivers  save
+window-terminal    drivers  save    display_only
 session            bin      save
 terminal           bin      save
 echo               bin      save
@@ -155,11 +160,11 @@ ps                 bin      save
 inspect            bin      save
 holds              bin      save
 ping               bin      save
-dial               bin      save
-label              bin      save
+dial               bin      save    display_only
+label              bin      save    display_only
 tick               bin      save
-button             bin      save
-notes              bin      save
+button             bin      save    display_only
+notes              bin      save    display_only
 user               bin      save
 auth               bin      save
 rights             bin      save
@@ -250,32 +255,32 @@ stories/zork1.z3   library  copy
 # the console, and the console trellis. The image is built from GRUB's
 # splash. Each file and directory is a persistent process.
 
-display/README                         library  copy
-display/settings/background/colour     library  copy
-display/settings/background/placement  library  copy
-display/settings/background/image      library  copy
+display/README                         library  copy    display_only
+display/settings/background/colour     library  copy    display_only
+display/settings/background/placement  library  copy    display_only
+display/settings/background/image      library  copy    display_only
 
 # Trellis's layouts and key bindings, as Scheme scripts (ADR 0059,
 # section 7, #1475), and the layouts that Ctrl+Alt+Space goes through.
 
-display/settings/layouts                       library  copy
-display/settings/scripts/keys                  library  copy
-display/settings/scripts/library/layouts       library  copy
-display/settings/scripts/layouts/full          library  copy
-display/settings/scripts/layouts/grid          library  copy
-display/settings/scripts/layouts/tall          library  copy
-display/settings/scripts/layouts/wide          library  copy
+display/settings/layouts                       library  copy    display_only
+display/settings/scripts/keys                  library  copy    display_only
+display/settings/scripts/library/layouts       library  copy    display_only
+display/settings/scripts/layouts/full          library  copy    display_only
+display/settings/scripts/layouts/grid          library  copy    display_only
+display/settings/scripts/layouts/tall          library  copy    display_only
+display/settings/scripts/layouts/wide          library  copy    display_only
 
 # Where trellis's toolbar is, and how high (ADR 0058, section 5).
 
-display/settings/toolbar/edge                  library  copy
-display/settings/toolbar/height                library  copy
+display/settings/toolbar/edge                  library  copy    display_only
+display/settings/toolbar/height                library  copy    display_only
 
 # How large the sign-in surface is (ADR 0067, section 2). The console
 # reads them, and asks trellis for a lock surface of that size.
 
-display/settings/sign-in/width                 library  copy
-display/settings/sign-in/height                library  copy
+display/settings/sign-in/width                 library  copy    display_only
+display/settings/sign-in/height                library  copy    display_only
 
 # A list of Core.Files.File_Info, which test-boot sorts at the prompt to
 # see a table of records (#1217). make sample-lists writes it.
@@ -355,8 +360,8 @@ ui-html/default.css                      library  copy
 # the directory of its package, Rose.Core.Demos, which notes reads as
 # //state.
 
-rose-core-demos/notes.html               library  copy
-rose-core-demos/notes.css                library  copy
+rose-core-demos/notes.html               library  copy    display_only
+rose-core-demos/notes.css                library  copy    display_only
 
 # The sign-in page of login and its stylesheet (ADR 0067, #1702), in the
 # directory of its package, Rose.Core, which login reads as //state.
