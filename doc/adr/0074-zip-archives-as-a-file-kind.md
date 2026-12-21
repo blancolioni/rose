@@ -2,7 +2,8 @@
 
 - **Status:** Proposed
 - **Date:** 2026-12-21
-- **Related:** #1932 (this decision), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0047](0047-structured-files.md) (structured files, which this amends), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files and directories), idle#60 (operations fail by raising), [dcf-ada](https://github.com/blancolioni/dcf-ada) (the inflater)
+- **Amends:** [ADR 0047](0047-structured-files.md), sections 1 and open questions
+- **Related:** #1932 (this decision), #524 (transient processes), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0047](0047-structured-files.md) (structured files, which this amends), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files and directories), idle#60 (operations fail by raising), [dcf-ada](https://github.com/blancolioni/dcf-ada) (the inflater)
 
 ## Context
 
@@ -20,6 +21,8 @@ On Rose it can't be a view. Directory caps are indistinguishable, so whatever se
 - **Every ordinary file is text** (ADR 0047, section 6). The file command serves `Text.Lines` beside `Files.File`, with `Timestamped` and a seekable reader. A file is a plain `Files.File` only where no file command serves it, such as in `isofs`.
 - **A kind's interface descends from `Files.File`** (ADR 0047, section 1), and nothing yet descends from `Files.Directory` as well.
 - **A file's kind is fixed when it is created,** and nothing converts an existing file to another kind (ADR 0047, open questions).
+- **A kind is recorded in the directory entry,** so the only way to read a file as another kind would be to change its entry, which needs the right to write the directory. A zip file on a CD, in a directory given read-only, or inside another archive could never be read as a tree, though reading it changes nothing.
+- **A directory keeps each file's `Replaceable`** (ADR 0047), and a kind's command reads the file command's state (ADR 0032), as the records command does.
 
 ### Constraints
 
@@ -54,6 +57,7 @@ end Archives.Zip_Archive;
 - **Its `File_Cap` answers with `Archives.Zip_Archive`,** its most capable read-only interface.
 - **One process serves the whole tree,** because the zip is one file (ADR 0003). Its entries aren't files of the parent directory and don't get processes of their own.
 - **The inflater is dcf-ada,** a pure Ada library that reads stored and deflated entries, forked as `blancolioni/dcf-ada` for the changes that section 5 needs.
+- **The zip viewer (section 9) shares its code.** The tree, the reader and the restart points are one library, which the kind's command gives the bytes it holds, and the viewer gives the bytes it reads from its source.
 
 ### 3. The tree is complete and read-only
 
@@ -61,7 +65,7 @@ end Archives.Zip_Archive;
 - **Each file in it is text,** as an ordinary file is: `Entry_Kind` gives `Text.Lines`'s id, and the file serves `Text.Lines`, `Files.File`, `Open_Seekable_Reader` and `Timestamped`, read-only.
 - **Times** come from the entry's extended timestamp field when it has one, and from its DOS time otherwise. An entry with one time gives it as both created and modified.
 - **No operation fails because the tree is in an archive.** A client is never given `Writable_Directory`, `Writable_File` or `Text.Writable_Lines`, so the only things it can't do are the ones its cap's type already says it can't.
-- **An archive inside an archive is text,** since nothing guesses a kind. Copying it out with a kind makes it a tree (section 8).
+- **An archive inside an archive is text,** since nothing guesses a kind. A view of it as `Archives.Zip_Archive` is a tree (section 9).
 
 ### 4. What it reads
 
@@ -89,13 +93,49 @@ end Archives.Zip_Archive;
 - **Caps opened on the old tree fail from then on:** directories, files and readers. A holder learns the tree changed instead of reading a mix of the old and the new.
 - **Observers are told** once files and directories are observable (ADR 0061): a commit is one change to the file and to the root of its tree.
 
-### 8. Making a file of the kind
+### 8. A file's recorded kind, and changing it
 
-- **`Create_File_Of_Kind (Name, Archives.Zip_Archive)`** makes one, as for any kind.
-- **A new `retype` command gives an existing file a kind:** `retype NAME KIND` creates a new entry of KIND, copies NAME's bytes into it through the bytes view, commits it, and renames it over NAME. To a holder of NAME's old cap the file has been replaced. It works for any kind in the directory's table, and answers ADR 0047's open question about changing a file's kind.
-- **A zip file that arrives by `http_reader` or `copy`** is text, as any file is, until `retype` makes it an archive.
+A file's kind, as its directory records it, is what the file *is*: which command serves it, and what its `File_Cap` gives. Changing it changes the directory, and needs the right to.
 
-### 9. Not in this decision
+```ada
+--  A kinded writable directory whose entries can change kind.
+interface Files.Rekinding_Directory : Files.Kinded_Writable_Directory is
+   procedure Change_Kind (Name : String; Kind : Endpoint);
+   --  Serve the file Name as a file of Kind, from its present state.
+end Files.Rekinding_Directory;
+```
+
+- **`Create_File_Of_Kind (Name, Archives.Zip_Archive)`** makes a new one, as for any kind.
+- **`Change_Kind` changes an existing file's kind** in one call. The directory reads the file's state through the `Replaceable` it keeps, launches Kind's command from its table with that state, and replaces the entry's caps and recorded kind together. The old process then ends. Bytes, times and anything else in the state come across, no bytes pass through a client, and there is no moment when the name is missing.
+- **It fails, changing nothing,** if Name isn't an ordinary file, Kind isn't in the table, or Kind's command can't read the state, as a failed replacement leaves the old version running (ADR 0032, section 7).
+- **Caps to the old file fail from then on,** as when an archive's bytes are replaced (section 7).
+- **It isn't ADR 0032's handover.** That moves the process's identity, so old caps would keep working, but it needs mem's `Replace_Process`, which ADR 0032 keeps for updates. A new process from the old one's state needs no new right.
+- **A new interface,** since `Files.Kinded_Writable_Directory` was released in 0.5.0. `Files.Full_Directory` descends from it as well.
+- **A `retype NAME KIND` command calls it,** given its directory as `in out`, with the kind named as `kind` writes it.
+- **This answers ADR 0047's open question** about changing a file's kind.
+
+### 9. Views: reading a file as a kind
+
+A view reads a file's bytes as a kind, without changing the file or its directory. It needs only the bytes, so anyone who can read a file can view it as any kind there is a viewer for: a zip file on a CD, in a directory given read-only, or inside another archive.
+
+```ada
+--  A table of kinds that can also give a kind's viewer.
+interface Files.Viewing_Kind_Table : Files.Kind_Table is
+   function View_For (Kind : Endpoint) return interface Processes.Launch;
+   --  The launch interface of the command that views a file as Kind.
+   --  Fails for a kind that has no viewer.
+end Files.Viewing_Kind_Table;
+```
+
+- **A kind's viewer is a command** that takes `Source : in Files.File` and gives the kind's read-only interface: the zip viewer gives `Archives.Zip_Archive`.
+- **A view is the whole of the kind,** not a lesser form. The zip viewer's tree is section 3's, with section 4's reading and section 5's seeks.
+- **It is asked for, never guessed.** Petal makes a view only when the user names the kind, and a program only when it names one. Nothing makes a view from a file's name or contents.
+- **The asker pays.** The viewer runs in the asker's bank, is transient (#524), and ends when the caps it gave are released. A checkpoint doesn't save it.
+- **When the source changes,** a view's caps fail, as section 7 says for the recorded kind. Until files are observable (ADR 0061), the viewer compares the source's `Modified` time before each tree operation, and then it observes the source.
+- **The kinds command serves the table,** with `Add_Viewer (Kind, Launch)` on its registry. Petal is given the user's table as `Files.Viewing_Kind_Table`. The directories' table is unchanged.
+- **Viewing doesn't replace recording.** A directory still gives a file's recorded kind through `File_Cap`, so a program that opens a file by name (ADR 0045) gets it without asking for a view.
+
+### 10. Not in this decision
 
 - **Writing zip files.** A writable tree would be a different interface, and would need versions of its own.
 - **Other formats,** each of which would be a kind under `Archives.Archive`.
@@ -107,7 +147,9 @@ end Archives.Zip_Archive;
 - **A zip file is a directory in every client's eyes,** through one cap, with nothing for a program to learn.
 - **Every kind's command can now serve a tree** as well as its bytes, which other containers can use.
 - **The directory, file and text interfaces don't change.** `Archives.Archive` and `Archives.Zip_Archive` are new.
-- **The kinds table gains an entry,** and `retype` is a new command.
+- **The kinds table gains an entry and a viewer,** and `retype` is a new command.
+- **A file's kind is two things:** what its directory records, which needs the right to write the directory to change, and the views anyone who can read it may make. Reading a file as a kind is never refused for lack of a right to write.
+- **ADR 0047 is amended:** a kind's interface may descend from `Files.Directory` (section 1), a recorded kind can be changed (section 8), and a file can be viewed as a kind (section 9).
 - **A shared test of `Directory`, `File` and `Text.Lines`,** run unchanged against the directory command and against a zip file, is what holds this decision to its promise.
 - **Each process that serves a large archive holds restart points** for the entries read in it, which a checkpoint saves.
 
@@ -120,18 +162,25 @@ end Archives.Zip_Archive;
 - **A plain `Files.Directory`,** without kinds or `Text.Lines`. Cheaper, but a program that asks for `Text.Lines` would fail on a file in an archive and work on the same file outside it.
 - **Inflating every entry at open,** in place of restart points. Simple, but an archive's open would cost its whole uncompressed size in memory.
 - **Restarting a deflated entry from its start on a backward seek.** A seek would cost more the further into the entry it went, which is a failure in practice, not in the type.
+- **A `retype` command made of directory operations:** create an entry of the kind under another name, copy the bytes, commit, delete the old entry and rename. `Rename` refuses an existing name, so the name would be missing between the delete and the rename, a failure there would leave the other entry behind, and the file's times would be lost.
+- **Changing a kind by ADR 0032's handover,** which would keep old caps working. It needs mem's `Replace_Process`, which nothing in a running system is given.
+- **Recorded kinds only, with no views.** Reading a file as a kind would need the right to write its directory, so a zip file on a CD or inside another archive could never be a tree.
+- **Views only, with no recorded kinds.** ADR 0047 rejects this: a program that opens a file by name would get only bytes.
 - **Keeping the old tree for caps opened before a commit.** The process would hold two archives, and a holder would read a file that no longer exists.
 - **zlib through gnatcoll-bindings,** or Zip-Ada. zlib is C, which Rose can't run yet (#1888). Zip-Ada reads more methods, but is larger and uses more of the run-time system than the two methods need.
 
 ## Open questions
 
 - **The restart interval.** 1 MiB bounds a seek at about the time it takes to inflate 1 MiB; the measurement in the implementation sets the real interval.
-- **The `retype` name,** and whether it belongs in petal as a form of `copy` instead.
+- **The `retype` name.**
+- **Petal's syntax for a view,** such as `cd (view archive.zip as Archives.Zip_Archive)`.
+- **Naming a kind:** `retype` and petal take a kind by its interface's name, as `kind` writes it, and need the name's endpoint id. The kinds table could keep names with its kinds, or each program could know the names it was built with.
 
 ## Implementation
 
 1. dcf-ada as a submodule (`src/library/dcf`), built with the userland run-time system, with a test that inflates sample archives.
-2. The zip reader: central directory, ZIP64, names, checks of section 6, CRC-32, and restart points.
-3. `Archives.Archive` and `Archives.Zip_Archive`, the zip command, and its entry in the kinds table.
-4. A shared test of `Directory`, `File` and `Text.Lines`, run against the directory command and a zip file, with seeks backwards and forwards through a large deflated entry and a bound on each seek.
-5. `retype`, and a section in the book.
+2. The zip library: central directory, ZIP64, names, checks of section 6, CRC-32, restart points, and the tree.
+3. `Archives.Archive` and `Archives.Zip_Archive`, the zip kind's command, and its entry in the kinds table.
+4. `Files.Viewing_Kind_Table`, the zip viewer, and petal's form for a view.
+5. A shared test of `Directory`, `File` and `Text.Lines`, run against the directory command, a zip file and a view of one, with seeks backwards and forwards through a large deflated entry and a bound on each seek.
+6. `Files.Rekinding_Directory`, `retype`, and a section in the book.
