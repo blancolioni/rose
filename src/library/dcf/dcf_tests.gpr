@@ -1,8 +1,9 @@
 --  DCF-Ada built for the host, with the same sources that dcf.gpr builds
 --  for Rose, for its tests (#1932): dcf_extract unpacks an archive into a
---  directory, and scripts/test-dcf compares what it unpacks with the files
---  the archives were made from. "make host-dcf" builds it, and test-host
---  runs the tests.
+--  directory, dcf_seek runs a script of seeks and reads against one entry
+--  with an Entry_Reader, and scripts/test-dcf compares what they give with
+--  the files the archives were made from. "make host-dcf" builds them, and
+--  test-host runs the tests.
 
 project Dcf_Tests is
 
@@ -10,7 +11,7 @@ project Dcf_Tests is
    for Source_Dirs use ("dcf-ada/dcf/src", "host");
    for Object_Dir use "../../../build/host/dcf/obj";
    for Exec_Dir use "../../../build/host/dcf";
-   for Main use ("dcf_extract.adb");
+   for Main use ("dcf_extract.adb", "dcf_seek.adb");
 
    package Builder is
       for Default_Switches ("ada") use ("-s");

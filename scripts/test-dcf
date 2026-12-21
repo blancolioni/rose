@@ -44,6 +44,32 @@ Then those that must fail:
 The tree has readme.txt and README.TXT, since names are compared with
 their case (Load's Case_Sensitive).
 
+Then DCF.Unzip.Entry_Readers, through dcf_seek: each case reads an entry
+to its end, which takes the restart points, then seeks and reads at 150
+random places (the start, the end, backwards and forwards), and compares
+every byte with the file. Each of those seeks must inflate at most the
+restart interval plus one match (258 bytes); in a stored entry, none.
+
+  seek-text      3 MiB of text, deflated, interval 64 KiB
+  seek-random    1 MiB of random bytes, which deflate keeps in stored
+                 blocks, interval 64 KiB
+  seek-zeros     6 MiB of zeros and a little text at level 9, a few huge
+                 blocks, so most restart points are in the middle of one
+  seek-fixed     text in fixed-Huffman blocks with a sync flush every
+                 50,000 bytes (empty stored blocks), interval 16 KiB
+  seek-stored    the random bytes, stored
+  seek-empty     an empty entry
+  seek-unread    a seek into the middle of an entry not yet read
+  seek-default   the text with the default interval, 1 MiB: 2 or 3 points
+
+And the CRC after seeks, which must still cover the whole entry:
+
+  seek-bad-stored    the bad-crc archive: seek near the end of readme.txt
+                     and read; the bytes the seek skipped are read then,
+                     and the read must fail with CRC_ERROR
+  seek-bad-deflated  a byte changed in the middle of the text's deflated
+                     data: seek near the end and read must fail
+
 A directory is removed when its archive passes, and the whole test
 directory when everything passes.
 """
@@ -59,10 +85,13 @@ import sys
 import tempfile
 import warnings
 import zipfile
+import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 EXTRACT = os.path.abspath(
     os.path.join(HERE, "..", "build", "host", "dcf", "dcf_extract"))
+SEEK = os.path.abspath(
+    os.path.join(HERE, "..", "build", "host", "dcf", "dcf_seek"))
 TIMEOUT = 120
 
 failures = 0
@@ -252,9 +281,200 @@ def check_bad(work, name, archive, expected):
         shutil.rmtree(directory)
 
 
+MATCH = 258
+
+
+def run_seek(work, name, archive, entry, interval, script):
+    """Status, stdout lines, stderr and the output of a dcf_seek script."""
+    directory = os.path.join(work, name)
+    os.makedirs(directory)
+    script_path = os.path.join(directory, "script")
+    output_path = os.path.join(directory, "output")
+    with open(script_path, "w") as f:
+        f.write("".join(line + "\n" for line in script))
+    try:
+        run = subprocess.run([SEEK, archive, entry, str(interval),
+                              script_path, output_path],
+                             capture_output=True, text=True,
+                             timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None, [], "timed out after %d s" % TIMEOUT, b"", directory
+    output = b""
+    if os.path.exists(output_path):
+        with open(output_path, "rb") as f:
+            output = f.read()
+    return (run.returncode, run.stdout.splitlines(), run.stderr.strip(),
+            output, directory)
+
+
+def random_script(data, seed):
+    """150 seeks and reads, and the bytes they must give."""
+    rng = random.Random(seed)
+    size = len(data)
+    script = []
+    expected = []
+    for i in range(150):
+        choice = rng.random()
+        if choice < 0.05:
+            at = 0
+        elif choice < 0.10:
+            at = size
+        elif choice < 0.15:
+            at = max(0, size - rng.randint(1, 300))
+        else:
+            at = rng.randint(0, size)
+        length = rng.randint(1, 70000)
+        script += ["seek %d" % at, "read %d" % length]
+        expected.append(data[at:at + length])
+    return script, b"".join(expected)
+
+
+def check_seeks(work, name, archive, entry, data, interval, stored=False,
+                points=None):
+    script, expected = random_script(data, hash(name) & 0xFFFF)
+    script = ["all 7919"] + script
+    expected = data + expected
+    status, lines, message, output, directory = run_seek(
+        work, name, archive, entry, interval, script)
+    if status != 0:
+        report(False, name, message or "exit status %s" % status)
+        return
+    if output != expected:
+        at = next((i for i, (a, b) in enumerate(zip(output, expected))
+                   if a != b), min(len(output), len(expected)))
+        report(False, name, "output differs at byte %d of %d (expected %d)"
+               % (at, len(output), len(expected)))
+        return
+    limit = 0 if stored else interval + MATCH
+    worst = 0
+    for line in lines:
+        if line.startswith("seek "):
+            inflated = int(line.split()[3])
+            worst = max(worst, inflated)
+    final = int(lines[-1].split()[1])
+    if worst > limit:
+        report(False, name, "a seek inflated %d bytes, more than %d"
+               % (worst, limit))
+    elif points is not None and final not in points:
+        report(False, name, "%d restart points, expected %s"
+               % (final, points))
+    else:
+        report(True, name, "%d seeks, at most %d bytes inflated, %d points"
+               % (150, worst, final))
+        shutil.rmtree(directory)
+
+
+def check_seek_fails(work, name, archive, entry, script, expected):
+    status, _, message, _, directory = run_seek(
+        work, name, archive, entry, 65536, script)
+    if status == 0:
+        report(False, name, "dcf_seek didn't fail")
+    elif not any(e in message for e in expected):
+        report(False, name, "wrong failure: " + message)
+    else:
+        report(True, name, "refused (" + message.split(":")[1].strip() + ")")
+        shutil.rmtree(directory)
+
+
+class SyncFlushing:
+    """A compressor of fixed-Huffman blocks with a sync flush every 50,000
+    bytes, for zipfile in place of its own."""
+
+    def __init__(self):
+        self.z = zlib.compressobj(6, zlib.DEFLATED, -15, 8, zlib.Z_FIXED)
+        self.since = 0
+
+    def compress(self, data):
+        out = []
+        while data:
+            piece = data[:50000 - self.since]
+            data = data[len(piece):]
+            out.append(self.z.compress(piece))
+            self.since += len(piece)
+            if self.since == 50000:
+                out.append(self.z.flush(zlib.Z_SYNC_FLUSH))
+                self.since = 0
+        return b"".join(out)
+
+    def flush(self):
+        return self.z.flush()
+
+
+def seek_tests(work, tree, archive, files):
+    contents = {}
+    for name, path in files:
+        with open(path, "rb") as f:
+            contents[name] = f.read()
+
+    check_seeks(work, "seek-text", archive("deflated"), "data/big-text.txt",
+                contents["data/big-text.txt"], 65536)
+    check_seeks(work, "seek-random", archive("deflated"),
+                "data/big-random.bin", contents["data/big-random.bin"], 65536)
+
+    zeros = bytes(6 * 1024 * 1024) + contents["readme.txt"]
+    with zipfile.ZipFile(archive("zeros"), "w", zipfile.ZIP_DEFLATED,
+                         compresslevel=9) as z:
+        z.writestr("zeros.bin", zeros)
+    check_seeks(work, "seek-zeros", archive("zeros"), "zeros.bin", zeros,
+                65536)
+
+    fixed = contents["data/big-text.txt"][:400000]
+    original = zipfile._get_compressor
+    zipfile._get_compressor = lambda *args, **kwargs: SyncFlushing()
+    try:
+        with zipfile.ZipFile(archive("fixed"), "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("fixed.txt", fixed)
+    finally:
+        zipfile._get_compressor = original
+    check_seeks(work, "seek-fixed", archive("fixed"), "fixed.txt", fixed,
+                16384)
+
+    check_seeks(work, "seek-stored", archive("stored"), "data/big-random.bin",
+                contents["data/big-random.bin"], 65536, stored=True,
+                points=[0])
+    check_seeks(work, "seek-empty", archive("deflated"), "empty", b"", 65536,
+                points=[0])
+
+    text = contents["data/big-text.txt"]
+    middle = len(text) // 2
+    status, _, message, output, directory = run_seek(
+        work, "seek-unread", archive("deflated"), "data/big-text.txt", 65536,
+        ["seek %d" % middle, "read 100000", "seek 10", "read 1000"])
+    expected = text[middle:middle + 100000] + text[10:1010]
+    ok = status == 0 and output == expected
+    report(ok, "seek-unread", "" if ok else message or "output differs")
+    if ok:
+        shutil.rmtree(directory)
+
+    check_seeks(work, "seek-default", archive("deflated"),
+                "data/big-text.txt", text, 1024 * 1024, points=[2, 3])
+
+    readme = contents["readme.txt"]
+    check_seek_fails(work, "seek-bad-stored", archive("bad-crc"),
+                     "readme.txt",
+                     ["seek %d" % (len(readme) - 10), "read 10", "read 10"],
+                     ["CRC_ERROR"])
+
+    with zipfile.ZipFile(archive("deflated")) as z:
+        info = z.getinfo("data/big-text.txt")
+    with open(archive("deflated"), "rb") as f:
+        data = bytearray(f.read())
+    name_length, extra_length = struct.unpack_from(
+        "<HH", data, info.header_offset + 26)
+    start = info.header_offset + 30 + name_length + extra_length
+    data[start + info.compress_size // 2] ^= 0x55
+    with open(archive("bad-deflated"), "wb") as f:
+        f.write(data)
+    check_seek_fails(work, "seek-bad-deflated", archive("bad-deflated"),
+                     "data/big-text.txt",
+                     ["seek %d" % (len(text) - 100), "read 100", "read 10"],
+                     ["CRC_ERROR", "ARCHIVE_CORRUPTED",
+                      "UNCOMPRESSED_SIZE_ERROR"])
+
+
 def main():
-    if not os.access(EXTRACT, os.X_OK):
-        print("test-dcf: dcf_extract isn't built for the host"
+    if not (os.access(EXTRACT, os.X_OK) and os.access(SEEK, os.X_OK)):
+        print("test-dcf: dcf_extract or dcf_seek isn't built for the host"
               " (make host-dcf)")
         return 2
 
@@ -353,6 +573,8 @@ def main():
         check_bad(work, "zip64-pipe", archive("zip64-pipe"), "ZIP64_ARCHIVE")
     else:
         print("SKIP dcf: zip64-pipe: no zip command")
+
+    seek_tests(work, tree, archive, files)
 
     if failures == 0:
         shutil.rmtree(work)
