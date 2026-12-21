@@ -1,0 +1,137 @@
+# 74. Zip archives as a file kind
+
+- **Status:** Proposed
+- **Date:** 2026-12-21
+- **Related:** #1932 (this decision), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0047](0047-structured-files.md) (structured files, which this amends), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files and directories), idle#60 (operations fail by raising), [dcf-ada](https://github.com/blancolioni/dcf-ada) (the inflater)
+
+## Context
+
+A zip file is the usual way to bring a tree of files from somewhere else: source, documents, a game's data. Today the only way to use one on Rose would be to unpack it first, which needs a writable directory and room for a second copy.
+
+Other systems let a user browse into a zip file as if it were a folder. The folder is a view in the file manager, not in the file system, so it falls apart as soon as anything else looks: an installer started from inside the archive can't find its own files, and it takes the user a long time to see why. The metaphor lies.
+
+On Rose it can't be a view. Directory caps are indistinguishable, so whatever serves a zip file's tree *is* a directory to every client. Every operation that a directory or a file offers has to work, at the cost a client would expect, or the same lie comes back in a new form.
+
+### What exists today
+
+- **A file's kind is the interfaces its cap implements** (ADR 0047, section 1). Each kind has a command, which a directory launches in place of the file command for each file of the kind. The command takes the file command's arguments and gives its results, and keeps the bytes in the store that the file command uses. The records command does this for `Records.Sequence`.
+- **Every kind keeps a bytes view** (ADR 0047, section 2). Copying and backup work on any file through `Files.File`.
+- **A read-only directory is `Files.Kinded_Directory`** (ADR 0047, section 1, and ADR 0036, case 2): everything reached through it is read-only too, and `Entry_Kind` says what interface each entry's reader gets.
+- **Every ordinary file is text** (ADR 0047, section 6). The file command serves `Text.Lines` beside `Files.File`, with `Timestamped` and a seekable reader. A file is a plain `Files.File` only where no file command serves it, such as in `isofs`.
+- **A kind's interface descends from `Files.File`** (ADR 0047, section 1), and nothing yet descends from `Files.Directory` as well.
+- **A file's kind is fixed when it is created,** and nothing converts an existing file to another kind (ADR 0047, open questions).
+
+### Constraints
+
+- **Rights are types** (ADR 0012). What a holder can't do, its cap's type must say.
+- **Nothing guesses a file's kind** from its name or its contents (ADR 0047).
+- **New interfaces only.** `Files.File`, `Files.Directory` and `Common.Tree` don't change.
+
+## Decision
+
+### 1. A zip archive is a file kind that is also a directory
+
+```ada
+--  A file whose contents are a tree of files: its bytes, and the
+--  read-only tree they hold.
+interface Archives.Archive : Files.File, Files.Kinded_Directory is
+end Archives.Archive;
+
+--  The kind of a zip archive.
+interface Archives.Zip_Archive : Archives.Archive is
+end Archives.Zip_Archive;
+```
+
+- **`Archives.Zip_Archive` is the kind,** and names the format, so a directory's table of kinds launches the zip command for it. Another format, such as tar, is a kind of its own under `Archives.Archive`.
+- **Programs ask for `Archives.Archive`,** or for `Files.Directory`, and don't care which format serves it.
+- **One cap is both the bytes and the tree.** The parent directory hands the file out through `File_Cap` as a `Files.File`, as it does every kind. A program or petal that tests for `Files.Directory` finds the tree, so `cd` works into a zip file and `list` lists one, without either knowing about archives.
+- **In its parent, the zip file is still a file.** `Entry_File_Kind` says `Ordinary_File` and `Entry_Kind` says `Archives.Zip_Archive`, so `kind` and `list` say what it is. The tree is reached only by asking the file for it.
+- **ADR 0047, section 1, is amended:** a kind's interface descends from `Files.File`, and may descend from `Files.Directory` as well.
+
+### 2. The zip command serves it
+
+- **It is a kind's command,** as the records command is. It takes the file command's arguments and gives its results: the file's `Files.Writable_File` and its `Processes.Replaceable`. It keeps the bytes in the store it shares with the file command, keeps the file's times (ADR 0053), and can be replaced while it runs (ADR 0032).
+- **Its `File_Cap` answers with `Archives.Zip_Archive`,** its most capable read-only interface.
+- **One process serves the whole tree,** because the zip is one file (ADR 0003). Its entries aren't files of the parent directory and don't get processes of their own.
+- **The inflater is dcf-ada,** a pure Ada library that reads stored and deflated entries, forked as `blancolioni/dcf-ada` for the changes that section 5 needs.
+
+### 3. The tree is complete and read-only
+
+- **The root and each subdirectory are `Files.Kinded_Directory`,** with `Timestamped`. A directory that the archive names only through the paths of the files under it exists all the same.
+- **Each file in it is text,** as an ordinary file is: `Entry_Kind` gives `Text.Lines`'s id, and the file serves `Text.Lines`, `Files.File`, `Open_Seekable_Reader` and `Timestamped`, read-only.
+- **Times** come from the entry's extended timestamp field when it has one, and from its DOS time otherwise. An entry with one time gives it as both created and modified.
+- **No operation fails because the tree is in an archive.** A client is never given `Writable_Directory`, `Writable_File` or `Text.Writable_Lines`, so the only things it can't do are the ones its cap's type already says it can't.
+- **An archive inside an archive is text,** since nothing guesses a kind. Copying it out with a kind makes it a tree (section 8).
+
+### 4. What it reads
+
+- **Stored and deflated entries,** which are nearly all of the zip files in use.
+- **ZIP64,** for archives and entries over 4 GiB.
+- **Names** in UTF-8 when the entry's language encoding flag is set, and in code page 437 otherwise, converted to UTF-8.
+- **Each entry's CRC-32** is checked as it is read. A mismatch makes the read that reaches the end of the entry fail, and every later read.
+- **An entry of another method,** such as bzip2 or LZMA, or an encrypted entry, is listed with its size and times, and opening it fails with a message that names the method. This is the one failure that isn't a type's. It is the same as a damaged file: the bytes are there but the server can't produce what they encode.
+
+### 5. Reading costs the same anywhere in an entry
+
+- **A seekable reader on a deflated entry keeps restart points:** the input bit position and the 32 KiB window, taken every 1 MiB of output. A seek resumes from the nearest point before it, so no seek inflates more than 1 MiB before it reaches its position.
+- **Points are taken the first time an entry is read past them,** and kept while the process runs. They cost about 3% of the entry's size, and a seek to a point not yet taken inflates forward from the last one.
+- **A stored entry needs none.** It seeks directly.
+
+### 6. Bytes that aren't a zip
+
+- **The bytes view still works,** so the file can be copied, replaced and backed up.
+- **Every tree operation fails,** with a message that says why: no end of central directory, a damaged central directory, or names that can't be in a tree. The records command does the same with bytes that aren't a list (ADR 0047, section 5).
+- **Names that can't be in a tree** fail the whole tree, not just the entry: an absolute name, a `..` component, an empty component, or two entries with the same name. Leaving an entry out would make the tree smaller than the archive, without saying so.
+
+### 7. When the bytes change
+
+- **The tree follows the committed bytes.** A commit that replaces the file's bytes (ADR 0026) is read as a new archive.
+- **Caps opened on the old tree fail from then on:** directories, files and readers. A holder learns the tree changed instead of reading a mix of the old and the new.
+- **Observers are told** once files and directories are observable (ADR 0061): a commit is one change to the file and to the root of its tree.
+
+### 8. Making a file of the kind
+
+- **`Create_File_Of_Kind (Name, Archives.Zip_Archive)`** makes one, as for any kind.
+- **A new `retype` command gives an existing file a kind:** `retype NAME KIND` creates a new entry of KIND, copies NAME's bytes into it through the bytes view, commits it, and renames it over NAME. To a holder of NAME's old cap the file has been replaced. It works for any kind in the directory's table, and answers ADR 0047's open question about changing a file's kind.
+- **A zip file that arrives by `http_reader` or `copy`** is text, as any file is, until `retype` makes it an archive.
+
+### 9. Not in this decision
+
+- **Writing zip files.** A writable tree would be a different interface, and would need versions of its own.
+- **Other formats,** each of which would be a kind under `Archives.Archive`.
+- **`isofs`,** whose files are plain `Files.File` without `Text.Lines`. It has the gap this ADR closes for archives, and is a separate issue.
+- **Recording a Rose kind in an entry,** in an extra field, for archives that Rose writes.
+
+## Consequences
+
+- **A zip file is a directory in every client's eyes,** through one cap, with nothing for a program to learn.
+- **Every kind's command can now serve a tree** as well as its bytes, which other containers can use.
+- **The directory, file and text interfaces don't change.** `Archives.Archive` and `Archives.Zip_Archive` are new.
+- **The kinds table gains an entry,** and `retype` is a new command.
+- **A shared test of `Directory`, `File` and `Text.Lines`,** run unchanged against the directory command and against a zip file, is what holds this decision to its promise.
+- **Each process that serves a large archive holds restart points** for the entries read in it, which a checkpoint saves.
+
+## Alternatives considered
+
+- **A command that takes a zip file and gives a directory.** It is honest, since the user asks for the tree, but the zip file isn't a directory and the tree has no name. Every program that wanted one would need the command, and a petal binding for the result.
+- **Unpacking to disk.** Needs a writable directory and room for a copy, and the copy isn't the archive: replacing the zip file doesn't change it.
+- **Petal or a directory treating `*.zip` as a directory.** It guesses the kind from a name, which ADR 0047 rules out, and is the browse-only view that other systems have.
+- **A process for each entry,** as a directory has for each file. Thousands of processes for a large archive, each needing the inflater and the archive's bytes.
+- **A plain `Files.Directory`,** without kinds or `Text.Lines`. Cheaper, but a program that asks for `Text.Lines` would fail on a file in an archive and work on the same file outside it.
+- **Inflating every entry at open,** in place of restart points. Simple, but an archive's open would cost its whole uncompressed size in memory.
+- **Restarting a deflated entry from its start on a backward seek.** A seek would cost more the further into the entry it went, which is a failure in practice, not in the type.
+- **Keeping the old tree for caps opened before a commit.** The process would hold two archives, and a holder would read a file that no longer exists.
+- **zlib through gnatcoll-bindings,** or Zip-Ada. zlib is C, which Rose can't run yet (#1888). Zip-Ada reads more methods, but is larger and uses more of the run-time system than the two methods need.
+
+## Open questions
+
+- **The restart interval.** 1 MiB bounds a seek at about the time it takes to inflate 1 MiB; the measurement in the implementation sets the real interval.
+- **The `retype` name,** and whether it belongs in petal as a form of `copy` instead.
+
+## Implementation
+
+1. dcf-ada as a submodule (`src/library/dcf`), built with the userland run-time system, with a test that inflates sample archives.
+2. The zip reader: central directory, ZIP64, names, checks of section 6, CRC-32, and restart points.
+3. `Archives.Archive` and `Archives.Zip_Archive`, the zip command, and its entry in the kinds table.
+4. A shared test of `Directory`, `File` and `Text.Lines`, run against the directory command and a zip file, with seeks backwards and forwards through a large deflated entry and a bound on each seek.
+5. `retype`, and a section in the book.
