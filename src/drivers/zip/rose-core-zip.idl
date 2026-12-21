@@ -1,0 +1,34 @@
+command Rose.Core.Zip
+  : Caps.Create_Endpoint, Caps.Cap_Set_Service, Time.Clock_Service
+  with Summary     => "Serve a zip archive.",
+       Description => """
+          Zip serves one file of the Archives.Zip_Archive kind (ADR
+          0074): its bytes, kept as the file command keeps a file's, in
+          the store they share, and the archive they hold, read-only, as
+          a tree of directories and files. A directory launches it in
+          place of the file command for each file of the kind it
+          creates, so it takes the file command's arguments and gives
+          its results.
+
+          The tree follows the bytes: when they change, the directories,
+          files and readers given out from the old tree fail, and the
+          next tree operation reads the new one. If the bytes aren't a
+          zip archive, every tree operation fails, and the bytes still
+          work. A version of the file is bytes only.
+
+          It keeps the file's times as the file command does (ADR 0053),
+          from the clock of its Clock_Service role.
+
+          A new version of the program can take over from a running one
+          (ADR 0032), as the file command's can: its state is the file
+          command's, and the directories, files and readers it has given
+          out.
+          """,
+       Server      => Zip_Server.Start_Server,
+       Replaceable => Zip_Server
+is
+   Served : out Files.Writable_File
+     with Help => "the file";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface, which its directory keeps";
+end Rose.Core.Zip;

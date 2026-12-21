@@ -9,6 +9,7 @@ with Rose.Interfaces.Network.Resolver.Client;
 with Rose.Interfaces.Network.Status.Client;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Processes.Replacer.Client;
+with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Records.Sequence;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Time.Timer.Client;
@@ -221,14 +222,19 @@ package Tests.Registry is
    --  The kind of a record file (ADR 0047, section 5), which the records
    --  command serves.
 
+   Zip_Kind : constant Rose.Objects.Endpoint_Id :=
+     Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface;
+   --  The kind of a zip archive (ADR 0074), which the zip command serves.
+
    function Test_Kinds
      (Bank : Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability)
       return Rose.Capabilities.Capability;
    --  Launch the kinds command against Bank, or Run_Self_Tests' own bank
-   --  if it is null, add Test_Kind to it, served by the file command, and
-   --  Records_Kind, served by the records command, and return its
-   --  Kind_Table, or the null cap if any of it failed.
+   --  if it is null, add Test_Kind to it, served by the file command,
+   --  Records_Kind, served by the records command, and Zip_Kind, served by
+   --  the zip command, and return its Kind_Table, or the null cap if any
+   --  of it failed.
 
    --  The file server is a command, Rose.Core.File (#867).
 

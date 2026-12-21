@@ -1,3 +1,6 @@
+16#7F7A_AAA8_6BF9_8B32#  interface rose.interfaces.archives.archive
+16#5FAE_7FCC_F43E_06F7#  interface rose.interfaces.archives.writable_zip_archive
+16#0FD2_ADF8_4EE3_BBE9#  interface rose.interfaces.archives.zip_archive
 16#D47E_21CD_8DD9_6C83#  interface rose.interfaces.caps.bank_constructor
 16#61CE_77AE_0676_0513#  rose.interfaces.caps.bank_constructor.create_in(in interface rose.interfaces.storage.bank) return capability
 16#9840_01A1_D74B_114B#  interface rose.interfaces.caps.cap

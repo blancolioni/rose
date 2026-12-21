@@ -751,6 +751,8 @@ package body Tests.Registry is
         Launcher ("file").all;
       Records  : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
         Launcher ("records").all;
+      Zip      : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("zip").all;
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
@@ -765,6 +767,7 @@ package body Tests.Registry is
       Table.Open (Registry);
       Table.Add_Kind (Test_Kind, File);
       Table.Add_Kind (Records_Kind, Records);
+      Table.Add_Kind (Zip_Kind, Zip);
       return Table.Kind_Table_Cap;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>

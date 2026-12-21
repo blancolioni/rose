@@ -1,0 +1,7 @@
+--  The kind of a zip archive (ADR 0074): a directory's table of kinds
+--  launches the zip command for a file of this kind, whose File_Cap gives
+--  this interface. Its tree is the archive's, read-only, every directory
+--  in it a Files.Kinded_Directory and every file in it Text.Lines.
+
+interface Archives.Zip_Archive : Archives.Archive is
+end Archives.Zip_Archive;

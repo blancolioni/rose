@@ -94,6 +94,7 @@ dns                drivers  launch  requires_network is_command provides_resolve
 
 file               drivers  save
 records            drivers  save
+zip                drivers  save
 directory          drivers  save
 
 # Saved, not launched: init launches it once, for the system directory's

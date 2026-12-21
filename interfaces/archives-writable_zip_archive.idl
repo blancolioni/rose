@@ -1,0 +1,9 @@
+--  A writable file that is also read as a zip archive (ADR 0074): what the
+--  zip command serves. Its bytes are written as any file's are, and its
+--  tree follows them. A version, which New_Version gives, is bytes only: a
+--  Files.Transactional_Writable_File.
+
+interface Archives.Writable_Zip_Archive
+  : Files.Writable_File, Archives.Zip_Archive
+is
+end Archives.Writable_Zip_Archive;

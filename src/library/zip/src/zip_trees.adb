@@ -67,6 +67,37 @@ package body Zip_Trees is
       return Natural
    is (Tree.Nodes (Directory).Child_Count);
 
+   -----------------
+   -- Child_Index --
+   -----------------
+
+   function Child_Index
+     (Tree      : Zip_Tree;
+      Directory : Valid_Node_Id;
+      Name      : String)
+      return Natural
+   is
+      Low  : Natural := 1;
+      High : Natural := Tree.Nodes (Directory).Child_Count;
+   begin
+      while Low <= High loop
+         declare
+            Middle : constant Positive := (Low + High) / 2;
+            Here   : constant String :=
+              Tree.Names (Tree.Child (Directory, Middle));
+         begin
+            if Here = Name then
+               return Middle;
+            elsif Here < Name then
+               Low := Middle + 1;
+            else
+               High := Middle - 1;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Child_Index;
+
    -----------
    -- Clear --
    -----------
@@ -134,26 +165,9 @@ package body Zip_Trees is
       Name      : String)
       return Node_Id
    is
-      Low  : Natural := 1;
-      High : Natural := Tree.Nodes (Directory).Child_Count;
+      Index : constant Natural := Tree.Child_Index (Directory, Name);
    begin
-      while Low <= High loop
-         declare
-            Middle : constant Positive := (Low + High) / 2;
-            Id     : constant Valid_Node_Id :=
-              Tree.Child (Directory, Middle);
-            Here   : constant String := Tree.Names (Id);
-         begin
-            if Here = Name then
-               return Id;
-            elsif Here < Name then
-               Low := Middle + 1;
-            else
-               High := Middle - 1;
-            end if;
-         end;
-      end loop;
-      return No_Node;
+      return (if Index = 0 then No_Node else Tree.Child (Directory, Index));
    end Find;
 
    ------------------
