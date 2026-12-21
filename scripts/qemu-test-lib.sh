@@ -44,7 +44,7 @@ NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio, which start_qemu gives the guest
 # (#293), or none, as under Bochs. check_install requires the virtio-net
 # driver's test only with the card (#295).
-if [ -n "$PS2_TRACE" ]; then
+if [ -n "${PS2_TRACE:-}" ]; then
     command -v gdb > /dev/null || { echo "PS2_TRACE needs gdb" >&2; exit 2; }
     export KEYLOG=$WORK/keys.log
 fi
@@ -68,7 +68,7 @@ start_qemu () {
     # http test (#1382). HERE, the scripts' directory, must have no comma,
     # which would end QEMU's option.
     rm -f "$MONITOR"
-    if [ -n "$PS2_TRACE" ]; then
+    if [ -n "${PS2_TRACE:-}" ]; then
         [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
         [ -f "$WORK/serial" ] && cat "$WORK/serial" >> "$WORK/serial.prev"
     fi
@@ -80,7 +80,7 @@ start_qemu () {
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
     sleep 2
-    if [ -n "$PS2_TRACE" ]; then
+    if [ -n "${PS2_TRACE:-}" ]; then
         ps2_boot=$(( ${ps2_boot:-0} + 1 ))
         PS2LOG=$WORK/ps2-$ps2_boot.log gdb -p "$(cat "$WORK/pid")" -batch \
             -iex "set debuginfod enabled on" -x "$HERE/qemu-ps2-trace.py" \
