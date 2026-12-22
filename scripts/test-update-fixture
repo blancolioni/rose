@@ -127,7 +127,9 @@ start_qemu
 # "Previous" is the last entry now, and the new set's serial-console
 # entry is the one before it.
 choose_entry_from_bottom 1
-wait_for_console "caps: restored" 200 \
+# The cap set server has said nothing since #1310; restore says this
+# once the checkpoint's processes run again, as test-log-clean expects.
+wait_for_console "restore: restored processes are running" 200 \
     || fail "the new set did not restore the checkpoint"
 # Login is transient, so supervisor has started a new one, and what the
 # update wrote to the console may have scrolled its prompt away: an
