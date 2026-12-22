@@ -743,6 +743,28 @@ package body File_Store is
          raise Rose.Replacement.Bad_State with "file: no " & Service_Name;
       end if;
 
+      --  A saved state is read by a new process, which no cap to the
+      --  readers, writers or version reaches: they are dropped, and the
+      --  file keeps its bytes and times (ADR 0074, section 8).
+
+      if Rose.Replacement.Started_From_Saved then
+         declare
+            Reader : Reader_Access := Readers;
+            Writer : Writer_Access := Writers;
+         begin
+            while Reader /= null loop
+               Reader.Open := False;
+               Reader := Reader.Next;
+            end loop;
+            while Writer /= null loop
+               Writer.Open := False;
+               Writer := Writer.Next;
+            end loop;
+         end;
+         Version_Open := False;
+         Version_Id := 0;
+      end if;
+
       Taken_Over := True;
    end Read_State;
 

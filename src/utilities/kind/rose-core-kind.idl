@@ -6,9 +6,10 @@ command Rose.Core.Kind : Streams.Standard_Output
           KIND is directory, special file, or ordinary file for a file of
           text, and for a file of another kind, the name of the interface
           that serves it, such as Records.Sequence for a record file
-          (ADR 0047, section 1), or its endpoint id if kind doesn't know
-          the name. A file's kind is fixed when it is created: petal's >
-          makes a record file for a command that writes records (#1317).
+          (ADR 0047, section 1) or Archives.Zip_Archive for a zip
+          archive (ADR 0074), or its endpoint id if kind doesn't know the
+          name. Petal's > makes a record file for a command that writes
+          records (#1317), and retype changes a file's kind.
           A file in a directory that doesn't record kinds is an ordinary
           file. Kind fails if there is no entry NAME.
           """

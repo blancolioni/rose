@@ -79,6 +79,7 @@ TRELLIS_HOST_BINDING_DIR=build/trellis-host
 LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
+    rose-core-tests/sample.zip \
     $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
@@ -583,6 +584,11 @@ $(GENERATED_LIBRARY_DIR)/display/settings/background/image: \
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
 	mkdir -p $(dir $@)
 	cp $< $@
+
+# The zip archive that the boot checks retype (ADR 0074, section 8).
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/sample.zip: scripts/make-sample-zip
+	mkdir -p $(dir $@)
+	python3 ./scripts/make-sample-zip $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/boot-checks/%: scripts/boot-checks/%
 	mkdir -p $(dir $@)

@@ -322,10 +322,13 @@ package Rose.Command_Signatures is
       return Boolean
    is (Argument.Of_Type = Interface_Type
        and then Argument.Mode = In_Mode
-       and then Value (Item, Argument.Interface_Name)
-                  = "Files.Writable_Directory");
+       and then (Value (Item, Argument.Interface_Name)
+                   = "Files.Writable_Directory"
+                 or else Value (Item, Argument.Interface_Name)
+                           = "Files.Rekinding_Directory"));
    --  True if Argument is an in Writable_Directory, which petal gives its
-   --  own writable cap (ADR 0012, section 4).
+   --  own writable cap (ADR 0012, section 4), or an in Rekinding_Directory,
+   --  which that cap also serves (ADR 0074).
 
    function Is_In_Directory
      (Item     : Signature;

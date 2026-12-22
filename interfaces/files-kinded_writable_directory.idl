@@ -6,7 +6,8 @@
 --  directory doesn't know fails, and makes no entry; so does a name that
 --  is already an entry of another kind.
 --
---  A directory gives this as its Writable_Directory interface.
+--  A directory gives Files.Rekinding_Directory, which descends from this,
+--  as its Writable_Directory interface (ADR 0074, section 8).
 
 interface Files.Kinded_Writable_Directory
   : Files.Writable_Directory, Files.Kinded_Directory

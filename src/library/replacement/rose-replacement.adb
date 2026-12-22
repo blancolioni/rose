@@ -194,9 +194,13 @@ package body Rose.Replacement is
    Taken_Calls   : Call_Vectors.Vector;
 
    Launch_Arguments : Named_Caps;
+
    --  The command's cap arguments, which Start was given. State, Save and
    --  Caps hand them over after the caps that the server names, so that
    --  a new version can take any that its caller doesn't give (#901).
+
+   From_Saved : Boolean := False;
+   --  Restore has begun to read a saved state.
 
    --  A handover that Arguments has begun, and Take_Over finishes: the
    --  old version's state, read up to the server's part, and its caps.
@@ -854,6 +858,8 @@ package body Rose.Replacement is
          Movable : Boolean;
       begin
          Read_Prefix (Input'Access, null, Unused, Calls, Movable);
+         Rose.Server.Forget_Endpoints;
+         From_Saved := True;
          Read_State (Input'Access, Arguments);
       end;
    end Restore;
@@ -925,6 +931,12 @@ package body Rose.Replacement is
          Restore (Saved, Arguments, Read_State);
       end if;
    end Start;
+
+   ------------------------
+   -- Started_From_Saved --
+   ------------------------
+
+   function Started_From_Saved return Boolean is (From_Saved);
 
    -----------
    -- State --

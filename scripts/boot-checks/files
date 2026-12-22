@@ -5,6 +5,20 @@ copy no-such-file other-copy
 copy //system/version .
 cat version
 copy version-copy //system
+echo == retype
+copy //library/rose-core-tests/sample.zip sample.zip
+kind sample.zip
+retype sample.zip Archives.Zip_Archive
+kind sample.zip
+retype sample.zip No.Such_Kind
+retype no-such-file Archives.Zip_Archive
+mkdir retype-dir
+retype retype-dir Archives.Zip_Archive
+rmdir retype-dir
+retype version Text.Lines //system
+retype sample.zip text.lines
+kind sample.zip
+remove sample.zip
 echo == tail
 tail -n 2 //library/rose-core-tests/boot-checks/pipelines
 echo == text-files

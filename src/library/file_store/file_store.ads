@@ -159,7 +159,10 @@ package File_Store is
       Version_Open : out Boolean;
       Version_Id   : out Rose.Objects.Capability_Identifier);
    --  The state of the version that this one takes over from, or of a
-   --  saved one, as Write_State wrote it.
+   --  saved one, as Write_State wrote it. From a saved state, only the
+   --  bytes and times are kept: the readers, writers and version are
+   --  dropped, and Version_Open is False (Rose.Replacement
+   --  .Started_From_Saved).
 
    procedure Attach_Streams;
    --  Attach the readers and writers that the state had, each with its

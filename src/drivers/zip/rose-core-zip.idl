@@ -22,7 +22,9 @@ command Rose.Core.Zip
           A new version of the program can take over from a running one
           (ADR 0032), as the file command's can: its state is the file
           command's, and the directories, files and readers it has given
-          out.
+          out. It can also start from the saved state of another kind's
+          command, as when its directory changes the file's kind (ADR
+          0074, section 8): then only the bytes and times come across.
           """,
        Server      => Zip_Server.Start_Server,
        Replaceable => Zip_Server

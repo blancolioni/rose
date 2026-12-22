@@ -123,6 +123,12 @@ package Rose.Server is
    --  Keep the endpoints that Write_Endpoints wrote, for
    --  Register_Endpoints.
 
+   procedure Forget_Endpoints;
+   --  Forget the endpoints that Read_Endpoints kept. A process that starts
+   --  from a saved state takes no other's place, so the kernel never swaps
+   --  it, and it registers only its own: another program's would count
+   --  against its limit (ADR 0074, section 8).
+
    procedure Register_Endpoints;
    --  Register each endpoint that Read_Endpoints kept and the process
    --  hasn't registered. It needs the cap to create endpoints

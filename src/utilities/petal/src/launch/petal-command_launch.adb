@@ -705,6 +705,8 @@ package body Petal.Command_Launch is
        elsif Form_Name (Item, Argument, Form) = "Files.Fixed_Directory"
        then Fixed_Directory_Kind
        elsif Form_Name (Item, Argument, Form) = "Files.Writable_Directory"
+         or else Form_Name (Item, Argument, Form)
+                   = "Files.Rekinding_Directory"
        then Writable_Directory_Kind
        elsif Is_File_Name (Form_Name (Item, Argument, Form))
        then File_Kind
