@@ -34,4 +34,14 @@ interface Storage.Region_Access is
 
    function Read return interface Streams.Reader;
 
+   procedure Get_Pages
+     (Page  : Object_Id;
+      Count : Natural;
+      Data  : out Storage_Array);
+   --  Count pages from Page, one after another in Data, as Count calls of
+   --  Get would give them, in one call (#1835). Pages that are next to
+   --  each other on the device are read with one request. Count is at
+   --  most 16, so that Data fits a 64 KiB buffer, and the pages must all
+   --  be in the region; otherwise Data is zeroes.
+
 end Storage.Region_Access;

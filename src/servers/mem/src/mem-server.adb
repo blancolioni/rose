@@ -1220,11 +1220,81 @@ package body Mem.Server is
                Mem.Processes.Fault_Process (Pid, "out of memory");
             else
 
-               Mem.Processes.Initialize_Page
-                 (Process       => Pid,
-                  Physical_Page => Page,
-                  Virtual_Page  => Virtual_Page,
-                  From_Log      => From_Log);
+               --  A page of a read-only segment brings the pages after it
+               --  in one request, as long as they aren't in memory, the
+               --  cache has free entries for them, and memory is to spare
+               --  without reclaiming any: a program's start touches pages
+               --  that are next to each other, and each request costs far
+               --  more than its bytes (#1835). The pages after the fault's
+               --  go into the cache, which a later fault maps.
+
+               declare
+                  Ahead : Mem.Processes.Physical_Page_Array
+                            (1 .. Mem.Processes.Read_Ahead_Pages);
+                  Count : Natural := 1;
+                  Read  : Natural;
+                  Limit : constant Natural :=
+                            (if Store_Page = 0 then 1
+                             else Natural'Max
+                               (1,
+                                Mem.Processes.Read_Ahead_Limit
+                                  (Pid, Virtual_Page)));
+                  Free  : Natural := Mem.Page_Cache.Free_Entries;
+               begin
+                  Ahead (1) := Page;
+
+                  while Count < Limit loop
+                     declare
+                        Next  : constant Rose.Objects.Object_Id :=
+                                  Store_Page + Rose.Objects.Object_Id (Count);
+                        Extra : Physical_Page_Address;
+                        Got   : Boolean;
+                     begin
+                        exit when Mem.Page_Cache.Find (Next) /= 0
+                          or else Mem.Page_Table.Has_Element
+                            (Mem.Page_Table.Find
+                               (Pid,
+                                Virtual_Page + Virtual_Page_Address (Count)));
+
+                        exit when Free = 0
+                          or else Natural (Mem.Physical_Map.Available_Pages)
+                                    <= Rose.Limits.Reserve_High_Pages
+                                         + Mem.Processes.Read_Ahead_Free_Pages;
+                        Mem.Physical_Map.Allocate_Page (Extra, Got);
+                        exit when not Got;
+                        Free := Free - 1;
+                        Count := Count + 1;
+                        Ahead (Count) := Extra;
+                     end;
+                  end loop;
+
+                  if Count = 1 then
+                     Mem.Processes.Initialize_Page
+                       (Process       => Pid,
+                        Physical_Page => Page,
+                        Virtual_Page  => Virtual_Page,
+                        From_Log      => From_Log);
+                  else
+                     From_Log := False;
+                     Mem.Processes.Initialize_Pages
+                       (Pid, Ahead (1 .. Count), Virtual_Page, Read);
+
+                     for I in 2 .. Count loop
+                        declare
+                           Added : Boolean := False;
+                        begin
+                           if I <= Read then
+                              Mem.Page_Cache.Add_Unmapped
+                                (Store_Page + Rose.Objects.Object_Id (I - 1),
+                                 Ahead (I), Added);
+                           end if;
+                           if not Added then
+                              Mem.Physical_Map.Deallocate_Page (Ahead (I));
+                           end if;
+                        end;
+                     end loop;
+                  end if;
+               end;
 
                Mem.Virtual_Map.Map
                  (Process       => Object,

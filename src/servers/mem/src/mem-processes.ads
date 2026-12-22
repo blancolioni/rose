@@ -205,6 +205,43 @@ package Mem.Processes is
    --  section 7), or else the page of its segment's region, or zeroes.
    --  From_Log is True if it came from the log.
 
+   Max_Read_Ahead : constant := 16;
+   --  The most pages that Initialize_Pages reads at once: 64 KiB, the
+   --  most that Storage.Region_Access.Get_Pages gives (#1835).
+
+   Read_Ahead_Pages : constant := 4;
+   --  How many pages a fault reads, its own included, when the pages
+   --  after it are in the same read-only segment and not in memory.
+
+   Read_Ahead_Free_Pages : constant := 1024;
+   --  A fault reads ahead only while more pages than this are free, and
+   --  only into free pages and free cache entries. Read-ahead trades
+   --  free memory for fewer reads: with little free memory, the pages
+   --  it read would push out pages that are used again (#1835).
+
+   type Physical_Page_Array is
+     array (Positive range <>) of Rose.Addresses.Physical_Page_Address;
+
+   function Read_Ahead_Limit
+     (Process      : Process_Id;
+      Virtual_Page : Rose.Addresses.Virtual_Page_Address)
+      return Natural;
+   --  How many pages from Virtual_Page of Process, itself included, one
+   --  request can read: pages of the same persistent read-only segment,
+   --  at most Read_Ahead_Pages. Zero if Virtual_Page is in no such
+   --  segment (#1835).
+
+   procedure Initialize_Pages
+     (Process        : Process_Id;
+      Physical_Pages : Physical_Page_Array;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
+      Read           : out Natural);
+   --  Fill Physical_Pages with the pages of Process from Virtual_Page on,
+   --  in its persistent read-only segment, with one Get_Pages from the
+   --  segment's region (#1835). There are at most Read_Ahead_Limit of
+   --  them. Read is how many were filled: all of them, or, if the store
+   --  refused the request, only the first, read with Get.
+
    procedure Add_Segment
      (Process       : Process_Id;
       Virtual_Base  : Rose.Addresses.Virtual_Page_Address;

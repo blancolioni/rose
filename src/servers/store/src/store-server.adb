@@ -102,6 +102,7 @@ package body Store.Server is
          Get              => Store.Devices.Get'Access,
          Put              => Store.Devices.Put'Access,
          Read             => Store.Devices.Read_Stream'Access,
+         Get_Pages        => Store.Devices.Get_Pages'Access,
          Release          => Store.Devices.Release'Access,
          Create_Subregion => Store.Devices.Create_Subregion'Access,
          Instanced        => True);
