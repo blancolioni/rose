@@ -8,9 +8,9 @@ package Rose.Arch.Interrupt_Table is
 
    procedure Generic_Hardware_Interrupt
      (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
-      EIP       : Rose.Words.Word_32;
-      CS        : Rose.Words.Word_32;
-      EFLags    : Rose.Words.Word_32);
+      EIP       : Rose.Words.Word;
+      CS        : Rose.Words.Word;
+      EFLags    : Rose.Words.Word);
    pragma Export (C, Generic_Hardware_Interrupt, "generic_handle_int");
 
    type Exception_Handler is access procedure;
