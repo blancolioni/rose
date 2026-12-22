@@ -21,15 +21,23 @@ package body Rose.Kernel.Heap is
    Heap_Bound : Virtual_Address;
    Heap_End   : Virtual_Address;
 
-   Next_IPC_Buffer : Virtual_Page_Address :=
-                       16#E_0000#;
+   type Heap_Page is mod 2 ** 20;
+   --  A page of the heap's address range, counted from
+   --  Kernel_Virtual_Base. The range is at most 4 GB on every
+   --  architecture, so the count fits in 20 bits.
+
+   function To_Heap_Page (Address : Virtual_Address) return Heap_Page
+   is (Heap_Page ((Address - Kernel_Virtual_Base) / Virtual_Page_Bytes));
+
+   function Heap_Page_Address (Page : Heap_Page) return Virtual_Address
+   is (Kernel_Virtual_Base + Virtual_Address (Page) * Virtual_Page_Bytes);
 
    type Heap_Region_Page_Count is mod 2 ** 14;
 
    type Heap_Region_Record is
       record
          Physical_Base  : Physical_Page_Address  := 0;
-         Virtual_Base   : Virtual_Page_Address   := 0;
+         Heap_Base      : Heap_Page              := 0;
          Page_Count     : Heap_Region_Page_Count := 0;
       end record
    with Pack, Size => 64;
@@ -47,7 +55,7 @@ package body Rose.Kernel.Heap is
 
    Heap_Regions        : Heap_Region_Array;
 
-   Free_Pages : Virtual_Page_Address := 0;
+   Free_Pages : Physical_Page_Address := 0;
    --  The first of the pages given back by Free_Page, or zero. Each free
    --  page holds the next in its first word.
    Free_Page_Count : Natural := 0;
@@ -55,7 +63,23 @@ package body Rose.Kernel.Heap is
    --  process's pages go back there when it ends (#1286).
    Next_Region         : Heap_Region_Index := 0;
    Initial_Physical_Bound : Physical_Page_Address;
-   Initial_Virtual_Bound  : Virtual_Page_Address;
+   Initial_Heap_Bound     : Heap_Page;
+
+   function Frame_Of (Page : Heap_Page) return Physical_Page_Address;
+   --  The frame mapped at Page.
+
+   function Heap_Page_Of (Frame : Physical_Page_Address) return Heap_Page;
+   --  Where Frame is in the heap.
+
+   ------------------
+   -- Address_Page --
+   ------------------
+
+   function Address_Page
+     (Address : System.Address)
+      return Rose.Addresses.Physical_Page_Address
+   is (Physical_Address_To_Page
+         (Get_Physical_Address (To_Virtual_Address (Address))));
 
    --------------
    -- Allocate --
@@ -111,19 +135,17 @@ package body Rose.Kernel.Heap is
    -- Allocate_Page --
    -------------------
 
-   function Allocate_Page return Virtual_Page_Address is
+   function Allocate_Page return Physical_Page_Address is
    begin
       if Free_Pages /= 0 then
          declare
             use System.Storage_Elements;
-            Page : constant Virtual_Page_Address := Free_Pages;
-            Next : Virtual_Page_Address;
-            for Next'Address use
-              System'To_Address (Virtual_Page_To_Address (Page));
+            Page : constant Physical_Page_Address := Free_Pages;
+            Next : Physical_Page_Address;
+            for Next'Address use Page_Address (Page);
             pragma Import (Ada, Next);
             Block : Storage_Array (1 .. Storage_Offset (Virtual_Page_Bytes));
-            for Block'Address use
-              System'To_Address (Virtual_Page_To_Address (Page));
+            for Block'Address use Page_Address (Page);
             pragma Import (Ada, Block);
          begin
             Free_Pages := Next;
@@ -134,11 +156,9 @@ package body Rose.Kernel.Heap is
       end if;
 
       Heap_End := Align_Up_To_Unit (Heap_End, Virtual_Page_Bytes);
-      return Virtual_Address_To_Page (Allocate (Virtual_Page_Bytes));
+      return Address_Page
+        (To_System_Address (Allocate (Virtual_Page_Bytes)));
    end Allocate_Page;
-
-   function Allocate_Page return Physical_Page_Address
-   is (Get_Physical_Page (Allocate_Page));
 
    --------------------
    -- Available_Heap --
@@ -159,6 +179,37 @@ package body Rose.Kernel.Heap is
       return Virtual_Bytes (Heap_Bound - Heap_End);
    end Contiguous_Heap;
 
+   --------------
+   -- Frame_Of --
+   --------------
+
+   function Frame_Of (Page : Heap_Page) return Physical_Page_Address is
+      Frame : Physical_Page_Address := 16#DEAD_0#;
+   begin
+      if Next_Region = 0
+        or else Page < Initial_Heap_Bound
+      then
+         Frame := Physical_Page_Address (Page);
+      else
+         for Index in 0 .. Next_Region - 1 loop
+            declare
+               R     : Heap_Region_Record renames Heap_Regions (Index);
+               Base  : constant Heap_Page := R.Heap_Base;
+               Bound : constant Heap_Page :=
+                         Base + Heap_Page (R.Page_Count);
+            begin
+               if Page in Base .. Bound - 1 then
+                  Frame :=
+                    Physical_Page_Address (Page - Base) + R.Physical_Base;
+                  exit;
+               end if;
+            end;
+         end loop;
+      end if;
+
+      return Frame;
+   end Frame_Of;
+
    ----------
    -- Free --
    ----------
@@ -173,10 +224,9 @@ package body Rose.Kernel.Heap is
    -- Free_Page --
    ---------------
 
-   procedure Free_Page (Page : Virtual_Page_Address) is
-      Next : Virtual_Page_Address;
-      for Next'Address use
-        System'To_Address (Virtual_Page_To_Address (Page));
+   procedure Free_Page (Page : Physical_Page_Address) is
+      Next : Physical_Page_Address;
+      for Next'Address use Page_Address (Page);
       pragma Import (Ada, Next);
    begin
       Next := Free_Pages;
@@ -192,54 +242,11 @@ package body Rose.Kernel.Heap is
      (Virtual : Virtual_Address)
       return Physical_Address
    is
-      Virtual_Page : constant Virtual_Page_Address :=
-                       Virtual_Address_To_Page (Virtual);
-      Physical_Page : constant Physical_Page_Address :=
-                        Get_Physical_Page (Virtual_Page);
+      Page : constant Heap_Page := To_Heap_Page (Virtual);
    begin
-      return Physical_Page_To_Address (Physical_Page)
-        + Physical_Address (Virtual - Virtual_Page_To_Address (Virtual_Page));
+      return Physical_Page_To_Address (Frame_Of (Page))
+        + Physical_Address (Virtual - Heap_Page_Address (Page));
    end Get_Physical_Address;
-
-   -----------------------
-   -- Get_Physical_Page --
-   -----------------------
-
-   function Get_Physical_Page
-     (Virtual_Page : Virtual_Page_Address)
-      return Physical_Page_Address
-   is
-      Physical : Physical_Page_Address := 16#DEAD_0#;
-
-   begin
-      if Next_Region = 0
-        or else Virtual_Page < Initial_Virtual_Bound
-      then
-         Physical :=
-           Physical_Page_Address
-             (Virtual_Page - Kernel_Virtual_Page_Base);
-      else
-         for Index in 0 .. Next_Region - 1 loop
-            declare
-               R : Heap_Region_Record renames Heap_Regions (Index);
-               Base  : constant Virtual_Page_Address :=
-                         R.Virtual_Base;
-               Bound : constant Virtual_Page_Address :=
-                         Base + Virtual_Page_Address (R.Page_Count);
-            begin
-               if Virtual_Page in Base .. Bound - 1 then
-                  Physical :=
-                    Physical_Page_Address (Virtual_Page - Base)
-                    + R.Physical_Base;
-                  exit;
-               end if;
-            end;
-         end loop;
-      end if;
-
-      return Physical;
-
-   end Get_Physical_Page;
 
    ----------------
    -- Get_Status --
@@ -262,55 +269,42 @@ package body Rose.Kernel.Heap is
      (Physical : Physical_Address)
       return Virtual_Address
    is
-      Physical_Page : constant Physical_Page_Address :=
-                        Physical_Address_To_Page (Physical);
-      Virtual_Page  : constant Virtual_Page_Address :=
-                        Get_Virtual_Page (Physical_Page);
+      Frame : constant Physical_Page_Address :=
+                Physical_Address_To_Page (Physical);
    begin
-      return Virtual_Page_To_Address (Virtual_Page)
-        + Virtual_Address
-        (Physical - Physical_Page_To_Address (Physical_Page));
+      return Heap_Page_Address (Heap_Page_Of (Frame))
+        + Virtual_Address (Physical - Physical_Page_To_Address (Frame));
    end Get_Virtual_Address;
 
-   ----------------------
-   -- Get_Virtual_Page --
-   ----------------------
+   ------------------
+   -- Heap_Page_Of --
+   ------------------
 
-   function Get_Virtual_Page
-     (Physical_Page : Physical_Page_Address)
-      return Virtual_Page_Address
-   is
-      Virtual : Virtual_Page_Address := 16#DEAD_0#;
-
+   function Heap_Page_Of (Frame : Physical_Page_Address) return Heap_Page is
+      Page : Heap_Page := 16#DEAD_0#;
    begin
       if Next_Region = 0
-        or else Physical_Page < Initial_Physical_Bound
+        or else Frame < Initial_Physical_Bound
       then
-         Virtual :=
-           Virtual_Page_Address
-             (Physical_Page + Kernel_Virtual_Page_Base);
+         Page := Heap_Page (Frame);
       else
          for Index in 0 .. Next_Region - 1 loop
             declare
                R     : Heap_Region_Record renames Heap_Regions (Index);
-               Base  : constant Physical_Page_Address :=
-                         R.Physical_Base;
+               Base  : constant Physical_Page_Address := R.Physical_Base;
                Bound : constant Physical_Page_Address :=
                          Base + Physical_Page_Address (R.Page_Count);
             begin
-               if Physical_Page in Base .. Bound - 1 then
-                  Virtual :=
-                    Virtual_Page_Address (Physical_Page - Base)
-                    + R.Virtual_Base;
+               if Frame in Base .. Bound - 1 then
+                  Page := Heap_Page (Frame - Base) + R.Heap_Base;
                   exit;
                end if;
             end;
          end loop;
       end if;
 
-      return Virtual;
-
-   end Get_Virtual_Page;
+      return Page;
+   end Heap_Page_Of;
 
    -------------------------
    -- Increase_Heap_Bound --
@@ -321,15 +315,14 @@ package body Rose.Kernel.Heap is
       Amount : Physical_Bytes)
    is
       use Rose.Words;
-      Base_Virtual_Page : constant Virtual_Page_Address :=
-                            Virtual_Address_To_Page (Heap_Bound);
-      Bound_Virtual_Page : constant Virtual_Page_Address :=
-                             Virtual_Address_To_Page
-                               (Align_Up_To_Page_Boundary
-                                  (Heap_Bound + Virtual_Bytes (Amount)));
-      Physical_Page      : Physical_Page_Address :=
-                             Physical_Address_To_Page (Start);
-      Region_Index       : constant Heap_Region_Index := Next_Region;
+      Base_Page     : constant Heap_Page := To_Heap_Page (Heap_Bound);
+      Bound_Page    : constant Heap_Page :=
+                        To_Heap_Page
+                          (Align_Up_To_Page_Boundary
+                             (Heap_Bound + Virtual_Bytes (Amount)));
+      Physical_Page : Physical_Page_Address :=
+                        Physical_Address_To_Page (Start);
+      Region_Index  : constant Heap_Region_Index := Next_Region;
    begin
 
       if Amount = 0 then
@@ -343,12 +336,12 @@ package body Rose.Kernel.Heap is
       --  directory only, and processes created before it would fault when
       --  the kernel touched the heap (#264).
 
-      if Virtual_Page_To_Address (Bound_Virtual_Page)
+      if Heap_Page_Address (Bound_Page)
         > Virtual_Address (Boot_Mapped_Bound) + Kernel_Virtual_Base
       then
          Kernel.Panic.Panic
            ("kernel heap would pass the boot mapping: ",
-            Virtual_Page_To_Address (Bound_Virtual_Page));
+            Heap_Page_Address (Bound_Page));
       end if;
 
       --  The index is modular, so a full table would start again at 0 and
@@ -363,13 +356,12 @@ package body Rose.Kernel.Heap is
       Heap_Regions (Region_Index) :=
         Heap_Region_Record'
           (Physical_Base => Physical_Page,
-           Virtual_Base  => Base_Virtual_Page,
-           Page_Count    =>
-             Heap_Region_Page_Count (Bound_Virtual_Page - Base_Virtual_Page));
+           Heap_Base     => Base_Page,
+           Page_Count    => Heap_Region_Page_Count (Bound_Page - Base_Page));
 
-      for Page in Base_Virtual_Page .. Bound_Virtual_Page - 1 loop
+      for Page in Base_Page .. Bound_Page - 1 loop
          Rose.Kernel.Page_Table.Map_Kernel_Page
-           (Virtual_Page  => Page,
+           (Address       => Heap_Page_Address (Page),
             Physical_Page => Physical_Page,
             Readable      => True,
             Writable      => True,
@@ -389,7 +381,7 @@ package body Rose.Kernel.Heap is
       Rose.Boot.Console.Put (Natural (Region_Index));
       Rose.Boot.Console.Put (" virt base=");
       Rose.Boot.Console.Put
-        (Rose.Words.Word (Heap_Regions (Region_Index).Virtual_Base) * 4096);
+        (Rose.Words.Word (Heap_Page_Address (Base_Page)));
       Rose.Boot.Console.Put (" phys base=");
       Rose.Boot.Console.Put
         (Rose.Words.Word (Heap_Regions (Region_Index).Physical_Base) * 4096);
@@ -398,15 +390,14 @@ package body Rose.Kernel.Heap is
         (Rose.Words.Word (Heap_Regions (Region_Index).Page_Count));
       Rose.Boot.Console.Put (" virt bound=");
       Rose.Boot.Console.Put
-        (Rose.Words.Word (Heap_Regions (Region_Index).Virtual_Base) * 4096
-         + Rose.Words.Word (Heap_Regions (Region_Index).Page_Count) * 4096);
+        (Rose.Words.Word (Heap_Page_Address (Bound_Page)));
       Rose.Boot.Console.Put (" phys bound=");
       Rose.Boot.Console.Put
         (Rose.Words.Word (Heap_Regions (Region_Index).Physical_Base) * 4096
          + Rose.Words.Word (Heap_Regions (Region_Index).Page_Count) * 4096);
       Rose.Boot.Console.New_Line;
 
-      Heap_Bound := Virtual_Page_To_Address (Bound_Virtual_Page);
+      Heap_Bound := Heap_Page_Address (Bound_Page);
    end Increase_Heap_Bound;
 
    ---------------------
@@ -414,7 +405,6 @@ package body Rose.Kernel.Heap is
    ---------------------
 
    procedure Initialise_Heap (Required : Physical_Bytes) is
---        Phys_Addr : Physical_Address;
       Heap_Phys_Start : Physical_Address;
       Heap_Phys_Bound : Physical_Address;
    begin
@@ -440,7 +430,7 @@ package body Rose.Kernel.Heap is
       end if;
 
       Initial_Physical_Bound := Physical_Address_To_Page (Heap_Phys_Bound);
-      Initial_Virtual_Bound  := Virtual_Address_To_Page (Heap_Bound);
+      Initial_Heap_Bound     := To_Heap_Page (Heap_Bound);
 
       Rose.Boot.Console.Put ("   heap start: ");
       Rose.Boot.Console.Put (Heap_Phys_Start);
@@ -463,26 +453,14 @@ package body Rose.Kernel.Heap is
    end Initialise_Heap;
 
    ------------------
-   -- Pop_IPC_Page --
+   -- Page_Address --
    ------------------
 
-   procedure Pop_IPC_Page is
-   begin
-      Next_IPC_Buffer := Next_IPC_Buffer - 1;
-   end Pop_IPC_Page;
-
-   -------------------
-   -- Push_IPC_Page --
-   -------------------
-
-   function Push_IPC_Page return Rose.Addresses.Virtual_Page_Address is
-   begin
-      return Result : constant Rose.Addresses.Virtual_Page_Address :=
-        Next_IPC_Buffer
-      do
-         Next_IPC_Buffer := Next_IPC_Buffer + 1;
-      end return;
-   end Push_IPC_Page;
+   function Page_Address
+     (Page : Rose.Addresses.Physical_Page_Address)
+      return System.Address
+   is (To_System_Address
+         (Get_Virtual_Address (Physical_Page_To_Address (Page))));
 
    ------------------
    -- Regions_Full --
