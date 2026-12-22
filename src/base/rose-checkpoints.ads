@@ -39,7 +39,7 @@ package Rose.Checkpoints is
    --  sends the interrupt to.
 
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
-   Kernel_Table_Version        : constant := 17;
+   Kernel_Table_Version        : constant := 18;
    Oldest_Kernel_Table_Version : constant := 16;
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
@@ -58,12 +58,16 @@ package Rose.Checkpoints is
    --  slots in each process (#1910), and version 17 each process's
    --  creation tick in place of its age, with the tick of the
    --  checkpoint in the header, so that a process record changes only
-   --  when the process does (#1951).
+   --  when the process does (#1951), and version 18 each process's open
+   --  calls, in a page after its capability pages, and the call that
+   --  each shared slot was lent for (#1068).
 
    --  Restore reads versions Oldest_Kernel_Table_Version to
    --  Kernel_Table_Version: those of the bridge release, 0.5.N, and
    --  of this series (ADR 0031, section 7). It converts a version 16
-   --  process record as it loads it (Restore.Checkpoints).
+   --  process record as it loads it (Restore.Checkpoints). A record of
+   --  version 16 or 17 has zero for its open-call pages and for the
+   --  call of each shared slot, so it needs nothing more.
 
    Architecture_I686   : constant := 3;
    Architecture_X86_64 : constant := 62;
@@ -242,12 +246,14 @@ package Rose.Checkpoints is
    --  A page of another process's buffer, which the kernel mapped into
    --  this process's shared slot at Page when it delivered a call from
    --  Caller (#519). An entry with Caller 0 is free; the records of older
-   --  checkpoints have only free entries.
+   --  checkpoints have only free entries. Call is the number of the
+   --  caller's call that lent it, which tells its open calls apart
+   --  (#1068); a record before version 18 has zero there, for any call.
 
    type Saved_Shared_Page is
       record
          Page   : Rose.Words.Word_32 := 0;
-         Unused : Rose.Words.Word_32 := 0;
+         Call   : Rose.Words.Word_32 := 0;
          Caller : Rose.Words.Word_64 := 0;
       end record
      with Pack, Size => 128;
@@ -285,11 +291,12 @@ package Rose.Checkpoints is
                             + 5 * 8
                             + 4
                             + 4
+                            + 4
                             + 4;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
    --  tables no longer fit a page. With 128 endpoints and 32 shared
-   --  slots it is 3,676 on i686, and 3,852 on x86_64.
+   --  slots it is 3,680 on i686, and 3,856 on x86_64.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.
@@ -366,6 +373,10 @@ package Rose.Checkpoints is
          --  Bit N is set if the process ignores the named signal N
          --  (#1663). A record saved before it was added has zero here: the
          --  process ignores none.
+         Open_Call_Page_Count : Rose.Words.Word_32 := 0;
+         --  1 if an Open_Call_Page follows the capability pages, and 0 if
+         --  the process has no open calls to save (#1068). A record before
+         --  version 18 has zero here.
          Reserved         : System.Storage_Elements.Storage_Array
                               (1 .. Rose.Limits.Page_Size
                                    - Process_Record_Bytes) :=
@@ -406,6 +417,68 @@ package Rose.Checkpoints is
          Reserved : System.Storage_Elements.Storage_Array
                       (1 .. Rose.Limits.Page_Size - Caps_Per_Page * 20) :=
                         (others => 0);
+      end record
+     with Pack, Size => Rose.Limits.Page_Size * 8;
+
+   --  A process's open calls (ADR 0043, section 3; #1068) are in a page
+   --  after its capability pages, if it has any that a receiver has
+   --  taken. A call that it is still sending isn't saved: the process is
+   --  blocked in it, and makes it again after a restore. Each call has
+   --  its state, Saved_Open until it has a reply and then Saved_Replied;
+   --  its number; the order of its reply among the process's held
+   --  replies; the caps that it asked for in the reply; its buffer, as
+   --  the pages lent writable and the pages pinned; and its reply, in
+   --  the layout of an invocation record, if it has one. The page's
+   --  Reply_Order is the order that the process's last reply had.
+
+   Open_Call_Page_Magic  : constant := 16#4F50_4543_414C_4C31#;
+   Max_Saved_Open_Calls  : constant := Rose.Limits.Max_Open_Calls;
+   Saved_Open            : constant := 1;
+   Saved_Replied         : constant := 2;
+   Saved_Open_Call_Bytes : constant := 40 + Saved_Invocation_Bytes;
+   Open_Call_Page_Header_Bytes : constant := 16;
+
+   pragma Compile_Time_Error
+     (Open_Call_Page_Header_Bytes
+        + Max_Saved_Open_Calls * Saved_Open_Call_Bytes
+      > Rose.Limits.Page_Size,
+      "a process's open calls no longer fit their page");
+
+   type Saved_Open_Call is
+      record
+         State        : Rose.Words.Word_32 := 0;
+         Number       : Rose.Words.Word_32 := 0;
+         Order        : Rose.Words.Word_32 := 0;
+         Wants_Caps   : Rose.Words.Word_32 := 0;
+         Last_Wanted  : Rose.Words.Word_32 := 0;
+         Lent_Page    : Rose.Words.Word_32 := 0;
+         Lent_Pages   : Rose.Words.Word_32 := 0;
+         Pinned_Page  : Rose.Words.Word_32 := 0;
+         Pinned_Pages : Rose.Words.Word_32 := 0;
+         Unused       : Rose.Words.Word_32 := 0;
+         Reply        : System.Storage_Elements.Storage_Array
+                          (1 .. Saved_Invocation_Bytes) :=
+                            (others => 0);
+      end record
+     with Pack, Size => Saved_Open_Call_Bytes * 8;
+
+   type Saved_Open_Call_Array is
+     array (1 .. Max_Saved_Open_Calls) of Saved_Open_Call
+     with Pack, Size => Max_Saved_Open_Calls * Saved_Open_Call_Bytes * 8;
+
+   type Open_Call_Page is
+      record
+         Magic       : Rose.Words.Word_64 := Open_Call_Page_Magic;
+         Count       : Rose.Words.Word_32 := 0;
+         --  The calls saved, in Calls (1 .. Count).
+         Reply_Order : Rose.Words.Word_32 := 0;
+         Calls       : Saved_Open_Call_Array;
+         Reserved    : System.Storage_Elements.Storage_Array
+                         (1 .. Rose.Limits.Page_Size
+                              - Open_Call_Page_Header_Bytes
+                              - Max_Saved_Open_Calls
+                                * Saved_Open_Call_Bytes) :=
+                           (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 
