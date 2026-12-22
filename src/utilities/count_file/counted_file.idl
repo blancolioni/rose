@@ -1,0 +1,14 @@
+--  A file that counts the bytes read from it, for run_self_tests'
+--  contract test (ADR 0074, implementation step 5; #1932). It is
+--  Count_File's own interface, not one of the system's, so that it
+--  doesn't freeze with them (ADR 0031).
+--
+--  Its File operations are another file's, and its readers read that
+--  file. Bytes_Read is how many bytes all its readers have read since it
+--  was made.
+
+interface Counted_File : Files.File is
+
+   function Bytes_Read return Word_64;
+
+end Counted_File;

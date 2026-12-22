@@ -29,6 +29,8 @@ procedure Rose.Core.Run_Self_Tests
      .Resolver_Object'Class;
    Http_Service    : in out Rose.Interfaces.Network.Http.Http_Object'Class;
    Leander_Library : in out
+     Rose.Interfaces.Files.Directory.Directory_Object'Class;
+   Tests_Library   : in out
      Rose.Interfaces.Files.Directory.Directory_Object'Class)
 is
    Self_Tests_Failed : exception;
@@ -65,6 +67,7 @@ begin
    Tests.Registry.Set_Resolver (Resolver_Service.Resolver_Cap);
    Tests.Registry.Set_Http (Http_Service.Http_Cap);
    Tests.Registry.Set_Leander_Library (Leander_Library.Directory_Cap);
+   Tests.Registry.Set_Tests_Library (Tests_Library.Directory_Cap);
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
 

@@ -4,6 +4,7 @@ with Tests.Cap_Sets;
 with Tests.Clock;
 with Tests.Configuration;
 with Tests.Containers;
+with Tests.Contract;
 with Tests.Direct;
 with Tests.Directories;
 with Tests.Display;
@@ -86,6 +87,7 @@ package Tests.Suite is
                    Tests.Zip.Zip_Test'Access,
                    Tests.Zip.Retype_Test'Access,
                    Tests.Zip.View_Test'Access,
+                   Tests.Contract.Contract_Test'Access,
                    Tests.Render.Render_Test'Access,
                    Tests.Pipe.Pipe_Test'Access,
                    Tests.Stage.Stage_Test'Access,

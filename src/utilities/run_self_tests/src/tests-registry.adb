@@ -47,6 +47,8 @@ package body Tests.Registry is
                            Rose.Capabilities.Null_Capability;
    Leander_Library_Cap : Rose.Capabilities.Capability :=
                            Rose.Capabilities.Null_Capability;
+   Tests_Library_Cap   : Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Null_Capability;
 
    Shared_Bank     : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
    Shared_Own_Bank : aliased Rose.Interfaces.Storage.Bank.Client.Bank_Client;
@@ -597,6 +599,17 @@ package body Tests.Registry is
       Screen_Surface_Cap := Screen;
    end Set_Screen;
 
+   -----------------------
+   -- Set_Tests_Library --
+   -----------------------
+
+   procedure Set_Tests_Library
+     (Library : Rose.Capabilities.Capability)
+   is
+   begin
+      Tests_Library_Cap := Library;
+   end Set_Tests_Library;
+
    ---------------
    -- Set_Timer --
    ---------------
@@ -778,6 +791,15 @@ package body Tests.Registry is
       when Rose.Interfaces.Objects.Invocation_Error =>
          return Rose.Capabilities.Null_Capability;
    end Test_Kinds;
+
+   -------------------
+   -- Tests_Library --
+   -------------------
+
+   function Tests_Library return Rose.Capabilities.Capability is
+   begin
+      return Tests_Library_Cap;
+   end Tests_Library;
 
    -----------
    -- Timer --
