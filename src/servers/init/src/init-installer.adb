@@ -180,8 +180,9 @@ package body Init.Installer is
       PCI_Client : Rose.Interfaces.Devices.Pci_Device.Client
                      .Pci_Device_Client;
       Have_PCI   : Boolean := False;
-      --  The device that the last pci-device request gave, which the
-      --  pci-port and pci-interrupt requests after it are for (#292)
+      --  The device that the last pci-device or pci-class request gave,
+      --  which the pci-port and pci-interrupt requests after it are for
+      --  (#292, #1967)
       Last  : Natural := 0;
       Index : Positive := 1;
 
@@ -195,7 +196,7 @@ package body Init.Installer is
       procedure Request (Line : String) is
          Name      : String (1 .. 32);
          Name_Last : Natural := 0;
-         Values    : array (1 .. 3) of Rose.Words.Word := (others => 0);
+         Values    : array (1 .. 4) of Rose.Words.Word := (others => 0);
          Count     : Natural := 0;
          Position  : Positive := Line'First;
          Bad       : Boolean := False;
@@ -303,7 +304,7 @@ package body Init.Installer is
             is (Init.Grants.PCI_Ports
                   (Owner, PCI_Client, Values (1), Endpoint, Size));
             --  The ports of BAR Values (1) of the device that the last
-            --  pci-device request gave.
+            --  pci-device or pci-class request gave.
 
             function Port
               (Single, Ranged : Rose.Words.Word)
@@ -344,6 +345,12 @@ package body Init.Installer is
                Cap := Init.Grants.PCI_Device
                  (Owner, Init.Boot.PCI_Cap,
                   Values (1), Values (2), Values (3), PCI_Client);
+               Have_PCI := Cap /= Rose.Capabilities.Null_Capability;
+            elsif N = "pci-class" and then Count = 4 then
+               Cap := Init.Grants.PCI_Class
+                 (Owner, Init.Boot.PCI_Cap,
+                  Values (1), Values (2), Values (3), Values (4),
+                  PCI_Client);
                Have_PCI := Cap /= Rose.Capabilities.Null_Capability;
             elsif N = "pci-interrupt" and then Count = 0 and then Have_PCI
             then

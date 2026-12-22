@@ -63,6 +63,20 @@ package body PCI.Server is
       Index  : Natural)
       return Rose.Capabilities.Capability;
 
+   function Find_Class
+     (Id                    : Rose.Objects.Capability_Identifier;
+      Class                 : Rose.Words.Word_32;
+      Subclass              : Rose.Words.Word_32;
+      Programming_Interface : Rose.Words.Word_32;
+      Index                 : Natural)
+      return Rose.Capabilities.Capability;
+
+   function Device_Cap
+     (Found : PCI.Devices.Device_Count)
+      return Rose.Capabilities.Capability;
+   --  A new cap for the device at table index Found, or a failed call
+   --  and the null cap if Found is 0.
+
    function Owns (Id : Rose.Objects.Capability_Identifier) return Boolean
    is (PCI.Devices.Find (Id) /= 0);
 
@@ -104,6 +118,11 @@ package body PCI.Server is
       return Natural
    is (Device_Of (Id).Interrupt_Line);
 
+   function Location
+     (Id : Rose.Objects.Capability_Identifier)
+      return Rose.Words.Word_32
+   is (Rose.Words.Word_32 (PCI.Devices.Identifier (Device_Of (Id))));
+
    ------------------
    -- Add_Function --
    ------------------
@@ -124,9 +143,9 @@ package body PCI.Server is
                        Config.Byte_Of
                          (Read (Bus, Slot, Fn, 3), Config.R_Header_Type)
                        mod 128;
+         Class_Reg : constant Rose.Words.Word_32 := Read (Bus, Slot, Fn, 2);
          Class     : constant Rose.Words.Word_8 :=
-                       Config.Byte_Of
-                         (Read (Bus, Slot, Fn, 2), Config.R_Class);
+                       Config.Byte_Of (Class_Reg, Config.R_Class);
          Interrupt : constant Rose.Words.Word_32 := Read (Bus, Slot, Fn, 15);
          Line      : constant Rose.Words.Word_8 :=
                        Config.Byte_Of (Interrupt, Config.R_Interrupt_Line);
@@ -138,6 +157,11 @@ package body PCI.Server is
                         Fn             => Fn,
                         Vendor         => Ids mod 65536,
                         Device         => Ids / 65536,
+                        Class          => Class,
+                        Subclass       =>
+                          Config.Byte_Of (Class_Reg, Config.R_Sub_Class),
+                        Prog_IF        =>
+                          Config.Byte_Of (Class_Reg, Config.R_Prog_IF),
                         BARs           => (others => <>),
                         Interrupt_Line =>
                           (if Pin = 0 or else Line > 15
@@ -247,6 +271,44 @@ package body PCI.Server is
       Write (Bus, Slot, Fn, Config.R_Command_Status, Command);
    end Decode_BARs;
 
+   ----------------
+   -- Device_Cap --
+   ----------------
+
+   function Device_Cap
+     (Found : PCI.Devices.Device_Count)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Found = 0 then
+         Rose.Server.Fail;
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      return Rose.Server.Create_Endpoint
+        (Rose.Interfaces.Devices.Pci_Device.Pci_Device_Interface,
+         PCI.Devices.Identifier (PCI.Devices.Get (Found)));
+   end Device_Cap;
+
+   ----------------
+   -- Find_Class --
+   ----------------
+
+   function Find_Class
+     (Id                    : Rose.Objects.Capability_Identifier;
+      Class                 : Rose.Words.Word_32;
+      Subclass              : Rose.Words.Word_32;
+      Programming_Interface : Rose.Words.Word_32;
+      Index                 : Natural)
+      return Rose.Capabilities.Capability
+   is
+      pragma Unreferenced (Id);
+   begin
+      return Device_Cap
+        (PCI.Devices.Find_Class
+           (Class, Subclass, Programming_Interface, Index));
+   end Find_Class;
+
    -----------------
    -- Find_Device --
    -----------------
@@ -259,17 +321,8 @@ package body PCI.Server is
       return Rose.Capabilities.Capability
    is
       pragma Unreferenced (Id);
-      Found : constant PCI.Devices.Device_Count :=
-                PCI.Devices.Find (Vendor, Device, Index);
    begin
-      if Found = 0 then
-         Rose.Server.Fail;
-         return Rose.Capabilities.Null_Capability;
-      end if;
-
-      return Rose.Server.Create_Endpoint
-        (Rose.Interfaces.Devices.Pci_Device.Pci_Device_Interface,
-         PCI.Devices.Identifier (PCI.Devices.Get (Found)));
+      return Device_Cap (PCI.Devices.Find (Vendor, Device, Index));
    end Find_Device;
 
    -------------
@@ -392,7 +445,7 @@ package body PCI.Server is
    procedure Start_Server is
    begin
       Rose.Interfaces.Devices.Pci_Bus.Server.Create_Server
-        (Server, Find_Device'Access);
+        (Server, Find_Device'Access, Find_Class'Access);
       Rose.Interfaces.Devices.Pci_Device.Server.Attach_Interface
         (Server_Context => Server,
          Vendor_Id      => Vendor_Id'Access,
@@ -401,6 +454,7 @@ package body PCI.Server is
          Set_Command    => Set_Command'Access,
          Get_Bar        => Get_BAR'Access,
          Interrupt_Line => Interrupt_Line'Access,
+         Location       => Location'Access,
          Instanced      => True);
       Rose.Interfaces.Devices.Pci_Device.Server.Set_Owns (Owns'Access);
       Rose.Server.Start_Server (Server);
