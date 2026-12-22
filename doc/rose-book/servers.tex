@@ -365,6 +365,39 @@ When it is restored, the driver maps its pages again, switches on the card's I/O
 
 On a test install, with \code{self-tests} on the kernel's command line, the driver sends an ARP request for \code{10.0.2.2}, QEMU's gateway, and a second one once it has acknowledged the interrupt of the first reply. The boot tests require both replies: the second shows that the line was unmasked.
 
+\subsection{\code{usb-uhci}}
+\label{_usb_uhci}
+
+Every UHCI USB controller on the machine, up to four, in one process (\adr{0070}, section 1; \issue{1778}).
+It takes each controller from the BIOS, sets up its schedule, polls its two root ports, and sets up each device that is plugged in: it reads the device's descriptor, gives it an address, reads its first configuration, with the interfaces and their endpoints, and sets it.
+It says on the console what it found, one line for each device:
+
+\begin{lstlisting}
+usb-uhci: controller 0 port 1: device 0627:0001 class 0 (full speed), 1 interface: class 3 subclass 1 protocol 1
+\end{lstlisting}
+
+Offering the devices' interfaces to the processes that use them, \code{usb-hid} and \code{usb-storage}, is \issue{1779} onwards; hubs are \issue{1783}.
+
+\begin{description}
+\item[{Provides}] \code{Restorable}, and its \code{Replaceable}; nothing to other processes yet.
+\item[{Requests}] \code{create-endpoint}; \code{create-signal} and \code{timer}, for the polls and its waits; \code{device-pages 64 32} (the 128 KiB at \code{40000}, see Section~\ref{dma-pages}); and for each of four controllers, \code{pci-class 0x0C 0x03 0x00 INDEX}, its BAR 4 as 16-bit input and output ports and 32-bit output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}). It also has the console, in cap 27, after the 24 caps of its requests.
+\item[{Used by}] nothing yet.
+\end{description}
+
+Init refuses the requests for the controllers that the machine doesn't have, and their slots are empty (\issue{1983}): \code{usb-uhci} calls each controller's \code{PCI\_Device}, and leaves out those whose call fails. Without any controller, it says so on the console, and does nothing else.
+
+\begin{itemize}
+\item \textbf{Taking a controller} clears the BIOS's SMI enables in its \code{LEGSUP} register, so that the BIOS stops emulating a PS/2 keyboard for a USB keyboard, and switches on its I/O space and bus mastering. It then resets the bus, which resets every device on it, and the controller.
+\item \textbf{The schedule} of each controller is in the DMA pages: a page for its frame list, a page for its queue heads and transfer descriptors, and a page for the buffer of its control transfers. Every frame starts at an interrupt queue head, which links to the control queue head, and that to the bulk queue head; the interrupt and bulk queues stay empty until the devices' processes use them. The other 12 pages are left for their buffers.
+\item \textbf{Control transfers} are made one at a time, and polled every 10 ms, for a second at most. \code{usb-uhci} waits on the timer, and receives nothing else meanwhile but interrupts, which the kernel sends to whatever it is receiving: it sees to them there, since a line stays masked until it acknowledges.
+\item \textbf{The root ports} are read every 250 ms: UHCI has no interrupt for a device plugged in or unplugged. A device plugged in is reset for 50 ms, and set up; a device unplugged is forgotten, and its address freed.
+\item \textbf{The interrupt} of a controller is on a line shared with other devices: on QEMU's machine, with the network card and the other controller. \code{usb-uhci} registers each line once, for the first controller on it: the kernel keeps one interrupt message for an endpoint while a process is busy, so a second registration's message would replace the first's, which would never be acknowledged. At each interrupt it reads every controller's status, and writes it back, which clears it, and acknowledges the interrupt, whosever it was, since the line stays masked until every process on it has acknowledged (see Section~\ref{pci-devices}).
+\end{itemize}
+
+The setting up is the USB library, \code{Rose.USB} in \code{src/library/usb}, which works through an interface to a controller, \code{Rose.USB.Controllers}: \code{usb-ohci} and \code{usb-ehci} will link it too, each with its own kind of controller.
+
+When it is restored, \code{usb-uhci} maps its pages again, takes and resets every controller again, and finds the devices from scratch, saying on the console what it found, as it does at its start: the controllers and the devices have been reset, and the DMA pages are never saved (\adr{0070}, section 5). A new version that takes over from a running one does the same.
+
 \subsection{\code{net}}
 \label{_net}
 

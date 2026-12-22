@@ -1,0 +1,33 @@
+command Rose.Core.USB_UHCI : Caps.Cap_Set_Service
+  with Summary     => "Runs every UHCI USB controller on the machine.",
+       Description => """
+          USB_UHCI takes every UHCI controller on the machine from the
+          BIOS, up to four, and sets up each device that is plugged in to
+          one of their root ports, saying on the console what it found
+          (ADR 0070, #1778). The install launches it once, as a persistent
+          process. Offering the devices to the processes that use them is
+          #1779 onwards.
+
+          Its install caps are in fixed slots (src/drivers/usb-uhci/src/
+          usb_uhci.ads): the caps of usb-uhci.driver, five for each
+          controller, then the console, which the install gives for
+          requires_console. A controller that the machine doesn't have
+          leaves its slots empty (#1983). An update keeps them for the new
+          version (#1094), so a new version uses the same slots, and can't
+          ask for more (#1742).
+
+          A restore resets the controllers and their devices, so it takes
+          the controllers again, and finds the devices from scratch (ADR
+          0070, section 5). So does a new version that takes over from a
+          running one (ADR 0032, #1094): its state is the identifiers of
+          its objects, with the caps that acknowledge the controllers'
+          interrupts, which the kernel sends it from then on.
+          Cap_Set_Service is its argument, which the handover passes on
+          (#901), so a new version is launched with Previous alone.
+          """,
+       Server      => USB_UHCI_Server.Start_Server,
+       Replaceable => USB_UHCI_Server
+is
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.USB_UHCI;

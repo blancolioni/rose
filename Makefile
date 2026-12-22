@@ -11,7 +11,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe irq_probe
+DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe usb-uhci
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
@@ -132,7 +132,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -433,6 +433,15 @@ test-line-editor:
 	    && gprbuild -q -P line_editor_tests.gpr \
 	    && ./build/test_line_editor \
 	    && ./build/test_script_runner
+
+# The tests of Rose.USB, the USB controller processes' library (#1778):
+# descriptors, and setting up devices on a fake controller's ports, on
+# the host. CI runs them.
+
+test-usb:
+	cd src/library/usb_tests \
+	    && gprbuild -q -P usb_tests.gpr \
+	    && ./build/test_usb
 
 # The tests of the blocks of the userland run-time system's malloc,
 # Rose.Heap_Blocks (#1561), on the host.

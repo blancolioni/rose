@@ -1,0 +1,28 @@
+create-endpoint
+create-signal                     # the root ports' poll, and waits
+timer                             # Set_Timer, for both
+device-pages       64 32          # 40000 to 5FFFF: schedules and buffers
+# Every UHCI controller, up to four, each with BAR 4's registers and its
+# interrupt (ADR 0070, section 1). Init refuses the requests for the
+# controllers that the machine doesn't have, and their slots are empty
+# (#1983).
+pci-class          0x0C 0x03 0x00 0
+pci-port-in-16     4
+pci-port-out-16    4
+pci-port-out-32    4
+pci-interrupt
+pci-class          0x0C 0x03 0x00 1
+pci-port-in-16     4
+pci-port-out-16    4
+pci-port-out-32    4
+pci-interrupt
+pci-class          0x0C 0x03 0x00 2
+pci-port-in-16     4
+pci-port-out-16    4
+pci-port-out-32    4
+pci-interrupt
+pci-class          0x0C 0x03 0x00 3
+pci-port-in-16     4
+pci-port-out-16    4
+pci-port-out-32    4
+pci-interrupt
