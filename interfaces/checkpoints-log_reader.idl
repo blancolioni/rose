@@ -23,7 +23,9 @@ interface Checkpoints.Log_Reader is
 
    function Page_Count (Location : Word_64) return Natural;
    --  The number of pages in the entry at Location, not counting its
-   --  header, or 0 if Location is not an entry.
+   --  header, or 0 if Location is not an entry. The table pages that
+   --  its table map names in earlier entries count, and the map and the
+   --  copies made at commit don't (ADR 0064, section 10).
 
    function Find_Tables
      (Location : Word_64;

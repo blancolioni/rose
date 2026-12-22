@@ -88,6 +88,10 @@ interface Checkpoints.Page_Log is
    --  memory server calls it once nothing it still needs is in the
    --  segment. From that commit on, the entries before it can't be
    --  restored.
+   --
+   --  The open entry's table map may name table pages of an earlier entry
+   --  in Segment (ADR 0064, section 10). The log copies them at commit,
+   --  and doesn't map a page in Segment again.
 
    procedure Get_Space
      (Free_Segments : out Word;

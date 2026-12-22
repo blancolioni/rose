@@ -72,7 +72,8 @@ LOG_TYPE = (0xE4BA963D64FDCF54, 0x4091DD328E257A2F)
 
 ROOT_MAGIC = 0x524F4F544C4F4734
 ENTRY_MAGIC = 0x7E753634A3568547
-LOG_VERSION = 4
+LOG_VERSION = 5                 # Rose.Checkpoints.Log_Format_Version
+OLDEST_LOG_VERSION = 4          # and Oldest_Log_Format_Version
 SEGMENT_PAGES = 256             # Rose.Limits.Segment_Pages
 SUMMARY_MAGIC = 0x5345474D53554D31
 
@@ -88,6 +89,14 @@ TAG_NAMES = ["unused", "process", "index", "shared", "tables", "listing",
              "header"]
 TABLES_OF_KERNEL = 0
 TABLES_OF_MEM = 1
+TABLES_OF_MAP = 2
+
+# An entry's table map (Rose.Checkpoints.Table_Map_Page, ADR 0064,
+# section 10).
+TABLE_MAP_MAGIC = 0x5441424C454D4150
+MAP_ENTRIES_PER_PAGE = (PAGE_SIZE - 24) // 8
+MAX_MAPPED_PAGES = 4 * MAP_ENTRIES_PER_PAGE
+MAP_INDEX_BITS = 24
 IS_LAST_HEADER_PAGE = 0x0001
 INDEX_ENTRIES_PER_PAGE = 1024
 DIRECTORY_SLOT = 0xFFFF
@@ -198,7 +207,8 @@ class Root:
         self.segment_count = u32(page, 56)
         self.checksum = u32(page, 60)
         self.valid = (self.magic == ROOT_MAGIC
-                      and self.version == LOG_VERSION
+                      and OLDEST_LOG_VERSION <= self.version
+                      <= LOG_VERSION
                       and self.checksum == root_checksum(page))
         bitmap = page[64:]
         # A packed array of Boolean has element 0 in the lowest bit.
@@ -223,7 +233,16 @@ def read_root(log):
 
 
 class Entry:
-    """An entry of the log, which the checks read as its pages from 0."""
+    """An entry of the log, which the checks read as its pages from 0.
+
+    From version 5, an entry's tables are written only where they changed
+    (ADR 0064, section 10): its table map names, for some of its pages,
+    a table page that an earlier entry wrote, or a copy made at commit.
+    pages has the location of each of the entry's pages, as Log_Reader
+    numbers them; physical_pages has the pages in its segments, which end
+    with the copies and the map; mapped is {index from 0: (owner,
+    location)}; and map_problem says what is wrong with the map, or is
+    None."""
 
     def __init__(self, log, location, page):
         self.log = log
@@ -237,19 +256,80 @@ class Entry:
         self.pages_in_header = u64(page, 40)
         self.start_sequence = u64(page, 48)
         self.segment_count = u32(page, 56)
+        self.map_count = u32(page, 60)
         self.segments = []
-        self.pages = []
+        self.physical_pages = []
         for value in struct.unpack_from(
                 "<%dI" % min(self.segment_count, 1008), page, 64):
             segment, count = value // SEGMENT_PAGES, value % SEGMENT_PAGES
             self.segments.append((segment, count))
-            self.pages.extend(segment * SEGMENT_PAGES + slot
-                              for slot in range(1, count + 1))
+            self.physical_pages.extend(segment * SEGMENT_PAGES + slot
+                                       for slot in range(1, count + 1))
         self.page_count = log.page_count
         self.tags = {}
+        self.mapped = {}
+        self.map_problem = None
+        self.map_pages = 0
+        self.pages = list(self.physical_pages)
+        if self.map_count:
+            self.read_map()
+
+    def read_map(self):
+        """Read the entry's table map, and number its pages as the log
+        server does."""
+        count = self.map_count
+        self.map_pages = (count + MAP_ENTRIES_PER_PAGE - 1) \
+            // MAP_ENTRIES_PER_PAGE
+        if count > MAX_MAPPED_PAGES or count > self.pages_in_header \
+           or self.map_pages > len(self.physical_pages):
+            self.map_problem = "its map of %d pages doesn't fit" % count
+            return
+        entries = []
+        for at in self.physical_pages[-self.map_pages:]:
+            page = self.log.page(at)
+            if u64(page, 0) != TABLE_MAP_MAGIC or u64(page, 8) != \
+               self.sequence:
+                self.map_problem = "log page %d is not its map" % at
+                return
+            used = u32(page, 16)
+            if used > MAP_ENTRIES_PER_PAGE:
+                self.map_problem = "map page %d has %d entries" % (at, used)
+                return
+            entries.extend(struct.unpack_from("<%dI" % (2 * used), page,
+                                              24)[i:i + 2]
+                           for i in range(0, 2 * used, 2))
+        if len(entries) != count:
+            self.map_problem = "its map has %d entries, not %d" \
+                % (len(entries), count)
+            return
+        indexes = [value & ((1 << MAP_INDEX_BITS) - 1)
+                   for value, _ in entries]
+        if indexes != sorted(set(indexes)) or not indexes[0] >= 1 \
+           or indexes[-1] > self.pages_in_header:
+            self.map_problem = "its map's indexes are out of order"
+            return
+        data = self.pages_in_header - count
+        if data + self.map_pages > len(self.physical_pages):
+            self.map_problem = ("its header counts %d pages, %d of them "
+                                "mapped, but its segments have %d"
+                                % (self.pages_in_header, count,
+                                   len(self.physical_pages)))
+            return
+        self.mapped = {(value & ((1 << MAP_INDEX_BITS) - 1)) - 1:
+                       (value >> MAP_INDEX_BITS, location)
+                       for value, location in entries}
+        pages = []
+        physical = iter(self.physical_pages)
+        for index in range(self.pages_in_header):
+            if index in self.mapped:
+                pages.append(self.mapped[index][1])
+            else:
+                pages.append(next(physical))
+        self.pages = pages
 
     def is_entry(self, root, sequence):
-        return (self.magic == ENTRY_MAGIC and self.version == LOG_VERSION
+        return (self.magic == ENTRY_MAGIC
+                and OLDEST_LOG_VERSION <= self.version <= LOG_VERSION
                 and self.generation == root.generation
                 and self.sequence == sequence)
 
@@ -328,6 +408,21 @@ def read_tags(entry):
             elif kind != TAG_UNUSED:
                 return ("log page %d: tagged %d, after the entry's pages"
                         % (base + slot, kind))
+    if entry.map_problem:
+        return entry.map_problem
+    for index, (owner, at) in sorted(entry.mapped.items()):
+        segment, slot = divmod(at, SEGMENT_PAGES)
+        summary = entry.log.page(segment * SEGMENT_PAGES)
+        if slot == 0 or u64(summary, 0) != SUMMARY_MAGIC:
+            return ("page %d: mapped to log page %d, not in a segment"
+                    % (index, at))
+        kind, tag_owner, item = struct.unpack_from("<IIQ", summary,
+                                                   16 * slot)
+        if kind != TAG_TABLES or tag_owner != owner:
+            return ("page %d: mapped to log page %d, tagged %s, not as "
+                    "tables of %d" % (index, at, (kind, tag_owner, item),
+                                      owner))
+        entry.tags[at] = (kind, tag_owner, item)
     return None
 
 
@@ -355,11 +450,23 @@ def check_segments(log, root, entries):
             if count >= SEGMENT_PAGES:
                 problems.append("entry %d: segment %d has %d pages"
                                 % (entry.sequence, segment, count))
-        if entry.pages_in_header != len(entry.pages):
+        if entry.map_problem:
+            problems.append("entry %d: %s" % (entry.sequence,
+                                              entry.map_problem))
+        elif entry.map_count == 0 \
+                and entry.pages_in_header != len(entry.pages):
             problems.append("entry %d: its header counts %d pages, its "
                             "segments %d" % (entry.sequence,
                                              entry.pages_in_header,
                                              len(entry.pages)))
+        for index, (_, at) in sorted(entry.mapped.items()):
+            segment = at // SEGMENT_PAGES
+            if not 1 <= segment < root.segment_count \
+               or root.is_free(segment):
+                problems.append("entry %d: its page %d is mapped to log "
+                                "page %d, in a free segment"
+                                % (entry.sequence, index, at))
+                break
     return problems, owner
 
 
@@ -1219,11 +1326,19 @@ def main():
                                     % (info["earlier_pages"],
                                        "" if info["earlier_pages"] == 1
                                        else "s"))
-            print("entry %d at %d: sequence %d, %d page%s in %d segment%s: "
+            # A page that the map names in the entry's own segments is one
+            # the log server copied at commit, from a segment it freed.
+            own = set(entry.physical_pages)
+            copied = sum(1 for _, at in entry.mapped.values() if at in own)
+            mapped = ("" if not entry.mapped else
+                      " (%d mapped from earlier entries%s)"
+                      % (len(entry.mapped) - copied,
+                         "" if not copied else ", %d copied" % copied))
+            print("entry %d at %d: sequence %d, %d page%s%s in %d segment%s: "
                   "%s%s"
                   % (number, entry.location, entry.sequence,
                      len(entry.pages), "" if len(entry.pages) == 1 else "s",
-                     len(entry.segments),
+                     mapped, len(entry.segments),
                      "" if len(entry.segments) == 1 else "s",
                      description, "" if ok else "  ** BAD"))
             if not ok:
