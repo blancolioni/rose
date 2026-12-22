@@ -24,7 +24,7 @@ project Store is
 
    package Compiler is
       for Default_Switches ("ada") use ("-gnatVa", "-gnatw.f.h.welc.cfkm.mop.pq.tuv.vwx.xy.a.bg", "-gnatyM79abcefhiklnoprst", "-g", "-gnato", "-gnatp") & Arch.Target_Switches & ("-fno-strict-aliasing", "-O3", "-gnat2020")
-        & Boot_Server.Stack_Switches;
+        & Boot_Server.Compiler_Switches;
    end Compiler;
 
    package Binder is

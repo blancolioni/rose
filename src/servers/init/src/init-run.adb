@@ -55,6 +55,13 @@ package body Init.Run is
    --  page before mem runs (#1004). Init isn't persistent, so the password
    --  never reaches the disk from here.
 
+   Install_Params : aliased Rose.Invocation.Invocation_Record;
+   Install_Reply  : aliased Rose.Invocation.Invocation_Record;
+   --  The records of Run_Init's install loop, which receives restore's
+   --  install messages, here rather than on the stack for the same
+   --  reason: they are two of the biggest things in its frame, and
+   --  bigger on x86_64 (#1968).
+
    Console_Lock_Cap : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  The console's Console_Lock, which the installer took for the lock
@@ -669,8 +676,8 @@ package body Init.Run is
       Init.Boot.Launch_Boot_Servers;
 
       declare
-         Params : aliased Rose.Invocation.Invocation_Record;
-         Reply  : aliased Rose.Invocation.Invocation_Record;
+         Params : Rose.Invocation.Invocation_Record renames Install_Params;
+         Reply  : Rose.Invocation.Invocation_Record renames Install_Reply;
          Install_Cap : Rose.Capabilities.Capability :=
                          Rose.Capabilities.Null_Capability;
          Add_Cap     : Rose.Capabilities.Capability :=

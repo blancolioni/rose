@@ -15,6 +15,8 @@
 --  or one with "<>", is built in a temporary on the stack, even when its
 --  components are zero; clear such an object with a loop (#974).
 
+with "arch.gpr";
+
 abstract project Boot_Server is
 
    Stack_Limit := "1024";
@@ -22,5 +24,22 @@ abstract project Boot_Server is
    Stack_Switches := ("-Werror=stack-usage=" & Stack_Limit);
    --  GCC's stack usage of each subprogram, which counts dynamic frames
    --  and reports one it can't bound.
+
+   Register_Switches := ();
+   case Arch.Name is
+      when "i686" =>
+         null;
+      when "x86_64" =>
+         Register_Switches := ("-mgeneral-regs-only");
+   end case;
+   --  The boot servers use no floating point, and on i686, built for the
+   --  i586, they never touch the FPU, so the kernel never switches its
+   --  state for them. On x86_64, GCC would use SSE to copy and clear
+   --  records, and every switch between two such servers would trap to
+   --  switch the state; mem and the servers on the pager path switch all
+   --  the time (#1968).
+
+   Compiler_Switches := Stack_Switches & Register_Switches;
+   --  What a boot server's project adds to its compiler switches.
 
 end Boot_Server;

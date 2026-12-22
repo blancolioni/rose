@@ -269,7 +269,10 @@ package body Store.Devices is
 
    Fixed_Slots : constant := 256;
    Chunk_Slots : constant := 64;
-   Chunk_Pages : constant := 2;
+   Chunk_Pages : constant := 2 * System.Word_Size / 32;
+   --  A slot holds addresses and words, so it is bigger on 64 bits, and
+   --  a chunk of the same slots takes more pages: 2 on i686, 4 on x86_64
+   --  (#1968). Chunk_Slots stays the same, and so does Max_Slots.
    Max_Chunks  : constant :=
                    (Rose.Checkpoints.Max_Store_Slots - Fixed_Slots)
                    / Chunk_Slots;
