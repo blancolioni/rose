@@ -1,0 +1,21 @@
+command Rose.Core.Hold_Threads
+  : Caps.Create_Endpoint, Caps.Create_Signal, Streams.Standard_Output,
+    Time.Timer_Service, Time.Clock_Service
+  with Summary     => "Run three threads across a restore.",
+       Description => """
+          Hold_Threads is the test of the scheduler library, Rose.Threads
+          (ADR 0043, #1069). Init launches it on a new install, with the
+          Open_Hold interface of a Hold_Open_Server as Held. It runs three
+          threads: one calls Held's Wait, again and again, and gets the
+          answers in order; one waits on timeouts, and calls Held's
+          Answer after each; and one changes shared state with switching
+          held, and checks it. It says on standard output once all three
+          have run a few times, and, after a restore, once all three have
+          carried on. It never completes.
+          """,
+       Server      => Thread_Holder.Start_Server
+is
+   Held : in Open_Hold
+     with Help => "a server whose Wait one thread calls, and another"
+                  & " answers";
+end Rose.Core.Hold_Threads;
