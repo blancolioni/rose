@@ -46,6 +46,10 @@ package body Restore.Checkpoint_Log is
    --  The entries that this boot set can't read, in the last
    --  Find_Checkpoint.
 
+   Later_Log : Boolean := False;
+   --  True if the last Find_Checkpoint found a log that a later release
+   --  wrote, which the log server can't read (#1953).
+
    type Entry_Summary is
       record
          Location        : Rose.Words.Word_64 := 0;
@@ -738,6 +742,17 @@ package body Restore.Checkpoint_Log is
       Last_Summary := (others => <>);
       Open (Reader, Reader_Cap);
 
+      --  The log server lists no entries of a later release's log, and
+      --  doesn't write over it. That is a system too, which this boot
+      --  set neither restores nor installs over (#1953).
+
+      Later_Log := Newer_Log (Reader);
+      if Later_Log then
+         Rose.Console_IO.Put_Line
+           ("restore: log: hd0's log was written by a later release");
+         return 0;
+      end if;
+
       --  Read_Page returns its page in the invocation buffer.  The
       --  installer doesn't expect one, so it is only set while the log
       --  is read.
@@ -878,6 +893,12 @@ package body Restore.Checkpoint_Log is
 
    procedure Put_Last_Entry is
    begin
+      if Later_Log then
+         Rose.Console_IO.Put_Line
+           ("restore: hd0 has a log written by a later release");
+         return;
+      end if;
+
       if Last_Summary.Location = 0 then
          return;
       end if;
@@ -977,7 +998,7 @@ package body Restore.Checkpoint_Log is
 
    function Refused return Boolean is
    begin
-      return Refused_Count > 0;
+      return Refused_Count > 0 or else Later_Log;
    end Refused;
 
    ----------------------
