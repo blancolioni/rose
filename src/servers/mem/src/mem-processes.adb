@@ -45,7 +45,7 @@ package body Mem.Processes is
    Read_Window : System.Storage_Elements.Storage_Array
      (1 .. Read_Window_Bytes)
      with Alignment => 4096;
-   --  Where Initialize_Pages maps the frames that one Get_Pages fills,
+   --  Where Initialize_Pages maps the frames that one Get fills,
    --  for the call only (#1835). It is in mem's image, as Long_Buffer
    --  is, so that its page tables are there already.
 
@@ -97,16 +97,13 @@ package body Mem.Processes is
    --  the others would stay in its table for ever (#1131).
 
    procedure Keep_Used_Caps
-     (Region     : in out Rose.Interfaces.Storage.Region_Access.Client
-                    .Region_Access_Client;
-      Shared     : Boolean;
-      Read_Ahead : Boolean);
+     (Region : in out Rose.Interfaces.Storage.Region_Access.Client
+                .Region_Access_Client;
+      Shared : Boolean);
    --  Delete the caps of an opened segment's Region that mem never calls:
-   --  it keeps Get, Put for a Shared segment, whose pages it writes back,
-   --  and Get_Pages for a segment that it reads ahead in, a persistent
-   --  read-only one that isn't shared (#1835). Get_Range is called once,
-   --  before this. Each segment held five caps, and mem's table limited
-   --  the processes (#1131).
+   --  it keeps Get, and Put for a Shared segment, whose pages it writes
+   --  back. Get_Range is called once, before this. Each segment held five
+   --  caps, and mem's table limited the processes (#1131).
 
    subtype Kernel_Process_Client is
      Rose.Interfaces.Processes.Kernel_Process.Client.Kernel_Process_Client;
@@ -567,9 +564,7 @@ package body Mem.Processes is
          return;
       end if;
 
-      Keep_Used_Caps
-        (New_Segment.Region, Shared,
-         Read_Ahead => not Writable and then not Shared);
+      Keep_Used_Caps (New_Segment.Region, Shared);
 
       P.Num_Segments := P.Num_Segments + 1;
       P.Segments (P.Num_Segments) := Segment_Record'
@@ -1409,9 +1404,8 @@ package body Mem.Processes is
                Rose.System_Calls.Initialize_Send
                  (Params,
                   Rose.Interfaces.Storage.Region_Access.Client
-                    .Get_Get_Pages_Cap (Segment.Region));
+                    .Get_Get_Cap (Segment.Region));
                Rose.System_Calls.Send_Object_Id (Params, Page);
-               Rose.System_Calls.Send_Word (Params, Count);
                Rose.System_Calls.Send_Buffer
                  (Params, Storage_Count (Count) * Rose.Limits.Page_Size,
                   Window (1), Writable => True);
@@ -1547,32 +1541,26 @@ package body Mem.Processes is
    --------------------
 
    procedure Keep_Used_Caps
-     (Region     : in out Rose.Interfaces.Storage.Region_Access.Client
-                    .Region_Access_Client;
-      Shared     : Boolean;
-      Read_Ahead : Boolean)
+     (Region : in out Rose.Interfaces.Storage.Region_Access.Client
+                .Region_Access_Client;
+      Shared : Boolean)
    is
       package Client renames Rose.Interfaces.Storage.Region_Access.Client;
 
       pragma Compile_Time_Error
-        (Rose.Interfaces.Storage.Region_Access.Subprogram_Count /= 5,
+        (Rose.Interfaces.Storage.Region_Access.Subprogram_Count /= 4,
          "Region_Access has another operation: delete its cap below too");
 
-      Get       : constant Rose.Capabilities.Capability :=
-                    Client.Get_Get_Cap (Region);
-      Put       : constant Rose.Capabilities.Capability :=
-                    Client.Get_Put_Cap (Region);
-      Get_Pages : constant Rose.Capabilities.Capability :=
-                    Client.Get_Get_Pages_Cap (Region);
+      Get : constant Rose.Capabilities.Capability :=
+              Client.Get_Get_Cap (Region);
+      Put : constant Rose.Capabilities.Capability :=
+              Client.Get_Put_Cap (Region);
    begin
       Rose.System_Calls.Delete_Cap (Client.Get_Get_Range_Cap (Region));
       Rose.System_Calls.Delete_Cap (Client.Get_Read_Cap (Region));
       Rose.System_Calls.Delete_Cap (Client.Get_Interface_Cap (Region));
       if not Shared then
          Rose.System_Calls.Delete_Cap (Put);
-      end if;
-      if not Read_Ahead then
-         Rose.System_Calls.Delete_Cap (Get_Pages);
       end if;
 
       --  Open_Cap_Set makes a client with no interface cap, so Close won't
@@ -1584,10 +1572,7 @@ package body Mem.Processes is
          Get       => Get,
          Put       =>
            (if Shared then Put else Rose.Capabilities.Null_Capability),
-         Read      => Rose.Capabilities.Null_Capability,
-         Get_Pages =>
-           (if Read_Ahead then Get_Pages
-            else Rose.Capabilities.Null_Capability));
+         Read      => Rose.Capabilities.Null_Capability);
    end Keep_Used_Caps;
 
    --------------------
@@ -2663,11 +2648,7 @@ package body Mem.Processes is
          begin
             Open_Region (Segment, Region);
             Get_Range (Segment, Region_Base, Region_Bound, Has_Range);
-            Keep_Used_Caps
-              (Segment.Region, Segment.Flags (Shared),
-               Read_Ahead => Segment.Flags (Persistent)
-                 and then not Segment.Flags (Write)
-                 and then not Segment.Flags (Shared));
+            Keep_Used_Caps (Segment.Region, Segment.Flags (Shared));
             if Has_Range then
                Segment.Region_Base := Region_Base;
                Segment.Region_Bound := Region_Bound;

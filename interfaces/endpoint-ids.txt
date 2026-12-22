@@ -461,7 +461,6 @@
 16#5A2F_C86C_AC94_F168#  rose.interfaces.storage.region_access.get(in object_id; out storage_array)
 16#6E9A_EB9D_318B_3B3C#  rose.interfaces.storage.region_access.put(in object_id; in storage_array)
 16#F05C_BED1_7AD1_50AC#  rose.interfaces.storage.region_access.read return interface rose.interfaces.streams.reader
-16#3D0E_44EB_4EEF_7DE7#  rose.interfaces.storage.region_access.get_pages(in object_id; in natural; out storage_array)
 16#A664_354D_4CBE_DE5F#  interface rose.interfaces.storage.store
 16#3195_E09A_2069_74A0#  rose.interfaces.storage.store.add_backing_store(in interface rose.interfaces.storage.block_array)
 16#C7A3_14EF_33E3_E84A#  rose.interfaces.storage.store.get_root_bank return interface rose.interfaces.storage.bank

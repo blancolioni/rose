@@ -22,6 +22,14 @@ interface Storage.Region_Access is
    procedure Get
      (Page : Object_Id;
       Data : out Storage_Array);
+   --  The page, or with a Data of more than a page, the pages from Page
+   --  on, one after another, as that many calls would give them (#1835).
+   --  Pages that are next to each other on the device are read with one
+   --  request. A Data of more than a page is a whole number of pages, at
+   --  most 16, so that it fits a 64 KiB buffer, and the pages must all be
+   --  in the region; otherwise Data is zeroes. Read ahead has no operation
+   --  of its own, so that Storage.Region keeps the positions of 0.5's
+   --  clients (#1984, ADR 0075).
 
    procedure Put
      (Page : Object_Id;
@@ -33,15 +41,5 @@ interface Storage.Region_Access is
    --  frees its page and doesn't fail for want of space (#945).
 
    function Read return interface Streams.Reader;
-
-   procedure Get_Pages
-     (Page  : Object_Id;
-      Count : Natural;
-      Data  : out Storage_Array);
-   --  Count pages from Page, one after another in Data, as Count calls of
-   --  Get would give them, in one call (#1835). Pages that are next to
-   --  each other on the device are read with one request. Count is at
-   --  most 16, so that Data fits a 64 KiB buffer, and the pages must all
-   --  be in the region; otherwise Data is zeroes.
 
 end Storage.Region_Access;
