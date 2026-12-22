@@ -324,6 +324,20 @@ package Init.Self_Tests is
    --  restored, since the timer loses its timers at every boot, and says
    --  when it fires. True if it was launched and set its timer.
 
+   function Start_Open_Call_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_open_server and hold_open_lost commands, found
+   --  through Find_Cap, two servers that hold a call until it is
+   --  answered, the second transient, and then hold_open_calls, with
+   --  Create_Endpoint and Standard_Output for its roles and the servers'
+   --  Open_Hold interfaces for its arguments (#1068). It makes an open
+   --  call to each, which both hold. After a restore, it says whether the
+   --  call to the persistent server went on, and the other ended with
+   --  Restarted. True if all three were launched.
+
    function Start_Transient_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

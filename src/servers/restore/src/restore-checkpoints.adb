@@ -54,7 +54,8 @@ package body Restore.Checkpoints is
      with Alignment => Page_Size;
    --  The derivation records, for the kernel.
 
-   Max_Process_Pages : constant := 1 + Rose.Checkpoints.Max_Cap_Pages;
+   Max_Process_Pages : constant := 2 + Rose.Checkpoints.Max_Cap_Pages;
+   --  A process record, its cap pages, and its open-call page (#1068).
 
    Process_Pages : Storage_Array (1 .. Max_Process_Pages * Page_Size)
      with Alignment => Page_Size;
@@ -697,6 +698,8 @@ package body Restore.Checkpoints is
             declare
                Cap_Pages : constant Natural :=
                              Natural (Process_Item.Cap_Page_Count);
+               Open_Pages : constant Natural :=
+                              Natural (Process_Item.Open_Call_Page_Count);
                Params    : aliased Rose.Invocation.Invocation_Record;
                Saved     : Rose.Invocation.Invocation_Record;
                Saved_Bytes : System.Storage_Elements.Storage_Array
@@ -733,7 +736,9 @@ package body Restore.Checkpoints is
                --  the log's check (Restore.Checkpoint_Log) finds this
                --  first.
 
-               if 1 + Cap_Pages > Max_Process_Pages then
+               if Open_Pages > 1
+                 or else 1 + Cap_Pages + Open_Pages > Max_Process_Pages
+               then
                   Put_Process (Process_Item.Name);
                   Rose.Console_IO.Put
                     (Integer (Process_Item.Cap_Count));
@@ -761,6 +766,20 @@ package body Restore.Checkpoints is
                      .. Storage_Offset (C + 1) * Page_Size) := Page;
                end loop;
 
+               --  The process's open calls, after its caps (#1068).
+
+               for O in Cap_Pages + 1 .. Cap_Pages + Open_Pages loop
+                  if not Read (Reader, Checkpoint, Index + O) then
+                     Put_Process (Process_Item.Name);
+                     Rose.Console_IO.Put_Line
+                       ("cannot read its open calls");
+                     return;
+                  end if;
+                  Process_Pages
+                    (Storage_Offset (O) * Page_Size + 1
+                     .. Storage_Offset (O + 1) * Page_Size) := Page;
+               end loop;
+
                --  The kernel takes the process's age at the checkpoint,
                --  as zero minus Created_Tick (Restore_Process). Version
                --  16, of 0.5, saved the age itself (#1951).
@@ -777,7 +796,8 @@ package body Restore.Checkpoints is
                Rose.System_Calls.Initialize_Send (Params, Restore_Process_Cap);
                Rose.System_Calls.Send_Object_Id (Params, Next_Object_Id);
                Rose.System_Calls.Send_Buffer
-                 (Params, Storage_Count (1 + Cap_Pages) * Page_Size,
+                 (Params,
+                  Storage_Count (1 + Cap_Pages + Open_Pages) * Page_Size,
                   Process_Pages'Address, False);
                Rose.System_Calls.Receive_Caps (Params, 4);
                Rose.System_Calls.Receive_Words (Params, 2);
@@ -798,7 +818,7 @@ package body Restore.Checkpoints is
                   Buffer_First => First_Page,
                   Buffer_Count => Page_Count);
 
-               Index := Index + 1 + Cap_Pages;
+               Index := Index + 1 + Cap_Pages + Open_Pages;
             end;
          end loop;
       end;

@@ -1,0 +1,16 @@
+command Rose.Core.Hold_Open_Server : Caps.Create_Endpoint
+  with Summary     => "Hold a call until it is answered.",
+       Description => """
+          Hold_Open_Server is the server of the restore test of open
+          calls (#1068). Init launches it on a new install, and gives its
+          Open_Hold interface to Hold_Open_Calls, which makes an open
+          call to its Wait before the checkpoint. It is persistent, so the
+          restore brings it back with the call, which it answers when
+          Hold_Open_Calls calls Answer after the restore. Hold_Open_Lost
+          is the same server, transient. It never completes.
+          """,
+       Server      => Open_Hold_Server.Start_Server
+is
+   Held : out Open_Hold
+     with Help => "its Open_Hold interface";
+end Rose.Core.Hold_Open_Server;

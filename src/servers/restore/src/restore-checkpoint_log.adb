@@ -449,6 +449,7 @@ package body Restore.Checkpoint_Log is
          end if;
 
          if Process.Cap_Count > Process.Last_Cap
+           or else Process.Open_Call_Page_Count > 1
            or else Process.Cap_Page_Count > Rose.Checkpoints.Max_Cap_Pages
            or else Process.Cap_Page_Count
              /= (Process.Cap_Count + Rose.Checkpoints.Caps_Per_Page - 1)
@@ -461,7 +462,8 @@ package body Restore.Checkpoint_Log is
          Kernel_Oid_Count := Kernel_Oid_Count + 1;
          Kernel_Oids (Kernel_Oid_Count) := Process.Oid;
 
-         Index := Index + 1 + Natural (Process.Cap_Page_Count);
+         Index := Index + 1 + Natural (Process.Cap_Page_Count)
+           + Natural (Process.Open_Call_Page_Count);
       end loop;
 
       if Index /= First + Kernel_Pages then

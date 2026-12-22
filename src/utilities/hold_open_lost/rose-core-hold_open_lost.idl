@@ -1,0 +1,17 @@
+command Rose.Core.Hold_Open_Lost : Caps.Create_Endpoint
+  with Summary     => "Hold a call until it is answered, transiently.",
+       Description => """
+          Hold_Open_Lost is Hold_Open_Server, transient, for the restore
+          test of open calls (#1068). Init launches it on a new install,
+          and gives its Open_Hold interface to Hold_Open_Calls, which
+          makes an open call to its Wait before the checkpoint. No
+          checkpoint saves it, so after a restore nothing can answer that
+          call, and the kernel ends it with Restarted. It never
+          completes.
+          """,
+       Server      => Open_Hold_Server.Start_Server,
+       Transient
+is
+   Held : out Open_Hold
+     with Help => "its Open_Hold interface";
+end Rose.Core.Hold_Open_Lost;

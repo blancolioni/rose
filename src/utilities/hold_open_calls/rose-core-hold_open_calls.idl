@@ -1,0 +1,24 @@
+command Rose.Core.Hold_Open_Calls
+  : Caps.Create_Endpoint, Streams.Standard_Output
+  with Summary     => "Hold two open calls across a restore.",
+       Description => """
+          Hold_Open_Calls is the restore test of open calls (#1068).
+          Init launches it on a new install, with the Open_Hold
+          interfaces of Hold_Open_Server, which is persistent, as Kept,
+          and of Hold_Open_Lost, which is transient, as Lost. It makes an
+          open call to the Wait of each, which both hold, and receives.
+          The restore ends the call to Lost with Restarted, since no
+          restored process can answer it, and the process receives that
+          first. Then it calls Kept's Answer, and receives the reply to
+          its call to Kept, which the restore kept open. It says on
+          standard output whether both came as they should. It never
+          completes.
+          """,
+       Server      => Open_Call_Holder.Start_Server
+is
+   Kept : in Open_Hold
+     with Help => "a persistent server, which answers after the restore";
+   Lost : in Open_Hold
+     with Help => "a transient server, which the restore doesn't bring"
+                  & " back";
+end Rose.Core.Hold_Open_Calls;

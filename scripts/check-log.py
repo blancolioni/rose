@@ -125,7 +125,7 @@ MEM_PROCESS_MAGIC = 0x4D50524F43455331
 MAX_SAVED_SEGMENTS = 32
 
 KERNEL_TABLE_MAGIC = 0x4B5441424C455331
-KERNEL_TABLE_VERSION = 17
+KERNEL_TABLE_VERSION = 18
 MAX_SAVED_INTERRUPTS = 32
 RECORDS_PER_PAGE = PAGE_SIZE // 4
 MAX_RECORD_PAGES = 4
@@ -537,6 +537,13 @@ def check_kernel_tables(log, first, last, verbose):
         if problem:
             return False, "kernel tables: " + problem, 0, oids
 
+    # Version 18 has a page of open calls after the cap pages of a process
+    # that has any (#1068). Its count is the record field after
+    # Ignored_Signals, whose offset depends on the architecture that wrote
+    # the checkpoint: zero there is i686 (Rose.Checkpoints.Written_For).
+    architecture = u32(page, 568) or 3
+    open_offset = 3676 if architecture == 3 else 3852
+
     location = first + 1 + record_pages
     for i in range(process_count):
         record = log.page(location)
@@ -561,7 +568,11 @@ def check_kernel_tables(log, first, last, verbose):
                   % (oid, name or "(no name)",
                      PROCESS_STATES[state] if state < len(PROCESS_STATES)
                      else "state %d" % state, cap_count))
-        location += 1 + cap_pages
+        open_pages = u32(record, open_offset) if version >= 18 else 0
+        if open_pages > 1:
+            return False, ("process %d (%s): %d open-call pages"
+                           % (oid, name, open_pages)), 0, oids
+        location += 1 + cap_pages + open_pages
 
     if location != first + page_count:
         return False, ("kernel tables hold %d pages of records, header "

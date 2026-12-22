@@ -1,0 +1,14 @@
+--  A call that its server holds, for the restore test of open calls
+--  (#1068). It is the test's own interface, not one of the system's, so
+--  that it doesn't freeze with them (ADR 0031).
+--
+--  Wait is deferred until Answer is called, and then returns Answer's
+--  Value. Its reply is words only.
+
+interface Open_Hold is
+
+   function Wait return Natural;
+
+   procedure Answer (Value : Natural);
+
+end Open_Hold;

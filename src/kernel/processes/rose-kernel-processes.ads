@@ -1437,6 +1437,14 @@ private
    --  Set P to make the system call it is in again when it next returns
    --  to user mode, with no reply.
 
+   procedure Fail_Open_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number;
+      Error  : Rose.Invocation.Invocation_Error;
+      Notify : Boolean := True);
+   --  End the open call Number of Pid with Error, held as its reply. If
+   --  Notify, a process that is receiving on every endpoint gets it now.
+
    Mem_Process       : Rose.Kernel.Processes.Process_Id := 0;
    Mem_Launch_Cap     : Rose.Capabilities.Capability := 0;
    Mem_Page_Fault_Cap : Rose.Capabilities.Capability := 0;

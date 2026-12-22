@@ -103,7 +103,8 @@ is
       Too_Many_Capabilities,
       Too_Many_Words,
       Interrupted,
-      Buffer_Too_Large);
+      Buffer_Too_Large,
+      Restarted);
    --  No_Invoke_Buffer is reported by the user library, and never by the
    --  kernel, when a process sends text or a storage array without having
    --  set up an invoke buffer (#239). Buffer_Too_Small is reported by the
@@ -118,7 +119,9 @@ is
    --  refuses its next one (#1076). Buffer_Too_Large is sent by the
    --  kernel, when a call to another process lends a buffer of more than
    --  Rose.Limits.Max_Buffer_Pages pages, and the call isn't delivered
-   --  (#1910). It is last, so that the others keep their numbers.
+   --  (#1910). Restarted is sent by the kernel, as the reply to an open
+   --  call that a restore ended: no restored process could answer it
+   --  (#1068). It is last, so that the others keep their numbers.
 
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Object_Id;

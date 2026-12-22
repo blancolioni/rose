@@ -22,6 +22,13 @@ package body Rose.Kernel.Processes.Snapshot is
      (Max_Shared_Pages > Rose.Checkpoints.Max_Saved_Shared,
       "a checkpoint can't save every shared slot (#1910)");
 
+   pragma Compile_Time_Error
+     (Rose.Kernel.Limits.Max_Open_Calls
+        /= Rose.Checkpoints.Max_Saved_Open_Calls
+      or else Rose.Invocation.Invocation_Record'Size / 8
+        /= Rose.Checkpoints.Saved_Invocation_Bytes,
+      "a checkpoint can't save every open call (#1068)");
+
    use System.Storage_Elements;
    use Rose.Words;
 
@@ -64,19 +71,51 @@ package body Rose.Kernel.Processes.Snapshot is
          Server : Rose.Objects.Object_Id;
          Page   : Rose.Addresses.Virtual_Page_Address;
          Caller : Rose.Objects.Object_Id;
+         Call   : Rose.Objects.Call_Number;
       end record;
 
    Restored_Shares     : array (1 .. Max_Restored_Shares) of Restored_Share;
    Restored_Share_Count : Natural := 0;
 
    procedure Restore_Shared_Buffer
-     (Caller  : Process_Id;
-      Server  : Process_Id;
-      Success : out Boolean);
-   --  Map the buffer of Caller's current invocation into the slots of
-   --  Server that it had at the checkpoint. Success is False, and nothing
-   --  is mapped, if they aren't known, or a page of the buffer isn't
-   --  mapped in Caller.
+     (Caller   : Process_Id;
+      Server   : Process_Id;
+      Call     : Rose.Objects.Call_Number;
+      First    : Rose.Addresses.Virtual_Page_Address;
+      Count    : Natural;
+      Writable : Boolean;
+      Success  : out Boolean);
+   --  Map the Count pages of Caller's buffer from First, which Caller
+   --  lent for its call Call, into the slots of Server that it had at the
+   --  checkpoint. Success is False, and nothing is mapped, if they aren't
+   --  known, or a page of the buffer isn't mapped in Caller. A slot of a
+   --  checkpoint before version 18 has call number zero, and is taken to
+   --  be for any call.
+
+   function Is_Saved_Open_Call (Call : Open_Call_Record) return Boolean
+   is (Call.State in Open | Replied);
+   --  An open call that the process is still sending isn't saved: the
+   --  process is blocked in it, and makes it again after a restore.
+
+   function Has_Saved_Open_Calls (P : Kernel_Process_Entry) return Boolean
+   is (for some Call of P.Open_Calls => Is_Saved_Open_Call (Call));
+
+   function Open_Call_Page_Count (P : Kernel_Process_Entry) return Natural
+   is (if Has_Saved_Open_Calls (P) then 1 else 0);
+
+   procedure Save_Open_Calls
+     (P    : Kernel_Process_Entry;
+      Page : System.Address);
+   --  Write the open calls of P into the open-call page at Page.
+
+   procedure Resume_Open_Calls (Pid : Process_Id);
+   --  Decide what happens to each open call of the restored process Pid
+   --  that a receiver had taken and not answered (#1068). It goes on if
+   --  a restored process holds its reply cap, and the buffer that it
+   --  lent, if any, can be mapped there again. Otherwise it ends with
+   --  Restarted, held as its reply: its receiver was a boot module or
+   --  the kernel, or wasn't restored, so no reply can come. It isn't
+   --  made again, since the process went on after making it.
 
    function Called_Server (Pid : Process_Id) return Process_Id;
    --  The process that Pid's current invocation was sent to, or
@@ -464,8 +503,11 @@ package body Rose.Kernel.Processes.Snapshot is
 
       if Pages'Length < Page_Bytes
         or else Item.Magic /= Rose.Checkpoints.Process_Record_Magic
+        or else Item.Open_Call_Page_Count > 1
         or else Pages'Length
-          < Storage_Count (1 + Item.Cap_Page_Count) * Page_Bytes
+          < Storage_Count
+              (1 + Item.Cap_Page_Count + Item.Open_Call_Page_Count)
+            * Page_Bytes
         or else Item.Cap_Count > Item.Last_Cap
         or else Item.Last_Cap > Cap_Tables.Max_Capability_Index
         or else Item.State > Process_State'Pos (Process_State'Last)
@@ -474,6 +516,33 @@ package body Rose.Kernel.Processes.Snapshot is
             .. Process_Priority'Pos (Process_Priority'Last)
       then
          return;
+      end if;
+
+      --  Its open calls, if it has any (#1068).
+
+      if Item.Open_Call_Page_Count = 1 then
+         declare
+            Page : Rose.Checkpoints.Open_Call_Page
+              with Import,
+              Address => Pages'Address
+                + Storage_Offset (1 + Item.Cap_Page_Count) * Page_Bytes;
+         begin
+            if Page.Magic /= Rose.Checkpoints.Open_Call_Page_Magic
+              or else Page.Count > Rose.Checkpoints.Max_Saved_Open_Calls
+            then
+               return;
+            end if;
+
+            for Saved of Page.Calls (1 .. Natural (Page.Count)) loop
+               if Saved.State not in Rose.Checkpoints.Saved_Open
+                                   | Rose.Checkpoints.Saved_Replied
+                 or else Saved.Last_Wanted
+                   > Word_32 (Rose.Invocation.Capability_Index'Last)
+               then
+                  return;
+               end if;
+            end loop;
+         end;
       end if;
 
       declare
@@ -634,6 +703,52 @@ package body Rose.Kernel.Processes.Snapshot is
             end;
          end loop;
 
+         --  Its open calls, as they were. Whether one that a receiver
+         --  had goes on depends on the receiver, which may not be
+         --  restored yet, so Resume_Open_Calls decides (#1068).
+
+         P.Open_Calls := (others => <>);
+         P.Reply_Order := 0;
+
+         if Item.Open_Call_Page_Count = 1 then
+            declare
+               Page : Rose.Checkpoints.Open_Call_Page
+                 with Import,
+                 Address => Pages'Address
+                   + Storage_Offset (1 + Item.Cap_Page_Count) * Page_Bytes;
+            begin
+               P.Reply_Order := Page.Reply_Order;
+               for I in 1 .. Natural (Page.Count) loop
+                  declare
+                     Saved : Rose.Checkpoints.Saved_Open_Call renames
+                               Page.Calls (I);
+                     Call  : Open_Call_Record renames
+                               P.Open_Calls (Open_Call_Index (I));
+                     Reply : Storage_Array
+                       (1 .. Rose.Checkpoints.Saved_Invocation_Bytes)
+                       with Import, Address => Call.Reply'Address;
+                  begin
+                     Call.State :=
+                       (if Saved.State = Rose.Checkpoints.Saved_Replied
+                        then Replied else Open);
+                     Call.Number := Rose.Objects.Call_Number (Saved.Number);
+                     Call.Order := Saved.Order;
+                     Call.Wants_Caps := Saved.Wants_Caps /= 0;
+                     Call.Last_Wanted :=
+                       Rose.Invocation.Capability_Index (Saved.Last_Wanted);
+                     Call.Lent_Page :=
+                       Rose.Addresses.Virtual_Page_Address (Saved.Lent_Page);
+                     Call.Lent_Pages := Natural (Saved.Lent_Pages);
+                     Call.Pinned_Page :=
+                       Rose.Addresses.Virtual_Page_Address
+                         (Saved.Pinned_Page);
+                     Call.Pinned_Pages := Natural (Saved.Pinned_Pages);
+                     Reply := Saved.Reply;
+                  end;
+               end loop;
+            end;
+         end if;
+
          --  Whether a blocked process goes on waiting or makes its call
          --  again depends on the server it called, which may not be
          --  restored yet, so Resume_Restored_Process decides (#519).
@@ -694,7 +809,8 @@ package body Rose.Kernel.Processes.Snapshot is
                  (Server => Rose.Objects.Object_Id (Item.Oid),
                   Page   =>
                     Rose.Addresses.Virtual_Page_Address (Saved.Page),
-                  Caller => Rose.Objects.Object_Id (Saved.Caller));
+                  Caller => Rose.Objects.Object_Id (Saved.Caller),
+                  Call   => Rose.Objects.Call_Number (Saved.Call));
             end if;
          end loop;
 
@@ -722,6 +838,9 @@ package body Rose.Kernel.Processes.Snapshot is
          P.Pinned_Pages := 0;
          Flags (Checkpoint_Page_Fault) := False;
          Flags (Retired_Reply_Held) := False;
+         Flags (Sending_Open_Call) := False;
+         --  An open call that it was sending wasn't saved: it is blocked
+         --  in the call, and makes it again (Resume_Blocked_Call).
          Flags (Fault_Pending) := False;
          Flags (Exit_Pending) := False;
          Flags (Memory_Registered) := False;
@@ -739,32 +858,21 @@ package body Rose.Kernel.Processes.Snapshot is
    ---------------------------
 
    procedure Restore_Shared_Buffer
-     (Caller  : Process_Id;
-      Server  : Process_Id;
-      Success : out Boolean)
+     (Caller   : Process_Id;
+      Server   : Process_Id;
+      Call     : Rose.Objects.Call_Number;
+      First    : Rose.Addresses.Virtual_Page_Address;
+      Count    : Natural;
+      Writable : Boolean;
+      Success  : out Boolean)
    is
       use Rose.Addresses;
       use type Rose.Objects.Object_Id;
+      use type Rose.Objects.Call_Number;
       P         : Kernel_Process_Entry renames Entry_Of (Caller).all;
       S         : Kernel_Process_Entry renames Entry_Of (Server).all;
-      Params    : Rose.Invocation.Invocation_Record renames
-                    P.Current_Params;
-      First     : constant Virtual_Page_Address :=
-                    Virtual_Address_To_Page
-                      (To_Virtual_Address (Params.Buffer_Address));
-      Count     : constant Natural :=
-                    (if Params.Buffer_Length = 0 then 0
-                     else Natural
-                       (Virtual_Address_To_Page
-                          (To_Virtual_Address (Params.Buffer_Address)
-                           + Virtual_Address (Params.Buffer_Length) - 1)
-                        - First) + 1);
-      --  The pages from the buffer's first byte to its last, as
-      --  Send_Cap shared them (#1649).
       Base      : constant Virtual_Page_Address :=
                     S.Page_Ranges (Invocation_Range_Index).Base;
-      Writable  : constant Boolean :=
-                    Params.Control.Flags (Rose.Invocation.Writable_Buffer);
 
       procedure Iterate
         (Process : not null access procedure
@@ -816,7 +924,10 @@ package body Rose.Kernel.Processes.Snapshot is
          Index : Natural := 0;
       begin
          for Share of Restored_Shares (1 .. Restored_Share_Count) loop
-            if Share.Server = S.Oid and then Share.Caller = P.Oid then
+            if Share.Server = S.Oid
+              and then Share.Caller = P.Oid
+              and then (Share.Call = 0 or else Share.Call = Call)
+            then
                if Share.Page < Base
                  or else Share.Page - Base >= Max_Shared_Pages
                then
@@ -844,7 +955,8 @@ package body Rose.Kernel.Processes.Snapshot is
          Index : Natural)
       is
       begin
-         S.Shared_Pages (Slot) := (Page => Page, Pid => Caller, others => <>);
+         S.Shared_Pages (Slot) :=
+           (Page => Page, Pid => Caller, Call => Call, others => <>);
          Map_Page
            (Pid           => Server,
             Virtual_Page  => Page,
@@ -864,12 +976,6 @@ package body Rose.Kernel.Processes.Snapshot is
       end if;
       if Success then
          Iterate (Map'Access);
-
-         --  The server maps the buffer again, so it is pinned again
-         --  (#972).
-
-         P.Pinned_Page := First;
-         P.Pinned_Pages := Count;
       end if;
    end Restore_Shared_Buffer;
 
@@ -914,7 +1020,43 @@ package body Rose.Kernel.Processes.Snapshot is
            and then P.Current_Params.Control.Flags
              (Rose.Invocation.Send_Buffer)
          then
-            Restore_Shared_Buffer (Pid, Server, Waiting);
+            declare
+               use Rose.Addresses;
+               Params : Rose.Invocation.Invocation_Record renames
+                          P.Current_Params;
+               First  : constant Virtual_Page_Address :=
+                          Virtual_Address_To_Page
+                            (To_Virtual_Address (Params.Buffer_Address));
+               Count  : constant Natural :=
+                          (if Params.Buffer_Length = 0 then 0
+                           else Natural
+                             (Virtual_Address_To_Page
+                                (To_Virtual_Address (Params.Buffer_Address)
+                                 + Virtual_Address (Params.Buffer_Length)
+                                 - 1)
+                              - First) + 1);
+               --  The pages from the buffer's first byte to its last, as
+               --  Send_Cap shared them (#1649).
+            begin
+               Restore_Shared_Buffer
+                 (Caller   => Pid,
+                  Server   => Server,
+                  Call     => P.Call_Number,
+                  First    => First,
+                  Count    => Count,
+                  Writable =>
+                    Params.Control.Flags (Rose.Invocation.Writable_Buffer),
+                  Success  => Waiting);
+
+               --  The server maps the buffer again, so it is pinned again
+               --  (#972).
+
+               if Waiting then
+                  P.Pinned_Page := First;
+                  P.Pinned_Pages := Count;
+               end if;
+            end;
+
             if not Waiting then
                Debug.Put (Pid);
                Rose.Boot.Console.Put_Line
@@ -953,6 +1095,62 @@ package body Rose.Kernel.Processes.Snapshot is
       end if;
    end Resume_Blocked_Call;
 
+   -----------------------
+   -- Resume_Open_Calls --
+   -----------------------
+
+   procedure Resume_Open_Calls (Pid : Process_Id) is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      for Call of P.Open_Calls loop
+         if Call.State = Open then
+            declare
+               Holder   : Process_Id := Null_Process_Id;
+               Going_On : Boolean;
+            begin
+               for H in 1 .. Last_Pid loop
+                  if H /= Pid
+                    and then Entry_Of (H).State /= Available
+                    and then Holds_Reply_Cap (H, P.Oid, Call.Number)
+                  then
+                     Holder := H;
+                     exit;
+                  end if;
+               end loop;
+
+               Going_On := Holder /= Null_Process_Id;
+
+               if Going_On and then Call.Pinned_Pages > 0 then
+                  Restore_Shared_Buffer
+                    (Caller   => Pid,
+                     Server   => Holder,
+                     Call     => Call.Number,
+                     First    => Call.Pinned_Page,
+                     Count    => Call.Pinned_Pages,
+                     Writable => Call.Lent_Pages > 0,
+                     Success  => Going_On);
+                  if not Going_On then
+                     Delete_Reply_Caps (Holder, P.Oid, Call.Number);
+                  end if;
+               end if;
+
+               Debug.Put (Pid);
+               if Going_On then
+                  Rose.Boot.Console.Put (": restore: open call waits on ");
+                  Debug.Put (Holder);
+                  Rose.Boot.Console.New_Line;
+               else
+                  Rose.Boot.Console.Put_Line
+                    (": restore: open call ends with Restarted");
+                  Fail_Open_Call
+                    (Pid, Call.Number, Rose.Invocation.Restarted,
+                     Notify => False);
+               end if;
+            end;
+         end if;
+      end loop;
+   end Resume_Open_Calls;
+
    -----------------------------
    -- Resume_Restored_Process --
    -----------------------------
@@ -979,6 +1177,8 @@ package body Rose.Kernel.Processes.Snapshot is
             P       : Kernel_Process_Entry renames Entry_Of (Pid).all;
             Waiting : Boolean := False;
          begin
+            Resume_Open_Calls (Pid);
+
             if P.Flags (Restored_Blocked) then
                P.Flags (Restored_Blocked) := False;
                Resume_Blocked_Call (Pid, Waiting);
@@ -1059,6 +1259,51 @@ package body Rose.Kernel.Processes.Snapshot is
       end loop;
    end Save_Caps;
 
+   ---------------------
+   -- Save_Open_Calls --
+   ---------------------
+
+   procedure Save_Open_Calls
+     (P    : Kernel_Process_Entry;
+      Page : System.Address)
+   is
+      Item  : Rose.Checkpoints.Open_Call_Page
+        with Import, Address => Page;
+      Count : Natural := 0;
+   begin
+      Item.Magic := Rose.Checkpoints.Open_Call_Page_Magic;
+      Item.Reply_Order := P.Reply_Order;
+
+      for Call of P.Open_Calls loop
+         if Is_Saved_Open_Call (Call) then
+            Count := Count + 1;
+            declare
+               Reply : Storage_Array
+                 (1 .. Rose.Checkpoints.Saved_Invocation_Bytes)
+                 with Import, Address => Call.Reply'Address;
+               Saved : Rose.Checkpoints.Saved_Open_Call renames
+                         Item.Calls (Count);
+            begin
+               Saved.State :=
+                 (if Call.State = Open
+                  then Rose.Checkpoints.Saved_Open
+                  else Rose.Checkpoints.Saved_Replied);
+               Saved.Number := Word_32 (Call.Number);
+               Saved.Order := Call.Order;
+               Saved.Wants_Caps := Boolean'Pos (Call.Wants_Caps);
+               Saved.Last_Wanted := Word_32 (Call.Last_Wanted);
+               Saved.Lent_Page := Word_32 (Call.Lent_Page);
+               Saved.Lent_Pages := Word_32 (Call.Lent_Pages);
+               Saved.Pinned_Page := Word_32 (Call.Pinned_Page);
+               Saved.Pinned_Pages := Word_32 (Call.Pinned_Pages);
+               Saved.Reply := Reply;
+            end;
+         end if;
+      end loop;
+
+      Item.Count := Word_32 (Count);
+   end Save_Open_Calls;
+
    ------------------
    -- Save_Process --
    ------------------
@@ -1132,6 +1377,7 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.Faults := P.Faults;
       Item.Handled_Signals := P.Handled_Signals;
       Item.Ignored_Signals := P.Ignored_Signals;
+      Item.Open_Call_Page_Count := Word_32 (Open_Call_Page_Count (P));
 
       for I in Page_Range_Index loop
          declare
@@ -1179,7 +1425,7 @@ package body Rose.Kernel.Processes.Snapshot is
                Saved := Saved + 1;
                Item.Shared (Saved) :=
                  (Page   => Word_32 (P.Shared_Pages (I).Page),
-                  Unused => 0,
+                  Call   => Word_32 (P.Shared_Pages (I).Call),
                   Caller =>
                     Word_64 (Entry_Of (P.Shared_Pages (I).Pid).Oid));
             end if;
@@ -1247,7 +1493,8 @@ package body Rose.Kernel.Processes.Snapshot is
             if Is_Saved (P) then
                Process_Count := Process_Count + 1;
                Page_Count := Page_Count + 1
-                 + Cap_Page_Count (Active_Cap_Count (P));
+                 + Cap_Page_Count (Active_Cap_Count (P))
+                 + Open_Call_Page_Count (P);
             end if;
          end;
       end loop;
@@ -1364,6 +1611,10 @@ package body Rose.Kernel.Processes.Snapshot is
                      Save_Caps (P, Page_Address (Next_Page + 1));
                   end if;
                   Next_Page := Next_Page + Natural (Item.Cap_Page_Count);
+                  if Item.Open_Call_Page_Count > 0 then
+                     Next_Page := Next_Page + 1;
+                     Save_Open_Calls (P, Page_Address (Next_Page));
+                  end if;
                end;
             end if;
          end;

@@ -129,14 +129,6 @@ package body Rose.Kernel.Processes is
    --  The caller whose open call the reply cap Layout, held by Pid,
    --  answers, or null if it answers none.
 
-   procedure Fail_Open_Call
-     (Pid    : Process_Id;
-      Number : Rose.Objects.Call_Number;
-      Error  : Rose.Invocation.Invocation_Error;
-      Notify : Boolean := True);
-   --  End the open call Number of Pid with Error, held as its reply. If
-   --  Notify, a process that is receiving on every endpoint gets it now.
-
    function Is_Receiving_Any (Pid : Process_Id) return Boolean;
    --  Whether Pid is blocked in a receive on every endpoint.
 

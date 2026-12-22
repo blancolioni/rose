@@ -2492,6 +2492,138 @@ package body Init.Self_Tests is
         and then Params.Data (0) = Completed;
    end Start_Derived_Holder;
 
+   ----------------------------
+   -- Start_Open_Call_Holder --
+   ----------------------------
+
+   function Start_Open_Call_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+
+      function Launch_Server
+        (Name : String;
+         Bank : Rose.Capabilities.Capability)
+         return Rose.Capabilities.Capability;
+      --  Launch the command Name, hold_open_server or hold_open_lost, in
+      --  Bank, or in init's own bank if it is null, and return its
+      --  Open_Hold interface, or null if it didn't start.
+
+      -------------------
+      -- Launch_Server --
+      -------------------
+
+      function Launch_Server
+        (Name : String;
+         Bank : Rose.Capabilities.Capability)
+         return Rose.Capabilities.Capability
+      is
+         Launch_Cap : constant Rose.Capabilities.Capability :=
+           Init.Calls.Find_In_Map (Find_Cap, Name);
+         Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+         Endpoint   : Rose.Capabilities.Capability;
+         Params     : aliased Rose.Invocation.Invocation_Record;
+      begin
+         if Launch_Cap = Rose.Capabilities.Null_Capability then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+         Endpoint :=
+           Rose.Interfaces.Processes.Launch.Client.Launch_Command
+             (Launcher, Bank);
+         if Endpoint = Rose.Capabilities.Null_Capability then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         --  Its role's cap, as src/utilities/hold_open_server/
+         --  rose-core-hold_open_server.idl declares it: Create_Endpoint.
+         --  The command replies with its Open_Hold interface.
+
+         Rose.System_Calls.Initialize_Send (Params, Endpoint);
+         Rose.Launch_Calls.Start;
+         Rose.Launch_Calls.Send_Cap
+           (Params, "Caps.Create_Endpoint", Create_Endpoint);
+         Rose.Launch_Calls.Send_Names (Params);
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+
+         if Params.Control.Flags (Rose.Invocation.Error)
+           or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+           or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+           or else Params.Data (0) /= Completed
+         then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         return Params.Caps (0);
+      end Launch_Server;
+
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "hold_open_calls");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Lost_Bank  : Rose.Capabilities.Capability;
+      Kept       : Rose.Capabilities.Capability;
+      Lost       : Rose.Capabilities.Capability;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Launch_Cap = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Hold_open_lost is transient, so it has a bank of its own, as
+      --  hold_transient does, whose sub-bank for the process the restore
+      --  destroys (#524).
+
+      Kept := Launch_Server
+        ("hold_open_server", Rose.Capabilities.Null_Capability);
+      Lost_Bank := Init.Grants.Bank (Probe_Page_Limit, Probe_Region_Limit);
+      if Kept = Rose.Capabilities.Null_Capability
+        or else Lost_Bank = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Lost := Launch_Server ("hold_open_lost", Lost_Bank);
+      if Lost = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its roles' caps and its arguments, as src/utilities/
+      --  hold_open_calls/rose-core-hold_open_calls.idl declares them:
+      --  Create_Endpoint, Standard_Output, Kept and Lost. The command
+      --  replies once both of its calls are open.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Streams.Standard_Output", Standard_Output);
+      Rose.Launch_Calls.Send_Cap (Params, "Kept", Kept);
+      Rose.Launch_Calls.Send_Cap (Params, "Lost", Lost);
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+        and then Params.Data (0) = Completed;
+   end Start_Open_Call_Holder;
+
    -----------------------
    -- Start_Page_Holder --
    -----------------------

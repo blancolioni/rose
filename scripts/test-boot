@@ -18,7 +18,10 @@
 #      parent (#691), that hold_pages found its 96 MiB intact (#975),
 #      that hold_cap_set found its cap set intact (#825, #1310), that
 #      hold_caps found its 2,000 caps intact (#1924), and
-#      that hold_timer's timer fired after the restore (#1378);
+#      that hold_timer's timer fired after the restore (#1378), and
+#      that hold_open_calls's open call to a persistent server went on
+#      after the restore, and the one to a transient server ended with
+#      Restarted (#1068);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
 #      pass every test, then keytest, which has to draw in the corners of
@@ -109,6 +112,12 @@ grep -q "hold_caps: made: 2000 capabilities, and each names its endpoint: ok" \
 grep "hold_transient:" "$CONSOLE" | tail -1
 grep -q "hold_transient: holding its marker" "$CONSOLE" \
     || fail "hold_transient did not start at the install"
+
+# Hold_open_calls makes an open call to a persistent server and to a
+# transient one, which both hold (#1068).
+grep "hold_open_calls:" "$CONSOLE" | tail -1
+grep -q "hold_open_calls: holding two open calls" "$CONSOLE" \
+    || fail "hold_open_calls did not open its calls at the install"
 
 # The library's story (ADR 0050, #1289): restore gives init the file, and
 # init copies it, checks that it copied as many bytes as the install media
@@ -279,6 +288,15 @@ grep -q "hold_caps: restore 1: 2000 capabilities, and each names its endpoint: o
 wait_for_console "hold_timer: restored" 60 \
     || fail "hold_timer's timer did not fire after the restore"
 grep "hold_timer:" "$CONSOLE" | tail -1
+
+# Hold_open_calls's open call to hold_open_server, which is persistent,
+# goes on after the restore, and hold_open_server answers it. The one to
+# hold_open_lost, which is transient, ends with Restarted (#1068).
+wait_for_console "hold_open_calls: .*restored" 60 \
+    || fail "hold_open_calls did not report the restore"
+grep "hold_open_calls:" "$CONSOLE" | tail -1
+grep -q "hold_open_calls: restored: the open call to the restored server was answered" \
+    "$CONSOLE" || fail "hold_open_calls's open calls were wrong after the restore"
 
 # The checks that don't test the keyboard are not typed (#1642). They
 # are files of petal lines in //library/rose-core-tests/boot-checks

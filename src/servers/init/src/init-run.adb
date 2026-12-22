@@ -545,6 +545,21 @@ package body Init.Run is
               (Console_Stream_Cap, "init: hold_timer did not start" & NL);
          end if;
 
+         --  A persistent holder of two open calls, one to a persistent
+         --  server and one to a transient one, which checks after a
+         --  restore that the first goes on and the second ends with
+         --  Restarted (#1068).
+
+         if not Init.Self_Tests.Start_Open_Call_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap,
+               "init: hold_open_calls did not start" & NL);
+         end if;
+
          --  The read-only interfaces of mem and the store, for the
          --  observe server (ADR 0054), once the holders have banks.
 
