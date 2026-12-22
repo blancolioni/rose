@@ -3,10 +3,12 @@ name: CI
 # Builds Rose from scratch and boot-tests the ISO under QEMU (make test), on
 # every pull request and every push to main, with GCC 16 on Fedora 44.  Rose
 # also builds with GCC 15 (#1412), so build-gcc-15 builds it on Fedora 43,
-# without the tests.  prove runs gnatprove on the SPARK packages (make
-# prove, #1417), so that a change can't leave a proof broken.  QEMU has no
-# KVM on a hosted runner, so the boot test is slow, and the other two jobs
-# finish while it runs.
+# without the tests.  build-x86_64 builds and links the x86_64 kernel
+# (#1771, ADR 0069), so that a change can't break the port while the rest
+# of it goes in.  prove runs gnatprove on the SPARK packages (make prove,
+# #1417), so that a change can't leave a proof broken.  QEMU has no KVM on
+# a hosted runner, so the boot test is slow, and the other jobs finish
+# while it runs.
 #
 # A pull request that changes only the docs (doc/ and Markdown files) skips
 # the build.  The workflow still runs, because main's ruleset requires the
@@ -276,6 +278,59 @@ jobs:
 
       - name: Build
         run: ./clean-build.sh
+
+  # The x86_64 kernel, built and linked, and no tests yet (#1771): the
+  # servers and commands don't build for x86_64 until #1968 and #1765.
+  # The server run-time system is for check-invocation-offsets, which
+  # checks mp.s's copy of the invocation record before it is assembled.
+  # grub2-file checks that GRUB would load the image with Multiboot 2.
+  build-x86_64:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    container: fedora:44
+    timeout-minutes: 30
+    env:
+      ALIRE_VERSION: 2.1.0
+      SYN_REF: main
+      IDLE_REF: main
+    steps:
+      - name: Install the build requirements
+        run: |
+          dnf install -y --setopt=install_weak_deps=False \
+              git-core make gcc gcc-gnat gprbuild binutils findutils gawk sed \
+              python3 python3-pyyaml grub2-tools curl unzip diffutils
+
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Fetch the tags
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          git fetch --depth=1 origin '+refs/tags/v*:refs/tags/v*'
+
+      - name: Build idle
+        run: |
+          curl -sSfL -o alr.zip "https://github.com/alire-project/alire/releases/download/v${ALIRE_VERSION}/alr-${ALIRE_VERSION}-bin-x86_64-linux.zip"
+          unzip -q alr.zip -d "$HOME/alire"
+          export PATH="$HOME/alire/bin:$PATH"
+          alr settings --global --set toolchain.assistant false
+          alr settings --global --set solver.timeout 600
+          git clone https://github.com/blancolioni/syn ../syn
+          git -C ../syn checkout "$SYN_REF"
+          git clone https://github.com/blancolioni/idle ../idle
+          git -C ../idle checkout "$IDLE_REF"
+          (cd ../idle && alr --non-interactive build)
+          echo "IDLE=$(realpath ../idle)/bin/idle" >> "$GITHUB_ENV"
+
+      - name: Build the x86_64 kernel
+        run: |
+          make -C rts/kernel ARCH=x86_64
+          make ARCH=x86_64 boot
+
+      - name: Check that GRUB would load it
+        run: grub2-file --is-x86-multiboot2 build/x86_64/x86_64-unknown-rose
 
   # The SPARK proofs (make prove, #1417), on Fedora 44 with gnatprove from
   # Alire.  make prove builds the userland run-time system, which needs idle,
