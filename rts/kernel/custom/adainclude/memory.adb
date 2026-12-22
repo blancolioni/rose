@@ -8,14 +8,17 @@ with Interfaces;
 --  with System.Address_To_Access_Conversions;
 
 package body Memory is
-   type Byte_Array is array (Integer range <>) of aliased Interfaces.Integer_8;
+   use System.Storage_Elements;
+
+   type Byte_Array is
+     array (Storage_Offset range <>) of aliased Interfaces.Integer_8;
 
    --     package Convert is new System.Address_To_Access_Conversions
    --       (Object => Byte_Array);
 
    function Copy (Dest   : System.Address;
                   Source : System.Address;
-                  Size   : Integer) return System.Address is
+                  Size   : Storage_Count) return System.Address is
 
       --        S : Convert.Object_Pointer := Convert.To_Pointer (Source);
       --        D : Convert.Object_Pointer := Convert.To_Pointer (Dest);
