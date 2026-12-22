@@ -131,7 +131,9 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  copy if it has one, are copied into it, and the frame is saved: a
    --  later write needs no copy. With no buffer, nothing changes. Data
    --  word 1 of the reply is 1 if a process has a page fault that waits
-   --  for mem, which it can take with Next_Pending_Fault (#1336).
+   --  for mem, which it can take with Next_Pending_Fault (#1336). Data
+   --  word 2 is the number of the checkpoint that is running, from 1 for
+   --  the first since boot, or 0 outside a checkpoint (#1959).
 
    End_Page_Copies_Endpoint   : constant Rose.Objects.Endpoint_Index := 29;
    --  Mem has saved its pages, or failed if data word 0 is 0. Stop
