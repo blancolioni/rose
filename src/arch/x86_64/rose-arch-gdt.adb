@@ -30,7 +30,8 @@ package body Rose.Arch.GDT is
    Interrupt_Stack : array (1 .. Stack_Bytes) of Word_8
      with Alignment => 16;
    pragma Export (C, Interrupt_Stack, "interrupt_stack");
-   --  The kernel stack in RSP0 until the first process runs.
+   --  The stack in RSP0: an exception or interrupt from user mode arrives
+   --  on it, and the entry code copies its frame to the process (#186).
 
    Double_Fault_Stack : array (1 .. Stack_Bytes) of Word_8
      with Alignment => 16;

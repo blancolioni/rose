@@ -188,9 +188,8 @@ is
    --  The flags took the reserved bits next to them (#994): Delete bit
    --  14 (#1022), Next_Slot bit 15 (#1038) and Open_Call bit 16, the
    --  last (#1068). A new flag now moves the counts and Error. The
-   --  kernel's copy in src/asm/i686/mp.s reads the
-   --  flags and counts by these bit positions (#892), so a change here
-   --  must change it too.
+   --  kernel's copy in src/asm/ARCH/mp.s reads the flags and counts by
+   --  these bit positions (#892), so a change here must change it too.
    --
    --  Error means something only when Flags (Error) is set. It is in the
    --  control word, so that the kernel copies in only the first two words

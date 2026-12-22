@@ -1,8 +1,13 @@
+with Rose.Arch.Layout;
 with Rose.Words;                       use Rose.Words;
 
 package Rose.Devices.Console is
 
-   Console_Start : constant := 16#F00B_8000# + 2 * 80;
+   Screen_Start  : constant := Rose.Arch.Layout.Kernel_Virtual_Base
+                                + 16#B_8000#;
+   --  The text screen, in the boot mapping of physical memory.
+
+   Console_Start : constant := Screen_Start + 2 * 80;
 
    Num_Lines   : constant := 24;
    Num_Columns : constant := 80;
