@@ -82,11 +82,10 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-kernel-processes-snapshot.o \
 	$(BUILDDIR)/rose-multiboot.o
 
-# mp.o, the exception, interrupt and system call entry, comes with #186.
-
 OBJECTS=\
 	$(KERNOBJECTS) \
-	$(BUILDDIR)/util.o
+	$(BUILDDIR)/util.o \
+	$(BUILDDIR)/mp.o
 
 
 rose: $(ROSE)
@@ -101,6 +100,10 @@ $(RELOC): $(OBJECTS)
 
 $(BUILDDIR)/boot.o: boot.s
 	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/boot.o -Iinclude boot.s
+
+$(BUILDDIR)/mp.o: mp.s ../../base/rose-invocation.ads ../../../scripts/check-invocation-offsets
+	sh ../../../scripts/check-invocation-offsets $(ARCH) -m64
+	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/mp.o -Iinclude mp.s
 
 $(BUILDDIR)/util.o: $(UTIL)
 	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/util.o $(UTIL)
