@@ -28,6 +28,10 @@ package body Exec.Library is
       record
          Caps            : Rose.Capabilities.Capability_Array
                              (1 .. Max_Start_Caps);
+         Cap_Count       : Natural := 0;
+         --  The install caps are Caps (1 .. Cap_Count). A request that
+         --  init refused is a null among them, which keeps the slot it
+         --  would have had (#1983).
          Name            : Installed_Program_Name;
          ELF_Base        : Rose.Objects.Page_Object_Id;
          ELF_Bound       : Rose.Objects.Page_Object_Id;
@@ -614,6 +618,7 @@ package body Exec.Library is
 
       Delete_Caps (Item.Caps);
       Item.Caps := (others => Rose.Capabilities.Null_Capability);
+      Item.Cap_Count := 0;
 
       Zero_Pages (Item.ELF_Base, Item.ELF_Bound);
       Add_Free_Range (Item.ELF_Base, Item.ELF_Bound);
@@ -813,15 +818,9 @@ package body Exec.Library is
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Capabilities.Capability_Array
    is
-      use type Rose.Capabilities.Capability;
    begin
       if Is_Installed (Id) then
-         for I in Program (Id).Caps'Range loop
-            if Program (Id).Caps (I) = 0 then
-               return Program (Id).Caps (1 .. I - 1);
-            end if;
-         end loop;
-         return Program (Id).Caps;
+         return Program (Id).Caps (1 .. Program (Id).Cap_Count);
       end if;
       return (1 .. 0 => 0);
    end Install_Caps;
@@ -1170,8 +1169,10 @@ package body Exec.Library is
 
       if Caps'Length = 0 and then Old /= 0 then
          Item.Caps := Installed_Programs (Old).Caps;
+         Item.Cap_Count := Installed_Programs (Old).Cap_Count;
          Installed_Programs (Old).Caps :=
            (others => Rose.Capabilities.Null_Capability);
+         Installed_Programs (Old).Cap_Count := 0;
       end if;
 
       Find_Metadata (Item);
@@ -1357,6 +1358,7 @@ package body Exec.Library is
    begin
       Item.Caps := (others => 0);
       Item.Caps (1 .. Caps'Length) := Caps;
+      Item.Cap_Count := Caps'Length;
       Item.Name := Padded (Name);
 
       --  Install caps can't be compared, since a cap's number says

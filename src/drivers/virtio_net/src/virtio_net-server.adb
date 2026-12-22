@@ -11,6 +11,7 @@ with Rose.Words;
 with Rose.Interfaces.Devices.Interrupt_Handler.Server;
 with Rose.Interfaces.Devices.Network_Device.Server;
 with Rose.Interfaces.Devices.Pci_Device.Client;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
 
 with Virtio_Net.Device;
@@ -137,9 +138,13 @@ package body Virtio_Net.Server is
       return Boolean;
    --  True if Name is a word of the kernel's command line
 
+   function Has_Device return Boolean;
+   --  True if PCI_Device_Cap gives a device: without a card, init refuses
+   --  its request, and the slot is empty (#1983)
+
    function Open_Console return Boolean;
    --  Make the console standard output. False if there is no console
-   --  cap, which means that there is no card (Virtio_Net.Console_Writer_Cap)
+   --  cap (Virtio_Net.Console_Writer_Cap)
 
    procedure Put_Line (Text : String);
    --  Write Text and a new line to the console, and flush it: Text_IO
@@ -158,10 +163,10 @@ package body Virtio_Net.Server is
    procedure Send_ARP_Request;
    --  Ask who has 10.0.2.2, QEMU's gateway, from 10.0.2.15
 
-   procedure Start_Card (Has_Console : Boolean);
-   --  Find the card, start it, and publish Network_Device, as a fresh
-   --  driver does. Without the console, which means no card, or if the
-   --  card won't start, Network_Device is published all the same.
+   procedure Start_Card (Found : Boolean);
+   --  If Found, start the card. Publish Network_Device, as a fresh
+   --  driver does: without a card, or if the card won't start, it is
+   --  published all the same.
 
    -----------------
    -- Acknowledge --
@@ -185,7 +190,7 @@ package body Virtio_Net.Server is
       Device          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
-      Has_Console : Boolean;
+      Found : Boolean;
    begin
       Rose.System_Calls.Use_Buffer
         (Invocation_Buffer'Address, Invocation_Buffer'Last);
@@ -197,12 +202,10 @@ package body Virtio_Net.Server is
       Rose.System_Calls.Use_Capabilities
         (Create_Endpoint => Create_Endpoint_Cap);
 
-      --  Before anything is attached: without a card, the console's slot
-      --  is empty, but the caps that attaching makes would fill it, and
-      --  the driver would then send to its own endpoint and wait for good
-      --  (#296).
+      --  Without a card, init refuses the card's requests, and their
+      --  slots are empty, so a call to the device fails (#296, #1983).
 
-      Has_Console := Open_Console;
+      Found := Open_Console and then Has_Device;
 
       if Taken_Over then
          Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -227,7 +230,7 @@ package body Virtio_Net.Server is
          Rose.Interfaces.Devices.Network_Device.Server.Attach
            (Context, The_Card'Access, Network_Device_Id);
       else
-         Start_Card (Has_Console);
+         Start_Card (Found);
       end if;
 
       Rose.Replacement.Attach
@@ -352,6 +355,21 @@ package body Virtio_Net.Server is
 
       return False;
    end Has_Argument;
+
+   ----------------
+   -- Has_Device --
+   ----------------
+
+   function Has_Device return Boolean is
+      use type Rose.Words.Word_32;
+      PCI : Rose.Interfaces.Devices.Pci_Device.Client.Pci_Device_Client;
+   begin
+      Rose.Interfaces.Devices.Pci_Device.Client.Open (PCI, PCI_Device_Cap);
+      return PCI.Vendor_Id /= 0;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return False;
+   end Has_Device;
 
    ---------------------------
    -- Interrupt_Handler_Cap --
@@ -686,7 +704,7 @@ package body Virtio_Net.Server is
    -- Start_Card --
    ----------------
 
-   procedure Start_Card (Has_Console : Boolean) is
+   procedure Start_Card (Found : Boolean) is
       Started : Boolean;
    begin
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -696,7 +714,7 @@ package body Virtio_Net.Server is
       --  the installer, which waits for it, can give it to net (#296).
       --  Without a card, its MAC address is 0, and it has no frames.
 
-      if not Has_Console then
+      if not Found then
          Rose.Interfaces.Devices.Network_Device.Server.Publish
            (Context, The_Card'Access);
          return;

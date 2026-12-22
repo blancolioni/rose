@@ -196,7 +196,10 @@ The fourth is the persistent console and terminal (see Chapter~\ref{_servers}): 
 Once the console is running, \code{restore-install} sends \code{init} its input stream and its \code{Terminal}.
 
 Each program on the install media comes with a list of the capabilities it asks for, such as \code{create-endpoint}, \code{register-interrupt 33} or \code{port-in-8 96}.
-\code{init} grants each request that its policy allows, and leaves out the rest:
+\code{init} grants each request that its policy allows.
+A request that it refuses keeps its slot, which holds nothing, so the capabilities after it keep their numbers, and a call to the slot fails with \code{Invalid\_Capability}, as a call to any capability that the program doesn't hold does (\issue{1983}).
+A driver finds out which of its requests were refused by calling them.
+The policy is:
 
 \begin{itemize}
 \item any program may have \code{create-endpoint}, and \code{create-signal}, which makes signal capabilities for its own signal bits (see Section~\ref{signals});
@@ -249,7 +252,7 @@ pci-interrupt                # its interrupt
 
 The ports are granted as \code{port-in-8} is, so another program can't have them, and the ports and the interrupt are for the device that the last \code{pci-device} or \code{pci-class} request gave.
 A device is given to one driver, however it is asked for: init records each device by its bus, slot and function, which \code{Location} on \code{Devices.PCI\_Device} gives.
-A driver for several devices of a kind repeats its requests for INDEX 0, 1 and so on; on a machine with fewer, init refuses the requests for the devices that aren't there, and each refused request moves the driver's later capabilities down one slot (\issue{1983}).
+A driver for several devices of a kind repeats its requests for INDEX 0, 1 and so on; on a machine with fewer, init refuses the requests for the devices that aren't there, and their slots are empty.
 The firmware assigns the BARs, and they are granted at the install, so a driver depends on the firmware assigning the same ones at every boot, as QEMU's does.
 
 PCI devices share interrupt lines: QEMU puts a USB controller on the network card's line.

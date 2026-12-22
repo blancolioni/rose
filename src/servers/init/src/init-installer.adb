@@ -66,9 +66,10 @@ package body Init.Installer is
       Is_Driver : Boolean);
    --  From is the program's cap requests: one to a line, each a name and
    --  up to two numbers, with comments from '#'.  Add a cap to To for
-   --  each request that init's policy allows, in order (#115).  Any
-   --  program may have create-endpoint.  Only drivers may have the
-   --  others, and not hardware that another program has.
+   --  each request that init's policy allows, in order (#115), and a
+   --  null for each that it refuses, so that a refused request keeps its
+   --  slot (#1983).  Any program may have create-endpoint.  Only drivers
+   --  may have the others, and not hardware that another program has.
 
    function Launch_Library
      (Launch_Cap : Rose.Capabilities.Capability;
@@ -400,15 +401,19 @@ package body Init.Installer is
                             Init_Caps.Port_In_Range_Endpoint);
             end if;
 
+            --  A refused request keeps its place as a null, which the
+            --  launch makes an empty slot, so the caps after it keep their
+            --  numbers, and a call to it fails (#1983).
+
             if Cap = Rose.Capabilities.Null_Capability
               or else To.Count = Max_Granted_Caps
             then
                Init.Calls.Send_String ("init: refused cap request: ");
                Init.Calls.Send_String (Line);
                Init.Calls.Send_String ((1 => Character'Val (10)));
-            else
-               Add (To, Cap);
             end if;
+
+            Add (To, Cap);
          end;
       end Request;
 
