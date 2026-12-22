@@ -106,6 +106,11 @@ package body PCI.Server is
      (Id   : Rose.Objects.Capability_Identifier;
       Bits : Rose.Words.Word_32);
 
+   procedure Write_Config
+     (Id       : Rose.Objects.Capability_Identifier;
+      Register : Natural;
+      Value    : Rose.Words.Word_32);
+
    procedure Get_BAR
      (Id    : Rose.Objects.Capability_Identifier;
       Index : Natural;
@@ -455,6 +460,7 @@ package body PCI.Server is
          Get_Bar        => Get_BAR'Access,
          Interrupt_Line => Interrupt_Line'Access,
          Location       => Location'Access,
+         Write_Config   => Write_Config'Access,
          Instanced      => True);
       Rose.Interfaces.Devices.Pci_Device.Server.Set_Owns (Owns'Access);
       Rose.Server.Start_Server (Server);
@@ -475,5 +481,30 @@ package body PCI.Server is
       Config.Server.Put
         (Command_Port_Out, Data_Port_Out, Bus, Slot, Fn, Register, Value);
    end Write;
+
+   ------------------
+   -- Write_Config --
+   ------------------
+
+   procedure Write_Config
+     (Id       : Rose.Objects.Capability_Identifier;
+      Register : Natural;
+      Value    : Rose.Words.Word_32)
+   is
+      First_Device_Register : constant := 16;
+      --  The first register after the standard header (#1966)
+   begin
+      if Register not in First_Device_Register .. 63 then
+         Rose.Server.Fail;
+         return;
+      end if;
+
+      declare
+         Item : constant PCI.Devices.Device_Record := Device_Of (Id);
+      begin
+         Write (Item.Bus, Item.Slot, Item.Fn,
+                Config.Register_32 (Register), Value);
+      end;
+   end Write_Config;
 
 end PCI.Server;

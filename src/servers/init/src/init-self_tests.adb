@@ -1565,6 +1565,27 @@ package body Init.Self_Tests is
       end;
 
       declare
+         Old : constant Rose.Words.Word_32 :=
+                 Device_Client.Read_Config (Device, 16);
+         --  The IDE timing register, which is written back as it is
+         BAR_0 : constant Rose.Words.Word_32 :=
+                   Device_Client.Read_Config (Device, 4);
+      begin
+         Device_Client.Write_Config (Device, 16, Old);
+         Check ("device register written back unchanged (#1966)",
+                not Device_Client.Has_Error
+                and then Device_Client.Read_Config (Device, 16) = Old);
+
+         Device_Client.Write_Config (Device, 4, 0);
+         Check ("header register write refused",
+                Device_Client.Has_Error
+                and then Device_Client.Read_Config (Device, 4) = BAR_0);
+
+         Device_Client.Write_Config (Device, 64, 0);
+         Check ("register past 63 refused", Device_Client.Has_Error);
+      end;
+
+      declare
          Owner   : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
          Other   : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
          Prog_IF : constant Rose.Words.Word :=
