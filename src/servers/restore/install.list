@@ -204,6 +204,11 @@ code_point_test    bin      save    test_only
 
 replaceable_test   bin      save    test_only
 
+# The counter of the bytes read from a file, which run_self_tests'
+# contract test gives the zip viewer to read through (#1932).
+
+count_file         bin      save    test_only
+
 # The terminal front end's editing at the console, with an interpreter
 # of its own, which test-boot types at (#1554).
 
@@ -332,6 +337,11 @@ rose-core-tests/boot-checks/Smoke.hs          library  copy  test_only
 # The zip archive that the boot checks retype (ADR 0074, section 8).
 
 rose-core-tests/sample.zip               library  copy  test_only
+
+# The tree that run_self_tests' contract test checks in a directory, a
+# zip file and a view (ADR 0074, implementation step 5).
+
+rose-core-tests/contract.zip             library  copy  test_only
 
 # The site that the boot test serves with serve, and reads back with
 # copy (#1441).

@@ -110,6 +110,14 @@ package Tests.Registry is
 
    function Leander_Library return Rose.Capabilities.Capability;
 
+   procedure Set_Tests_Library
+     (Library : Rose.Capabilities.Capability);
+   --  The Directory of //library/rose-core-tests, for the library role
+   --  Core.Tests_Library (ADR 0062), or the null cap. The contract test
+   --  reads its archive there (ADR 0074; #1932).
+
+   function Tests_Library return Rose.Capabilities.Capability;
+
    type Bank_Reference is
      not null access all Rose.Interfaces.Storage.Bank.Client.Bank_Client;
 

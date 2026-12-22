@@ -1,0 +1,23 @@
+command Rose.Core.Count_File : Caps.Create_Endpoint
+  with Summary     => "Count the bytes read from a file.",
+       Description => """
+          Count_File is a test of what a view costs (ADR 0074, section 9
+          and implementation step 5; #1932). It serves SOURCE again, as
+          a Counted_File: its size and times are SOURCE's, and each of
+          its readers reads SOURCE through a seekable reader of SOURCE's
+          own, which it releases when it is released. Bytes_Read says how
+          many bytes they have read in all. run_self_tests gives it to
+          the zip viewer as the file to view, and asks after each seek how
+          many bytes of the archive the viewer read.
+
+          It is transient: no checkpoint saves it. Whoever launched it
+          ends it by destroying the bank it was launched against.
+          """,
+       Server      => Count_File_Server.Start_Server,
+       Transient
+is
+   Source : in Files.File
+     with Help => "the file to count the reads of";
+   Counted : out Files.File
+     with Help => "the same file, as a Counted_File";
+end Rose.Core.Count_File;

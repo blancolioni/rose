@@ -302,6 +302,10 @@ package body Init.Run is
          --  no system directory yet, so no null directory to give if the
          --  library has no language-leander, and the test of the role
          --  fails then.
+         Tests_Library   : constant Rose.Capabilities.Capability :=
+           Init.Library.Package_Directory ("rose-core-tests");
+         --  The tests' library role, from which the contract test reads
+         --  its archive (ADR 0074; #1932), or the null cap.
       begin
          --  The self tests run as a command, and init waits for them to
          --  finish before it goes on (#460).
@@ -474,13 +478,17 @@ package body Init.Run is
             Network_Status  => Network_Status_Cap,
             Resolver        => Network_Resolver_Cap,
             Http            => Http_Cap,
-            Leander_Library => Leander_Library)
+            Leander_Library => Leander_Library,
+            Tests_Library   => Tests_Library)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: self tests failed" & NL);
          end if;
          if Leander_Library /= Rose.Capabilities.Null_Capability then
             Rose.System_Calls.Delete_Cap (Leander_Library);
+         end if;
+         if Tests_Library /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Tests_Library);
          end if;
 
          --  A persistent holder of a user server that init replaces, which

@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""make-contract-zip OUTPUT: write the zip archive of run_self_tests'
+contract test (ADR 0074, implementation step 5; #1932),
+//library/rose-core-tests/contract.zip.
+
+The test checks the same tree in a directory, in a file of the zip kind
+and in a view of an ordinary file, so the tree's contents are made by
+rules that Tests.Contract follows too:
+
+  docs/                 a directory with an entry of its own
+  docs/notes/deep.txt   stored, under a directory with no entry
+  docs/readme.txt       deflated, three lines, the second ending in CR LF,
+                        the last with no line feed
+  hello.txt             stored
+  lines.txt             deflated, 200 lines "line N"
+  noise.bin             deflated, 4 MiB from a xorshift generator, which
+                        hardly compresses, so that a view reads about as
+                        many bytes of the archive as it inflates, and
+                        larger than the restart interval, 1 MiB
+  pattern.bin           deflated, 512 KiB whose byte N, from 0, is
+                        (N / 4096) mod 256
+
+Each entry has a fixed time, so that every build makes the same
+archive."""
+
+import sys
+import zipfile
+
+NOISE_SIZE = 4 * 1024 * 1024
+PATTERN_SIZE = 512 * 1024
+WHEN = (2026, 12, 22, 0, 0, 0)
+
+
+def noise():
+    """The bytes of noise.bin: the low byte of each step of the
+    32-bit xorshift generator (13, 17, 5) from 1932."""
+    x = 1932
+    out = bytearray(NOISE_SIZE)
+    for i in range(NOISE_SIZE):
+        x ^= (x << 13) & 0xFFFFFFFF
+        x ^= x >> 17
+        x ^= (x << 5) & 0xFFFFFFFF
+        out[i] = x & 0xFF
+    return bytes(out)
+
+
+def pattern():
+    return bytes((i // 4096) % 256 for i in range(PATTERN_SIZE))
+
+
+ENTRIES = [
+    ("docs/", b"", zipfile.ZIP_STORED),
+    ("docs/notes/deep.txt", b"deep\n", zipfile.ZIP_STORED),
+    ("docs/readme.txt", b"first line\nsecond line\r\nthird",
+     zipfile.ZIP_DEFLATED),
+    ("hello.txt", b"hello, world\n", zipfile.ZIP_STORED),
+    ("lines.txt", b"".join(b"line %d\n" % i for i in range(1, 201)),
+     zipfile.ZIP_DEFLATED),
+    ("noise.bin", noise(), zipfile.ZIP_DEFLATED),
+    ("pattern.bin", pattern(), zipfile.ZIP_DEFLATED),
+]
+
+with zipfile.ZipFile(sys.argv[1], "w") as archive:
+    for name, data, method in ENTRIES:
+        info = zipfile.ZipInfo(name, date_time=WHEN)
+        info.compress_type = method
+        info.external_attr = (0o755 if name.endswith("/") else 0o644) << 16
+        archive.writestr(info, data, compresslevel=9)

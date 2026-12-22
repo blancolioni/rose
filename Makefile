@@ -80,6 +80,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/,$(STATE_TEST_LIBRARY)) \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
     rose-core-tests/sample.zip \
+    rose-core-tests/contract.zip \
     $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
@@ -589,6 +590,13 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/%: src/utilities/state_test/library/%
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/sample.zip: scripts/make-sample-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-sample-zip $@
+
+# The tree that run_self_tests' contract test checks in each of its forms
+# (ADR 0074, implementation step 5).
+$(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
+    scripts/make-contract-zip
+	mkdir -p $(dir $@)
+	python3 ./scripts/make-contract-zip $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/boot-checks/%: scripts/boot-checks/%
 	mkdir -p $(dir $@)
