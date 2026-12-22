@@ -35,6 +35,10 @@ package body Irq_Probe.Server is
    --  The interrupts so far. The checkpoint keeps it, so it goes on
    --  counting after a restore.
 
+   procedure Check_Refused_Slot;
+   --  Say whether a call to the refused request's slot fails as a call to
+   --  a cap the probe doesn't hold does (#1983).
+
    function Open_Console
      (Cap : Rose.Capabilities.Capability)
       return Boolean;
@@ -51,6 +55,25 @@ package body Irq_Probe.Server is
    --  Ask for The_Interrupt to be sent the controller's interrupt, and
    --  keep the cap that the reply gives, to acknowledge it with. False if
    --  the call fails or gives no cap.
+
+   ------------------------
+   -- Check_Refused_Slot --
+   ------------------------
+
+   procedure Check_Refused_Slot is
+      use type Rose.Invocation.Invocation_Error;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Refused_Cap);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      Put_Line
+        ("irq_probe test: a refused request leaves its slot empty: "
+         & (if Params.Control.Flags (Rose.Invocation.Error)
+              and then Params.Control.Error
+                = Rose.Invocation.Invalid_Capability
+            then "ok" else "FAIL"));
+   end Check_Refused_Slot;
 
    ----------------------
    -- Handle_Interrupt --
@@ -147,11 +170,8 @@ package body Irq_Probe.Server is
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
-      --  A reply with a cap says only that whatever is in Interrupt_Cap's
-      --  slot answered. If init refused the interrupt, a later cap has
-      --  moved into the slot, and may answer too (#1983). So the probe
-      --  claims nothing: the boot test takes the kernel's own log of the
-      --  handlers it added as the verdict.
+      --  If init refused the interrupt, its slot is empty, and the call
+      --  fails (#1983).
 
       if not Params.Control.Flags (Rose.Invocation.Error)
         and then Params.Control.Flags (Rose.Invocation.Send_Caps)
@@ -172,9 +192,14 @@ package body Irq_Probe.Server is
       Rose.System_Calls.Use_Capabilities
         (Create_Endpoint => Create_Endpoint_Cap);
 
+      --  The console answering in its own slot says that the refused
+      --  request moved nothing after it (#1983).
+
       if not Open_Console (Console_Writer_Cap) then
          return;
       end if;
+
+      Check_Refused_Slot;
 
       Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach
         (Context, The_Interrupt'Access);

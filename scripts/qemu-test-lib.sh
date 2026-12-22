@@ -532,6 +532,12 @@ check_install () {
             || { echo "FAIL: irq_probe does not share the network card's interrupt line"; exit 1; }
         grep -q "irq_probe: 1 interrupt" "$CONSOLE" \
             || { echo "FAIL: irq_probe was sent no interrupt on the shared line"; exit 1; }
+
+        # A refused request keeps its slot (#1983): the probe's second
+        # request is always refused, its console is in the slot after its
+        # own requests, and a call to the refused slot fails.
+        grep -q "irq_probe test: a refused request leaves its slot empty: ok" "$CONSOLE" \
+            || { echo "FAIL: irq_probe's refused request did not leave its slot empty"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its

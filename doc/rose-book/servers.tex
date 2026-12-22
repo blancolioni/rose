@@ -342,7 +342,7 @@ QEMU's scripts and the boot tests give the guest the card, on QEMU's user-mode n
 
 \begin{description}
 \item[{Provides}] \code{Network\_Device} (\issue{294}), published, and \code{Restorable}.
-\item[{Requests}] \code{create-endpoint}, \code{boot-tag 1} (the kernel's command line), \code{device-pages 16 16} (the 64 KiB at \code{10000}, see Section~\ref{dma-pages}), and then the card: \code{pci-device 0x1AF4 0x1000 0}, its BAR 0 as 8-, 16- and 32-bit input and output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}). It also has the console.
+\item[{Requests}] \code{create-endpoint}, \code{boot-tag 1} (the kernel's command line), \code{device-pages 16 16} (the 64 KiB at \code{10000}, see Section~\ref{dma-pages}), and then the card: \code{pci-device 0x1AF4 0x1000 0}, its BAR 0 as 8-, 16- and 32-bit input and output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}). It also has the console. On a machine without a card, init refuses the card's requests, their slots are empty, and a call to the device fails: the driver then publishes \code{Network\_Device} with no frames.
 \item[{Used by}] \code{net}, which the installer gives its \code{Network\_Device} (\code{provides\_network\_device}).
 \end{description}
 
