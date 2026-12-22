@@ -1,6 +1,6 @@
 # 42. Configuration as a tree, with caps for authority
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-22
 - **Related:** #729 (this decision), #730 (the base interfaces), #731 (a configuration server), #732 (the `Rose.Configuration` library), [ADR 0010](0010-resources.md) (resources, `Releasable_Reader`), [ADR 0022](0022-display-server.md) (the display server), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0031](0031-updating-an-installation.md) (the interfaces freeze with 0.4.0), [ADR 0034](0034-interface-packages.md) (interface packages), [ADR 0035](0035-system-directory-and-special-files.md) (special files), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0040](0040-package-state.md) (package state), [ADR 0051](0051-display-configuration.md) (display configuration, which replaces the display's `launch/` example), #933 (interfaces before the 0.4.0 tag)
 

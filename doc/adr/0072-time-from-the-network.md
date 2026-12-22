@@ -1,6 +1,6 @@
 # 72. Time from the network
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Related:** #1879 (the tracking issue), #1880 (this ADR), #1881 to #1885 (the pieces), #1826 (the clock after a restore under load), #476 (random numbers for secrets), #193 (a finer clock), #1853 (TLS), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0006](0006-signals.md) (signals), [ADR 0007](0007-networking.md) (networking), [ADR 0016](0016-random-numbers.md) (random numbers), [ADR 0020](0020-clock.md) (the clock), [ADR 0021](0021-privilege.md) (privilege), [ADR 0071](0071-tls-1-3.md) (TLS 1.3)
 

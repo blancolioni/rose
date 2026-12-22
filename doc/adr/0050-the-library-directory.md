@@ -1,6 +1,6 @@
 # 50. The library directory: content that comes with Rose
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related:** #1289 (this decision), #1039 (the Z-code interpreter, whose story is the first file in the library), [ADR 0003](0003-directories-files-and-users.md) (directories, files and users), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory, whose open question on more named directories this answers), [ADR 0036](0036-directory-views.md) (directory views, linking and read-only entries, sections 3, 7 and 8), [ADR 0044](0044-petal-paths-as-uri-references.md) (petal's table of named directories), #1100 (the install list), #1293 (publishing to other users)
 

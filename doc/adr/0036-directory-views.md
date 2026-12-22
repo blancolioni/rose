@@ -1,6 +1,6 @@
 # 36. Directory views: read-only, all the way down or not
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-14
 - **Related:** #938 (this decision), #929 (the system directory, which this blocks), [ADR 0003](0003-directories-files-and-users.md) (directories, files and users), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory and special files, whose section 3 this amends), [ADR 0031](0031-updating-an-installation.md) (the interfaces freeze with 0.4.0)
 - **Amended by:** #1121, where an ordinary file can be read-only (section 8)

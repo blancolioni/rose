@@ -1,6 +1,6 @@
 # 57. URLs name things to read
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-04
 - **Revised:** 2026-12-05, before it was built: `http` is given `http_reader`'s launch cap when it is launched, as `directory` is given `file`'s, since ADR 0029's installed caps aren't built yet; and the transfer process is `http_reader`, as program directories are named (section 4, Implementation)
 - **Related:** #1382 (this decision), #301 (TCP), #1384 (`copy` into a directory), #1385 (`copy` reads a `Streams.Reader`), [ADR 0007](0007-networking.md) (networking), [ADR 0010](0010-resources.md) (resources), [ADR 0011](0011-end-of-file-at-the-console.md) (end of stream), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0042](0042-configuration-as-a-tree.md) (readables), [ADR 0044](0044-petal-paths-as-uri-references.md) (paths as URI references)

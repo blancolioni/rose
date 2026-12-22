@@ -1,6 +1,6 @@
 # 13. Typed streams and their element types
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-28
 - **Related:** [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands, sections 1, 6, 7 and 10), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (argument modes, streams are never versioned), #140 (core stream interfaces and unit types), #419 (buffer types of `Stream_Reader` and `Stream_Writer`), #397 (console control characters), #360 (`Ada.Streams` in the userland RTS), #341 (pipes), #146 (IDL chapter), blancolioni/idle#1
 
