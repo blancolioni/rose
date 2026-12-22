@@ -21,7 +21,8 @@
 #      that hold_timer's timer fired after the restore (#1378), and
 #      that hold_open_calls's open call to a persistent server went on
 #      after the restore, and the one to a transient server ended with
-#      Restarted (#1068);
+#      Restarted (#1068), and that hold_threads's three threads carried
+#      on after the restore (#1069);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
 #      pass every test, then keytest, which has to draw in the corners of
@@ -118,6 +119,14 @@ grep -q "hold_transient: holding its marker" "$CONSOLE" \
 grep "hold_open_calls:" "$CONSOLE" | tail -1
 grep -q "hold_open_calls: holding two open calls" "$CONSOLE" \
     || fail "hold_open_calls did not open its calls at the install"
+
+# Hold_threads runs three threads of Rose.Threads, which make calls, wait
+# on timeouts, and change shared state with switching held (#1069).
+wait_for_console "hold_threads: running" 60 \
+    || fail "hold_threads's threads did not run at the install"
+grep "hold_threads:" "$CONSOLE" | tail -1
+grep -q "hold_threads: running three threads: ok" "$CONSOLE" \
+    || fail "hold_threads's threads failed at the install"
 
 # The library's story (ADR 0050, #1289): restore gives init the file, and
 # init copies it, checks that it copied as many bytes as the install media
@@ -297,6 +306,14 @@ wait_for_console "hold_open_calls: .*restored" 60 \
 grep "hold_open_calls:" "$CONSOLE" | tail -1
 grep -q "hold_open_calls: restored: the open call to the restored server was answered" \
     "$CONSOLE" || fail "hold_open_calls's open calls were wrong after the restore"
+
+# Hold_threads's three threads carry on after the restore: the restore
+# notice reaches the library, which sets its timer again (#1069).
+wait_for_console "hold_threads: .*restored" 60 \
+    || fail "hold_threads did not report the restore"
+grep "hold_threads:" "$CONSOLE" | tail -1
+grep -q "hold_threads: restored: the three threads carried on: ok" \
+    "$CONSOLE" || fail "hold_threads's threads did not carry on after the restore"
 
 # The checks that don't test the keyboard are not typed (#1642). They
 # are files of petal lines in //library/rose-core-tests/boot-checks

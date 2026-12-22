@@ -338,6 +338,21 @@ package Init.Self_Tests is
    --  call to the persistent server went on, and the other ended with
    --  Restarted. True if all three were launched.
 
+   function Start_Thread_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Timer           : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch a hold_open_server, and then the hold_threads command, both
+   --  found through Find_Cap, with Create_Endpoint, Create_Signal,
+   --  Standard_Output, Timer and Clock for its roles, and the server's
+   --  Open_Hold interface as Held (#1069). It runs three threads of
+   --  Rose.Threads, and says when they have run, and when they carry on
+   --  after a restore. True if both were launched.
+
    function Start_Transient_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

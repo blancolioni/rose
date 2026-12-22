@@ -1,0 +1,149 @@
+with System.Storage_Elements;
+
+with Rose.Capabilities;
+with Rose.Invocation;
+with Rose.Words;
+
+package Rose.Threads is
+
+   --  User-level threads (ADR 0043, sections 1, 4 and 7; #1069): flows of
+   --  control in one process, each on its own stack, which this library
+   --  switches between when one blocks. The kernel sees one process. A
+   --  thread's stack and registers are in the process's memory, so a
+   --  checkpoint saves them, and a restore brings them back.
+   --
+   --  A thread blocks only through this package: Call, Delay_Until,
+   --  Delay_For, Wait_Message, Wait_Signals and Yield. Anything else that
+   --  waits, such as an invocation made directly, waits with every thread
+   --  of the process. When no thread is ready, the library receives on
+   --  every endpoint, and the next reply, message, signal or restore
+   --  notice makes the thread that waits for it ready.
+   --
+   --  Nothing here is specific to Ada: the tasking run-time (#363) and a
+   --  process scheduler (#1066) are built on it. A switch happens only
+   --  when a thread blocks or yields; preemption comes with the kernel's
+   --  upcall (#1070).
+
+   Max_Threads : constant := 32;
+
+   type Thread_Id is range 0 .. Max_Threads;
+
+   Null_Thread : constant Thread_Id := 0;
+   Main_Thread : constant Thread_Id := 1;
+   --  The thread that the process started with, on its own stack.
+
+   type Thread_Priority is range 0 .. 31;
+   --  Higher runs first. Threads of one priority run in the order they
+   --  became ready.
+
+   Default_Priority : constant Thread_Priority := 15;
+
+   type Thread_Code is access procedure (Argument : System.Address);
+
+   Min_Stack_Size : constant := 4096;
+
+   function Create
+     (Code       : not null Thread_Code;
+      Argument   : System.Address;
+      Stack      : System.Address;
+      Stack_Size : System.Storage_Elements.Storage_Count;
+      Priority   : Thread_Priority := Default_Priority)
+      return Thread_Id;
+   --  A new thread, ready, that runs Code (Argument) on the Stack_Size
+   --  bytes at Stack, which the caller keeps for as long as the thread
+   --  runs. The thread ends when Code returns, or raises an exception,
+   --  which is dropped. Null_Thread if Max_Threads threads are running,
+   --  or Stack_Size is less than Min_Stack_Size. Nothing guards the end
+   --  of the stack, so Stack_Size has to be enough for Code.
+
+   function Current return Thread_Id;
+   --  The thread that is running.
+
+   function Has_Ended (Thread : Thread_Id) return Boolean;
+   --  True if Thread was created, and its code has returned.
+
+   procedure Yield;
+   --  Let the other ready threads of the same or a higher priority run
+   --  first.
+
+   procedure Call (Params : in out Rose.Invocation.Invocation_Record);
+   --  Make the call that Params holds, as Rose.System_Calls.Invoke_
+   --  Capability would, and return with its reply in Params. The call is
+   --  made as an open call (ADR 0043, section 3), so the other threads run
+   --  while this one waits for the reply. A call that the kernel refuses
+   --  because the process has Rose.Limits.Max_Open_Calls open waits for
+   --  one of them to be answered, and is made again. An Interrupt ends
+   --  the call with the error Interrupted (ADR 0006, section 4).
+
+   --  Time (ADR 0043, section 4). The library sets one timer at a time,
+   --  for the earliest deadline of its waiting threads, which signals
+   --  Timeout_Bit. The program gives it a reader of the clock's Monotonic
+   --  time and a way to set a timer, since the run-time system has no
+   --  caps of its own: Rose.Clock and the Timer interface's client do.
+   --  Setting a timer needs a Create_Signal cap (Rose.System_Calls.Use_
+   --  Capabilities).
+
+   Timeout_Bit : constant := 30;
+   --  The process's own signal bit for the timer. A program that uses
+   --  the library's time can't use it for anything else.
+
+   type Clock_Reader is access function return Rose.Words.Word_64;
+   --  Nanoseconds that never go backwards, including across a restore.
+
+   type Timer_Setter is access function
+     (Milliseconds : Rose.Words.Word;
+      Signal       : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  Invoke Signal after Milliseconds, and return a cap for the timer,
+   --  which the library deletes when it no longer needs it.
+
+   procedure Use_Time
+     (Clock     : not null Clock_Reader;
+      Set_Timer : not null Timer_Setter);
+
+   function Has_Time return Boolean;
+   --  True once Use_Time has been called.
+
+   function Clock return Rose.Words.Word_64
+     with Pre => Has_Time;
+
+   procedure Delay_Until (Deadline : Rose.Words.Word_64)
+     with Pre => Has_Time;
+   --  Wait until Clock is at least Deadline.
+
+   procedure Delay_For (Nanoseconds : Rose.Words.Word_64)
+     with Pre => Has_Time;
+
+   procedure Wait_Message (Params : out Rose.Invocation.Invocation_Record);
+   --  Wait for the next message to one of the process's endpoints. A
+   --  message that comes while no thread waits for one is kept, a few of
+   --  them, and a call that finds no room fails with Request_Would_Block.
+   --  Messages are received with every data word and cap, and without a
+   --  buffer.
+
+   procedure Wait_Signals
+     (Mask    : Rose.Words.Word_32;
+      Signals : out Rose.Words.Word_32);
+   --  Wait until one of the signal bits in Mask has been set (ADR 0006),
+   --  and return those that have, which are then clear. A bit that is set
+   --  while no thread waits for it is kept until one does.
+
+   procedure Hold_Switching;
+   procedure Release_Switching;
+   function Switching_Held return Boolean;
+   --  A count of holds, for protected actions and other state that one
+   --  thread changes at a time. While it is held, Yield does nothing, and
+   --  blocking raises Program_Error. Until the kernel can preempt a
+   --  thread (#1070), nothing else is needed: threads switch only when
+   --  they block. With preemption, a switch that comes while it is held
+   --  waits until it isn't, and no caller changes.
+
+   type Restored_Handler is access procedure;
+
+   procedure Set_Restored_Handler (Handler : Restored_Handler);
+   --  Call Handler when the restore notice comes (ADR 0004), before any
+   --  thread that was waiting is made ready by an event after the
+   --  restore. Whatever Handler does, the library sets its timer again,
+   --  since the timer service loses its timers at every boot (#1378).
+
+end Rose.Threads;
