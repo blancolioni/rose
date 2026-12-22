@@ -13,4 +13,6 @@ do
     rm -f ./build/$ARCH/adainclude/$f
     ln -s `pwd`/gnat-src/$f `pwd`/build/$ARCH/adainclude/$f
 done
-cp arch/$ARCH/system.ads ./build/$ARCH/adainclude
+# One system.ads for every architecture: its sizes come from Standard
+# (#1764).  It goes in adainclude, where --RTS looks for it.
+cp custom/adainclude/system.ads ./build/$ARCH/adainclude

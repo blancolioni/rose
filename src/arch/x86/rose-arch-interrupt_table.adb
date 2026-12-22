@@ -1,5 +1,6 @@
 with Rose.Words;                       use Rose.Words;
 
+with Rose.Arch.Interrupt_Table.Descriptors;
 with Rose.Arch.PIC;
 
 with Rose.Boot.Console;
@@ -11,31 +12,6 @@ with Rose.Kernel.Processes.Debug;
 with Rose.Kernel.Processes.Queue;
 
 package body Rose.Arch.Interrupt_Table is
-
-   type IDRT_Record is
-      record
-         Limit : Word_16;
-         Base  : Word_32;
-      end record
-     with Pack, Size => 48;
-
-   Global_Irq_Pointer : IDRT_Record;
-   pragma Export (C, Global_Irq_Pointer, "global_irq_pointer");
-
-   type IDRT_Entry is new Word_64;
-
-   type IDRT_Entry_Table is array (Word_8) of IDRT_Entry
-     with Pack, Size => 64 * 256;
-
-   IDRT_Table : IDRT_Entry_Table;
-   pragma Export (C, IDRT_Table, "global_idrt_table");
-
-   procedure Set_Handler
-     (IRQ       : Word_8;
-      Handler   : Exception_Handler;
-      Selector  : Word_16;
-      Type_Attr : Word_8);
-   pragma Export (C, Set_Handler, "set_irq_handler");
 
    IRQ_Active : array (Rose.Arch.Interrupts.Interrupt_Vector) of Word_8;
    pragma Export (C, IRQ_Active, "irq_active");
@@ -167,7 +143,7 @@ package body Rose.Arch.Interrupt_Table is
          renames Set_Exception_Handler;
 
    begin
-      Global_Irq_Pointer.Limit := IDRT_Table'Size / 8 - 1;
+      Descriptors.Initialize_Table;
 
       Handler (Divide_By_Zero, Divide_Exception'Access);
       Handler (Debug, Debug_Exception'Access);
@@ -227,9 +203,9 @@ package body Rose.Arch.Interrupt_Table is
 
    procedure Generic_Hardware_Interrupt
      (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
-      EIP       : Rose.Words.Word_32;
-      CS        : Rose.Words.Word_32;
-      EFLags    : Rose.Words.Word_32)
+      EIP       : Rose.Words.Word;
+      CS        : Rose.Words.Word;
+      EFLags    : Rose.Words.Word)
    is
       pragma Unreferenced (Interrupt, CS, EFLags);
    begin
@@ -279,7 +255,8 @@ package body Rose.Arch.Interrupt_Table is
          Rose.Boot.Console.Put (" code ");
          Rose.Boot.Console.Put (Code);
          Rose.Boot.Console.Put (" at ");
-         Rose.Kernel.Processes.Debug.Put_EIP (Interrupted_Process_Id);
+         Rose.Kernel.Processes.Debug.Put_Instruction_Pointer
+           (Interrupted_Process_Id);
          Rose.Boot.Console.New_Line;
          Rose.Kernel.Processes.Set_Current_State
            (Interrupted_Process_Id, Rose.Kernel.Processes.Faulted);
@@ -320,30 +297,8 @@ package body Rose.Arch.Interrupt_Table is
       Proc   : Exception_Handler)
    is
    begin
-      Set_Handler (Word_8 (Vector), Proc,
-                   16#08#, 16#8E#);
+      Descriptors.Set_Handler (Vector, Proc);
    end Set_Exception_Handler;
-
-   -----------------
-   -- Set_Handler --
-   -----------------
-
-   procedure Set_Handler
-     (IRQ       : Word_8;
-      Handler   : Exception_Handler;
-      Selector  : Word_16;
-      Type_Attr : Word_8)
-   is
-      function To_Word_32 is
-        new Ada.Unchecked_Conversion (Exception_Handler, Word_32);
-      H : constant Word_32 := To_Word_32 (Handler);
-   begin
-      IDRT_Table (IRQ) :=
-        IDRT_Entry (H / 2 ** 16) * 2 ** 48
-        + IDRT_Entry (Type_Attr) * 2 ** 40
-        + IDRT_Entry (Selector) * 2 ** 16
-        + IDRT_Entry (H mod 2 ** 16) * 2 ** 0;
-   end Set_Handler;
 
    ------------------------------
    -- Start_Interrupt_Handling --

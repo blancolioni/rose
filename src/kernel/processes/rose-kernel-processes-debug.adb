@@ -22,15 +22,6 @@ package body Rose.Kernel.Processes.Debug is
       Put_Entry (Pid);
    end Put;
 
-   -------------
-   -- Put_EIP --
-   -------------
-
-   procedure Put_EIP (Pid : Process_Id) is
-   begin
-      Rose.Boot.Console.Put (Entry_Of (Pid).Stack.EIP);
-   end Put_EIP;
-
    ---------------
    -- Put_Entry --
    ---------------
@@ -67,6 +58,16 @@ package body Rose.Kernel.Processes.Debug is
       Rose.Boot.Console.Put ("]");
    end Put_Entry;
 
+   -----------------------------
+   -- Put_Instruction_Pointer --
+   -----------------------------
+
+   procedure Put_Instruction_Pointer (Pid : Process_Id) is
+   begin
+      Rose.Boot.Console.Put
+        (Rose.Kernel.Arch.Instruction_Pointer (Entry_Of (Pid).Stack));
+   end Put_Instruction_Pointer;
+
    --------------------
    -- Report_Process --
    --------------------
@@ -85,44 +86,14 @@ package body Rose.Kernel.Processes.Debug is
       Put ("     pid ");
       Put (Pid);
       New_Line;
-      Put ("  gs:");
-      Put (Word_8 (Proc.Stack.GS));
-      Put (" fs:");
-      Put (Word_8 (Proc.Stack.FS));
-      Put (" es:");
-      Put (Word_8 (Proc.Stack.ES));
-      Put (" ds:");
-      Put (Word_8 (Proc.Stack.DS));
-      Put (" edi:");
-      Put (Proc.Stack.EDI);
-      Put (" esi:");
-      Put (Proc.Stack.ESI);
-      Put (" ebp:");
-      Put (Proc.Stack.EBP);
-      New_Line;
-      Put (" edx:");
-      Put (Proc.Stack.EDX);
-      Put (" ecx:");
-      Put (Proc.Stack.ECX);
-      Put (" ebx:");
-      Put (Proc.Stack.EBX);
-      Put (" eax:");
-      Put (Proc.Stack.EAX);
-      New_Line;
-      Put (" eip:");
-      Put (Proc.Stack.EIP);
-      Put ("  cs:");
-      Put (Proc.Stack.CS);
-      Put (" psw:");
-      Put (Proc.Stack.PSW);
-      Put (" esp:");
-      Put (Proc.Stack.ESP);
-      Put ("  ss:");
-      Put (Proc.Stack.SS);
-      New_Line;
+      Rose.Kernel.Arch.Put_Registers (Proc.Stack);
       if Show_Stack then
          declare
-            ESP        : constant Word_32 := Proc.Stack.ESP;
+            --  A process's stack is in the low 4 GB on both
+            --  architectures (ADR 0069), so it is shown in 32-bit words.
+            ESP        : constant Word_32 :=
+                           Word_32
+                             (Rose.Kernel.Arch.Stack_Pointer (Proc.Stack));
             X          : Word_32 := ESP - ESP mod 16;
             Start_Line : Boolean := True;
             Line_Count : Natural := 0;

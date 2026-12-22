@@ -34,12 +34,13 @@ package Tests.Replacement is
    --  Replacer.
 
    function Replace_Kinds_Test return Boolean;
-   --  Launch kinds against a test bank, and add the test's kinds to it.
-   --  Replace it with a new version, which is given Previous alone (ADR
-   --  0032, #1157), and check that the new version has the kinds, through
-   --  the caps from before: it gives a kind's launch interface, refuses a
-   --  kind it has, and a directory given the old Kind_Table creates a
-   --  record file. Skipped without a Replacer.
+   --  Launch kinds against a test bank, and add the test's kinds and the
+   --  zip kind's viewer to it. Replace it with a new version, which is
+   --  given Previous alone (ADR 0032, #1157), and check that the new
+   --  version has them, through the caps from before: it gives a kind's
+   --  launch interface and the viewer's, refuses a kind it has, and a
+   --  directory given the old Kind_Table creates a record file. Skipped
+   --  without a Replacer.
 
    function Replace_Directory_Test return Boolean;
    --  Launch a directory against a test bank, with a file and an empty

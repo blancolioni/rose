@@ -85,6 +85,7 @@ package Tests.Suite is
                    Tests.Records.Records_Test'Access,
                    Tests.Zip.Zip_Test'Access,
                    Tests.Zip.Retype_Test'Access,
+                   Tests.Zip.View_Test'Access,
                    Tests.Render.Render_Test'Access,
                    Tests.Pipe.Pipe_Test'Access,
                    Tests.Stage.Stage_Test'Access,

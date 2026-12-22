@@ -2,6 +2,7 @@ with System.Storage_Elements;
 
 with Rose.Checkpoints;
 with Rose.Console_IO;
+with Rose.Crypto.SHA_256;
 with Rose.Invocation;
 with Rose.Limits;
 with Rose.Objects;
@@ -113,7 +114,7 @@ package body Log.Server is
       Cannot_Write_Pages, Cannot_Write_Header, Cannot_Write_Root,
       Entry_Too_Long, No_Checkpoint_Started,
       Unreported_Failed_Append, Bad_Read, Bad_Discard,
-      Discard_During_Checkpoint, Bad_Free);
+      Discard_During_Checkpoint, Bad_Free, Cannot_Copy_Table);
 
    Failure       : Problem_Type := No_Problem;
    --  Why the open entry or the checkpoint failed, if it did.
@@ -199,6 +200,76 @@ package body Log.Server is
      (1 .. Log_Page_Buffer_Count * Log_Page_Size)
      with Alignment => 4096;
 
+   --  A checkpoint's tables are written only where they changed (ADR
+   --  0064, section 10, #1951). Committed_Hashes has the SHA-256 digest
+   --  and the location of each table page of the last committed entry,
+   --  and Lookup finds them by digest. Open_Hashes has the open entry's,
+   --  with each page's index in the entry, and becomes Committed_Hashes
+   --  when the entry commits. A table page appended with the digest of a
+   --  committed one isn't written: Open_Map names the committed copy for
+   --  its index instead. An entry's first Max_Hashed table pages are
+   --  hashed, and its map has room for Max_Mapped_Pages: the pages past
+   --  either are written.
+   --
+   --  The hashes start empty at each boot, so the first checkpoint after
+   --  one writes all its tables.
+
+   Max_Hashed : constant := 2048;
+
+   type Hashed_Page is
+      record
+         Digest   : Rose.Crypto.SHA_256.Digest;
+         Location : Log_Location_Id;
+         Index    : Natural;
+      end record;
+
+   type Hashed_Page_Array is array (1 .. Max_Hashed) of Hashed_Page;
+
+   Committed_Hashes : Hashed_Page_Array;
+   Committed_Count  : Natural := 0;
+   Open_Hashes      : Hashed_Page_Array;
+   Open_Hash_Count  : Natural := 0;
+
+   Lookup_Size : constant := 2 * Max_Hashed;
+   Lookup      : array (0 .. Lookup_Size - 1) of Natural :=
+                   (others => 0);
+   --  The indexes in Committed_Hashes of the committed pages, each at
+   --  Slot_Of its digest, or the first slot after that is free, round to
+   --  the start. A free slot is 0.
+
+   function Slot_Of (Digest : Rose.Crypto.SHA_256.Digest) return Natural
+   is ((Natural (Digest (1)) * 256 + Natural (Digest (2)))
+       mod Lookup_Size);
+
+   type Map_Entry_Array is
+     array (1 .. Rose.Checkpoints.Max_Mapped_Pages)
+     of Rose.Checkpoints.Table_Map_Entry;
+
+   Open_Map    : Map_Entry_Array;
+   Open_Mapped : Natural := 0;
+   --  The open entry's table map, in order of index.
+
+   Cached_Map    : Map_Entry_Array;
+   Cached_Mapped : Natural := 0;
+   --  The table map of the entry at Cached_Location.
+
+   Map_Page : Rose.Checkpoints.Table_Map_Page;
+   --  A page of a table map, being written or read.
+
+   Copy_Buffer : Log_Page
+     with Alignment => 4096;
+   --  A table page being copied at commit.
+
+   function Index_Of
+     (Item : Rose.Checkpoints.Table_Map_Entry)
+      return Natural
+   is (Natural (Item.Index and Rose.Checkpoints.Map_Index_Mask));
+
+   function Owner_Of
+     (Item : Rose.Checkpoints.Table_Map_Entry)
+      return Rose.Words.Word_32
+   is (Item.Index / 2 ** Rose.Checkpoints.Map_Index_Bits);
+
    function Segment_Of_Entry (Value : Rose.Words.Word_32) return Natural
    is (Natural (Value / Segment_Pages));
 
@@ -229,8 +300,9 @@ package body Log.Server is
    --  Page_Log.Append_Batch.
 
    function Append_Data
-     (Data : System.Storage_Elements.Storage_Array;
-      Tag  : Rose.Checkpoints.Log_Tag)
+     (Data    : System.Storage_Elements.Storage_Array;
+      Tag     : Rose.Checkpoints.Log_Tag;
+      Counted : Boolean := True)
       return Log_Location_Id;
    --  Append Data to the open entry, tagged with Tag, and return the
    --  location it was written to, or 0 if it wasn't.
@@ -242,6 +314,14 @@ package body Log.Server is
       Owner : Rose.Words.Word;
       Thing : Rose.Words.Word_64)
       return Rose.Words.Word;
+
+   function Append_Table
+     (Data  : System.Storage_Elements.Storage_Array;
+      Owner : Rose.Words.Word_32)
+      return Log_Location_Id;
+   --  Append a page of Owner's tables to the open entry, or map the copy
+   --  that the last committed entry has, if it is the same (ADR 0064,
+   --  section 10). Returns its location, or 0 if it can't be appended.
    --  Page_Log.Append_Page.
 
    function Checksum
@@ -268,6 +348,18 @@ package body Log.Server is
      (Id          : in     Rose.Objects.Capability_Identifier);
 
    procedure Discard_After (Keep : Natural);
+   --  Drop the open entry's pages after its page Keep, as numbered by
+   --  Page_Count, and its map's entries for them.
+
+   function Find_Committed
+     (Digest : Rose.Crypto.SHA_256.Digest)
+      return Log_Location_Id;
+   --  The location of a table page of the last committed entry with
+   --  Digest, in a segment that isn't free or being freed, or 0.
+
+   procedure Finish_Tables;
+   --  Copy the mapped table pages that are in segments this commit frees,
+   --  and append the open entry's table map.
    --  Drop the open entry's pages after its first Keep, and give back
    --  the segments that it no longer uses.
 
@@ -355,6 +447,17 @@ package body Log.Server is
    --  no valid root.
 
    function Locate (Index : Positive) return Log_Location_Id;
+
+   function Locate_Physical (Index : Positive) return Log_Location_Id;
+   --  The location of the cached entry's page Index, counting only the
+   --  pages in its segments.
+
+   function Physical_Count
+     (Header : Log.Header.Entry_Header_Type)
+      return Natural;
+   --  The pages in the segments of the entry with Header.
+
+   procedure Rebuild_Lookup;
    --  The location of page Index of the entry in Cached_Header, or 0.
 
    function Next_Entry
@@ -601,12 +704,7 @@ package body Log.Server is
    begin
       --  A failed entry has said so already, and is left out when the
       --  checkpoint commits.
-      if Append_Data
-        (Data,
-         (Kind  => Rose.Checkpoints.Tag_Tables,
-          Owner => Rose.Checkpoints.Tables_Of_Kernel,
-          Item  => Open_Header.Sequence)) = 0
-      then
+      if Append_Table (Data, Rose.Checkpoints.Tables_Of_Kernel) = 0 then
          null;
       end if;
    end Append;
@@ -715,8 +813,9 @@ package body Log.Server is
    -----------------
 
    function Append_Data
-     (Data : System.Storage_Elements.Storage_Array;
-      Tag  : Rose.Checkpoints.Log_Tag)
+     (Data    : System.Storage_Elements.Storage_Array;
+      Tag     : Rose.Checkpoints.Log_Tag;
+      Counted : Boolean := True)
       return Log_Location_Id
    is
       Location : Log_Location_Id;
@@ -781,7 +880,9 @@ package body Log.Server is
       Open_Summary.Tags (Rose.Words.Word_32 (Open_Slot)) := Tag;
       Open_Header.Segments (Natural (Open_Header.Segment_Count)) :=
         Make_Entry (Open_Segment, Open_Slot);
-      Open_Header.Page_Count := Open_Header.Page_Count + 1;
+      if Counted then
+         Open_Header.Page_Count := Open_Header.Page_Count + 1;
+      end if;
 
       --  The buffer is written to the disk in one go, so its pages have
       --  to be next to each other in one segment.
@@ -820,9 +921,18 @@ package body Log.Server is
       return Rose.Words.Word
    is
       pragma Unreferenced (Id);
+      use type Rose.Checkpoints.Log_Tag_Kind;
    begin
       --  A log page fits in a word: a partition of 2 ** 32 pages would be
       --  16 TiB.
+
+      if Rose.Checkpoints.Log_Tag_Kind (Kind) = Rose.Checkpoints.Tag_Tables
+        and then Rose.Words.Word_32 (Owner) = Rose.Checkpoints.Tables_Of_Mem
+      then
+         return Rose.Words.Word
+           (Append_Table (Page, Rose.Checkpoints.Tables_Of_Mem));
+      end if;
+
       return Rose.Words.Word
         (Append_Data
            (Page,
@@ -830,6 +940,60 @@ package body Log.Server is
              Owner => Rose.Words.Word_32 (Owner),
              Item  => Thing)));
    end Append_Page;
+
+   ------------------
+   -- Append_Table --
+   ------------------
+
+   function Append_Table
+     (Data  : System.Storage_Elements.Storage_Array;
+      Owner : Rose.Words.Word_32)
+      return Log_Location_Id
+   is
+      Tag      : constant Rose.Checkpoints.Log_Tag :=
+                   (Kind  => Rose.Checkpoints.Tag_Tables,
+                    Owner => Owner,
+                    Item  => Open_Header.Sequence);
+      Index    : constant Natural := Natural (Open_Header.Page_Count) + 1;
+      Location : Log_Location_Id := 0;
+   begin
+      if not Writing or else Entry_Failed or else Append_Failed
+        or else Data'Length /= Log_Page_Size
+      then
+         return Append_Data (Data, Tag);
+      end if;
+
+      declare
+         Digest : constant Rose.Crypto.SHA_256.Digest :=
+                    Rose.Crypto.SHA_256.Hash (Data);
+      begin
+         if Open_Mapped < Rose.Checkpoints.Max_Mapped_Pages then
+            Location := Find_Committed (Digest);
+         end if;
+
+         if Location /= 0 then
+            Open_Mapped := Open_Mapped + 1;
+            Open_Map (Open_Mapped) :=
+              (Index    => Rose.Words.Word_32 (Index)
+                 + Owner * 2 ** Rose.Checkpoints.Map_Index_Bits,
+               Location => Rose.Words.Word_32 (Location));
+            Open_Header.Page_Count := Open_Header.Page_Count + 1;
+         else
+            Location := Append_Data (Data, Tag);
+            if Location = 0 then
+               return 0;
+            end if;
+         end if;
+
+         if Open_Hash_Count < Max_Hashed then
+            Open_Hash_Count := Open_Hash_Count + 1;
+            Open_Hashes (Open_Hash_Count) :=
+              (Digest => Digest, Location => Location, Index => Index);
+         end if;
+      end;
+
+      return Location;
+   end Append_Table;
 
    --------------
    -- Checksum --
@@ -894,6 +1058,13 @@ package body Log.Server is
       if not Writing then
          Rose.Console_IO.Put_Line ("log: commit: not writing");
          return;
+      end if;
+
+      if Checkpoint_Started
+        and then not Entry_Failed
+        and then not Append_Failed
+      then
+         Finish_Tables;
       end if;
 
       --  A checkpoint that failed loses only its own pages.  The pages
@@ -1002,6 +1173,15 @@ package body Log.Server is
 
             if not Entry_Failed then
                Last_Header := Open_Header;
+
+               --  The next checkpoint's tables are compared with this
+               --  entry's.
+
+               for Index in 1 .. Open_Hash_Count loop
+                  Committed_Hashes (Index) := Open_Hashes (Index);
+               end loop;
+               Committed_Count := Open_Hash_Count;
+               Rebuild_Lookup;
                if Freed then
                   Listed := 0;
                end if;
@@ -1231,22 +1411,42 @@ package body Log.Server is
    -------------------
 
    procedure Discard_After (Keep : Natural) is
+      Mapped        : Natural := 0;
+      Physical_Keep : Natural;
       Segment_Index : Natural := 0;
       Before        : Natural := 0;
-      --  The segment of the open entry that holds its page Keep, and how
-      --  many of the entry's pages come before that segment.
+      --  How many of the pages up to Keep the map names, and so how many
+      --  of them are in the entry's segments; the segment of the open
+      --  entry that holds the last of those, and how many of the entry's
+      --  pages in its segments come before that segment.
    begin
-      if Keep >= Natural (Open_Header.Page_Count) then
+      for Item of Open_Map (1 .. Open_Mapped) loop
+         exit when Index_Of (Item) > Keep;
+         Mapped := Mapped + 1;
+      end loop;
+      Physical_Keep := Keep - Mapped;
+
+      if Keep >= Natural (Open_Header.Page_Count)
+        and then Physical_Keep >= Physical_Count (Open_Header)
+      then
          return;
       end if;
 
-      if Keep > 0 then
+      Open_Mapped := Mapped;
+      while Open_Hash_Count > 0
+        and then Open_Hashes (Open_Hash_Count).Index > Keep
+      loop
+         Open_Hash_Count := Open_Hash_Count - 1;
+      end loop;
+      Open_Header.Map_Count := 0;
+
+      if Physical_Keep > 0 then
          for Index in 1 .. Natural (Open_Header.Segment_Count) loop
             declare
                Count : constant Natural :=
                          Count_Of_Entry (Open_Header.Segments (Index));
             begin
-               if Keep <= Before + Count then
+               if Physical_Keep <= Before + Count then
                   Segment_Index := Index;
                   exit;
                end if;
@@ -1284,7 +1484,7 @@ package body Log.Server is
       declare
          Segment : constant Natural :=
                      Segment_Of_Entry (Open_Header.Segments (Segment_Index));
-         Count   : constant Natural := Keep - Before;
+         Count   : constant Natural := Physical_Keep - Before;
          Success : Boolean;
       begin
          --  A segment that was closed has its summary on the disk, and
@@ -1428,6 +1628,38 @@ package body Log.Server is
    -- Find_Tables --
    -----------------
 
+   function Find_Committed
+     (Digest : Rose.Crypto.SHA_256.Digest)
+      return Log_Location_Id
+   is
+      use type System.Storage_Elements.Storage_Array;
+      Slot : Natural := Slot_Of (Digest);
+   begin
+      while Lookup (Slot) /= 0 loop
+         declare
+            Page          : Hashed_Page renames
+                              Committed_Hashes (Lookup (Slot));
+            Segment, Item : Natural;
+         begin
+            if Page.Digest = Digest then
+               Segment_Of (Page.Location, Segment, Item);
+               if Segment /= 0
+                 and then not Free_Map (Segment)
+                 and then not Pending_Free (Segment)
+               then
+                  return Page.Location;
+               end if;
+            end if;
+         end;
+         Slot := (Slot + 1) mod Lookup_Size;
+      end loop;
+      return 0;
+   end Find_Committed;
+
+   -----------------
+   -- Find_Tables --
+   -----------------
+
    function Find_Tables
      (Id       : Rose.Objects.Capability_Identifier;
       Location : Rose.Words.Word_64;
@@ -1436,15 +1668,50 @@ package body Log.Server is
    is
       pragma Unreferenced (Id);
       use type Rose.Checkpoints.Log_Tag_Kind;
-      Before  : Natural := 0;
-      Success : Boolean;
+      Before     : Natural := 0;
+      Data_Pages : Natural;
+      Mapped     : Natural := 0;
+      Success    : Boolean;
+
+      function Found (Physical : Positive) return Natural;
+      --  The entry's index of its page Physical in its segments, or
+      --  Mapped if that comes first.
+
+      -----------
+      -- Found --
+      -----------
+
+      function Found (Physical : Positive) return Natural is
+         Index : Natural := Physical;
+      begin
+         for Item of Cached_Map (1 .. Cached_Mapped) loop
+            exit when Index_Of (Item) > Index;
+            Index := Index + 1;
+         end loop;
+         return (if Mapped /= 0 and then Mapped < Index
+                 then Mapped else Index);
+      end Found;
+
    begin
       if not Load_Entry (Log_Location_Id (Location)) then
          return 0;
       end if;
 
+      --  The first page the map names for Owner, then the first in the
+      --  entry's segments, before the copies and the map that end them.
+
+      for Item of Cached_Map (1 .. Cached_Mapped) loop
+         if Owner_Of (Item) = Rose.Words.Word_32 (Owner) then
+            Mapped := Index_Of (Item);
+            exit;
+         end if;
+      end loop;
+
+      Data_Pages := Natural (Cached_Header.Page_Count) - Cached_Mapped;
+
       for Index in 1 .. Natural (Cached_Header.Segment_Count) loop
-         exit when Index > Log.Header.Max_Entry_Segments;
+         exit when Index > Log.Header.Max_Entry_Segments
+           or else Before >= Data_Pages;
          declare
             Value : constant Rose.Words.Word_32 :=
                       Cached_Header.Segments (Index);
@@ -1459,7 +1726,7 @@ package body Log.Server is
                return 0;
             end if;
 
-            for Slot in 1 .. Count loop
+            for Slot in 1 .. Natural'Min (Count, Data_Pages - Before) loop
                declare
                   Tag : Rose.Checkpoints.Log_Tag renames
                           Reader_Summary.Tags (Rose.Words.Word_32 (Slot));
@@ -1467,7 +1734,7 @@ package body Log.Server is
                   if Tag.Kind = Rose.Checkpoints.Tag_Tables
                     and then Tag.Owner = Rose.Words.Word_32 (Owner)
                   then
-                     return Before + Slot;
+                     return Found (Before + Slot);
                   end if;
                end;
             end loop;
@@ -1476,8 +1743,95 @@ package body Log.Server is
          end;
       end loop;
 
-      return 0;
+      return Mapped;
    end Find_Tables;
+
+   -------------------
+   -- Finish_Tables --
+   -------------------
+
+   procedure Finish_Tables is
+      Per_Page : constant := Rose.Checkpoints.Map_Entries_Per_Page;
+      Map_Data : System.Storage_Elements.Storage_Array (1 .. Log_Page_Size)
+        with Import, Address => Map_Page'Address;
+      Success  : Boolean;
+   begin
+      --  A mapped page in a segment that this commit frees is copied to
+      --  the end of the entry, so that the entry doesn't name a page in a
+      --  free segment (ADR 0064, section 10).
+
+      for Item of Open_Map (1 .. Open_Mapped) loop
+         declare
+            Location      : constant Log_Location_Id :=
+                              Log_Location_Id (Item.Location);
+            Segment, Slot : Natural;
+            Copy          : Log_Location_Id;
+         begin
+            Segment_Of (Location, Segment, Slot);
+            if Segment /= 0 and then Pending_Free (Segment) then
+               Read (Location, Copy_Buffer'Address, Success);
+               if not Success then
+                  Fail_Append (Cannot_Copy_Table);
+                  return;
+               end if;
+
+               Copy := Append_Data
+                 (Copy_Buffer,
+                  (Kind  => Rose.Checkpoints.Tag_Tables,
+                   Owner => Owner_Of (Item),
+                   Item  => Open_Header.Sequence),
+                  Counted => False);
+               if Copy = 0 then
+                  return;
+               end if;
+
+               for Hashed of Open_Hashes (1 .. Open_Hash_Count) loop
+                  if Hashed.Index = Index_Of (Item) then
+                     Hashed.Location := Copy;
+                  end if;
+               end loop;
+               Item.Location := Rose.Words.Word_32 (Copy);
+            end if;
+         end;
+      end loop;
+
+      --  The map goes last, after the copies.
+
+      Open_Header.Map_Count := 0;
+      if Open_Mapped = 0 then
+         return;
+      end if;
+
+      for Page in 0 .. (Open_Mapped - 1) / Per_Page loop
+         declare
+            From  : constant Positive := Page * Per_Page + 1;
+            Count : constant Positive :=
+                      Natural'Min (Per_Page, Open_Mapped - From + 1);
+         begin
+            Map_Page.Magic := Rose.Checkpoints.Table_Map_Magic;
+            Map_Page.Sequence := Open_Header.Sequence;
+            Map_Page.Count := Rose.Words.Word_32 (Count);
+            Map_Page.Reserved := 0;
+            for Index in 1 .. Per_Page loop
+               Map_Page.Entries (Index) :=
+                 (if Index <= Count then Open_Map (From + Index - 1)
+                  else (Index => 0, Location => 0));
+            end loop;
+
+            if Append_Data
+              (Map_Data,
+               (Kind  => Rose.Checkpoints.Tag_Tables,
+                Owner => Rose.Checkpoints.Tables_Of_Map,
+                Item  => Open_Header.Sequence),
+               Counted => False) = 0
+            then
+               return;
+            end if;
+         end;
+      end loop;
+
+      Open_Header.Map_Count := Rose.Words.Word_32 (Open_Mapped);
+   end Finish_Tables;
 
    ----------------------
    -- First_Checkpoint --
@@ -1685,16 +2039,66 @@ package body Log.Server is
       end if;
 
       Cached_Location := 0;
+      Cached_Mapped := 0;
       Read (Location, Cached_Header'Address, Success);
       if Success
         and then Cached_Header.Magic = Log.Header.Entry_Magic
-        and then Cached_Header.Version = Log_Version
+        and then Cached_Header.Version in Oldest_Log_Version .. Log_Version
         and then Cached_Header.Generation
           = Roots (Current_Root).Generation
       then
          Cached_Location := Location;
          Cursor_Segment := 1;
          Cursor_Before := 0;
+      end if;
+
+      --  The table map is the last of the pages in the entry's segments
+      --  (ADR 0064, section 10). A version 4 entry has none.
+
+      if Cached_Location /= 0 and then Cached_Header.Map_Count > 0 then
+         declare
+            Per_Page : constant := Rose.Checkpoints.Map_Entries_Per_Page;
+            Count    : constant Natural := Natural (Cached_Header.Map_Count);
+            Pages    : constant Natural := (Count + Per_Page - 1) / Per_Page;
+            Physical : constant Natural := Physical_Count (Cached_Header);
+            At_Page  : Log_Location_Id;
+         begin
+            if Count > Rose.Checkpoints.Max_Mapped_Pages
+              or else Pages > Physical
+              or else Count > Natural (Cached_Header.Page_Count)
+            then
+               Cached_Location := 0;
+            else
+               for Page in 1 .. Pages loop
+                  At_Page := Locate_Physical (Physical - Pages + Page);
+                  Success := At_Page /= 0;
+                  if Success then
+                     Read (At_Page, Map_Page'Address, Success);
+                  end if;
+                  if not Success
+                    or else Map_Page.Magic /= Rose.Checkpoints.Table_Map_Magic
+                    or else Map_Page.Sequence /= Cached_Header.Sequence
+                    or else Natural (Map_Page.Count) > Per_Page
+                    or else Cached_Mapped + Natural (Map_Page.Count) > Count
+                  then
+                     Cached_Location := 0;
+                     exit;
+                  end if;
+                  for Index in 1 .. Natural (Map_Page.Count) loop
+                     Cached_Mapped := Cached_Mapped + 1;
+                     Cached_Map (Cached_Mapped) := Map_Page.Entries (Index);
+                  end loop;
+               end loop;
+
+               if Cached_Mapped /= Count then
+                  Cached_Location := 0;
+               end if;
+            end if;
+         end;
+      end if;
+
+      if Cached_Location = 0 then
+         Cached_Mapped := 0;
       end if;
 
       return Cached_Location /= 0;
@@ -1757,7 +2161,8 @@ package body Log.Server is
                   Read (Location, Cached_Header'Address, Success);
                   exit when not Success
                     or else Cached_Header.Magic /= Log.Header.Entry_Magic
-                    or else Cached_Header.Version /= Log_Version
+                    or else Cached_Header.Version
+                      not in Oldest_Log_Version .. Log_Version
                     or else Cached_Header.Generation /= Root.Generation
                     or else Cached_Header.Sequence /= Sequence;
 
@@ -1809,6 +2214,37 @@ package body Log.Server is
    ------------
 
    function Locate (Index : Positive) return Log_Location_Id is
+      Low  : Natural := 0;
+      High : Natural := Cached_Mapped;
+      --  The map's entries up to Low have smaller indexes than Index, and
+      --  those after High have larger ones or the same.
+   begin
+      while Low < High loop
+         declare
+            Middle : constant Positive := (Low + High + 1) / 2;
+         begin
+            if Index_Of (Cached_Map (Middle)) < Index then
+               Low := Middle;
+            else
+               High := Middle - 1;
+            end if;
+         end;
+      end loop;
+
+      if Low < Cached_Mapped
+        and then Index_Of (Cached_Map (Low + 1)) = Index
+      then
+         return Log_Location_Id (Cached_Map (Low + 1).Location);
+      end if;
+
+      return Locate_Physical (Index - Low);
+   end Locate;
+
+   ---------------------
+   -- Locate_Physical --
+   ---------------------
+
+   function Locate_Physical (Index : Positive) return Log_Location_Id is
    begin
       if Index <= Cursor_Before then
          Cursor_Segment := 1;
@@ -1831,7 +2267,7 @@ package body Log.Server is
       end loop;
 
       return 0;
-   end Locate;
+   end Locate_Physical;
 
    ----------------
    -- Next_Entry --
@@ -1922,10 +2358,12 @@ package body Log.Server is
       Open_Header.Page_Count := 0;
       Open_Header.Start_Sequence := 0;
       Open_Header.Segment_Count := 0;
-      Open_Header.Reserved := 0;
+      Open_Header.Map_Count := 0;
       for Item of Open_Header.Segments loop
          Item := 0;
       end loop;
+      Open_Mapped := 0;
+      Open_Hash_Count := 0;
 
       Open_Segment := 0;
       Open_Slot := 0;
@@ -2050,6 +2488,24 @@ package body Log.Server is
       end if;
    end Page_Count;
 
+   --------------------
+   -- Physical_Count --
+   --------------------
+
+   function Physical_Count
+     (Header : Log.Header.Entry_Header_Type)
+      return Natural
+   is
+      Count : Natural := 0;
+   begin
+      for Index in 1 .. Natural'Min (Natural (Header.Segment_Count),
+                                     Log.Header.Max_Entry_Segments)
+      loop
+         Count := Count + Count_Of_Entry (Header.Segments (Index));
+      end loop;
+      return Count;
+   end Physical_Count;
+
    -----------------
    -- Put_Problem --
    -----------------
@@ -2091,6 +2547,8 @@ package body Log.Server is
             Put ("discard during a checkpoint");
          when Bad_Free =>
             Put ("free of a segment that can't be freed");
+         when Cannot_Copy_Table =>
+            Put ("cannot read a table page to copy it");
       end case;
    end Put_Problem;
 
@@ -2205,6 +2663,28 @@ package body Log.Server is
          return True;
       end if;
    end Readable;
+
+   --------------------
+   -- Rebuild_Lookup --
+   --------------------
+
+   procedure Rebuild_Lookup is
+   begin
+      for Item of Lookup loop
+         Item := 0;
+      end loop;
+
+      for Index in 1 .. Committed_Count loop
+         declare
+            Slot : Natural := Slot_Of (Committed_Hashes (Index).Digest);
+         begin
+            while Lookup (Slot) /= 0 loop
+               Slot := (Slot + 1) mod Lookup_Size;
+            end loop;
+            Lookup (Slot) := Index;
+         end;
+      end loop;
+   end Rebuild_Lookup;
 
    ---------------------------
    -- Release_Open_Segments --
@@ -2492,7 +2972,7 @@ package body Log.Server is
    function Valid_Root (Root : Log.Header.Log_Root_Type) return Boolean is
    begin
       return Root.Magic = Log.Header.Root_Magic
-        and then Root.Version = Log_Version
+        and then Root.Version in Oldest_Log_Version .. Log_Version
         and then Root.Checksum = Checksum (Root);
    end Valid_Root;
 

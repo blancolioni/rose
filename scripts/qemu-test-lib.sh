@@ -498,6 +498,9 @@ check_install () {
     # Init's PCI test (#292) must have found the IDE controller's BARs.
     grep -q "pci test: BAR 4 is 16 I/O ports: ok" "$CONSOLE" \
         || { echo "FAIL: init's PCI test did not decode a BAR"; exit 1; }
+    grep -q "pci test: device register written back unchanged (#1966): ok" \
+        "$CONSOLE" \
+        || { echo "FAIL: init's PCI test did not write a register"; exit 1; }
 
     # The virtio-net driver's test (#295) must have had two ARP replies
     # from QEMU's gateway. The second shows that the card's interrupt

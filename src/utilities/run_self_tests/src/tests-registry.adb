@@ -8,7 +8,7 @@ with Rose.Core.File_Client;
 with Rose.Core.Null_Stream_Client;
 
 with Rose.Interfaces.Commands.Lookup.Client;
-with Rose.Interfaces.Files.Kind_Registry.Client;
+with Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Processes.Process_Control;
@@ -731,8 +731,9 @@ package body Tests.Registry is
    ----------------
 
    function Test_Kinds
-     (Bank : Rose.Capabilities.Capability :=
-        Rose.Capabilities.Null_Capability)
+     (Bank    : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Viewing : Boolean := False)
       return Rose.Capabilities.Capability
    is
       use type Rose.Capabilities.Capability;
@@ -745,14 +746,16 @@ package body Tests.Registry is
             else Bank));
       Registry : Rose.Capabilities.Capability;
       Control  : Rose.Capabilities.Capability;
-      Table    : Rose.Interfaces.Files.Kind_Registry.Client
-        .Kind_Registry_Client;
+      Table    : Rose.Interfaces.Files.Viewing_Kind_Registry.Client
+        .Viewing_Kind_Registry_Client;
       File     : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
         Launcher ("file").all;
       Records  : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
         Launcher ("records").all;
       Zip      : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
         Launcher ("zip").all;
+      Zip_View : Rose.Interfaces.Processes.Launch.Launch_Object'Class renames
+        Launcher ("zip_view").all;
    begin
       if Endpoint = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
@@ -768,7 +771,9 @@ package body Tests.Registry is
       Table.Add_Kind (Test_Kind, File);
       Table.Add_Kind (Records_Kind, Records);
       Table.Add_Kind (Zip_Kind, Zip);
-      return Table.Kind_Table_Cap;
+      Table.Add_Viewer (Zip_Kind, Zip_View);
+      return (if Viewing then Table.Viewing_Kind_Table_Cap
+              else Table.Kind_Table_Cap);
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          return Rose.Capabilities.Null_Capability;

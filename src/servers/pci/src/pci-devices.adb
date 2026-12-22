@@ -29,6 +29,10 @@ package body PCI.Devices is
       Rose.Console_IO.Put (Word_16 (Item.Vendor));
       Rose.Console_IO.Put (":");
       Rose.Console_IO.Put (Word_16 (Item.Device));
+      Rose.Console_IO.Put (" class ");
+      Rose.Console_IO.Put (Item.Class);
+      Rose.Console_IO.Put (Item.Subclass);
+      Rose.Console_IO.Put (Item.Prog_IF);
       if Item.Interrupt_Line /= No_Interrupt then
          Rose.Console_IO.Put (" irq ");
          Rose.Console_IO.Put (Item.Interrupt_Line);
@@ -76,6 +80,32 @@ package body PCI.Devices is
       end loop;
       return 0;
    end Find;
+
+   ----------------
+   -- Find_Class --
+   ----------------
+
+   function Find_Class
+     (Class, Subclass, Prog_IF : Rose.Words.Word_32;
+      Index                    : Natural)
+      return Device_Count
+   is
+      use type Rose.Words.Word_32;
+      Seen : Natural := 0;
+   begin
+      for I in 1 .. Count loop
+         if Rose.Words.Word_32 (Table (I).Class) = Class
+           and then Rose.Words.Word_32 (Table (I).Subclass) = Subclass
+           and then Rose.Words.Word_32 (Table (I).Prog_IF) = Prog_IF
+         then
+            if Seen = Index then
+               return I;
+            end if;
+            Seen := Seen + 1;
+         end if;
+      end loop;
+      return 0;
+   end Find_Class;
 
    ---------
    -- Get --

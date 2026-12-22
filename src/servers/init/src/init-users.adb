@@ -23,7 +23,7 @@ with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
-with Rose.Interfaces.Files.Kind_Registry.Client;
+with Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
 with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Records.Sequence;
 with Rose.Build;
@@ -742,22 +742,28 @@ package body Init.Users is
       Table           : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
+
+      package Registries renames
+        Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
+
       Kinds_Launch   : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "kinds");
       Records_Launch : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "records");
       Zip_Launch     : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "zip");
+      View_Launch    : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "zip_view");
 
       Kind_Table_Ancestor : constant := 1;
-      --  Asked for its first ancestor, a Kind_Registry interface cap gives
-      --  Kind_Table, as the generated clients ask for it.
+      --  Asked for its first ancestor, a Viewing_Kind_Registry interface
+      --  cap gives Kind_Table, as the generated clients ask for it.
 
       Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Records  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Zip      : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
-      Registry : Rose.Interfaces.Files.Kind_Registry.Client
-        .Kind_Registry_Client;
+      View     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Registry : Registries.Viewing_Kind_Registry_Client;
       Endpoint : Rose.Capabilities.Capability;
       Params   : aliased Rose.Invocation.Invocation_Record;
    begin
@@ -802,13 +808,13 @@ package body Init.Users is
       end if;
 
       Rose.System_Calls.Delete_Cap (Params.Caps (1));
-      Rose.Interfaces.Files.Kind_Registry.Client.Open
+      Registries.Open
         (Registry, Params.Caps (0));
 
       --  The record file (ADR 0047, sections 4 and 5).
 
       Rose.Interfaces.Processes.Launch.Client.Open (Records, Records_Launch);
-      Rose.Interfaces.Files.Kind_Registry.Client.Add_Kind
+      Registries.Add_Kind
         (Registry, Rose.Interfaces.Records.Sequence.Sequence_Interface,
          Records);
 
@@ -816,16 +822,27 @@ package body Init.Users is
 
       if Zip_Launch /= Rose.Capabilities.Null_Capability then
          Rose.Interfaces.Processes.Launch.Client.Open (Zip, Zip_Launch);
-         Rose.Interfaces.Files.Kind_Registry.Client.Add_Kind
+         Registries.Add_Kind
            (Registry,
             Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface,
             Zip);
       end if;
 
-      if not Rose.Interfaces.Files.Kind_Registry.Client.Has_Error then
+      --  Its viewer (ADR 0074, section 9), if the system has it, whether
+      --  or not it has the kind.
+
+      if View_Launch /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Processes.Launch.Client.Open (View, View_Launch);
+         Registries.Add_Viewer
+           (Registry,
+            Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface,
+            View);
+      end if;
+
+      if not Registries.Has_Error then
          Rose.System_Calls.Initialize_Send
            (Params,
-            Rose.Interfaces.Files.Kind_Registry.Client.Get_Interface_Cap
+            Registries.Get_Interface_Cap
               (Registry));
          Rose.System_Calls.Send_Word
            (Params, Rose.Words.Word (Kind_Table_Ancestor));
@@ -837,7 +854,7 @@ package body Init.Users is
          end if;
       end if;
 
-      Rose.Interfaces.Files.Kind_Registry.Client.Close (Registry);
+      Registries.Close (Registry);
    end Start_Kinds;
 
    ----------------

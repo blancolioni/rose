@@ -23,4 +23,17 @@ package Tests.Zip is
    --  isn't an entry, a directory, and an unknown kind. Changed back to
    --  text, the tree's caps fail, and the bytes are the archive's.
 
+   function View_Test return Boolean;
+   --  Viewing a file as a zip archive (ADR 0074, section 9). A table of
+   --  kinds gives the zip kind's viewer, and none for a kind without one.
+   --  A directory's ordinary file that holds a zip archive, viewed through
+   --  it from a bank of the test's own, is the archive, read-only: its
+   --  root's entries, a directory, and the lines and readers of its files,
+   --  as the zip kind's are, with the file's size, times and bytes.
+   --  Rewritten with bytes that aren't an archive, the view's tree fails;
+   --  written with the archive again, the tree is back, and what was given
+   --  out from the old one fails. Destroying the bank ends the view: its
+   --  caps fail, and the file is as it was, an ordinary file of the
+   --  archive's bytes.
+
 end Tests.Zip;

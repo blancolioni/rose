@@ -110,6 +110,12 @@ directory          drivers  save
 null_stream        drivers  save
 kinds              drivers  save
 
+# Saved, not launched: init adds it to kinds as the zip kind's viewer
+# (ADR 0074, section 9), which launches it for each view. It is
+# transient.
+
+zip_view           drivers  save
+
 # Saved, not launched: init launches it once, with http_reader's launch
 # interface, and gives its Network.HTTP out for the HTTP_Service role
 # (ADR 0057, section 3, #1382).

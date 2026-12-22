@@ -28,6 +28,7 @@ KERNOBJECTS=\
 	$(BUILDDIR)/rose-arch.o \
 	$(BUILDDIR)/rose-arch-gdt.o \
 	$(BUILDDIR)/rose-arch-interrupt_table.o \
+	$(BUILDDIR)/rose-arch-interrupt_table-descriptors.o \
 	$(BUILDDIR)/rose-arch-pic.o \
 	$(BUILDDIR)/rose-boot.o \
 	$(BUILDDIR)/rose-devices.o \

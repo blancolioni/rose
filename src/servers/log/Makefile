@@ -3,7 +3,9 @@ include $(ROOT)/mk/common.mk
 
 BUILDDIR=./build/obj
 RELOC=$(BUILDDIR)/log.reloc.o
-LIBROSE_OBJECTS=
+LIBROSE_OBJECTS= \
+	$(BUILDDIR)/rose-crypto.o \
+	$(BUILDDIR)/rose-crypto-sha_256.o
 
 BLOCK_DEVICE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-block_array.o \

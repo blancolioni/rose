@@ -1689,9 +1689,11 @@ package body Petal.Command_Launch is
 
                --  Path_Error says why the last, narrowest, lookup failed:
                --  "can't be written" if the list accepts only writable
-               --  directories, and the path is fixed.
+               --  directories, and the path is fixed, and "is read-only"
+               --  if it accepts no Directory, and the path is in an
+               --  archive.
 
-               Fail (if From_Current
+               Fail (if From_Current and then Current_Directory_Name = ""
                      then "missing argument " & Argument_Name (Index)
                      else Path_Error);
             end;
@@ -2784,8 +2786,10 @@ package body Petal.Command_Launch is
                     (View_Of (Item, Argument), Values (Index).Cap, Found);
                   if Found then
                      Values (Index).Is_Set := True;
-                  else
+                  elsif Petal.Session.Current_Directory_Name = "" then
                      Fail ("missing argument " & Argument_Name (Index));
+                  else
+                     Fail (Petal.Session.Path_Error);
                   end if;
                end;
             else
@@ -4190,6 +4194,9 @@ package body Petal.Command_Launch is
                           (if Petal.Session.Current_Directory_Name = ""
                            then "there is no current directory to give"
                              & " the command"
+                           elsif Petal.Session.Current_Directory_Is_Read_Only
+                           then "the command writes to the current"
+                             & " directory, which is read-only"
                            else "the command writes to the current"
                              & " directory, which is fixed");
                      end if;

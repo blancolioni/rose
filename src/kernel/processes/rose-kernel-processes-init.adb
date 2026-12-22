@@ -192,11 +192,11 @@ package body Rose.Kernel.Processes.Init is
 
       Current_Process.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP       =>
-             Rose.Words.Word_32
+          (Start_IP        =>
+             Rose.Words.Word
                (System.Storage_Elements.To_Integer (Idle'Address)),
            Privilege_Level => 0,
-           Start_PSW       => 16#1200#,
+           Start_Flags     => 16#1200#,
            Code_Segment    => 16#08#,
            Data_Segment    => 16#10#);
       Current_Process.Directory_Page :=
@@ -363,6 +363,8 @@ package body Rose.Kernel.Processes.Init is
             Virt_Addr : constant Virtual_Address :=
                           Virtual_Address (V_Address);
             Heap_Addr : Virtual_Address;
+            Heap_Page : Virtual_Page_Address := 0;
+            In_Heap   : Boolean := False;
             Phys_Page : Physical_Page_Address;
             Virt_Page : Virtual_Page_Address;
             Allocated : Rose.Words.Word_32 := 0;
@@ -408,6 +410,8 @@ package body Rose.Kernel.Processes.Init is
                             (Heap_Addr);
                      end if;
                      Range_Index := Data_Range_Index;
+                     Heap_Page := Virtual_Address_To_Page (Heap_Addr);
+                     In_Heap := True;
                   end if;
 
                   Phys_Page := Physical_Address_To_Page (Phys_Addr);
@@ -457,6 +461,15 @@ package body Rose.Kernel.Processes.Init is
                         Proc.Page_Flags (Range_Index).Executable :=
                           Range_Index = Exec_Range_Index;
                         Proc.Page_Ranges (Range_Index).Base := Virt_Page;
+                     end if;
+
+                     --  The heap is contiguous only in virtual memory: each
+                     --  region that mem adds is somewhere else (#1986).
+
+                     if In_Heap then
+                        Phys_Page :=
+                          Rose.Kernel.Heap.Get_Physical_Page (Heap_Page);
+                        Heap_Page := Heap_Page + 1;
                      end if;
 
                      Rose.Kernel.Page_Table.Map_Page
@@ -532,7 +545,7 @@ package body Rose.Kernel.Processes.Init is
 
          Proc.Stack :=
            Rose.Kernel.Arch.Process_Stack_Frame
-             (Start_EIP => Start_Address (Image));
+             (Start_IP => Rose.Words.Word (Start_Address (Image)));
 
          Proc.Priority := Priority;
          Proc.State := Ready;

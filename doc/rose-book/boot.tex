@@ -242,11 +242,14 @@ pci-interrupt                # its interrupt
 
 \begin{itemize}
 \item \code{pci-device VENDOR DEVICE INDEX} gives the \code{Devices.PCI\_Device} of the INDEXth device with those ids, counting from 0, and records it as the driver's.
+\item \code{pci-class CLASS SUBCLASS INTERFACE INDEX} does the same for the INDEXth device with that class, subclass and programming interface, for a driver of every device of a kind, whoever made it: \code{pci-class 0x0C 0x03 0x00 0} is the first UHCI controller (\issue{1967}).
 \item \code{pci-port-in-N BAR} and \code{pci-port-out-N BAR}, where N is 8, 16 or 32, give a port capability for every port of that I/O BAR of the device, of that size and direction.
 \item \code{pci-interrupt} gives a capability for the device's interrupt.
 \end{itemize}
 
-The ports are granted as \code{port-in-8} is, so another program can't have them, and the ports and the interrupt are for the device that the last \code{pci-device} request gave.
+The ports are granted as \code{port-in-8} is, so another program can't have them, and the ports and the interrupt are for the device that the last \code{pci-device} or \code{pci-class} request gave.
+A device is given to one driver, however it is asked for: init records each device by its bus, slot and function, which \code{Location} on \code{Devices.PCI\_Device} gives.
+A driver for several devices of a kind repeats its requests for INDEX 0, 1 and so on; on a machine with fewer, init refuses the requests for the devices that aren't there, and each refused request moves the driver's later capabilities down one slot (\issue{1983}).
 The firmware assigns the BARs, and they are granted at the install, so a driver depends on the firmware assigning the same ones at every boot, as QEMU's does.
 
 PCI devices share interrupt lines: QEMU puts a USB controller on the network card's line.
