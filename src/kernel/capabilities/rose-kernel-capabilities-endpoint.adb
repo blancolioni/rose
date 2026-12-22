@@ -47,6 +47,9 @@ package body Rose.Kernel.Capabilities.Endpoint is
                else Rose.Kernel.Processes.Null_Process_Id);
       Endpoint_Index : constant Rose.Objects.Endpoint_Index :=
                          Cap.Header.Endpoint;
+      Open_Call      : constant Boolean :=
+                         Params.Control.Flags (Rose.Invocation.Open_Call);
+      Number         : Rose.Objects.Call_Number := 0;
    begin
 
       if Pid = Null_Process_Id then
@@ -129,6 +132,21 @@ package body Rose.Kernel.Capabilities.Endpoint is
          return;
       end if;
 
+      --  An open call needs a reply cap to be answered through, and a
+      --  slot for its reply (#1068).
+
+      if Open_Call
+        and then not Params.Control.Flags (Rose.Invocation.Create_Reply_Cap)
+      then
+         Return_Error (Params, Rose.Invocation.Invalid_Operation);
+         return;
+      end if;
+
+      if Open_Call and then not Has_Free_Open_Call (Current_Process_Id) then
+         Return_Error (Params, Rose.Invocation.Request_Would_Block);
+         return;
+      end if;
+
       if Params.Control.Flags (Rose.Invocation.Create_Reply_Cap) then
          Params.Reply_Cap := Create_Cap (Pid);
 
@@ -142,21 +160,28 @@ package body Rose.Kernel.Capabilities.Endpoint is
 
          declare
             use Rose.Capabilities.Layout;
-            Number : Rose.Objects.Call_Number;
          begin
 
             --  The reply cap is for this call only: a reply through it
             --  after the caller has gone on to another call is dropped
-            --  (#1076).
+            --  (#1076). An open call keeps its number in a slot of its
+            --  own, and its caller doesn't wait for the reply (#1068).
 
-            Start_Call (Current_Process_Id, Number);
+            if Open_Call then
+               Start_Open_Call (Current_Process_Id, Params.all, Number);
+            else
+               Start_Call (Current_Process_Id, Number);
+            end if;
+
             Set_Cap (Pid, Params.Reply_Cap,
                      Reply_Capability
                        (To_Object_Id (Current_Process_Id),
                         Identifier_Of (Cap),
                         Number));
 
-            if Params.Control.Flags (Rose.Invocation.Block) then
+            if Params.Control.Flags (Rose.Invocation.Block)
+              and then not Open_Call
+            then
                Wait_For_Reply (Rose.Kernel.Processes.Current_Process_Id);
             end if;
          end;
@@ -179,6 +204,20 @@ package body Rose.Kernel.Capabilities.Endpoint is
          Endpoint   => Endpoint_Index,
          Identifier => Rose.Capabilities.Layout.Identifier_Of (Cap),
          Params     => Params);
+
+      --  An open call that the receiver took returns its number. One that
+      --  failed frees its slot. One that waits for the receiver returns
+      --  when the receiver takes it (Open_Call_Sent).
+
+      if Open_Call then
+         if Params.Control.Flags (Rose.Invocation.Error) then
+            Cancel_Open_Call (Current_Process_Id);
+         elsif Is_Open_Call (Current_Process_Id, Number) then
+            Get_Current_Invocation (Current_Process_Id, Params.all);
+         elsif not Is_Sending_Open_Call (Current_Process_Id) then
+            Return_Error (Params, Rose.Invocation.Out_Of_Capabilities);
+         end if;
+      end if;
 
    end Handle;
 

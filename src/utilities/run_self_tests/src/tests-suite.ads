@@ -128,6 +128,7 @@ package Tests.Suite is
                    Tests.Cap_Sets.Cap_Set_Test'Access,
                    Tests.Cap_Sets.Bank_Set_Test'Access,
                    Tests.Replacement.Deferral_Test'Access,
+                   Tests.Replacement.Open_Calls_Test'Access,
                    Tests.Replacement.Replacement_Test'Access,
                    Tests.Replacement.Replace_Process_Test'Access,
                    Tests.Replacement.Replace_File_Test'Access,

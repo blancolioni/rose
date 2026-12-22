@@ -176,4 +176,9 @@ package Rose.Limits is
    --  cleans until Clean_Free_Segments will be free (#1750), or until its
    --  table of changes is half full.
 
+   Max_Open_Calls : constant := 8;
+   --  The calls a process may have open at once (Open_Call, ADR 0043,
+   --  section 3; #1068). Each takes a slot in the kernel's entry for the
+   --  process, with room for its reply, whether or not it is used.
+
 end Rose.Limits;
