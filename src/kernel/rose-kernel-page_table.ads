@@ -15,13 +15,15 @@ package Rose.Kernel.Page_Table is
    --  Bring the page table to a known state: nothing mapped except
    --  the kernel starting at 16#F000_0000#
 
+   --  A page directory is known by its frame, a page of the kernel heap
+   --  (Rose.Kernel.Heap.Allocate_Page), which is what a process entry
+   --  holds; the kernel reaches it at Rose.Kernel.Heap.Page_Address.
+
    procedure Init_User_Page_Directory
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address);
-   --  Init_User_Page_Directory is called while Kernel is mapped,
-   --  thus the virtual page address argument
+     (Directory_Page : Rose.Addresses.Physical_Page_Address);
 
    procedure Free_Process_Page_Tables
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address);
+     (Directory_Page : Rose.Addresses.Physical_Page_Address);
    --  Give the page tables that a process's page directory has of its
    --  own back to the kernel heap, and clear the entries that held them.
    --  That is every entry not shared with the kernel's directory: the
@@ -29,10 +31,10 @@ package Rose.Kernel.Page_Table is
    --  The pages they mapped are not the kernel's, and are not freed.
 
    procedure Activate_Page_Directory
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address);
+     (Directory_Page : Rose.Addresses.Physical_Page_Address);
 
    procedure Map_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
       Physical_Page  : Rose.Addresses.Physical_Page_Address;
       Readable       : Boolean;
@@ -52,32 +54,32 @@ package Rose.Kernel.Page_Table is
    --  3).
 
    procedure Unmap_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address);
 
    function Is_User_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean;
    --  True if Virtual_Page is present, and a process can reach it from
    --  user mode.
 
    function Is_Writable_User_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean;
    --  True if Virtual_Page is present, and a process can write it from
    --  user mode. A checkpoint makes a page read-only until it ends.
 
    function Mapped_Physical_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Rose.Addresses.Physical_Page_Address;
    --  The frame that Virtual_Page is mapped to, or 0 if it is not present
    --  (#768).
 
    function Needs_Page_Table
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean;
    --  True if Map_Page would take a page of the kernel's heap for a new
@@ -85,27 +87,26 @@ package Rose.Kernel.Page_Table is
    --  been mapped yet (#1540).
 
    procedure Map_Kernel_Page
-     (Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
+     (Address        : Rose.Addresses.Virtual_Address;
       Physical_Page  : Rose.Addresses.Physical_Page_Address;
       Readable       : Boolean;
       Writable       : Boolean;
       Executable     : Boolean;
       User           : Boolean);
-
-   procedure Unmap_Kernel_Page
-     (Virtual_Page   : Rose.Addresses.Virtual_Page_Address);
+   --  Map the page at Address, in the kernel's part of every address
+   --  space, to Physical_Page. The heap maps its regions with this.
 
    function Kernel_Page_Directory
      return Rose.Addresses.Physical_Address;
 
    procedure Disable_Page_Writes
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address);
+     (Directory_Page : Rose.Addresses.Physical_Page_Address);
    --  Scan all pages referenced by directory pages referenced
    --  by this page.  If write enabled, and mapped by the memory server,
    --  disable and set the checkpoint-read-only flag.
 
    procedure End_Page_Writes
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Saved          : Boolean);
    --  Clear the checkpoint-read-only flag of every page that still has
    --  it. The page stays read-only, so the memory server sees its next
@@ -116,14 +117,14 @@ package Rose.Kernel.Page_Table is
      (Other_Page, Checkpoint_Read_Only_Page, Write_Tracked_Page);
 
    function Checkpoint_Kind
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Checkpoint_Page_Kind;
    --  Whether Virtual_Page is a present, read-only user page that is
    --  checkpoint-read-only or Write_Tracked.
 
    procedure Make_Written
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address);
    --  Make Virtual_Page writable, and clear its checkpoint-read-only and
    --  Write_Tracked flags.

@@ -101,7 +101,7 @@ package body Rose.Kernel.Page_Table is
    procedure Show_Page_Entry (Page : Page_Entry);
 
    function User_Page_Entry
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Page_Entry;
    --  The page table entry of Virtual_Page, or an entry that is not
@@ -127,7 +127,7 @@ package body Rose.Kernel.Page_Table is
    --  Drop the TLB entry for Virtual_Page in the current address space
 
    function Entry_Address
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return System.Address;
    --  The address of Virtual_Page's page table entry, or Null_Address if
@@ -151,16 +151,13 @@ package body Rose.Kernel.Page_Table is
    -----------------------------
 
    procedure Activate_Page_Directory
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address)
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
    is
       use System.Machine_Code;
       use Rose.Words;
-      Directory_Address : constant Rose.Addresses.Virtual_Address :=
-                            Rose.Addresses.Virtual_Page_To_Address
-                              (Directory_Page);
       Physical_Address  : constant Rose.Addresses.Physical_Address :=
-                            Rose.Kernel.Heap.Get_Physical_Address
-                              (Directory_Address);
+                            Rose.Addresses.Physical_Page_To_Address
+                              (Directory_Page);
    begin
       Asm ("mov %0, %%eax",
            Inputs   => Word_32'Asm_Input ("g", Word_32 (Physical_Address)),
@@ -204,7 +201,7 @@ package body Rose.Kernel.Page_Table is
    ---------------------
 
    function Checkpoint_Kind
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Checkpoint_Page_Kind
    is
@@ -278,12 +275,12 @@ package body Rose.Kernel.Page_Table is
    -------------------------
 
    procedure Disable_Page_Writes
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address)
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
    begin
       for Directory_Entry of
         Directory (0 .. First_Kernel_Page_Entry_Index - 1)
@@ -324,13 +321,13 @@ package body Rose.Kernel.Page_Table is
    ---------------------
 
    procedure End_Page_Writes
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Saved          : Boolean)
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
    begin
       for Directory_Entry of
         Directory (0 .. First_Kernel_Page_Entry_Index - 1)
@@ -371,14 +368,14 @@ package body Rose.Kernel.Page_Table is
    -------------------
 
    function Entry_Address
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return System.Address
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
 
       Directory_Index : constant Page_Entry_Index :=
                           Page_Entry_Index (Virtual_Page / 1024);
@@ -410,12 +407,12 @@ package body Rose.Kernel.Page_Table is
    ------------------------------
 
    procedure Free_Process_Page_Tables
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address)
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
    begin
       Count_Change;
 
@@ -437,8 +434,7 @@ package body Rose.Kernel.Page_Table is
          if Directory (Index).PFA /= 0
            and then Directory (Index).PFA /= Page_Directory (Index).PFA
          then
-            Rose.Kernel.Heap.Free_Page
-              (Rose.Kernel.Heap.Get_Virtual_Page (Directory (Index).PFA));
+            Rose.Kernel.Heap.Free_Page (Directory (Index).PFA);
             Init_Page_Entry (Directory (Index));
          end if;
       end loop;
@@ -468,12 +464,12 @@ package body Rose.Kernel.Page_Table is
    ------------------------------
 
    procedure Init_User_Page_Directory
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address)
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
    begin
       Count_Change;
       Directory := (others => <>);
@@ -507,7 +503,7 @@ package body Rose.Kernel.Page_Table is
    ------------------
 
    function Is_User_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean
    is
@@ -522,7 +518,7 @@ package body Rose.Kernel.Page_Table is
    ---------------------------
 
    function Is_Writable_User_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean
    is
@@ -547,7 +543,7 @@ package body Rose.Kernel.Page_Table is
    ------------------
 
    procedure Make_Written
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
    is
       Addr : constant System.Address :=
@@ -576,7 +572,7 @@ package body Rose.Kernel.Page_Table is
    ---------------------
 
    procedure Map_Kernel_Page
-     (Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
+     (Address        : Rose.Addresses.Virtual_Address;
       Physical_Page  : Rose.Addresses.Physical_Page_Address;
       Readable       : Boolean;
       Writable       : Boolean;
@@ -584,7 +580,8 @@ package body Rose.Kernel.Page_Table is
       User           : Boolean)
    is
    begin
-      Map_Page (Page_Directory, Virtual_Page, Physical_Page,
+      Map_Page (Page_Directory, Virtual_Address_To_Page (Address),
+                Physical_Page,
                 Readable, Writable, Executable, User, Managed => False);
    end Map_Kernel_Page;
 
@@ -593,7 +590,7 @@ package body Rose.Kernel.Page_Table is
    --------------
 
    procedure Map_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
       Physical_Page  : Rose.Addresses.Physical_Page_Address;
       Readable       : Boolean;
@@ -606,7 +603,7 @@ package body Rose.Kernel.Page_Table is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
    begin
       Map_Page (Directory, Virtual_Page, Physical_Page,
                 Readable, Writable, Executable, User, Managed,
@@ -647,12 +644,11 @@ package body Rose.Kernel.Page_Table is
 
       if Directory (Directory_Index).PFA = 0 then
          declare
-            Addr       : constant Virtual_Page_Address :=
+            Frame      : constant Physical_Page_Address :=
                            Rose.Kernel.Heap.Allocate_Page;
             Table_Page : Page_Table_Array;
             pragma Import (Ada, Table_Page);
-            for Table_Page'Address use
-              System'To_Address (Virtual_Page_To_Address (Addr));
+            for Table_Page'Address use Rose.Kernel.Heap.Page_Address (Frame);
          begin
             if Log_Page_Table then
                Rose.Boot.Console.Put ("initialising table page");
@@ -660,8 +656,7 @@ package body Rose.Kernel.Page_Table is
 
             Table_Page := (others => <>);
             Init_Page_Entry (Directory (Directory_Index));
-            Directory (Directory_Index).PFA :=
-              Rose.Kernel.Heap.Get_Physical_Page (Addr);
+            Directory (Directory_Index).PFA := Frame;
             Directory (Directory_Index).User := User;
             Directory (Directory_Index).Writable := True;
          end;
@@ -701,14 +696,14 @@ package body Rose.Kernel.Page_Table is
    --------------------------
 
    function Mapped_Physical_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Rose.Addresses.Physical_Page_Address
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
 
       Directory_Index : constant Page_Entry_Index :=
                           Page_Entry_Index (Virtual_Page / 1024);
@@ -742,14 +737,14 @@ package body Rose.Kernel.Page_Table is
    ----------------------
 
    function Needs_Page_Table
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
    begin
       --  As Map_Page decides.
 
@@ -836,7 +831,11 @@ package body Rose.Kernel.Page_Table is
    is
    begin
       if Window = 0 then
-         Window := Rose.Kernel.Heap.Allocate_Page;
+         Window :=
+           Virtual_Address_To_Page
+             (To_Virtual_Address
+                (Rose.Kernel.Heap.Page_Address
+                   (Rose.Kernel.Heap.Allocate_Page)));
       end if;
 
       Map_Page (Page_Directory, Window, Frame,
@@ -891,29 +890,18 @@ package body Rose.Kernel.Page_Table is
       Rose.Boot.Console.New_Line;
    end Show_Page_Entry;
 
-   -----------------------
-   -- Unmap_Kernel_Page --
-   -----------------------
-
-   procedure Unmap_Kernel_Page
-     (Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
-   is
-   begin
-      Unmap_Page (Page_Directory, Virtual_Page);
-   end Unmap_Kernel_Page;
-
    ----------------
    -- Unmap_Page --
    ----------------
 
    procedure Unmap_Page
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
 
    begin
       Unmap_Page (Directory, Virtual_Page);
@@ -950,14 +938,14 @@ package body Rose.Kernel.Page_Table is
    ---------------------
 
    function User_Page_Entry
-     (Directory_Page : Rose.Addresses.Virtual_Page_Address;
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Page_Entry
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
       for Directory'Address use
-        System'To_Address (Virtual_Page_To_Address (Directory_Page));
+        Rose.Kernel.Heap.Page_Address (Directory_Page);
 
       Directory_Index : constant Page_Entry_Index :=
                           Page_Entry_Index (Virtual_Page / 1024);

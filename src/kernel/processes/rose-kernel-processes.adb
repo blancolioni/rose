@@ -547,8 +547,7 @@ package body Rose.Kernel.Processes is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       if not Rose.Kernel.Page_Table.Needs_Page_Table
-        (Rose.Kernel.Heap.Get_Virtual_Page
-           (Physical_Address_To_Page (P.Directory_Page)),
+        (Physical_Address_To_Page (P.Directory_Page),
          Virtual_Page)
       then
          return True;
@@ -817,7 +816,7 @@ package body Rose.Kernel.Processes is
    is
       use Rose.Kernel.Page_Table;
       P         : Kernel_Process_Entry renames Entry_Of (Pid).all;
-      Directory : Rose.Addresses.Virtual_Page_Address;
+      Directory : Rose.Addresses.Physical_Page_Address;
       Kind      : Checkpoint_Page_Kind;
       Ready     : Boolean;
    begin
@@ -828,8 +827,7 @@ package body Rose.Kernel.Processes is
       end if;
 
       Directory :=
-        Rose.Kernel.Heap.Get_Virtual_Page
-          (Physical_Address_To_Page (P.Directory_Page));
+        Physical_Address_To_Page (P.Directory_Page);
       Kind := Checkpoint_Kind (Directory, Virtual_Page);
 
       case Kind is
@@ -1049,11 +1047,9 @@ package body Rose.Kernel.Processes is
       use Rose.Kernel.Page_Table;
       Proc : Kernel_Process_Entry renames Entry_Of (Pid).all;
       System_Call_Page : constant Physical_Page_Address :=
-                                  Rose.Kernel.Heap.Get_Physical_Page
-                                    (Virtual_Address_To_Page
-                                       (To_Virtual_Address
-                                          (System_Call_Entry'Address)));
-      Directory_VP            : Virtual_Page_Address;
+                                  Physical_Address_To_Page
+                                    (Image_Physical_Address
+                                       (System_Call_Entry'Address));
       Physical_Directory_Page : Physical_Page_Address;
       Proc_Name               : Process_Name := (others => ' ');
    begin
@@ -1117,14 +1113,13 @@ package body Rose.Kernel.Processes is
       Proc.Page_Flags := (others => (others => False));
       Proc.Page_Ranges := (others => (others => 0));
 
-      Directory_VP := Rose.Kernel.Heap.Allocate_Page;
-      Physical_Directory_Page :=
-        Rose.Kernel.Heap.Get_Physical_Page (Directory_VP);
+      Physical_Directory_Page := Rose.Kernel.Heap.Allocate_Page;
 
       Proc.Directory_Page :=
         Physical_Page_To_Address (Physical_Directory_Page);
 
-      Rose.Kernel.Page_Table.Init_User_Page_Directory (Directory_VP);
+      Rose.Kernel.Page_Table.Init_User_Page_Directory
+        (Physical_Directory_Page);
       Proc.Invocation_Page := Rose.Kernel.Heap.Allocate_Page;
 
       Proc.Page_Ranges (Stack_Range_Index) :=
@@ -1151,7 +1146,7 @@ package body Rose.Kernel.Processes is
 
       for Slot in 0 .. Max_Shared_Pages - 1 loop
          Map_Page
-           (Directory_Page => Directory_VP,
+           (Directory_Page => Physical_Directory_Page,
             Virtual_Page   =>
               Virtual_Address_To_Page (Invocation_Buffer_Range_Base)
               + Virtual_Page_Address (Slot),
@@ -1163,7 +1158,7 @@ package body Rose.Kernel.Processes is
       end loop;
 
       Map_Page
-        (Directory_Page => Directory_VP,
+        (Directory_Page => Physical_Directory_Page,
          Virtual_Page   =>
            Virtual_Address_To_Page (16#FFFF_0000#),
          Physical_Page  => System_Call_Page,
@@ -1334,9 +1329,8 @@ package body Rose.Kernel.Processes is
    procedure Disable_Write_Pages
      (Process : in out Kernel_Process_Entry)
    is
-      Addr : constant Rose.Addresses.Virtual_Page_Address :=
-               Rose.Kernel.Heap.Get_Virtual_Page
-                 (Physical_Address_To_Page (Process.Directory_Page));
+      Addr : constant Rose.Addresses.Physical_Page_Address :=
+               Physical_Address_To_Page (Process.Directory_Page);
    begin
       Debug.Put (Process.Pid);
       Rose.Boot.Console.Put (": disable write pages");
@@ -1496,9 +1490,8 @@ package body Rose.Kernel.Processes is
      (Process : in out Kernel_Process_Entry;
       Saved   : Boolean)
    is
-      Addr : constant Rose.Addresses.Virtual_Page_Address :=
-               Rose.Kernel.Heap.Get_Virtual_Page
-                 (Physical_Address_To_Page (Process.Directory_Page));
+      Addr : constant Rose.Addresses.Physical_Page_Address :=
+               Physical_Address_To_Page (Process.Directory_Page);
    begin
       Debug.Put (Process.Pid);
       Rose.Boot.Console.Put (": end write pages");
@@ -2831,8 +2824,7 @@ package body Rose.Kernel.Processes is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return Rose.Kernel.Page_Table.Is_User_Page
-        (Rose.Kernel.Heap.Get_Virtual_Page
-           (Physical_Address_To_Page (P.Directory_Page)),
+        (Physical_Address_To_Page (P.Directory_Page),
          Virtual_Page);
    end Is_User_Page;
 
@@ -2906,8 +2898,7 @@ package body Rose.Kernel.Processes is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       return Rose.Kernel.Page_Table.Is_Writable_User_Page
-        (Rose.Kernel.Heap.Get_Virtual_Page
-           (Physical_Address_To_Page (P.Directory_Page)),
+        (Physical_Address_To_Page (P.Directory_Page),
          Virtual_Page);
    end Is_Writable_User_Page;
 
@@ -3054,14 +3045,13 @@ package body Rose.Kernel.Processes is
       end if;
 
       declare
-         Page_Address : constant Virtual_Page_Address :=
-                          Rose.Kernel.Heap.Allocate_Page;
+         Frame : constant Physical_Page_Address :=
+                   Rose.Kernel.Heap.Allocate_Page;
       begin
          --  The page is all zeros, so none of its capabilities is in use.
 
          Cap_Tables.Set_Page
-           (P.Caps, Page,
-            System'To_Address (Virtual_Page_To_Address (Page_Address)));
+           (P.Caps, Page, Rose.Kernel.Heap.Page_Address (Frame));
       end;
    end Load_Cap_Page;
 
@@ -3186,9 +3176,8 @@ package body Rose.Kernel.Processes is
       Write_Tracked : Boolean := False)
    is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
-      Directory : constant Virtual_Page_Address :=
-                    Rose.Kernel.Heap.Get_Virtual_Page
-                      (Physical_Address_To_Page (P.Directory_Page));
+      Directory : constant Physical_Page_Address :=
+                    Physical_Address_To_Page (P.Directory_Page);
    begin
       if P.Tables_Owed > 0
         and then Rose.Kernel.Page_Table.Needs_Page_Table
@@ -3223,8 +3212,7 @@ package body Rose.Kernel.Processes is
    begin
       return Rose.Kernel.Page_Table.Mapped_Physical_Page
         (Directory_Page =>
-           Rose.Kernel.Heap.Get_Virtual_Page
-             (Physical_Address_To_Page (P.Directory_Page)),
+           Physical_Address_To_Page (P.Directory_Page),
          Virtual_Page   => Virtual_Page);
    end Mapped_Physical_Page;
 
@@ -3951,7 +3939,6 @@ package body Rose.Kernel.Processes is
 
    procedure Release_Entry (Pid : Process_Id) is
       use System.Storage_Elements;
-      use type System.Address;
       P   : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
       Owed_Tables := Owed_Tables - P.Tables_Owed;
@@ -3973,26 +3960,23 @@ package body Rose.Kernel.Processes is
       for Page in Cap_Tables.Capability_Page_Index loop
          if Cap_Tables.Has_Page (P.Caps, Page) then
             Rose.Kernel.Heap.Free_Page
-              (Virtual_Address_To_Page
-                 (To_Virtual_Address
-                    (Cap_Tables.Page_Address (P.Caps, Page))));
+              (Rose.Kernel.Heap.Address_Page
+                 (Cap_Tables.Page_Address (P.Caps, Page)));
          end if;
       end loop;
 
       if P.Directory_Page /= 0 then
          declare
-            Directory_VP : constant Virtual_Page_Address :=
-              Rose.Kernel.Heap.Get_Virtual_Page
-                (Physical_Address_To_Page (P.Directory_Page));
+            Directory : constant Physical_Page_Address :=
+              Physical_Address_To_Page (P.Directory_Page);
          begin
-            Rose.Kernel.Page_Table.Free_Process_Page_Tables (Directory_VP);
-            Rose.Kernel.Heap.Free_Page (Directory_VP);
+            Rose.Kernel.Page_Table.Free_Process_Page_Tables (Directory);
+            Rose.Kernel.Heap.Free_Page (Directory);
          end;
       end if;
 
       if P.Invocation_Page /= 0 then
-         Rose.Kernel.Heap.Free_Page
-           (Rose.Kernel.Heap.Get_Virtual_Page (P.Invocation_Page));
+         Rose.Kernel.Heap.Free_Page (P.Invocation_Page);
       end if;
 
       --  The process table starts out zeroed, as the kernel heap gives
@@ -6185,8 +6169,7 @@ package body Rose.Kernel.Processes is
    begin
       Rose.Kernel.Page_Table.Unmap_Page
         (Directory_Page =>
-           Rose.Kernel.Heap.Get_Virtual_Page
-             (Physical_Address_To_Page (P.Directory_Page)),
+           Physical_Address_To_Page (P.Directory_Page),
          Virtual_Page   => Virtual_Page);
    end Unmap_Page;
 

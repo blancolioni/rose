@@ -1,4 +1,7 @@
+with System;
+
 with Rose.Addresses;                    use Rose.Addresses;
+with Rose.Arch.Layout;
 with Rose.Limits;
 with Rose.Objects;
 
@@ -27,6 +30,11 @@ package Rose.Kernel is
    function Kernel_Physical_Base return Rose.Addresses.Physical_Address;
    function Kernel_Physical_Bound return Rose.Addresses.Physical_Address;
 
+   function Image_Physical_Address
+     (Address : System.Address)
+      return Rose.Addresses.Physical_Address;
+   --  The physical address of Address, in the kernel's own image.
+
    System_Image_Start_Magic : constant :=
                                 16#e668_f3c2_10fd_3de7#;
 
@@ -40,16 +48,29 @@ private
    pragma Export (C, Kernel_Base, "_kmem_base");
    pragma Export (C, Kernel_Bound, "_kmem_bound");
 
-   Kernel_Virtual_Base : constant := 16#F000_0000#;
-   Kernel_Virtual_Page_Base : constant :=
-                                Kernel_Virtual_Base
-                                  / Rose.Addresses.Physical_Page_Bytes;
+   --  Where the kernel is, on each architecture (ADR 0069, decision 2):
+   --
+   --  Kernel_Virtual_Base: boot.s maps physical memory from 0 here, and
+   --  the kernel heap grows from it (Rose.Kernel.Heap). At most 4 GB.
+   --
+   --  Kernel_Image_Base: the kernel's code and data are linked here, at
+   --  physical address 0 plus this.
+   --
+   --  Each architecture places them in Rose.Arch.Layout.
+
+   Kernel_Virtual_Base : constant := Rose.Arch.Layout.Kernel_Virtual_Base;
+   Kernel_Image_Base   : constant := Rose.Arch.Layout.Kernel_Image_Base;
 
    function Kernel_Physical_Base return Rose.Addresses.Physical_Address
-   is (Physical_Address (Kernel_Base - Kernel_Virtual_Base));
+   is (Physical_Address (Kernel_Base - Kernel_Image_Base));
 
    function Kernel_Physical_Bound return Rose.Addresses.Physical_Address
-   is (Physical_Address (Kernel_Bound - Kernel_Virtual_Base));
+   is (Physical_Address (Kernel_Bound - Kernel_Image_Base));
+
+   function Image_Physical_Address
+     (Address : System.Address)
+      return Rose.Addresses.Physical_Address
+   is (Physical_Address (To_Virtual_Address (Address) - Kernel_Image_Base));
 
    Checkpoint_Active    : Boolean := False;
    Image_Write_Active   : Boolean := False;

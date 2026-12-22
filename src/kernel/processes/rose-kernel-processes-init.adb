@@ -259,7 +259,6 @@ package body Rose.Kernel.Processes.Init is
          Image                   : constant Elf_Image := Load (Base, Length);
          Proc                    : constant Kernel_Process_Access :=
                                      Entry_Of (Pid);
-         Directory_VP            : Virtual_Page_Address;
          Physical_Directory_Page : Physical_Page_Address;
 
          Heap_Pages : Natural := 0;
@@ -363,7 +362,7 @@ package body Rose.Kernel.Processes.Init is
             Virt_Addr : constant Virtual_Address :=
                           Virtual_Address (V_Address);
             Heap_Addr : Virtual_Address;
-            Heap_Page : Virtual_Page_Address := 0;
+            Heap_Next : Virtual_Address := 0;
             In_Heap   : Boolean := False;
             Phys_Page : Physical_Page_Address;
             Virt_Page : Virtual_Page_Address;
@@ -410,7 +409,7 @@ package body Rose.Kernel.Processes.Init is
                             (Heap_Addr);
                      end if;
                      Range_Index := Data_Range_Index;
-                     Heap_Page := Virtual_Address_To_Page (Heap_Addr);
+                     Heap_Next := Heap_Addr;
                      In_Heap := True;
                   end if;
 
@@ -468,12 +467,14 @@ package body Rose.Kernel.Processes.Init is
 
                      if In_Heap then
                         Phys_Page :=
-                          Rose.Kernel.Heap.Get_Physical_Page (Heap_Page);
-                        Heap_Page := Heap_Page + 1;
+                          Physical_Address_To_Page
+                            (Rose.Kernel.Heap.Get_Physical_Address
+                               (Heap_Next));
+                        Heap_Next := Heap_Next + Physical_Page_Bytes;
                      end if;
 
                      Rose.Kernel.Page_Table.Map_Page
-                       (Directory_Page => Directory_VP,
+                       (Directory_Page => Physical_Directory_Page,
                         Virtual_Page   => Virt_Page,
                         Physical_Page  => Phys_Page,
                         Readable       => Readable,
@@ -563,11 +564,10 @@ package body Rose.Kernel.Processes.Init is
          Proc.Page_Flags := (others => (others => False));
          Proc.Page_Ranges := (others => (others => 0));
 
-         Directory_VP := Rose.Kernel.Heap.Allocate_Page;
-         Physical_Directory_Page :=
-           Rose.Kernel.Heap.Get_Physical_Page (Directory_VP);
+         Physical_Directory_Page := Rose.Kernel.Heap.Allocate_Page;
 
-         Rose.Kernel.Page_Table.Init_User_Page_Directory (Directory_VP);
+         Rose.Kernel.Page_Table.Init_User_Page_Directory
+           (Physical_Directory_Page);
 
          Rose.Formats.ELF.Images.Scan_Program_Headers
            (Image, Load_Program_Header'Access);
@@ -577,13 +577,12 @@ package body Rose.Kernel.Processes.Init is
          declare
             use Rose.Kernel.Page_Table;
             System_Call_Page : constant Physical_Page_Address :=
-                                 Rose.Kernel.Heap.Get_Physical_Page
-                                   (Virtual_Address_To_Page
-                                      (To_Virtual_Address
-                                         (System_Call_Entry'Address)));
+                                 Physical_Address_To_Page
+                                   (Image_Physical_Address
+                                      (System_Call_Entry'Address));
          begin
             Map_Page
-              (Directory_Page => Directory_VP,
+              (Directory_Page => Physical_Directory_Page,
                Virtual_Page   =>
                  Virtual_Address_To_Page (Process_Stack_Bound - 1),
                Physical_Page  => Proc.Stack_Page,
@@ -604,7 +603,7 @@ package body Rose.Kernel.Processes.Init is
               Rose.Words.Word (Proc.Page_Ranges (Stack_Range_Index).Bound);
 
             Map_Page
-              (Directory_Page => Directory_VP,
+              (Directory_Page => Physical_Directory_Page,
                Virtual_Page   =>
                  Virtual_Address_To_Page (16#FFFF_0000#),
                Physical_Page  => System_Call_Page,
