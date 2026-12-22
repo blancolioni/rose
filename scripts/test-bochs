@@ -22,8 +22,13 @@
 # Bochs runs with its term display, in a pseudo terminal that
 # bochs-run.py keeps, which is how the test types. That display can't show
 # graphics modes, so Bochs's VBE extension is off, and GRUB and Rose keep
-# the VGA text mode. With "clock: sync=none", Bochs runs as fast as it
-# can, and its clock follows the instructions it runs, not the host's.
+# the VGA text mode. With "clock: sync=slowdown", the machine's clock
+# follows the instructions it runs, but never gets ahead of the host's:
+# Bochs waits instead. With "sync=none" it ran ahead on a fast host, and
+# GRUB's five seconds of menu took under four real seconds, loading
+# included, so the keys that choose the serial console's entry came too
+# late, and GRUB booted the first. A host slower than the machine's clock
+# runs as before.
 #
 # It takes about half an hour, and needs bochs (with its term display),
 # python3 and truncate. It exits with 0 if everything passed, and keeps
@@ -63,7 +68,7 @@ ata0-slave: type=cdrom, path="$ISO", status=inserted
 boot: $1
 com1: enabled=1, mode=file, dev=$WORK/serial-new
 com2: enabled=1, mode=file, dev=$WORK/console-new
-clock: sync=none, time0=local
+clock: sync=slowdown, time0=local
 cpu: ips=50000000
 log: $WORK/bochs.log
 EOF
