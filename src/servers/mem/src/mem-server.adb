@@ -275,10 +275,10 @@ package body Mem.Server is
    --  End process Pid, and unless its bank is gone already, tell the store
    --  to destroy it (ADR 0015, #750).
 
-   procedure Drain_Released;
+   procedure Drain_Released (End_Queued : Boolean := True);
    --  Drop the segments of every region that the store has released
-   --  since mem last asked (#1297). The processes that the store has
-   --  queued to end are ended first (#1898).
+   --  since mem last asked (#1297). If End_Queued, the processes that
+   --  the store has queued to end are ended first (#1898).
 
    procedure Exit_Process
      (Id          : Rose.Objects.Capability_Identifier;
@@ -626,7 +626,12 @@ package body Mem.Server is
       --  its tables name no region that the store's don't have (#1297).
       --  The signal that tells mem of them may not have come yet.
 
-      Drain_Released;
+      --  The queued processes are not ended here, which would take them
+      --  out of mem's tables but not the kernel's (#1959). Their segments
+      --  can go: a fault on one is held (Handle_Fault), and the processes
+      --  end in Drain_Ended below.
+
+      Drain_Released (End_Queued => False);
       Mem.Cleaning.Prepare_Checkpoint;
       Mem.Virtual_Map.Start_Checkpoint;
       Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
@@ -939,7 +944,7 @@ package body Mem.Server is
    -- Drain_Released --
    --------------------
 
-   procedure Drain_Released is
+   procedure Drain_Released (End_Queued : Boolean := True) is
       use type Rose.Objects.Object_Id;
 
       Max_Taken : constant := 16;
@@ -975,8 +980,11 @@ package body Mem.Server is
          --  processes are queued: they end here, before their segments
          --  are dropped, which would leave each one running with no
          --  stack, and faulted for good when it touched it (#1898).
+         --  During a checkpoint, they end once mem's part is saved.
 
-         Drain_Ended;
+         if End_Queued then
+            Drain_Ended;
+         end if;
 
          for Region of Taken (1 .. Count) loop
             Mem.Processes.Drop_Region_Segments (Region.Base, Region.Bound);
@@ -1090,6 +1098,16 @@ package body Mem.Server is
       Mem.Processes.Get_Process_Segment
         (Pid, Virtual_Page, Page_Object,
          Valid, Readable, Writable, Executable, Persistent);
+
+      --  While mem writes a checkpoint, a process queued to end can have
+      --  lost its segments already (Checkpoint). Its fault waits, and is
+      --  dropped when the process ends after mem's part; any other fails
+      --  its process then, outside the checkpoint (#1959).
+
+      if not Valid and then In_Checkpoint then
+         Hold_Fault (Pid, Object, Virtual, Physical, Action);
+         return;
+      end if;
 
       if not Valid then
          Mem.Processes.Count_Fault (Pid, Mem.Processes.Invalid_Fault, 0);
