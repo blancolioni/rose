@@ -130,9 +130,9 @@ end Files.Viewing_Kind_Table;
 - **A kind's viewer is a command** that takes `Source : in Files.File` and gives the kind's read-only interface: the zip viewer gives `Archives.Zip_Archive`.
 - **A view is the whole of the kind,** not a lesser form. The zip viewer's tree is section 3's, with section 4's reading and section 5's seeks.
 - **It is asked for, never guessed.** Petal makes a view only when the user names the kind, and a program only when it names one. Nothing makes a view from a file's name or contents.
-- **The asker pays.** The viewer runs in the asker's bank, is transient (#524), and ends when the caps it gave are released. A checkpoint doesn't save it.
-- **When the source changes,** a view's caps fail, as section 7 says for the recorded kind. Until files are observable (ADR 0061), the viewer compares the source's `Modified` time before each tree operation, and then it observes the source.
-- **The kinds command serves the table,** with `Add_Viewer (Kind, Launch)` on its registry. Petal is given the user's table as `Files.Viewing_Kind_Table`. The directories' table is unchanged.
+- **The asker pays.** The viewer runs in a bank of the asker's, which it launches the viewer against, and is transient (#524): a checkpoint doesn't save it. The asker ends the view by destroying that bank. A view's caps can be copied, so their release can't end it. The viewer opens a reader on the source for each read and releases it at once, so it holds nothing of the source's when its bank goes.
+- **When the source changes,** a view's caps fail, as section 7 says for the recorded kind. Until files are observable (ADR 0061), the viewer compares the source's `Modified` time and size before each tree operation, and then it observes the source.
+- **The kinds command serves the table,** with `Add_Viewer (Kind, Launch)` on its registry, `Files.Viewing_Kind_Registry`, which descends from `Files.Kind_Registry` and the viewing table. Petal is given the user's table as `Files.Viewing_Kind_Table`. The directories' table is unchanged.
 - **Viewing doesn't replace recording.** A directory still gives a file's recorded kind through `File_Cap`, so a program that opens a file by name (ADR 0045) gets it without asking for a view.
 
 ### 10. Not in this decision

@@ -1,0 +1,19 @@
+--  A table of kinds that can also give a kind's viewer (ADR 0074, section
+--  9). A view reads a file's bytes as a kind, without changing the file
+--  or its directory, so whoever can read a file can view it as any kind
+--  that has a viewer: a zip file in a directory given read-only, or in
+--  the library.
+--
+--  A viewer is a command that takes the zip viewer's arguments and
+--  gives its results (src/drivers/zip_view/rose-core-zip_view.idl):
+--  Source, the file it reads, and View, whose File_Cap is the kind's
+--  read-only interface. Whoever asks for a view launches the viewer
+--  against a bank of its own, and ends the view by destroying the bank.
+--
+--  View_For of a kind that has no viewer fails.
+
+interface Files.Viewing_Kind_Table : Files.Kind_Table is
+
+   function View_For (Kind : Endpoint) return interface Processes.Launch;
+
+end Files.Viewing_Kind_Table;

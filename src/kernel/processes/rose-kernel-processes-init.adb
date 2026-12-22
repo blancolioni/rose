@@ -362,6 +362,8 @@ package body Rose.Kernel.Processes.Init is
             Virt_Addr : constant Virtual_Address :=
                           Virtual_Address (V_Address);
             Heap_Addr : Virtual_Address;
+            Heap_Next : Virtual_Address := 0;
+            In_Heap   : Boolean := False;
             Phys_Page : Physical_Page_Address;
             Virt_Page : Virtual_Page_Address;
             Allocated : Rose.Words.Word_32 := 0;
@@ -407,6 +409,8 @@ package body Rose.Kernel.Processes.Init is
                             (Heap_Addr);
                      end if;
                      Range_Index := Data_Range_Index;
+                     Heap_Next := Heap_Addr;
+                     In_Heap := True;
                   end if;
 
                   Phys_Page := Physical_Address_To_Page (Phys_Addr);
@@ -456,6 +460,17 @@ package body Rose.Kernel.Processes.Init is
                         Proc.Page_Flags (Range_Index).Executable :=
                           Range_Index = Exec_Range_Index;
                         Proc.Page_Ranges (Range_Index).Base := Virt_Page;
+                     end if;
+
+                     --  The heap is contiguous only in virtual memory: each
+                     --  region that mem adds is somewhere else (#1986).
+
+                     if In_Heap then
+                        Phys_Page :=
+                          Physical_Address_To_Page
+                            (Rose.Kernel.Heap.Get_Physical_Address
+                               (Heap_Next));
+                        Heap_Next := Heap_Next + Physical_Page_Bytes;
                      end if;
 
                      Rose.Kernel.Page_Table.Map_Page

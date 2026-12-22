@@ -11,7 +11,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 input exec file records zip directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe
+DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net net dns http observe
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
@@ -752,6 +752,7 @@ trellis: leander-library trellis-host-binding
 hac: hac-library
 scheme: raven-library
 zip: zip-library
+zip_view: zip-library
 notes: ui-library
 login: ui-library
 button: ui-library

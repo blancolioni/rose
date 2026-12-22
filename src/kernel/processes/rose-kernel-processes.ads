@@ -194,6 +194,61 @@ package Rose.Kernel.Processes is
       return Boolean;
    --  Whether Number is the number of the process's latest call.
 
+   --  Open calls (ADR 0043, section 3; #1068). A call made with the
+   --  Open_Call flag takes one of the process's open-call slots. It is
+   --  Sending until the receiver has it, while the process waits as for
+   --  any call; then Open, and the process goes on with the call number;
+   --  then Replied, when the reply, or an error that ends the call, is
+   --  held in the slot until the process receives on every endpoint.
+
+   function Has_Free_Open_Call (Pid : Process_Id) return Boolean;
+   --  Whether the process has a slot for another open call.
+
+   procedure Start_Open_Call
+     (Pid    : Process_Id;
+      Params : Rose.Invocation.Invocation_Record;
+      Number : out Rose.Objects.Call_Number)
+   with Pre => Has_Free_Open_Call (Pid);
+   --  Number a new call, as Start_Call does, and take a slot for it, in
+   --  which the caps that Params asks for in the reply are kept. The
+   --  process waits to send it until Open_Call_Sent or Cancel_Open_Call.
+
+   function Is_Sending_Open_Call (Pid : Process_Id) return Boolean;
+   --  Whether the process is waiting for a receiver to take an open call.
+
+   function Is_Open_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number)
+      return Boolean;
+   --  Whether Number is an open call of the process that a receiver has,
+   --  and that has no reply yet.
+
+   procedure Cancel_Open_Call (Pid : Process_Id);
+   --  The open call that the process is sending failed: its slot is free.
+
+   procedure Hold_Reply
+     (From_Process_Id : Process_Id;
+      To_Process_Id   : Process_Id;
+      Number          : Rose.Objects.Call_Number;
+      Params          : Rose.Invocation.Invocation_Record)
+   with Pre => Is_Open_Call (To_Process_Id, Number);
+   --  The reply to an open call: the caps that it sends move to the
+   --  caller as for any reply, and the reply is held in the call's slot.
+   --  A caller that is receiving on every endpoint gets it now.
+
+   function Has_Held_Reply
+     (Pid      : Process_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Boolean;
+   --  Whether a receive on Endpoint returns a held reply: only a receive
+   --  on every endpoint (0) does.
+
+   procedure Send_Held_Reply (Pid : Process_Id)
+   with Pre => Has_Held_Reply (Pid, 0);
+   --  Give the process, which is blocked in a receive on every endpoint,
+   --  its oldest held reply, with the call number in Identifier, and
+   --  free the call's slot.
+
    function Create_Endpoint
      (Pid        : Process_Id;
       Endpoint   : Rose.Objects.Endpoint_Id)
@@ -527,7 +582,13 @@ package Rose.Kernel.Processes is
       Virtual_Page  : Rose.Addresses.Virtual_Page_Address);
 
    procedure Unmap_Invocation_Buffer
-     (From_Pid, To_Pid : Process_Id);
+     (From_Pid, To_Pid : Process_Id;
+      Number           : Rose.Objects.Call_Number);
+   --  From_Pid is done with the buffer of To_Pid's call Number: its slots
+   --  for it go back to From_Pid's own page. If Number is an open call,
+   --  only its slots go; otherwise every slot for To_Pid that isn't an
+   --  open call's, since a caller has one call at a time besides its open
+   --  calls (#972, #1068).
 
    function Is_Pinned_Page
      (Pid          : Process_Id;
@@ -870,7 +931,7 @@ private
       Persistent, Checkpoint_Page_Fault, Fault_Pending, Restore_Notice,
       Restored_Blocked, Memory_Registered, Exit_Pending,
       Retired_Reply_Held, Call_Restart, Reply_Fault, Interrupt_Pending,
-      Ended_By_Interrupt);
+      Ended_By_Interrupt, Sending_Open_Call);
    --  Flags are saved in a checkpoint by position, so new ones go last.
    --  Memory_Registered: mem was told about the process when it was
    --  loaded, so mem ends it when it exits. Exit_Pending: it has exited,
@@ -886,7 +947,8 @@ private
    --  refused (Check_Interrupt, #1076). Ended_By_Interrupt: Interrupt's
    --  default action ended the process, and the calls waiting for it fail
    --  with Interrupted, not Closed, so that a shell can tell Ctrl-C from
-   --  a crash (#1076).
+   --  a crash (#1076). Sending_Open_Call: the process waits for a
+   --  receiver to take its open call (#1068).
 
    type Process_Flag_Array is array (Process_Flag) of Boolean;
 
@@ -996,6 +1058,31 @@ private
    type Shared_Page_Array is
      array (Shared_Page_Index) of Shared_Page_Record;
 
+   type Open_Call_State is (Free, Sending, Open, Replied);
+
+   type Open_Call_Record is
+      record
+         State        : Open_Call_State := Free;
+         Number       : Rose.Objects.Call_Number := 0;
+         Order        : Rose.Words.Word_32 := 0;
+         Wants_Caps   : Boolean := False;
+         Last_Wanted  : Rose.Invocation.Capability_Index := 0;
+         Lent_Page    : Rose.Addresses.Virtual_Page_Address := 0;
+         Lent_Pages   : Natural := 0;
+         Pinned_Page  : Rose.Addresses.Virtual_Page_Address := 0;
+         Pinned_Pages : Natural := 0;
+         Reply        : Rose.Invocation.Invocation_Record;
+      end record;
+   --  An open call (#1068). Wants_Caps and Last_Wanted are the caps that
+   --  the call asked for in its reply. Lent_Page and Pinned_Page are its
+   --  buffer, as Lent_Buffer_Page and Pinned_Page are for a call that the
+   --  process waits on. Reply is held from the reply until the process
+   --  receives it, and Order is when it came, so that the oldest reply is
+   --  received first.
+
+   type Open_Call_Index is range 1 .. Rose.Kernel.Limits.Max_Open_Calls;
+   type Open_Call_Array is array (Open_Call_Index) of Open_Call_Record;
+
    Max_Orphan_Replies : constant := Rose.Invocation.Max_Parameter_Words;
    type Orphan_Reply_Array is
      array (1 .. Max_Orphan_Replies) of Rose.Capabilities.Capability;
@@ -1089,6 +1176,10 @@ private
          --  cap. The cap carries it, and a reply is delivered only if
          --  it still matches, so that a reply to an earlier call can't
          --  answer this one (#1076).
+         Open_Calls        : Open_Call_Array;
+         Reply_Order       : Rose.Words.Word_32 := 0;
+         --  The process's open calls, and the order of the next reply
+         --  that one of them holds (#1068).
          Orphan_Replies     : Orphan_Reply_Array := (others => 0);
          Orphan_Reply_Count : Natural := 0;
          --  The reply caps that Resume_Restored_Process deleted, which

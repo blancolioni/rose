@@ -815,6 +815,32 @@ in_section "cannot make 'retype-dir' Archives.Zip_Archive: it isn't an ordinary 
 in_section "can't be written" \
     || { show_section; fail "retype in //system was not refused"; }
 
+# zip-tree (ADR 0074, section 1): a zip archive is a read-only directory
+# as well as a file, so paths, cd and list go into it, and nothing in it
+# can be written. Once it is text again, it is only a file.
+check_section zip-tree 60
+in_section "^docs .*directory" && in_section "^hello.txt " \
+    || { show_section; fail "list did not list the zip archive's tree"; }
+in_section "^hello, world$" \
+    || { show_section; fail "cat did not read a file in the zip archive"; }
+[ "$(show_section | grep -c "^This archive is a directory as well as a file.$")" -eq 2 ] \
+    || { show_section; fail "cat did not read a file in a directory of the zip archive"; }
+in_section "^//home/tree.zip/docs$" && in_section "^//home/tree.zip$" \
+    && in_section "^//home$" \
+    || { show_section; fail "cd did not go into and out of the zip archive"; }
+in_section "'hello.txt' is not a directory" \
+    || { show_section; fail "cd to a file in the zip archive was not refused"; }
+in_section "no directory named 'no-such'" \
+    || { show_section; fail "cd to a missing directory in the zip archive was not refused"; }
+in_section "no file named 'tree.zip/no-such.txt'" \
+    || { show_section; fail "cat of a missing file in the zip archive was not refused"; }
+in_section "'new.txt' is read-only" \
+    || { show_section; fail "writing a file in the zip archive was not refused"; }
+in_section "'//home/tree.zip' is read-only" \
+    || { show_section; fail "mkdir in the zip archive was not refused"; }
+in_section "'tree.zip' is not a directory" \
+    || { show_section; fail "a zip archive retyped as text was still a directory"; }
+
 # tail (#1281): the last two lines of an installed file, read through
 # the file server's Text.Lines from Line_Count back.
 
@@ -1463,6 +1489,17 @@ grep -q "paged out before the checkpoint" "$WORK/check-log.out" || {
          "the disk image is in $WORK"
     exit 1
 }
+
+# A checkpoint writes its tables only where they changed (ADR 0064,
+# section 10, #1951), so the last entry's table map names most of the
+# tables, about 500 pages, in earlier entries.
+mapped=$(grep "^entry " "$WORK/check-log.out" | tail -n 1 \
+             | sed -n 's/.*(\([0-9]*\) mapped from earlier entries[,)].*/\1/p')
+if [ "${mapped:-0}" -lt 100 ]; then
+    echo "FAIL: the last entry maps ${mapped:-no} table pages from earlier" \
+         "entries, not at least 100; the disk image is in $WORK"
+    exit 1
+fi
 
 # The first user's password went through the console and auth, which
 # are persistent, at the install and at each login, and must not reach

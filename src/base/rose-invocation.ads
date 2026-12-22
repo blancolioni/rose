@@ -39,6 +39,16 @@ is
    --                  valid or not: it needs no cap to do it. The kernel
    --                  ignores the rest of the record, and replies.
    --
+   --    Open_Call     With Create_Reply_Cap, on an endpoint cap: the
+   --                  call returns once the receiver has it, with its
+   --                  call number in Identifier, instead of waiting for
+   --                  the reply (ADR 0043, section 3; #1068). The reply
+   --                  is held by the kernel, and a receive on every
+   --                  endpoint returns it, with Reply set and the call
+   --                  number in Identifier. A process has at most
+   --                  Rose.Limits.Max_Open_Calls open calls; one more
+   --                  fails with Request_Would_Block.
+   --
    --    Next_Slot     Reply with the least cap number above the invoked
    --                  one that the caller holds, in data word 0, or 0 if
    --                  there is none, instead of invoking it (#1038). The
@@ -64,7 +74,8 @@ is
       Recv_Caps,
       Continued,
       Delete,
-      Next_Slot);
+      Next_Slot,
+      Open_Call);
 
    type Invocation_Flags is array (Invocation_Flag) of Boolean;
    pragma Pack (Invocation_Flags);
@@ -153,7 +164,6 @@ is
    type Control_Word is
       record
          Flags          : Invocation_Flags  := (others => False);
-         Reserved       : Word_1               := 0;
          Last_Sent_Word : Parameter_Word_Index := 0;
          Last_Recv_Word : Parameter_Word_Index := 0;
          Last_Sent_Cap  : Capability_Index     := 0;
@@ -164,8 +174,7 @@ is
 
    for Control_Word use
       record
-         Flags          at 0 range  0 .. 15;
-         Reserved       at 0 range 16 .. 16;
+         Flags          at 0 range  0 .. 16;
          Last_Sent_Word at 0 range 17 .. 19;
          Last_Recv_Word at 0 range 20 .. 22;
          Last_Sent_Cap  at 0 range 23 .. 24;
@@ -173,10 +182,9 @@ is
          Error          at 0 range 27 .. 31;
       end record;
 
-   --  Reserved is room for new flags, next to the others (#994). A new
-   --  flag takes a bit from Reserved, so that the counts and Error stay
-   --  where they are; Delete took bit 14 (#1022) and Next_Slot bit 15
-   --  (#1038), and one is left. The
+   --  The flags took the reserved bits next to them (#994): Delete bit
+   --  14 (#1022), Next_Slot bit 15 (#1038) and Open_Call bit 16, the
+   --  last (#1068). A new flag now moves the counts and Error. The
    --  kernel's copy in src/asm/i686/mp.s reads the
    --  flags and counts by these bit positions (#892), so a change here
    --  must change it too.

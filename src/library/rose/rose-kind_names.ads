@@ -17,4 +17,10 @@ package Rose.Kind_Names is
    --  The kind that Name names, compared without regard to case, or 0 if
    --  there is none.
 
+   function Is_Archive_Kind (Kind : Rose.Objects.Endpoint_Id) return Boolean;
+   --  True if Kind's interface descends from Archives.Archive, so that a
+   --  file of the kind is a read-only directory as well (ADR 0074,
+   --  section 1): its File cap gives the interface, whose Kinded_Directory
+   --  ancestor is the root of its tree.
+
 end Rose.Kind_Names;

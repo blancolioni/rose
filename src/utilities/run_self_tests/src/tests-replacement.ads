@@ -20,6 +20,16 @@ package Tests.Replacement is
    --  release the second object while a third helper waits on it, which
    --  fails that helper's call. Skipped without the Cap_Set_Service role.
 
+   function Open_Calls_Test return Boolean;
+   --  Open calls (ADR 0043, section 3; #1068), with two replaceable_test
+   --  servers, A and B, whose Wait each defers: make an open call to A's
+   --  Wait and then to B's, which both return at once with their
+   --  numbers; answer B and then A with ordinary calls; and receive on
+   --  every endpoint, which gives B's reply and then A's, each with its
+   --  call's number and its answer. Then fill every open-call slot with
+   --  calls to A's Wait, check that one more is refused, answer them all,
+   --  and receive every reply. Skipped without the Cap_Set_Service role.
+
    function Replacement_Test return Boolean;
 
    function Replace_Auth_Test return Boolean;
@@ -34,12 +44,13 @@ package Tests.Replacement is
    --  Replacer.
 
    function Replace_Kinds_Test return Boolean;
-   --  Launch kinds against a test bank, and add the test's kinds to it.
-   --  Replace it with a new version, which is given Previous alone (ADR
-   --  0032, #1157), and check that the new version has the kinds, through
-   --  the caps from before: it gives a kind's launch interface, refuses a
-   --  kind it has, and a directory given the old Kind_Table creates a
-   --  record file. Skipped without a Replacer.
+   --  Launch kinds against a test bank, and add the test's kinds and the
+   --  zip kind's viewer to it. Replace it with a new version, which is
+   --  given Previous alone (ADR 0032, #1157), and check that the new
+   --  version has them, through the caps from before: it gives a kind's
+   --  launch interface and the viewer's, refuses a kind it has, and a
+   --  directory given the old Kind_Table creates a record file. Skipped
+   --  without a Replacer.
 
    function Replace_Directory_Test return Boolean;
    --  Launch a directory against a test bank, with a file and an empty
