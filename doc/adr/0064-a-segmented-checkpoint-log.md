@@ -4,7 +4,7 @@
 - **Date:** 2026-12-13
 - **Related:** #1608 (the tracking issue), #1599 (the log that never recovers, which led to this decision), #951 (the log wraps around), #952 (cleaning), #953 (which entries can be restored), #989 (a batch that wraps round the log), #1029 (the log's reserve), #356 (consolidation), #1558 (the change that showed the limit), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0030](0030-copy-before-write-during-a-checkpoint.md) (copy before write during a checkpoint), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0019](0019-encrypted-checkpoints.md) (encrypted checkpoints)
 - **Amends:** [ADR 0028](0028-paging-to-the-log.md), sections 4 and 12 (the layout of an entry, and the log interface that `mem` holds)
-- **Amended by:** #1750, where a round below the reserve cleans until `Clean_Free_Segments` are free, not just the reserve (section 6)
+- **Amended by:** #1750, where a round below the reserve cleans until `Clean_Free_Segments` are free, not just the reserve (section 6); #1951, where an entry's tables are written only where they changed (section 10)
 
 ## Context
 
@@ -108,7 +108,7 @@ A commit writes the copy that isn't the newest valid one. At start, `log` reads 
   - an append adds the new copy to its segment's count;
   - when a checkpoint adds the table of changes to the index, the copy it replaces is subtracted from its segment's count;
   - an index page replaced by a new copy is subtracted from its segment's count;
-  - a commit makes the previous entry's tables dead.
+  - a commit makes the previous entry's tables dead. Amended by #1951: `log` counts table pages, and `mem` doesn't (section 10).
 - **The table is saved with `mem`'s tables in each entry,** at 4 bytes a segment, so 12 KiB for 3,063 segments. A restore gets it back with the rest of `mem`'s state.
 - **The counts can be too high, never too low.** When a process goes, its pages die. Counting them all down would mean walking its index. So `mem` leaves its counts as they are, and cleaning finds those pages dead. That way a segment is never thought fuller than it is, only emptier.
 
@@ -165,6 +165,33 @@ That's one checkpoint, room to clean, and the open segment. With 256-page segmen
   - test-log-full keeps its purpose, and has to pass however large the install's entries are.
 
 Compatibility is not kept. A disk with a version 3 log isn't restored, and is installed again.
+
+### 10. Tables are written only where they changed
+
+Amended by #1951. Every commit wrote all the tables again: the kernel's (with the store's) and `mem`'s. On the live instance, idle with 151 persistent processes, an entry was 492 pages: 329 of the kernel's tables, 155 of `mem`'s, 3 of the index and 5 of memory. Between two consecutive entries, 166 of 167 cap pages and 152 of 155 of `mem`'s table pages were the same. Since #1955 (kernel tables version 17), 164 of 165 process records are the same too. So about 480 of the 492 pages repeat the entry before.
+
+- **`log` finds the unchanged pages by their contents.** It keeps a 128-bit hash of each table page of the last committed entry, with the page's location. When a table page is appended and its hash is one of those, `log` doesn't write it, and names the earlier copy instead. Nothing else changes for the writers: the checkpoint server and `mem` append their tables as now.
+- **Each entry has a table map.** It lists, for each owner's tables in order, the location of each page, whether this entry wrote it or an earlier one did. It is about one page for every 1,000 table pages, is tagged as tables, and the entry header names its first page. `Checkpoints.Log_Reader` reads an entry's tables through its map, so `restore` and `check-log.py` see the same tables, numbered as before.
+- **A table page is live while the last committed map names it.** `log` counts, for each segment, the pages of the last committed map that are in it, and `Read_Summary` returns that count with the summary. Cleaning adds it to the segment's live pages when it chooses (section 6). `mem`'s segment usage table no longer counts table pages at all: section 5's "a commit makes the previous entry's tables dead" goes.
+- **Cleaning doesn't copy table pages.** When `Free_Segment` names a segment, `log` drops the hashes of the mapped table pages in it, so the next checkpoint writes those pages again, and the commit that frees the segment is the first whose map doesn't name it. If this checkpoint has already appended tables that name a page in the segment, `log` refuses to free it, and the next round asks again.
+- **After a restore, the first checkpoint writes all its tables,** since `log` starts with no hashes. It could instead read the last entry's tables at start to rebuild them. That costs about 500 reads at each boot to save about 500 writes once, so it isn't done.
+- **Which entries can be restored is unchanged** (section 7). An older entry's map can name a page in a segment freed since, as its index already can, and that entry is older than the last commit that freed segments.
+
+An idle checkpoint is then about 20 pages: the few changed table pages, each table's header, the map, the index and memory. The reserve (section 8) is unchanged: `Checkpoint_Written_Pages` still has to allow for a checkpoint in which everything changed, such as the first after a restore.
+
+**Formats.** `Log_Version` goes to 5: the entry header names the table map. The kernel's, the store's and `mem`'s tables keep their versions, since only where their pages are changes. `log` still reads a version 4 entry, which has no map and its tables in place, so 0.6.0 reads 0.5.N's log without converting it (ADR 0031, section 7; #1953). `check-log.py` reads maps, and checks that every location a map names is in a segment the root doesn't list as free.
+
+**Alternatives considered.**
+
+- **Marking pages dirty where they change.** The kernel would mark a process record whenever any field that it saves changes, and `mem` its table entries. That needs no hashing, but a field that is missed leaves a stale record that is restored without any sign of it. Comparing contents can't miss a change.
+- **Reading the earlier copy back to compare,** in place of a hash. Exact, but about 500 reads at each checkpoint to save writes, on a disk where `ata` is already the bottleneck.
+- **Entries holding only what changed since the last,** with `restore` applying them in turn. `restore` would then read a chain of entries back to a full one, and cleaning would have to keep the chain. The map gives the same writes with one entry to read.
+- **Taking checkpoints less often.** Fewer, larger entries, and more work lost in a crash.
+
+**Open questions.**
+
+- **The hash.** It has to make a collision as unlikely as a disk error. SipHash-2-4 with a 128-bit output and a key chosen at each boot, or xxh3-128, both fit. A collision would restore the wrong page with no sign of it, so the choice needs a reason in the code.
+- **Whether `mem`'s segment usage table, which changes at every checkpoint, should be split** so that only its changed pages are written. It is 3 pages now, and grows with the partition.
 
 ## Consequences
 
