@@ -35,4 +35,13 @@ interface Devices.PCI_Device is
    --  The legacy interrupt line that the firmware routed the device's
    --  interrupt to, 0 to 15, or 255 if it has none.
 
+   procedure Write_Config (Register : Natural; Value : Word_32);
+   --  Write the 32-bit configuration register Register, which must be one
+   --  of the device's own registers after the standard header: 16 to 63,
+   --  offsets 16#40# to 16#FF#. A UHCI controller's LEGSUP, which a
+   --  driver writes to take the controller from the BIOS, is register 48
+   --  (#1966). Fails if Register is less than 16 or more than 63, so the
+   --  header, with the BARs, stays as pci decoded it, and the command
+   --  register changes only through Set_Command.
+
 end Devices.PCI_Device;
