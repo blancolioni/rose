@@ -54,6 +54,15 @@ package body Rose.Kernel.Capabilities.Receive is
          Rose.Kernel.Checkpoint.Send_Log_Notice;
          Rose.Kernel.Processes.Get_Current_Invocation
            (Receiver_Id, Params.all);
+      elsif Rose.Kernel.Processes.Has_Held_Reply
+        (Receiver_Id, Cap.Header.Endpoint)
+      then
+         --  The reply to an open call, held by the kernel, comes before
+         --  any other message (#1068).
+         Rose.Kernel.Processes.Receive (Receiver_Id, Params.all);
+         Rose.Kernel.Processes.Send_Held_Reply (Receiver_Id);
+         Rose.Kernel.Processes.Get_Current_Invocation
+           (Receiver_Id, Params.all);
       elsif Rose.Kernel.Processes.Has_Queued_Message
         (Receiver_Id, Cap.Header.Endpoint)
       then

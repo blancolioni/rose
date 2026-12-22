@@ -535,6 +535,19 @@ package body Rose.System_Calls is
       return not Params.Control.Flags (Rose.Invocation.Error);
    end Ignore_Named_Signal;
 
+   --------------------------
+   -- Initialize_Open_Call --
+   --------------------------
+
+   procedure Initialize_Open_Call
+     (Params : in out Rose.Invocation.Invocation_Record;
+      Cap    : Rose.Capabilities.Capability)
+   is
+   begin
+      Initialize_Send (Params, Cap);
+      Params.Control.Flags (Rose.Invocation.Open_Call) := True;
+   end Initialize_Open_Call;
+
    ------------------------
    -- Initialize_Receive --
    ------------------------
