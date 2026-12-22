@@ -77,18 +77,17 @@ package Rose.Threads is
 
    --  Time (ADR 0043, section 4). The library sets one timer at a time,
    --  for the earliest deadline of its waiting threads, which signals
-   --  Timeout_Bit. The program gives it a reader of the clock's Monotonic
-   --  time and a way to set a timer, since the run-time system has no
-   --  caps of its own: Rose.Clock and the Timer interface's client do.
-   --  Setting a timer needs a Create_Signal cap (Rose.System_Calls.Use_
-   --  Capabilities).
+   --  Timeout_Bit. The run-time system has no caps of its own, so the
+   --  clock is the one that Rose.Clock.Open registers with Rose.Clock_
+   --  Source, and the timer is set through the Timer_Setter that Rose.
+   --  Timer.Open gives Use_Timer. The generated main opens both, for the
+   --  Time.Clock_Service and Time.Timer_Service roles. Setting a timer
+   --  needs a Create_Signal cap too (Rose.System_Calls.Use_Capabilities),
+   --  from the Caps.Create_Signal role.
 
    Timeout_Bit : constant := 30;
    --  The process's own signal bit for the timer. A program that uses
    --  the library's time can't use it for anything else.
-
-   type Clock_Reader is access function return Rose.Words.Word_64;
-   --  Nanoseconds that never go backwards, including across a restore.
 
    type Timer_Setter is access function
      (Milliseconds : Rose.Words.Word;
@@ -97,15 +96,17 @@ package Rose.Threads is
    --  Invoke Signal after Milliseconds, and return a cap for the timer,
    --  which the library deletes when it no longer needs it.
 
-   procedure Use_Time
-     (Clock     : not null Clock_Reader;
-      Set_Timer : not null Timer_Setter);
+   procedure Use_Timer (Set_Timer : not null Timer_Setter);
+   --  Set timers with Set_Timer, and wait in Delay_Until for the delays
+   --  of Ada.Calendar.Delays (Rose.Clock_Source.Set_Waiter).
 
    function Has_Time return Boolean;
-   --  True once Use_Time has been called.
+   --  True once the clock has been opened and Use_Timer called.
 
    function Clock return Rose.Words.Word_64
      with Pre => Has_Time;
+   --  Nanoseconds that never go backwards, including across a restore:
+   --  Rose.Clock_Source.Monotonic.
 
    procedure Delay_Until (Deadline : Rose.Words.Word_64)
      with Pre => Has_Time;

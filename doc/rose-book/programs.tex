@@ -202,7 +202,8 @@ Standard input, output and error & Only those the command declares as roles. \co
 \code{Ada.Streams.Stream\_IO} & On files opened by name, as with \code{Ada.Text\_IO}, and committed the same way. A file being read can be moved anywhere with \code{Set\_Index}, but one being written only grows at its end: moving it back raises \code{Use\_Error}, and so does writing to a non-empty file opened with \code{Out\_File}, which would write over it. \code{Create} empties a file and writes it afresh. A special file has no size, so \code{Size} and \code{End\_Of\_File} fail on it. \code{Delete}, and \code{Create} of a temporary file, raise \code{Use\_Error}. \\
 The exit status & None. A command completes by returning, and fails by raising \code{Rose.Command\_Line.Command\_Failed}. \\
 \code{Ada.Calendar.Clock} & Only with the \code{Time.Clock\_Service} role, which is enough: the generated main opens the role's clock before the procedure runs, and there is nothing to open (\issue{1455}). Without it, \code{Clock} raises \code{Program\_Error}. \\
-Tasks, protected objects and \code{delay} & Not yet: the run-time system has \code{No\_Tasking}, and \code{delay} raises \code{Program\_Error} (\adr{0043}). \\
+Tasks and protected objects & Not yet: the run-time system has \code{No\_Tasking} (\adr{0043}, \issue{363}). \\
+\code{delay} & Only with the \code{Time.Clock\_Service}, \code{Time.Timer\_Service}, \code{Caps.Create\_Signal} and \code{Caps.Create\_Endpoint} roles: the generated main gives the clock and the timer to the run-time system, which waits for the timer's signal (\issue{363}). Without them, \code{delay} raises \code{Program\_Error}. A \code{delay until} an \code{Ada.Calendar} time that passed while the system was down ends at once. \code{Ada.Real\_Time} comes with tasking. \\
 The heap and the stack & A 1 MiB heap and a 256 KiB stack, with no stack checking. \\
 \bottomrule
 \end{longtable}
@@ -289,7 +290,7 @@ Hello, Rose, from HAC on Rose
 What HAC can't do on Rose:
 
 \begin{itemize}
-\item \textbf{\code{delay}} raises \code{Program\_Error}, as it does in any Rose program, until the run-time system has tasking (\issue{363}).
+\item \textbf{\code{delay}} raises \code{Program\_Error}: HAC waits with Ada's own \code{delay}, and \code{hac} doesn't have the \code{Time.Timer\_Service} role that a delay needs (\issue{363}).
 \item \textbf{\code{Shell\_Execute}} fails: Rose has no shell string to run.
 \item \textbf{Environment variables} don't exist (\adr{0037}): \code{Get\_Env} finds none, and \code{Set\_Env} raises \code{Program\_Error}.
 \item \textbf{The interpreter's stack} holds 100,000 entries, which the fork of HAC fixes so that \code{hac} fits in memory; some large programs need more (\issue{1429}).

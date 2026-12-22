@@ -10,6 +10,7 @@ with Rose.Launch_Manifests.Bindings;
 with Rose.Paths;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
+with Rose.Timer;
 
 package body Rose.Command_Line.Launch is
 
@@ -983,6 +984,26 @@ package body Rose.Command_Line.Launch is
                Rose.Clock.Open (Clock);
             end if;
          end;
+      elsif Named ("Time.Timer_Service") then
+
+         --  So is the timer, for delays (#363).
+
+         declare
+            use type Rose.Capabilities.Capability;
+            Timer : constant Rose.Capabilities.Capability :=
+                      Cap_Argument (Call, Cap_Index);
+         begin
+            if Timer /= Rose.Capabilities.Null_Capability then
+               Rose.Timer.Open (Timer);
+            end if;
+         end;
+      elsif Named ("Caps.Create_Signal") then
+
+         --  The timer of a delay signals the process through a signal
+         --  cap that the run-time system makes with this one (#363).
+
+         Rose.System_Calls.Use_Capabilities
+           (Create_Signal => Cap_Argument (Call, Cap_Index));
       else
          Rose.Paths.Use_Role (Name, Cap_Argument (Call, Cap_Index));
       end if;

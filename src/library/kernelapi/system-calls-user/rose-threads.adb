@@ -1,3 +1,4 @@
+with Rose.Clock_Source;
 with Rose.Interfaces.Processes.Restorable;
 with Rose.Interfaces.Processes.Signalled;
 with Rose.Objects;
@@ -77,7 +78,6 @@ package body Rose.Threads is
    Armed_Deadline : Rose.Words.Word_64 := 0;
    --  A timer is set, for Armed_Deadline.
 
-   Clock_Source : Clock_Reader := null;
    Timer_Source : Timer_Setter := null;
    On_Restored  : Restored_Handler := null;
 
@@ -200,7 +200,8 @@ package body Rose.Threads is
       end if;
 
       declare
-         Now          : constant Rose.Words.Word_64 := Clock_Source.all;
+         Now          : constant Rose.Words.Word_64 :=
+                          Rose.Clock_Source.Monotonic;
          Nanoseconds  : constant Rose.Words.Word_64 :=
                           (if Earliest > Now then Earliest - Now else 0);
          Milliseconds : constant Rose.Words.Word_64 :=
@@ -284,7 +285,7 @@ package body Rose.Threads is
 
    function Clock return Rose.Words.Word_64 is
    begin
-      return Clock_Source.all;
+      return Rose.Clock_Source.Monotonic;
    end Clock;
 
    ------------
@@ -338,7 +339,7 @@ package body Rose.Threads is
    -----------------
 
    procedure Delay_For (Nanoseconds : Rose.Words.Word_64) is
-      Now : constant Rose.Words.Word_64 := Clock_Source.all;
+      Now : constant Rose.Words.Word_64 := Rose.Clock_Source.Monotonic;
    begin
       Delay_Until
         (if Rose.Words.Word_64'Last - Now < Nanoseconds
@@ -355,7 +356,7 @@ package body Rose.Threads is
    begin
       Check_Not_Held;
 
-      if Deadline <= Clock_Source.all then
+      if Deadline <= Rose.Clock_Source.Monotonic then
          Yield;
          return;
       end if;
@@ -444,7 +445,9 @@ package body Rose.Threads is
                --  The timer forgets a timer that has fired (#503). One
                --  that this one replaced may fire later, for nothing.
 
-               if Armed and then Armed_Deadline <= Clock_Source.all then
+               if Armed
+                 and then Armed_Deadline <= Rose.Clock_Source.Monotonic
+               then
                   Armed := False;
                   if Timer_Handle /= Rose.Capabilities.Null_Capability
                   then
@@ -518,7 +521,7 @@ package body Rose.Threads is
 
    function Has_Time return Boolean is
    begin
-      return Clock_Source /= null;
+      return Timer_Source /= null and then Rose.Clock_Source.Has_Monotonic;
    end Has_Time;
 
    --------------------
@@ -708,18 +711,15 @@ package body Rose.Threads is
       Switch_Away;
    end Thread_Start;
 
-   --------------
-   -- Use_Time --
-   --------------
+   ---------------
+   -- Use_Timer --
+   ---------------
 
-   procedure Use_Time
-     (Clock     : not null Clock_Reader;
-      Set_Timer : not null Timer_Setter)
-   is
+   procedure Use_Timer (Set_Timer : not null Timer_Setter) is
    begin
-      Clock_Source := Clock;
       Timer_Source := Set_Timer;
-   end Use_Time;
+      Rose.Clock_Source.Set_Waiter (Delay_Until'Access);
+   end Use_Timer;
 
    --------------------
    -- Wait_For_Event --
@@ -728,7 +728,7 @@ package body Rose.Threads is
    procedure Wait_For_Event is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if Clock_Source /= null then
+      if Has_Time then
          Wake_Expired;
          if Any_Ready then
             return;
@@ -798,7 +798,7 @@ package body Rose.Threads is
    ------------------
 
    procedure Wake_Expired is
-      Now : constant Rose.Words.Word_64 := Clock_Source.all;
+      Now : constant Rose.Words.Word_64 := Rose.Clock_Source.Monotonic;
    begin
       for Id in Threads'Range loop
          if Threads (Id).State = Delaying

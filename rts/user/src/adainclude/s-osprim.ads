@@ -2,8 +2,9 @@
 --
 --  GCC's is a binding to the POSIX clock and to nanosleep. Rose has
 --  neither. Clock reads the real time from the source that Rose.Clock
---  registers (Rose.Clock_Source), and a delay is not available: a program
---  can't block until a time yet (#497).
+--  registers (Rose.Clock_Source), and a delay waits through the waiter
+--  that Rose.Timer registers there, which is Rose.Threads.Delay_Until
+--  (#497, #363).
 
 package System.OS_Primitives is
    pragma Preelaborate;
@@ -26,6 +27,10 @@ package System.OS_Primitives is
    Absolute_RT       : constant := 2;
 
    procedure Timed_Delay (Time : Duration; Mode : Integer);
-   --  Raises Program_Error: a delay is not supported yet.
+   --  Wait for Time: a Relative interval, an Absolute_Calendar time, or a
+   --  time of the monotonic clock, Absolute_RT. A calendar time is turned
+   --  into a monotonic one when the delay starts. It raises Program_Error
+   --  if the program has no clock or no timer: Ada.Calendar.Delays needs
+   --  the Time.Clock_Service and Time.Timer_Service roles.
 
 end System.OS_Primitives;
