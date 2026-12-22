@@ -19,6 +19,29 @@ retype version Text.Lines //system
 retype sample.zip text.lines
 kind sample.zip
 remove sample.zip
+echo == zip-tree
+copy //library/rose-core-tests/sample.zip tree.zip
+retype tree.zip Archives.Zip_Archive
+list tree.zip
+cat tree.zip/hello.txt
+cat tree.zip/docs/readme.txt
+cd tree.zip/docs
+pwd
+cat readme.txt
+cd ..
+pwd
+cd ..
+pwd
+cd tree.zip/hello.txt
+cd tree.zip/no-such
+cat tree.zip/no-such.txt
+echo no > tree.zip/new.txt
+cd tree.zip
+mkdir made
+cd
+retype tree.zip Text.Lines
+cd tree.zip
+remove tree.zip
 echo == tail
 tail -n 2 //library/rose-core-tests/boot-checks/pipelines
 echo == text-files
