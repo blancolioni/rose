@@ -4,12 +4,13 @@
 --  Author          : Luke A. Guest
 --  Created On      : Thur Nov 17 15:04:08 2016
 --  Licence         : See LICENCE in the root directory.
-with System;
+with System.Storage_Elements;
 
 package Memory is
    function Copy (Dest   : System.Address;
                   Source : System.Address;
-                  Size   : Integer) return System.Address with
+                  Size   : System.Storage_Elements.Storage_Count)
+                  return System.Address with
      Export        => True,
      Convention    => C,
      External_Name => "memcpy";
