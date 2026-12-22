@@ -21,7 +21,8 @@ package Restore.Checkpoint_Log is
    --  doesn't have (ADR 0031, section 2).  Such an entry isn't skipped,
    --  as an inconsistent one is, because restoring an older entry instead
    --  would lose what was saved after it, and installing would lose the
-   --  lot.  Find_Checkpoint has said why.
+   --  lot.  Find_Checkpoint has said why.  Also True if the log on hd0
+   --  is a later release's, which the log server can't read (#1953).
 
    procedure Put_Last_Entry;
    --  Write the location of the last entry that Find_Checkpoint found

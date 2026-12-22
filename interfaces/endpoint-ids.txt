@@ -33,6 +33,7 @@
 16#F1CD_96F4_D838_C3A1#  rose.interfaces.checkpoints.log_reader.page_count(in word_64) return natural
 16#6C5D_6AF4_D06C_8597#  rose.interfaces.checkpoints.log_reader.find_tables(in word_64; in word) return natural
 16#0835_5971_9475_3D20#  rose.interfaces.checkpoints.log_reader.read_page(in word_64; in positive; out storage_array)
+16#0376_DD6A_89AB_E567#  rose.interfaces.checkpoints.log_reader.newer_log return boolean
 16#1736_EB8B_30AB_1220#  interface rose.interfaces.checkpoints.memory_restore
 16#1661_D4BD_5A5D_3053#  rose.interfaces.checkpoints.memory_restore.restore_process(in capability; in natural; in word)
 16#1225_D699_2B44_F197#  rose.interfaces.checkpoints.memory_restore.restore_segment(in natural; in word; in word; in word; in word; in capability; in word)
