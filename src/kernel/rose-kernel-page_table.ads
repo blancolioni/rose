@@ -11,9 +11,21 @@ package Rose.Kernel.Page_Table is
    --  to know that a checked invocation record is still mapped (#717), so
    --  any new code here that clears or replaces entries must count itself.
 
+   Directory_Pages : constant :=
+                       (if Standard'Address_Size = 32 then 1 else 6);
+   --  The heap pages that a process's page directory takes when it is
+   --  made. On x86_64 that is its top table, and the tables under it for
+   --  the low 4 GB, so that Map_Page takes at most a page table more.
+
+   Table_Span : constant :=
+                  (if Standard'Address_Size = 32
+                   then 16#40_0000#
+                   else 16#20_0000#);
+   --  The bytes of address space that one page table maps.
+
    procedure Init_Page_Table;
-   --  Bring the page table to a known state: nothing mapped except
-   --  the kernel starting at 16#F000_0000#
+   --  Bring the page table to a known state: nothing mapped but the
+   --  kernel's part of the address space.
 
    --  A page directory is known by its frame, a page of the kernel heap
    --  (Rose.Kernel.Heap.Allocate_Page), which is what a process entry
@@ -83,8 +95,8 @@ package Rose.Kernel.Page_Table is
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
       return Boolean;
    --  True if Map_Page would take a page of the kernel's heap for a new
-   --  page table to map Virtual_Page: none of the pages in its 4 MB has
-   --  been mapped yet (#1540).
+   --  page table to map Virtual_Page: none of the pages in its Table_Span
+   --  has been mapped yet (#1540). It takes no more than one.
 
    procedure Map_Kernel_Page
      (Address        : Rose.Addresses.Virtual_Address;
@@ -132,8 +144,7 @@ package Rose.Kernel.Page_Table is
    procedure Copy_Frame
      (From : Rose.Addresses.Physical_Page_Address;
       To   : Rose.Addresses.Physical_Page_Address);
-   --  Copy the contents of frame From to frame To, through two windows in
-   --  the kernel's address space.
+   --  Copy the contents of frame From to frame To.
 
    procedure Copy_Frame
      (From : Rose.Addresses.Physical_Page_Address;

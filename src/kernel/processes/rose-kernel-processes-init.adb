@@ -296,7 +296,7 @@ package body Rose.Kernel.Processes.Init is
                                  Readable, Executable);
             use type Rose.Words.Word_32;
             Page_Bytes  : constant := Virtual_Page_Bytes;
-            Table_Bytes : constant := 1024 * Page_Bytes;
+            Table_Bytes : constant := Rose.Kernel.Page_Table.Table_Span;
             First_Table : constant Natural :=
                             Natural (V_Address / Table_Bytes);
             Final_Table : constant Natural :=
@@ -510,7 +510,7 @@ package body Rose.Kernel.Processes.Init is
 
          --  a page directory, a stack page and its page table, and a
          --  page table for the system call page
-         Heap_Pages := 4;
+         Heap_Pages := Rose.Kernel.Page_Table.Directory_Pages + 3;
          Rose.Formats.ELF.Images.Scan_Program_Headers
            (Image, Count_Program_Header'Access);
 

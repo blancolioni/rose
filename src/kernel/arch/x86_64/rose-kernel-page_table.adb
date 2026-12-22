@@ -1,248 +1,952 @@
 with System;                            use System;
+with System.Machine_Code;
 
 with Rose.Addresses;
 with Rose.Words;
 
+with Rose.Arch.Layout;
 with Rose.Boot.Console;
+with Rose.Kernel.Checkpoint_Copies;
 with Rose.Kernel.Heap;
 with Rose.Kernel.Panic;
 
 package body Rose.Kernel.Page_Table is
 
-   Entries_Per_Page : constant := Physical_Page_Bytes / 4;
+   --  Four levels of table, each a page of 512 entries: the top table
+   --  (PML4), which is what a process entry calls its page directory,
+   --  then a page directory pointer table, a page directory and a page
+   --  table.
+   --
+   --  The kernel reaches every table through the map of all physical
+   --  memory that boot.s makes at Rose.Arch.Layout.Physical_Map_Base, so
+   --  it needs no windows to copy a frame or to change a table.
 
-   type Page_Frame_Address is mod 2 ** 20;
-   for Page_Frame_Address'Size use 20;
+   Log_Page_Table : constant Boolean := False;
+
+   Entries_Per_Table : constant := Physical_Page_Bytes / 8;
+
+   type High_Frame_Bits is mod 2 ** 20;
+   type High_Available_Bits is mod 2 ** 11;
 
    type Page_Entry is
       record
-         PFA               : Page_Frame_Address;
-         Available_11      : Boolean;
-         Available_10      : Boolean;
-         Available_9       : Boolean;
-         Zero              : Boolean;
-         L                 : Boolean;
-         Dirty             : Boolean;
-         Accessed          : Boolean;
-         Cache_Disable     : Boolean;
-         Transparent_Write : Boolean;
-         User              : Boolean;
-         Writable          : Boolean;
-         Present           : Boolean;
+         Execute_Disable      : Boolean               := False;
+         High_Available       : High_Available_Bits   := 0;
+         High_Frame           : High_Frame_Bits       := 0;
+         PFA                  : Physical_Page_Address := 0;
+         Write_Tracked        : Boolean               := False;
+         Managed              : Boolean               := False;
+         Checkpoint_Read_Only : Boolean               := False;
+         Global               : Boolean               := False;
+         Zero                 : Boolean               := False;
+         Dirty                : Boolean               := False;
+         Accessed             : Boolean               := False;
+         Cache_Disable        : Boolean               := False;
+         Transparent_Write    : Boolean               := False;
+         User                 : Boolean               := False;
+         Writable             : Boolean               := False;
+         Present              : Boolean               := False;
       end record;
+
+   --  The low 32 bits are as on i686, Rose's flags among them. Physical
+   --  memory is below 4 GB (ADR 0069, decision 2), so the rest of the
+   --  frame number, High_Frame, is always 0.
 
    for Page_Entry use
       record
-         Present           at 0 range 0 .. 0;
-         Writable          at 0 range 1 .. 1;
-         User              at 0 range 2 .. 2;
-         Transparent_Write at 0 range 3 .. 3;
-         Cache_Disable     at 0 range 4 .. 4;
-         Accessed          at 0 range 5 .. 5;
-         Dirty             at 0 range 6 .. 6;
-         L                 at 0 range 7 .. 7;
-         Zero              at 1 range 0 .. 0;
-         Available_9       at 1 range 1 .. 1;
-         Available_10      at 1 range 2 .. 2;
-         Available_11      at 1 range 3 .. 3;
-         PFA               at 1 range 4 .. 23;
+         Present              at 0 range 0 .. 0;
+         Writable             at 0 range 1 .. 1;
+         User                 at 0 range 2 .. 2;
+         Transparent_Write    at 0 range 3 .. 3;
+         Cache_Disable        at 0 range 4 .. 4;
+         Accessed             at 0 range 5 .. 5;
+         Dirty                at 0 range 6 .. 6;
+         Zero                 at 0 range 7 .. 7;
+         Global               at 0 range 8 .. 8;
+         Checkpoint_Read_Only at 0 range 9 .. 9;
+         Managed              at 0 range 10 .. 10;
+         Write_Tracked        at 0 range 11 .. 11;
+         PFA                  at 0 range 12 .. 31;
+         High_Frame           at 0 range 32 .. 51;
+         High_Available       at 0 range 52 .. 62;
+         Execute_Disable      at 0 range 63 .. 63;
       end record;
 
-   for Page_Entry'Size use 32;
+   for Page_Entry'Size use 64;
+
+   type Page_Entry_Index is range 0 .. Entries_Per_Table - 1;
 
    type Page_Table_Array is
-     array (0 .. Entries_Per_Page - 1) of Page_Entry
-     with Pack, Size => 4096 * 8;
+     array (Page_Entry_Index) of Page_Entry
+     with Pack, Size => Entries_Per_Table * 64;
 
+   type Table_Level is range 1 .. 4;
+   --  4 is the top table, and 1 a page table.
 
-   Page_Directory    : Page_Table_Array;
-   pragma Import (C, Page_Directory, "boot_PML4T");
+   Level_Shift : constant array (Table_Level) of Natural :=
+                   (1 => 12, 2 => 21, 3 => 30, 4 => 39);
 
-   --  Kernel_Page_Table : Page_Table_Array;
-   --  pragma Import (C, Kernel_Page_Table, "KernPageTbl");
+   First_Kernel_Top_Index : constant := Entries_Per_Table / 2;
+   --  The top half of the top table maps the higher half, which is the
+   --  kernel's: every process shares the kernel's entries there.
 
-   type Page_Directory_Allocation is array (0 .. 1023) of Boolean;
-   pragma Pack (Page_Directory_Allocation);
-   Allocated : Page_Directory_Allocation;
+   subtype User_Top_Index is
+     Page_Entry_Index range 0 .. First_Kernel_Top_Index - 1;
 
-   --  how many pages we allocate in a block
-   Page_Table_Block_Size : constant := 64;
+   subtype Kernel_Top_Index is
+     Page_Entry_Index range First_Kernel_Top_Index .. Page_Entry_Index'Last;
 
-   procedure Init_Page_Entry (P : in out Page_Entry);
+   User_Directories : constant := 4;
+   --  A process's pages are in the low 4 GB (ADR 0069, decision 2): the
+   --  first four entries of the table under top entry 0. A process has
+   --  all four page directories from the start, so Map_Page takes at most
+   --  a page table from the heap (Needs_Page_Table).
 
-   function Page_Table_Block_Start (Dir_Offset : Natural)
-                                   return Natural;
+   pragma Compile_Time_Error
+     (Directory_Pages /= 2 + User_Directories,
+      "Directory_Pages is the top table, one PDPT and the directories");
 
-   procedure Allocate_Page_Table_Block (Start : Natural);
+   Page_Directory : Page_Table_Array;
+   pragma Import (C, Page_Directory, "boot_page_directory");
+   --  The kernel's top table, which boot.s makes with entries for the
+   --  physical memory map, the heap and the image (#185).
+
+   Change_Total : Change_Count := 0;
+
+   procedure Count_Change;
+   --  Count a change for Changes.
+
+   function Frame_Address
+     (Frame : Rose.Addresses.Physical_Page_Address)
+      return System.Address;
+   --  Where the kernel reaches Frame, in the physical memory map.
+
+   function Index_Of
+     (Address  : Rose.Addresses.Virtual_Address;
+      At_Level : Table_Level)
+      return Page_Entry_Index;
+   --  The entry for Address in a table at At_Level.
+
+   function Table_Entry
+     (Frame : Rose.Addresses.Physical_Page_Address;
+      User  : Boolean)
+      return Page_Entry;
+   --  An entry that points to the table at Frame.
+
+   function Find_Entry
+     (Top     : System.Address;
+      Address : Rose.Addresses.Virtual_Address;
+      Create  : Boolean)
+      return System.Address;
+   --  The address of the page table entry for Address, under the top
+   --  table at Top. If a table on the way is missing, then if Create a
+   --  page of the heap becomes that table, and otherwise the result is
+   --  Null_Address.
+
+   procedure Scan_User_Pages
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Process        : not null access
+        procedure (Address : Rose.Addresses.Virtual_Address;
+                   Item    : in out Page_Entry));
+   --  Call Process for every present page in the user half of the
+   --  address space whose top table is at Directory_Page.
 
    procedure Show_Page_Entry (Page : Page_Entry);
 
+   function User_Page_Entry
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Page_Entry;
+   --  The page table entry of Virtual_Page, or an entry that is not
+   --  present if it has no page table.
+
+   procedure Invalidate_Page
+     (Address : Rose.Addresses.Virtual_Address);
+   --  Drop the TLB entry for Address in the current address space
+
+   procedure Set_Page_Entry
+     (Entry_Address  : System.Address;
+      Address        : Rose.Addresses.Virtual_Address;
+      Physical_Page  : Rose.Addresses.Physical_Page_Address;
+      Writable       : Boolean;
+      User           : Boolean;
+      Managed        : Boolean;
+      Write_Tracked  : Boolean);
+   --  Fill in the page table entry at Entry_Address, which maps Address.
+
+   -----------------------------
+   -- Activate_Page_Directory --
+   -----------------------------
+
+   procedure Activate_Page_Directory
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
+   is
+      use System.Machine_Code;
+   begin
+      Asm ("mov %0, %%cr3",
+           Inputs   =>
+             Rose.Words.Word'Asm_Input
+               ("r",
+                Rose.Words.Word
+                  (Rose.Addresses.Physical_Page_To_Address
+                     (Directory_Page))),
+           Clobber  => "memory",
+           Volatile => True);
+   end Activate_Page_Directory;
+
+   -------------
+   -- Changes --
+   -------------
+
+   function Changes return Change_Count is
+   begin
+      return Change_Total;
+   end Changes;
+
+   ---------------------
+   -- Checkpoint_Kind --
+   ---------------------
+
+   function Checkpoint_Kind
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Checkpoint_Page_Kind
+   is
+      Item : constant Page_Entry :=
+               User_Page_Entry (Directory_Page, Virtual_Page);
+   begin
+      if not Item.Present
+        or else not Item.User
+        or else not Item.Managed
+        or else Item.Writable
+      then
+         return Other_Page;
+      elsif Item.Checkpoint_Read_Only then
+         return Checkpoint_Read_Only_Page;
+      elsif Item.Write_Tracked then
+         return Write_Tracked_Page;
+      else
+         return Other_Page;
+      end if;
+   end Checkpoint_Kind;
+
+   ----------------
+   -- Copy_Frame --
+   ----------------
+
+   procedure Copy_Frame
+     (From : Rose.Addresses.Physical_Page_Address;
+      To   : Rose.Addresses.Physical_Page_Address)
+   is
+   begin
+      Copy_Frame (From, Frame_Address (To));
+   end Copy_Frame;
+
+   ----------------
+   -- Copy_Frame --
+   ----------------
+
+   procedure Copy_Frame
+     (From : Rose.Addresses.Physical_Page_Address;
+      To   : System.Address)
+   is
+      type Page_Words is array (1 .. Physical_Page_Bytes / 8)
+        of Rose.Words.Word_64;
+      Source : Page_Words
+        with Import, Address => Frame_Address (From);
+      Target : Page_Words
+        with Import, Address => To;
+   begin
+      Target := Source;
+   end Copy_Frame;
+
+   ------------------
+   -- Count_Change --
+   ------------------
+
+   procedure Count_Change is
+   begin
+      Change_Total := Change_Total + 1;
+   end Count_Change;
+
    -------------------------
-   -- Allocate_Page_Block --
+   -- Disable_Page_Writes --
    -------------------------
 
-   procedure Allocate_Page_Table_Block (Start : Natural) is
-      Table_Addr : constant Virtual_Address :=
-        Rose.Kernel.Heap.Allocate (Page_Table_Block_Size *
-                                     Physical_Page_Bytes,
-                                   Physical_Page_Bytes);
-      Dir_Entry : Page_Entry;
-   begin
-      Init_Page_Entry (Dir_Entry);
-      Dir_Entry.PFA     := Page_Frame_Address (Table_Addr / 4096);
-      for I in 0 .. Page_Table_Block_Size loop
-         if not Allocated (Start + I) then
-            Allocated (Start + I) := True;
-            Page_Directory (Start + I) := Dir_Entry;
+   procedure Disable_Page_Writes
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
+   is
+      procedure Disable
+        (Address : Rose.Addresses.Virtual_Address;
+         Item    : in out Page_Entry);
+
+      -------------
+      -- Disable --
+      -------------
+
+      procedure Disable
+        (Address : Rose.Addresses.Virtual_Address;
+         Item    : in out Page_Entry)
+      is
+         pragma Unreferenced (Address);
+      begin
+         if Item.Managed and then Item.Writable then
+            Item.Writable := False;
+            Item.Checkpoint_Read_Only := True;
+            Rose.Kernel.Checkpoint_Copies.Note_Changed (Item.PFA);
+            if Log_Checkpoint_Pages then
+               Show_Page_Entry (Item);
+            end if;
          end if;
-         Dir_Entry.PFA := Dir_Entry.PFA + 1;
-      end loop;
-   end Allocate_Page_Table_Block;
+      end Disable;
 
-
-   ---------------------
-   -- Init_Page_Entry --
-   ---------------------
-
-   procedure Init_Page_Entry (P : in out Page_Entry) is
    begin
-      P.PFA               := 0;
-      P.Available_11      := False;
-      P.Available_10      := False;
-      P.Available_9       := False;
-      P.Zero              := False;
-      P.L                 := False;
-      P.Dirty             := False;
-      P.Accessed          := False;
-      P.Cache_Disable     := False;
-      P.Transparent_Write := False;
-      P.User              := True;
-      P.Writable          := False;
-      P.Present           := True;
-   end Init_Page_Entry;
+      Scan_User_Pages (Directory_Page, Disable'Access);
+   end Disable_Page_Writes;
 
-   ----------------------
-   -- Init_Page_Tables --
-   ----------------------
+   ---------------------
+   -- End_Page_Writes --
+   ---------------------
+
+   procedure End_Page_Writes
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Saved          : Boolean)
+   is
+      procedure End_Writes
+        (Address : Rose.Addresses.Virtual_Address;
+         Item    : in out Page_Entry);
+
+      ----------------
+      -- End_Writes --
+      ----------------
+
+      procedure End_Writes
+        (Address : Rose.Addresses.Virtual_Address;
+         Item    : in out Page_Entry)
+      is
+         pragma Unreferenced (Address);
+      begin
+         if Item.Checkpoint_Read_Only then
+
+            --  The page is still read-only, so its next write goes to
+            --  the memory server, or to the kernel if it is Write_Tracked
+            --  and a checkpoint is running.
+
+            Item.Checkpoint_Read_Only := False;
+            Item.Write_Tracked := Saved;
+            if Log_Checkpoint_Pages then
+               Show_Page_Entry (Item);
+            end if;
+         end if;
+      end End_Writes;
+
+   begin
+      Scan_User_Pages (Directory_Page, End_Writes'Access);
+   end End_Page_Writes;
+
+   ----------------
+   -- Find_Entry --
+   ----------------
+
+   function Find_Entry
+     (Top     : System.Address;
+      Address : Rose.Addresses.Virtual_Address;
+      Create  : Boolean)
+      return System.Address
+   is
+      Table_Address : System.Address := Top;
+      User          : constant Boolean :=
+                        Index_Of (Address, 4) in User_Top_Index;
+   begin
+      for Level in reverse Table_Level range 2 .. 4 loop
+         declare
+            Table : Page_Table_Array
+              with Import, Address => Table_Address;
+            Item  : Page_Entry renames Table (Index_Of (Address, Level));
+         begin
+            if not Item.Present then
+               if not Create then
+                  return System.Null_Address;
+               end if;
+
+               declare
+                  Frame     : constant Physical_Page_Address :=
+                                Rose.Kernel.Heap.Allocate_Page;
+                  New_Table : Page_Table_Array
+                    with Import, Address => Frame_Address (Frame);
+               begin
+                  if Log_Page_Table then
+                     Rose.Boot.Console.Put ("initialising table page");
+                     Rose.Boot.Console.New_Line;
+                  end if;
+
+                  New_Table := (others => <>);
+                  Item := Table_Entry (Frame, User);
+               end;
+            end if;
+
+            Table_Address := Frame_Address (Item.PFA);
+         end;
+      end loop;
+
+      declare
+         Table : Page_Table_Array
+           with Import, Address => Table_Address;
+      begin
+         return Table (Index_Of (Address, 1))'Address;
+      end;
+   end Find_Entry;
+
+   -------------------
+   -- Frame_Address --
+   -------------------
+
+   function Frame_Address
+     (Frame : Rose.Addresses.Physical_Page_Address)
+      return System.Address
+   is (System'To_Address
+         (Rose.Arch.Layout.Physical_Map_Base
+          + Virtual_Address (Frame) * Physical_Page_Bytes));
+
+   ------------------------------
+   -- Free_Process_Page_Tables --
+   ------------------------------
+
+   procedure Free_Process_Page_Tables
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
+   is
+      Directory : Page_Table_Array
+        with Import, Address => Frame_Address (Directory_Page);
+   begin
+      Count_Change;
+
+      --  Leave this directory, so that the next return to user mode
+      --  reloads cr3, even if the page is reused for that process.
+
+      System.Machine_Code.Asm
+        ("mov %0, %%cr3",
+         Inputs   => Rose.Words.Word'Asm_Input
+                       ("r", Rose.Words.Word (Kernel_Page_Directory)),
+         Clobber  => "memory",
+         Volatile => True);
+
+      --  The top half is the kernel's, shared with every process. The
+      --  tables under the bottom half are the process's own.
+
+      for Top_Entry of Directory (User_Top_Index) loop
+         if Top_Entry.Present then
+            declare
+               Pointer_Table : Page_Table_Array
+                 with Import, Address => Frame_Address (Top_Entry.PFA);
+            begin
+               for Pointer_Entry of Pointer_Table loop
+                  if Pointer_Entry.Present then
+                     declare
+                        Directory_Table : Page_Table_Array
+                          with Import,
+                          Address => Frame_Address (Pointer_Entry.PFA);
+                     begin
+                        for Directory_Entry of Directory_Table loop
+                           if Directory_Entry.Present then
+                              Rose.Kernel.Heap.Free_Page
+                                (Directory_Entry.PFA);
+                           end if;
+                        end loop;
+                     end;
+                     Rose.Kernel.Heap.Free_Page (Pointer_Entry.PFA);
+                  end if;
+               end loop;
+            end;
+            Rose.Kernel.Heap.Free_Page (Top_Entry.PFA);
+            Top_Entry := (others => <>);
+         end if;
+      end loop;
+   end Free_Process_Page_Tables;
+
+   --------------
+   -- Index_Of --
+   --------------
+
+   function Index_Of
+     (Address  : Rose.Addresses.Virtual_Address;
+      At_Level : Table_Level)
+      return Page_Entry_Index
+   is (Page_Entry_Index
+         ((Address / 2 ** Level_Shift (At_Level)) mod Entries_Per_Table));
+
+   ---------------------
+   -- Init_Page_Table --
+   ---------------------
 
    procedure Init_Page_Table is
    begin
-      --  note that page directory zero was allocated, but later dropped
-      Allocated := (0       => True,   --  allocated by the boot process
-                    16#300# => True,   --  allocated by the boot process
-                    others  => False);
+      --  Drop the boot identity map, which is all that boot.s put in the
+      --  bottom half. Nothing below 4 GB is the kernel's after this.
 
-      Show_Page_Entry (Page_Directory (0));
+      Page_Directory (User_Top_Index) := (others => <>);
+      Activate_Page_Directory
+        (Physical_Address_To_Page (Kernel_Page_Directory));
    end Init_Page_Table;
+
+   ------------------------------
+   -- Init_User_Page_Directory --
+   ------------------------------
+
+   procedure Init_User_Page_Directory
+     (Directory_Page : Rose.Addresses.Physical_Page_Address)
+   is
+      Directory     : Page_Table_Array
+        with Import, Address => Frame_Address (Directory_Page);
+      Pointer_Frame : constant Physical_Page_Address :=
+                        Rose.Kernel.Heap.Allocate_Page;
+      Pointer_Table : Page_Table_Array
+        with Import, Address => Frame_Address (Pointer_Frame);
+   begin
+      Count_Change;
+      Directory := (others => <>);
+      Directory (Kernel_Top_Index) := Page_Directory (Kernel_Top_Index);
+
+      Pointer_Table := (others => <>);
+      for Index in 0 .. User_Directories - 1 loop
+         declare
+            Frame           : constant Physical_Page_Address :=
+                                Rose.Kernel.Heap.Allocate_Page;
+            Directory_Table : Page_Table_Array
+              with Import, Address => Frame_Address (Frame);
+         begin
+            Directory_Table := (others => <>);
+            Pointer_Table (Page_Entry_Index (Index)) :=
+              Table_Entry (Frame, User => True);
+         end;
+      end loop;
+
+      Directory (0) := Table_Entry (Pointer_Frame, User => True);
+   end Init_User_Page_Directory;
+
+   ---------------------
+   -- Invalidate_Page --
+   ---------------------
+
+   procedure Invalidate_Page
+     (Address : Rose.Addresses.Virtual_Address)
+   is
+      use System.Machine_Code;
+   begin
+      --  The TLB is otherwise flushed only when cr3 is reloaded, so a
+      --  process that stays current would go on using the old mapping
+      --  (#461).
+
+      Asm ("invlpg (%0)",
+           Inputs   => Rose.Words.Word'Asm_Input
+                         ("r", Rose.Words.Word (Address)),
+           Clobber  => "memory",
+           Volatile => True);
+   end Invalidate_Page;
+
+   ------------------
+   -- Is_User_Page --
+   ------------------
+
+   function Is_User_Page
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Boolean
+   is
+      Item : constant Page_Entry :=
+               User_Page_Entry (Directory_Page, Virtual_Page);
+   begin
+      return Item.Present and then Item.User;
+   end Is_User_Page;
+
+   ---------------------------
+   -- Is_Writable_User_Page --
+   ---------------------------
+
+   function Is_Writable_User_Page
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Boolean
+   is
+      Item : constant Page_Entry :=
+               User_Page_Entry (Directory_Page, Virtual_Page);
+   begin
+      return Item.Present and then Item.User and then Item.Writable;
+   end Is_Writable_User_Page;
+
+   ---------------------------
+   -- Kernel_Page_Directory --
+   ---------------------------
+
+   function Kernel_Page_Directory
+     return Rose.Addresses.Physical_Address
+   is (Image_Physical_Address (Page_Directory'Address));
+
+   ------------------
+   -- Make_Written --
+   ------------------
+
+   procedure Make_Written
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+   is
+      Address : constant Virtual_Address :=
+                  Virtual_Page_To_Address (Virtual_Page);
+      Addr    : constant System.Address :=
+                  Find_Entry
+                    (Frame_Address (Directory_Page), Address,
+                     Create => False);
+   begin
+      if Addr = System.Null_Address then
+         return;
+      end if;
+
+      declare
+         Item : Page_Entry with Import, Address => Addr;
+      begin
+         Item.Writable := True;
+         Item.Checkpoint_Read_Only := False;
+         Item.Write_Tracked := False;
+      end;
+
+      --  Only the current address space can hold the old entry: any other
+      --  is flushed when cr3 is loaded with it.
+
+      Invalidate_Page (Address);
+   end Make_Written;
+
+   ---------------------
+   -- Map_Kernel_Page --
+   ---------------------
+
+   procedure Map_Kernel_Page
+     (Address        : Rose.Addresses.Virtual_Address;
+      Physical_Page  : Rose.Addresses.Physical_Page_Address;
+      Readable       : Boolean;
+      Writable       : Boolean;
+      Executable     : Boolean;
+      User           : Boolean)
+   is
+      pragma Unreferenced (Readable, Executable);
+   begin
+      --  A process has a copy of the kernel's top entries, made when it
+      --  was, so a new one would be missing from every process there is.
+      --  boot.s makes all that the kernel uses.
+
+      if not Page_Directory (Index_Of (Address, 4)).Present then
+         Rose.Kernel.Panic.Panic
+           ("Map_Kernel_Page: no top table entry for this address");
+      end if;
+
+      Set_Page_Entry
+        (Find_Entry (Page_Directory'Address, Address, Create => True),
+         Address, Physical_Page, Writable, User,
+         Managed => False, Write_Tracked => False);
+   end Map_Kernel_Page;
 
    --------------
    -- Map_Page --
    --------------
 
-   procedure Map_Page (Physical_Page : Physical_Page_Address;
-                       Virtual_Page  : Virtual_Page_Address;
-                       Present       : Boolean;
-                       Writable      : Boolean;
-                       Executable    : Boolean;
-                       User          : Boolean)
+   procedure Map_Page
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
+      Physical_Page  : Rose.Addresses.Physical_Page_Address;
+      Readable       : Boolean;
+      Writable       : Boolean;
+      Executable     : Boolean;
+      User           : Boolean;
+      Managed        : Boolean := False;
+      Write_Tracked  : Boolean := False)
    is
-      pragma Unreferenced (Executable);   --   :-(
-      Directory_Offset : constant Natural := Natural (Virtual_Page / 1024);
-      Table_Offset     : constant Natural := Natural (Virtual_Page mod 1024);
-      Directory_Entry  : Page_Entry := Page_Directory (Directory_Offset);
-      New_Entry : Page_Entry;
+      pragma Unreferenced (Readable, Executable);
+      --  No page is execute-disabled until boot.s sets EFER.NXE: until
+      --  then, bit 63 of an entry is reserved, and setting it faults.
+
+      Address : constant Virtual_Address :=
+                  Virtual_Page_To_Address (Virtual_Page);
    begin
-      Rose.Boot.Console.Put ("Map_Page: ");
-      Rose.Boot.Console.Put
-        (Physical_Address (Virtual_Page));
-      Rose.Boot.Console.Put (" --> ");
-      Rose.Boot.Console.Put (Physical_Address (Physical_Page));
-      Rose.Boot.Console.New_Line;
-
-      Init_Page_Entry (New_Entry);
-      New_Entry.PFA      := Page_Frame_Address (Physical_Page);
-      New_Entry.Present  := Present;
-      New_Entry.Writable := Writable;
-      New_Entry.User     := User;
-
-      if not Allocated (Directory_Offset) then
-         --  no tables allocated for this region yet
-         --  create a new region around it
-         Rose.Boot.Console.Put ("Allocating new region for ");
-         Rose.Boot.Console.Put (Rose.Words.Word_32 (Directory_Offset));
-         Allocate_Page_Table_Block (Page_Table_Block_Start (Directory_Offset));
-         Directory_Entry := Page_Directory (Directory_Offset);
-         if not Directory_Entry.Present then
-            Rose.Kernel.Panic.Panic ("Cannot allocate physical page",
-                                     Physical_Page_To_Address (Physical_Page));
-         end if;
-
-      end if;
-
-      declare
-         Table_Address : constant System.Address :=
-           System'To_Address (Directory_Entry.PFA * 4);
-         Table         : Page_Table_Array;
-         for Table'Address use Table_Address;
-         pragma Import (Ada, Table);
-      begin
-         Show_Page_Entry (New_Entry);
-         Table (Table_Offset) := New_Entry;
-      end;
-
+      Set_Page_Entry
+        (Find_Entry (Frame_Address (Directory_Page), Address,
+                     Create => True),
+         Address, Physical_Page, Writable, User, Managed, Write_Tracked);
    end Map_Page;
 
-   ----------------------------
-   -- Page_Table_Block_Start --
-   ----------------------------
+   --------------------------
+   -- Mapped_Physical_Page --
+   --------------------------
 
-   function Page_Table_Block_Start (Dir_Offset : Natural)
-                                   return Natural
+   function Mapped_Physical_Page
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Rose.Addresses.Physical_Page_Address
+   is
+      Item : constant Page_Entry :=
+               User_Page_Entry (Directory_Page, Virtual_Page);
+   begin
+      return (if Item.Present then Item.PFA else 0);
+   end Mapped_Physical_Page;
+
+   ----------------------
+   -- Needs_Page_Table --
+   ----------------------
+
+   function Needs_Page_Table
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Boolean
    is
    begin
-      return Dir_Offset - Dir_Offset mod Page_Table_Block_Size;
-   end Page_Table_Block_Start;
+      --  A process has every table above its page tables from the start
+      --  (Init_User_Page_Directory), so a missing table is a page table.
+
+      return Find_Entry
+        (Frame_Address (Directory_Page),
+         Virtual_Page_To_Address (Virtual_Page),
+         Create => False) = System.Null_Address;
+   end Needs_Page_Table;
+
+   -------------------------
+   -- Report_Mapped_Pages --
+   -------------------------
+
+   procedure Report_Mapped_Pages
+     (Directory_Page : Rose.Addresses.Physical_Address)
+   is
+      procedure Report
+        (Address : Rose.Addresses.Virtual_Address;
+         Item    : in out Page_Entry);
+
+      ------------
+      -- Report --
+      ------------
+
+      procedure Report
+        (Address : Rose.Addresses.Virtual_Address;
+         Item    : in out Page_Entry)
+      is
+      begin
+         Rose.Boot.Console.Put ("   ");
+         Rose.Boot.Console.Put (Address);
+         Rose.Boot.Console.Put ("  ");
+         Show_Page_Entry (Item);
+      end Report;
+
+   begin
+      Rose.Boot.Console.Put ("directory page: ");
+      Rose.Boot.Console.Put (Directory_Page);
+      Rose.Boot.Console.New_Line;
+      Scan_User_Pages
+        (Physical_Address_To_Page (Directory_Page), Report'Access);
+   end Report_Mapped_Pages;
+
+   ---------------------
+   -- Scan_User_Pages --
+   ---------------------
+
+   procedure Scan_User_Pages
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Process        : not null access
+        procedure (Address : Rose.Addresses.Virtual_Address;
+                   Item    : in out Page_Entry))
+   is
+      Directory : Page_Table_Array
+        with Import, Address => Frame_Address (Directory_Page);
+   begin
+      for Top_Index in User_Top_Index loop
+         if Directory (Top_Index).Present then
+            declare
+               Pointer_Table : Page_Table_Array
+                 with Import,
+                 Address => Frame_Address (Directory (Top_Index).PFA);
+            begin
+               for Pointer_Index in Page_Entry_Index loop
+                  if Pointer_Table (Pointer_Index).Present then
+                     declare
+                        Directory_Table : Page_Table_Array
+                          with Import,
+                          Address =>
+                            Frame_Address
+                              (Pointer_Table (Pointer_Index).PFA);
+                     begin
+                        for Directory_Index in Page_Entry_Index loop
+                           if Directory_Table (Directory_Index).Present then
+                              declare
+                                 Base : constant Virtual_Address :=
+                                          Virtual_Address (Top_Index)
+                                          * 2 ** Level_Shift (4)
+                                          + Virtual_Address (Pointer_Index)
+                                          * 2 ** Level_Shift (3)
+                                          + Virtual_Address (Directory_Index)
+                                          * 2 ** Level_Shift (2);
+                                 Page_Table : Page_Table_Array
+                                   with Import,
+                                   Address =>
+                                     Frame_Address
+                                       (Directory_Table
+                                          (Directory_Index).PFA);
+                              begin
+                                 for Index in Page_Entry_Index loop
+                                    if Page_Table (Index).Present then
+                                       Process
+                                         (Base
+                                          + Virtual_Address (Index)
+                                          * Physical_Page_Bytes,
+                                          Page_Table (Index));
+                                    end if;
+                                 end loop;
+                              end;
+                           end if;
+                        end loop;
+                     end;
+                  end if;
+               end loop;
+            end;
+         end if;
+      end loop;
+   end Scan_User_Pages;
+
+   --------------------
+   -- Set_Page_Entry --
+   --------------------
+
+   procedure Set_Page_Entry
+     (Entry_Address  : System.Address;
+      Address        : Rose.Addresses.Virtual_Address;
+      Physical_Page  : Rose.Addresses.Physical_Page_Address;
+      Writable       : Boolean;
+      User           : Boolean;
+      Managed        : Boolean;
+      Write_Tracked  : Boolean)
+   is
+      Item : Page_Entry with Import, Address => Entry_Address;
+   begin
+      Count_Change;
+
+      Item := (PFA           => Physical_Page,
+               Present       => True,
+               Writable      => Writable,
+               User          => User,
+               Managed       => Managed,
+               Write_Tracked => Write_Tracked and then not Writable,
+               others        => <>);
+
+      if Log_Page_Table then
+         Rose.Boot.Console.Put ("Map_Page: ");
+         Rose.Boot.Console.Put (Address);
+         Rose.Boot.Console.Put (" --> ");
+         Show_Page_Entry (Item);
+      end if;
+
+      Invalidate_Page (Address);
+   end Set_Page_Entry;
 
    ---------------------
    -- Show_Page_Entry --
    ---------------------
 
    procedure Show_Page_Entry (Page : Page_Entry) is
-      use Rose.Words;
-      Bc : constant array (Boolean) of Character := ('0', '1');
-      W  : Word_32;
-      for W'Address use Page'Address;
-      pragma Import (Ada, W);
+      W : Rose.Words.Word_64
+        with Import, Address => Page'Address;
+
+      procedure Put_Flag (Value : Boolean;
+                          Name  : String);
+
+      --------------
+      -- Put_Flag --
+      --------------
+
+      procedure Put_Flag (Value : Boolean;
+                          Name  : String)
+      is
+      begin
+         Rose.Boot.Console.Put (if Value then Name else "-");
+      end Put_Flag;
+
    begin
-      Rose.Boot.Console.Put ("Page Entry: ");
       Rose.Boot.Console.Put (W);
-      Rose.Boot.Console.Put (" -- ");
-      Rose.Boot.Console.Put (Word_32 (Page.PFA) * 4096);
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Available_11));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Available_10));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Available_9));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Zero));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.L));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Dirty));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Accessed));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Cache_Disable));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Transparent_Write));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.User));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Writable));
-      Rose.Boot.Console.Put (":");
-      Rose.Boot.Console.Put (Bc (Page.Present));
+      Rose.Boot.Console.Put (": ");
+      Rose.Boot.Console.Put (Physical_Page_To_Address (Page.PFA));
+      Rose.Boot.Console.Put (" ");
+      Put_Flag (Page.Write_Tracked, "z");
+      Put_Flag (Page.Managed, "y");
+      Put_Flag (Page.Checkpoint_Read_Only, "r");
+      Put_Flag (Page.Global, "g");
+      Put_Flag (Page.Zero, "0");
+      Put_Flag (Page.Dirty, "d");
+      Put_Flag (Page.Accessed, "a");
+      Put_Flag (Page.Cache_Disable, "c");
+      Put_Flag (Page.Transparent_Write, "t");
+      Put_Flag (Page.User, "u");
+      Put_Flag (Page.Writable, "w");
+      Put_Flag (Page.Present, "p");
       Rose.Boot.Console.New_Line;
    end Show_Page_Entry;
+
+   -----------------
+   -- Table_Entry --
+   -----------------
+
+   function Table_Entry
+     (Frame : Rose.Addresses.Physical_Page_Address;
+      User  : Boolean)
+      return Page_Entry
+   is ((PFA      => Frame,
+        Present  => True,
+        Writable => True,
+        User     => User,
+        others   => <>));
+
+   ----------------
+   -- Unmap_Page --
+   ----------------
+
+   procedure Unmap_Page
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+   is
+      Address : constant Virtual_Address :=
+                  Virtual_Page_To_Address (Virtual_Page);
+      Addr    : constant System.Address :=
+                  Find_Entry
+                    (Frame_Address (Directory_Page), Address,
+                     Create => False);
+   begin
+      Count_Change;
+
+      if Addr /= System.Null_Address then
+         declare
+            Item : Page_Entry with Import, Address => Addr;
+         begin
+            Item := (others => <>);
+         end;
+         Invalidate_Page (Address);
+      end if;
+   end Unmap_Page;
+
+   ---------------------
+   -- User_Page_Entry --
+   ---------------------
+
+   function User_Page_Entry
+     (Directory_Page : Rose.Addresses.Physical_Page_Address;
+      Virtual_Page   : Rose.Addresses.Virtual_Page_Address)
+      return Page_Entry
+   is
+      Addr : constant System.Address :=
+               Find_Entry
+                 (Frame_Address (Directory_Page),
+                  Virtual_Page_To_Address (Virtual_Page),
+                  Create => False);
+   begin
+      if Addr = System.Null_Address then
+         return (others => <>);
+      end if;
+
+      declare
+         Item : constant Page_Entry with Import, Address => Addr;
+      begin
+         return Item;
+      end;
+   end User_Page_Entry;
 
 end Rose.Kernel.Page_Table;
