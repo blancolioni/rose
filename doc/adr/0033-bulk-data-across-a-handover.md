@@ -1,6 +1,6 @@
 # 33. Bulk data across a handover
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-12
 - **Related:** #885 (this decision), #824 (replacing a running process), #867 (`file` replaceable), #760 (no size limit for `file`), #881 (saved states), #879 (deferred calls in a handover), #246 and #305 (disk blocks on first write), [ADR 0003](0003-directories-files-and-users.md) (one process per file), [ADR 0014](0014-banks.md) (banks), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0028](0028-paging-to-the-log.md) (paging to the log), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process)
 

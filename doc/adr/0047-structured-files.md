@@ -1,6 +1,6 @@
 # 47. Structured files: a server for each kind
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-26, amended 2026-11-29 and 2026-11-30
 - **Amended by:** [ADR 0074](0074-zip-archives-as-a-file-kind.md): a kind may also be a directory, a recorded kind can be changed, and a file can be viewed as a kind
 - **Related:** #1147 (this decision), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed streams, IDL record types), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types, `or` lists), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0042](0042-configuration-as-a-tree.md) (configuration as a tree), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0048](0048-records-and-views.md) (records, views and lists), #140 (core stream interfaces and unit types), #731 (configuration server), #732 (`Rose.Configuration` library), #1155, #1156, #1157 (the follow-up work), #1226 (`Rose.Lists`), idle#113 (record types)

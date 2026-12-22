@@ -1,6 +1,6 @@
 # 62. Library roles: a library's installed files, for the commands that link it
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-08
 - **Related:** #1520 (this decision), #1521 to #1525 and blancolioni/idle#169 (its implementation), [ADR 0021](0021-privilege.md) (categories), [ADR 0029](0029-installed-capabilities.md) (what a command can reach is in its IDL), [ADR 0034](0034-interface-packages.md) (interface groups), [ADR 0040](0040-package-state.md) (package state, the null directory), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven), [ADR 0060](0060-package-caches.md) (`Package_Library` and `//state`)
 

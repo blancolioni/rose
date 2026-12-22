@@ -1,6 +1,6 @@
 # 74. Zip archives as a file kind
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 - **Amends:** [ADR 0047](0047-structured-files.md), sections 1 and open questions
 - **Related:** #1932 (this decision), #524 (transient processes), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0003](0003-directories-files-and-users.md) (a process for each file and directory), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (rights are types), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0047](0047-structured-files.md) (structured files, which this amends), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files and directories), idle#60 (operations fail by raising), [dcf-ada](https://github.com/blancolioni/dcf-ada) (the inflater)

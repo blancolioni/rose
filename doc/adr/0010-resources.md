@@ -1,6 +1,6 @@
 # 10. Resources: interfaces with a lifetime
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-10-28
 - **Related:** [ADR 0001](0001-capability-revocation.md) (capability revocation), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands), [ADR 0009](0009-files-open-readers.md) (files open readers), #389 (file readers), #390 (writers), #359 (finalization in the userland run-time system), blancolioni/idle#44 (the user target's servers)
 - **Amended by:** #725, where an interface that differs from another only by inheriting `Resource` is named `Releasable_` and the other one's name: `File_Reader` is renamed `Releasable_Reader` (section 1)

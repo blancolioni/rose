@@ -1,6 +1,6 @@
 # 63. Interpreters: programs that take lines, served to any front end
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-12
 - **Related:** #1554 (the terminal front end, which this decision rescoped), #1556 (cursor keys), #1557 (history), #791 (petal serves the interface), #1575 (script front end), #1576 (sessions), #1577 (`scheme`), #1578 (`leander`), #1579 (Ctrl-C), #1076 (`Interrupt`), #1037 (the `scheme` command), #1486 (the `leander` command), #1555 (replacing a running REPL), #525 (`User.First_Process`), #526 (the console supervisor), #142 (background jobs), #1347 (call size), #1720 (toolbar buttons, which amended it with section 8), #1716 (the display start script's buttons), #1715 (`sign-out`), [ADR 0058](0058-the-toolbar.md) (the toolbar), [ADR 0006](0006-signals.md) (signals), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file at the console), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0059](0059-scripted-layouts.md) (trellis's scripts, run by Raven)
 

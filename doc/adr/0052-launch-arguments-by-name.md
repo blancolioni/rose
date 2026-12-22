@@ -1,6 +1,6 @@
 # 52. Launch arguments by name
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-01
 - **Related:** #1324 (the implementation), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands, and the launch call), #234 (launch calls in parts), blancolioni/idle#2 (argument places), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0051](0051-display-configuration.md) (display configuration, which needs a new petal argument)
 

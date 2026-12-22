@@ -1,6 +1,6 @@
 # 55. Pipes: running a pipeline from a shell that waits for one call
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-02
 - **Related:** #341 (this decision), #1343 (views in a pipeline), #1066 (several processes in one kernel process), #1216 (typed roles), #1217 (the text adapter), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands), [ADR 0006](0006-signals.md) (signals), [ADR 0010](0010-resources.md) (resources), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file), [ADR 0013](0013-typed-streams.md) (typed streams), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0049](0049-text-renderings.md) (text renderings)
 

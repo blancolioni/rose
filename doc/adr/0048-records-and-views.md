@@ -1,6 +1,6 @@
 # 48. Records, views and generic operations
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-28
 - **Related:** [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed values with nominal interfaces, section 6), [ADR 0013](0013-typed-streams.md) (typed streams, sections 2, 5 and 6), [ADR 0031](0031-updating-an-installation.md) (interfaces are extended or retired, section 2), [ADR 0047](0047-structured-files.md) (flat, self-describing records, section 4), #140 (core stream interfaces and unit types), idle#113 (records), idle#114 (record versions), idle#115 (shared types), idle#117 (conformance), idle#118 (text renderings)
 

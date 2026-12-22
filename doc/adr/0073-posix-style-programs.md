@@ -1,6 +1,6 @@
 # 73. POSIX-style programs
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-20
 - **Related:** #1888 (the tracking issue), #1890 (this ADR), #1891 to #1896 (the pieces), #1889 (GCC on Rose), #524 (transient processes), #1622 (`Stop`), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands), [ADR 0006](0006-signals.md) (signals), [ADR 0009](0009-files-open-readers.md) (files open readers), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0026](0026-commands-commit-their-own-versions.md) (versions), [ADR 0029](0029-installed-capabilities.md) (installed caps), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0037](0037-ada-command-line.md) (`Ada.Command_Line`), [ADR 0045](0045-opening-files-by-name.md) (opening files by name), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0055](0055-pipes.md) (pipes), [ADR 0056](0056-ada-directories.md) (`Ada.Directories`)
 
