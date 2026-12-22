@@ -43,4 +43,11 @@ interface Checkpoints.Log_Reader is
    --  Read page Index, from 1 to Page_Count (Location), of the entry at
    --  Location.
 
+   function Newer_Log return Boolean;
+   --  True if the log on the device was written by a later release, in a
+   --  version of the log that this one can't read (#1953). The log then
+   --  lists no entries, and writes nothing to the device until it is
+   --  reset (Checkpoints.State), so that going back to an earlier
+   --  release leaves the later one's system as it was.
+
 end Checkpoints.Log_Reader;

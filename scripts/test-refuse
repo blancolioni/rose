@@ -1,6 +1,7 @@
 #!/bin/sh
 # Test that a boot set refuses a checkpoint written with interfaces it
-# doesn't have, under QEMU (#375).
+# doesn't have (#375), and a log that a later release wrote (#1953), under
+# QEMU.
 #
 #   scripts/test-refuse [ISO]
 #
@@ -20,9 +21,16 @@
 #      the checkpoint again;
 #   8. raises the level again, boots the erasing entry, and answers
 #      erase, which has to install a new system over the checkpoint;
-#   9. boots from the disk, which has to restore the new system.
+#   9. boots from the disk, which has to restore the new system;
+#  10. raises the version of the log's root with set-log-version.py, so
+#      that the log looks a later release's, and boots from the disk,
+#      which has to leave the log alone and refuse it;
+#  11. checks that the boot didn't change the disk;
+#  12. boots the erasing entry, and answers erase, which has to reset the
+#      log and install a new system;
+#  13. boots from the disk, which has to restore the new system.
 #
-# It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
+# It takes about a quarter of an hour, and needs $QEMU_SYSTEM, qemu-img and
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 
@@ -133,6 +141,45 @@ wait_for "login:" 200 \
     || fail "the boot disk did not restore the new system"
 screen | grep -q "$REFUSED" \
     && fail "the boot disk still has the old checkpoint"
+stop_qemu
+
+echo "Raising the version of the log, as a later release would write it"
+python3 "$HERE/set-log-version.py" "$DISK" --add 1 \
+    || fail "cannot change the log's version"
+before=$(sha256sum "$DISK" | cut -d' ' -f1)
+
+echo "Booting from the disk, which has to leave the later log alone"
+: > "$WORK/serial"
+start_qemu
+choose_last_entry
+wait_for "$REFUSED" 120 \
+    || fail "the boot disk did not refuse the later release's log"
+sleep 10
+screen > "$WORK/refused-screen.txt"
+grep -q "written by a later release" "$WORK/refused-screen.txt" \
+    || fail "the boot disk did not say that the log is a later release's"
+grep -q -e "creating new log" -e "restore: done" -e "login:" \
+    "$WORK/refused-screen.txt" \
+    && fail "the boot disk went on with the later release's log"
+stop_qemu
+
+after=$(sha256sum "$DISK" | cut -d' ' -f1)
+[ "$before" = "$after" ] || fail "the boot changed the later release's log"
+echo "The disk is unchanged"
+
+echo "Erasing the disk with the later release's log"
+boot_erase_entry erase
+wait_for_install 400 || fail "the install over the later log did not finish"
+sleep 15
+stop_qemu
+
+echo "Booting from the disk, which has to restore the new system"
+: > "$WORK/serial"
+start_qemu
+choose_last_entry
+wait_for "login:" 200 \
+    || fail "the boot disk did not restore the system installed over the" \
+         "later log"
 stop_qemu
 
 rm -rf "$WORK"
