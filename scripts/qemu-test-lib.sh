@@ -527,8 +527,8 @@ check_install () {
         echo "The network card's interrupt is vector ${card_irq:-none}, irq_probe's ${probe_irq:-none}"
         [ -n "$card_irq" ] && [ "$card_irq" = "$probe_irq" ] \
             || { echo "FAIL: irq_probe does not share the network card's interrupt line"; exit 1; }
-        grep -q "irq_probe: registered UHCI's interrupt" "$CONSOLE" \
-            || { echo "FAIL: irq_probe could not register the shared line"; exit 1; }
+        grep -q "irq_probe: 1 interrupt" "$CONSOLE" \
+            || { echo "FAIL: irq_probe was sent no interrupt on the shared line"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its

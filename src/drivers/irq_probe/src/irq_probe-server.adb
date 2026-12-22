@@ -48,8 +48,9 @@ package body Irq_Probe.Server is
    --  N without a leading space
 
    function Register return Boolean;
-   --  Register The_Interrupt for the controller's interrupt, and keep the
-   --  cap that acknowledges it. False if the kernel refuses.
+   --  Ask for The_Interrupt to be sent the controller's interrupt, and
+   --  keep the cap that the reply gives, to acknowledge it with. False if
+   --  the call fails or gives no cap.
 
    ----------------------
    -- Handle_Interrupt --
@@ -135,7 +136,6 @@ package body Irq_Probe.Server is
    --------------
 
    function Register return Boolean is
-      use type Rose.Capabilities.Capability;
       Params  : aliased Rose.Invocation.Invocation_Record;
       Handler : constant Rose.Capabilities.Capability :=
                   Rose.Server.Create_Endpoint
@@ -147,15 +147,14 @@ package body Irq_Probe.Server is
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
 
-      --  A refused request leaves its slot empty, and a call to the empty
-      --  slot comes back as it was sent, with the handler cap still in
-      --  it, so only the kernel's reply, with the acknowledge cap, says
-      --  that the interrupt is the probe's.
+      --  A reply with a cap says only that whatever is in Interrupt_Cap's
+      --  slot answered. If init refused the interrupt, a later cap has
+      --  moved into the slot, and may answer too (#1983). So the probe
+      --  claims nothing: the boot test takes the kernel's own log of the
+      --  handlers it added as the verdict.
 
       if not Params.Control.Flags (Rose.Invocation.Error)
-        and then Params.Control.Flags (Rose.Invocation.Reply)
         and then Params.Control.Flags (Rose.Invocation.Send_Caps)
-        and then Params.Caps (0) /= Handler
       then
          Ack_Cap := Params.Caps (0);
          return True;
@@ -194,7 +193,7 @@ package body Irq_Probe.Server is
       begin
          Rose.Interfaces.Devices.Pci_Device.Client.Open (PCI, PCI_Device_Cap);
          Put_Line
-           ("irq_probe: registered UHCI's interrupt, on line "
+           ("irq_probe: asked for UHCI's interrupt, on line "
             & Image (Rose.Interfaces.Devices.Pci_Device.Client
                      .Interrupt_Line (PCI)));
       end;

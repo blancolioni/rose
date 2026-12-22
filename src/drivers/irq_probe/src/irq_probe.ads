@@ -21,6 +21,9 @@ package Irq_Probe is
    Console_Writer_Cap  : constant Rose.Capabilities.Capability := 5;
    --  The persistent console, which the installer gives after the
    --  driver's own caps (Requires_Console). A request that init refuses
-   --  leaves its slot empty: without a controller, slots 3 and 4 are.
+   --  adds no cap, so the caps after it move down (#1983): without a
+   --  controller, init refuses both requests, the console is cap 3, and
+   --  this slot is empty. The probe can't tell from its own caps which
+   --  request was refused, so the boot test reads the kernel's log.
 
 end Irq_Probe;
