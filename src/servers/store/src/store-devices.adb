@@ -1526,6 +1526,14 @@ package body Store.Devices is
       Item := (others => <>);
    end Free_Dependent;
 
+   procedure Get_Pages
+     (Region_Index : Positive;
+      Page         : Rose.Objects.Object_Id;
+      Data         : out System.Storage_Elements.Storage_Array);
+   --  Get for a Data of more than a page: Data'Length / page size pages
+   --  from Page on, with each run of pages that are next to each other on
+   --  one device read in one request (#1835).
+
    ---------
    -- Get --
    ---------
@@ -1537,6 +1545,13 @@ package body Store.Devices is
    is
       Region_Index : constant Natural := Region_Slot (Id);
    begin
+      if Data'Length > Rose.Limits.Page_Size
+        and then Region_Index in 1 .. Region_Count
+      then
+         Get_Pages (Region_Index, Page, Data);
+         return;
+      end if;
+
       if Region_Index not in 1 .. Region_Count
         or else Page < Regions (Region_Index).Base
         or else Page >= Regions (Region_Index).Bound
@@ -1579,23 +1594,21 @@ package body Store.Devices is
    ---------------
 
    procedure Get_Pages
-     (Id    : in     Rose.Objects.Capability_Identifier;
-      Page  : in     Rose.Objects.Object_Id;
-      Count : in     Natural;
-      Data  :    out System.Storage_Elements.Storage_Array)
+     (Region_Index : Positive;
+      Page         : Rose.Objects.Object_Id;
+      Data         : out System.Storage_Elements.Storage_Array)
    is
       use System.Storage_Elements;
-      Region_Index : constant Natural := Region_Slot (Id);
       Page_Bytes   : constant Storage_Count := Rose.Limits.Page_Size;
+      Count        : constant Natural := Natural (Data'Length / Page_Bytes);
    begin
-      if Region_Index not in 1 .. Region_Count
-        or else Count not in 1 .. Max_Get_Pages
-        or else Data'Length < Storage_Count (Count) * Page_Bytes
+      if Count > Max_Get_Pages
+        or else Data'Length mod Page_Bytes /= 0
         or else Page < Regions (Region_Index).Base
         or else Page + Rose.Objects.Object_Id (Count)
                   > Regions (Region_Index).Bound
       then
-         Rose.Console_IO.Put ("store: get pages: invalid region/pages: ");
+         Rose.Console_IO.Put ("store: get: invalid region/pages: ");
          Rose.Console_IO.Put (Region_Index);
          Rose.Console_IO.Put ("/");
          Rose.Console_IO.Put (Page);
@@ -1617,7 +1630,7 @@ package body Store.Devices is
                        Locations (I), Success);
             if not Success then
                Rose.Console_IO.Put_Line
-                 ("store: get pages: no space to read the block map");
+                 ("store: get: no space to read the block map");
             end if;
          end loop;
 

@@ -3,7 +3,7 @@
 - **Status:** Proposed
 - **Date:** 2026-12-22
 - **Amends:** [ADR 0031](0031-updating-an-installation.md), sections 2 and 7 (what a release may add, and the bridge)
-- **Related:** #1982 (this decision), #1984 (`Get_Pages` moves out of `Storage.Region_Access`), #1953 (the bridge from 0.5.N), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
+- **Related:** #1982 (this decision), #1984 (`Get_Pages` folds into `Get`, and positions are checked), #1953 (the bridge from 0.5.N), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
 
 ## Context
 
@@ -72,7 +72,7 @@ Binding by id is only as reliable as the ids. A new parameter, or a changed one,
 
 ### 5. What a release may add, until positions are gone
 
-While old clients open interfaces by position, the positions they know must stay. A release may add an operation only to an interface with no children, or in a new interface that descends from the one it extends, which the client binds instead, as ADR 0032 section 6 describes. Adding to a parent with children waits until no client that can still be running opens it by position (section 6). #1984 does this for `Get_Pages`: it moves to a new interface that descends from `Storage.Region_Access`, so that 0.5's programs open `Storage.Region` at the positions they know.
+While old clients open interfaces by position, the positions they know must stay. A release may add an operation only to an interface with no children, or in a new interface that descends from the one it extends, which the client binds instead, as ADR 0032 section 6 describes. Adding to a parent with children waits until no client that can still be running opens it by position (section 6). #1984 put `Storage.Region` back at 0.5's positions. A new interface for `Get_Pages` would not have been enough, since mem is handed plain `Region_Access` caps by elf, restore and `Rose.Shared_Regions`, so `Get_Pages` became a `Get` of more than a page instead. `scripts/check-interface-positions` fails the build when an operation of the release that the series updates from has moved.
 
 ### 6. Taking out the positional request
 
@@ -118,7 +118,7 @@ So:
 
 ## Steps
 
-1. #1984: `Get_Pages` moves to an interface of its own, so that `Storage.Region` has 0.5's positions again (section 5).
+1. #1984: `Get_Pages` folds into `Get`, so that `Storage.Region` has 0.5's positions again, and the build checks every position against the release that the series updates from (section 5).
 2. Kernel: the member sets in the endpoint table, the operation that declares them, binding on the meta cap, and kernel table version 18, with `restore` reading 16 and 17.
 3. idle: generated servers declare each interface's members when they register its endpoints; generated clients bind, with the positional fallback, and a function to ask whether an operation is there. The table of every interface's members for `restore`.
 4. `restore`: declares members for restored processes from that table (section 2).

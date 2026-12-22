@@ -207,7 +207,7 @@ package Mem.Processes is
 
    Max_Read_Ahead : constant := 16;
    --  The most pages that Initialize_Pages reads at once: 64 KiB, the
-   --  most that Storage.Region_Access.Get_Pages gives (#1835).
+   --  most that one Storage.Region_Access.Get gives (#1835).
 
    Read_Ahead_Pages : constant := 4;
    --  How many pages a fault reads, its own included, when the pages
@@ -237,10 +237,11 @@ package Mem.Processes is
       Virtual_Page   : Rose.Addresses.Virtual_Page_Address;
       Read           : out Natural);
    --  Fill Physical_Pages with the pages of Process from Virtual_Page on,
-   --  in its persistent read-only segment, with one Get_Pages from the
-   --  segment's region (#1835). There are at most Read_Ahead_Limit of
-   --  them. Read is how many were filled: all of them, or, if the store
-   --  refused the request, only the first, read with Get.
+   --  in its persistent read-only segment, with one Get of that many
+   --  pages from the segment's region (#1835). There are at most
+   --  Read_Ahead_Limit of them. Read is how many were filled: all of
+   --  them, or, if the store refused the request, only the first, read
+   --  with a Get of one page.
 
    procedure Add_Segment
      (Process       : Process_Id;
