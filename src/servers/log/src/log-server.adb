@@ -71,6 +71,10 @@ package body Log.Server is
    Log_Server   : Rose.Server.Server_Context;
 
    Active             : Boolean := False;
+   Newer              : Boolean := False;
+   --  Set at start when a root on the device is a later release's, with
+   --  a version above Log_Version (#1953). The log then writes nothing,
+   --  and doesn't start, until the log is reset.
    Writing            : Boolean := False;
    Entry_Failed       : Boolean := False;
    --  Set when a write to the disk fails.  log can't tell which of the
@@ -450,6 +454,19 @@ package body Log.Server is
    --  free.
 
    function Valid_Root (Root : Log.Header.Log_Root_Type) return Boolean;
+
+   function Newer_Log
+     (Id : Rose.Objects.Capability_Identifier)
+      return Boolean;
+   --  Log_Reader.Newer_Log.
+
+   procedure Reset_Log
+     (Id : in Rose.Objects.Capability_Identifier);
+   --  Checkpoints.State.Reset: reset the log, and start it if a newer
+   --  log had kept it from starting.
+
+   procedure Start_Log;
+   --  Open the first entry, and give the kernel the log's caps.
    --  True if Root is a root of this version whose checksum is right.
 
    procedure Write
@@ -550,25 +567,17 @@ package body Log.Server is
          if Last_Log_Device = 1 then
 
             Load_Log;
-            if not Active then
-               Rose.Console_IO.Put_Line ("log: creating new log");
-               Reset (Id);
+            if Newer then
+               Rose.Console_IO.Put_Line
+                 ("log: the log on this device was written by a later "
+                  & "release; it is left as it is");
+            else
+               if not Active then
+                  Rose.Console_IO.Put_Line ("log: creating new log");
+                  Reset (Id);
+               end if;
+               Start_Log;
             end if;
-
-            Active := True;
-            Open_Entry;
-
-            declare
-               use Rose.Interfaces.Checkpoints.Kernel_Log.Server;
-               Params : aliased Rose.Invocation.Invocation_Record;
-            begin
-               Rose.System_Calls.Initialize_Send
-                 (Params, Start_Log_Cap);
-               Rose.System_Calls.Send_Cap (Params, Get_Create_Cap);
-               Rose.System_Calls.Send_Cap (Params, Get_Append_Cap);
-               Rose.System_Calls.Send_Cap (Params, Get_Commit_Cap);
-               Rose.System_Calls.Invoke_Capability (Params);
-            end;
 
          end if;
 
@@ -1176,7 +1185,7 @@ package body Log.Server is
 
       Rose.Interfaces.Checkpoints.State.Server.Attach_Interface
         (Server_Context => Log_Server,
-         Reset          => Reset'Access);
+         Reset          => Reset_Log'Access);
 
       Rose.Interfaces.Checkpoints.Log_Reader.Server.Attach_Interface
         (Server_Context => Log_Server,
@@ -1186,7 +1195,8 @@ package body Log.Server is
          Next_Entry     => Next_Entry'Access,
          Page_Count     => Page_Count'Access,
          Find_Tables    => Find_Tables'Access,
-         Read_Page      => Read_Page'Access);
+         Read_Page      => Read_Page'Access,
+         Newer_Log      => Newer_Log'Access);
 
       Rose.Interfaces.Checkpoints.Page_Log.Server.Attach_Interface
         (Server_Context  => Log_Server,
@@ -1676,9 +1686,20 @@ package body Log.Server is
       for Index in Root_Index loop
          Read (Log_Location_Id (Index), Roots (Index)'Address, Success);
          Valid (Index) := Success and then Valid_Root (Roots (Index));
+
+         --  A later release's root keeps the magic and the version where
+         --  they are, whatever else changes, so its checksum isn't
+         --  checked: a later root could be laid out differently.
+
+         if Success
+           and then Roots (Index).Magic = Log.Header.Root_Magic
+           and then Roots (Index).Version > Log_Version
+         then
+            Newer := True;
+         end if;
       end loop;
 
-      if not Valid (0) and then not Valid (1) then
+      if Newer or else (not Valid (0) and then not Valid (1)) then
          return;
       end if;
 
@@ -1797,6 +1818,19 @@ package body Log.Server is
 
       return 0;
    end Locate;
+
+   ---------------
+   -- Newer_Log --
+   ---------------
+
+   function Newer_Log
+     (Id : Rose.Objects.Capability_Identifier)
+      return Boolean
+   is
+      pragma Unreferenced (Id);
+   begin
+      return Newer;
+   end Newer_Log;
 
    ----------------
    -- Next_Entry --
@@ -1944,6 +1978,12 @@ package body Log.Server is
       Device_Index : Log_Device_Count := 0;
    begin
       Success := False;
+
+      --  Nothing is written over a later release's log (#1953).
+
+      if Operation = Write and then Newer then
+         return;
+      end if;
 
       for Index in 1 .. Last_Log_Device loop
          if Location >= Log_Devices (Index).First_Location
@@ -2328,6 +2368,24 @@ package body Log.Server is
       end if;
    end Reset;
 
+   ---------------
+   -- Reset_Log --
+   ---------------
+
+   procedure Reset_Log
+     (Id : in Rose.Objects.Capability_Identifier)
+   is
+      Was_Newer : constant Boolean := Newer;
+   begin
+      Newer := False;
+      Reset (Id);
+      if Was_Newer and then Last_Log_Device > 0 then
+         Rose.Console_IO.Put_Line
+           ("log: the later release's log is reset; starting a new log");
+         Start_Log;
+      end if;
+   end Reset_Log;
+
    ----------------------
    -- Segment_Location --
    ----------------------
@@ -2375,6 +2433,28 @@ package body Log.Server is
          end if;
       end loop;
    end Segment_Of;
+
+   ---------------
+   -- Start_Log --
+   ---------------
+
+   procedure Start_Log is
+   begin
+      Active := True;
+      Open_Entry;
+
+      declare
+         use Rose.Interfaces.Checkpoints.Kernel_Log.Server;
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Params, Start_Log_Cap);
+         Rose.System_Calls.Send_Cap (Params, Get_Create_Cap);
+         Rose.System_Calls.Send_Cap (Params, Get_Append_Cap);
+         Rose.System_Calls.Send_Cap (Params, Get_Commit_Cap);
+         Rose.System_Calls.Invoke_Capability (Params);
+      end;
+   end Start_Log;
 
    -------------------
    -- Start_Segment --
