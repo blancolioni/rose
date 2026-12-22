@@ -23,6 +23,13 @@ package Petal.Session is
    --  a name that isn't in the table, and a ":" before the first "/" (a
    --  scheme) are errors, which Path_Error describes.
 
+   --  A file whose kind is an archive, such as Archives.Zip_Archive, is a
+   --  directory as well as a file (ADR 0074, section 1): a path goes into
+   --  it, and it can be the current directory. Petal knows it by the kind
+   --  that its directory records, never by its name. Everything in it is
+   --  read-only, so it is granted only as a Directory, and nothing in it
+   --  can be written: Path_Error says "'path' is read-only".
+
    --  Petal also has a table of schemes (ADR 0057, section 1), whose caps
    --  resolve a whole word, scheme included, to something to read. A word
    --  with a scheme in the table is accepted only where something is
@@ -229,8 +236,14 @@ package Petal.Session is
    --  A grant of the current directory, narrowed to View as Find_Grant
    --  narrows one, for an in Directory argument that is not given, or a
    --  command's current-directory role (ADR 0045, section 2). Found is
-   --  False if there is no current directory, or View is Writable_View
-   --  and the current directory is fixed, as in system.
+   --  False, with Path_Error saying why, if there is no current
+   --  directory, or View is Writable_View and the current directory is
+   --  fixed, as in system, or View is wider than Read_Only_View and the
+   --  current directory is in an archive, which is read-only.
+
+   function Current_Directory_Is_Read_Only return Boolean;
+   --  True if the current directory is an archive, or in one, and so is
+   --  read-only (ADR 0074, section 3).
 
    procedure Change_Directory (Path : String);
    --  Make the directory at Path the current directory. If there is no

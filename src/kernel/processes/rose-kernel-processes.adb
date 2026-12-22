@@ -110,7 +110,47 @@ package body Rose.Kernel.Processes is
    procedure Abandon_Call (Pid : Process_Id);
    --  Pid is ending: hold the slots of any server that maps the buffer of
    --  its call, so that the server's late write lands in its own page,
-   --  not in frames that mem frees (#1076).
+   --  not in frames that mem frees (#1076). Its open calls' slots are
+   --  held too (#1068).
+
+   function Sending_Slot (Pid : Process_Id) return Open_Call_Index
+   with Pre => Entry_Of (Pid).Flags (Sending_Open_Call);
+   --  The slot of the open call that Pid is sending.
+
+   procedure Open_Call_Sent (Pid : Process_Id)
+   with Pre => Entry_Of (Pid).Flags (Sending_Open_Call);
+   --  The receiver has Pid's open call: it is Open, and Pid goes on, with
+   --  the call number in its invocation's Identifier.
+
+   function Open_Caller
+     (Pid    : Process_Id;
+      Layout : Rose.Capabilities.Layout.Capability_Layout)
+      return Process_Id;
+   --  The caller whose open call the reply cap Layout, held by Pid,
+   --  answers, or null if it answers none.
+
+   procedure Fail_Open_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number;
+      Error  : Rose.Invocation.Invocation_Error;
+      Notify : Boolean := True);
+   --  End the open call Number of Pid with Error, held as its reply. If
+   --  Notify, a process that is receiving on every endpoint gets it now.
+
+   function Is_Receiving_Any (Pid : Process_Id) return Boolean;
+   --  Whether Pid is blocked in a receive on every endpoint.
+
+   procedure Make_Reply
+     (From_Process_Id : Process_Id;
+      To_Process_Id   : Process_Id;
+      Params          : Rose.Invocation.Invocation_Record;
+      Wants_Caps      : Boolean;
+      Last_Wanted     : Rose.Invocation.Capability_Index;
+      Reply           : out Rose.Invocation.Invocation_Record);
+   --  The reply that From_Process_Id sends with Params, as To_Process_Id
+   --  is to get it: the caps it sends move to To_Process_Id, at most
+   --  those it asked for. If To_Process_Id has no room for them, Reply,
+   --  and the server's own record, say Out_Of_Capabilities.
 
    procedure Count_Page_Fault (Pid : Process_Id);
    --  Pid has a page fault: count it, for the system and for Pid.
@@ -300,8 +340,32 @@ package body Rose.Kernel.Processes is
    procedure Abandon_Call (Pid : Process_Id) is
    begin
 
-      --  A caller has one call at a time, so every slot that names it is
-      --  this call's.
+      --  Each open call's slots are held for its own number, before the
+      --  rest, which are its one other call's (#1068).
+
+      for Call of Entry_Of (Pid).Open_Calls loop
+         if Call.State = Open then
+            for Server in 1 .. Last_Pid loop
+               if Server /= Pid
+                 and then Entry_Of (Server).State not in Available | Killed
+               then
+                  Hold_Invocation_Buffer (Server, Pid, Call.Number);
+               end if;
+            end loop;
+         end if;
+      end loop;
+
+      --  Their replies go nowhere now: a late one is dropped, as for a
+      --  call that the process waited on.
+
+      for Call of Entry_Of (Pid).Open_Calls loop
+         if Call.State = Open then
+            Call.State := Free;
+         end if;
+      end loop;
+
+      --  A caller has one call at a time besides its open calls, so every
+      --  other slot that names it is this call's.
 
       for Server in 1 .. Last_Pid loop
          if Server /= Pid
@@ -527,6 +591,19 @@ package body Rose.Kernel.Processes is
 
       return Current_Activity (Mem_Process) = Receiving;
    end Can_Send_To_Memory;
+
+   ----------------------
+   -- Cancel_Open_Call --
+   ----------------------
+
+   procedure Cancel_Open_Call (Pid : Process_Id) is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if P.Flags (Sending_Open_Call) then
+         P.Open_Calls (Sending_Slot (Pid)).State := Free;
+         P.Flags (Sending_Open_Call) := False;
+      end if;
+   end Cancel_Open_Call;
 
    ----------------
    -- Cap_Layout --
@@ -1002,6 +1079,13 @@ package body Rose.Kernel.Processes is
       Proc.Lent_Buffer_Pages := 0;
       Proc.Pinned_Pages := 0;
 
+      for Call of Proc.Open_Calls loop
+         Call.State := Free;
+         Call.Lent_Pages := 0;
+         Call.Pinned_Pages := 0;
+      end loop;
+      Proc.Reply_Order := 0;
+
       --  Its page tables come later, as mem maps its pages, and the heap
       --  keeps them for it until then (#1546). A restored process takes
       --  them again too.
@@ -1292,9 +1376,33 @@ package body Rose.Kernel.Processes is
                           and then Entry_Of (Server).State
                             not in Available | Killed
                         then
-                           Unmap_Invocation_Buffer (Server, Caller);
+                           Unmap_Invocation_Buffer
+                             (Server, Caller,
+                              Rose.Capabilities.Layout.Call_Of (Layout));
                         end if;
                      end loop;
+                  end if;
+               end;
+
+               --  An open call fails the same way, and its reply says so
+               --  (#1068).
+
+               declare
+                  Caller : constant Process_Id :=
+                    Open_Caller (Pid, Layout);
+                  Number : constant Rose.Objects.Call_Number :=
+                    Rose.Capabilities.Layout.Call_Of (Layout);
+               begin
+                  if Caller /= Null_Process_Id then
+                     for Server in 1 .. Last_Pid loop
+                        if Server /= Caller
+                          and then Entry_Of (Server).State
+                            not in Available | Killed
+                        then
+                           Unmap_Invocation_Buffer (Server, Caller, Number);
+                        end if;
+                     end loop;
+                     Fail_Open_Call (Caller, Number, Rose.Invocation.Closed);
                   end if;
                end;
             end if;
@@ -1478,6 +1586,42 @@ package body Rose.Kernel.Processes is
          Heap_Request_Pending := True;
       end if;
    end Expand_Heap;
+
+   --------------------
+   -- Fail_Open_Call --
+   --------------------
+
+   procedure Fail_Open_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number;
+      Error  : Rose.Invocation.Invocation_Error;
+      Notify : Boolean := True)
+   is
+      use type Rose.Objects.Call_Number;
+      use type Rose.Words.Word_32;
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      for Call of P.Open_Calls loop
+         if Call.State = Open and then Call.Number = Number then
+            Call.Reply := (others => <>);
+            Call.Reply.Control.Flags :=
+              (Rose.Invocation.Error => True,
+               Rose.Invocation.Reply => True,
+               others                => False);
+            Call.Reply.Control.Error := Error;
+            Call.Lent_Pages := 0;
+            Call.Pinned_Pages := 0;
+            Call.State := Replied;
+            P.Reply_Order := P.Reply_Order + 1;
+            Call.Order := P.Reply_Order;
+
+            if Notify and then Is_Receiving_Any (Pid) then
+               Send_Held_Reply (Pid);
+            end if;
+            return;
+         end if;
+      end loop;
+   end Fail_Open_Call;
 
    ----------------
    -- Fault_Call --
@@ -1948,6 +2092,32 @@ package body Rose.Kernel.Processes is
         and then Checked.Changes = Rose.Kernel.Page_Table.Changes;
    end Has_Checked_Record;
 
+   ------------------------
+   -- Has_Free_Open_Call --
+   ------------------------
+
+   function Has_Free_Open_Call (Pid : Process_Id) return Boolean is
+   begin
+      return (for some Call of Entry_Of (Pid).Open_Calls =>
+                Call.State = Free);
+   end Has_Free_Open_Call;
+
+   --------------------
+   -- Has_Held_Reply --
+   --------------------
+
+   function Has_Held_Reply
+     (Pid      : Process_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Boolean
+   is
+      use type Rose.Objects.Endpoint_Index;
+   begin
+      return Endpoint = 0
+        and then (for some Call of Entry_Of (Pid).Open_Calls =>
+                    Call.State = Replied);
+   end Has_Held_Reply;
+
    -----------------------
    -- Has_Pending_Fault --
    -----------------------
@@ -2195,10 +2365,15 @@ package body Rose.Kernel.Processes is
       Caller : Process_Id;
       Number : Rose.Objects.Call_Number)
    is
-      S : Kernel_Process_Entry renames Entry_Of (Server).all;
+      use type Rose.Objects.Call_Number;
+      S        : Kernel_Process_Entry renames Entry_Of (Server).all;
+      For_Open : constant Boolean := Is_Open_Call (Caller, Number);
    begin
       for Rec of S.Shared_Pages loop
-         if Rec.Pid = Caller and then not Rec.Held then
+         if Rec.Pid = Caller and then not Rec.Held
+           and then (if For_Open then Rec.Call = Number
+                     else not Is_Open_Call (Caller, Rec.Call))
+         then
             Restore_Slot (Server, Rec.Page);
             Rec.Held := True;
             Rec.Call := Number;
@@ -2222,6 +2397,36 @@ package body Rose.Kernel.Processes is
       Handover_Of (Mem_Process).Caller := Caller;
       Memory_Held := True;
    end Hold_Memory;
+
+   ----------------
+   -- Hold_Reply --
+   ----------------
+
+   procedure Hold_Reply
+     (From_Process_Id : Process_Id;
+      To_Process_Id   : Process_Id;
+      Number          : Rose.Objects.Call_Number;
+      Params          : Rose.Invocation.Invocation_Record)
+   is
+      use type Rose.Objects.Call_Number;
+      use type Rose.Words.Word_32;
+      To : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
+   begin
+      for Call of To.Open_Calls loop
+         if Call.State = Open and then Call.Number = Number then
+            Make_Reply (From_Process_Id, To_Process_Id, Params,
+                        Call.Wants_Caps, Call.Last_Wanted, Call.Reply);
+            Call.State := Replied;
+            To.Reply_Order := To.Reply_Order + 1;
+            Call.Order := To.Reply_Order;
+
+            if Is_Receiving_Any (To_Process_Id) then
+               Send_Held_Reply (To_Process_Id);
+            end if;
+            return;
+         end if;
+      end loop;
+   end Hold_Reply;
 
    -------------------
    -- Ignore_Signal --
@@ -2261,6 +2466,28 @@ package body Rose.Kernel.Processes is
       use type Rose.Objects.Endpoint_Index;
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
+
+      --  Interrupt cancels every open call that a server has, whatever
+      --  the process is doing (ADR 0006, section 4; #1068). Each server's
+      --  slots for it are held, as for a call that the process waits on,
+      --  and each call's reply is Interrupted, received at the process's
+      --  next receive. One that it is still sending is a call that it
+      --  waits on, below.
+
+      for Call of P.Open_Calls loop
+         if Call.State = Open then
+            for Server in 1 .. Last_Pid loop
+               if Server /= Pid
+                 and then Entry_Of (Server).State not in Available | Killed
+               then
+                  Hold_Invocation_Buffer (Server, Pid, Call.Number);
+               end if;
+            end loop;
+            Fail_Open_Call
+              (Pid, Call.Number, Rose.Invocation.Interrupted,
+               Notify => False);
+         end if;
+      end loop;
 
       --  A process that sends itself Interrupt is in an invocation of
       --  its own, and one that isn't blocked is running or ready to run.
@@ -2467,6 +2694,21 @@ package body Rose.Kernel.Processes is
                   or else Caller /= Handover_Of (Pid).Caller);
    end Is_Held;
 
+   ------------------
+   -- Is_Open_Call --
+   ------------------
+
+   function Is_Open_Call
+     (Pid    : Process_Id;
+      Number : Rose.Objects.Call_Number)
+      return Boolean
+   is
+      use type Rose.Objects.Call_Number;
+   begin
+      return (for some Call of Entry_Of (Pid).Open_Calls =>
+                Call.State = Open and then Call.Number = Number);
+   end Is_Open_Call;
+
    --------------------
    -- Is_Pinned_Page --
    --------------------
@@ -2477,12 +2719,49 @@ package body Rose.Kernel.Processes is
       return Boolean
    is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+
+      function In_Range
+        (First : Rose.Addresses.Virtual_Page_Address;
+         Count : Natural)
+         return Boolean
+      is (Count > 0
+          and then Virtual_Page >= First
+          and then Virtual_Page - First
+                     < Rose.Addresses.Virtual_Page_Address (Count));
+
    begin
-      return P.Pinned_Pages > 0
-        and then Virtual_Page >= P.Pinned_Page
-        and then Virtual_Page - P.Pinned_Page
-                   < Rose.Addresses.Virtual_Page_Address (P.Pinned_Pages);
+      if In_Range (P.Pinned_Page, P.Pinned_Pages) then
+         return True;
+      end if;
+
+      --  An open call's buffer is pinned until its reply (#1068).
+
+      for Call of P.Open_Calls loop
+         if Call.State in Sending | Open
+           and then In_Range (Call.Pinned_Page, Call.Pinned_Pages)
+         then
+            return True;
+         end if;
+      end loop;
+
+      return False;
    end Is_Pinned_Page;
+
+   ----------------------
+   -- Is_Receiving_Any --
+   ----------------------
+
+   function Is_Receiving_Any (Pid : Process_Id) return Boolean is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if P.State /= Blocked
+        or else Current_Activity (Pid) /= Receiving
+      then
+         return False;
+      end if;
+
+      return P.Flags (Receive_Any) or else Is_Blocked_On_Endpoint (Pid, 0);
+   end Is_Receiving_Any;
 
    ----------------------------
    -- Is_Repeated_Single_Use --
@@ -2523,6 +2802,15 @@ package body Rose.Kernel.Processes is
    begin
       return Handover_Of (Pid).Retired;
    end Is_Retired;
+
+   --------------------------
+   -- Is_Sending_Open_Call --
+   --------------------------
+
+   function Is_Sending_Open_Call (Pid : Process_Id) return Boolean is
+   begin
+      return Entry_Of (Pid).Flags (Sending_Open_Call);
+   end Is_Sending_Open_Call;
 
    ------------------
    -- Is_User_Page --
@@ -2766,6 +3054,111 @@ package body Rose.Kernel.Processes is
            (P.Caps, Page, Rose.Kernel.Heap.Page_Address (Frame));
       end;
    end Load_Cap_Page;
+
+   ----------------
+   -- Make_Reply --
+   ----------------
+
+   procedure Make_Reply
+     (From_Process_Id : Process_Id;
+      To_Process_Id   : Process_Id;
+      Params          : Rose.Invocation.Invocation_Record;
+      Wants_Caps      : Boolean;
+      Last_Wanted     : Rose.Invocation.Capability_Index;
+      Reply           : out Rose.Invocation.Invocation_Record)
+   is
+      use Rose.Capabilities;
+      use Rose.Invocation;
+      From : Kernel_Process_Entry renames Entry_Of (From_Process_Id).all;
+   begin
+      Reply := Params;
+
+      begin
+         if Params.Control.Flags (Send_Caps) then
+            if not Wants_Caps then
+               Reply.Control.Flags (Send_Caps) := False;
+               Reply.Control.Last_Sent_Cap := 0;
+            elsif Params.Control.Last_Sent_Cap > Last_Wanted then
+               Reply.Control.Last_Sent_Cap := Last_Wanted;
+            end if;
+         end if;
+      end;
+
+      --  The reply is the server's record, so its Reply_Cap, Endpoint
+      --  and Identifier are the server's, about the call it received.
+      --  They mean nothing to the caller (#892). Nor do the cap numbers
+      --  it sent, which are replaced below by the caller's own.
+
+      Reply.Reply_Cap := Null_Capability;
+      Reply.Endpoint := 0;
+      Reply.Identifier := 0;
+      Reply.Caps := (others => Null_Capability);
+
+      if Reply.Control.Flags (Send_Caps) then
+         for Cap_Index in 0 .. Reply.Control.Last_Sent_Cap loop
+            if Params.Caps (Cap_Index) /= Null_Capability
+              and then Has_Cap (From_Process_Id, Params.Caps (Cap_Index))
+              and then not Is_Repeated_Single_Use
+                (From_Process_Id, Params, Cap_Index)
+            then
+               declare
+                  From_Cap : constant Capability := Params.Caps (Cap_Index);
+                  New_Cap  : constant Capability := Create_Cap (To_Process_Id);
+               begin
+                  if New_Cap = Null_Capability then
+                     if Cap_Index > 0 then
+                        for Deleted_Cap_Index in 0 .. Cap_Index - 1 loop
+                           Delete_Cap
+                             (To_Process_Id,
+                              Reply.Caps (Deleted_Cap_Index));
+                        end loop;
+                     end if;
+
+                     Rose.Boot.Console.Put ("warning: process ");
+                     Debug.Put (To_Process_Id);
+                     Rose.Boot.Console.Put (": out of capabilities");
+                     Rose.Boot.Console.New_Line;
+
+                     --  The caller's call fails, and it runs again with
+                     --  the error. Left blocked, and no longer waiting for
+                     --  the reply, it would take its next message as the
+                     --  reply (#913). The server keeps its caps, and is
+                     --  told too.
+
+                     Reply.Caps := (others => Null_Capability);
+                     Rose.Invocation.Set_Error
+                       (Params => Reply,
+                        Error  => Rose.Invocation.Out_Of_Capabilities);
+
+                     Rose.Invocation.Set_Error
+                       (Params => From.Current_Params,
+                        Error  => Rose.Invocation.Out_Of_Capabilities);
+                     return;
+                  end if;
+
+                  Set_Cap (To_Process_Id, New_Cap,
+                           Cap_Layout (From_Process_Id, From_Cap));
+                  Reply.Caps (Cap_Index) := New_Cap;
+               end;
+            else
+
+               --  Nothing that the sender holds, so nothing arrives, and
+               --  not the number that it named, which is another process's
+               --  capability here.
+
+               Reply.Caps (Cap_Index) := Null_Capability;
+            end if;
+         end loop;
+      end if;
+
+      --  A single-use cap that the server sent leaves it, whether or not
+      --  the caller asked for it.
+
+      if Params.Control.Flags (Send_Caps) then
+         Move_Single_Use_Caps (From_Process_Id, Params);
+      end if;
+
+   end Make_Reply;
 
    --------------
    -- Map_Page --
@@ -3056,6 +3449,50 @@ package body Rose.Kernel.Processes is
       end loop;
       return Rose.Capabilities.Null_Capability;
    end Next_Cap;
+
+   --------------------
+   -- Open_Call_Sent --
+   --------------------
+
+   procedure Open_Call_Sent (Pid : Process_Id) is
+      P    : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Call : Open_Call_Record renames P.Open_Calls (Sending_Slot (Pid));
+   begin
+      Call.State := Open;
+      P.Flags (Sending_Open_Call) := False;
+      P.Current_Params.Control.Flags :=
+        (Rose.Invocation.Reply => True, others => False);
+      P.Current_Params.Control.Last_Sent_Word := 0;
+      P.Current_Params.Control.Last_Sent_Cap := 0;
+      P.Current_Params.Reply_Cap := Rose.Capabilities.Null_Capability;
+      P.Current_Params.Endpoint := 0;
+      P.Current_Params.Identifier :=
+        Rose.Objects.Capability_Identifier (Call.Number);
+      Set_Current_State (Pid, Ready);
+   end Open_Call_Sent;
+
+   -----------------
+   -- Open_Caller --
+   -----------------
+
+   function Open_Caller
+     (Pid    : Process_Id;
+      Layout : Rose.Capabilities.Layout.Capability_Layout)
+      return Process_Id
+   is
+      Caller : constant Process_Id :=
+                 To_Process_Id (Rose.Capabilities.Layout.Object_Of (Layout));
+   begin
+      if Caller /= Null_Process_Id
+        and then Caller /= Pid
+        and then Is_Open_Call
+                   (Caller, Rose.Capabilities.Layout.Call_Of (Layout))
+      then
+         return Caller;
+      else
+         return Null_Process_Id;
+      end if;
+   end Open_Caller;
 
    ----------------------
    -- Page_Fault_Count --
@@ -3892,6 +4329,21 @@ package body Rose.Kernel.Processes is
                      Rose.Invocation.Set_Error
                        (Params => From.Current_Params,
                         Error  => Rose.Invocation.Out_Of_Capabilities);
+
+                     --  An open call that wasn't delivered fails: the
+                     --  caller that is calling now sees the error in its
+                     --  invocation, and one that waited is woken with it
+                     --  (#1068).
+
+                     if From.Flags (Sending_Open_Call) then
+                        if From_Process_Id = Current_Process_Id then
+                           Cancel_Open_Call (From_Process_Id);
+                        else
+                           Wake_With_Error
+                             (From_Process_Id,
+                              Rose.Invocation.Out_Of_Capabilities);
+                        end if;
+                     end if;
                      return;
                   end if;
 
@@ -3912,10 +4364,13 @@ package body Rose.Kernel.Processes is
          Move_Single_Use_Caps (From_Process_Id, Params);
       end if;
 
-      --  A caller has one call at a time, so a call that lends no buffer
-      --  ends any pin left from an earlier one (#972).
+      --  A caller has one call at a time besides its open calls, so a
+      --  call that lends no buffer ends any pin left from an earlier one
+      --  (#972). An open call's pin is its own (#1068).
 
-      From.Pinned_Pages := 0;
+      if not From.Flags (Sending_Open_Call) then
+         From.Pinned_Pages := 0;
+      end if;
 
       if Params.Control.Flags (Rose.Invocation.Send_Buffer)
         and then (not Receiver_Expects_Buffer
@@ -3987,16 +4442,31 @@ package body Rose.Kernel.Processes is
             --  mem doesn't see, so a caller's pages are checked again
             --  before it is given the reply (#716).
 
-            if Writable and then From.Flags (Wait_Reply) then
-               From.Lent_Buffer_Page := Base;
-               From.Lent_Buffer_Pages := Count;
-            end if;
-
             --  The server maps these pages until it replies, so mem must
-            --  not unmap them (#972).
+            --  not unmap them (#972). An open call keeps both in its slot
+            --  (#1068).
 
-            From.Pinned_Page := Base;
-            From.Pinned_Pages := Count;
+            if From.Flags (Sending_Open_Call) then
+               declare
+                  Call : Open_Call_Record renames
+                           From.Open_Calls (Sending_Slot (From_Process_Id));
+               begin
+                  if Writable then
+                     Call.Lent_Page := Base;
+                     Call.Lent_Pages := Count;
+                  end if;
+                  Call.Pinned_Page := Base;
+                  Call.Pinned_Pages := Count;
+               end;
+            else
+               if Writable and then From.Flags (Wait_Reply) then
+                  From.Lent_Buffer_Page := Base;
+                  From.Lent_Buffer_Pages := Count;
+               end if;
+
+               From.Pinned_Page := Base;
+               From.Pinned_Pages := Count;
+            end if;
 
             --  The buffer is where its first page was mapped, which is
             --  not the first slot if the server holds another buffered
@@ -4101,6 +4571,51 @@ package body Rose.Kernel.Processes is
          Receiver_Cap    => Mem_Page_Fault_Cap,
          Params          => Params);
    end Send_Heap_Request;
+
+   ---------------------
+   -- Send_Held_Reply --
+   ---------------------
+
+   procedure Send_Held_Reply (Pid : Process_Id) is
+      use type Rose.Words.Word_32;
+      P     : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      First : Open_Call_Index := Open_Call_Index'First;
+      Found : Boolean := False;
+   begin
+      for Index in Open_Call_Index loop
+         if P.Open_Calls (Index).State = Replied
+           and then (not Found
+                     or else P.Open_Calls (Index).Order
+                       < P.Open_Calls (First).Order)
+         then
+            First := Index;
+            Found := True;
+         end if;
+      end loop;
+
+      declare
+         Call : Open_Call_Record renames P.Open_Calls (First);
+      begin
+         P.Current_Params := Call.Reply;
+         P.Current_Params.Cap := P.Receive_Cap;
+         P.Current_Params.Control.Flags (Rose.Invocation.Reply) := True;
+         P.Current_Params.Identifier :=
+           Rose.Objects.Capability_Identifier (Call.Number);
+
+         --  The server wrote a writable buffer through its own slot, so
+         --  its pages are checked before the reply is written, as for a
+         --  call that the process waited on (#716).
+
+         P.Lent_Buffer_Page := Call.Lent_Page;
+         P.Lent_Buffer_Pages := Call.Lent_Pages;
+         Call.State := Free;
+         Call.Lent_Pages := 0;
+         Call.Pinned_Pages := 0;
+      end;
+
+      P.Received := P.Received + 1;
+      Set_Current_State (Pid, Ready);
+   end Send_Held_Reply;
 
    -----------------
    -- Send_Layout --
@@ -4220,9 +4735,7 @@ package body Rose.Kernel.Processes is
       Number          : Rose.Objects.Call_Number;
       Params          : Rose.Invocation.Invocation_Record)
    is
-      use Rose.Capabilities;
       use Rose.Invocation;
-      From : Kernel_Process_Entry renames Entry_Of (From_Process_Id).all;
       To   : Kernel_Process_Entry renames Entry_Of (To_Process_Id).all;
    begin
       if To_Process_Id = 0 then
@@ -4252,98 +4765,17 @@ package body Rose.Kernel.Processes is
       --  not delivered, as it keeps any words (#895).
 
       declare
-         Wants_Caps : constant Boolean :=
-                        To.Current_Params.Control.Flags (Recv_Caps);
+         Wants_Caps  : constant Boolean :=
+                         To.Current_Params.Control.Flags (Recv_Caps);
          Last_Wanted : constant Capability_Index :=
                          To.Current_Params.Control.Last_Recv_Cap;
+         Reply       : Invocation_Record;
       begin
-         To.Current_Params := Params;
+         Make_Reply (From_Process_Id, To_Process_Id, Params,
+                     Wants_Caps, Last_Wanted, Reply);
+         To.Current_Params := Reply;
          To.Current_Params.Cap := To.Receive_Cap;
-
-         if Params.Control.Flags (Send_Caps) then
-            if not Wants_Caps then
-               To.Current_Params.Control.Flags (Send_Caps) := False;
-               To.Current_Params.Control.Last_Sent_Cap := 0;
-            elsif Params.Control.Last_Sent_Cap > Last_Wanted then
-               To.Current_Params.Control.Last_Sent_Cap := Last_Wanted;
-            end if;
-         end if;
       end;
-
-      --  The reply is the server's record, so its Reply_Cap, Endpoint
-      --  and Identifier are the server's, about the call it received.
-      --  They mean nothing to the caller (#892). Nor do the cap numbers
-      --  it sent, which are replaced below by the caller's own.
-
-      To.Current_Params.Reply_Cap := Null_Capability;
-      To.Current_Params.Endpoint := 0;
-      To.Current_Params.Identifier := 0;
-      To.Current_Params.Caps := (others => Null_Capability);
-
-      if To.Current_Params.Control.Flags (Send_Caps) then
-         for Cap_Index in 0 .. To.Current_Params.Control.Last_Sent_Cap loop
-            if Params.Caps (Cap_Index) /= Null_Capability
-              and then Has_Cap (From_Process_Id, Params.Caps (Cap_Index))
-              and then not Is_Repeated_Single_Use
-                (From_Process_Id, Params, Cap_Index)
-            then
-               declare
-                  From_Cap : constant Capability := Params.Caps (Cap_Index);
-                  New_Cap  : constant Capability := Create_Cap (To_Process_Id);
-               begin
-                  if New_Cap = Null_Capability then
-                     if Cap_Index > 0 then
-                        for Deleted_Cap_Index in 0 .. Cap_Index - 1 loop
-                           Delete_Cap
-                             (To_Process_Id,
-                              To.Current_Params.Caps (Deleted_Cap_Index));
-                        end loop;
-                     end if;
-
-                     Rose.Boot.Console.Put ("warning: process ");
-                     Debug.Put (To_Process_Id);
-                     Rose.Boot.Console.Put (": out of capabilities");
-                     Rose.Boot.Console.New_Line;
-
-                     --  The caller's call fails, and it runs again with
-                     --  the error. Left blocked, and no longer waiting for
-                     --  the reply, it would take its next message as the
-                     --  reply (#913). The server keeps its caps, and is
-                     --  told too.
-
-                     To.Current_Params.Caps := (others => Null_Capability);
-                     Rose.Invocation.Set_Error
-                       (Params => To.Current_Params,
-                        Error  => Rose.Invocation.Out_Of_Capabilities);
-                     Set_Current_State (To_Process_Id, Ready);
-
-                     Rose.Invocation.Set_Error
-                       (Params => From.Current_Params,
-                        Error  => Rose.Invocation.Out_Of_Capabilities);
-                     return;
-                  end if;
-
-                  Set_Cap (To_Process_Id, New_Cap,
-                           Cap_Layout (From_Process_Id, From_Cap));
-                  To.Current_Params.Caps (Cap_Index) := New_Cap;
-               end;
-            else
-
-               --  Nothing that the sender holds, so nothing arrives, and
-               --  not the number that it named, which is another process's
-               --  capability here.
-
-               To.Current_Params.Caps (Cap_Index) := Null_Capability;
-            end if;
-         end loop;
-      end if;
-
-      --  A single-use cap that the server sent leaves it, whether or not
-      --  the caller asked for it.
-
-      if Params.Control.Flags (Send_Caps) then
-         Move_Single_Use_Caps (From_Process_Id, Params);
-      end if;
 
       Set_Current_State (To_Process_Id, Ready);
 
@@ -4581,7 +5013,8 @@ package body Rose.Kernel.Processes is
                   --  that arrives while a driver waits for a server does
                   --  this.  So the message waits for its next receive.
 
-                  if To.Flags (Wait_Reply)
+                  if (To.Flags (Wait_Reply)
+                      or else To.Flags (Sending_Open_Call))
                     and then not To.Flags (Receive_Any)
                   then
                      Queue_Message;
@@ -4589,6 +5022,17 @@ package body Rose.Kernel.Processes is
                      To.Received := To.Received + 1;
                      Send_Cap (From_Process_Id, To_Process_Id,
                                Sender_Cap, Sender_Cap, Send_Params);
+
+                     --  An open call goes on once its receiver has it
+                     --  (#1068).
+
+                     if Kind = Call
+                       and then From_Process_Id in 1 .. Last_Pid
+                       and then Entry_Of (From_Process_Id).Flags
+                                  (Sending_Open_Call)
+                     then
+                        Open_Call_Sent (From_Process_Id);
+                     end if;
                   end if;
                when Available | Faulted | Killed =>
                   Debug.Put (From_Process_Id);
@@ -4607,6 +5051,23 @@ package body Rose.Kernel.Processes is
          Rose.Boot.Console.New_Line;
       end if;
    end Send_To_Endpoint;
+
+   ------------------
+   -- Sending_Slot --
+   ------------------
+
+   function Sending_Slot (Pid : Process_Id) return Open_Call_Index is
+   begin
+      for Index in Open_Call_Index loop
+         if Entry_Of (Pid).Open_Calls (Index).State = Sending then
+            return Index;
+         end if;
+      end loop;
+
+      --  The precondition says that there is one.
+
+      return Open_Call_Index'First;
+   end Sending_Slot;
 
    -------------
    -- Set_Cap --
@@ -4825,6 +5286,7 @@ package body Rose.Kernel.Processes is
             P.Shared_Pages (Slot) := Shared_Page_Record'
               (Page   => Virtual_Page,
                Pid    => From_Process,
+               Call   => Entry_Of (From_Process).Call_Number,
                others => <>);
 
             Map_Page
@@ -4903,6 +5365,33 @@ package body Rose.Kernel.Processes is
       P.Current_Params.Cap := Rose.Capabilities.Null_Capability;
       P.Flags (Receive_Any) := False;
    end Start_Invocation;
+
+   ---------------------
+   -- Start_Open_Call --
+   ---------------------
+
+   procedure Start_Open_Call
+     (Pid    : Process_Id;
+      Params : Rose.Invocation.Invocation_Record;
+      Number : out Rose.Objects.Call_Number)
+   is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      Start_Call (Pid, Number);
+      for Call of P.Open_Calls loop
+         if Call.State = Free then
+            Call.State := Sending;
+            Call.Number := Number;
+            Call.Wants_Caps :=
+              Params.Control.Flags (Rose.Invocation.Recv_Caps);
+            Call.Last_Wanted := Params.Control.Last_Recv_Cap;
+            Call.Lent_Pages := 0;
+            Call.Pinned_Pages := 0;
+            P.Flags (Sending_Open_Call) := True;
+            return;
+         end if;
+      end loop;
+   end Start_Open_Call;
 
    -------------------
    -- Start_Process --
@@ -5421,7 +5910,8 @@ package body Rose.Kernel.Processes is
                   Executable    => False,
                   User          => True);
                New_Entry.Shared_Pages (Slot) :=
-                 (Page => Page, Pid => Rec.Pid, others => <>);
+                 (Page => Page, Pid => Rec.Pid, Call => Rec.Call,
+                  others => <>);
                Restore_Slot (Old_Pid, Rec.Page);
                Old_Entry.Shared_Pages (Slot) :=
                  (Page => Rec.Page, Pid => Null_Process_Id, others => <>);
@@ -5444,6 +5934,26 @@ package body Rose.Kernel.Processes is
       begin
          Old_Entry.Call_Number := New_Entry.Call_Number;
          New_Entry.Call_Number := Old_Number;
+      end;
+
+      --  So do the open calls that those numbers name (#1068), a slot at
+      --  a time, to keep the kernel's stack small.
+
+      for Index in Open_Call_Index loop
+         declare
+            Old_Call : constant Open_Call_Record :=
+                         Old_Entry.Open_Calls (Index);
+         begin
+            Old_Entry.Open_Calls (Index) := New_Entry.Open_Calls (Index);
+            New_Entry.Open_Calls (Index) := Old_Call;
+         end;
+      end loop;
+
+      declare
+         Old_Order : constant Rose.Words.Word_32 := Old_Entry.Reply_Order;
+      begin
+         Old_Entry.Reply_Order := New_Entry.Reply_Order;
+         New_Entry.Reply_Order := Old_Order;
       end;
 
       --  The new version's own calls needed no exception, so its hold
@@ -5596,19 +6106,24 @@ package body Rose.Kernel.Processes is
    -----------------------------
 
    procedure Unmap_Invocation_Buffer
-     (From_Pid, To_Pid : Process_Id)
+     (From_Pid, To_Pid : Process_Id;
+      Number           : Rose.Objects.Call_Number)
    is
-      P : Kernel_Process_Entry renames Entry_Of (From_Pid).all;
-      --  Base : constant Virtual_Page_Address :=
-      --           P.Page_Ranges (Invocation_Range_Index).Base;
-      --  Found : Boolean := False;
+      use type Rose.Objects.Call_Number;
+      P        : Kernel_Process_Entry renames Entry_Of (From_Pid).all;
+      For_Open : constant Boolean := Is_Open_Call (To_Pid, Number);
    begin
       for Rec of P.Shared_Pages loop
 
          --  A slot held for an interrupted call of To_Pid stays held
-         --  until that call's reply cap goes (#1076).
+         --  until that call's reply cap goes (#1076). An open call's
+         --  slots are its own, and another call's aren't an open call's
+         --  (#1068).
 
-         if Rec.Pid = To_Pid and then not Rec.Held then
+         if Rec.Pid = To_Pid and then not Rec.Held
+           and then (if For_Open then Rec.Call = Number
+                     else not Is_Open_Call (To_Pid, Rec.Call))
+         then
             if Log_Shared_Buffers
               or else P.Flags (Trace)
             then
@@ -5628,9 +6143,17 @@ package body Rose.Kernel.Processes is
          end if;
       end loop;
 
-      --  Every slot that named To_Pid was for its one call (#972).
+      --  Every other slot that named To_Pid was for its one call (#972).
 
-      Entry_Of (To_Pid).Pinned_Pages := 0;
+      if For_Open then
+         for Call of Entry_Of (To_Pid).Open_Calls loop
+            if Call.State = Open and then Call.Number = Number then
+               Call.Pinned_Pages := 0;
+            end if;
+         end loop;
+      else
+         Entry_Of (To_Pid).Pinned_Pages := 0;
+      end if;
 
    end Unmap_Invocation_Buffer;
 
@@ -5818,9 +6341,19 @@ package body Rose.Kernel.Processes is
                   declare
                      Caller : constant Process_Id :=
                        Waiting_Caller (Pid, Layout);
+                     Opener : constant Process_Id :=
+                       Open_Caller (Pid, Layout);
                   begin
                      if Caller /= Null_Process_Id then
                         Wake_With_Error (Caller, Error);
+                     end if;
+
+                     --  An open call that it held ends too (#1068).
+
+                     if Opener /= Null_Process_Id then
+                        Fail_Open_Call
+                          (Opener, Rose.Capabilities.Layout.Call_Of (Layout),
+                           Error);
                      end if;
                   end;
                end if;
@@ -5851,6 +6384,14 @@ package body Rose.Kernel.Processes is
       end if;
 
       W.Flags (Wait_Reply) := False;
+
+      --  An open call that a receiver never took fails as a call does,
+      --  and its slot is free (#1068).
+
+      if W.Flags (Sending_Open_Call) then
+         Cancel_Open_Call (Pid);
+      end if;
+
       W.Current_Params.Control.Flags :=
         (Rose.Invocation.Error => True,
          Rose.Invocation.Reply => True,

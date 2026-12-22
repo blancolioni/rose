@@ -6,9 +6,10 @@ with Rose.Replacement;
 package Kinds_Server is
 
    --  The server of Rose.Core.Kinds: one table of the kinds of file
-   --  (ADR 0047, section 1), served through Files.Kind_Registry. A new
-   --  version of the program can take over from a running one (ADR
-   --  0032), with the table.
+   --  (ADR 0047, section 1), and of their viewers (ADR 0074, section 9),
+   --  served through Files.Viewing_Kind_Registry. A new version of the
+   --  program can take over from a running one (ADR 0032), with the
+   --  table.
 
    procedure Write_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
@@ -28,7 +29,8 @@ package Kinds_Server is
       Control         : out Rose.Capabilities.Capability);
    --  Attach the table, which is empty unless this version took over,
    --  with the identifier that the state had, and return its
-   --  Kind_Registry cap, and its Replaceable cap, Control. Cap_Set_Service
+   --  Viewing_Kind_Registry cap, and its Replaceable cap, Control.
+   --  Cap_Set_Service
    --  is the cap set server's Constructor, for the handover.
 
    procedure Start_Server;

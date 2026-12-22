@@ -31,9 +31,18 @@ package body Rose.Kernel.Capabilities.Reply is
       --  next call's. Slots held for the call it answers were freed when
       --  the reply cap was deleted, before this.
 
-      if To_Pid = Rose.Kernel.Processes.Null_Process_Id
-        or else not Rose.Kernel.Processes.Is_Current_Call (To_Pid, Number)
-      then
+      if To_Pid = Rose.Kernel.Processes.Null_Process_Id then
+         null;
+
+      --  The reply to an open call is held until its caller receives
+      --  (#1068).
+
+      elsif Rose.Kernel.Processes.Is_Open_Call (To_Pid, Number) then
+         Rose.Kernel.Processes.Unmap_Invocation_Buffer
+           (From_Pid, To_Pid, Number);
+         Rose.Kernel.Processes.Hold_Reply
+           (From_Pid, To_Pid, Number, Params.all);
+      elsif not Rose.Kernel.Processes.Is_Current_Call (To_Pid, Number) then
          null;
       elsif not Rose.Kernel.Processes.Is_Blocked_On_Reply (To_Pid) then
          Rose.Boot.Console.Put ("reply-cap: ");
@@ -51,7 +60,8 @@ package body Rose.Kernel.Capabilities.Reply is
             Rose.Kernel.Processes.Debug.Put (To_Pid);
             Rose.Boot.Console.New_Line;
          end if;
-         Rose.Kernel.Processes.Unmap_Invocation_Buffer (From_Pid, To_Pid);
+         Rose.Kernel.Processes.Unmap_Invocation_Buffer
+           (From_Pid, To_Pid, Number);
          Rose.Kernel.Processes.Send_Reply
            (From_Pid, To_Pid, Number, Params.all);
       end if;

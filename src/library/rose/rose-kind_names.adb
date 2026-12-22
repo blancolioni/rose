@@ -11,8 +11,9 @@ package body Rose.Kind_Names is
 
    type Kind_Record is
       record
-         Name : Name_Access;
-         Kind : Rose.Objects.Endpoint_Id;
+         Name    : Name_Access;
+         Kind    : Rose.Objects.Endpoint_Id;
+         Archive : Boolean := False;
       end record;
 
    Text_Name : aliased constant String := "Text.Lines";
@@ -21,14 +22,30 @@ package body Rose.Kind_Names is
    Zip_Name  : aliased constant String := "Archives.Zip_Archive";
 
    Kinds : constant array (Positive range <>) of Kind_Record :=
-     ((Text_Name'Access, Rose.Interfaces.Text.Lines.Lines_Interface),
-      (File_Name'Access, Rose.Interfaces.Files.File.File_Interface),
-      (List_Name'Access, Rose.Interfaces.Records.Sequence.Sequence_Interface),
+     ((Text_Name'Access, Rose.Interfaces.Text.Lines.Lines_Interface, False),
+      (File_Name'Access, Rose.Interfaces.Files.File.File_Interface, False),
+      (List_Name'Access, Rose.Interfaces.Records.Sequence.Sequence_Interface,
+       False),
       (Zip_Name'Access,
-       Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface));
+       Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface, True));
 
    function Same (Left, Right : String) return Boolean;
    --  Left and Right are the same name, without regard to case.
+
+   ---------------------
+   -- Is_Archive_Kind --
+   ---------------------
+
+   function Is_Archive_Kind (Kind : Rose.Objects.Endpoint_Id) return Boolean
+   is
+   begin
+      for Item of Kinds loop
+         if Item.Kind = Kind then
+            return Item.Archive;
+         end if;
+      end loop;
+      return False;
+   end Is_Archive_Kind;
 
    ---------------
    -- Kind_Name --

@@ -32,6 +32,7 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     screens-session_lock screens-surface_console \
     processes-replacer processes-replacement processes-saveable \
     processes-replaceable files-kind_table files-kind_registry \
+    files-viewing_kind_table files-viewing_kind_registry \
     records-sequence files-kinded_directory archives-archive \
     archives-zip_archive processes-memory_observer storage-store_observer \
     checkpoints-log_observer \

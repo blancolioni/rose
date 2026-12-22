@@ -227,14 +227,16 @@ package Tests.Registry is
    --  The kind of a zip archive (ADR 0074), which the zip command serves.
 
    function Test_Kinds
-     (Bank : Rose.Capabilities.Capability :=
-        Rose.Capabilities.Null_Capability)
+     (Bank    : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Viewing : Boolean := False)
       return Rose.Capabilities.Capability;
    --  Launch the kinds command against Bank, or Run_Self_Tests' own bank
    --  if it is null, add Test_Kind to it, served by the file command,
    --  Records_Kind, served by the records command, and Zip_Kind, served by
-   --  the zip command, and return its Kind_Table, or the null cap if any
-   --  of it failed.
+   --  the zip command, with the zip_view command as its viewer (ADR 0074,
+   --  section 9), and return its Kind_Table, or its Viewing_Kind_Table if
+   --  Viewing, or the null cap if any of it failed.
 
    --  The file server is a command, Rose.Core.File (#867).
 

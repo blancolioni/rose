@@ -15,8 +15,7 @@ diagrams:
   invocation-record-x86-64:
     title: Invocation record on x86_64
     rows:
-      - - [16, Flags]
-        - [1, r]
+      - - [17, Flags]
         - [3, SW]
         - [3, RW]
         - [2, SC]
@@ -40,7 +39,6 @@ diagrams:
             SC: Last_Sent_Cap
             RC: Last_Recv_Cap
             Error: Error
-            r: Reserved
         - record: Rose.Invocation.Invocation_Record
           fields:
             Capability: Cap

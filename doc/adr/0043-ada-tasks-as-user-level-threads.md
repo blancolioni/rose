@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-23
 - **Related:** #362 (this decision), #363 (tasking in the userland RTS), #1066 (user-mode process scheduling), #1068 (open calls), #1069 (scheduler library), #1070 (preemption upcall), #708 (signals), #512 (pausable calls), #519 (blocked calls at a restore), [ADR 0003](0003-directories-files-and-users.md) (directories, files and users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0006](0006-signals.md) (signals), [ADR 0008](0008-install-boot-and-pager-path.md) (install boot and pager path)
+- **Amended by:** #1068 (2026-12-22), where an open call returns once the server has received it, rather than at once, the limit is eight open calls, and replies come to a receive on every endpoint, before other messages (section 3)
 - **Amends:** [ADR 0006](0006-signals.md), section 5 (a process may have more than one open call) and its open question on handlers that break into running code (section 5 here)
 
 ## Context
@@ -46,10 +47,10 @@ ADR 0003 plans user-mode scheduling and private process tables, so that a direct
 
 The kernel lets a process have several open calls, each with a call number.
 
-- **An open call.** A call made with a new invocation flag returns at once, with a call number, instead of waiting for the reply. The server receives it, holds its reply cap and answers it, as for any call.
+- **An open call.** A call made with a new invocation flag, `Open_Call`, returns with a call number once the server has received it, instead of waiting for the reply. The server holds its reply cap and answers it, as for any call. A call to a server that isn't receiving waits until it is, as any call does: the server's waiting list holds processes, and a call held there is one that its caller waits on (amended by #1068). Servers that defer slow work receive promptly, so the wait is short; returning at once is #1975, for when it isn't.
 - **Replies are held for the caller.** When the reply comes, the kernel holds it, with its call number, until the caller receives.
-- **One receive for everything.** A receive returns the next of: a held reply, with its call number; a message on one of the process's endpoints; or its pending signals (ADR 0006). The restore notice still comes first (ADR 0004).
-- **A limit for each process.** The number of open calls is bounded by the kernel. A call over the limit fails with an error, which the RTS raises as an exception in the calling task.
+- **One receive for everything.** A receive on every endpoint returns the next of: a held reply, with its call number; a message on one of the process's endpoints; or its pending signals (ADR 0006). The restore notice still comes first (ADR 0004), and signals come before replies, as before other messages. Replies come before other messages, the oldest first. A receive on one endpoint gets no replies (amended by #1068).
+- **A limit for each process.** A process has at most eight open calls (`Rose.Limits.Max_Open_Calls`), each in a slot of its kernel entry with room for its reply. A call over the limit fails with `Request_Would_Block`, and the scheduler can receive a reply before it makes the call again (amended by #1068).
 - **Each open call has its own lent buffer.** The kernel keeps the buffer and pinned pages for each open call, not once per process.
 - **Open calls are saved in checkpoints,** with any reply held for them. After a restore, each open call follows ADR 0004, section 4, as a blocked call does now: waited for again if a restored server holds it, made again if it went to a boot module.
 - **A call without the new flag is unchanged.** A process that doesn't use open calls sees no change.

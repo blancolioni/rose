@@ -38,6 +38,9 @@ package PCI.Devices is
          Fn             : Rose.Devices.PCI.Function_Type;
          Vendor         : Rose.Words.Word_32;
          Device         : Rose.Words.Word_32;
+         Class          : Rose.Words.Word_8;
+         Subclass       : Rose.Words.Word_8;
+         Prog_IF        : Rose.Words.Word_8;
          BARs           : BAR_Array;
          Interrupt_Line : Natural;
       end record;
@@ -55,6 +58,14 @@ package PCI.Devices is
       return Device_Count;
    --  The table index of the device with these ids that comes Index
    --  after the first, or 0.
+
+   function Find_Class
+     (Class, Subclass, Prog_IF : Rose.Words.Word_32;
+      Index                    : Natural)
+      return Device_Count;
+   --  The table index of the device with this class, subclass and
+   --  programming interface that comes Index after the first, or 0
+   --  (#1967).
 
    function Find
      (Id : Rose.Objects.Capability_Identifier)
