@@ -9,4 +9,8 @@ package Rose.Arch.Layout is
    Kernel_Virtual_Base : constant := 16#FFFF_C000_0000_0000#;
    Kernel_Image_Base   : constant := 16#FFFF_FFFF_8000_0000#;
 
+   Physical_Map_Base   : constant := 16#FFFF_8000_0000_0000#;
+   --  boot.s maps all of physical memory here, which is at most 4 GB.
+   --  The page table reaches every table and frame through it.
+
 end Rose.Arch.Layout;
