@@ -12,6 +12,7 @@ with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Commands.Lookup;
 with Rose.Interfaces.Common.Tree;
 with Rose.Interfaces.Files.Fixed_Directory;
+with Rose.Interfaces.Files.Viewing_Kind_Table;
 with Rose.Interfaces.Network.Http;
 with Rose.Interfaces.Network.Remote_Hosts;
 with Rose.Interfaces.Network.Resolver;
@@ -221,6 +222,11 @@ package body Surface_Console.Server is
    --  The session's caps are all set: run the user's display start
    --  script if the console is on the display server (#1327), or raise
    --  if no session is set.
+
+   overriding procedure Set_Viewing
+     (Item    : in out Console;
+      Viewing : in out Rose.Interfaces.Files.Viewing_Kind_Table
+        .Viewing_Kind_Table_Object'Class);
 
    overriding function Session_Console_Cap
      (Item : in out Console)
@@ -1354,6 +1360,20 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Display.Set_System (System.Fixed_Directory_Cap);
    end Set_System_Directory;
+
+   -----------------
+   -- Set_Viewing --
+   -----------------
+
+   overriding procedure Set_Viewing
+     (Item    : in out Console;
+      Viewing : in out Rose.Interfaces.Files.Viewing_Kind_Table
+        .Viewing_Kind_Table_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Viewing (Viewing.Viewing_Kind_Table_Cap);
+   end Set_Viewing;
 
    ---------------------
    -- Sign_In_Surface --

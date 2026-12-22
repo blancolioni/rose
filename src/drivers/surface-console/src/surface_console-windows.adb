@@ -40,6 +40,7 @@ package body Surface_Console.Windows is
    Http_Cap     : Rose.Capabilities.Capability := Null_Cap;
    Stats_Cap    : Rose.Capabilities.Capability := Null_Cap;
    Observing_Cap : Rose.Capabilities.Capability := Null_Cap;
+   Viewing_Cap  : Rose.Capabilities.Capability := Null_Cap;
    --  The session's caps, from the console supervisor, or null.
 
    Opener_Cap   : Rose.Capabilities.Capability := Null_Cap;
@@ -205,6 +206,7 @@ package body Surface_Console.Windows is
       Drop (Http_Cap);
       Drop (Stats_Cap);
       Drop (Observing_Cap);
+      Drop (Viewing_Cap);
 
       --  The server rescinds the Window_Opener; this is a copy of its
       --  cap, which it keeps.
@@ -474,6 +476,7 @@ package body Surface_Console.Windows is
             Http_Service     => Http_Cap,
             System_Statistics_Service => Stats_Cap,
             Observing_Service => Observing_Cap,
+            Viewing_Kinds    => Viewing_Cap,
             Window_Service   => Opener_Cap,
             Surface          => Surface_Cap,
             User             => User_Cap,
@@ -585,6 +588,7 @@ package body Surface_Console.Windows is
       Http_Cap := Named.Cap ("http");
       Stats_Cap := Named.Cap ("statistics");
       Observing_Cap := Named.Cap ("observing");
+      Viewing_Cap := Named.Cap ("viewing");
       Opener_Cap := Named.Cap ("opener");
       Terminal_Cap := Named.Cap ("terminal");
       Script_Bank_Cap := Named.Cap ("script-bank");
@@ -676,6 +680,7 @@ package body Surface_Console.Windows is
             Http_Service     => Http_Cap,
             System_Statistics_Service => Stats_Cap,
             Observing_Service => Observing_Cap,
+            Viewing_Kinds    => Viewing_Cap,
             Window_Service   => Opener_Cap,
             User             => User_Cap,
             Window           => Null_Cap,
@@ -787,6 +792,15 @@ package body Surface_Console.Windows is
       Stats_Cap := Statistics;
    end Set_Statistics;
 
+   -----------------
+   -- Set_Viewing --
+   -----------------
+
+   procedure Set_Viewing (Viewing : Rose.Capabilities.Capability) is
+   begin
+      Viewing_Cap := Viewing;
+   end Set_Viewing;
+
    ---------------
    -- Slot_Name --
    ---------------
@@ -884,6 +898,7 @@ package body Surface_Console.Windows is
       Add ("http", Http_Cap);
       Add ("statistics", Stats_Cap);
       Add ("observing", Observing_Cap);
+      Add ("viewing", Viewing_Cap);
       Add ("opener", Opener_Cap);
       Add ("terminal", Terminal_Cap);
       Add ("script-bank", Script_Bank_Cap);

@@ -27,6 +27,8 @@ procedure Rose.Core.Window_Terminal
      .System_Statistics_Object'Class;
    Observing_Service : in out
      Rose.Interfaces.Processes.Observing.Observing_Object'Class;
+   Viewing_Kinds    : in out
+     Rose.Interfaces.Files.Viewing_Kind_Table.Viewing_Kind_Table_Object'Class;
    Window_Service   : in out
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    Surface          : in out
@@ -52,6 +54,7 @@ begin
       Http     => Http_Service.Http_Cap,
       Stats    => System_Statistics_Service.System_Statistics_Cap,
       Observe  => Observing_Service.Observing_Cap,
+      Viewing  => Viewing_Kinds.Viewing_Kind_Table_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Control  => Control);
 end Rose.Core.Window_Terminal;

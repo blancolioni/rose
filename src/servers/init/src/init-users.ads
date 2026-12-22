@@ -20,7 +20,10 @@ package Init.Users is
    --  return the table's Kind_Table interface (ADR 0047, section 1;
    --  #1157), or the null cap if any of it fails. The one kind is the
    --  record file, Records.Sequence, which the records command serves.
-   --  Init keeps neither the right to add kinds nor kinds's Replaceable.
+   --  Init keeps neither the right to add kinds nor kinds's Replaceable,
+   --  but keeps the table's Viewing_Kind_Table interface (ADR 0074,
+   --  section 9) for Start_Supervisor, which gives it to the supervisor
+   --  for petal.
 
    procedure Start_Http
      (Find_Cap        : Rose.Capabilities.Capability;
@@ -167,7 +170,10 @@ package Init.Users is
    --  the System_Statistics_Service role (ADR 0054, section 6; #198), and
    --  Observing is observe's Observing, which petal gets an observer of
    --  its own bank from for commands with the Session_Observer_Service
-   --  role (section 2): each is null if observe isn't running.
+   --  role (section 2): each is null if observe isn't running. It is
+   --  also given kinds's Viewing_Kind_Table, which Start_Kinds kept, and
+   --  which petal launches a kind's viewer from (ADR 0074, section 9),
+   --  or null if there is none.
    --  False if it can't be launched.
 
    function Start_Lock

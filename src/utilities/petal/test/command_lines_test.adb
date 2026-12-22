@@ -266,6 +266,12 @@ begin
    Check (Last_Segment ("docs/") = "", "a path that ends in / has no name");
    Check (Last_Segment (".") = "", ". has no name");
    Check (Last_Segment ("docs/..") = "", ".. has no name");
+   Check (Last_Segment ("//home/x.zip;Archives.Zip_Archive") = "x.zip",
+          "a view's kind isn't in its name (ADR 0074)");
+   Check (Last_Segment ("x.zip;archives.zip_archive/docs/a.txt") = "a.txt",
+          "a file in a view takes its own name");
+   Check (Last_Segment ("http://example.org/a;b") = "a;b",
+          "a ; in a URI is part of its name");
 
    --  A word is a slice of the command line, which doesn't start at 1.
 

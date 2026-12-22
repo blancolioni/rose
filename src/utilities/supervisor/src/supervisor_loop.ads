@@ -18,6 +18,7 @@ package Supervisor_Loop is
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
+      Viewing  : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -28,7 +29,8 @@ package Supervisor_Loop is
    --  Status (#1188) and dns's Resolver (#300), which are null if there
    --  is no network, observe's System_Statistics (ADR 0054, section 6;
    --  #198) and Observing (section 2), which are null if observe isn't
-   --  running, and auth.
+   --  running, kinds's Viewing_Kind_Table (ADR 0074, section 9), which
+   --  petal launches a kind's viewer from, or null, and auth.
    --  Sessions is the console's
    --  Session_Console, which is given each session's caps so that it can
    --  open windows for it (#586), or null. Lock is the lock process's

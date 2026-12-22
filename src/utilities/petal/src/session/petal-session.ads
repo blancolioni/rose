@@ -30,6 +30,19 @@ package Petal.Session is
    --  read-only, so it is granted only as a Directory, and nothing in it
    --  can be written: Path_Error says "'path' is read-only".
 
+   --  A name on a path can be NAME;KIND, a segment with a parameter (RFC
+   --  3986, section 3.3): a view of the ordinary file NAME as KIND, an
+   --  archive kind such as Archives.Zip_Archive, whatever kind its
+   --  directory records (ADR 0074, section 9). KIND is compared without
+   --  regard to case. Petal launches the kind's viewer, which the viewing
+   --  table gives, in a bank of its own below petal's, and destroys the
+   --  bank to end the view. The view is a directory, read-only, as an
+   --  archive is, and at the end of a path it is a file as well: the file
+   --  of its kind that the viewer gave. A view on the current directory's
+   --  path lasts until the current directory leaves it, and one that a
+   --  command's path goes through lasts until Release_Files. A name
+   --  can't contain ";", since petal reads it as a view's.
+
    --  Petal also has a table of schemes (ADR 0057, section 1), whose caps
    --  resolve a whole word, scheme included, to something to read. A word
    --  with a scheme in the table is accepted only where something is
@@ -64,6 +77,12 @@ package Petal.Session is
    --  for that view, but never writable. If it has a directory called
    --  library, name that library too, fixed in the same way (ADR 0050). A
    --  system installed before the library has none, and so no //library.
+
+   procedure Set_Viewing (Table : Rose.Capabilities.Capability);
+   --  Keep Table, the cap of kinds's Viewing_Kind_Table interface (ADR
+   --  0074, section 9), which petal launches viewers from for NAME;KIND.
+   --  Without it, as on a system updated from one that gave petal none,
+   --  a view fails, and Path_Error says that petal has no viewers.
 
    procedure Add_Directory
      (Name      : String;
@@ -154,13 +173,16 @@ package Petal.Session is
 
    function Holds_Files return Boolean;
    --  Open_Reader or New_Version has given petal a reader or a version
-   --  since Release_Files or Release_Versions. A background job can't
-   --  have them, since they are released when the launch returns (#142).
+   --  since Release_Files or Release_Versions, or a path has gone
+   --  through a view that petal holds for the command. A background job
+   --  can't have them, since they are released when the launch returns
+   --  (#142).
 
    procedure Release_Files;
    --  Delete the caps that Find_File and Find_Grant have returned since
-   --  the last call, and release the readers that Open_Reader has
-   --  opened, once the command they were bound for has run.
+   --  the last call, release the readers that Open_Reader has opened,
+   --  and end the views that their paths went through, once the command
+   --  they were bound for has run.
 
    type Version_Lookup is
      (Version_Made, Not_A_Version_File, No_Version, Bad_Path,

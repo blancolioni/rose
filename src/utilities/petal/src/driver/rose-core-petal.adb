@@ -31,6 +31,8 @@ procedure Rose.Core.Petal
      .System_Statistics_Object'Class;
    Observing_Service : in out
      Rose.Interfaces.Processes.Observing.Observing_Object'Class;
+   Viewing_Kinds    : in out
+     Rose.Interfaces.Files.Viewing_Kind_Table.Viewing_Kind_Table_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -51,6 +53,9 @@ begin
    --  console's
    --  Window_Opener to the commands with the Window_Service role, such as
    --  terminal (#1270); it is null if the console has no display server.
+   --  It launches a kind's viewer from kinds's Viewing_Kind_Table for a
+   --  path segment name;KIND (ADR 0074, section 9); the table is null on
+   --  a system whose supervisor came before it, which has no views.
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
@@ -77,6 +82,8 @@ begin
    Standard.Petal.Session.Start (User);
    Standard.Petal.Session.Set_System
      (System_Directory.Fixed_Directory_Cap);
+   Standard.Petal.Session.Set_Viewing
+     (Viewing_Kinds.Viewing_Kind_Table_Cap);
    Standard.Petal.Session.Run_Startup_File (Startup);
 
    --  Not interactive, petal runs only the startup file, such as the

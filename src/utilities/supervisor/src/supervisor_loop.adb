@@ -12,6 +12,7 @@ with Rose.Core.Prompt_Client;
 with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Files.Viewing_Kind_Table.Client;
 with Rose.Interfaces.Network.Http.Client;
 with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
@@ -66,6 +67,7 @@ package body Supervisor_Loop is
    Http_Interface_Cap   : Rose.Capabilities.Capability := 0;
    Stats_Interface_Cap  : Rose.Capabilities.Capability := 0;
    Observe_Interface_Cap : Rose.Capabilities.Capability := 0;
+   Viewing_Interface_Cap : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -161,6 +163,7 @@ package body Supervisor_Loop is
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
+      Viewing  : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -184,6 +187,7 @@ package body Supervisor_Loop is
       Http_Interface_Cap := Http;
       Stats_Interface_Cap := Stats;
       Observe_Interface_Cap := Observe;
+      Viewing_Interface_Cap := Viewing;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -264,6 +268,21 @@ package body Supervisor_Loop is
          Console.Set_Http (Web);
          Console.Set_Statistics (Totals);
          Console.Set_Observing (Observing);
+
+         --  A console from before Set_Viewing doesn't answer it, and is
+         --  left alone: its windows' petals have no views.
+
+         declare
+            Viewing : Rose.Interfaces.Files.Viewing_Kind_Table.Client
+              .Viewing_Kind_Table_Client :=
+                Rose.Interfaces.Files.Viewing_Kind_Table.Client.From_Cap
+                  (Viewing_Interface_Cap);
+         begin
+            Console.Set_Viewing (Viewing);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
 
          declare
             Opener : constant Rose.Interfaces.Screens.Window_Opener
@@ -530,6 +549,7 @@ package body Supervisor_Loop is
                Http_Service         => Http_Interface_Cap,
                System_Statistics_Service => Stats_Interface_Cap,
                Observing_Service => Observe_Interface_Cap,
+               Viewing_Kinds        => Viewing_Interface_Cap,
                Window_Service       => Opener_Cap,
                User                 => User_Cap,
                Interpreter          => Interpreter);
