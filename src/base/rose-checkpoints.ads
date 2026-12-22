@@ -193,7 +193,12 @@ package Rose.Checkpoints is
    --  every buffer lent at a checkpoint is mapped again after a restore,
    --  64 KiB ones too (#1910). It was 8 until version 16.
 
-   Saved_Register_Bytes   : constant := 64;
+   Saved_Register_Bytes   : constant :=
+                              (if Standard'Address_Size = 32
+                               then 64 else 160);
+   --  A process's registers as the kernel saves them on entry
+   --  (Rose.Kernel.Arch.Stack_Frame): 60 bytes on i686, and 160 on
+   --  x86_64 (#187).
    Saved_Invocation_Bytes : constant := Rose.Invocation.Record_Bytes;
    --  A checkpoint belongs to one architecture (ADR 0069 decision 6), and
    --  saves invocation records in its layout: 80 bytes on i686.
@@ -284,7 +289,7 @@ package Rose.Checkpoints is
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
    --  tables no longer fit a page. With 128 endpoints and 32 shared
-   --  slots it is 3,676.
+   --  slots it is 3,676 on i686, and 3,852 on x86_64.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.

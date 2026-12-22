@@ -255,7 +255,8 @@ package body Rose.Arch.Interrupt_Table is
          Rose.Boot.Console.Put (" code ");
          Rose.Boot.Console.Put (Code);
          Rose.Boot.Console.Put (" at ");
-         Rose.Kernel.Processes.Debug.Put_EIP (Interrupted_Process_Id);
+         Rose.Kernel.Processes.Debug.Put_Instruction_Pointer
+           (Interrupted_Process_Id);
          Rose.Boot.Console.New_Line;
          Rose.Kernel.Processes.Set_Current_State
            (Interrupted_Process_Id, Rose.Kernel.Processes.Faulted);

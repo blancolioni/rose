@@ -192,11 +192,11 @@ package body Rose.Kernel.Processes.Init is
 
       Current_Process.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP       =>
-             Rose.Words.Word_32
+          (Start_IP        =>
+             Rose.Words.Word
                (System.Storage_Elements.To_Integer (Idle'Address)),
            Privilege_Level => 0,
-           Start_PSW       => 16#1200#,
+           Start_Flags     => 16#1200#,
            Code_Segment    => 16#08#,
            Data_Segment    => 16#10#);
       Current_Process.Directory_Page :=
@@ -532,7 +532,7 @@ package body Rose.Kernel.Processes.Init is
 
          Proc.Stack :=
            Rose.Kernel.Arch.Process_Stack_Frame
-             (Start_EIP => Start_Address (Image));
+             (Start_IP => Rose.Words.Word (Start_Address (Image)));
 
          Proc.Priority := Priority;
          Proc.State := Ready;

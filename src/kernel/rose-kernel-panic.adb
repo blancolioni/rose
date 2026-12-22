@@ -20,27 +20,18 @@ package body Rose.Kernel.Panic is
       Rose.Boot.Console.Put ("*** kernel panic: ");
       Rose.Boot.Console.Put_Line (Message);
       if False and then Panic_Stack_Frame /= null then
-         Rose.Boot.Console.Put ("EAX ");
-         Rose.Boot.Console.Put (Panic_Stack_Frame.EAX);
-         Rose.Boot.Console.New_Line;
-         Rose.Boot.Console.Put ("EIP ");
-         Rose.Boot.Console.Put (Panic_Stack_Frame.EIP);
-         Rose.Boot.Console.New_Line;
-         Rose.Boot.Console.Put ("ESP ");
-         Rose.Boot.Console.Put (Panic_Stack_Frame.ESP);
-         Rose.Boot.Console.New_Line;
-         Rose.Boot.Console.Put ("PSW ");
-         Rose.Boot.Console.Put (Panic_Stack_Frame.PSW);
-         Rose.Boot.Console.New_Line;
+         Rose.Kernel.Arch.Put_Registers (Panic_Stack_Frame.all);
          declare
-            Addr : constant System.Address :=
-                     System'To_Address (Panic_Stack_Frame.EIP);
+            IP   : constant Rose.Words.Word :=
+                     Rose.Kernel.Arch.Instruction_Pointer
+                       (Panic_Stack_Frame.all);
+            Addr : constant System.Address := System'To_Address (IP);
             Code : System.Storage_Elements.Storage_Array (1 .. 16);
             for Code'Address use Addr;
             pragma Import (Ada, Code);
          begin
             Rose.Boot.Console.Put ("Code: ");
-            Rose.Boot.Console.Put (Panic_Stack_Frame.EIP);
+            Rose.Boot.Console.Put (IP);
             Rose.Boot.Console.Put (": ");
             for Element of Code loop
                Rose.Boot.Console.Put (" ");
