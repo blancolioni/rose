@@ -39,7 +39,9 @@ package Init.Grants is
       return Rose.Capabilities.Capability;
 
    --  PCI devices (#292): a driver asks for a device by its vendor and
-   --  device ids, and then for its ports and its interrupt.
+   --  device ids, or by its class (#1967), and then for its ports and its
+   --  interrupt. A device is given to one owner, however it is asked
+   --  for.
 
    function PCI_Device
      (Owner  : Owner_Id;
@@ -54,6 +56,19 @@ package Init.Grants is
    --  pci server's PCI_Bus: its interface cap, which can write the
    --  device's command register, and in Client a client of it for init.
    --  The null cap if pci has no such device, or another owner has it.
+
+   function PCI_Class
+     (Owner    : Owner_Id;
+      Bus      : Rose.Capabilities.Capability;
+      Class    : Rose.Words.Word;
+      Subclass : Rose.Words.Word;
+      Prog_IF  : Rose.Words.Word;
+      Index    : Rose.Words.Word;
+      Client   : out Rose.Interfaces.Devices.Pci_Device.Client
+                       .Pci_Device_Client)
+      return Rose.Capabilities.Capability;
+   --  As PCI_Device, for the Index'th device with this class, subclass
+   --  and programming interface (#1967).
 
    function PCI_Ports
      (Owner    : Owner_Id;

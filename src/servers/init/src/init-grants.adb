@@ -24,15 +24,23 @@ package body Init.Grants is
 
    type PCI_Claim is
       record
-         Vendor, Device, Index : Rose.Words.Word;
-         Owner                 : Owner_Id;
+         Location : Word_32;
+         Owner    : Owner_Id;
       end record;
 
    PCI_Claims      : array (1 .. Max_PCI_Claims) of PCI_Claim;
    PCI_Claim_Count : Natural := 0;
-   --  The PCI devices given to programs. A device is known to init by
-   --  its ids and its index among devices with those ids, since its
-   --  address is in the identifier of its cap, which init can't read.
+   --  The PCI devices given to programs, by their location (bus, slot and
+   --  function), which is the same however a driver asks for the device:
+   --  by its ids or by its class (#1967).
+
+   function Claim_Device
+     (Owner  : Owner_Id;
+      Client : Rose.Interfaces.Devices.Pci_Device.Client.Pci_Device_Client)
+      return Rose.Capabilities.Capability;
+   --  Give Owner the device that pci found for Client, and return its
+   --  interface cap, unless another owner has it or there is no room: then
+   --  the null cap.
 
    Max_Grants : constant := 64;
    --  The drivers' ports, interrupts and pages, and those of init's
@@ -156,6 +164,53 @@ package body Init.Grants is
       Grants (Grant_Count) := (Kind, First, Last, Owner);
       return True;
    end Claim;
+
+   ------------------
+   -- Claim_Device --
+   ------------------
+
+   function Claim_Device
+     (Owner  : Owner_Id;
+      Client : Rose.Interfaces.Devices.Pci_Device.Client.Pci_Device_Client)
+      return Rose.Capabilities.Capability
+   is
+      package Device_Client renames
+        Rose.Interfaces.Devices.Pci_Device.Client;
+      Cap      : constant Rose.Capabilities.Capability :=
+                   Device_Client.Get_Interface_Cap (Client);
+      Location : constant Word_32 := Device_Client.Location (Client);
+
+      function Refuse return Rose.Capabilities.Capability;
+
+      ------------
+      -- Refuse --
+      ------------
+
+      function Refuse return Rose.Capabilities.Capability is
+      begin
+         Rose.System_Calls.Delete_Cap (Cap);
+         return Rose.Capabilities.Null_Capability;
+      end Refuse;
+
+   begin
+      if Device_Client.Has_Error then
+         return Refuse;
+      end if;
+
+      for Item of PCI_Claims (1 .. PCI_Claim_Count) loop
+         if Item.Location = Location then
+            return (if Item.Owner = Owner then Cap else Refuse);
+         end if;
+      end loop;
+
+      if PCI_Claim_Count = Max_PCI_Claims then
+         return Refuse;
+      end if;
+
+      PCI_Claim_Count := PCI_Claim_Count + 1;
+      PCI_Claims (PCI_Claim_Count) := (Location, Owner);
+      return Cap;
+   end Claim_Device;
 
    -----------------
    -- Device_Page --
@@ -359,6 +414,35 @@ package body Init.Grants is
       return Result;
    end PCI_Bus_Ports;
 
+   ---------------
+   -- PCI_Class --
+   ---------------
+
+   function PCI_Class
+     (Owner    : Owner_Id;
+      Bus      : Rose.Capabilities.Capability;
+      Class    : Rose.Words.Word;
+      Subclass : Rose.Words.Word;
+      Prog_IF  : Rose.Words.Word;
+      Index    : Rose.Words.Word;
+      Client   : out Rose.Interfaces.Devices.Pci_Device.Client
+                       .Pci_Device_Client)
+      return Rose.Capabilities.Capability
+   is
+      package Bus_Client renames Rose.Interfaces.Devices.Pci_Bus.Client;
+      Bus_Item : Bus_Client.Pci_Bus_Client;
+   begin
+      Bus_Client.Open (Bus_Item, Bus);
+      Client := Bus_Client.Find_Class
+        (Bus_Item, Word_32 (Class), Word_32 (Subclass), Word_32 (Prog_IF),
+         Natural (Index));
+      if Bus_Client.Has_Error then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      return Claim_Device (Owner, Client);
+   end PCI_Class;
+
    ----------------
    -- PCI_Device --
    ----------------
@@ -376,18 +460,6 @@ package body Init.Grants is
       package Bus_Client renames Rose.Interfaces.Devices.Pci_Bus.Client;
       Bus_Item : Bus_Client.Pci_Bus_Client;
    begin
-      for Item of PCI_Claims (1 .. PCI_Claim_Count) loop
-         if Item.Vendor = Vendor and then Item.Device = Device
-           and then Item.Index = Index and then Item.Owner /= Owner
-         then
-            return Rose.Capabilities.Null_Capability;
-         end if;
-      end loop;
-
-      if PCI_Claim_Count = Max_PCI_Claims then
-         return Rose.Capabilities.Null_Capability;
-      end if;
-
       Bus_Client.Open (Bus_Item, Bus);
       Client := Bus_Client.Find_Device
         (Bus_Item, Word_32 (Vendor), Word_32 (Device), Natural (Index));
@@ -395,11 +467,7 @@ package body Init.Grants is
          return Rose.Capabilities.Null_Capability;
       end if;
 
-      PCI_Claim_Count := PCI_Claim_Count + 1;
-      PCI_Claims (PCI_Claim_Count) := (Vendor, Device, Index, Owner);
-
-      return Rose.Interfaces.Devices.Pci_Device.Client.Get_Interface_Cap
-        (Client);
+      return Claim_Device (Owner, Client);
    end PCI_Device;
 
    -------------------

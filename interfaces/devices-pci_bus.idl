@@ -1,6 +1,6 @@
 --  The PCI bus, as the pci boot server sees it (#292). It scans the bus
 --  at every boot. Init holds this interface, and gives drivers the
---  devices that their cap requests name (pci-device).
+--  devices that their cap requests name (pci-device and pci-class).
 
 interface Devices.PCI_Bus is
 
@@ -12,5 +12,17 @@ interface Devices.PCI_Bus is
    --  The device with these vendor and device ids, counting from 0 in the
    --  order of their bus, slot and function. Fails if there are no more
    --  than Index such devices.
+
+   function Find_Class
+     (Class                 : Word_32;
+      Subclass              : Word_32;
+      Programming_Interface : Word_32;
+      Index                 : Natural)
+      return interface Devices.PCI_Device;
+   --  The device with this class, subclass and programming interface,
+   --  counting from 0 in the order of their bus, slot and function, as
+   --  Find_Device does: for a driver of every device of a kind, whoever
+   --  made it, such as a UHCI controller (0C, 03, 00) (#1967). Fails if
+   --  there are no more than Index such devices.
 
 end Devices.PCI_Bus;
