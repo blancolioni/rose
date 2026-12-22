@@ -309,6 +309,12 @@ package Rose.Kernel.Processes is
    --  next pending page fault or exit.
 
    function Has_Pending_Fault return Boolean;
+
+   function Running_Checkpoint return Rose.Words.Word;
+   --  The number of the checkpoint that is running, from 1 for the first
+   --  since boot, or 0 outside a checkpoint. Mem uses it to tell that the
+   --  kernel has taken a snapshot that mem hasn't saved its part of yet
+   --  (#1959).
    --  True if a process has a page fault that waits for mem to receive
    --  (Fault_Pending). While mem writes a checkpoint, it takes them with
    --  Take_Pending_Fault (ADR 0030, section 7, as amended by #1336).

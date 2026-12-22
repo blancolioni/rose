@@ -84,6 +84,11 @@ private package Mem.Calls is
    --  Give the kernel Count free frames for its copies. Mem never uses
    --  them again.
 
+   function Running_Checkpoint return Rose.Words.Word;
+   --  The number of the kernel's checkpoint that is running, from 1 for
+   --  the first since boot, or 0 outside a checkpoint or without the
+   --  kernel's caps for copies (#1959).
+
    function In_Checkpoint
      (Physical : Rose.Addresses.Physical_Page_Address)
       return Boolean;

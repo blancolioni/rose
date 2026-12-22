@@ -435,6 +435,35 @@ package body Mem.Calls is
       Action := Params.Data (First + 2);
    end Next_Pending_Fault;
 
+   ------------------------
+   -- Running_Checkpoint --
+   ------------------------
+
+   function Running_Checkpoint return Rose.Words.Word is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Copy_Saved_Page_Cap = Rose.Capabilities.Null_Capability then
+         return 0;
+      end if;
+
+      --  Asked about frame 0 with no buffer, Copy_Saved_Page changes
+      --  nothing, and its third word is the checkpoint's number.
+
+      Rose.System_Calls.Initialize_Send (Params, Copy_Saved_Page_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+      Rose.System_Calls.Receive_Words (Params, 3);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else Rose.Invocation.Sent_Word_Count (Params) < 3
+      then
+         return 0;
+      end if;
+
+      return Params.Data (2);
+   end Running_Checkpoint;
+
    -----------------
    -- Unload_Page --
    -----------------

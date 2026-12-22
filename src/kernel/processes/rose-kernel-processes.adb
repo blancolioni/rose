@@ -39,6 +39,8 @@ package body Rose.Kernel.Processes is
    Log_State_Changes  : constant Boolean := False;
 
    Active_Checkpoint : Boolean := False;
+   Checkpoint_Number : Rose.Words.Word := 0;
+   --  The checkpoints entered since boot (Running_Checkpoint).
 
    function Checkpoint_Write
      (Pid          : Process_Id;
@@ -1403,8 +1405,12 @@ package body Rose.Kernel.Processes is
    ----------------------
 
    procedure Enter_Checkpoint is
+      use type Rose.Words.Word;
    begin
       Active_Checkpoint := True;
+      Checkpoint_Number :=
+        (if Checkpoint_Number = Rose.Words.Word'Last then 1
+         else Checkpoint_Number + 1);
 
       --  Before the pages are made read-only, which notes the frames that
       --  are changed (ADR 0030).
@@ -3772,6 +3778,15 @@ package body Rose.Kernel.Processes is
       Current_Process.Current_Params.Control.Error := Error;
       Current_Process.Flags (Invoke_Reply) := True;
    end Return_Error;
+
+   ------------------------
+   -- Running_Checkpoint --
+   ------------------------
+
+   function Running_Checkpoint return Rose.Words.Word is
+   begin
+      return (if Active_Checkpoint then Checkpoint_Number else 0);
+   end Running_Checkpoint;
 
    --------------------------
    -- Save_Owner_FPU_State --
