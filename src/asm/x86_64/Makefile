@@ -1,5 +1,7 @@
 all: rose
 
+.NOTPARALLEL:
+
 ARCH=x86_64
 TARGET=$(ARCH)-unknown-rose
 ROSE=../../../build/$(ARCH)/$(TARGET)
@@ -7,96 +9,101 @@ BUILDDIR=../../../build/$(ARCH)/kernel/obj
 RELOC=$(BUILDDIR)/rose.reloc.o
 GCC=gcc
 DEFINES=-D__KERNEL__  -DBRING_UP -DDEBUG -DEVT_TRACE
-GCC_OPTS=-std=gnu99 -ffreestanding -g -finline-limit=3000 -fno-strict-aliasing -Wall -Winline -Wno-format -Wno-char-subscripts -Werror -m64
+GCC_OPTS=-std=gnu99 -ffreestanding -g -finline-limit=3000 -fno-strict-aliasing -Wall -Winline -Wno-format -Wno-char-subscripts -Werror -m64 -mcmodel=kernel -mno-red-zone -mgeneral-regs-only -O3
+LINK_OPTS=-no-pie -Wl,-z,max-page-size=0x1000 -Wl,--build-id=none
+# A page size of 4 KB keeps the Multiboot header in the first 32 KB of
+# the file: with 2 MB, .text would start 1 MB in.
 INCLUDE=-I./include
 UTIL=../../library/util.c
 CFILES=$(UTIL)
 
 KERNOBJECTS=\
+	$(BUILDDIR)/rose.o \
 	$(BUILDDIR)/rose-addresses.o \
-	$(BUILDDIR)/rose-boot-sequence.o \
+	$(BUILDDIR)/rose-boot-check.o \
 	$(BUILDDIR)/rose-boot-console.o \
 	$(BUILDDIR)/rose-boot-memory.o \
+	$(BUILDDIR)/rose-boot-sequence.o \
+	$(BUILDDIR)/rose-capabilities-layout.o \
 	$(BUILDDIR)/rose-main.o \
-	$(BUILDDIR)/rose.o \
 	$(BUILDDIR)/rose-build.o \
 	$(BUILDDIR)/rose-version.o \
 	$(BUILDDIR)/rose-arch.o \
+	$(BUILDDIR)/rose-arch-gdt.o \
+	$(BUILDDIR)/rose-arch-interrupt_table.o \
+	$(BUILDDIR)/rose-arch-interrupt_table-descriptors.o \
+	$(BUILDDIR)/rose-arch-pic.o \
 	$(BUILDDIR)/rose-boot.o \
 	$(BUILDDIR)/rose-devices.o \
 	$(BUILDDIR)/rose-devices-console.o \
-	$(BUILDDIR)/rose-kernel.o \
-	$(BUILDDIR)/rose-kernel-command_line.o \
-	$(BUILDDIR)/rose-kernel-errors.o \
-	$(BUILDDIR)/rose-kernel-heap.o \
-	$(BUILDDIR)/rose-kernel-init.o \
-	$(BUILDDIR)/rose-kernel-modules.o \
-	$(BUILDDIR)/rose-kernel-modules-init.o \
-	$(BUILDDIR)/rose-kernel-page_table.o \
-	$(BUILDDIR)/rose-kernel-panic.o \
-	$(BUILDDIR)/rose-kernel-physical_memory.o \
-	$(BUILDDIR)/rose-multiboot.o
-
-#FULLKERN=\
-	$(BUILDDIR)/rose-boot-console.o \
-	$(BUILDDIR)/rose-mkimage.o \
-	$(BUILDDIR)/rose-multiboot.o \
-	$(BUILDDIR)/rose-bsp-config.o \
-	$(BUILDDIR)/rose-bsp.o \
-	$(BUILDDIR)/rose-main.o \
-	$(BUILDDIR)/rose.o \
-	$(BUILDDIR)/rose-version.o \
-	$(BUILDDIR)/rose-arch.o \
-	$(BUILDDIR)/rose-boot.o \
-	$(BUILDDIR)/rose-addresses.o \
-	$(BUILDDIR)/rose-boot-init.o \
-	$(BUILDDIR)/rose-boot-boot_module_image.o \
-	$(BUILDDIR)/rose-capabilities.o \
-	$(BUILDDIR)/rose-capabilities-create.o \
-	$(BUILDDIR)/rose-devices.o \
-	$(BUILDDIR)/rose-devices-console.o \
+	$(BUILDDIR)/rose-formats.o \
 	$(BUILDDIR)/rose-formats-elf.o \
 	$(BUILDDIR)/rose-formats-elf-images.o \
+	$(BUILDDIR)/rose-invocation.o \
+	$(BUILDDIR)/rose-invocation-trace.o \
 	$(BUILDDIR)/rose-kernel.o \
+	$(BUILDDIR)/rose-kernel-arch.o \
+	$(BUILDDIR)/rose-kernel-cap_slots.o \
+	$(BUILDDIR)/rose-kernel-cap_tables.o \
+	$(BUILDDIR)/rose-kernel-derivations.o \
+	$(BUILDDIR)/rose-kernel-capabilities.o \
+	$(BUILDDIR)/rose-kernel-capabilities-arch.o \
+	$(BUILDDIR)/rose-kernel-capabilities-boot.o \
+	$(BUILDDIR)/rose-kernel-capabilities-copy.o \
+	$(BUILDDIR)/rose-kernel-capabilities-endpoint.o \
+	$(BUILDDIR)/rose-kernel-capabilities-interrupt.o \
+	$(BUILDDIR)/rose-kernel-capabilities-kernel_caps.o \
+	$(BUILDDIR)/rose-kernel-capabilities-meta.o \
+	$(BUILDDIR)/rose-kernel-capabilities-pages.o \
+	$(BUILDDIR)/rose-kernel-capabilities-page_table.o \
+	$(BUILDDIR)/rose-kernel-capabilities-physical_memory.o \
+	$(BUILDDIR)/rose-kernel-capabilities-processes.o \
+	$(BUILDDIR)/rose-kernel-capabilities-receive.o \
+	$(BUILDDIR)/rose-kernel-capabilities-reply.o \
+	$(BUILDDIR)/rose-kernel-checkpoint.o \
+	$(BUILDDIR)/rose-kernel-checkpoint_copies.o \
+	$(BUILDDIR)/rose-kernel-clock.o \
 	$(BUILDDIR)/rose-kernel-command_line.o \
-	$(BUILDDIR)/rose-kernel-cpu.o \
+	$(BUILDDIR)/rose-kernel-debug.o \
 	$(BUILDDIR)/rose-kernel-errors.o \
-	$(BUILDDIR)/rose-kernel-hal.o \
-	$(BUILDDIR)/rose-kernel-hal-config.o \
-	$(BUILDDIR)/rose-kernel-hal-vm.o \
-	$(BUILDDIR)/rose-kernel-hardware_map.o \
 	$(BUILDDIR)/rose-kernel-heap.o \
 	$(BUILDDIR)/rose-kernel-init.o \
-	$(BUILDDIR)/rose-kernel-main.o \
+	$(BUILDDIR)/rose-kernel-interrupts.o \
+	$(BUILDDIR)/rose-kernel-invocation.o \
 	$(BUILDDIR)/rose-kernel-modules.o \
 	$(BUILDDIR)/rose-kernel-modules-init.o \
-	$(BUILDDIR)/rose-kernel-mutex.o \
 	$(BUILDDIR)/rose-kernel-page_table.o \
 	$(BUILDDIR)/rose-kernel-panic.o \
 	$(BUILDDIR)/rose-kernel-physical_memory.o \
 	$(BUILDDIR)/rose-kernel-processes.o \
-	$(BUILDDIR)/rose-kernel-processes-memory.o \
-	$(BUILDDIR)/rose-kernel-processes-messages.o \
-	$(BUILDDIR)/rose-kernel-syscalls.o
+	$(BUILDDIR)/rose-kernel-processes-debug.o \
+	$(BUILDDIR)/rose-kernel-processes-init.o \
+	$(BUILDDIR)/rose-kernel-processes-queue.o \
+	$(BUILDDIR)/rose-kernel-processes-snapshot.o \
+	$(BUILDDIR)/rose-multiboot.o
+
+# mp.o, the exception, interrupt and system call entry, comes with #186.
 
 OBJECTS=\
 	$(KERNOBJECTS) \
 	$(BUILDDIR)/util.o
 
 
-
 rose: $(ROSE)
 
-$(ROSE): $(RELOC) linker.ld $(BUILDDIR)/startup.o
-	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) -nostdlib -o $(ROSE) $(RELOC)
+$(ROSE): $(RELOC) $(BUILDDIR)/linker.ld $(BUILDDIR)/boot.o
+	$(GCC) -Wl,-Tlinker.ld  $(GCC_OPTS) $(LINK_OPTS) -nostdlib -o $(ROSE) $(RELOC)
 	size $(ROSE)
 
 $(RELOC): $(OBJECTS)
 	$(GCC) -Wl,-r -nostdlib $(GCC_OPTS) -o $(RELOC) $(OBJECTS) -g
 	size $(RELOC)
 
-$(BUILDDIR)/startup.o: startup.s
-	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/startup.o -Iinclude startup.s
+$(BUILDDIR)/boot.o: boot.s
+	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/boot.o -Iinclude boot.s
 
 $(BUILDDIR)/util.o: $(UTIL)
 	$(GCC) $(DEFINES) $(GCC_OPTS) -c -o $(BUILDDIR)/util.o $(UTIL)
+
+$(BUILDDIR)/linker.ld: linker.ld
+	cp linker.ld $(BUILDDIR)
