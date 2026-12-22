@@ -20,6 +20,10 @@ Switched to tall layout so I can examine the Trellis Haskell bindings.
 
 Another session, demonstrating the typed pipes on the left, and setting up the toolbar on the bottom right.
 
+<img width="1538" height="857" alt="image" src="https://github.com/user-attachments/assets/4440c17a-7c96-4ad5-9a80-782e9e0262a5" />
+
+On the right, we copy a file from an http path.  On the left, we build and run it using the Hac Ada compiler.
+
 ## Requirements
 
 Rose builds with gcc 15 or gcc 16: on Fedora 43 (gcc 15), and on Fedora 44
