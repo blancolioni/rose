@@ -433,7 +433,7 @@ package body Rose.Kernel.Processes.Snapshot is
         and then Has_Entry (Pid)
         and then Entry_Of (Pid).State /= Available
         and then Entry_Of (Pid).Flags (Persistent)
-        and then not Rose.Kernel.Interrupts.Has_Handler (Interrupt);
+        and then Rose.Kernel.Interrupts.Can_Add_Handler (Interrupt);
 
       if Success then
          Rose.Kernel.Interrupts.Set_Handler (Interrupt, Object, Cap);

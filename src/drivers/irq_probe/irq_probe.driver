@@ -1,0 +1,6 @@
+create-endpoint
+# The first PIIX3 UHCI controller, which test machines have for this
+# probe, on the network card's interrupt line (#1965). Without one, init
+# refuses both requests.
+pci-device         0x8086 0x7020 0
+pci-interrupt

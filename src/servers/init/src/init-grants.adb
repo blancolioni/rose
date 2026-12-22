@@ -38,7 +38,25 @@ package body Init.Grants is
    --  The drivers' ports, interrupts and pages, and those of init's
    --  tests. 32 was too few once virtio_net had its card (#295).
 
-   type Grant_Kind is (Port_Grant, Interrupt_Grant, Page_Grant);
+   type Grant_Kind is
+     (Port_Grant, Interrupt_Grant, Shared_Interrupt_Grant, Page_Grant);
+   --  A shared interrupt grant is a PCI device's interrupt line, which
+   --  other PCI drivers may have too (#1965).
+
+   function Conflicts (Held, Wanted : Grant_Kind) return Boolean
+   is (if Held in Interrupt_Grant | Shared_Interrupt_Grant
+         and then Wanted in Interrupt_Grant | Shared_Interrupt_Grant
+       then Held = Interrupt_Grant or else Wanted = Interrupt_Grant
+       else Held = Wanted);
+   --  True if another owner's grant of kind Held, of the same things,
+   --  stops a grant of kind Wanted.
+
+   function Interrupt_Cap
+     (Kind   : Grant_Kind;
+      Owner  : Owner_Id;
+      Vector : Rose.Words.Word)
+      return Rose.Capabilities.Capability;
+   --  As Interrupt, recording the grant as Kind.
 
    type Grant_Record is
       record
@@ -126,7 +144,7 @@ package body Init.Grants is
       end if;
 
       for Grant of Grants (1 .. Grant_Count) loop
-         if Grant.Kind = Kind
+         if Conflicts (Grant.Kind, Kind)
            and then Grant.Owner /= Owner
            and then First <= Grant.Last
            and then Last >= Grant.First
@@ -289,15 +307,26 @@ package body Init.Grants is
      (Owner  : Owner_Id;
       Vector : Rose.Words.Word)
       return Rose.Capabilities.Capability
+   is (Interrupt_Cap (Interrupt_Grant, Owner, Vector));
+
+   -------------------
+   -- Interrupt_Cap --
+   -------------------
+
+   function Interrupt_Cap
+     (Kind   : Grant_Kind;
+      Owner  : Owner_Id;
+      Vector : Rose.Words.Word)
+      return Rose.Capabilities.Capability
    is
    begin
-      if not Claim (Interrupt_Grant, Owner, Vector, Vector) then
+      if not Claim (Kind, Owner, Vector, Vector) then
          return Rose.Capabilities.Null_Capability;
       end if;
 
       return Init.Calls.Call
         (Rose.Init_Capabilities.Interrupts_Cap, (1 => Vector));
-   end Interrupt;
+   end Interrupt_Cap;
 
    ----------------
    -- Next_Owner --
@@ -419,8 +448,8 @@ package body Init.Grants is
          return Rose.Capabilities.Null_Capability;
       end if;
 
-      return Interrupt
-        (Owner,
+      return Interrupt_Cap
+        (Shared_Interrupt_Grant, Owner,
          Rose.Init_Capabilities.First_Device_Vector + Rose.Words.Word (Line));
    end PCI_Interrupt;
 
