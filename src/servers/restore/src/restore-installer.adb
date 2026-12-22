@@ -151,6 +151,14 @@ package body Restore.Installer is
    Max_Line      : constant := 200;
    Max_Name      : constant := 100;
 
+   Line_Buffer      : String (1 .. Max_Line) := (others => ' ');
+   Exec_Path_Buffer : String (1 .. 200);
+   Cap_Path_Buffer  : String (1 .. 200);
+   --  For_Each_Program's line, and Install_Executable's paths, here
+   --  rather than on the stack, which has room for only 1 KiB a frame
+   --  (projects/boot_server.gpr). Restore is single threaded, and built
+   --  with No_Recursion.
+
    Library_Category : constant String := "library";
    Max_Library_Path : constant := 64;
    --  The category of the library's files (ADR 0050), and the longest
@@ -836,7 +844,7 @@ package body Restore.Installer is
       end if;
 
       declare
-         Line        : String (1 .. Max_Line) := (others => ' ');
+         Line        : String renames Line_Buffer;
          Line_Length : Natural := 0;
          Too_Long    : Boolean := False;
          Line_Number : Natural := 0;
@@ -1054,9 +1062,9 @@ package body Restore.Installer is
       --  Released once exec has read them, which frees their slots in
       --  isofs (ADR 0009). Restore has no cap to delete caps, so they
       --  are not closed.
-      Exec_Path      : String (1 .. 200);
+      Exec_Path      : String renames Exec_Path_Buffer;
       Exec_Path_Last : Natural := 0;
-      Cap_Path       : String (1 .. 200);
+      Cap_Path       : String renames Cap_Path_Buffer;
       Cap_Path_Last  : Natural := 0;
       Exec_Index     : Natural;
       Caps_Index     : Natural;

@@ -24,7 +24,7 @@ project Bootcaps is
 
    package Compiler is
       for Default_Switches ("ada") use ("-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst", "-g", "-gnato", "-gnatp") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-O3")
-        & Boot_Server.Stack_Switches;
+        & Boot_Server.Compiler_Switches;
    end Compiler;
 
    package Binder is

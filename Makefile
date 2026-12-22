@@ -117,6 +117,10 @@ rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library
 
+# The kernel and the boot modules, and nothing that runs on the userland
+# run-time system: the x86_64 build in CI makes these (#1968).
+boot-modules: $(BOOT_MODULES)
+
 all:
 	$(MAKE) idl
 	$(MAKE) rts
@@ -129,7 +133,7 @@ all:
 # and skips their recipes.
 
 .PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
-    bootdisk hdd iso finished doc clean publish-iso version \
+    bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
 # Check the tools before building anything; clean-build.sh does this first.
