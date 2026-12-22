@@ -1464,6 +1464,17 @@ grep -q "paged out before the checkpoint" "$WORK/check-log.out" || {
     exit 1
 }
 
+# A checkpoint writes its tables only where they changed (ADR 0064,
+# section 10, #1951), so the last entry's table map names most of the
+# tables, about 500 pages, in earlier entries.
+mapped=$(grep "^entry " "$WORK/check-log.out" | tail -n 1 \
+             | sed -n 's/.*(\([0-9]*\) mapped from earlier entries[,)].*/\1/p')
+if [ "${mapped:-0}" -lt 100 ]; then
+    echo "FAIL: the last entry maps ${mapped:-no} table pages from earlier" \
+         "entries, not at least 100; the disk image is in $WORK"
+    exit 1
+fi
+
 # The first user's password went through the console and auth, which
 # are persistent, at the install and at each login, and must not reach
 # the disk (#1059), even though a checkpoint ran while the second login's

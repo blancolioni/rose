@@ -840,7 +840,12 @@ package Rose.Checkpoints is
    --    counts them. Owner is Tables_Of_Kernel for those appended through
    --    the kernel's log interface, which are the kernel's and the
    --    store's, and Tables_Of_Mem for the memory server's. Item is the
-   --    sequence number of the entry.
+   --    sequence number of the entry. A page of an entry's table map
+   --    (Table_Map_Page) has Tables_Of_Map. The log server writes the map,
+   --    and the copies it makes at commit of table pages in a segment
+   --    being freed, after the entry's other pages (ADR 0064, section
+   --    10): they are not counted in the entry's pages, and are read
+   --    through the map.
    --  * Tag_Listing: a shared header page, which lists the shared pages
    --    after it, and which were released (ADR 0025): a tag can't say
    --    that a page was released, since no page is written for it.
@@ -859,6 +864,7 @@ package Rose.Checkpoints is
 
    Tables_Of_Kernel : constant := 0;
    Tables_Of_Mem    : constant := 1;
+   Tables_Of_Map    : constant := 2;
 
    type Log_Tag is
       record
@@ -896,8 +902,20 @@ package Rose.Checkpoints is
    --  pages, not counting the header. Start_Sequence is the oldest entry
    --  that can be restored once this one is committed (#953). The memory
    --  server reads it to learn which segments an entry wrote.
+   --
+   --  Version 5 writes a checkpoint's tables only where they changed
+   --  (ADR 0064, section 10, #1951). Map_Count is how many of the entry's
+   --  pages its table map names, and Page_Count counts them too: the
+   --  entry's page N is the one the map names for N, if it names one,
+   --  and otherwise the next of the pages in its segments, in order.
+   --  After those, its segments hold the copies the log server made at
+   --  commit, then the map's pages, which are the last. A version 4
+   --  entry has no map, and zero in Map_Count, so the log server reads it
+   --  as it is, and 0.6 reads the log that 0.5 wrote (ADR 0031, section
+   --  7).
 
-   Log_Format_Version : constant := 16#0004#;
+   Log_Format_Version        : constant := 16#0005#;
+   Oldest_Log_Format_Version : constant := 16#0004#;
    Log_Entry_Magic    : constant := 16#7E75_3634_A356_8547#;
 
    Max_Entry_Segments : constant := (Rose.Limits.Page_Size - 64) / 4;
@@ -921,10 +939,47 @@ package Rose.Checkpoints is
          Page_Count     : Rose.Words.Word_64 := 0;
          Start_Sequence : Rose.Words.Word_64 := 0;
          Segment_Count  : Rose.Words.Word_32 := 0;
-         Reserved       : Rose.Words.Word_32 := 0;
+         Map_Count      : Rose.Words.Word_32 := 0;
          Segments       : Segment_Entry_Array := (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
+
+   --  An entry's table map (ADR 0064, section 10): for each of the
+   --  entry's pages that is a table page written by an earlier entry, or
+   --  copied at commit, its index in the entry and where it is. Index
+   --  holds the entry's page index, from 1, in its low Map_Index_Bits
+   --  bits, and the owner of the tables (Tables_Of_Kernel or
+   --  Tables_Of_Mem) above them. The entries are in order of index, and
+   --  continue from one map page to the next. Sequence is the entry's.
+
+   Table_Map_Magic      : constant := 16#5441_424C_454D_4150#;
+   Map_Entries_Per_Page : constant := (Rose.Limits.Page_Size - 24) / 8;
+   Max_Map_Pages        : constant := 4;
+   Max_Mapped_Pages     : constant := Max_Map_Pages * Map_Entries_Per_Page;
+   Map_Index_Bits       : constant := 24;
+   Map_Index_Mask       : constant := 2 ** Map_Index_Bits - 1;
+
+   type Table_Map_Entry is
+      record
+         Index    : Rose.Words.Word_32 := 0;
+         Location : Rose.Words.Word_32 := 0;
+      end record
+     with Pack, Size => 64;
+
+   type Table_Map_Array is
+     array (1 .. Map_Entries_Per_Page) of Table_Map_Entry
+     with Pack, Size => Map_Entries_Per_Page * 64;
+
+   type Table_Map_Page is
+      record
+         Magic    : Rose.Words.Word_64 := Table_Map_Magic;
+         Sequence : Rose.Words.Word_64 := 0;
+         Count    : Rose.Words.Word_32 := 0;
+         Reserved : Rose.Words.Word_32 := 0;
+         Entries  : Table_Map_Array;
+      end record
+     with Pack, Size => Rose.Limits.Page_Size * 8;
+   --  Count is how many of Entries are used.
 
    --  The memory server's table of segment usage (ADR 0064, section 5),
    --  saved after its process records: for each segment of the log, how
