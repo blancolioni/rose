@@ -825,10 +825,13 @@ package body Interfaces.C_Streams is
    function ftell (stream : FILEs) return long is
       Position : constant int64 := ftell64 (stream);
    begin
+      --  Always False where long is 64 bits, as on x86_64 (#1765).
+      pragma Warnings (Off, "condition is always False");
       if Position > int64 (long'Last) then
          System.OS_Lib.Set_Errno (System.OS_Lib.EINVAL);
          return -1;
       end if;
+      pragma Warnings (On, "condition is always False");
       return long (Position);
    end ftell;
 

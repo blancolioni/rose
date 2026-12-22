@@ -11,8 +11,9 @@ extern void exit (int) __attribute__ ((noreturn));
 
 extern char __eh_frame_hdr_start[];
 
-/* The layout of glibc's struct dl_find_object on i386, which has
-   dlfo_eh_dbase (DLFO_STRUCT_HAS_EH_DBASE).  */
+/* The layout of glibc's struct dl_find_object. On i386 it has
+   dlfo_eh_dbase (DLFO_STRUCT_HAS_EH_DBASE); on x86_64 it doesn't, and the
+   unwinder from x86_64's libgcc_eh never reads it (#1765).  */
 
 struct dl_find_object
 {
@@ -21,8 +22,10 @@ struct dl_find_object
   void *dlfo_map_end;
   void *dlfo_link_map;
   void *dlfo_eh_frame;
+#if defined(__i386__)
   void *dlfo_eh_dbase;
   unsigned int __dlfo_eh_dbase_pad;
+#endif
   unsigned long long int __dlfo_reserved[7];
 };
 
@@ -38,7 +41,9 @@ _dl_find_object (void *address, struct dl_find_object *result)
   result->dlfo_map_end = (void *) -1;
   result->dlfo_link_map = (void *) 0;
   result->dlfo_eh_frame = __eh_frame_hdr_start;
+#if defined(__i386__)
   result->dlfo_eh_dbase = (void *) 0;
+#endif
   return 0;
 }
 
