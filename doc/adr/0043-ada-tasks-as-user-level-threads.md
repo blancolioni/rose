@@ -1,6 +1,6 @@
 # 43. Ada tasks as user-level threads
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-11-23
 - **Related:** #362 (this decision), #363 (tasking in the userland RTS), #1066 (user-mode process scheduling), #1068 (open calls), #1069 (scheduler library), #1070 (preemption upcall), #708 (signals), #512 (pausable calls), #519 (blocked calls at a restore), [ADR 0003](0003-directories-files-and-users.md) (directories, files and users), [ADR 0004](0004-restore-notification.md) (restore notification), [ADR 0006](0006-signals.md) (signals), [ADR 0008](0008-install-boot-and-pager-path.md) (install boot and pager path)
 - **Amends:** [ADR 0006](0006-signals.md), section 5 (a process may have more than one open call) and its open question on handlers that break into running code (section 5 here)
