@@ -172,6 +172,10 @@
 16#25EB_C4A2_3822_C89E#  rose.interfaces.files.timestamped.created return rose.interfaces.core.units.time
 16#4C64_2357_E40B_5E43#  rose.interfaces.files.timestamped.modified return rose.interfaces.core.units.time
 16#0861_E01B_E970_BC14#  interface rose.interfaces.files.transactional_writable_file
+16#A1AA_E63D_B655_B65E#  interface rose.interfaces.files.viewing_kind_registry
+16#3217_47FF_B809_5254#  rose.interfaces.files.viewing_kind_registry.add_viewer(in endpoint; in interface rose.interfaces.processes.launch)
+16#D364_3D30_B51C_11D4#  interface rose.interfaces.files.viewing_kind_table
+16#F43D_6603_66E6_81DA#  rose.interfaces.files.viewing_kind_table.view_for(in endpoint) return interface rose.interfaces.processes.launch
 16#3931_F38F_6323_5EEF#  interface rose.interfaces.files.writable_directory
 16#60A5_01F4_CA1B_CB23#  rose.interfaces.files.writable_directory.get_writable_directory(in positive) return interface rose.interfaces.files.writable_directory
 16#B243_FE95_492A_CFC4#  rose.interfaces.files.writable_directory.create_file(in string) return interface rose.interfaces.files.writable_file

@@ -32,7 +32,7 @@ with Rose.Interfaces.Processes.Replacer.Client;
 with Rose.Interfaces.Processes.Saveable.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Users.User.Client;
-with Rose.Interfaces.Files.Kind_Registry.Client;
+with Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
 with Rose.Interfaces.Files.Kind_Table.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
@@ -1204,9 +1204,9 @@ package body Tests.Replacement is
          end if;
 
          declare
-            Registry  : Rose.Interfaces.Files.Kind_Registry.Client
-              .Kind_Registry_Client :=
-              Rose.Interfaces.Files.Kind_Registry.Client.From_Cap
+            Registry  : Rose.Interfaces.Files.Viewing_Kind_Registry.Client
+              .Viewing_Kind_Registry_Client :=
+              Rose.Interfaces.Files.Viewing_Kind_Registry.Client.From_Cap
                 (Registry_Cap);
             Table_Cap : constant Rose.Capabilities.Capability :=
               Registry.Kind_Table_Cap;
@@ -1219,10 +1219,14 @@ package body Tests.Replacement is
             Records   : Rose.Interfaces.Processes.Launch
               .Launch_Object'Class renames
               Tests.Registry.Launcher ("records").all;
+            Zip_View  : Rose.Interfaces.Processes.Launch
+              .Launch_Object'Class renames
+              Tests.Registry.Launcher ("zip_view").all;
             Committed : Boolean := False;
          begin
             Registry.Add_Kind (Tests.Registry.Test_Kind, File);
             Registry.Add_Kind (Tests.Registry.Records_Kind, Records);
+            Registry.Add_Viewer (Tests.Registry.Zip_Kind, Zip_View);
 
             declare
                Replacement : Rose.Interfaces.Processes.Replacement
@@ -1277,9 +1281,9 @@ package body Tests.Replacement is
             end;
 
             --  The new version has the table, through the caps from
-            --  before: it has both kinds, refuses one of them again, and
-            --  a directory given the old Kind_Table cap creates a record
-            --  file.
+            --  before: it has both kinds and the viewer, refuses one of
+            --  the kinds again, and a directory given the old Kind_Table
+            --  cap creates a record file.
 
             if Committed then
                declare
@@ -1289,6 +1293,15 @@ package body Tests.Replacement is
                begin
                   Check ("the records kind is gone",
                          Launch.Launch_Cap /= Null_Cap);
+               end;
+
+               declare
+                  Viewer : Rose.Interfaces.Processes.Launch
+                    .Launch_Object'Class :=
+                    Registry.View_For (Tests.Registry.Zip_Kind);
+               begin
+                  Check ("the zip viewer is gone",
+                         Viewer.Launch_Cap /= Null_Cap);
                end;
 
                begin

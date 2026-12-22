@@ -41,7 +41,7 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-streams-readable-client.o \
 	$(BUILDDIR)/rose-interfaces-files-file-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-launch-client.o \
-	$(BUILDDIR)/rose-interfaces-files-kind_registry-client.o \
+	$(BUILDDIR)/rose-interfaces-files-viewing_kind_registry-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-process_banks-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory_observer.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory_observer-client.o \
