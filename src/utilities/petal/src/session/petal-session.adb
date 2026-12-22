@@ -7,14 +7,17 @@ with Rose.System_Calls;
 
 with System.Storage_Elements;
 
+with Rose.Kind_Names;
 with Rose.Objects;
 
+with Rose.Interfaces.Archives.Archive.Client;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.Directory_Names_Admin.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Fixed_Directory.Client;
+with Rose.Interfaces.Files.Kinded_Directory.Client;
 with Rose.Interfaces.Files.Scheme.Client;
 with Rose.Interfaces.Streams.Readable;
 with Rose.Interfaces.Streams.Readable.Client;
@@ -51,23 +54,30 @@ package body Petal.Session is
      Rose.Interfaces.Files.Kinded_Writable_Directory;
    package Kinded_Clients renames
      Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
+   package Read_Only_Clients renames
+     Rose.Interfaces.Files.Kinded_Directory.Client;
 
    Invocation_Error : exception
      renames Rose.Interfaces.Objects.Invocation_Error;
 
-   --  A directory that petal holds: a Writable_Directory, or, in system,
-   --  a Fixed_Directory (ADR 0036), whose child directories are fixed
-   --  too. Only the client that matches Writable is open.
+   --  A directory that petal holds: a Writable_Directory; in system, a
+   --  Fixed_Directory (ADR 0036), whose child directories are fixed too;
+   --  or, in an archive, a Kinded_Directory, read-only, whose child
+   --  directories are read-only too (ADR 0074, section 1). Only the
+   --  client that matches Mode is open.
 
    --  A directory's client is on the heap, because the path of the
    --  current directory is copied from level to level, and a client is
    --  limited. Closing it deletes its caps, its Directory cap among them.
 
+   type Directory_Mode is (Writable_Mode, Fixed_Mode, Read_Only_Mode);
+
    type Directory_Client is limited
       record
-         Writable        : Boolean := True;
-         Writable_Client : Directory_Clients.Writable_Directory_Client;
-         Fixed_Client    : Fixed_Clients.Fixed_Directory_Client;
+         Mode             : Directory_Mode := Writable_Mode;
+         Writable_Client  : Directory_Clients.Writable_Directory_Client;
+         Fixed_Client     : Fixed_Clients.Fixed_Directory_Client;
+         Read_Only_Client : Read_Only_Clients.Kinded_Directory_Client;
       end record;
 
    type Directory_Access is access Directory_Client;
@@ -76,11 +86,27 @@ package body Petal.Session is
      new Ada.Unchecked_Deallocation (Directory_Client, Directory_Access);
 
    function Open_Directory
-     (Cap      : Rose.Capabilities.Capability;
-      Writable : Boolean)
+     (Cap  : Rose.Capabilities.Capability;
+      Mode : Directory_Mode)
       return Directory_Access;
-   --  A new client of the Writable_Directory interface Cap, or of the
-   --  Fixed_Directory interface Cap if not Writable.
+   --  A new client of Cap, the interface cap of the Writable_Directory,
+   --  Fixed_Directory or Kinded_Directory interface that Mode names.
+
+   function Is_Archive
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Boolean;
+   --  True if the kind of the ordinary file at Index is an archive, which
+   --  is a read-only directory as well as a file (ADR 0074, section 1),
+   --  so a path goes into it as into a directory.
+
+   function Archive_Tree_Cap
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Rose.Capabilities.Capability;
+   --  The interface cap of the Kinded_Directory interface of the archive
+   --  at Index, the root of its tree. Raise Invocation_Error if the file
+   --  can't give it.
 
    procedure Close_Directory (Directory : in out Directory_Access);
    --  Close Directory's client, which deletes petal's caps for it.
@@ -95,6 +121,13 @@ package body Petal.Session is
      (Directory : Directory_Access;
       Index     : Positive)
       return Rose.Interfaces.Files.Directory.File_Kind;
+
+   function Recorded_Kind
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Rose.Objects.Endpoint_Id;
+   --  The kind that Directory records for the ordinary file at Index (ADR
+   --  0047, section 1), or 0 if Directory doesn't say.
 
    function Child_Directory
      (Directory : Directory_Access;
@@ -418,7 +451,7 @@ package body Petal.Session is
       Directory : Rose.Capabilities.Capability)
    is
    begin
-      Add_Entry (Name, Open_Directory (Directory, Writable => True));
+      Add_Entry (Name, Open_Directory (Directory, Writable_Mode));
    end Add_Directory;
 
    ---------------
@@ -479,6 +512,37 @@ package body Petal.Session is
    end Add_Scheme;
 
    ----------------------
+   -- Archive_Tree_Cap --
+   ----------------------
+
+   function Archive_Tree_Cap
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Rose.Capabilities.Capability
+   is
+
+      --  The file's File cap is its kind's interface, which descends from
+      --  Archives.Archive, whose Kinded_Directory ancestor is the root of
+      --  its tree (ADR 0074, section 1). A client made by From_Cap asks
+      --  for nothing until it is called, and isn't closed, which would
+      --  delete the tree's cap: only the file's cap is deleted.
+
+      File_Cap : constant Rose.Capabilities.Capability :=
+        Entry_File (Directory, Index, Writable => False);
+      Archive  : Rose.Interfaces.Archives.Archive.Client.Archive_Client :=
+        Rose.Interfaces.Archives.Archive.Client.From_Cap (File_Cap);
+      Tree     : Rose.Capabilities.Capability;
+   begin
+      Tree := Archive.Kinded_Directory_Cap;
+      Rose.System_Calls.Delete_Cap (File_Cap);
+      return Tree;
+   exception
+      when Invocation_Error =>
+         Rose.System_Calls.Delete_Cap (File_Cap);
+         raise;
+   end Archive_Tree_Cap;
+
+   ----------------------
    -- Change_Directory --
    ----------------------
 
@@ -522,32 +586,50 @@ package body Petal.Session is
       return Directory_Access
    is
    begin
-      if Directory.Writable then
-         declare
-            Child : Rose.Interfaces.Files.Writable_Directory
-              .Writable_Directory_Object'Class :=
-                Directory.Writable_Client.Get_Writable_Directory (Index);
-         begin
-            if Child.Writable_Directory_Cap
-              = Rose.Capabilities.Null_Capability
-            then
-               return null;
-            end if;
-            return Open_Directory (Child.Writable_Directory_Cap, True);
-         end;
-      else
-         declare
-            Child : Rose.Interfaces.Files.Fixed_Directory
-              .Fixed_Directory_Object'Class :=
-                Directory.Fixed_Client.Get_Fixed_Directory (Index);
-         begin
-            if Child.Fixed_Directory_Cap = Rose.Capabilities.Null_Capability
-            then
-               return null;
-            end if;
-            return Open_Directory (Child.Fixed_Directory_Cap, False);
-         end;
-      end if;
+      case Directory.Mode is
+         when Writable_Mode =>
+            declare
+               Child : Rose.Interfaces.Files.Writable_Directory
+                 .Writable_Directory_Object'Class :=
+                   Directory.Writable_Client.Get_Writable_Directory (Index);
+            begin
+               if Child.Writable_Directory_Cap
+                 = Rose.Capabilities.Null_Capability
+               then
+                  return null;
+               end if;
+               return Open_Directory
+                 (Child.Writable_Directory_Cap, Writable_Mode);
+            end;
+         when Fixed_Mode =>
+            declare
+               Child : Rose.Interfaces.Files.Fixed_Directory
+                 .Fixed_Directory_Object'Class :=
+                   Directory.Fixed_Client.Get_Fixed_Directory (Index);
+            begin
+               if Child.Fixed_Directory_Cap
+                 = Rose.Capabilities.Null_Capability
+               then
+                  return null;
+               end if;
+               return Open_Directory (Child.Fixed_Directory_Cap, Fixed_Mode);
+            end;
+         when Read_Only_Mode =>
+
+            --  A directory in an archive gives Kinded_Directory as its
+            --  Directory interface (ADR 0074, section 3).
+
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Directory.Read_Only_Client.Get_Directory (Index);
+            begin
+               if Child.Directory_Cap = Rose.Capabilities.Null_Capability then
+                  return null;
+               end if;
+               return Open_Directory (Child.Directory_Cap, Read_Only_Mode);
+            end;
+      end case;
    end Child_Directory;
 
    ---------------------
@@ -557,11 +639,14 @@ package body Petal.Session is
    procedure Close_Directory (Directory : in out Directory_Access) is
    begin
       if Directory /= null then
-         if Directory.Writable then
-            Directory_Clients.Close (Directory.Writable_Client);
-         else
-            Fixed_Clients.Close (Directory.Fixed_Client);
-         end if;
+         case Directory.Mode is
+            when Writable_Mode =>
+               Directory_Clients.Close (Directory.Writable_Client);
+            when Fixed_Mode =>
+               Fixed_Clients.Close (Directory.Fixed_Client);
+            when Read_Only_Mode =>
+               Read_Only_Clients.Close (Directory.Read_Only_Client);
+         end case;
          Free (Directory);
       end if;
    end Close_Directory;
@@ -638,6 +723,16 @@ package body Petal.Session is
       end if;
    end Current_Directory;
 
+   ------------------------------------
+   -- Current_Directory_Is_Read_Only --
+   ------------------------------------
+
+   function Current_Directory_Is_Read_Only return Boolean is
+      Directory : constant Directory_Access := Current_Directory;
+   begin
+      return Directory /= null and then Directory.Mode = Read_Only_Mode;
+   end Current_Directory_Is_Read_Only;
+
    ----------------------------
    -- Current_Directory_Name --
    ----------------------------
@@ -683,14 +778,23 @@ package body Petal.Session is
       Directory : constant Directory_Access := Current_Directory;
    begin
       Grant := Rose.Capabilities.Null_Capability;
-      if Directory /= null then
+      if Directory = null then
+         Set_Error ("there is no current directory");
+      else
          Grant := Grant_Of (Directory, View);
+         if Grant = Rose.Capabilities.Null_Capability then
+            Set_Error ("'" & Current_Directory_Name & "' "
+                       & (if Directory.Mode = Read_Only_Mode
+                          then "is read-only"
+                          else "can't be written"));
+         end if;
       end if;
       Found := Grant /= Rose.Capabilities.Null_Capability;
    exception
       when Invocation_Error =>
          Grant := Rose.Capabilities.Null_Capability;
          Found := False;
+         Set_Error ("cannot open '" & Current_Directory_Name & "'");
    end Current_Grant;
 
    ---------------------
@@ -751,40 +855,54 @@ package body Petal.Session is
       --  client's initial value (#1412).
 
       if Writable then
-         if Directory.Writable then
-            declare
-               Item : Rose.Interfaces.Files.Writable_File
-                 .Writable_File_Object'Class :=
-                   Directory.Writable_Client.Get_Writable_File (Index);
-            begin
-               return Item.Writable_File_Cap;
-            end;
-         else
-            declare
-               Item : Rose.Interfaces.Files.Writable_File
-                 .Writable_File_Object'Class :=
-                   Directory.Fixed_Client.Get_Writable_File (Index);
-            begin
-               return Item.Writable_File_Cap;
-            end;
-         end if;
-      elsif Directory.Writable then
-         declare
-            Item : Rose.Interfaces.Files.File
-              .File_Object'Class :=
-                Directory.Writable_Client.Get_Ordinary_File (Index);
-         begin
-            return Item.File_Cap;
-         end;
-      else
-         declare
-            Item : Rose.Interfaces.Files.File
-              .File_Object'Class :=
-                Directory.Fixed_Client.Get_Ordinary_File (Index);
-         begin
-            return Item.File_Cap;
-         end;
+         case Directory.Mode is
+            when Writable_Mode =>
+               declare
+                  Item : Rose.Interfaces.Files.Writable_File
+                    .Writable_File_Object'Class :=
+                      Directory.Writable_Client.Get_Writable_File (Index);
+               begin
+                  return Item.Writable_File_Cap;
+               end;
+            when Fixed_Mode =>
+               declare
+                  Item : Rose.Interfaces.Files.Writable_File
+                    .Writable_File_Object'Class :=
+                      Directory.Fixed_Client.Get_Writable_File (Index);
+               begin
+                  return Item.Writable_File_Cap;
+               end;
+            when Read_Only_Mode =>
+               return Rose.Capabilities.Null_Capability;
+         end case;
       end if;
+
+      case Directory.Mode is
+         when Writable_Mode =>
+            declare
+               Item : Rose.Interfaces.Files.File
+                 .File_Object'Class :=
+                   Directory.Writable_Client.Get_Ordinary_File (Index);
+            begin
+               return Item.File_Cap;
+            end;
+         when Fixed_Mode =>
+            declare
+               Item : Rose.Interfaces.Files.File
+                 .File_Object'Class :=
+                   Directory.Fixed_Client.Get_Ordinary_File (Index);
+            begin
+               return Item.File_Cap;
+            end;
+         when Read_Only_Mode =>
+            declare
+               Item : Rose.Interfaces.Files.File
+                 .File_Object'Class :=
+                   Directory.Read_Only_Client.Get_Ordinary_File (Index);
+            begin
+               return Item.File_Cap;
+            end;
+      end case;
    end Entry_File;
 
    -----------------
@@ -798,9 +916,18 @@ package body Petal.Session is
       return Rose.Capabilities.Capability
    is
    begin
+      --  A child of a fixed directory is fixed too, and a writable
+      --  directory gives a fixed view of its child as well. A child of a
+      --  read-only directory is read-only too.
+
+      if Directory.Mode = Read_Only_Mode and then View /= Read_Only_View
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
       case View is
          when Writable_View =>
-            if not Directory.Writable then
+            if Directory.Mode /= Writable_Mode then
                return Rose.Capabilities.Null_Capability;
             end if;
 
@@ -813,11 +940,7 @@ package body Petal.Session is
             end;
 
          when Fixed_View =>
-
-            --  A child of a fixed directory is fixed too, and a writable
-            --  directory gives a fixed view of its child as well.
-
-            if Directory.Writable then
+            if Directory.Mode = Writable_Mode then
                declare
                   Item : Rose.Interfaces.Files.Fixed_Directory
                     .Fixed_Directory_Object'Class :=
@@ -836,23 +959,32 @@ package body Petal.Session is
             end if;
 
          when Read_Only_View =>
-            if Directory.Writable then
-               declare
-                  Item : Rose.Interfaces.Files.Directory
-                    .Directory_Object'Class :=
-                      Directory.Writable_Client.Get_Directory (Index);
-               begin
-                  return Item.Directory_Cap;
-               end;
-            else
-               declare
-                  Item : Rose.Interfaces.Files.Directory
-                    .Directory_Object'Class :=
-                      Directory.Fixed_Client.Get_Directory (Index);
-               begin
-                  return Item.Directory_Cap;
-               end;
-            end if;
+            case Directory.Mode is
+               when Writable_Mode =>
+                  declare
+                     Item : Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class :=
+                         Directory.Writable_Client.Get_Directory (Index);
+                  begin
+                     return Item.Directory_Cap;
+                  end;
+               when Fixed_Mode =>
+                  declare
+                     Item : Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class :=
+                         Directory.Fixed_Client.Get_Directory (Index);
+                  begin
+                     return Item.Directory_Cap;
+                  end;
+               when Read_Only_Mode =>
+                  declare
+                     Item : Rose.Interfaces.Files.Directory
+                       .Directory_Object'Class :=
+                         Directory.Read_Only_Client.Get_Directory (Index);
+                  begin
+                     return Item.Directory_Cap;
+                  end;
+            end case;
       end case;
    end Entry_Grant;
 
@@ -866,11 +998,14 @@ package body Petal.Session is
       return Natural
    is
    begin
-      if Directory.Writable then
-         return Directory.Writable_Client.Find_Entry (Name);
-      else
-         return Directory.Fixed_Client.Find_Entry (Name);
-      end if;
+      case Directory.Mode is
+         when Writable_Mode =>
+            return Directory.Writable_Client.Find_Entry (Name);
+         when Fixed_Mode =>
+            return Directory.Fixed_Client.Find_Entry (Name);
+         when Read_Only_Mode =>
+            return Directory.Read_Only_Client.Find_Entry (Name);
+      end case;
    end Entry_Index;
 
    ----------------
@@ -883,11 +1018,14 @@ package body Petal.Session is
       return Rose.Interfaces.Files.Directory.File_Kind
    is
    begin
-      if Directory.Writable then
-         return Directory.Writable_Client.Entry_File_Kind (Index);
-      else
-         return Directory.Fixed_Client.Entry_File_Kind (Index);
-      end if;
+      case Directory.Mode is
+         when Writable_Mode =>
+            return Directory.Writable_Client.Entry_File_Kind (Index);
+         when Fixed_Mode =>
+            return Directory.Fixed_Client.Entry_File_Kind (Index);
+         when Read_Only_Mode =>
+            return Directory.Read_Only_Client.Entry_File_Kind (Index);
+      end case;
    end Entry_Kind;
 
    --------------------
@@ -930,6 +1068,9 @@ package body Petal.Session is
            /= Rose.Interfaces.Files.Directory.Ordinary_File
          then
             Result := Not_A_File;
+         elsif Writable and then Directory.Mode = Read_Only_Mode then
+            Set_Error ("'" & Path & "' is read-only");
+            Result := Bad_Path;
          else
             File := Entry_File (Directory, Index, Writable);
             Result :=
@@ -981,7 +1122,11 @@ package body Petal.Session is
       procedure Look (Directory : Directory_Access; Name : String) is
          Index : Natural;
       begin
-         if View = Writable_View and then not Directory.Writable then
+         if Directory.Mode = Read_Only_Mode and then View /= Read_Only_View
+         then
+            Set_Error ("'" & Path & "' is read-only");
+            return;
+         elsif View = Writable_View and then Directory.Mode = Fixed_Mode then
             Set_Error ("'" & Path & "' can't be written");
             return;
          end if;
@@ -996,6 +1141,21 @@ package body Petal.Session is
          Index := Entry_Index (Directory, Name);
          if Index = 0 then
             Set_Error ("no directory named '" & Path & "'");
+         elsif Entry_Kind (Directory, Index)
+           = Rose.Interfaces.Files.Directory.Ordinary_File
+         then
+
+            --  An archive is a directory as well as a file, read-only
+            --  (ADR 0074, section 1). The grant is its tree's cap.
+
+            if not Is_Archive (Directory, Index) then
+               Set_Error ("'" & Path & "' is not a directory");
+            elsif View /= Read_Only_View then
+               Set_Error ("'" & Path & "' is read-only");
+            else
+               Grant := Archive_Tree_Cap (Directory, Index);
+               Kept := True;
+            end if;
          elsif Entry_Kind (Directory, Index)
            /= Rose.Interfaces.Files.Directory.Directory
          then
@@ -1107,17 +1267,25 @@ package body Petal.Session is
 
       case View is
          when Writable_View =>
-            return (if Directory.Writable
+            return (if Directory.Mode = Writable_Mode
                     then Directory.Writable_Client.Writable_Directory_Cap
                     else Rose.Capabilities.Null_Capability);
          when Fixed_View =>
-            return (if Directory.Writable
-                    then Directory.Writable_Client.Fixed_Directory_Cap
-                    else Directory.Fixed_Client.Fixed_Directory_Cap);
+            return (case Directory.Mode is
+                       when Writable_Mode  =>
+                          Directory.Writable_Client.Fixed_Directory_Cap,
+                       when Fixed_Mode     =>
+                          Directory.Fixed_Client.Fixed_Directory_Cap,
+                       when Read_Only_Mode =>
+                          Rose.Capabilities.Null_Capability);
          when Read_Only_View =>
-            return (if Directory.Writable
-                    then Directory.Writable_Client.Directory_Cap
-                    else Directory.Fixed_Client.Directory_Cap);
+            return (case Directory.Mode is
+                       when Writable_Mode  =>
+                          Directory.Writable_Client.Directory_Cap,
+                       when Fixed_Mode     =>
+                          Directory.Fixed_Client.Directory_Cap,
+                       when Read_Only_Mode =>
+                          Directory.Read_Only_Client.Directory_Cap);
       end case;
    end Grant_Of;
 
@@ -1178,6 +1346,16 @@ package body Petal.Session is
          Close_Level (Item);
       end loop;
    end In_Directory;
+
+   ----------------
+   -- Is_Archive --
+   ----------------
+
+   function Is_Archive
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Boolean
+   is (Rose.Kind_Names.Is_Archive_Kind (Recorded_Kind (Directory, Index)));
 
    --------------------
    -- Is_Record_File --
@@ -1256,15 +1434,24 @@ package body Petal.Session is
          Entries : Natural;
       begin
          Entries :=
-           (if Target.Writable then Target.Writable_Client.Entry_Count
-            else Target.Fixed_Client.Entry_Count);
+           (case Target.Mode is
+               when Writable_Mode  => Target.Writable_Client.Entry_Count,
+               when Fixed_Mode     => Target.Fixed_Client.Entry_Count,
+               when Read_Only_Mode => Target.Read_Only_Client.Entry_Count);
+
+         --  An archive is listed as the file it is, though a path goes
+         --  into it: completion completes its name as a file's.
 
          for Index in 1 .. Entries loop
             declare
                Name : constant String :=
-                        (if Target.Writable
-                         then Target.Writable_Client.Entry_Name (Index)
-                         else Target.Fixed_Client.Entry_Name (Index));
+                 (case Target.Mode is
+                     when Writable_Mode  =>
+                        Target.Writable_Client.Entry_Name (Index),
+                     when Fixed_Mode     =>
+                        Target.Fixed_Client.Entry_Name (Index),
+                     when Read_Only_Mode =>
+                        Target.Read_Only_Client.Entry_Name (Index));
             begin
                Process (Name, Entry_Kind (Target, Index)
                                 = Rose.Interfaces.Files.Directory.Directory);
@@ -1347,9 +1534,17 @@ package body Petal.Session is
          return;
       end if;
 
+      --  Nothing in an archive can be written (ADR 0074, section 3).
+
+      if Directory.Mode = Read_Only_Mode then
+         Set_Error ("'" & Name & "' is read-only");
+         Result := Bad_Path;
+         return;
+      end if;
+
       --  A file can't be created in system (ADR 0036).
 
-      if Index = 0 and then not Directory.Writable then
+      if Index = 0 and then Directory.Mode /= Writable_Mode then
          Result := No_Version;
          return;
       end if;
@@ -1385,7 +1580,7 @@ package body Petal.Session is
                   end;
                end if;
                return Directory.Writable_Client.Create_File (Saved_Name);
-            elsif Directory.Writable then
+            elsif Directory.Mode = Writable_Mode then
                return Directory.Writable_Client.Get_Writable_File (Index);
             else
                return Directory.Fixed_Client.Get_Writable_File (Index);
@@ -1477,18 +1672,21 @@ package body Petal.Session is
    --------------------
 
    function Open_Directory
-     (Cap      : Rose.Capabilities.Capability;
-      Writable : Boolean)
+     (Cap  : Rose.Capabilities.Capability;
+      Mode : Directory_Mode)
       return Directory_Access
    is
       Result : constant Directory_Access := new Directory_Client;
    begin
-      Result.Writable := Writable;
-      if Writable then
-         Directory_Clients.Open (Result.Writable_Client, Cap);
-      else
-         Fixed_Clients.Open (Result.Fixed_Client, Cap);
-      end if;
+      Result.Mode := Mode;
+      case Mode is
+         when Writable_Mode =>
+            Directory_Clients.Open (Result.Writable_Client, Cap);
+         when Fixed_Mode =>
+            Fixed_Clients.Open (Result.Fixed_Client, Cap);
+         when Read_Only_Mode =>
+            Read_Only_Clients.Open (Result.Read_Only_Client, Cap);
+      end case;
       return Result;
    end Open_Directory;
 
@@ -1511,7 +1709,7 @@ package body Petal.Session is
 
    begin
       Opened := False;
-      if Directory.Writable then
+      if Directory.Mode = Writable_Mode then
          Cap := Rose.System_Calls.Get_Interface_Cap
            (Directory.Writable_Client.Get_Interface_Cap, Method);
       end if;
@@ -1773,23 +1971,7 @@ package body Petal.Session is
          --  The library is read-only all the way down (ADR 0050, section
          --  3), so the role's Directory view gives nothing away.
 
-         if Parent.Writable then
-            declare
-               Child : Rose.Interfaces.Files.Directory
-                 .Directory_Object'Class :=
-                   Parent.Writable_Client.Get_Directory (Index);
-            begin
-               return Child.Directory_Cap;
-            end;
-         else
-            declare
-               Child : Rose.Interfaces.Files.Directory
-                 .Directory_Object'Class :=
-                   Parent.Fixed_Client.Get_Directory (Index);
-            begin
-               return Child.Directory_Cap;
-            end;
-         end if;
+         return Entry_Grant (Parent, Index, Read_Only_View);
       exception
          when Invocation_Error =>
             return Rose.Capabilities.Null_Capability;
@@ -1830,7 +2012,7 @@ package body Petal.Session is
       Home      : constant Directory_Access := Find_Directory (Home_Name);
       Directory : constant String := Package_Directory (Package_Name);
    begin
-      if Home = null or else not Home.Writable
+      if Home = null or else Home.Mode /= Writable_Mode
         or else Package_Name'Length = 0
         or else Found_Count = Max_Found_Files
       then
@@ -2140,6 +2322,67 @@ package body Petal.Session is
          Result := Not_Readable;
    end Read_List_Type;
 
+   -------------------
+   -- Recorded_Kind --
+   -------------------
+
+   function Recorded_Kind
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Rose.Objects.Endpoint_Id
+   is
+      No_Cap : constant Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Kinded : Read_Only_Clients.Kinded_Directory_Client;
+      Opened : Boolean := False;
+      Cap    : Rose.Capabilities.Capability;
+      Kind   : Rose.Objects.Endpoint_Id;
+   begin
+      if Directory.Mode = Read_Only_Mode then
+         return Directory.Read_Only_Client.Entry_Kind (Index);
+      end if;
+
+      --  A directory gives Kinded_Directory as its Directory interface,
+      --  whose cap the client keeps. Petal asks it for the cap of
+      --  Entry_Kind alone, which closing the client deletes.
+
+      Cap := Rose.System_Calls.Get_Interface_Cap
+        (Grant_Of (Directory, Read_Only_View),
+         Rose.Interfaces.Files.Kinded_Directory.Entry_Kind_Index);
+      if Cap = No_Cap then
+         return 0;
+      end if;
+
+      Read_Only_Clients.Open_Cap_Set
+        (Kinded,
+         Entry_Count        => No_Cap,
+         Entry_Name         => No_Cap,
+         Entry_Kind_Of      => No_Cap,
+         Find_Entry         => No_Cap,
+         Get_Branch         => No_Cap,
+         Get_Leaf           => No_Cap,
+         Created            => No_Cap,
+         Modified           => No_Cap,
+         Entry_File_Kind    => No_Cap,
+         Entry_Size         => No_Cap,
+         Entry_Created      => No_Cap,
+         Entry_Modified     => No_Cap,
+         Get_Ordinary_File  => No_Cap,
+         Get_Directory      => No_Cap,
+         Get_Special_Reader => No_Cap,
+         Entry_Kind         => Cap);
+      Opened := True;
+      Kind := Kinded.Entry_Kind (Index);
+      Read_Only_Clients.Close (Kinded);
+      return Kind;
+   exception
+      when Invocation_Error =>
+         if Opened then
+            Read_Only_Clients.Close (Kinded);
+         end if;
+         return 0;
+   end Recorded_Kind;
+
    ---------------------
    -- Redirect_Output --
    ---------------------
@@ -2201,9 +2444,14 @@ package body Petal.Session is
          elsif Index /= 0 and then Records and then Append
            and then Entry_Kind (Directory, Index)
              = Rose.Interfaces.Files.Directory.Ordinary_File
-           and then (if Directory.Writable
-                     then Directory.Writable_Client.Entry_Size (Index)
-                     else Directory.Fixed_Client.Entry_Size (Index)) /= 0
+           and then (case Directory.Mode is
+                        when Writable_Mode  =>
+                           Directory.Writable_Client.Entry_Size (Index),
+                        when Fixed_Mode     =>
+                           Directory.Fixed_Client.Entry_Size (Index),
+                        when Read_Only_Mode =>
+                           Directory.Read_Only_Client.Entry_Size (Index))
+                     /= 0
          then
             Result := Appending_Records;
             return;
@@ -2519,7 +2767,7 @@ package body Petal.Session is
 
       declare
          System_Directory : constant Directory_Access :=
-           Open_Directory (Directory, Writable => False);
+           Open_Directory (Directory, Fixed_Mode);
          Count            : constant Natural := Directory_Count;
          Index            : Natural;
       begin
@@ -2562,23 +2810,30 @@ package body Petal.Session is
       return Rose.Capabilities.Capability
    is
    begin
-      if Directory.Writable then
-         declare
-            Item : Rose.Interfaces.Streams.Stream
-              .Stream_Object'Class :=
-                Directory.Writable_Client.Get_Special_File (Index);
-         begin
-            return Item.Stream_Cap;
-         end;
-      else
-         declare
-            Item : Rose.Interfaces.Streams.Stream
-              .Stream_Object'Class :=
-                Directory.Fixed_Client.Get_Special_File (Index);
-         begin
-            return Item.Stream_Cap;
-         end;
-      end if;
+      case Directory.Mode is
+         when Writable_Mode =>
+            declare
+               Item : Rose.Interfaces.Streams.Stream
+                 .Stream_Object'Class :=
+                   Directory.Writable_Client.Get_Special_File (Index);
+            begin
+               return Item.Stream_Cap;
+            end;
+         when Fixed_Mode =>
+            declare
+               Item : Rose.Interfaces.Streams.Stream
+                 .Stream_Object'Class :=
+                   Directory.Fixed_Client.Get_Special_File (Index);
+            begin
+               return Item.Stream_Cap;
+            end;
+         when Read_Only_Mode =>
+
+            --  An archive's tree has no special files (ADR 0074, section
+            --  3).
+
+            return Rose.Capabilities.Null_Capability;
+      end case;
    end Special_File_Cap;
 
    -----------
@@ -2752,6 +3007,16 @@ package body Petal.Session is
                Index := Entry_Index (Target, Name (Level));
                if Index = 0 then
                   Set_Error ("no directory named '" & Name (Level) & "'");
+               elsif Entry_Kind (Target, Index)
+                 = Rose.Interfaces.Files.Directory.Ordinary_File
+                 and then Is_Archive (Target, Index)
+               then
+
+                  --  An archive is a directory as well as a file, and
+                  --  its tree is read-only (ADR 0074, section 1).
+
+                  Child := Open_Directory
+                    (Archive_Tree_Cap (Target, Index), Read_Only_Mode);
                elsif Entry_Kind (Target, Index)
                  /= Rose.Interfaces.Files.Directory.Directory
                then
