@@ -1,0 +1,28 @@
+--  A kinded writable directory whose files can change kind (ADR 0074,
+--  section 8). A file's kind, as its directory records it, is what the
+--  file is: which command serves it, and what its File_Cap gives.
+--
+--  Change_Kind serves the ordinary file Name as a file of Kind, from its
+--  present state, in one call. The directory reads the file's state
+--  through the Replaceable interface that it keeps, launches Kind's
+--  command with it, and replaces the entry's caps and recorded kind
+--  together, and the old process then ends. The bytes and times come
+--  across, no bytes pass through a client, and the name is never
+--  missing. Caps to the old file, and to its readers, writers and
+--  version, fail from then on. Text.Lines's id and Files.File's make an
+--  ordinary file, which the file command serves, and a file's own kind
+--  changes nothing.
+--
+--  Change_Kind fails, changing nothing, if Name isn't an ordinary file,
+--  Kind isn't in the directory's table of kinds, or Kind's command can't
+--  start from the file's state.
+--
+--  A directory gives this as its Writable_Directory interface.
+
+interface Files.Rekinding_Directory : Files.Kinded_Writable_Directory is
+
+   procedure Change_Kind
+     (Name : String;
+      Kind : Endpoint);
+
+end Files.Rekinding_Directory;

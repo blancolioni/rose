@@ -13,7 +13,10 @@ with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.File;
+with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
+with Rose.Interfaces.Files.Rekinding_Directory.Client;
+with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
 with Rose.Interfaces.Files.Writable_File;
@@ -59,6 +62,20 @@ package body Tests.Zip is
    function Run (Bank : Rose.Capabilities.Capability) return Boolean;
    --  The test, with its processes in Bank.
 
+   function Run_Retype (Bank : Rose.Capabilities.Capability) return Boolean;
+   --  Retype_Test, with its processes in Bank.
+
+   function Change_Fails
+     (Top  : in out Rose.Interfaces.Files.Rekinding_Directory.Client
+        .Rekinding_Directory_Client;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Boolean;
+   --  Whether changing the kind of Name in Top to Kind fails.
+
+   function Starts_As_Archive (File : in out File_Class) return Boolean;
+   --  Whether File's bytes start with a zip archive's first signature.
+
    procedure Write_Archive
      (File : in out Writable_File_Class;
       Data : Stream_Element_Array);
@@ -88,6 +105,25 @@ package body Tests.Zip is
         .Zip_Archive_Client)
       return Boolean;
    --  A reader of hello.txt, and seeks of a reader of pattern.bin.
+
+   ------------------
+   -- Change_Fails --
+   ------------------
+
+   function Change_Fails
+     (Top  : in out Rose.Interfaces.Files.Rekinding_Directory.Client
+        .Rekinding_Directory_Client;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+      return Boolean
+   is
+   begin
+      Top.Change_Kind (Name, Kind);
+      return False;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return True;
+   end Change_Fails;
 
    ----------
    -- Fail --
@@ -260,6 +296,33 @@ package body Tests.Zip is
 
       return True;
    end Readers_Are_Right;
+
+   -----------------
+   -- Retype_Test --
+   -----------------
+
+   function Retype_Test return Boolean is
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+        Tests.Registry.Own_Bank_Client.all;
+      Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+        Own.Create_Sub_Bank (0, 0);
+      Result    : Boolean;
+   begin
+      Ada.Text_IO.Put ("Retype test");
+
+      --  A file's state names the cap set service its new process uses:
+      --  without one, no kind can start from it.
+
+      if Tests.Registry.Cap_Sets = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no cap set server)");
+         Test_Bank.Destroy;
+         return True;
+      end if;
+
+      Result := Run_Retype (Test_Bank.Bank_Cap);
+      Test_Bank.Destroy;
+      return Result;
+   end Retype_Test;
 
    ---------
    -- Run --
@@ -463,6 +526,182 @@ package body Tests.Zip is
 
       return True;
    end Run;
+
+   ----------------
+   -- Run_Retype --
+   ----------------
+
+   function Run_Retype (Bank : Rose.Capabilities.Capability) return Boolean
+   is
+      Text_Kind : constant Rose.Objects.Endpoint_Id :=
+        Rose.Interfaces.Text.Lines.Lines_Interface;
+      Kinds     : constant Rose.Capabilities.Capability :=
+        Tests.Registry.Test_Kinds (Bank);
+      Top       : Rose.Interfaces.Files.Rekinding_Directory.Client
+        .Rekinding_Directory_Client;
+   begin
+      if Kinds = Rose.Capabilities.Null_Capability then
+         return Fail (": no kinds server");
+      end if;
+
+      Top.Open (Tests.Registry.Launch_Directory (Bank, Kinds));
+      if Top.Get_Interface_Cap = Rose.Capabilities.Null_Capability then
+         return Fail (": no directory");
+      end if;
+
+      declare
+         File     : Writable_File_Class := Top.Create_File ("archive.zip");
+         Old      : Rose.Interfaces.Files.File.Client.File_Client;
+         Created  : Rose.Interfaces.Core.Units.Time;
+         Modified : Rose.Interfaces.Core.Units.Time;
+         Archive  : Rose.Interfaces.Archives.Zip_Archive.Client
+           .Zip_Archive_Client;
+      begin
+
+         --  A zip archive's bytes in an ordinary file, which is text, with
+         --  a version open: a version of a file whose kind changes is
+         --  dropped, and can't stop the new one making its own.
+
+         Write_Archive (File, Tests.Zip_Data.Good);
+         Old.Open (File.File_Cap);
+         Created := Old.Created;
+         Modified := Old.Modified;
+         if Top.Entry_Kind (1) /= Text_Kind then
+            return Fail (": a new file isn't text");
+         end if;
+
+         declare
+            Pending : Rose.Interfaces.Files.Transactional_Writable_File
+              .Transactional_Writable_File_Object'Class := File.New_Version;
+            pragma Unreferenced (Pending);
+         begin
+            if Change_Fails (Top, "archive.zip", Tests.Registry.Zip_Kind) then
+               return Fail (": a text file couldn't be made a zip archive");
+            end if;
+         end;
+
+         --  The file is now an archive, from the same bytes and times, and
+         --  the caps to the old file fail.
+
+         if Top.Entry_Kind (1) /= Tests.Registry.Zip_Kind then
+            return Fail (": the kind didn't change");
+         end if;
+
+         begin
+            declare
+               Size : constant System.Storage_Elements.Storage_Count :=
+                 Old.Size;
+               pragma Unreferenced (Size);
+            begin
+               return Fail (": the old file still works");
+            end;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         declare
+            Changed : File_Class := Top.Get_Ordinary_File (1);
+         begin
+            Archive.Open (Changed.File_Cap);
+            if Archive.Entry_Count /= 5
+              or else Changed.Size /= Tests.Zip_Data.Good'Length
+            then
+               return Fail (": the changed file isn't the archive");
+            elsif Changed.Created /= Created
+              or else Changed.Modified /= Modified
+            then
+               return Fail (": the changed file's times are wrong");
+            end if;
+         end;
+
+         declare
+            Writable    : Writable_File_Class := Top.Get_Writable_File (1);
+            New_Version : Rose.Interfaces.Files.Transactional_Writable_File
+              .Transactional_Writable_File_Object'Class :=
+                Writable.New_Version;
+            Version     : Rose.Interfaces.Files.Transactional_Writable_File
+              .Client.Transactional_Writable_File_Client;
+         begin
+            Version.Open (New_Version.Transactional_Writable_File_Cap);
+            if Version.Size /= Tests.Zip_Data.Good'Length then
+               return Fail (": the changed file's version is wrong");
+            end if;
+            Version.Release;
+         end;
+
+         --  What can't change fails, and changes nothing: a name that
+         --  isn't an entry, a directory, and a kind the table doesn't
+         --  have. The file's own kind changes nothing either.
+
+         declare
+            Sub : Rose.Interfaces.Files.Writable_Directory
+              .Writable_Directory_Object'Class :=
+                Top.Create_Directory ("sub");
+            pragma Unreferenced (Sub);
+         begin
+            null;
+         end;
+
+         if not Change_Fails (Top, "missing", Tests.Registry.Zip_Kind)
+           or else not Change_Fails (Top, "sub", Tests.Registry.Zip_Kind)
+           or else not Change_Fails
+             (Top, "archive.zip", 16#0123_4567_89AB_CDEF#)
+         then
+            return Fail (": a change that can't be made was made");
+         end if;
+
+         if Change_Fails (Top, "archive.zip", Tests.Registry.Zip_Kind) then
+            return Fail (": a change to the file's own kind failed");
+         elsif Top.Entry_Kind (1) /= Tests.Registry.Zip_Kind
+           or else Archive.Entry_Count /= 5
+         then
+            return Fail (": a change that wasn't made changed the file");
+         end if;
+
+         --  Back to text: the tree's caps fail, and the bytes are the
+         --  archive's.
+
+         if Change_Fails (Top, "archive.zip", Text_Kind) then
+            return Fail (": a zip archive couldn't be made text");
+         elsif Top.Entry_Kind (1) /= Text_Kind then
+            return Fail (": the kind didn't change back");
+         elsif not Tree_Fails (Archive) then
+            return Fail (": the tree works after the change back");
+         end if;
+
+         declare
+            Text_File : File_Class := Top.Get_Ordinary_File (1);
+         begin
+            if Text_File.Size /= Tests.Zip_Data.Good'Length
+              or else Text_File.Modified /= Modified
+              or else not Starts_As_Archive (Text_File)
+            then
+               return Fail (": the bytes didn't come back");
+            end if;
+         end;
+      end;
+
+      return True;
+   end Run_Retype;
+
+   -----------------------
+   -- Starts_As_Archive --
+   -----------------------
+
+   function Starts_As_Archive (File : in out File_Class) return Boolean is
+      Opened : Rose.Interfaces.Streams.Releasable_Reader
+        .Releasable_Reader_Object'Class := File.Open_Reader;
+      Reader : Rose.Interfaces.Streams.Releasable_Reader.Client
+        .Releasable_Reader_Client;
+      Buffer : Stream_Element_Array (1 .. 4);
+      Last   : Stream_Element_Offset;
+   begin
+      Reader.Open (Opened.Releasable_Reader_Cap);
+      Reader.Read (Buffer, Last);
+      Reader.Release;
+      return Last = 4 and then Buffer = (16#50#, 16#4B#, 16#03#, 16#04#);
+   end Starts_As_Archive;
 
    ----------------
    -- Tree_Fails --

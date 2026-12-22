@@ -1738,6 +1738,15 @@ package body Zip_Server is
       File_Store.Read_State
         (Stream, Named, File_Id, The_Version.Open, Version_Id);
 
+      --  A saved state may be another kind's, such as the file command's,
+      --  when the file's kind is changed (ADR 0074, section 8), and no
+      --  cap reaches the tree's objects that a zip command's state lists.
+      --  Only the bytes and times come across.
+
+      if Rose.Replacement.Started_From_Saved then
+         return;
+      end if;
+
       Rose.Words.Word_32'Read (Stream, Format);
       if Format /= Zip_Format then
          raise Rose.Replacement.Bad_State with "zip: unknown format";

@@ -361,6 +361,15 @@ package body Rose.Server is
       return Count;
    end Deferred_Count;
 
+   ----------------------
+   -- Forget_Endpoints --
+   ----------------------
+
+   procedure Forget_Endpoints is
+   begin
+      Taken_Endpoints.Clear;
+   end Forget_Endpoints;
+
    ---------------------------
    -- Forget_Orphaned_Calls --
    ---------------------------

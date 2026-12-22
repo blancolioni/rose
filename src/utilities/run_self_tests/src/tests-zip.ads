@@ -14,4 +14,13 @@ package Tests.Zip is
    --  from the old tree fails. Everything is in a bank of the test's own,
    --  which it destroys at the end.
 
+   function Retype_Test return Boolean;
+   --  Changing a file's kind (ADR 0074, section 8). A directory's
+   --  ordinary file that holds a zip archive, with a version open, is
+   --  changed to the zip kind: it is the archive, with the same bytes and
+   --  times, the old file's caps fail, and a new version can be made. A
+   --  change that can't be made fails and changes nothing: a name that
+   --  isn't an entry, a directory, and an unknown kind. Changed back to
+   --  text, the tree's caps fail, and the bytes are the archive's.
+
 end Tests.Zip;

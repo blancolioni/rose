@@ -1,12 +1,12 @@
 with Ada.Text_IO;
 
 with Rose.Command_Line;
+with Rose.Kind_Names;
 with Rose.Objects;
 
 with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.Kinded_Directory.Client;
 with Rose.Interfaces.Objects;
-with Rose.Interfaces.Records.Sequence;
 with Rose.Interfaces.Text.Lines;
 
 procedure Rose.Core.Kind
@@ -47,11 +47,13 @@ is
         or else Kind = Rose.Interfaces.Files.File.File_Interface
       then
          return "ordinary file";
-      elsif Kind = Rose.Interfaces.Records.Sequence.Sequence_Interface then
-         return "Records.Sequence";
-      else
-         return "kind " & Hex_Image (Kind);
       end if;
+
+      declare
+         Name : constant String := Rose.Kind_Names.Kind_Name (Kind);
+      begin
+         return (if Name = "" then "kind " & Hex_Image (Kind) else Name);
+      end;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          return "ordinary file";

@@ -1,0 +1,27 @@
+command Rose.Core.Retype
+  with Summary     => "Change the kind of a file.",
+       Description => """
+          Retype serves the ordinary file NAME in DIRECTORY, which is the
+          current directory if it is not given, as a file of KIND, from
+          the file's present state (ADR 0074, section 8). Its bytes and
+          times come across, and the name is never missing. KIND is the
+          name of the kind's interface, as kind writes it, compared
+          without regard to case: Archives.Zip_Archive for a zip archive,
+          Records.Sequence for a record file, or Text.Lines for an
+          ordinary file. A file of a kind is served by that kind's
+          command, so a zip archive is a directory as well as a file.
+
+          Caps to the file, and its readers and versions, fail from then
+          on. Retype fails, changing nothing, if KIND is a name it
+          doesn't know, NAME isn't an ordinary file, or the directory
+          can't serve the file as KIND. The command is live: the kind
+          changes as it runs (ADR 0026).
+          """
+is
+   Name : String
+     with Help => "the file";
+   Kind : String
+     with Help => "the kind to serve it as";
+   Directory : in Files.Rekinding_Directory
+     with Help => "the directory that holds it";
+end Rose.Core.Retype;

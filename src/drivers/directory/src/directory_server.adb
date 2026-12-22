@@ -26,12 +26,14 @@ with Rose.Interfaces.Files.Kind_Table.Client;
 with Rose.Interfaces.Files.Full_Directory;
 with Rose.Interfaces.Files.Full_Directory.Server;
 with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Processes.Replaceable.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Readable;
 with Rose.Interfaces.Streams.Readable.Client;
+with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Reader;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Stream;
@@ -192,6 +194,10 @@ package body Directory_Server is
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability;
 
+   overriding function Rekinding_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability;
+
    overriding function Full_Directory_Cap
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability;
@@ -216,6 +222,15 @@ package body Directory_Server is
    --  gives for it, or as an ordinary file for Files.File's and
    --  Text.Lines's ids. Raises if the kind is unknown or the entry can't
    --  be made.
+
+   overriding procedure Change_Kind
+     (Item : in out Directory_Object;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id);
+   --  Serve the ordinary file Name as a file of Kind, from its state
+   --  (ADR 0074, section 8). Raises, changing nothing, if Name isn't an
+   --  ordinary file, the kind is unknown, or its command can't start
+   --  from the file's state.
 
    overriding function Entry_Count
      (Item : in out Directory_Object)
@@ -470,11 +485,20 @@ package body Directory_Server is
 
    procedure Launch_Entry
      (Item   : in out Entry_Record;
-      Launch : Rose.Capabilities.Capability);
+      Launch : Rose.Capabilities.Capability;
+      Saved  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability);
    --  Make a bank for a new entry, and launch the file or directory
    --  command against it, as Item.Kind says, or Launch for a file of a
-   --  kind. Raises Invocation_Error if either fails, and then destroys
-   --  the bank, if there is one.
+   --  kind. A file starts from Saved, a reader of a saved state, if it
+   --  isn't null. Raises Invocation_Error if either fails, and then
+   --  destroys the bank, if there is one.
+
+   procedure End_Process (Item : in out Entry_Record);
+   --  End the process of Item, a file or directory that this directory
+   --  launched, with its bank, and delete the caps for it. Destroy raises
+   --  Invocation_Error if the process can't be ended, and then nothing
+   --  changes.
 
    function Is_Kind
      (Index : Positive;
@@ -616,6 +640,117 @@ package body Directory_Server is
       Changed;
       Entries.Last_Element.Added := Modified_Time;
    end Add_Special_File;
+
+   -----------------
+   -- Change_Kind --
+   -----------------
+
+   --  The new process starts from the old one's saved state as a new
+   --  instance (Rose.Replacement.Restore), not as a new version of it:
+   --  the old process's identity doesn't move, so the caps that clients
+   --  hold to it fail once it ends (ADR 0074, section 8). It runs in a
+   --  bank of its own, and the old process ends with its bank only once
+   --  the new one has started, so a failure leaves the entry as it was.
+
+   overriding procedure Change_Kind
+     (Item : in out Directory_Object;
+      Name : String;
+      Kind : Rose.Objects.Endpoint_Id)
+   is
+      pragma Unreferenced (Item);
+
+      --  Name is in the invoke buffer, which the calls below overwrite,
+      --  so only its index is kept.
+
+      Index   : constant Natural := Find (Name);
+      Of_Kind : constant Rose.Objects.Endpoint_Id :=
+        (if Is_Ordinary_Kind (Kind) then 0 else Kind);
+      Launch  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+
+      procedure Delete_Launch;
+      --  Delete the kind's launch interface, if there is one.
+
+      -------------------
+      -- Delete_Launch --
+      -------------------
+
+      procedure Delete_Launch is
+      begin
+         if Launch /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Launch);
+         end if;
+      end Delete_Launch;
+
+   begin
+      if Index = 0
+        or else not Is_Kind (Index, Rose.Interfaces.Files.Directory
+                                      .Ordinary_File)
+      then
+         raise Constraint_Error with "change kind: not an ordinary file";
+      elsif Entries (Index).Of_Kind = Of_Kind then
+         return;
+      elsif Entries (Index).Control = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error with "change kind: no state";
+      end if;
+
+      if Of_Kind /= 0 then
+         if Kinds_Cap = Rose.Capabilities.Null_Capability then
+            raise Constraint_Error with "change kind: no kinds";
+         end if;
+
+         declare
+            Program : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+              Kinds_Table.Launch_For (Kind);
+         begin
+            Launch := Program.Launch_Cap;
+         end;
+      end if;
+
+      declare
+         Old       : Entry_Access := Entries (Index);
+         New_Entry : Entry_Access := new Entry_Record;
+         Control   : Rose.Interfaces.Processes.Replaceable.Client
+           .Replaceable_Client :=
+             Rose.Interfaces.Processes.Replaceable.Client.From_Cap
+               (Old.Control);
+         State     : Rose.Interfaces.Streams.Releasable_Reader
+           .Releasable_Reader_Object'Class := Control.State;
+      begin
+         New_Entry.Name := Old.Name;
+         New_Entry.Name_Last := Old.Name_Last;
+         New_Entry.Kind := Old.Kind;
+         New_Entry.Of_Kind := Of_Kind;
+         New_Entry.Made_Read_Only := Old.Made_Read_Only;
+         New_Entry.Added := Old.Added;
+
+         begin
+            Launch_Entry (New_Entry.all, Launch, Saved => State.Reader_Cap);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               State.Release;
+               Free (New_Entry);
+               Delete_Launch;
+               raise;
+         end;
+
+         State.Release;
+         Delete_Launch;
+
+         begin
+            End_Process (Old.all);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               End_Process (New_Entry.all);
+               Free (New_Entry);
+               raise;
+         end;
+
+         Entries.Replace_Element (Index, New_Entry);
+         Free (Old);
+         Changed;
+      end;
+   end Change_Kind;
 
    -------------
    -- Changed --
@@ -846,6 +981,33 @@ package body Directory_Server is
       return Rose.Capabilities.Capability
    is (Kinded_Server.Cap_Of
          (Context, Item, Kinded.Kinded_Directory_Interface));
+
+   -----------------
+   -- End_Process --
+   -----------------
+
+   procedure End_Process (Item : in out Entry_Record) is
+   begin
+      Item.Bank.Destroy;
+
+      --  Closing the clients deletes their caps, including the read-only
+      --  interface if the client fetched it, which it didn't if it came
+      --  from an old version's state.
+
+      Item.Bank.Close;
+      if Item.Kind = Rose.Interfaces.Files.Directory.Ordinary_File then
+         Item.File.Close;
+      else
+         Item.Child.Close;
+      end if;
+
+      if Item.Kept then
+         Rose.System_Calls.Delete_Cap (Item.Read_Only);
+      end if;
+      if Item.Control /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Item.Control);
+      end if;
+   end End_Process;
 
    -----------------
    -- Entry_Count --
@@ -1334,7 +1496,9 @@ package body Directory_Server is
 
    procedure Launch_Entry
      (Item   : in out Entry_Record;
-      Launch : Rose.Capabilities.Capability)
+      Launch : Rose.Capabilities.Capability;
+      Saved  : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability)
    is
       Is_File  : constant Boolean :=
         Item.Kind = Rose.Interfaces.Files.Directory.Ordinary_File;
@@ -1370,7 +1534,8 @@ package body Directory_Server is
                Cap_Set_Service => Cap_Set_Service_Cap,
                Clock_Service   => Clock_Cap,
                Served          => Item.Served,
-               Control         => Item.Control);
+               Control         => Item.Control,
+               Saved           => Saved);
             Item.File.Open (Item.Served);
          else
             declare
@@ -1548,6 +1713,16 @@ package body Directory_Server is
       end loop;
    end Read_State;
 
+   -----------------------------
+   -- Rekinding_Directory_Cap --
+   -----------------------------
+
+   overriding function Rekinding_Directory_Cap
+     (Item : in out Directory_Object)
+      return Rose.Capabilities.Capability
+   is (Kinded_Server.Cap_Of
+         (Context, Item, Kinded.Rekinding_Directory_Interface));
+
    ------------------
    -- Remove_Entry --
    ------------------
@@ -1579,25 +1754,7 @@ package body Directory_Server is
          return;
       end if;
 
-      Item.Bank.Destroy;
-
-      --  Closing the clients deletes their caps, including the read-only
-      --  interface if the client fetched it, which it didn't if it came
-      --  from an old version's state.
-
-      Item.Bank.Close;
-      if Item.Kind = Rose.Interfaces.Files.Directory.Ordinary_File then
-         Item.File.Close;
-      else
-         Item.Child.Close;
-      end if;
-
-      if Item.Kept then
-         Rose.System_Calls.Delete_Cap (Item.Read_Only);
-      end if;
-      if Item.Control /= Rose.Capabilities.Null_Capability then
-         Rose.System_Calls.Delete_Cap (Item.Control);
-      end if;
+      End_Process (Item);
 
       Entries.Delete (Index);
       Free (Removed);
@@ -1673,7 +1830,7 @@ package body Directory_Server is
      (Item : in out Directory_Object)
       return Rose.Capabilities.Capability
    is (Kinded_Server.Cap_Of
-         (Context, Item, Kinded.Kinded_Writable_Directory_Interface));
+         (Context, Item, Kinded.Rekinding_Directory_Interface));
 
    -----------------
    -- Write_State --

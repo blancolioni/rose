@@ -147,6 +147,14 @@ package Rose.Replacement is
    --  and Start then reads the rest, so the state is read once. A
    --  replaceable command's main calls it before it uses any argument.
 
+   function Started_From_Saved return Boolean;
+   --  True once Restore has begun to read a saved state. A saved state
+   --  is read by another process than the one that wrote it, which no
+   --  cap that the old one gave out reaches, so a server restores from
+   --  it only what isn't reached through a cap: the objects it handed
+   --  out, such as readers, writers and versions, are dropped. A
+   --  directory changes a file's kind this way (ADR 0074, section 8).
+
    procedure Start
      (Previous   : Rose.Capabilities.Capability;
       Saved      : Rose.Capabilities.Capability;

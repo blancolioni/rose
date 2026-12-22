@@ -222,6 +222,7 @@ aragain            bin      save
 sort               bin      save
 since              bin      save
 kind               bin      save
+retype             bin      save
 rows               bin      save
 render             bin      save
 pipe               bin      save
@@ -321,6 +322,10 @@ rose-core-tests/boot-checks/languages         library  copy  test_only
 rose-core-tests/boot-checks/jobs              library  copy  test_only
 rose-core-tests/boot-checks/nightly           library  copy  test_only
 rose-core-tests/boot-checks/Smoke.hs          library  copy  test_only
+
+# The zip archive that the boot checks retype (ADR 0074, section 8).
+
+rose-core-tests/sample.zip               library  copy  test_only
 
 # The site that the boot test serves with serve, and reads back with
 # copy (#1441).

@@ -795,6 +795,26 @@ in_section "no file named 'no-such-file'" \
 in_section "cannot write '//system/version-copy'" \
     || { show_section; fail "copy into //system was not refused"; }
 
+# retype (ADR 0074, section 8): a copy of a zip archive is an ordinary
+# file until retype makes it Archives.Zip_Archive, and a kind's name is
+# read without regard to case, so text.lines makes it ordinary again. An
+# unknown kind, a missing entry, a directory and a directory that can't
+# be written are refused.
+
+check_section retype 60
+[ "$(show_section | grep -c "^sample.zip: ordinary file$")" -eq 2 ] \
+    || { show_section; fail "a copy of sample.zip, or one retyped back, was not an ordinary file"; }
+in_section "^sample.zip: Archives.Zip_Archive$" \
+    || { show_section; fail "retype did not make sample.zip a zip archive"; }
+in_section "there is no kind called 'No.Such_Kind'" \
+    || { show_section; fail "retype to an unknown kind was not refused"; }
+in_section "there is no entry 'no-such-file'" \
+    || { show_section; fail "retype of a missing entry was not refused"; }
+in_section "cannot make 'retype-dir' Archives.Zip_Archive: it isn't an ordinary file" \
+    || { show_section; fail "retype of a directory was not refused"; }
+in_section "can't be written" \
+    || { show_section; fail "retype in //system was not refused"; }
+
 # tail (#1281): the last two lines of an installed file, read through
 # the file server's Text.Lines from Line_Count back.
 
