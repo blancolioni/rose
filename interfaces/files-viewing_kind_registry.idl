@@ -1,0 +1,17 @@
+--  A table of kinds that kinds and viewers can be added to (ADR 0074,
+--  section 9). The kinds command serves it as its registry: whoever
+--  launches it adds each kind's viewer as it adds the kind, gives
+--  directories the table as its Kind_Table ancestor, and gives those who
+--  ask for views its Viewing_Kind_Table ancestor. A kind can have a viewer
+--  whether or not the table has the kind. Add_Viewer of a kind that has a
+--  viewer already fails.
+
+interface Files.Viewing_Kind_Registry
+  : Files.Kind_Registry, Files.Viewing_Kind_Table
+is
+
+   procedure Add_Viewer
+     (Kind   : Endpoint;
+      Launch : interface Processes.Launch);
+
+end Files.Viewing_Kind_Registry;

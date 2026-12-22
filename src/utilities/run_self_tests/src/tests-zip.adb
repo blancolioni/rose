@@ -4,6 +4,7 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Capabilities;
+with Rose.Core.Zip_View_Client;
 with Rose.Objects;
 with Rose.Words;
 
@@ -19,8 +20,10 @@ with Rose.Interfaces.Files.Rekinding_Directory.Client;
 with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Interfaces.Files.Transactional_Writable_File;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
+with Rose.Interfaces.Files.Viewing_Kind_Table.Client;
 with Rose.Interfaces.Files.Writable_File;
 with Rose.Interfaces.Objects;
+with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Readable;
@@ -64,6 +67,13 @@ package body Tests.Zip is
 
    function Run_Retype (Bank : Rose.Capabilities.Capability) return Boolean;
    --  Retype_Test, with its processes in Bank.
+
+   function Run_View
+     (Bank      : Rose.Capabilities.Capability;
+      View_Bank : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class)
+      return Boolean;
+   --  View_Test, with its processes in Bank, apart from the view's, which
+   --  are in View_Bank. The test destroys View_Bank to end the view.
 
    function Change_Fails
      (Top  : in out Rose.Interfaces.Files.Rekinding_Directory.Client
@@ -685,6 +695,153 @@ package body Tests.Zip is
       return True;
    end Run_Retype;
 
+   --------------
+   -- Run_View --
+   --------------
+
+   function Run_View
+     (Bank      : Rose.Capabilities.Capability;
+      View_Bank : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class)
+      return Boolean
+   is
+      Text_Kind : constant Rose.Objects.Endpoint_Id :=
+        Rose.Interfaces.Text.Lines.Lines_Interface;
+      Kinds     : constant Rose.Capabilities.Capability :=
+        Tests.Registry.Test_Kinds (Bank, Viewing => True);
+      Table     : Rose.Interfaces.Files.Viewing_Kind_Table.Client
+        .Viewing_Kind_Table_Client;
+      Top       : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+        .Kinded_Writable_Directory_Client;
+   begin
+      if Kinds = Rose.Capabilities.Null_Capability then
+         return Fail (": no kinds server");
+      end if;
+
+      Table.Open (Kinds);
+
+      begin
+         declare
+            Viewer : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+              Table.View_For (Tests.Registry.Test_Kind);
+            pragma Unreferenced (Viewer);
+         begin
+            return Fail (": a kind with no viewer has one");
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end;
+
+      Top.Open (Tests.Registry.Launch_Directory (Bank, Table.Kind_Table_Cap));
+      if Top.Get_Interface_Cap = Rose.Capabilities.Null_Capability then
+         return Fail (": no directory");
+      end if;
+
+      declare
+         File     : Writable_File_Class := Top.Create_File ("archive.zip");
+         Viewer   : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Table.View_For (Tests.Registry.Zip_Kind);
+         Endpoint : Rose.Capabilities.Capability;
+         View     : Rose.Capabilities.Capability;
+         Archive  : Rose.Interfaces.Archives.Zip_Archive.Client
+           .Zip_Archive_Client;
+         Old_Docs : Directory.Client.Directory_Client;
+      begin
+         Write_Archive (File, Tests.Zip_Data.Good);
+
+         --  The asker launches the viewer against a bank of its own.
+
+         Endpoint := Viewer.Launch_Command (View_Bank.Bank_Cap);
+         if Endpoint = Rose.Capabilities.Null_Capability then
+            return Fail (": the viewer didn't launch");
+         end if;
+
+         Rose.Core.Zip_View_Client.Call
+           (Endpoint        => Endpoint,
+            Create_Endpoint => Tests.Registry.Create_Endpoint,
+            Source          => File.File_Cap,
+            Archive         => View);
+         Archive.Open (View);
+
+         --  The view is the archive, with the file's size, times and
+         --  bytes.
+
+         if Archive.Entry_Count /= 5
+           or else Archive.Entry_Name (1) /= "docs"
+           or else Archive.Entry_Name (5) /= "pattern.bin"
+           or else Archive.Find_Entry ("hello.txt") /= 2
+           or else Archive.Entry_Kind (2) /= Text_Kind
+           or else Archive.Entry_Size (5) /= Pattern_Size
+           or else Archive.Entry_Modified (2) /= Hello_Modified
+         then
+            return Fail (": the view's entries are wrong");
+         end if;
+
+         if Archive.Size /= Tests.Zip_Data.Good'Length
+           or else Archive.Size /= File.Size
+           or else Archive.Created /= File.Created
+           or else Archive.Modified /= File.Modified
+           or else not Starts_As_Archive (Archive)
+         then
+            return Fail (": the view's bytes or times aren't the file's");
+         end if;
+
+         declare
+            Docs : Directory_Class := Archive.Get_Directory (1);
+         begin
+            if Docs.Entry_Count /= 2
+              or else Docs.Entry_Name (2) /= "readme.txt"
+            then
+               return Fail (": a directory of the view is wrong");
+            end if;
+            Old_Docs.Open (Docs.Directory_Cap);
+         end;
+
+         if not Lines_Are_Right (Archive)
+           or else not Readers_Are_Right (Archive)
+         then
+            return False;
+         end if;
+
+         --  The view follows the file's bytes.
+
+         Write_Archive (File, Tests.Zip_Data.Bad);
+         if not Tree_Fails (Archive)
+           or else Archive.Size /= Tests.Zip_Data.Bad'Length
+         then
+            return Fail (": a view of bytes that aren't an archive works");
+         end if;
+
+         Write_Archive (File, Tests.Zip_Data.Good);
+         if Archive.Entry_Count /= 5 then
+            return Fail (": a view of a rewritten archive has no tree");
+         end if;
+
+         if not Tree_Fails (Old_Docs) then
+            return Fail (": a directory of an old view's tree works");
+         end if;
+
+         --  Destroying the bank ends the view, and leaves the file.
+
+         View_Bank.Destroy;
+
+         if not Tree_Fails (Archive) then
+            return Fail (": a view works after its bank is destroyed");
+         end if;
+
+         if Top.Entry_Kind (1) /= Text_Kind
+           or else File.Size /= Tests.Zip_Data.Good'Length
+         then
+            return Fail (": the viewed file changed");
+         end if;
+      end;
+
+      return True;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return Fail (": a call failed");
+   end Run_View;
+
    -----------------------
    -- Starts_As_Archive --
    -----------------------
@@ -720,6 +877,36 @@ package body Tests.Zip is
       when Rose.Interfaces.Objects.Invocation_Error =>
          return True;
    end Tree_Fails;
+
+   ---------------
+   -- View_Test --
+   ---------------
+
+   --  The view's bank is destroyed by the test, as its asker's would be,
+   --  and here too if the test failed first.
+
+   function View_Test return Boolean is
+      Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+        Tests.Registry.Own_Bank_Client.all;
+      Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+        Own.Create_Sub_Bank (0, 0);
+      View_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+        Own.Create_Sub_Bank (0, 0);
+      Result    : Boolean;
+   begin
+      Ada.Text_IO.Put ("View test");
+      Result := Run_View (Test_Bank.Bank_Cap, View_Bank);
+      if not Result then
+         begin
+            View_Bank.Destroy;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+      end if;
+      Test_Bank.Destroy;
+      return Result;
+   end View_Test;
 
    -------------------
    -- Write_Archive --

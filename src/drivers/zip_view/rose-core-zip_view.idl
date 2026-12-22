@@ -1,0 +1,30 @@
+command Rose.Core.Zip_View : Caps.Create_Endpoint
+  with Summary     => "View a file as a zip archive.",
+       Description => """
+          Zip_View serves SOURCE, a file of any kind, as a zip archive
+          (ADR 0074, section 9): read-only, a tree of directories and
+          files, as the zip command serves a file of the
+          Archives.Zip_Archive kind. It is the zip kind's viewer, which
+          a Files.Viewing_Kind_Table gives for the kind. Its asker
+          launches it against a bank of its own, and destroys the bank
+          to end the view.
+
+          It reads the source's bytes through readers that it opens on
+          the source for each read, and releases at once, and never
+          copies them. The tree follows the bytes: when the source's
+          time of change or size changes, the directories, files and
+          readers given out from the old tree fail, and the next tree
+          operation reads the new one. If the bytes aren't a zip
+          archive, every tree operation fails.
+
+          It is transient: no checkpoint saves it, so a restored system
+          has none, and the caps of a view fail after a restore.
+          """,
+       Server      => Zip_View_Server.Start_Server,
+       Transient
+is
+   Source : in Files.File
+     with Help => "the file to view";
+   Archive : out Files.File
+     with Help => "the view, as an Archives.Zip_Archive";
+end Rose.Core.Zip_View;
