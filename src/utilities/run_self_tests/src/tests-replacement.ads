@@ -20,6 +20,16 @@ package Tests.Replacement is
    --  release the second object while a third helper waits on it, which
    --  fails that helper's call. Skipped without the Cap_Set_Service role.
 
+   function Open_Calls_Test return Boolean;
+   --  Open calls (ADR 0043, section 3; #1068), with two replaceable_test
+   --  servers, A and B, whose Wait each defers: make an open call to A's
+   --  Wait and then to B's, which both return at once with their
+   --  numbers; answer B and then A with ordinary calls; and receive on
+   --  every endpoint, which gives B's reply and then A's, each with its
+   --  call's number and its answer. Then fill every open-call slot with
+   --  calls to A's Wait, check that one more is refused, answer them all,
+   --  and receive every reply. Skipped without the Cap_Set_Service role.
+
    function Replacement_Test return Boolean;
 
    function Replace_Auth_Test return Boolean;

@@ -192,6 +192,23 @@ package Rose.System_Calls is
      (Params : in out Rose.Invocation.Invocation_Record;
       Cap    : Rose.Capabilities.Capability);
 
+   procedure Initialize_Open_Call
+     (Params : in out Rose.Invocation.Invocation_Record;
+      Cap    : Rose.Capabilities.Capability);
+   --  As Initialize_Send, for an open call (ADR 0043, section 3; #1068):
+   --  Invoke_Capability returns once the server has the call, and
+   --  Call_Number (Params) is then its number. The reply comes later, to
+   --  a receive on every endpoint, with Reply set and the same number.
+   --  The call fails with Request_Would_Block if the process already has
+   --  Rose.Limits.Max_Open_Calls open calls.
+
+   function Call_Number
+     (Params : Rose.Invocation.Invocation_Record)
+      return Rose.Objects.Call_Number
+   is (Rose.Objects.Call_Number (Params.Identifier));
+   --  The number of the open call that Params made, or that the reply in
+   --  Params answers (#1068).
+
    procedure Initialize_Receive
      (Params : in out Rose.Invocation.Invocation_Record;
       Cap    : Rose.Capabilities.Capability);

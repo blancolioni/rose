@@ -3,6 +3,9 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Capabilities;
+with Rose.Invocation;
+with Rose.Limits;
+with Rose.System_Calls.Server;
 with Rose.Core.Auth_Client;
 with Rose.Core.Kinds_Client;
 with Rose.Core.Replaceable_Test_Client;
@@ -330,6 +333,208 @@ package body Tests.Replacement is
       when others =>
          return "(no name)";
    end Name_Of;
+
+   ---------------------
+   -- Open_Calls_Test --
+   ---------------------
+
+   function Open_Calls_Test return Boolean is
+      use type Rose.Invocation.Invocation_Error;
+      use type Rose.Objects.Call_Number;
+
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+
+      procedure Open_Call
+        (Cap    : Rose.Capabilities.Capability;
+         Number : out Rose.Objects.Call_Number;
+         Error  : out Rose.Invocation.Invocation_Error);
+      --  Make an open call to Cap, a Wait cap.
+
+      procedure Receive_Reply
+        (Receive_Cap : Rose.Capabilities.Capability;
+         Number      : out Rose.Objects.Call_Number;
+         Value       : out Natural;
+         Ok          : out Boolean);
+      --  Receive on every endpoint, which must give a reply to an open
+      --  call, without an error.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         if not Ok then
+            Ada.Text_IO.Put (": " & Name);
+            Passed := False;
+         end if;
+      end Check;
+
+      ---------------
+      -- Open_Call --
+      ---------------
+
+      procedure Open_Call
+        (Cap    : Rose.Capabilities.Capability;
+         Number : out Rose.Objects.Call_Number;
+         Error  : out Rose.Invocation.Invocation_Error)
+      is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Open_Call (Params, Cap);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         Number := Rose.System_Calls.Call_Number (Params);
+         Error :=
+           (if Params.Control.Flags (Rose.Invocation.Error)
+            then Params.Control.Error
+            else Rose.Invocation.OK);
+      end Open_Call;
+
+      -------------------
+      -- Receive_Reply --
+      -------------------
+
+      procedure Receive_Reply
+        (Receive_Cap : Rose.Capabilities.Capability;
+         Number      : out Rose.Objects.Call_Number;
+         Value       : out Natural;
+         Ok          : out Boolean)
+      is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Receive (Params, Receive_Cap);
+         Rose.System_Calls.Receive_Words (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         Number := Rose.System_Calls.Call_Number (Params);
+         Ok := Params.Control.Flags (Rose.Invocation.Reply)
+           and then not Params.Control.Flags (Rose.Invocation.Error);
+         Value :=
+           (if Ok then Natural (Rose.System_Calls.Get_Word (Params, 0))
+            else 0);
+      end Receive_Reply;
+
+   begin
+      Ada.Text_IO.Put ("Open calls test");
+
+      if Tests.Registry.Cap_Sets = Rose.Capabilities.Null_Capability then
+         Ada.Text_IO.Put (" (skipped: no cap set server)");
+         return True;
+      end if;
+
+      declare
+         Own       : Rose.Interfaces.Storage.Bank.Client.Bank_Client renames
+           Tests.Registry.Own_Bank_Client.all;
+         Test_Bank : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+           Own.Create_Sub_Bank (0, 0);
+         A         : constant Started :=
+           Start ("open-a", Bank => Test_Bank.Bank_Cap);
+         B         : constant Started :=
+           Start ("open-b", Bank => Test_Bank.Bank_Cap);
+      begin
+         if not Is_Started (A) or else not Is_Started (B) then
+            Test_Bank.Destroy;
+            Ada.Text_IO.Put (": cannot start replaceable_test");
+            return False;
+         end if;
+
+         declare
+            A_Held      : Rose.Interfaces.Held_Call.Client.Held_Call_Client :=
+              Rose.Interfaces.Held_Call.Client.From_Cap (A.Held);
+            B_Held      : Rose.Interfaces.Held_Call.Client.Held_Call_Client :=
+              Rose.Interfaces.Held_Call.Client.From_Cap (B.Held);
+            A_Wait      : constant Rose.Capabilities.Capability :=
+              Rose.Interfaces.Held_Call.Client.Get_Wait_Cap (A_Held);
+            B_Wait      : constant Rose.Capabilities.Capability :=
+              Rose.Interfaces.Held_Call.Client.Get_Wait_Cap (B_Held);
+            Receive_Cap : constant Rose.Capabilities.Capability :=
+              Rose.System_Calls.Server.Create_Receive_Cap
+                (Rose.System_Calls.Create_Endpoint_Capability);
+            A_Number    : Rose.Objects.Call_Number;
+            B_Number    : Rose.Objects.Call_Number;
+            Error       : Rose.Invocation.Invocation_Error;
+            Number      : Rose.Objects.Call_Number;
+            Value       : Natural;
+            Ok          : Boolean;
+         begin
+
+            --  Both calls return at once, although neither server has
+            --  answered, and both servers hold them.
+
+            Open_Call (A_Wait, A_Number, Error);
+            Check ("the open call to A failed", Error = Rose.Invocation.OK);
+            Open_Call (B_Wait, B_Number, Error);
+            Check ("the open call to B failed", Error = Rose.Invocation.OK);
+            Check ("both open calls have one number", A_Number /= B_Number);
+            Check ("A does not hold its call", A_Held.Waiting = 1);
+            Check ("B does not hold its call", B_Held.Waiting = 1);
+
+            --  Ordinary calls work beside them. B answers first, so its
+            --  reply is received first.
+
+            B_Held.Answer (2);
+            A_Held.Answer (1);
+
+            Receive_Reply (Receive_Cap, Number, Value, Ok);
+            Check ("the first receive is not a reply", Ok);
+            Check ("the first reply is not B's", Number = B_Number);
+            Check ("B's reply is not its answer", Value = 2);
+
+            Receive_Reply (Receive_Cap, Number, Value, Ok);
+            Check ("the second receive is not a reply", Ok);
+            Check ("the second reply is not A's", Number = A_Number);
+            Check ("A's reply is not its answer", Value = 1);
+
+            --  Every slot, and then one more, which is refused.
+
+            declare
+               Numbers : array (1 .. Rose.Limits.Max_Open_Calls)
+                 of Rose.Objects.Call_Number;
+               Seen    : array (Numbers'Range) of Boolean :=
+                 (others => False);
+            begin
+               for I in Numbers'Range loop
+                  Open_Call (A_Wait, Numbers (I), Error);
+                  Check ("an open call failed", Error = Rose.Invocation.OK);
+               end loop;
+
+               Open_Call (A_Wait, Number, Error);
+               Check ("an open call over the limit was not refused",
+                      Error = Rose.Invocation.Request_Would_Block);
+
+               Check ("A does not hold every call",
+                      A_Held.Waiting = Rose.Limits.Max_Open_Calls);
+               A_Held.Answer (3);
+
+               for Count in Numbers'Range loop
+                  Receive_Reply (Receive_Cap, Number, Value, Ok);
+                  Check ("a receive is not a reply", Ok and then Value = 3);
+                  for I in Numbers'Range loop
+                     if Numbers (I) = Number then
+                        Check ("a reply came twice", not Seen (I));
+                        Seen (I) := True;
+                     end if;
+                  end loop;
+               end loop;
+
+               Check ("a reply is missing", (for all S of Seen => S));
+            end;
+
+            Rose.System_Calls.Delete_Cap (Receive_Cap);
+         end;
+
+         Test_Bank.Destroy;
+      end;
+
+      return Passed;
+
+   exception
+      when others =>
+         Ada.Text_IO.Put (": exception");
+         return False;
+   end Open_Calls_Test;
 
    -----------------------
    -- Replace_Auth_Test --
