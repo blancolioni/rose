@@ -8,3 +8,27 @@ boot-tag           99
 # refuses both requests.
 pci-device         0x8086 0x7020 0
 pci-interrupt
+# Twenty-one more, so that the probe has 25 install caps, more than init
+# and exec kept before #1778 (24 and 16): the console comes after them,
+# in cap 27, and answers only if every one of them was kept.
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal
+create-signal

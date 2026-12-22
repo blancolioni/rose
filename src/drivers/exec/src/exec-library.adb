@@ -20,7 +20,8 @@ package body Exec.Library is
 
    use System.Storage_Elements;
 
-   Max_Start_Caps         : constant := 16;
+   Max_Start_Caps         : constant := 32;
+   --  A program's install caps, as many as init grants (#1778)
 
    subtype Installed_Program_Name is String (1 .. Max_Name_Length);
 
