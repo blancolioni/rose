@@ -656,7 +656,7 @@ package body Rose.Kernel.Processes is
       Record_Bytes : constant Virtual_Address :=
                        Rose.Invocation.Invocation_Record'Size / 8;
       First        : constant Virtual_Address :=
-                       Virtual_Address (P.Stack.EAX);
+                       Rose.Kernel.Arch.Invocation_Address (P.Stack);
 
       procedure Hold (Page : Rose.Addresses.Virtual_Page_Address);
       --  Hold the reply for a write fault on Page.
@@ -3707,13 +3707,8 @@ package body Rose.Kernel.Processes is
    ------------------
 
    procedure Restart_Call (P : in out Kernel_Process_Entry) is
-      use type Rose.Words.Word_32;
    begin
-      --  The system call page pushed three words before entering the
-      --  kernel, and starts at FFFF_0000.
-
-      P.Stack.EIP := 16#FFFF_0000#;
-      P.Stack.ESP := P.Stack.ESP + 12;
+      Rose.Kernel.Arch.Restart_System_Call (P.Stack);
       P.Flags (Receive_Any) := False;
       P.Flags (Receive_Cap) := False;
       P.Flags (Invoke_Reply) := False;
@@ -4938,7 +4933,7 @@ package body Rose.Kernel.Processes is
    begin
       Proc.Stack :=
         Rose.Kernel.Arch.Process_Stack_Frame
-          (Start_EIP => Rose.Words.Word_32 (Address));
+          (Start_IP => Address);
       Set_Current_State (Process, Ready);
       Rose.Kernel.Processes.Queue.Queue_Process (Process);
    end Start_Process;

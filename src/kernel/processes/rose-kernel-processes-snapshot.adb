@@ -14,6 +14,11 @@ with Rose.Kernel.Processes.Queue;
 package body Rose.Kernel.Processes.Snapshot is
 
    pragma Compile_Time_Error
+     (Rose.Kernel.Arch.Stack_Frame'Size / 8
+        > Rose.Checkpoints.Saved_Register_Bytes,
+      "a process record has no room for the registers");
+
+   pragma Compile_Time_Error
      (Max_Shared_Pages > Rose.Checkpoints.Max_Saved_Shared,
       "a checkpoint can't save every shared slot (#1910)");
 
