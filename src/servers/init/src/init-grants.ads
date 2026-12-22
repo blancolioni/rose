@@ -37,6 +37,8 @@ package Init.Grants is
      (Owner  : Owner_Id;
       Vector : Rose.Words.Word)
       return Rose.Capabilities.Capability;
+   --  A cap that installs a handler for Vector, or the null cap if
+   --  another owner has it, or the kernel refuses.
 
    --  PCI devices (#292): a driver asks for a device by its vendor and
    --  device ids, or by its class (#1967), and then for its ports and its
@@ -87,9 +89,9 @@ package Init.Grants is
       Device : Rose.Interfaces.Devices.Pci_Device.Client.Pci_Device_Client)
       return Rose.Capabilities.Capability;
    --  A cap for Device's interrupt, as Interrupt gives, or the null cap if
-   --  it has none.
-   --  A cap that installs a handler for Vector, or the null cap if
-   --  another owner has it, or the kernel refuses.
+   --  it has none. PCI devices share interrupt lines, so other owners may
+   --  have the same vector, if they too got it with PCI_Interrupt; never
+   --  one that Interrupt gave (#1965).
 
    function PCI_Bus_Ports
      (Owner    : Owner_Id;

@@ -40,6 +40,10 @@ package body Rose.Kernel.Interrupts is
                Level          : Boolean;
                --  The line is level-triggered, so it is masked until the
                --  handler acknowledges the interrupt (#295).
+               Pending        : Boolean := False;
+               --  The handler was sent an interrupt on a level-triggered
+               --  line, and hasn't acknowledged it. The line stays masked
+               --  until no handler on it is pending (#1965).
          end case;
       end record;
 
@@ -60,10 +64,76 @@ package body Rose.Kernel.Interrupts is
      (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
       Handler   : Interrupt_Handler_Access);
 
-   procedure Send_Interrupt_Cap
+   function Send_Interrupt_Cap
      (To_Object : Rose.Objects.Object_Id;
       Cap       : Rose.Capabilities.Capability;
-      Argument  : Rose.Words.Word);
+      Argument  : Rose.Words.Word)
+      return Boolean;
+   --  Send the interrupt to Cap of the process To_Object, and return True,
+   --  or return False if there is no such process.
+
+   function Is_Live (Object : Rose.Objects.Object_Id) return Boolean
+   is (Rose.Kernel.Processes.To_Process_Id (Object)
+       /= Rose.Kernel.Processes.Null_Process_Id);
+   --  A handler's process can exit without its handler being removed, so
+   --  only a live handler can hold a line masked (#1965).
+
+   -----------------
+   -- Acknowledge --
+   -----------------
+
+   function Acknowledge
+     (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
+      Object    : Rose.Objects.Object_Id)
+      return Boolean
+   is
+      use type Rose.Objects.Object_Id;
+      It      : Interrupt_Handler_Access := Interrupt_Table (Interrupt);
+      Cleared : Boolean := False;
+      Waiting : Boolean := False;
+   begin
+      while It /= null loop
+         if It.Spec = Capability_Handler and then It.Pending then
+            if not Cleared and then It.Handler_Object = Object then
+               It.Pending := False;
+               Cleared := True;
+            elsif Is_Live (It.Handler_Object) then
+               Waiting := True;
+            end if;
+         end if;
+         It := It.Next;
+      end loop;
+      return not Waiting;
+   end Acknowledge;
+
+   ---------------------
+   -- Can_Add_Handler --
+   ---------------------
+
+   function Can_Add_Handler
+     (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector)
+      return Boolean
+   is
+      It : Interrupt_Handler_Access := Interrupt_Table (Interrupt);
+   begin
+      if It = null then
+         return True;
+      elsif Interrupt not in 32 .. 47
+        or else not Rose.Arch.PIC.Is_Level_Triggered
+          (Rose.Words.Word_8 (Natural (Interrupt) - 32))
+      then
+         return False;
+      end if;
+
+      while It /= null loop
+         if It.Spec /= Capability_Handler then
+            return False;
+         end if;
+         It := It.Next;
+      end loop;
+
+      return True;
+   end Can_Add_Handler;
 
    ----------------------
    -- Handle_Interrupt --
@@ -102,14 +172,20 @@ package body Rose.Kernel.Interrupts is
                --  A level-triggered line stays asserted until the driver
                --  has dealt with its device, which it can't do before the
                --  EOI that follows. So the line is masked, and the driver
-               --  unmasks it with its acknowledge cap (#295).
+               --  unmasks it with its acknowledge cap (#295). PCI lines
+               --  are shared, so every driver on the line is sent the
+               --  interrupt, and the line is unmasked when the last of
+               --  them has acknowledged it (#1965).
 
                if It.Level then
                   Rose.Arch.PIC.Disable_IRQ
                     (Rose.Words.Word_8 (Natural (Interrupt) - 32));
                end if;
-               Send_Interrupt_Cap
-                 (It.Handler_Object, It.Handler_Cap, Argument);
+               if Send_Interrupt_Cap
+                 (It.Handler_Object, It.Handler_Cap, Argument)
+               then
+                  It.Pending := It.Level;
+               end if;
                --  The handler process is now ready; reschedule so that
                --  it runs now rather than at the next clock tick (#212).
                Rose.Kernel.Processes.Set_Current_State
@@ -192,10 +268,11 @@ package body Rose.Kernel.Interrupts is
    -- Send_Interrupt_Cap --
    ------------------------
 
-   procedure Send_Interrupt_Cap
+   function Send_Interrupt_Cap
      (To_Object : Rose.Objects.Object_Id;
       Cap       : Rose.Capabilities.Capability;
       Argument  : Rose.Words.Word)
+      return Boolean
    is
       use Rose.Invocation;
       Pid : constant Rose.Kernel.Processes.Process_Id :=
@@ -213,7 +290,7 @@ package body Rose.Kernel.Interrupts is
       Layout : Rose.Capabilities.Layout.Capability_Layout;
    begin
       if Pid = Rose.Kernel.Processes.Null_Process_Id then
-         return;
+         return False;
       end if;
 
       Rose.Kernel.Processes.Get_Cap (Pid, Cap, Layout);
@@ -227,6 +304,7 @@ package body Rose.Kernel.Interrupts is
          Identifier      => Rose.Capabilities.Layout.Identifier_Of (Layout),
          Params          => Params,
          Kind            => Rose.Kernel.Processes.Interrupt);
+      return True;
    end Send_Interrupt_Cap;
 
    -----------------
@@ -316,7 +394,8 @@ package body Rose.Kernel.Interrupts is
         (Capability_Handler, null, Object, Cap,
          Interrupt in 32 .. 47
          and then Rose.Arch.PIC.Is_Level_Triggered
-           (Rose.Words.Word_8 (Natural (Interrupt) - 32)));
+           (Rose.Words.Word_8 (Natural (Interrupt) - 32)),
+         False);
       Set_Handler
         (Interrupt, Interrupt_Handler_Table (Interrupt_Handler_Count)'Access);
    end Set_Handler;

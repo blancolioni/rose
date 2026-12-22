@@ -57,7 +57,7 @@ package body Rose.Kernel.Capabilities.Interrupt is
                                Rose.Arch.Interrupts.Interrupt_Vector
                                  (Cap.Payload mod 64);
             begin
-               if Rose.Kernel.Interrupts.Has_Handler (Vector) then
+               if not Rose.Kernel.Interrupts.Can_Add_Handler (Vector) then
                   Rose.Boot.Console.Put ("interrupt: ");
                   Rose.Boot.Console.Put (Natural (Vector));
                   Rose.Boot.Console.Put (" already has a handler");
@@ -138,7 +138,14 @@ package body Rose.Kernel.Capabilities.Interrupt is
                           Rose.Arch.Interrupts.Interrupt_Vector
                             (Rose.Objects."mod" (Cap.Payload, 64));
             begin
-               if Vector in 32 .. 47 then
+
+               --  A shared line is unmasked when the last driver on it
+               --  has acknowledged (#1965).
+
+               if Vector in 32 .. 47
+                 and then Rose.Kernel.Interrupts.Acknowledge
+                   (Vector, Rose.Kernel.Processes.Current_Object_Id)
+               then
                   Rose.Arch.Interrupt_Table.Enable_Interrupt (Vector);
                end if;
                Params.Control.Flags :=

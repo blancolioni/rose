@@ -247,11 +247,16 @@ pci-interrupt                # its interrupt
 \item \code{pci-interrupt} gives a capability for the device's interrupt.
 \end{itemize}
 
-The ports and the interrupt are granted as \code{port-in-8} and \code{register-interrupt} are, so another program can't have them, and they are for the device that the last \code{pci-device} or \code{pci-class} request gave.
+The ports are granted as \code{port-in-8} is, so another program can't have them, and the ports and the interrupt are for the device that the last \code{pci-device} or \code{pci-class} request gave.
 A device is given to one driver, however it is asked for: init records each device by its bus, slot and function, which \code{Location} on \code{Devices.PCI\_Device} gives.
-A driver for several devices of a kind repeats its requests for INDEX 0, 1 and so on; on a machine with fewer, init refuses the requests for the devices that aren't there, and the driver's later capabilities keep their numbers.
+A driver for several devices of a kind repeats its requests for INDEX 0, 1 and so on; on a machine with fewer, init refuses the requests for the devices that aren't there, and each refused request moves the driver's later capabilities down one slot (\issue{1983}).
 The firmware assigns the BARs, and they are granted at the install, so a driver depends on the firmware assigning the same ones at every boot, as QEMU's does.
-An interrupt line can be shared between devices, but an interrupt is granted to one program.
+
+PCI devices share interrupt lines: QEMU puts a USB controller on the network card's line.
+So \code{pci-interrupt} gives a line that other programs have too, if they also asked for it with \code{pci-interrupt}, and each of them is sent every interrupt on the line (\issue{1965}).
+\code{register-interrupt}, for a line such as the keyboard's, is granted to one program, and never shares a line with \code{pci-interrupt}.
+A driver on a shared line is sent interrupts that another device raised.
+It reads its own device's status, does what it says, if anything, and acknowledges the interrupt either way: the line stays masked until every driver on it has acknowledged (Section~\ref{_interrupt_capabilities}).
 
 \subsection{Handing over the console}
 \label{handing-over-the-console}

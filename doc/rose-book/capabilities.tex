@@ -185,6 +185,12 @@ So the kernel masks a level-triggered line when it sends its interrupt, and the 
 Reserving a vector replies with that capability if the caller receives capabilities, as \code{virtio\_net} does; \code{ps2} and \code{ata}, whose lines are edge-triggered, receive none.
 The kernel reads which lines are level-triggered from the chipset's edge/level control registers (\code{4D0} and \code{4D1}), which the firmware sets for the lines that it gives to PCI devices.
 
+PCI devices share lines, so a level-triggered line can have a handler for each driver on it, where any other line has one (\issue{1965}).
+The kernel sends the interrupt to every handler on the line, and marks each one whose process it reached as pending.
+An acknowledgement clears one of the acknowledging process's pending marks on the line, and the line is unmasked only when no live process's mark is left.
+A driver whose device didn't raise the interrupt acknowledges it all the same, or the line would stay masked for the others.
+A handler is never removed when its process ends, so the marks of a process that has gone don't count, and nothing is sent to it.
+
 \subsection{Process Capabilities}
 \label{_process_capabilities}
 

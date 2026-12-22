@@ -92,6 +92,13 @@ dns                drivers  launch  requires_network is_command provides_resolve
 # Saved, not launched: each file and directory is its own process,
 # launched when it is created (ADR 0003).
 
+# A test driver for shared interrupt lines (#1965): it takes the
+# interrupt of the test machine's UHCI controller, which is on the
+# network card's line, and acknowledges each one, saying how many it has
+# had. Only a test install launches it.
+
+irq_probe          drivers  launch  requires_console test_only
+
 file               drivers  save
 records            drivers  save
 zip                drivers  save

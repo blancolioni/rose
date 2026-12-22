@@ -36,6 +36,23 @@ package Rose.Kernel.Interrupts is
      (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector)
       return Boolean;
 
+   function Can_Add_Handler
+     (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector)
+      return Boolean;
+   --  True if a process may add a handler for Interrupt: it has none, or
+   --  it is a level-triggered PIC line whose handlers are all processes.
+   --  PCI devices share level-triggered lines, so each of their drivers
+   --  has a handler on the line; an edge-triggered line keeps one (#1965).
+
+   function Acknowledge
+     (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
+      Object    : Rose.Objects.Object_Id)
+      return Boolean;
+   --  The process Object acknowledges an interrupt it was sent on
+   --  Interrupt: clear one of its pending handlers there, and return True
+   --  if no live handler on the line is still pending, when the line can
+   --  be unmasked (#1965).
+
    procedure Iterate_Cap_Handlers
      (Process : not null access procedure
         (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;

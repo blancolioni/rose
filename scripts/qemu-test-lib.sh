@@ -66,7 +66,10 @@ start_qemu () {
     # port 7, an echo server for the self tests' connection test (#301),
     # and http-fixture.sh for each to port 80, an HTTP server for their
     # http test (#1382). HERE, the scripts' directory, must have no comma,
-    # which would end QEMU's option.
+    # which would end QEMU's option. The UHCI controller, with nothing
+    # plugged in, is in slot 4, after the display (2) and the card (3),
+    # where its pin D is routed to the card's interrupt line (11), for
+    # irq_probe's test of shared lines (#1965).
     rm -f "$MONITOR"
     if [ -n "${PS2_TRACE:-}" ]; then
         [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
@@ -76,6 +79,7 @@ start_qemu () {
         -serial file:"$CONSOLE" \
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
         -device virtio-net-pci,netdev=net0 \
+        -device piix3-usb-uhci,addr=4 \
         -monitor unix:"$MONITOR",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
@@ -512,6 +516,22 @@ check_install () {
         # gateway's Ethernet address with ARP.
         grep -q "net test: gateway 10.0.2.2 is at [0-9a-f:]*: ok" "$CONSOLE" \
             || { echo "FAIL: net did not resolve the gateway"; exit 1; }
+
+        # irq_probe (#1965) has the UHCI controller's interrupt. The
+        # kernel says which vector each driver registered: the probe's
+        # has to be the card's, or the line isn't shared.
+        grep "irq_probe:" "$CONSOLE" | head -4
+        card_irq=$(grep -a "/virtio_net\[.*added handler for irq" \
+                       "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
+                       | head -1)
+        probe_irq=$(grep -a "/irq_probe\[.*added handler for irq" \
+                        "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
+                        | head -1)
+        echo "The network card's interrupt is vector ${card_irq:-none}, irq_probe's ${probe_irq:-none}"
+        [ -n "$card_irq" ] && [ "$card_irq" = "$probe_irq" ] \
+            || { echo "FAIL: irq_probe does not share the network card's interrupt line"; exit 1; }
+        grep -q "irq_probe: 1 interrupt" "$CONSOLE" \
+            || { echo "FAIL: irq_probe was sent no interrupt on the shared line"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its
