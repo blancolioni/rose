@@ -1505,6 +1505,38 @@ package body Init.Self_Tests is
              and then Device_Client.Read_Config (Device, 0) mod 65536
                         = 16#8086#);
 
+      --  The IDE controller found by its class, as the controller says it
+      --  is, is the same device (#1967).
+
+      declare
+         Class_Reg : constant Rose.Words.Word_32 :=
+                       Device_Client.Read_Config (Device, 2);
+         Location  : constant Rose.Words.Word_32 :=
+                       Device_Client.Location (Device);
+         By_Class  : constant Device_Client.Pci_Device_Client :=
+                       Bus_Client.Find_Class
+                         (Bus_Item, Class_Reg / 2 ** 24,
+                          Class_Reg / 2 ** 16 mod 256,
+                          Class_Reg / 2 ** 8 mod 256, 0);
+      begin
+         Check ("IDE controller found by class",
+                not Bus_Client.Has_Error
+                and then Class_Reg / 2 ** 16 = 16#0101#
+                and then Device_Client.Location (By_Class) = Location);
+
+         declare
+            Second : constant Device_Client.Pci_Device_Client :=
+                       Bus_Client.Find_Class
+                         (Bus_Item, Class_Reg / 2 ** 24,
+                          Class_Reg / 2 ** 16 mod 256,
+                          Class_Reg / 2 ** 8 mod 256, 1);
+            pragma Unreferenced (Second);
+         begin
+            Check ("no second IDE controller by class",
+                   Bus_Client.Has_Error);
+         end;
+      end;
+
       declare
          Is_IO      : Boolean;
          Base, Size : Rose.Words.Word_32;
@@ -1554,8 +1586,12 @@ package body Init.Self_Tests is
       end;
 
       declare
-         Owner  : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
-         Other  : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
+         Owner   : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
+         Other   : constant Init.Grants.Owner_Id := Init.Grants.Next_Owner;
+         Prog_IF : constant Rose.Words.Word :=
+                     Rose.Words.Word
+                       (Device_Client.Read_Config (Device, 2) / 2 ** 8
+                        mod 256);
          Client : Device_Client.Pci_Device_Client;
          Cap    : constant Rose.Capabilities.Capability :=
                     Init.Grants.PCI_Device
@@ -1575,6 +1611,12 @@ package body Init.Self_Tests is
                   (Other, Bus, 16#8086#, Rose.Words.Word (IDE_Id), 0,
                  Client)
                 = Rose.Capabilities.Null_Capability);
+         Check ("device refused to another owner by class (#1967)",
+                Init.Grants.PCI_Class (Other, Bus, 1, 1, Prog_IF, 0, Client)
+                = Rose.Capabilities.Null_Capability);
+         Check ("device given to its owner again by class",
+                Init.Grants.PCI_Class (Owner, Bus, 1, 1, Prog_IF, 0, Client)
+                /= Rose.Capabilities.Null_Capability);
       end;
 
       return Passed;

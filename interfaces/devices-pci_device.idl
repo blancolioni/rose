@@ -35,6 +35,12 @@ interface Devices.PCI_Device is
    --  The legacy interrupt line that the firmware routed the device's
    --  interrupt to, 0 to 15, or 255 if it has none.
 
+   function Location return Word_32;
+   --  Where the device is: its bus times 256, plus its slot times 8, plus
+   --  its function. It is the cap's identifier, the same whichever
+   --  request found the device, so init gives a device to one driver
+   --  however it is asked for (#1967).
+
    procedure Write_Config (Register : Natural; Value : Word_32);
    --  Write the 32-bit configuration register Register, which must be one
    --  of the device's own registers after the standard header: 16 to 63,
