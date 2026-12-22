@@ -539,6 +539,12 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                   Rose.Words.Word
                     (Boolean'Pos
                        (Rose.Kernel.Processes.Has_Pending_Fault)));
+
+               --  The checkpoint that is running, so that mem can tell
+               --  one whose part it hasn't saved yet (#1959).
+
+               Rose.Invocation.Send_Word
+                 (Params.all, Rose.Kernel.Processes.Running_Checkpoint);
             end;
 
          when Next_Pending_Fault_Endpoint =>

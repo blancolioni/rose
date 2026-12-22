@@ -68,6 +68,18 @@ package body Mem.Server is
    Checkpoint_Requested : Boolean := False;
    --  mem has asked for a checkpoint, and it hasn't happened yet.
 
+   Saved_Checkpoint : Rose.Words.Word := 0;
+   --  The kernel's number of the last checkpoint that mem saved its part
+   --  of (Mem.Calls.Running_Checkpoint).
+
+   function Unsaved_Checkpoint return Boolean;
+   --  True between the kernel's snapshot and mem's save of its part: a
+   --  checkpoint is running that mem hasn't saved yet. Mem then ends no
+   --  queued process and drops no released region. The kernel's snapshot
+   --  has those processes, and the store saves its queue of them and its
+   --  regions after this; mem's Checkpoint drops the regions' segments
+   --  and ends the processes once its part is saved (#1959).
+
    --  Heaps that grow by signal (Processes.Heap_Growth, #1534): the
    --  store's, whose server mem calls, so that it must never wait on mem.
    --  Each has a signal bit of mem's own, from First_Growth_Bit.
@@ -631,10 +643,15 @@ package body Mem.Server is
       --  can go: a fault on one is held (Handle_Fault), and the processes
       --  end in Drain_Ended below.
 
-      Drain_Released (End_Queued => False);
-      Mem.Cleaning.Prepare_Checkpoint;
-      Mem.Virtual_Map.Start_Checkpoint;
-      Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
+      declare
+         Saving : constant Rose.Words.Word := Mem.Calls.Running_Checkpoint;
+      begin
+         Drain_Released (End_Queued => False);
+         Mem.Cleaning.Prepare_Checkpoint;
+         Mem.Virtual_Map.Start_Checkpoint;
+         Mem.Checkpoints.Checkpoint (Serve_Pending_Faults'Access);
+         Saved_Checkpoint := Saving;
+      end;
       Drain_Ended;
 
       --  Whether it asked for this one or not, mem can page out again,
@@ -1018,9 +1035,12 @@ package body Mem.Server is
 
          --  The store queued the processes below, and sent to
          --  Processes_Ended while mem was waiting for it, which mem
-         --  doesn't see then.  So mem ends them now.
+         --  doesn't see then.  So mem ends them now, unless the kernel
+         --  has taken a snapshot that mem hasn't saved yet (#1959).
 
-         Drain_Ended;
+         if not Unsaved_Checkpoint then
+            Drain_Ended;
+         end if;
       end if;
    end End_Process;
 
@@ -1629,7 +1649,8 @@ package body Mem.Server is
       pragma Unreferenced (Id);
       use type Rose.Words.Word_32;
    begin
-      if (Bits and 2 ** Released_Bit) /= 0 then
+      if (Bits and 2 ** Released_Bit) /= 0 and then not Unsaved_Checkpoint
+      then
          Drain_Released;
       end if;
 
@@ -1689,7 +1710,9 @@ package body Mem.Server is
    procedure Processes_Ended (Id : Rose.Objects.Capability_Identifier) is
       pragma Unreferenced (Id);
    begin
-      Drain_Ended;
+      if not Unsaved_Checkpoint then
+         Drain_Ended;
+      end if;
    end Processes_Ended;
 
    ----------------------
@@ -2363,6 +2386,24 @@ package body Mem.Server is
       Start := Rose.Words.Word (Taken_Start);
       Amount := Rose.Words.Word (Taken_Amount);
    end Take_Physical_Memory;
+
+   ------------------------
+   -- Unsaved_Checkpoint --
+   ------------------------
+
+   function Unsaved_Checkpoint return Boolean is
+      use type Rose.Words.Word;
+      Running : constant Rose.Words.Word := Mem.Calls.Running_Checkpoint;
+   begin
+      if Running /= 0 and then Running /= Saved_Checkpoint then
+         Rose.Console_IO.Put ("mem: checkpoint ");
+         Rose.Console_IO.Put (Natural (Running));
+         Rose.Console_IO.Put_Line
+           (" is not saved yet: queued processes end after it");
+         return True;
+      end if;
+      return False;
+   end Unsaved_Checkpoint;
 
    --------------------------
    -- Wait_For_Kernel_Heap --
