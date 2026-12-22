@@ -381,6 +381,7 @@
 16#0B03_739B_B543_2CB2#  rose.interfaces.screens.session_console.window_opener return interface rose.interfaces.screens.window_opener
 16#11BB_1652_EBB7_A664#  rose.interfaces.screens.session_console.sign_in_surface return interface rose.interfaces.screens.surface
 16#F050_F533_7C31_348C#  rose.interfaces.screens.session_console.start_session
+16#F7B3_074B_E562_45B9#  rose.interfaces.screens.session_console.set_viewing(in interface rose.interfaces.files.viewing_kind_table)
 16#1C31_9C1C_75BE_5C66#  interface rose.interfaces.screens.session_lock
 16#DC75_F535_8F7E_2080#  rose.interfaces.screens.session_lock.set_user(in string)
 16#BCF1_11BF_8384_C7C4#  rose.interfaces.screens.session_lock.clear_user

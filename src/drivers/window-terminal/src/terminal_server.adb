@@ -211,6 +211,7 @@ package body Terminal_Server is
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
+      Viewing  : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
    is
@@ -276,6 +277,7 @@ package body Terminal_Server is
                Http_Service     => Http,
                System_Statistics_Service => Stats,
                Observing_Service => Observe,
+               Viewing_Kinds    => Viewing,
                Window_Service   => Windows,
                User             => User,
                Window           => The_Window.Resource_Cap);

@@ -6,8 +6,9 @@
 --
 --  A viewer is a command that takes the zip viewer's arguments and
 --  gives its results (src/drivers/zip_view/rose-core-zip_view.idl):
---  Source, the file it reads, and View, whose File_Cap is the kind's
---  read-only interface. Whoever asks for a view launches the viewer
+--  Source, the file it reads, and as its first result the view, whose
+--  File_Cap is the kind's read-only interface. Its only role is
+--  Caps.Create_Endpoint. Whoever asks for a view launches the viewer
 --  against a bank of its own, and ends the view by destroying the bank.
 --
 --  View_For of a kind that has no viewer fails.

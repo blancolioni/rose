@@ -127,12 +127,13 @@ interface Files.Viewing_Kind_Table : Files.Kind_Table is
 end Files.Viewing_Kind_Table;
 ```
 
-- **A kind's viewer is a command** that takes `Source : in Files.File` and gives the kind's read-only interface: the zip viewer gives `Archives.Zip_Archive`.
+- **A kind's viewer is a command** that takes `Source : in Files.File` and gives the kind's read-only interface as its first result: the zip viewer gives `Archives.Zip_Archive`. Its only role is `Caps.Create_Endpoint`, so that an asker can launch the viewer of any kind in the same way.
 - **A view is the whole of the kind,** not a lesser form. The zip viewer's tree is section 3's, with section 4's reading and section 5's seeks.
 - **It is asked for, never guessed.** Petal makes a view only when the user names the kind, and a program only when it names one. Nothing makes a view from a file's name or contents.
 - **The asker pays.** The viewer runs in a bank of the asker's, which it launches the viewer against, and is transient (#524): a checkpoint doesn't save it. The asker ends the view by destroying that bank. A view's caps can be copied, so their release can't end it. The viewer opens a reader on the source for each read and releases it at once, so it holds nothing of the source's when its bank goes.
 - **When the source changes,** a view's caps fail, as section 7 says for the recorded kind. Until files are observable (ADR 0061), the viewer compares the source's `Modified` time and size before each tree operation, and then it observes the source.
-- **The kinds command serves the table,** with `Add_Viewer (Kind, Launch)` on its registry, `Files.Viewing_Kind_Registry`, which descends from `Files.Kind_Registry` and the viewing table. Petal is given the user's table as `Files.Viewing_Kind_Table`. The directories' table is unchanged.
+- **The kinds command serves the table,** with `Add_Viewer (Kind, Launch)` on its registry, `Files.Viewing_Kind_Registry`, which descends from `Files.Kind_Registry` and the viewing table. Petal is given the table as `Files.Viewing_Kind_Table`, through the role `Files.Viewing_Kinds`: init gives it to the supervisor, which passes it to petal at the console and, through `Screens.Session_Console.Set_Viewing`, to the petal of each window. The directories' table is unchanged.
+- **Petal's form for a view is a segment's parameter,** `NAME;KIND` (RFC 3986, section 3.3): `cd //library/x.zip;Archives.Zip_Archive/docs`. The kind is read without regard to case, and petal writes it as `kind` does, so `pwd` gives a path that petal reads back as the same view. Only a kind that is a directory can be viewed in a path. At the end of a path the view is a file as well, the file that the viewer gave, so it can be read and copied; a copy takes the file's name, without the kind. A name can't contain `;`. Petal launches the viewer in a bank below its own: a view on the current directory's path lasts until the current directory leaves it, and a view in a command's arguments until the command ends, so a background job can't be given one.
 - **Viewing doesn't replace recording.** A directory still gives a file's recorded kind through `File_Cap`, so a program that opens a file by name (ADR 0045) gets it without asking for a view.
 
 ### 10. Not in this decision
@@ -173,7 +174,6 @@ end Files.Viewing_Kind_Table;
 
 - **The restart interval.** 1 MiB bounds a seek at about the time it takes to inflate 1 MiB; the measurement in the implementation sets the real interval.
 - **The `retype` name.**
-- **Petal's syntax for a view,** such as `cd (view archive.zip as Archives.Zip_Archive)`.
 - **Naming a kind:** `retype` and petal take a kind by its interface's name, as `kind` writes it, and need the name's endpoint id. The kinds table could keep names with its kinds, or each program could know the names it was built with.
 
 ## Implementation

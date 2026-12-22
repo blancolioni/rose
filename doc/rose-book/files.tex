@@ -150,6 +150,22 @@ pwd
 In its parent the archive is still a file: \code{kind} writes \code{Archives.Zip\_Archive}, and completion completes its name as a file's.
 A command is given the archive, or a directory in it, only as a \code{Directory}.
 Nothing in it can be written, and petal says so: a redirection into it, or a command that writes to it as the current directory, fails with ``is read-only''.
+\item \textbf{Any file can be viewed as an archive} (\adr{0074}, section 9, \issue{1932}).
+A view reads a file's bytes as a kind, without changing the file or its directory, so it needs only the right to read the file.
+In a path, \code{NAME;KIND} is a view of the file \code{NAME} as \code{KIND}, a parameter of the path's segment as RFC 3986 allows, and the kind is read without regard to case:
+
+\begin{lstlisting}
+list //library/rose-core-tests/sample.zip;archives.zip_archive
+cd //library/rose-core-tests/sample.zip;Archives.Zip_Archive/docs
+pwd
+\end{lstlisting}
+
+\code{pwd} writes \code{//library/rose-core-tests/sample.zip;Archives.Zip\_Archive/docs}, with the kind as \code{kind} writes it.
+Petal launches the kind's viewer, \code{zip\_view} for a zip archive, which the kinds command's \code{Files.Viewing\_Kind\_Table} gives, in a bank of its own below petal's, and destroys the bank to end the view: a view's caps can be copied, so releasing them can't end it.
+A view on the current directory's path lasts until \code{cd} leaves it, and one in a command's argument until the command ends.
+The viewer reads the file through a reader for each read, and never copies it, and when the file's time of change or size changes, what it gave out from the old tree fails.
+A view is read-only, as an archive is, and at the end of a path it is a file too: \code{copy sample.zip;Archives.Zip\_Archive DIR} copies the bytes to \code{DIR/sample.zip}.
+Only a kind that is a directory can be viewed, so far only \code{Archives.Zip\_Archive}, and a name can't contain ``;''.
 \item \textbf{A file is not a stream.}
 It opens readers and writers, each a \code{Resource} that its client releases when it is done (\adr{0009}, \adr{0010}).
 A reader has its own position.
@@ -638,9 +654,12 @@ The file, its version and, during a handover, a copy of its state all come out o
 \item \textbf{One argument can't take a file that may or may not be writable} (\issue{792}).
 It would accept an interface or its ancestor, such as a \code{Writable\_File} if the user may write the file, and a \code{File} otherwise.
 \item \textbf{Petal doesn't say why it can't write a file} (\issue{752}), for example because another command is writing a version of it.
-\item \textbf{A file can be read as an archive only by changing its kind} (\adr{0074}, section 9).
-A zip file in a directory that the user can't write, such as \code{//library}, can't be retyped, so its tree can't be reached yet; a view, which reads a file as a kind without changing it, would reach it.
-The zip command reads neither ZIP64 archives (\issue{1944}) nor methods other than stored and deflated (\issue{1945}).
+\item \textbf{A view has limits of its own} (\adr{0074}, section 9).
+A background job can't be given one, since petal ends it when the launch returns.
+A viewer is transient, so a view's caps fail after a restore, and the current directory is then a view that fails until \code{cd} leaves it.
+A file that has no clock keeps \code{Modified} at 0, so a view sees a rewrite of the same size only once files can be observed (\adr{0061}).
+An updated system keeps a supervisor that has no viewing table to give petal, so it has no views until \issue{1954} is fixed, and petal says that it has no viewers.
+\item \textbf{The zip command reads neither ZIP64 archives} (\issue{1944}) \textbf{nor methods other than stored and deflated} (\issue{1945}), and nor does its viewer.
 \item \textbf{Changed memory must fit in RAM between checkpoints,} because nothing pages a persistent process's memory out except to the log; \adr{0028} proposes paging it to the log.
 So the total size of the files changed in 30 seconds is bounded by memory, not by the disk.
 \end{itemize}

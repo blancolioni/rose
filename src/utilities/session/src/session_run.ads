@@ -21,6 +21,7 @@ package Session_Run is
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
+      Viewing  : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Startup  : String;
       Interactive : Boolean);

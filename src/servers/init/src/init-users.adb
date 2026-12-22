@@ -45,6 +45,11 @@ package body Init.Users is
 
    NL : constant String := (1 => Character'Val (10));
 
+   Viewing_Table : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+   --  kinds's Viewing_Kind_Table (ADR 0074, section 9), which Start_Kinds
+   --  keeps for Start_Supervisor, or null.
+
    procedure Read_Line
      (Console : Rose.Interfaces.Screens.Terminal.Client.Terminal_Client;
       Line    : out String;
@@ -755,9 +760,16 @@ package body Init.Users is
       View_Launch    : constant Rose.Capabilities.Capability :=
         Init.Calls.Find_In_Map (Find_Cap, "zip_view");
 
-      Kind_Table_Ancestor : constant := 1;
+      Kind_Table_Ancestor         : constant := 1;
+      Viewing_Kind_Table_Ancestor : constant := 3;
       --  Asked for its first ancestor, a Viewing_Kind_Registry interface
-      --  cap gives Kind_Table, as the generated clients ask for it.
+      --  cap gives Kind_Table, as the generated clients ask for it, and
+      --  asked for its third, Viewing_Kind_Table.
+
+      function Ancestor
+        (Ordinal : Rose.Words.Word)
+         return Rose.Capabilities.Capability;
+      --  The registry's ancestor Ordinal, or the null cap if it fails.
 
       Launcher : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
       Records  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
@@ -766,6 +778,29 @@ package body Init.Users is
       Registry : Registries.Viewing_Kind_Registry_Client;
       Endpoint : Rose.Capabilities.Capability;
       Params   : aliased Rose.Invocation.Invocation_Record;
+
+      --------------
+      -- Ancestor --
+      --------------
+
+      function Ancestor
+        (Ordinal : Rose.Words.Word)
+         return Rose.Capabilities.Capability
+      is
+         Call : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send
+           (Call, Registries.Get_Interface_Cap (Registry));
+         Rose.System_Calls.Send_Word (Call, Ordinal);
+         Rose.System_Calls.Receive_Caps (Call, 1);
+         Rose.System_Calls.Invoke_Capability (Call);
+
+         if Call.Control.Flags (Rose.Invocation.Error) then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+         return Call.Caps (0);
+      end Ancestor;
+
    begin
       Table := Rose.Capabilities.Null_Capability;
 
@@ -840,18 +875,8 @@ package body Init.Users is
       end if;
 
       if not Registries.Has_Error then
-         Rose.System_Calls.Initialize_Send
-           (Params,
-            Registries.Get_Interface_Cap
-              (Registry));
-         Rose.System_Calls.Send_Word
-           (Params, Rose.Words.Word (Kind_Table_Ancestor));
-         Rose.System_Calls.Receive_Caps (Params, 1);
-         Rose.System_Calls.Invoke_Capability (Params);
-
-         if not Params.Control.Flags (Rose.Invocation.Error) then
-            Table := Params.Caps (0);
-         end if;
+         Table := Ancestor (Kind_Table_Ancestor);
+         Viewing_Table := Ancestor (Viewing_Kind_Table_Ancestor);
       end if;
 
       Registries.Close (Registry);
@@ -1240,6 +1265,7 @@ package body Init.Users is
       Rose.Launch_Calls.Add_Name
         (Cap_Entry, "Processes.System_Statistics_Service");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Processes.Observing_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Files.Viewing_Kinds");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Auth");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Sessions");
       Rose.Launch_Calls.Add_Name (Cap_Entry, "Lock");
@@ -1261,6 +1287,7 @@ package body Init.Users is
           Http,
           Statistics,
           Observing,
+          Viewing_Table,
           Auth,
           Sessions,
           Lock));

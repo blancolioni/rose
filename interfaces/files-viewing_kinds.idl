@@ -1,0 +1,7 @@
+--  The kinds command's viewing table (ADR 0074, section 9), which init
+--  gives the supervisor, and the supervisor passes to petal, directly
+--  and through the console's Session_Console for a window's petal.
+--  Petal launches a kind's viewer from it for a path segment name;KIND.
+--  A command never gets it.
+
+role Files.Viewing_Kinds : Files.Viewing_Kind_Table;

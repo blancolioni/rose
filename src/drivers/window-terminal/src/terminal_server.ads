@@ -36,13 +36,15 @@ package Terminal_Server is
       Http     : Rose.Capabilities.Capability;
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
+      Viewing  : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability);
    --  Draw on Surface, serve a Terminal there, and launch session, which
    --  runs User's first program on it with Commands, Clock, Timer, Rights,
    --  System, the network's Hosts and Status (#1188), dns's Resolver
    --  (#300), http's Network.HTTP (#1382), observe's System_Statistics
-   --  and Observing (#198), the console's
+   --  and Observing (#198), kinds's Viewing_Kind_Table (ADR 0074,
+   --  section 9), the console's
    --  Window_Opener for the session (#1270), and the Create_Signal cap. If
    --  the session can't start, say so, release Surface, and end. One that
    --  took over attaches the Terminal and the window with the identifiers

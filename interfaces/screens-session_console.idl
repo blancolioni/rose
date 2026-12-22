@@ -75,11 +75,18 @@ interface Screens.Session_Console : Screens.Surface_Console is
    procedure Start_Session;
    --  The console has every cap of the session: the supervisor calls
    --  this after Set_Session, Set_Services, Set_Network, Set_Resolver,
-   --  Set_Http, Set_Statistics and Set_Observing.
+   --  Set_Http, Set_Statistics, Set_Observing and Set_Viewing.
    --  If the console is on the display server, it runs the user's
    --  display start script, home/package-state/display/start (ADR 0051,
    --  section 6; #1327). Otherwise the script runs when Ctrl+Alt+D moves
    --  the console onto the display server. It fails if no session is
    --  set.
+
+   procedure Set_Viewing (Viewing : interface Files.Viewing_Kind_Table);
+   --  The kinds command's viewing table, which a window's petal launches
+   --  a kind's viewer from (ADR 0074, section 9). It may be null. It
+   --  comes after the others, so that the operations before it keep
+   --  their numbers: the supervisor calls it before Start_Session, and
+   --  leaves alone a console from before it, which doesn't answer it.
 
 end Screens.Session_Console;

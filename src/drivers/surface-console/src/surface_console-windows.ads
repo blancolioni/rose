@@ -52,6 +52,10 @@ package Surface_Console.Windows is
    --  observe's Observing, or the null cap if observe isn't running
    --  (ADR 0054, section 2; #198).
 
+   procedure Set_Viewing (Viewing : Rose.Capabilities.Capability);
+   --  kinds's Viewing_Kind_Table, which a window's petal launches a
+   --  kind's viewer from (ADR 0074, section 9), or the null cap.
+
    procedure Set_Opener (Opener : Rose.Capabilities.Capability);
    --  The session's Window_Opener, which the console serves, for the
    --  windows' sessions (#1270). End_Session forgets it.

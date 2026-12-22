@@ -841,6 +841,37 @@ in_section "'//home/tree.zip' is read-only" \
 in_section "'tree.zip' is not a directory" \
     || { show_section; fail "a zip archive retyped as text was still a directory"; }
 
+# zip-view (ADR 0074, section 9): NAME;KIND views a file as an archive
+# kind, whatever its directory records, and whether or not the directory
+# can be written. The kind is read without regard to case, and pwd
+# writes it as Rose spells it. A view is read-only, an ordinary file
+# stays a file, and a copy of a view takes the file's name.
+check_section zip-view 90
+[ "$(show_section | grep -c "^docs .*directory")" -ge 1 ] \
+    && in_section "^hello.txt " && in_section "^readme.txt " \
+    || { show_section; fail "list did not list a view of a zip archive"; }
+in_section "^hello, world$" \
+    || { show_section; fail "cat did not read a file in a view"; }
+in_section "^This archive is a directory as well as a file.$" \
+    || { show_section; fail "cat did not read a file in the current directory in a view"; }
+in_section "^//library/rose-core-tests/sample.zip;Archives.Zip_Archive/docs$" \
+    && in_section "^//library/rose-core-tests/sample.zip;Archives.Zip_Archive$" \
+    || { show_section; fail "cd did not go into and out of a view"; }
+in_section "petal knows no kind 'No.Such_Kind'" \
+    || { show_section; fail "a view of an unknown kind was not refused"; }
+in_section "Text.Lines is not a kind of directory" \
+    || { show_section; fail "a view of a kind that isn't an archive was not refused"; }
+in_section "no file named 'no-such.zip'" \
+    || { show_section; fail "a view of a missing file was not refused"; }
+in_section "^view.zip: ordinary file$" \
+    || { show_section; fail "a copy of sample.zip was not an ordinary file"; }
+in_section "'new.txt' is read-only" \
+    || { show_section; fail "writing a file in a view was not refused"; }
+in_section "'view.zip' is not a directory" \
+    || { show_section; fail "an ordinary file that was viewed became a directory"; }
+in_section "^view.zip " \
+    || { show_section; fail "a copy of a view did not take the file's name"; }
+
 # tail (#1281): the last two lines of an installed file, read through
 # the file server's Text.Lines from Line_Count back.
 

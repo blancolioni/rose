@@ -4,9 +4,11 @@ with Ada.Unchecked_Deallocation;
 with Ada_Text_IO;
 
 with Rose.System_Calls;
+with Rose.System_Calls.Own_Bank;
 
 with System.Storage_Elements;
 
+with Rose.Command_Line.Launch_Client;
 with Rose.Kind_Names;
 with Rose.Objects;
 
@@ -27,15 +29,21 @@ with Rose.Interfaces.Objects;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
+with Rose.Interfaces.Files.Viewing_Kind_Table.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
+with Rose.Interfaces.Processes.Launch;
+with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Records.Sequence;
+with Rose.Interfaces.Storage.Bank;
+with Rose.Interfaces.Storage.Bank.Client;
 
 with Petal.Read;
 
 package body Petal.Session is
 
    use type Rose.Capabilities.Capability;
+   use type Rose.Objects.Endpoint_Id;
    use type Rose.Interfaces.Files.Directory.File_Kind;
    use type System.Storage_Elements.Storage_Count;
 
@@ -70,6 +78,12 @@ package body Petal.Session is
    --  current directory is copied from level to level, and a client is
    --  limited. Closing it deletes its caps, its Directory cap among them.
 
+   --  A view of a file as an archive kind (ADR 0074, section 9) is the
+   --  root of a read-only tree too. Its client also has the view, the
+   --  file that the viewer gives, and the bank that petal launched the
+   --  viewer against. Closing the client destroys the bank, which ends
+   --  the view: its caps can be copied, so deleting them can't.
+
    type Directory_Mode is (Writable_Mode, Fixed_Mode, Read_Only_Mode);
 
    type Directory_Client is limited
@@ -78,6 +92,10 @@ package body Petal.Session is
          Writable_Client  : Directory_Clients.Writable_Directory_Client;
          Fixed_Client     : Fixed_Clients.Fixed_Directory_Client;
          Read_Only_Client : Read_Only_Clients.Kinded_Directory_Client;
+         View_File        : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         View_Bank        : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
       end record;
 
    type Directory_Access is access Directory_Client;
@@ -109,7 +127,52 @@ package body Petal.Session is
    --  can't give it.
 
    procedure Close_Directory (Directory : in out Directory_Access);
-   --  Close Directory's client, which deletes petal's caps for it.
+   --  Close Directory's client, which deletes petal's caps for it. If it
+   --  is a view, destroy the view's bank too, which ends the view.
+
+   function Open_View
+     (Directory : Directory_Access;
+      Index     : Positive;
+      Name      : String;
+      Kind      : Rose.Objects.Endpoint_Id)
+      return Directory_Access;
+   --  A view of the ordinary file Name, at Index in Directory, as Kind, an
+   --  archive kind (ADR 0074, section 9): the viewer that the viewing
+   --  table gives for Kind, launched against a new bank below petal's
+   --  own, and given the file as its Source. The result is the root of
+   --  the view's tree, read-only, and has the view and the bank. Null,
+   --  with Path_Error saying why, if petal has no viewing table, Kind
+   --  isn't an archive kind or has no viewer, or the viewer fails.
+
+   function View_Base (Name : String) return String;
+   --  The name of the file in Name, a name on a path: what comes before
+   --  its ";", or all of it if it has none.
+
+   function View_Kind (Name : String) return Rose.Objects.Endpoint_Id;
+   --  The kind after the ";" of Name, a name on a path, which Parse_Path
+   --  has checked, or 0 if it has no ";" and so isn't a view.
+
+   Viewing_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The Viewing_Kind_Table that Set_Viewing kept, or null.
+
+   --  Views that In_Directory opened to resolve a path for a command,
+   --  which must last until the command has run: a file or directory in
+   --  a view fails once the view ends. Release_Files closes those above
+   --  View_Floor. Run_File raises the floor while it reads, so that the
+   --  lines it runs don't end the view that the file is in.
+
+   Max_Held_Views : constant := 8;
+   Held_Views     : array (1 .. Max_Held_Views) of Directory_Access;
+   Held_Count     : Natural := 0;
+   View_Floor     : Natural := 0;
+
+   procedure Hold_View (Directory : in out Directory_Access);
+   --  Keep Directory, a view, until Release_Files, and make Directory
+   --  null. If too many are held, close it now.
+
+   procedure Release_Views (Mark : Natural);
+   --  Close the held views above Mark, which ends them.
 
    function Entry_Index
      (Directory : Directory_Access;
@@ -647,6 +710,28 @@ package body Petal.Session is
             when Read_Only_Mode =>
                Read_Only_Clients.Close (Directory.Read_Only_Client);
          end case;
+
+         if Directory.View_File /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Directory.View_File);
+         end if;
+
+         --  Destroying a view's bank ends its viewer, and with it every
+         --  cap of the view, wherever it was copied.
+
+         if Directory.View_Bank /= Rose.Capabilities.Null_Capability then
+            declare
+               Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap
+                   (Directory.View_Bank);
+            begin
+               Bank.Destroy;
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+            Rose.System_Calls.Delete_Cap (Directory.View_Bank);
+         end if;
+
          Free (Directory);
       end if;
    end Close_Directory;
@@ -1050,6 +1135,9 @@ package body Petal.Session is
    is
       Kept : Boolean;
 
+      Of_View : Boolean := False;
+      --  True if File is a view's, which its directory's client keeps.
+
       procedure Look (Directory : Directory_Access; Name : String);
 
       ----------
@@ -1060,7 +1148,22 @@ package body Petal.Session is
          Index : constant Natural :=
            (if Name = "" then 0 else Entry_Index (Directory, Name));
       begin
-         if Name = "" then
+
+         --  A view is a file as well as a directory: the file of its kind
+         --  that its viewer gave (ADR 0074, section 9). It is read-only.
+
+         if Name = ""
+           and then Directory.View_File /= Rose.Capabilities.Null_Capability
+         then
+            if Writable then
+               Set_Error ("'" & Path & "' is read-only");
+               Result := Bad_Path;
+            else
+               File := Directory.View_File;
+               Of_View := True;
+               Result := File_Found;
+            end if;
+         elsif Name = "" then
             Result := Not_A_File;
          elsif Index = 0 then
             Result := No_Such_File;
@@ -1091,7 +1194,7 @@ package body Petal.Session is
       In_Directory (Path, Look'Access, Valid);
       if not Valid then
          Result := Bad_Path;
-      elsif Result = File_Found then
+      elsif Result = File_Found and then not Of_View then
          Keep_Found (File, Kept);
          if not Kept then
             File := Rose.Capabilities.Null_Capability;
@@ -1132,6 +1235,8 @@ package body Petal.Session is
          end if;
 
          --  A named directory itself: petal's own grant, which it keeps.
+         --  A view at the end of Path is held until Release_Files, and
+         --  its grant with it.
 
          if Name = "" then
             Grant := Grant_Of (Directory, View);
@@ -1289,13 +1394,29 @@ package body Petal.Session is
       end case;
    end Grant_Of;
 
+   ---------------
+   -- Hold_View --
+   ---------------
+
+   procedure Hold_View (Directory : in out Directory_Access) is
+   begin
+      if Held_Count = Max_Held_Views then
+         Close_Directory (Directory);
+      else
+         Held_Count := Held_Count + 1;
+         Held_Views (Held_Count) := Directory;
+         Directory := null;
+      end if;
+   end Hold_View;
+
    -----------------
    -- Holds_Files --
    -----------------
 
    function Holds_Files return Boolean is
    begin
-      return Reader_Count > 0 or else Version_Count > 0;
+      return Reader_Count > 0 or else Version_Count > 0
+        or else Held_Count > View_Floor;
    end Holds_Files;
 
    ------------------
@@ -1316,20 +1437,26 @@ package body Petal.Session is
       Keep   : Natural;
       Target : Directory_Access;
       Last   : Natural;
+      Final  : Boolean := False;
+      --  True if the last name on Path is a view, which Action is given
+      --  as the directory, with the name "".
    begin
       Parse_Path (Path, Root, Names, Count, Valid);
       if not Valid then
          return;
       end if;
 
-      Last := (if Count = 0 then 0 else Count - 1);
+      Final := Count > 0
+        and then View_Kind (Names (Count).Name (1 .. Names (Count).Last))
+                   /= 0;
+      Last := (if Count = 0 or else Final then Count else Count - 1);
       Walk (Root, Names, Last, Opened, Keep, Target, Valid);
       if not Valid then
          return;
       end if;
 
       begin
-         if Count = 0 then
+         if Count = 0 or else Final then
             Action (Target, "");
          else
             Action (Target, Names (Count).Name (1 .. Names (Count).Last));
@@ -1342,8 +1469,16 @@ package body Petal.Session is
             raise;
       end;
 
+      --  What Action found in a view fails once the view ends, so the
+      --  views opened on the way are held until Release_Files.
+
       for Item of Opened (Keep + 1 .. Last) loop
-         Close_Level (Item);
+         if Item.Directory.View_Bank /= Rose.Capabilities.Null_Capability
+         then
+            Hold_View (Item.Directory);
+         else
+            Close_Level (Item);
+         end if;
       end loop;
    end In_Directory;
 
@@ -1366,7 +1501,6 @@ package body Petal.Session is
       Index     : Positive)
       return Boolean
    is
-      use type Rose.Objects.Endpoint_Id;
       Kinded : Kinded_Clients.Kinded_Writable_Directory_Client;
       Opened : Boolean;
       Result : Boolean := False;
@@ -1771,7 +1905,29 @@ package body Petal.Session is
            (if Name = "" then 0 else Entry_Index (Directory, Name));
          Kind  : Rose.Interfaces.Files.Directory.File_Kind;
       begin
-         if Name = "" then
+
+         --  A view's file gives a reader of the bytes it views (ADR 0074,
+         --  section 9). The view keeps its cap, so the client made from
+         --  it isn't closed.
+
+         if Name = ""
+           and then Directory.View_File /= Rose.Capabilities.Null_Capability
+         then
+            declare
+               File : Rose.Interfaces.Files.File.Client.File_Client :=
+                 Rose.Interfaces.Files.File.Client.From_Cap
+                   (Directory.View_File);
+               New_Reader : Rose.Interfaces.Streams.Releasable_Reader
+                 .Releasable_Reader_Object'Class := File.Open_Reader;
+            begin
+               Reader_Count := Reader_Count + 1;
+               Reader_Clients.Open
+                 (Readers (Reader_Count), New_Reader.Releasable_Reader_Cap);
+            end;
+            Reader := Readers (Reader_Count).Get_Read_Cap;
+            Result := File_Found;
+            return;
+         elsif Name = "" then
             Result := Not_A_File;
             return;
          elsif Index = 0 then
@@ -1908,6 +2064,175 @@ package body Petal.Session is
          Result := Bad_Path;
       end if;
    end Open_Reader;
+
+   ---------------
+   -- Open_View --
+   ---------------
+
+   function Open_View
+     (Directory : Directory_Access;
+      Index     : Positive;
+      Name      : String;
+      Kind      : Rose.Objects.Endpoint_Id)
+      return Directory_Access
+   is
+      Label  : constant String :=
+        Name & ";" & Rose.Kind_Names.Kind_Name (Kind);
+      Source : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Bank   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      View   : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Viewer_Found : Boolean := False;
+      Result : Directory_Access;
+
+      procedure Drop;
+      --  Delete the caps made so far, and destroy the bank, which ends
+      --  the viewer if it was launched.
+
+      procedure Launch;
+      --  Launch the viewer against a new bank below petal's own, and ask
+      --  it for the view of Source.
+
+      ----------
+      -- Drop --
+      ----------
+
+      procedure Drop is
+      begin
+         if Source /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Source);
+         end if;
+         if View /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (View);
+         end if;
+         if Bank /= Rose.Capabilities.Null_Capability then
+            declare
+               Client : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                 Rose.Interfaces.Storage.Bank.Client.From_Cap (Bank);
+            begin
+               Client.Destroy;
+            exception
+               when Invocation_Error =>
+                  null;
+            end;
+            Rose.System_Calls.Delete_Cap (Bank);
+         end if;
+      end Drop;
+
+      ------------
+      -- Launch --
+      ------------
+
+      procedure Launch is
+
+         --  Clients made by From_Cap of caps that petal keeps aren't
+         --  closed, which would delete those caps.
+
+         Table : Rose.Interfaces.Files.Viewing_Kind_Table.Client
+           .Viewing_Kind_Table_Client :=
+             Rose.Interfaces.Files.Viewing_Kind_Table.Client.From_Cap
+               (Viewing_Cap);
+         Own   : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+           Rose.Interfaces.Storage.Bank.Client.From_Cap
+             (Rose.System_Calls.Own_Bank.Cap);
+         Viewer : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Table.View_For (Kind);
+         Endpoint : Rose.Capabilities.Capability;
+         Call     : Rose.Command_Line.Launch_Client.Launch_Call;
+      begin
+         Viewer_Found := True;
+
+         declare
+            Sub : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+              Own.Create_Sub_Bank (0, 0);
+         begin
+            Bank := Sub.Bank_Cap;
+         end;
+
+         Endpoint :=
+           (if Bank = Rose.Capabilities.Null_Capability
+            then Rose.Capabilities.Null_Capability
+            else Viewer.Launch_Command (Bank));
+         Rose.Interfaces.Processes.Launch.Client.Close
+           (Rose.Interfaces.Processes.Launch.Client.Launch_Client (Viewer));
+         if Endpoint = Rose.Capabilities.Null_Capability then
+            return;
+         end if;
+
+         --  A viewer takes the file as its Source, and gives its view as
+         --  its first result (ADR 0074, section 9).
+
+         begin
+            Rose.Command_Line.Launch_Client.Start (Call, Endpoint);
+            Rose.Command_Line.Launch_Client.Cap_Argument
+              (Call, "Caps.Create_Endpoint",
+               Rose.System_Calls.Create_Endpoint_Capability);
+            Rose.Command_Line.Launch_Client.Cap_Argument
+              (Call, "Source", Source);
+            Rose.Command_Line.Launch_Client.Invoke (Call);
+            View := Rose.Command_Line.Launch_Client.Cap_Result (Call, 0);
+         exception
+            when Invocation_Error =>
+               View := Rose.Capabilities.Null_Capability;
+         end;
+         Rose.System_Calls.Delete_Cap (Endpoint);
+      end Launch;
+
+   begin
+      if Viewing_Cap = Rose.Capabilities.Null_Capability then
+         Set_Error ("'" & Label & "': petal has no viewers");
+         return null;
+      elsif not Rose.Kind_Names.Is_Archive_Kind (Kind) then
+         Set_Error ("'" & Label & "': "
+                    & Rose.Kind_Names.Kind_Name (Kind)
+                    & " is not a kind of directory");
+         return null;
+      elsif Rose.System_Calls.Own_Bank.Cap
+        = Rose.Capabilities.Null_Capability
+      then
+         Set_Error ("cannot view '" & Label & "'");
+         return null;
+      end if;
+
+      Source := Entry_File (Directory, Index, Writable => False);
+      Launch;
+
+      if View = Rose.Capabilities.Null_Capability then
+         Set_Error
+           ((if Viewer_Found then "cannot view '" & Label & "'"
+             else "'" & Label & "': "
+                  & Rose.Kind_Names.Kind_Name (Kind) & " has no viewer"));
+         Drop;
+         return null;
+      end if;
+
+      --  The view is its kind's interface, which descends from
+      --  Archives.Archive, whose Kinded_Directory ancestor is the root of
+      --  its tree (ADR 0074, section 1).
+
+      declare
+         Archive : Rose.Interfaces.Archives.Archive.Client.Archive_Client :=
+           Rose.Interfaces.Archives.Archive.Client.From_Cap (View);
+      begin
+         Result := Open_Directory
+           (Archive.Kinded_Directory_Cap, Read_Only_Mode);
+      end;
+
+      Rose.System_Calls.Delete_Cap (Source);
+      Result.View_File := View;
+      Result.View_Bank := Bank;
+      return Result;
+   exception
+      when Invocation_Error =>
+         Set_Error
+           ((if Viewer_Found then "cannot view '" & Label & "'"
+             else "'" & Label & "': "
+                  & Rose.Kind_Names.Kind_Name (Kind) & " has no viewer"));
+         Drop;
+         return null;
+   end Open_View;
 
    -----------------------
    -- Package_Directory --
@@ -2145,10 +2470,32 @@ package body Petal.Session is
             end loop;
 
             declare
-               Name : constant String := Path (First .. Last);
+               Segment : constant String := Path (First .. Last);
+               Base    : constant String := View_Base (Segment);
+               Kind    : constant Rose.Objects.Endpoint_Id :=
+                 (if Base = Segment then 0 else View_Kind (Segment));
+
+               function Name return String
+               is (if Base = Segment then Segment
+                   else Base & ";" & Rose.Kind_Names.Kind_Name (Kind));
+               --  A view's segment, with its kind as Rose.Kind_Names
+               --  spells it, so that the same view has the same name on
+               --  every path, and pwd writes it as it is read.
             begin
-               if Name = "" then
+               if Base = "" then
                   Set_Error ("'" & Path & "': a name is missing");
+                  return;
+               elsif Base /= Segment and then Kind = 0 then
+
+                  --  NAME;KIND views the file NAME as KIND (ADR 0074,
+                  --  section 9): a segment's parameter, as RFC 3986,
+                  --  section 3.3, allows.
+
+                  Set_Error
+                    ("'" & Path & "': petal knows no kind '"
+                     & Segment (Segment'First + Base'Length + 1
+                                .. Segment'Last)
+                     & "'");
                   return;
                elsif Name = "." then
                   null;
@@ -2576,6 +2923,10 @@ package body Petal.Session is
          Rose.Interfaces.Streams.Stream.Client.Close (Special);
       end loop;
       Special_Count := 0;
+
+      --  The views that the command's paths went through end now.
+
+      Release_Views (View_Floor);
    end Release_Files;
 
    ----------------------
@@ -2593,6 +2944,18 @@ package body Petal.Session is
       Version_Count := 0;
    end Release_Versions;
 
+   -------------------
+   -- Release_Views --
+   -------------------
+
+   procedure Release_Views (Mark : Natural) is
+   begin
+      while Held_Count > Mark loop
+         Close_Directory (Held_Views (Held_Count));
+         Held_Count := Held_Count - 1;
+      end loop;
+   end Release_Views;
+
    --------------
    -- Run_File --
    --------------
@@ -2608,6 +2971,9 @@ package body Petal.Session is
       Length : Natural := 0;
       Long   : Boolean := False;
       --  True while skipping the rest of a line that is too long.
+      Mark        : constant Natural := Held_Count;
+      Saved_Floor : constant Natural := View_Floor;
+      --  The views held before, and the floor to put back.
 
       procedure End_Line;
       --  Run the line read so far, and start a new one.
@@ -2662,12 +3028,17 @@ package body Petal.Session is
       --  to an ordinary file, nothing runs. The lines are run once the
       --  directories opened to find the file are closed.
 
+      --  A file in a view needs the view while it is read, and the lines
+      --  that it runs release only the views above the floor.
+
       Found := False;
       In_Directory (Name, Look'Access, Valid);
       Found := Valid and then File_Cap /= Rose.Capabilities.Null_Capability;
       if not Found then
+         Release_Views (Mark);
          return;
       end if;
+      View_Floor := Held_Count;
 
       --  A reader of its own, from the start of the file (ADR 0009). The
       --  file's client is closed once the reader is open, and closing
@@ -2707,10 +3078,15 @@ package body Petal.Session is
               (Reader_Clients.Releasable_Reader_Client (Reader));
          end;
       end;
+
+      View_Floor := Saved_Floor;
+      Release_Views (Mark);
    exception
       when Invocation_Error =>
          Ada_Text_IO.Put_Line
            ("petal: cannot read " & Name);
+         View_Floor := Saved_Floor;
+         Release_Views (Mark);
    end Run_File;
 
    ----------------------
@@ -2800,6 +3176,15 @@ package body Petal.Session is
          Ada_Text_IO.Put_Line ("petal: no library directory");
    end Set_System;
 
+   -----------------
+   -- Set_Viewing --
+   -----------------
+
+   procedure Set_Viewing (Table : Rose.Capabilities.Capability) is
+   begin
+      Viewing_Cap := Table;
+   end Set_Viewing;
+
    ----------------------
    -- Special_File_Cap --
    ----------------------
@@ -2868,6 +3253,34 @@ package body Petal.Session is
    begin
       return Session_User;
    end User_Cap;
+
+   ---------------
+   -- View_Base --
+   ---------------
+
+   function View_Base (Name : String) return String is
+   begin
+      for I in Name'Range loop
+         if Name (I) = ';' then
+            return Name (Name'First .. I - 1);
+         end if;
+      end loop;
+      return Name;
+   end View_Base;
+
+   ---------------
+   -- View_Kind --
+   ---------------
+
+   function View_Kind (Name : String) return Rose.Objects.Endpoint_Id is
+   begin
+      for I in Name'Range loop
+         if Name (I) = ';' then
+            return Rose.Kind_Names.Kind_Of (Name (I + 1 .. Name'Last));
+         end if;
+      end loop;
+      return 0;
+   end View_Kind;
 
    -----------
    -- Views --
@@ -3004,8 +3417,26 @@ package body Petal.Session is
             Child : Directory_Access;
          begin
             begin
-               Index := Entry_Index (Target, Name (Level));
-               if Index = 0 then
+               Index := Entry_Index (Target, View_Base (Name (Level)));
+               if View_Kind (Name (Level)) /= 0 then
+
+                  --  NAME;KIND: a view of the file NAME as KIND (ADR 0074,
+                  --  section 9), whatever kind its directory records.
+
+                  if Index = 0 then
+                     Set_Error
+                       ("no file named '" & View_Base (Name (Level)) & "'");
+                  elsif Entry_Kind (Target, Index)
+                    /= Rose.Interfaces.Files.Directory.Ordinary_File
+                  then
+                     Set_Error
+                       ("'" & View_Base (Name (Level)) & "' is not a file");
+                  else
+                     Child := Open_View
+                       (Target, Index, View_Base (Name (Level)),
+                        View_Kind (Name (Level)));
+                  end if;
+               elsif Index = 0 then
                   Set_Error ("no directory named '" & Name (Level) & "'");
                elsif Entry_Kind (Target, Index)
                  = Rose.Interfaces.Files.Directory.Ordinary_File

@@ -91,15 +91,34 @@ package body Petal.Command_Lines is
       end if;
 
       declare
-         Name : constant String :=
+         Segment : constant String :=
            Word ((if Slash = 0 then Word'First else Slash + 1) .. Word'Last);
          --  Word is a slice of the command line, which needn't start at 1.
+         Last    : Natural := Segment'Last;
       begin
-         if Name = "" or else Name = "." or else Name = ".." then
-            return "";
-         else
-            return Name;
+
+         --  In a petal path, a segment's parameter, after ";", says what
+         --  to view the file as (ADR 0074, section 9), and isn't part of
+         --  its name.
+
+         if Colon = 0 then
+            for I in Segment'Range loop
+               if Segment (I) = ';' then
+                  Last := I - 1;
+                  exit;
+               end if;
+            end loop;
          end if;
+
+         declare
+            Name : constant String := Segment (Segment'First .. Last);
+         begin
+            if Name = "" or else Name = "." or else Name = ".." then
+               return "";
+            else
+               return Name;
+            end if;
+         end;
       end;
    end Last_Segment;
 

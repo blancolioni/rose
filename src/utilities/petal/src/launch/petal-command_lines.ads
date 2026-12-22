@@ -51,7 +51,9 @@ package Petal.Command_Lines is
    --  "/". It is "" if there is no name: if Word ends in "/", is "." or
    --  "..", or names only a table entry or a host, as "//home" and
    --  "http://example.org" do. A URI's query and fragment are left out:
-   --  "http://example.org/notes?page=2" gives "notes" (#1382).
+   --  "http://example.org/notes?page=2" gives "notes" (#1382). So is the
+   --  kind of a view in a petal path: "x.zip;Archives.Zip_Archive" gives
+   --  "x.zip" (ADR 0074, section 9).
 
    Max_Stages : constant := 8;
    --  The most commands in a pipeline. Each one but the last costs a pipe
