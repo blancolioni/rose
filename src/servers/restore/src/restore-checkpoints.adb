@@ -26,6 +26,7 @@ package body Restore.Checkpoints is
    use Rose.Interfaces.Checkpoints.Log_Reader.Client;
    use Rose.Words;
    use type Rose.Capabilities.Capability;
+   use type Rose.Invocation.Invocation_Error;
 
    Page_Size : constant := Rose.Limits.Page_Size;
 
@@ -796,15 +797,26 @@ package body Restore.Checkpoints is
                   Process_Item.Created_Tick := 0 - Age;
                end;
 
-               Rose.System_Calls.Initialize_Send (Params, Restore_Process_Cap);
-               Rose.System_Calls.Send_Object_Id (Params, Next_Object_Id);
-               Rose.System_Calls.Send_Buffer
-                 (Params,
-                  Storage_Count (1 + Cap_Pages + Extra_Pages) * Page_Size,
-                  Process_Pages'Address, False);
-               Rose.System_Calls.Receive_Caps (Params, 4);
-               Rose.System_Calls.Receive_Words (Params, 2);
-               Rose.System_Calls.Invoke_Capability (Params);
+               --  When the kernel's heap is too low for the process, the
+               --  kernel asks mem for more, and holds the call until mem
+               --  answers; then it says Request_Would_Block, and restore
+               --  asks again (#1769).
+
+               loop
+                  Rose.System_Calls.Initialize_Send
+                    (Params, Restore_Process_Cap);
+                  Rose.System_Calls.Send_Object_Id (Params, Next_Object_Id);
+                  Rose.System_Calls.Send_Buffer
+                    (Params,
+                     Storage_Count (1 + Cap_Pages + Extra_Pages) * Page_Size,
+                     Process_Pages'Address, False);
+                  Rose.System_Calls.Receive_Caps (Params, 4);
+                  Rose.System_Calls.Receive_Words (Params, 2);
+                  Rose.System_Calls.Invoke_Capability (Params);
+                  exit when not Params.Control.Flags (Rose.Invocation.Error)
+                    or else Params.Control.Error
+                      /= Rose.Invocation.Request_Would_Block;
+               end loop;
 
                if Params.Control.Flags (Rose.Invocation.Error) then
                   Fail_Process

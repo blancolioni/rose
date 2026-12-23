@@ -80,6 +80,11 @@ package body Rose.Kernel.Page_Table is
      array (Page_Entry_Index) of Page_Entry
      with Pack, Size => Entries_Per_Table * 64;
 
+   Empty_Table : constant Page_Table_Array := (others => <>);
+   --  Clearing a table overlaid on a frame with an aggregate builds the
+   --  4K aggregate on the stack first, and a few of those overflow the
+   --  16K kernel stack (#1769): copy this constant instead.
+
    type Table_Level is range 1 .. 4;
    --  4 is the top table, and 1 a page table.
 
@@ -381,7 +386,7 @@ package body Rose.Kernel.Page_Table is
                      Rose.Boot.Console.New_Line;
                   end if;
 
-                  New_Table := (others => <>);
+                  New_Table := Empty_Table;
                   Item := Table_Entry (Frame, User);
                end;
             end if;
@@ -484,7 +489,7 @@ package body Rose.Kernel.Page_Table is
       --  Drop the boot identity map, which is all that boot.s put in the
       --  bottom half. Nothing below 4 GB is the kernel's after this.
 
-      Page_Directory (User_Top_Index) := (others => <>);
+      Page_Directory (User_Top_Index) := Empty_Table (User_Top_Index);
       Activate_Page_Directory
         (Physical_Address_To_Page (Kernel_Page_Directory));
    end Init_Page_Table;
@@ -504,10 +509,10 @@ package body Rose.Kernel.Page_Table is
         with Import, Address => Frame_Address (Pointer_Frame);
    begin
       Count_Change;
-      Directory := (others => <>);
+      Directory := Empty_Table;
       Directory (Kernel_Top_Index) := Page_Directory (Kernel_Top_Index);
 
-      Pointer_Table := (others => <>);
+      Pointer_Table := Empty_Table;
       for Index in 0 .. User_Directories - 1 loop
          declare
             Frame           : constant Physical_Page_Address :=
@@ -515,7 +520,7 @@ package body Rose.Kernel.Page_Table is
             Directory_Table : Page_Table_Array
               with Import, Address => Frame_Address (Frame);
          begin
-            Directory_Table := (others => <>);
+            Directory_Table := Empty_Table;
             Pointer_Table (Page_Entry_Index (Index)) :=
               Table_Entry (Frame, User => True);
          end;

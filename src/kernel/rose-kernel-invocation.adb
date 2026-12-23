@@ -93,8 +93,33 @@ package body Rose.Kernel.Invocation is
    procedure Fault_Invocation_Record
      (Address : Rose.Addresses.Virtual_Address)
    is
+      use Rose.Addresses;
       use Rose.Kernel.Processes;
+      Record_Bytes : constant Virtual_Address :=
+                       Rose.Invocation.Invocation_Record'Size / 8;
+      Pid          : constant Process_Id := Current_Process_Id;
    begin
+
+      --  A record in user memory whose page isn't mapped yet, such as a
+      --  stack page of a restored process, which mem brings in when it is
+      --  first used, is paged in as a buffer page is: mem gets the fault,
+      --  and the call is made again when mem resumes the process (#1769).
+      --  The kernel writes the reply into the record, so it is a write.
+
+      if Address >= Virtual_Page_Bytes
+        and then Address < User_Virtual_Bound - Record_Bytes
+      then
+         for Page in Virtual_Address_To_Page (Address)
+           .. Virtual_Address_To_Page (Address + Record_Bytes - 1)
+         loop
+            if not Is_User_Page (Pid, Page) then
+               Fault_Call (Pid, Page, Is_Mapped => False, Write => True);
+               Rose.Kernel.Processes.Queue.Choose_Process;
+               return;
+            end if;
+         end loop;
+      end if;
+
       Rose.Kernel.Processes.Debug.Put (Current_Process_Id);
       Rose.Boot.Console.Put (": invalid invocation record at ");
       Rose.Boot.Console.Put (Rose.Words.Word (Address));

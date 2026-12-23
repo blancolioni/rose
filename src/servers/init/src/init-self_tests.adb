@@ -1493,9 +1493,11 @@ package body Init.Self_Tests is
       use type Rose.Words.Word;
       package Named renames Rose.Interfaces.Common.Named.Client;
 
-      Fill_Pages : constant := 20_480;
-      --  80 MiB: more than a 64 MiB machine has (scripts/qemu-test-lib.sh).
-      --  Page_probe fills at most this many.
+      Fill_Pages : constant := Rose.Limits.Min_Memory_MB * 320;
+      --  One and a quarter times the least memory that Rose runs in, 80 MiB
+      --  on i686 and 160 MiB on x86_64: more than the machine of the boot
+      --  tests has (scripts/qemu-test-lib.sh, #1769). Page_probe fills at
+      --  most this many.
 
       Launch_Cap : constant Rose.Capabilities.Capability :=
                      Init.Calls.Find_In_Map (Find_Cap, "page_probe");

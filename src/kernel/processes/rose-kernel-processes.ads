@@ -757,6 +757,16 @@ package Rose.Kernel.Processes is
    --  mem had no memory for the kernel's heap: ask it for none until the
    --  next checkpoint ends, when more pages are clean (#1051).
 
+   procedure Heap_For_Process
+     (Extra_Pages : Natural;
+      Ready       : out Boolean;
+      Would_Wait  : out Boolean);
+   --  Whether the heap has room for a process that takes Extra_Pages heap
+   --  pages at once, besides the page tables that the heap keeps for it
+   --  and the reserve that New_Process leaves. If not, mem is asked for
+   --  more: Would_Wait is True if the caller should wait for its answer
+   --  (Wait_For_Heap) and ask again, and False if mem has none (#1769).
+
    procedure Wait_For_Heap (Caller : Process_Id);
    --  Caller's launch needs more heap, which the kernel has asked mem
    --  for (New_Process). Caller waits until mem answers, and its call

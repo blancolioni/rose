@@ -704,15 +704,26 @@ package body Rose.Kernel.Capabilities.Kernel_Caps is
                  (1 .. Params.Buffer_Length);
                pragma Import (Ada, Pages);
                for Pages'Address use Params.Buffer_Address;
-               Pid     : Process_Id;
-               Success : Boolean;
+               Pid        : Process_Id;
+               Success    : Boolean;
+               Would_Wait : Boolean;
             begin
                Rose.Kernel.Processes.Snapshot.Restore_Process
                  (Pages          => Pages,
                   Next_Object_Id =>
                     Rose.Invocation.Get_Object_Id (Params.all, 0),
                   Pid            => Pid,
-                  Success        => Success);
+                  Success        => Success,
+                  Would_Wait     => Would_Wait);
+
+               --  The heap is low, and mem has been asked for more:
+               --  restore waits for mem's answer, and then asks again, as
+               --  a launcher does (#1769).
+
+               if not Success and then Would_Wait then
+                  Wait_For_Heap (Current_Process_Id);
+                  return;
+               end if;
 
                if not Success then
                   Rose.Boot.Console.Put_Line

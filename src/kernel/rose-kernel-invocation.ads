@@ -12,7 +12,9 @@ package Rose.Kernel.Invocation is
    --  The system call entry copies the caller's invocation record into
    --  the kernel from the address the caller gives.  It checks the
    --  address first, and if the record isn't all in mapped user memory,
-   --  faults the caller instead of copying it (#306).
+   --  doesn't copy it (#306): a record outside user memory faults the
+   --  caller, and one on a page that isn't mapped yet is paged in by mem,
+   --  and the call made again (#1769).
 
    function Is_Valid_Invocation_Record
      (Address : Rose.Addresses.Virtual_Address)
@@ -27,8 +29,10 @@ package Rose.Kernel.Invocation is
 
    procedure Fault_Invocation_Record
      (Address : Rose.Addresses.Virtual_Address);
-   --  Fault the current process for the record at Address, and choose
-   --  the next process to run.
+   --  The record at Address failed Is_Valid_Invocation_Record: give mem
+   --  the fault on its first page that isn't mapped, or if the record is
+   --  outside user memory, fault the current process. Then choose the
+   --  next process to run.
 
    pragma Export (C, Fault_Invocation_Record, "fault_invocation_record");
 
