@@ -14,7 +14,7 @@ with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Seekable_Reader.Client;
 with Rose.Interfaces.Streams.Seekable_Reader.Server;
 
-with Zip_Tree_Service;
+with Zip_Tree_Sources;
 
 package body Zip_View_Server is
 
@@ -84,15 +84,15 @@ package body Zip_View_Server is
 
    Last_Seen : Generation_Number := (0, 0);
 
-   package Tree_Service is
-     new Zip_Tree_Service
-       (Context           => Context,
+   package Tree_Source is
+     new Zip_Tree_Sources
+       (Context           => Context'Access,
         Generation_Number => Generation_Number,
         Generation        => Source_Generation,
         Length            => Source_Length,
         Read_Bytes        => Read_Bytes);
 
-   use Tree_Service;
+   use Tree_Source;
 
    --  The view is an object served through Archives.Zip_Archive. Its
    --  bytes, size and times are the source's, and its directory
@@ -170,85 +170,85 @@ package body Zip_View_Server is
    overriding function Entry_Count
      (Item : in out Root_Object)
       return Natural
-   is (Node_Count (Root_Node));
+   is (Tree.Entry_Count);
 
    overriding function Entry_Name
      (Item  : in out Root_Object;
       Index : Positive)
       return String
-   is (Node_Name (Root_Node, Index));
+   is (Tree.Entry_Name (Index));
 
    overriding function Entry_Kind_Of
      (Item  : in out Root_Object;
       Index : Positive)
       return Tree_Entry_Kind
-   is (Node_Kind (Root_Node, Index));
+   is (Tree.Entry_Kind_Of (Index));
 
    overriding function Find_Entry
      (Item : in out Root_Object;
       Name : String)
       return Natural
-   is (Node_Find (Root_Node, Name));
+   is (Tree.Find_Entry (Name));
 
    overriding function Get_Branch
      (Item  : in out Root_Object;
       Index : Positive)
       return Tree_Class
-   is (Node_Branch (Root_Node, Index));
+   is (Tree.Get_Branch (Index));
 
    overriding function Get_Leaf
      (Item  : in out Root_Object;
       Index : Positive)
       return Readable_Class
-   is (Node_Leaf (Root_Node, Index));
+   is (Tree.Get_Leaf (Index));
 
    overriding function Entry_File_Kind
      (Item  : in out Root_Object;
       Index : Positive)
       return File_Kind
-   is (Node_File_Kind (Root_Node, Index));
+   is (Tree.Entry_File_Kind (Index));
 
    overriding function Entry_Size
      (Item  : in out Root_Object;
       Index : Positive)
       return Storage_Count
-   is (Node_Size (Root_Node, Index));
+   is (Tree.Entry_Size (Index));
 
    overriding function Entry_Created
      (Item  : in out Root_Object;
       Index : Positive)
       return Time
-   is (Node_Created (Root_Node, Index));
+   is (Tree.Entry_Created (Index));
 
    overriding function Entry_Modified
      (Item  : in out Root_Object;
       Index : Positive)
       return Time
-   is (Node_Modified (Root_Node, Index));
+   is (Tree.Entry_Modified (Index));
 
    overriding function Get_Ordinary_File
      (Item  : in out Root_Object;
       Index : Positive)
       return File_Class
-   is (Node_Ordinary_File (Root_Node, Index));
+   is (Tree.Get_Ordinary_File (Index));
 
    overriding function Get_Directory
      (Item  : in out Root_Object;
       Index : Positive)
       return Directory_Class
-   is (Node_Directory (Root_Node, Index));
+   is (Tree.Get_Directory (Index));
 
    overriding function Get_Special_Reader
      (Item  : in out Root_Object;
       Index : Positive)
       return Special_Reader_Class
-   is (Node_Special_Reader (Root_Node, Index));
+   is (Tree.Get_Special_Reader (Index));
 
    overriding function Entry_Kind
      (Item  : in out Root_Object;
       Index : Positive)
       return Rose.Objects.Endpoint_Id
-   is (Node_Kind_Id (Root_Node, Index));
+   is (Tree.Entry_Kind (Index));
 
    The_Root : aliased Root_Object;
 
@@ -324,7 +324,7 @@ package body Zip_View_Server is
       Rose.Interfaces.Files.File.Client.Open
         (Zip_View_Server.Source, Source);
       Archive_Server.Attach (Context, The_Root'Access);
-      Attach_Endpoints (With_Reader => True);
+      Tree.Attach_Endpoints (With_Reader => True);
       View := The_Root.File_Cap;
    end Create_Server;
 

@@ -1,0 +1,45 @@
+with "../../../projects/arch.gpr";
+with "../../../projects/checks.gpr";
+with "../../../rts/user/rose_rts.gpr";
+with "../../../projects/user_library.gpr";
+
+--  Read_Only_Trees, read-only trees of directories and files and their
+--  service (ADR 0074, sections 3 to 7; ADR 0078, section 4), as a library
+--  for programs built with the userland run-time system: the zip kind's
+--  command and the zip viewer, which give it a zip archive's tree. The
+--  model, Read_Only_Trees, has nothing of Rose in it; the service,
+--  Read_Only_Trees.Services, serves a model through Rose's interfaces.
+--
+--  It is compiled the way the user library is (projects/user_library.gpr):
+--  the same run-time system, configuration pragmas, checks and switches.
+--  The top-level Makefile's trees-library target builds it, with
+--  ROSE_TREES_LIBRARY_BUILT=false, after the user library and before the
+--  programs that import it.
+
+library project Trees is
+
+   Build_Dir := "../../../build/" & Arch.Name & "/user/trees";
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src");
+   for Object_Dir use Build_Dir & "/obj";
+   for Library_Dir use Build_Dir & "/lib";
+   for Library_Name use "rose_trees";
+   for Library_Kind use "static";
+   for Externally_Built use external ("ROSE_TREES_LIBRARY_BUILT", "true");
+
+   package Builder is
+      for Global_Configuration_Pragmas use
+        "../../../projects/user-pragmas.config";
+      for Default_Switches ("ada") use
+        ("-s", "-g", "-C", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g") & Arch.Target_Switches & ("-gnat12", "-fno-strict-aliasing", "-nostdlib",
+         "-gnatVa", "-gnatwael", "-gnatyM79abcefhiklnoprst")
+        & Checks.Switches & Checks.Optimisation_Switches;
+   end Compiler;
+
+end Trees;

@@ -14,13 +14,13 @@ with Rose.Interfaces.Streams.Releasable_Writer;
 with Rose.Interfaces.Streams.Seekable_Reader;
 
 with File_Store;
-with Zip_Tree_Service;
+with Zip_Tree_Sources;
 
 package body Zip_Server is
 
    --  The file's bytes, its version's, and their readers and writers are
    --  File_Store's, as the file command's are. The tree that the bytes
-   --  hold (ADR 0074) is Zip_Tree_Service's, and the file is its root.
+   --  hold (ADR 0074) is Zip_Tree_Sources's, and the file is its root.
 
    use Ada.Streams;
    use System.Storage_Elements;
@@ -40,15 +40,15 @@ package body Zip_Server is
    function Bytes_Length return Storage_Count
    is (Length_Of (File_Buffer));
 
-   package Tree_Service is
-     new Zip_Tree_Service
-       (Context           => Context,
+   package Tree_Source is
+     new Zip_Tree_Sources
+       (Context           => Context'Access,
         Generation_Number => Generation_Number,
         Generation        => Bytes_Generation,
         Length            => Bytes_Length,
         Read_Bytes        => Read_Bytes);
 
-   use Tree_Service;
+   use Tree_Source;
 
    package Archive_Server renames
      Rose.Interfaces.Archives.Writable_Zip_Archive.Server;
@@ -176,85 +176,85 @@ package body Zip_Server is
    overriding function Entry_Count
      (Item : in out File_Object)
       return Natural
-   is (Node_Count (Root_Node));
+   is (Tree.Entry_Count);
 
    overriding function Entry_Name
      (Item  : in out File_Object;
       Index : Positive)
       return String
-   is (Node_Name (Root_Node, Index));
+   is (Tree.Entry_Name (Index));
 
    overriding function Entry_Kind_Of
      (Item  : in out File_Object;
       Index : Positive)
       return Tree_Entry_Kind
-   is (Node_Kind (Root_Node, Index));
+   is (Tree.Entry_Kind_Of (Index));
 
    overriding function Find_Entry
      (Item : in out File_Object;
       Name : String)
       return Natural
-   is (Node_Find (Root_Node, Name));
+   is (Tree.Find_Entry (Name));
 
    overriding function Get_Branch
      (Item  : in out File_Object;
       Index : Positive)
       return Tree_Class
-   is (Node_Branch (Root_Node, Index));
+   is (Tree.Get_Branch (Index));
 
    overriding function Get_Leaf
      (Item  : in out File_Object;
       Index : Positive)
       return Readable_Class
-   is (Node_Leaf (Root_Node, Index));
+   is (Tree.Get_Leaf (Index));
 
    overriding function Entry_File_Kind
      (Item  : in out File_Object;
       Index : Positive)
       return File_Kind
-   is (Node_File_Kind (Root_Node, Index));
+   is (Tree.Entry_File_Kind (Index));
 
    overriding function Entry_Size
      (Item  : in out File_Object;
       Index : Positive)
       return Storage_Count
-   is (Node_Size (Root_Node, Index));
+   is (Tree.Entry_Size (Index));
 
    overriding function Entry_Created
      (Item  : in out File_Object;
       Index : Positive)
       return Time
-   is (Node_Created (Root_Node, Index));
+   is (Tree.Entry_Created (Index));
 
    overriding function Entry_Modified
      (Item  : in out File_Object;
       Index : Positive)
       return Time
-   is (Node_Modified (Root_Node, Index));
+   is (Tree.Entry_Modified (Index));
 
    overriding function Get_Ordinary_File
      (Item  : in out File_Object;
       Index : Positive)
       return File_Class
-   is (Node_Ordinary_File (Root_Node, Index));
+   is (Tree.Get_Ordinary_File (Index));
 
    overriding function Get_Directory
      (Item  : in out File_Object;
       Index : Positive)
       return Directory_Class
-   is (Node_Directory (Root_Node, Index));
+   is (Tree.Get_Directory (Index));
 
    overriding function Get_Special_Reader
      (Item  : in out File_Object;
       Index : Positive)
       return Special_Reader_Class
-   is (Node_Special_Reader (Root_Node, Index));
+   is (Tree.Get_Special_Reader (Index));
 
    overriding function Entry_Kind
      (Item  : in out File_Object;
       Index : Positive)
       return Rose.Objects.Endpoint_Id
-   is (Node_Kind_Id (Root_Node, Index));
+   is (Tree.Entry_Kind (Index));
 
    --  The version is an object served through
    --  Files.Transactional_Writable_File (ADR 0026): bytes only, since an
@@ -402,10 +402,10 @@ package body Zip_Server is
 
       Attach_Streams;
 
-      Attach_Restored;
+      Tree.Attach_Restored;
 
       Version_Server.Attach (Context, Endpoint_Version'Access);
-      Attach_Endpoints (With_Reader => False);
+      Tree.Attach_Endpoints (With_Reader => False);
       Attach_Stream_Endpoints;
 
       Rose.Replacement.Attach
@@ -509,7 +509,7 @@ package body Zip_Server is
          raise Rose.Replacement.Bad_State with "zip: unknown format";
       end if;
 
-      Read_Tree_State (Stream);
+      Tree.Read_Tree_State (Stream);
    end Read_State;
 
    -------------
@@ -572,7 +572,7 @@ package body Zip_Server is
 
       Rose.Words.Word_32'Write (Stream, Zip_Format);
 
-      Write_Tree_State (Stream);
+      Tree.Write_Tree_State (Stream);
    end Write_State;
 
 end Zip_Server;

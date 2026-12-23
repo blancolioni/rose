@@ -2,6 +2,7 @@ with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
+with "../../library/trees/trees.gpr";
 with "../../library/zip/zip.gpr";
 
 project Zip_View is
