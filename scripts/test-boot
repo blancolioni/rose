@@ -22,8 +22,9 @@
 #      that hold_timer's timer fired after the restore (#1378), and
 #      that hold_open_calls's open call to a persistent server went on
 #      after the restore, and the one to a transient server ended with
-#      Restarted (#1068), and that hold_threads's three threads carried
-#      on after the restore (#1069);
+#      Restarted (#1068), that hold_threads's three threads carried
+#      on after the restore (#1069), and that hold_tasks's two Ada tasks
+#      carried on after it (#363);
 #      then logs in as the first user, and runs
 #      run_self_tests, which has to
 #      pass every test, then keytest, which has to draw in the corners of
@@ -143,6 +144,14 @@ wait_for_console "hold_threads: running" 60 \
 grep "hold_threads:" "$CONSOLE" | tail -1
 grep -q "hold_threads: running three threads: ok" "$CONSOLE" \
     || fail "hold_threads's threads failed at the install"
+
+# Hold_tasks runs two Ada tasks, which meet at a protected object's entry
+# and in a rendezvous, and wait with delay until (#363).
+wait_for_console "hold_tasks: running" 60 \
+    || fail "hold_tasks's tasks did not run at the install"
+grep "hold_tasks:" "$CONSOLE" | tail -1
+grep -q "hold_tasks: running two tasks: ok" "$CONSOLE" \
+    || fail "hold_tasks's tasks failed at the install"
 
 # The library's story (ADR 0050, #1289): restore gives init the file, and
 # init copies it, checks that it copied as many bytes as the install media
@@ -335,6 +344,13 @@ wait_for_console "hold_threads: .*restored" 60 \
 grep "hold_threads:" "$CONSOLE" | tail -1
 grep -q "hold_threads: restored: the three threads carried on: ok" \
     "$CONSOLE" || fail "hold_threads's threads did not carry on after the restore"
+
+# Hold_tasks's two tasks carry on after the restore too (#363).
+wait_for_console "hold_tasks: .*restored" 60 \
+    || fail "hold_tasks did not report the restore"
+grep "hold_tasks:" "$CONSOLE" | tail -1
+grep -q "hold_tasks: restored: the tasks carried on: ok" \
+    "$CONSOLE" || fail "hold_tasks's tasks did not carry on after the restore"
 
 # The restore has reset the UHCI controllers and their devices, so
 # usb-uhci takes the controllers again, and finds the devices from

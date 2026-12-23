@@ -356,6 +356,20 @@ package Init.Self_Tests is
    --  call to the persistent server went on, and the other ended with
    --  Restarted. True if all three were launched.
 
+   function Start_Task_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Timer           : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_tasks command, found through Find_Cap, with
+   --  Create_Endpoint, Create_Signal, Standard_Output, Timer and Clock for
+   --  its roles (#363). It runs two Ada tasks, and says when they have
+   --  run, and when they carry on after a restore. True if it was
+   --  launched.
+
    function Start_Thread_Holder
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

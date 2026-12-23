@@ -117,8 +117,8 @@ The top-level build builds it before the programs, and the linker takes only the
 \label{_the_other_files}
 
 \begin{itemize}
-\item \textbf{\code{touch-pragmas.config}} has \code{pragma Restrictions (No\_Tasking)}.
-The run-time system has no tasking, and without the restriction a function that returns a limited class-wide object, as an interface's function that returns an interface does, needs tasking's activation support.
+\item \textbf{\code{touch-pragmas.config}} has no pragmas, only the reason it has no \code{pragma Restrictions (No\_Tasking)} (\issue{363}).
+The run-time system and the userland library are compiled without it, and every unit of a program must agree with them: a function that returns a limited class-wide object, as an interface's function that returns an interface does, takes extra parameters for tasks unless its unit has the restriction, and the binder doesn't check that a caller and the function agree.
 \item \textbf{\code{projects/linker/command.ld}}, the linker script, keeps the \code{.rose\_command} section, which nothing in the program refers to. It names no output format: \code{-m32} chooses it.
 \item \textbf{\code{touch.caps}} is empty.
 It lists the caps that the program is given when it is installed, one per line, which \code{init} grants or refuses (see Section~\ref{first-boot}).
@@ -202,8 +202,8 @@ Standard input, output and error & Only those the command declares as roles. \co
 \code{Ada.Streams.Stream\_IO} & On files opened by name, as with \code{Ada.Text\_IO}, and committed the same way. A file being read can be moved anywhere with \code{Set\_Index}, but one being written only grows at its end: moving it back raises \code{Use\_Error}, and so does writing to a non-empty file opened with \code{Out\_File}, which would write over it. \code{Create} empties a file and writes it afresh. A special file has no size, so \code{Size} and \code{End\_Of\_File} fail on it. \code{Delete}, and \code{Create} of a temporary file, raise \code{Use\_Error}. \\
 The exit status & None. A command completes by returning, and fails by raising \code{Rose.Command\_Line.Command\_Failed}. \\
 \code{Ada.Calendar.Clock} & Only with the \code{Time.Clock\_Service} role, which is enough: the generated main opens the role's clock before the procedure runs, and there is nothing to open (\issue{1455}). Without it, \code{Clock} raises \code{Program\_Error}. \\
-Tasks and protected objects & Not yet: the run-time system has \code{No\_Tasking} (\adr{0043}, \issue{363}). \\
-\code{delay} & Only with the \code{Time.Clock\_Service}, \code{Time.Timer\_Service}, \code{Caps.Create\_Signal} and \code{Caps.Create\_Endpoint} roles: the generated main gives the clock and the timer to the run-time system, which waits for the timer's signal (\issue{363}). Without them, \code{delay} raises \code{Program\_Error}. A \code{delay until} an \code{Ada.Calendar} time that passed while the system was down ends at once. \code{Ada.Real\_Time} comes with tasking. \\
+Tasks and protected objects & Yes (\issue{363}). The tasks are threads of the scheduler library, \code{Rose.Threads}, in the program's one process (\adr{0043}): they switch only where one blocks, so one task that never blocks keeps the others from running. A program has at most 32 threads, its environment task among them. A task's priority is the one it was created with: \code{Ada.Dynamic\_Priorities} records a new one, but the scheduler doesn't use it. An \code{abort}, or an asynchronous transfer of control, takes effect only where the task blocks (\issue{1070}). There are no interrupts, so no \code{Ada.Interrupts} handlers. \\
+\code{delay} & Only with the \code{Time.Clock\_Service}, \code{Time.Timer\_Service}, \code{Caps.Create\_Signal} and \code{Caps.Create\_Endpoint} roles: the generated main gives the clock and the timer to the run-time system, which waits for the timer's signal (\issue{363}). Without them, \code{delay} raises \code{Program\_Error}. A \code{delay until} an \code{Ada.Calendar} time that passed while the system was down ends at once. \code{Ada.Real\_Time} needs the same roles. \\
 The heap and the stack & A 1 MiB heap and a 256 KiB stack, with no stack checking. \\
 \bottomrule
 \end{longtable}

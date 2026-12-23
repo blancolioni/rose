@@ -228,6 +228,7 @@ hold_open_server   bin      save    test_only
 hold_open_lost     bin      save    test_only
 hold_open_calls    bin      save    test_only
 hold_threads       bin      save    test_only
+hold_tasks         bin      save    test_only
 swap_probe         bin      save    test_only
 page_probe         bin      save    test_only
 hold_pages         bin      save    test_only
