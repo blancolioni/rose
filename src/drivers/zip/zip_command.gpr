@@ -2,6 +2,7 @@ with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
+with "../../library/trees/trees.gpr";
 with "../../library/zip/zip.gpr";
 
 project Zip_Command is
@@ -11,7 +12,8 @@ project Zip_Command is
    --  packages for its own IDL file are generated in build/generated, and
    --  the interface packages and Rose's userland packages come from
    --  user_library.gpr. The archive is read with Zip_Trees (zip.gpr),
-   --  which brings DCF-Ada, and whose specs need Ada 2022. The sources it
+   --  which brings DCF-Ada, and whose specs need Ada 2022, and its tree is
+   --  served with Read_Only_Trees.Services (trees.gpr). The sources it
    --  shares with the other commands are Ada 2012, so Ada 2022's warnings
    --  about obsolescent syntax are off (-gnatwJ).
 

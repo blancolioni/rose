@@ -10,9 +10,10 @@ all: zip
 # Archives.Zip_Archive kind, and a replaceable server: the spec of the
 # command, its main and its metadata are generated here. It shares the
 # file command's store of bytes, readers and writers
-# (src/library/file_store), and reads the archive with Zip_Trees
-# (src/library/zip), which the top-level Makefile's zip-library target
-# builds first.
+# (src/library/file_store), reads the archive with Zip_Trees
+# (src/library/zip), and serves its tree with Read_Only_Trees.Services
+# (src/library/trees), which the top-level Makefile's zip-library and
+# trees-library targets build first.
 
 zip:
 	mkdir -p build/obj

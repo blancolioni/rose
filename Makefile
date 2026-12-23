@@ -122,7 +122,7 @@ endif
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code install-list programs copy-test-images library stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
-    raven-library ui-library dcf-library zip-library
+    raven-library ui-library dcf-library zip-library trees-library
 
 # The kernel and the boot modules, and nothing that runs on the userland
 # run-time system: the x86_64 build in CI makes these (#1968).
@@ -139,7 +139,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library trees-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -790,12 +790,13 @@ leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
 dcf-library: $(USER_RTS_LIB)
 zip-library: dcf-library
+trees-library: user-library
 ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
 scheme: raven-library
-zip: zip-library
-zip_view: zip-library
+zip: zip-library trees-library
+zip_view: zip-library trees-library
 notes: ui-library
 login: ui-library
 button: ui-library
@@ -900,6 +901,16 @@ dcf-library:
 zip-library:
 	gprbuild -p -j0 -P src/library/zip/zip.gpr \
 	    -XROSE_ZIP_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# Read_Only_Trees, read-only trees and their service (ADR 0074, ADR 0078),
+# as a library for the programs that serve one: the zip kind's command and
+# the zip viewer. src/library/trees/trees.gpr, on the user library. As
+# with the user library, the programs see it as already built, so it is
+# built here.
+
+trees-library:
+	gprbuild -p -j0 -P src/library/trees/trees.gpr \
+	    -XROSE_TREES_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 # Rose.UI, user interfaces in HTML and CSS (ADR 0066, #1668), as a
 # library for the programs that use it: src/library/ui/ui.gpr. As with
