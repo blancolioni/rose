@@ -1,3 +1,4 @@
+with Rose.Content_Signatures;
 with Rose.Objects;
 
 package Rose.Kind_Names is
@@ -22,5 +23,22 @@ package Rose.Kind_Names is
    --  file of the kind is a read-only directory as well (ADR 0074,
    --  section 1): its File cap gives the interface, whose Kinded_Directory
    --  ancestor is the root of its tree.
+
+   procedure Iterate_Archive_Kinds
+     (Process : not null access procedure
+        (Kind : Rose.Objects.Endpoint_Id));
+   --  Call Process with each archive kind, in the order they're listed.
+
+   function Has_Signature (Kind : Rose.Objects.Endpoint_Id) return Boolean;
+   --  True if a file of Kind holds something that suggests it is of the
+   --  kind (#2027): only some archive kinds do.
+
+   function Signature
+     (Kind : Rose.Objects.Endpoint_Id)
+      return Rose.Content_Signatures.Signature
+     with Pre => Has_Signature (Kind);
+   --  What a file of Kind holds. Petal looks for it to say which views a
+   --  path could have meant; nothing takes a file's kind from it
+   --  (ADR 0074, section 9).
 
 end Rose.Kind_Names;

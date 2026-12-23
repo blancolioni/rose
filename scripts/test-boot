@@ -916,6 +916,17 @@ in_section "'new.txt' is read-only" \
     || { show_section; fail "writing a file in a view was not refused"; }
 in_section "'view.zip' is not a directory" \
     || { show_section; fail "an ordinary file that was viewed became a directory"; }
+
+# A path through an ordinary file that holds a zip archive's signature
+# says which view it could have meant, and retype only where the file
+# can be retyped; a path through a text file says only that it isn't a
+# directory (#2027). The view is never made for it.
+in_section "'view.zip' is not a directory; its contents look like Archives.Zip_Archive: use view.zip;Archives.Zip_Archive, or retype it$" \
+    || { show_section; fail "a path through a zip archive in //home gave no hint of a view"; }
+in_section "'sample.zip' is not a directory; its contents look like Archives.Zip_Archive: use sample.zip;Archives.Zip_Archive$" \
+    || { show_section; fail "a path through a zip archive in //library gave no hint of a view, or offered retype"; }
+in_section "'pipelines' is not a directory$" \
+    || { show_section; fail "a path through a text file gave a hint of a view"; }
 in_section "^view.zip " \
     || { show_section; fail "a copy of a view did not take the file's name"; }
 

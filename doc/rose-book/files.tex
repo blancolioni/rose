@@ -166,6 +166,9 @@ A view on the current directory's path lasts until \code{cd} leaves it, and one 
 The viewer reads the file through a reader for each read, and never copies it, and when the file's time of change or size changes, what it gave out from the old tree fails.
 A view is read-only, as an archive is, and at the end of a path it is a file too: \code{copy sample.zip;Archives.Zip\_Archive DIR} copies the bytes to \code{DIR/sample.zip}.
 Only a kind that is a directory can be viewed, so far only \code{Archives.Zip\_Archive}, and a name can't contain ``;''.
+A view is asked for, never guessed: a path through an ordinary file fails, however the file's bytes look.
+But the failure says which view the path could have meant, if the file holds the signature of an archive kind that has a viewer, such as a zip archive's end of central directory record in its last 65,557 bytes, and it suggests \code{retype} too where the directory can be written; after \code{NAME;}, Tab completes the kinds whose signature the file holds, or every archive kind if it holds none (\issue{2027}).
+Petal reads only the signature's window, and only once a path has failed.
 \item \textbf{A file is not a stream.}
 It opens readers and writers, each a \code{Resource} that its client releases when it is done (\adr{0009}, \adr{0010}).
 A reader has its own position.

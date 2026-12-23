@@ -220,10 +220,16 @@ package body Petal_Interpreter is
           and then Name (Name'First .. Name'First + Prefix'Length - 1)
                      = Prefix);
 
+      View_Mark : constant Natural :=
+                    Ada.Strings.Fixed.Index (Prefix, ";");
+      --  Where the ";" of NAME;KIND is in Prefix, or 0: after it, Tab
+      --  completes the kind that NAME is viewed as (#2027).
+
       procedure Add_Command (Name : String);
       procedure Add_Entry (Name : String; Is_Directory : Boolean);
       procedure Add_Option (Name : String; Takes_Value : Boolean);
       procedure Add_Root (Name : String);
+      procedure Add_View_Kind (Kind_Name : String);
 
       -----------------
       -- Add_Command --
@@ -265,6 +271,37 @@ package body Petal_Interpreter is
          end if;
       end Add_Root;
 
+      -------------------
+      -- Add_View_Kind --
+      -------------------
+
+      procedure Add_View_Kind (Kind_Name : String) is
+         Typed : constant String := Prefix (View_Mark + 1 .. Prefix'Last);
+
+         function Lower (Ch : Character) return Character
+         is (if Ch in 'A' .. 'Z'
+             then Character'Val (Character'Pos (Ch) + 32)
+             else Ch);
+
+      begin
+
+         --  A kind is read without regard to case, as petal reads it in
+         --  a path, and completes as Rose spells it.
+
+         if Kind_Name'Length < Typed'Length then
+            return;
+         end if;
+         for I in 0 .. Typed'Length - 1 loop
+            if Lower (Kind_Name (Kind_Name'First + I))
+              /= Lower (Typed (Typed'First + I))
+            then
+               return;
+            end if;
+         end loop;
+
+         Add_Candidate (Prefix (Prefix'First .. View_Mark) & Kind_Name, '/');
+      end Add_View_Kind;
+
    begin
       Candidate_Count := 0;
       Text_Last := 0;
@@ -282,9 +319,16 @@ package body Petal_Interpreter is
          when Root_Word =>
             Petal.Session.List_Roots (Add_Root'Access);
          when Path_Word =>
-            Petal.Session.List_Directory
-              (Text (Word.Directory.First .. Word.Directory.Last),
-               Add_Entry'Access);
+            if View_Mark = 0 then
+               Petal.Session.List_Directory
+                 (Text (Word.Directory.First .. Word.Directory.Last),
+                  Add_Entry'Access);
+            else
+               Petal.Session.List_View_Kinds
+                 (Text (Word.Directory.First .. Word.Directory.Last),
+                  Prefix (Prefix'First .. View_Mark - 1),
+                  Add_View_Kind'Access);
+            end if;
       end case;
 
       return Candidate_Count;
