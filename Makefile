@@ -814,7 +814,7 @@ user-library: $(USER_RTS_LIB)
 leander-library: $(USER_RTS_LIB)
 raven-library: $(USER_RTS_LIB)
 dcf-library: $(USER_RTS_LIB)
-zip-library: dcf-library
+zip-library: dcf-library trees-library
 trees-library: user-library
 ui-library: user-library
 trellis: leander-library trellis-host-binding
