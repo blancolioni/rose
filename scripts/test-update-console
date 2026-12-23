@@ -32,8 +32,9 @@
 #      the session;
 #   3. updates the disk from ISO_B, in text mode with the serial console.
 #      The update has to complete, and the kernel's log has to show new
-#      versions of vga-console, ps2, input, clock, dns, virtio_net, net,
-#      null_stream, observe and http taking over;
+#      versions of vga-console, ps2, input, clock, dns, virtio_net, e1000
+#      (which has no card there), net, null_stream, observe and http
+#      taking over;
 #   4. boots the new set from the disk, in text mode with the serial
 #      console. The new version of vga-console has to show the lock
 #      prompt, which the restore of the session shows, and take the
@@ -154,7 +155,7 @@ elif grep -q "text-only" "$WORK/console-update"; then
 fi
 grep -a "takes over from" "$WORK/serial" | sed 's/^\[[0-9]*\] //' \
     | sed 's/[0-9]*\///g' | sort | uniq -c
-for name in vga-console ps2 input clock dns virtio_net net null_stream observe http; do
+for name in vga-console ps2 input clock dns virtio_net e1000 net null_stream observe http; do
     grep -a "/$name\[.*takes over from" "$WORK/serial" \
         || fail "the update did not replace $name"
 done
@@ -265,6 +266,6 @@ wait_for "^Hello from the http fixture\." 60 \
     || fail "the new http didn't copy the URL"
 
 stop_qemu
-echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, net, null_stream, observe and http, which still work"
+echo "PASS: the update replaced vga-console, ps2, input, clock, dns, virtio_net, e1000, net, null_stream, observe and http, which still work"
 rm -rf "$WORK"
 exit 0

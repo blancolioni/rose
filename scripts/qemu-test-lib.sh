@@ -44,9 +44,17 @@ QMP=$WORK/qmp
 CONSOLE=$WORK/console
 QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
 NETWORK_CARD=${NETWORK_CARD:-virtio}
-# The machine's network card: virtio, which start_qemu gives the guest
-# (#293), or none, as under Bochs. check_install requires the virtio-net
-# driver's test only with the card (#295).
+# The machine's network card: virtio (#293) or e1000 (#1760), which
+# start_qemu gives the guest, or none, as under Bochs. check_install
+# requires the test of the card's driver (#295, #1760), and the machine's
+# other devices, only with a card, which only QEMU's machine has.
+case $NETWORK_CARD in
+    virtio) card_device=virtio-net-pci card_process=virtio_net
+            card_test=virtio-net ;;
+    e1000) card_device=e1000 card_process=e1000 card_test=e1000 ;;
+    none) ;;
+    *) echo "NETWORK_CARD must be virtio, e1000 or none" >&2; exit 2 ;;
+esac
 if [ -n "${PS2_TRACE:-}" ]; then
     command -v gdb > /dev/null || { echo "PS2_TRACE needs gdb" >&2; exit 2; }
     export KEYLOG=$WORK/keys.log
@@ -65,7 +73,9 @@ fail () {
 start_qemu () {
     # The machine is the one that the scripts in qemu boot, with a virtio
     # network card on QEMU's user-mode network in place of QEMU's default
-    # e1000 (#293). QEMU runs cat for each TCP connection to 10.0.2.100
+    # e1000 (#293), or the e1000 with NETWORK_CARD=e1000 (#1760), in the
+    # same slot, 3, so that it shares its line with the first UHCI
+    # controller in the same way. QEMU runs cat for each TCP connection to 10.0.2.100
     # port 7, an echo server for the self tests' connection test (#301),
     # and http-fixture.sh for each to port 80, an HTTP server for their
     # http test (#1382). HERE, the scripts' directory, must have no comma,
@@ -111,7 +121,7 @@ start_qemu () {
         -vga none -device VGA,id=vga,addr=2 \
         -serial file:"$CONSOLE" \
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
-        -device virtio-net-pci,netdev=net0 \
+        -device "${card_device:-virtio-net-pci}",netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
         -device piix3-usb-uhci,addr=5,id=uhci1 \
         -device pci-ohci,addr=6 \
@@ -549,18 +559,21 @@ check_install () {
         "$CONSOLE" \
         || { echo "FAIL: init's PCI test did not write a register"; exit 1; }
 
-    # The virtio-net driver's test (#295) must have had two ARP replies
-    # from QEMU's gateway. The second shows that the card's interrupt
-    # line, which the kernel masks, was unmasked by the acknowledge.
-    if [ "$NETWORK_CARD" = virtio ]; then
-        grep -q "virtio-net test: ARP reply from 10.0.2.2: ok" "$CONSOLE" \
-            || { echo "FAIL: the virtio-net driver had no ARP reply"; exit 1; }
-        grep -q "virtio-net test: another reply after the acknowledge: ok" \
+    # The card's driver's test (#295, #1760) must have had two ARP
+    # replies from QEMU's gateway. The second shows that the card's
+    # interrupt line, which the kernel masks, was unmasked by the
+    # acknowledge.
+    if [ "$NETWORK_CARD" != none ]; then
+        grep -q "$card_test test: ARP reply from 10.0.2.2: ok" "$CONSOLE" \
+            || { echo "FAIL: the $card_test driver had no ARP reply"; exit 1; }
+        grep -q "$card_test test: another reply after the acknowledge: ok" \
             "$CONSOLE" \
-            || { echo "FAIL: the virtio-net driver's interrupt was not unmasked"; exit 1; }
+            || { echo "FAIL: the $card_test driver's interrupt was not unmasked"; exit 1; }
 
         # net (#296) must have taken QEMU's address and resolved the
-        # gateway's Ethernet address with ARP.
+        # gateway's Ethernet address with ARP. Both card drivers are
+        # installed, and only one has a card, so this also says that the
+        # installer gave net that one's Network_Device (#1760).
         grep -q "net test: gateway 10.0.2.2 is at [0-9a-f:]*: ok" "$CONSOLE" \
             || { echo "FAIL: net did not resolve the gateway"; exit 1; }
 
@@ -569,7 +582,7 @@ check_install () {
         # the controller's has to be the card's, or the line isn't
         # shared. The network tests above passing says that usb-uhci
         # acknowledged the card's interrupts too.
-        card_irq=$(grep -a "/virtio_net\[.*added handler for irq" \
+        card_irq=$(grep -a "/$card_process\[.*added handler for irq" \
                        "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
                        | head -1)
         uhci_irq=$(grep -a "/usb-uhci\[.*added handler for irq" \
@@ -587,7 +600,7 @@ check_install () {
     # with a keyboard and a mouse on the first and a stick on the second,
     # which usb-uhci has to have set up. Bochs has none.
     grep -a "usb-uhci:" "$CONSOLE"
-    if [ "$NETWORK_CARD" = virtio ]; then
+    if [ "$NETWORK_CARD" != none ]; then
         grep -q "usb-uhci: 2 UHCI controllers" "$CONSOLE" \
             || { echo "FAIL: usb-uhci did not find both UHCI controllers"; exit 1; }
         grep -q "usb-uhci: controller 0 port 1: device 0627:0001 .*: class 3 subclass 1 protocol 1" "$CONSOLE" \
@@ -641,7 +654,7 @@ check_install () {
     # Bochs has no OHCI controller, and init refuses the probe's
     # requests.
     grep -a "mmio_probe" "$CONSOLE"
-    if [ "$NETWORK_CARD" = virtio ]; then
+    if [ "$NETWORK_CARD" != none ]; then
         grep -q "mmio_probe test: HcRevision through pci-memory: ok" "$CONSOLE" \
             || { echo "FAIL: mmio_probe did not read the OHCI controller's registers"; exit 1; }
     else

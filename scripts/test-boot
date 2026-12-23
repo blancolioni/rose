@@ -359,7 +359,7 @@ grep -q "hold_tasks: restored: the tasks carried on: ok" \
 # usb-uhci takes the controllers again, and finds the devices from
 # scratch, as if they had been plugged in again (ADR 0070, section 5;
 # #1778). The stick, on the second controller, is the last it finds.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     wait_for_console "usb-uhci: controller 1 port 1: device 46f4:0001" 60 \
         || fail "usb-uhci did not find the USB stick again after the restore"
     grep "usb-uhci: controller . port .: device" "$CONSOLE"
@@ -563,7 +563,7 @@ show_section | grep -a "Timer test" | grep -q -v "skipped" \
 # resolver tests run from the prompt as well, when the machine has a
 # card. The datagram test asks QEMU's DNS forwarder (#298), and the
 # resolver test asks dns, which asks the forwarder.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     for test in "Network echo test" "Network datagram test" \
                 "Network resolver test"; do
         show_section | grep -a "$test" | grep -q -v "skipped" \
@@ -1362,7 +1362,7 @@ wait_for_prompt 60 "$checks_mark" \
 
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     echo "Pinging from the prompt"
     run_checks network
     check_section ping-remote 30
