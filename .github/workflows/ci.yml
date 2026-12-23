@@ -170,6 +170,9 @@ jobs:
       - name: Test the USB library
         run: make test-usb
 
+      - name: Test the matching of USB interfaces to class processes
+        run: make test-usb-matching
+
       - name: Test the surfaces' event queue
         run: make test-surfaces
 

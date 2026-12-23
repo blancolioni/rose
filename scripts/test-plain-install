@@ -35,7 +35,7 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 
 TEST_PROGRAMS="process_probe run_self_tests hold_derived hold_file hold_home
 hold_cap_set hold_caps hold_timer swap_probe page_probe hold_pages
-hold_transient usb-uhci mmio_probe
+hold_transient usb usb-uhci mmio_probe
 replaceable_test text_file_test directories_test code_point_test"
 
 # What a text-only install leaves out: display_only in the install list.

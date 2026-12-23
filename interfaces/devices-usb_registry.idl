@@ -1,0 +1,49 @@
+--  usb's registry of USB interfaces and the processes that use them (ADR
+--  0070, sections 1 and 3, #2012). Controller processes give it the
+--  interfaces they set up, and class processes register handlers for
+--  the interfaces they take. usb matches the two, and is then out of the
+--  way: the interface's cap that a handler takes is served by its
+--  controller process, which the handler calls directly.
+--
+--  usb never calls a class process, and calls a controller only to take
+--  its changes, when the controller's signal comes. It tells a class
+--  process of an offer by a signal, and the class process takes its
+--  offers with Devices.USB_Offers. So no process ever waits on a class
+--  process, and a class process can register at any time, even while
+--  it has offers to take.
+
+interface Devices.USB_Registry is
+
+   Any : constant := 65536;
+   --  Matches any value, in place of a class, subclass, protocol, vendor
+   --  or product
+
+   function Add_Controller
+     (Controller : interface Devices.USB_Controller)
+      return Capability;
+   --  Take the changes that Controller queues from now on. Return the
+   --  signal cap that the controller invokes when it has queued one.
+
+   function Add_Class_Handler
+     (Signal   : Capability;
+      Class    : Natural;
+      Subclass : Natural;
+      Protocol : Natural)
+      return interface Devices.USB_Offers;
+   --  Register a handler for each interface whose class, subclass and
+   --  protocol match, each of them a number or Any. Its offers come after
+   --  those of the handlers registered before it, for the interfaces that
+   --  are known already as well as those to come. Signal is a signal cap,
+   --  which usb invokes when the handler has an offer to take, or an
+   --  interface that it took has gone: the class process then takes
+   --  them from the USB_Offers that this returns.
+
+   function Add_Product_Handler
+     (Signal  : Capability;
+      Vendor  : Natural;
+      Product : Natural)
+      return interface Devices.USB_Offers;
+   --  As Add_Class_Handler, for the interfaces of a device whose vendor
+   --  and product ids match, each of them a number or Any.
+
+end Devices.USB_Registry;

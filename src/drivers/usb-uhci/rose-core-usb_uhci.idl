@@ -10,8 +10,8 @@ command Rose.Core.USB_UHCI : Caps.Cap_Set_Service
 
           Its install caps are in fixed slots (src/drivers/usb-uhci/src/
           usb_uhci.ads): the caps of usb-uhci.driver, five for each
-          controller, then the console, which the install gives for
-          requires_console. A controller that the machine doesn't have
+          controller, then the console and usb's registry, which the
+          install gives for requires_usb (#2012). A controller that the machine doesn't have
           leaves its slots empty (#1983). An update keeps them for the new
           version (#1094), so a new version uses the same slots, and can't
           ask for more (#1742).

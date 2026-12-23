@@ -1,0 +1,51 @@
+--  One handler that a class process registered with usb (ADR 0070,
+--  section 3, #2012), such as usb-hid's for keyboards and mice, or
+--  usb-storage's for sticks: the interfaces that usb offers it, and those
+--  that it took that have gone. usb serves it, and invokes the signal
+--  that the handler was registered with when there is something to take
+--  from it. The class process takes the events when the signal comes,
+--  until there are none.
+--
+--  An interface is offered to the handlers that match it one at a time,
+--  in the order they registered. An offer is the handler's until it
+--  takes or declines it: Decline offers the interface to the next
+--  handler that matches, and an offer that the handler neither takes nor
+--  declines stays with it.
+
+interface Devices.USB_Offers is
+
+   No_Event : constant := 0;
+   Offered  : constant := 1;
+   Gone     : constant := 2;
+   --  What Next_Event says
+
+   procedure Next_Event
+     (Kind     : out Natural;
+      Key      : out Word_32;
+      Class    : out Natural;
+      Subclass : out Natural;
+      Protocol : out Natural;
+      Vendor   : out Natural;
+      Product  : out Natural);
+   --  Take the next event: Kind is No_Event if there is none, Offered for
+   --  an interface offered to the handler, and Gone for an interface
+   --  that it took, or was offered, that has gone. Each is given once,
+   --  the interfaces that have gone first. Key names the interface for
+   --  Get_Device, Take and Decline, and usb never uses it for another.
+   --  With Offered, Class, Subclass and Protocol are the interface's, and
+   --  Vendor and Product its device's ids. With Gone, they are 0.
+
+   function Get_Device (Key : Word_32) return interface Devices.USB_Device;
+   --  The interface Key, which is on offer to the handler, or which it
+   --  took. Fails for another, or one that has gone.
+
+   procedure Take (Key : Word_32);
+   --  Take the interface Key, which is on offer to the handler: it is
+   --  offered to no other. Fails if it isn't on offer to the handler.
+
+   procedure Decline (Key : Word_32);
+   --  Decline the interface Key, which is on offer to the handler: it is
+   --  offered to the next handler that matches it. Fails if it isn't on
+   --  offer to the handler.
+
+end Devices.USB_Offers;

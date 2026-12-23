@@ -38,7 +38,9 @@ package Restore.Installer is
       Requires_Network,
       Provides_Resolver,
       Is_Command,
-      Display_Only);
+      Display_Only,
+      Provides_USB,
+      Requires_USB);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -111,6 +113,14 @@ package Restore.Installer is
    --  command registry, which is a text-only one. A line with Test_Only
    --  as well is installed only by a test install that isn't text-only.
    --  It comes after init's bits, so they don't move.
+
+   --  Provides_USB: the program is usb, which publishes
+   --  Devices.USB_Registry (ADR 0070, section 1, #2012). Requires_USB:
+   --  the program is a USB controller process or a class process, which
+   --  is given the console's Writer and then usb's USB_Registry after
+   --  its own caps. It must come after usb in the list, and is the only
+   --  Requires_ flag that gives a cap on its line. Both come after
+   --  init's bits, so they don't move.
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

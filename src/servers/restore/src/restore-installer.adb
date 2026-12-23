@@ -142,6 +142,9 @@ package body Restore.Installer is
    Network_Status_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  net's Remote_Hosts and Status, for Requires_Network (#300).
+   USB_Registry_Cap       : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  usb's USB_Registry, for Requires_USB (ADR 0070, #2012).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -544,6 +547,10 @@ package body Restore.Installer is
                Matches := Word = "is_command";
             when Display_Only =>
                Matches := Word = "display_only";
+            when Provides_USB =>
+               Matches := Word = "provides_usb";
+            when Requires_USB =>
+               Matches := Word = "requires_usb";
          end case;
 
          if Matches then
@@ -1188,6 +1195,14 @@ package body Restore.Installer is
 
             Rose.System_Calls.Send_Cap (Params, Network_Hosts_Cap);
             Rose.System_Calls.Send_Cap (Params, Network_Status_Cap);
+         elsif Flags (Requires_USB) then
+
+            --  A USB controller or class process: the console, in the slot
+            --  that Requires_Console gives it, then usb's registry (ADR
+            --  0070, section 1, #2012).
+
+            Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
+            Rose.System_Calls.Send_Cap (Params, USB_Registry_Cap);
          elsif Flags (Requires_Console) then
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
          end if;
@@ -1260,6 +1275,10 @@ package body Restore.Installer is
 
                         if Flags (Provides_Network_Device) then
                            Network_Device_Cap := Public;
+                        end if;
+
+                        if Flags (Provides_USB) then
+                           USB_Registry_Cap := Public;
                         end if;
 
                         if Flags (Provides_Network) then

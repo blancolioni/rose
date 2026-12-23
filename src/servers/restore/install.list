@@ -79,14 +79,25 @@ clock              drivers  launch  is_command provides_clock
 
 virtio_net         drivers  launch  requires_console is_command provides_network_device
 
+# usb matches the interfaces of USB devices to the class processes that
+# take them (ADR 0070, sections 1 and 3, #2012): the controller processes
+# and the class processes are given its registry (requires_usb), and come
+# after it. It holds no hardware, and says on the console what it
+# matches. Only a test install launches it, as usb-uhci, until usb-hid
+# (#1779).
+
+usb                drivers  launch  provides_usb requires_console test_only
+
 # Every UHCI USB controller (ADR 0070, #1778). It takes them from the
 # BIOS, which stops emulating a PS/2 keyboard for a USB keyboard, and
 # says on the console which devices it sets up. Without a controller, it
 # says so. Only a test install launches it until usb-hid reads the USB
 # keyboard (#1779): on a machine whose only keyboard is a USB one, the
-# keyboard would stop working (ADR 0070, section 6).
+# keyboard would stop working (ADR 0070, section 6). It comes after usb,
+# whose registry it is given with the console (requires_usb), and after
+# the class processes (ADR 0070, section 6).
 
-usb-uhci           drivers  launch  requires_console is_command test_only
+usb-uhci           drivers  launch  requires_usb is_command test_only
 
 # A test driver for PCI memory BARs (#1776): it maps the registers of the
 # test machine's OHCI controller, which init grants uncached, reads the

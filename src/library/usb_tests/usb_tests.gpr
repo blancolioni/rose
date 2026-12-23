@@ -3,12 +3,13 @@ project USB_Tests is
    --  The tests of Rose.USB, the library of the USB controller processes
    --  (#1778), built and run on the host with its own GNAT and run-time
    --  system, by "make test-usb" at the top: descriptors, and setting up
-   --  devices on the ports of a fake controller.
+   --  devices on the ports of a fake controller; and of usb's matching of
+   --  interfaces to handlers (#2012), by "make test-usb-matching".
 
    for Source_Dirs use (".", "../usb", "../../base");
    for Object_Dir use "build/obj";
    for Exec_Dir use "build";
-   for Main use ("test_usb.adb");
+   for Main use ("test_usb.adb", "test_usb_matching.adb");
 
    package Compiler is
       for Default_Switches ("ada") use
