@@ -282,9 +282,9 @@ jobs:
       - name: Build
         run: ./clean-build.sh
 
-  # The x86_64 kernel, boot modules and userland run-time system, built,
-  # and no tests yet (#1771, #1968, #1765): the commands don't build for
-  # x86_64 until #1767.
+  # The x86_64 kernel, boot modules, userland run-time system and user
+  # library, built, and no tests yet (#1771, #1968, #1765, #1767): the
+  # commands aren't built for x86_64 yet.
   # The server run-time system is for check-invocation-offsets, which
   # checks mp.s's copy of the invocation record before it is assembled.
   # grub2-file checks that GRUB would load the image with Multiboot 2.
@@ -341,6 +341,9 @@ jobs:
 
       - name: Build the x86_64 userland run-time system
         run: make -C rts/user ARCH=x86_64
+
+      - name: Build the x86_64 user library
+        run: make ARCH=x86_64 user-library
 
   # The SPARK proofs (make prove, #1417), on Fedora 44 with gnatprove from
   # Alire.  make prove builds the userland run-time system, which needs idle,
