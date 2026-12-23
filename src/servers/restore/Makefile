@@ -71,7 +71,9 @@ UPDATE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-streams-stream.o \
 	$(BUILDDIR)/rose-interfaces-streams-stream-client.o \
 	$(BUILDDIR)/rose-interfaces-caps-bank_constructor.o \
-	$(BUILDDIR)/rose-interfaces-caps-bank_constructor-client.o
+	$(BUILDDIR)/rose-interfaces-caps-bank_constructor-client.o \
+	$(BUILDDIR)/rose-interfaces-devices-network_device.o \
+	$(BUILDDIR)/rose-interfaces-devices-network_device-client.o
 LOG_READER_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_reader.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_reader-client.o
