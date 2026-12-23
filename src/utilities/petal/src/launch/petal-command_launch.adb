@@ -40,11 +40,13 @@ with Rose.Objects;
 with Rose.System_Calls;
 with Rose.System_Calls.Server;
 with Rose.Standard_Streams;
+with Rose.Server;
 with Rose.Trace;
 with Rose.Words;
 
 with Petal.Command_Lines;
 with Petal.Privileges;
+with Petal.Serving;
 with Petal.Session;
 with Rose.Command_Signatures.Help;
 with Petal.Stream_Types;
@@ -296,8 +298,9 @@ package body Petal.Command_Launch is
    --  Background jobs (ADR 0002, section 8, as amended by #142). A job
    --  runs under stage, in a bank of its own below petal's, and stage
    --  calls Job_End_Endpoint when the command ends, through a cap whose
-   --  identifier is the job's. Petal collects the jobs that have ended
-   --  before each line, and in wait.
+   --  identifier is the job's. Petal's server task keeps the report, and
+   --  petal collects the jobs that have ended before each line, and in
+   --  wait.
 
    Max_Job_Name : constant := 32;
    Max_Job_Line : constant := 80;
@@ -315,16 +318,53 @@ package body Petal.Command_Launch is
    Job_End_Receive : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The receive cap for Job_End_Endpoint, made with the first job.
+   --  Petal's server task receives the calls on it (Petal.Serving).
 
-   type Context_Access is access all Rose.Server.Server_Context;
+   Max_Job_Message : constant := 200;
 
-   Job_End_Server : Context_Access := null;
-   --  The context of petal's interpreter, if it serves one, whose server
-   --  loop receives job ends too (Serve_Job_Ends).
+   type Job_End_Report is
+      record
+         Identifier : Rose.Objects.Capability_Identifier := 0;
+         Status     : Rose.Words.Word := 0;
+         Failed     : Boolean := False;
+         Closed     : Boolean := False;
+         Length     : Natural := 0;
+         Message    : String (1 .. Max_Job_Message);
+      end record;
+   --  What a stage said about a job's end: the identifier of the cap
+   --  it called, the command's status, whether the launch call failed,
+   --  whether its output was closed, and its message.
 
-   Collecting : Boolean := False;
-   --  Petal is collecting jobs: a job end that the server loop hands to
-   --  Job_End_Handler is collected, and not held.
+   Max_Job_Ends : constant := 32;
+
+   type Job_End_Array is array (1 .. Max_Job_Ends) of Job_End_Report;
+
+   protected Job_Ends is
+
+      procedure Put
+        (Report : Job_End_Report;
+         Kept   : out Boolean);
+      --  Keep Report after the others, unless Max_Job_Ends are kept.
+
+      procedure Get
+        (Report : out Job_End_Report;
+         Found  : out Boolean);
+      --  Take the first report, if there is one.
+
+      procedure Take_Refused (Refused : out Boolean);
+      --  True if Put was refused since the last call.
+
+   private
+      Reports    : Job_End_Array;
+      First      : Positive := 1;
+      Count      : Natural := 0;
+      Was_Full   : Boolean := False;
+   end Job_Ends;
+   --  The job ends that the server task received and the main task has
+   --  not collected yet (#1969).
+
+   procedure Open_Job_Ends;
+   --  Make Job_End_Receive and serve it, unless that is done already.
 
    Last_Identifier : Rose.Objects.Capability_Identifier := 0;
    --  The identifier of the cap of the last job that was started. They
@@ -817,23 +857,15 @@ package body Petal.Command_Launch is
    procedure List_Jobs;
    --  Write each job's name and command line.
 
-   procedure Handle_Job_End
-     (Params : in out Rose.Invocation.Invocation_Record);
-   --  Answer the call Params, which a job's stage made on
-   --  Job_End_Endpoint, and collect the job, if it is still one.
+   procedure Handle_Job_End (Report : Job_End_Report);
+   --  Collect the job that Report is from, if it is still one: a report
+   --  from a stage that is no longer a job's is dropped.
 
    procedure Job_End_Handler
      (Invocation : in out Rose.Invocation.Invocation_Record);
-   --  The server loop's handler for Job_End_Endpoint: collect the job if
-   --  petal is collecting, and otherwise hold the call until it is.
-
-   procedure Receive_Job_End
-     (Block    : Boolean;
-      Received : out Boolean);
-   --  Receive one call on Job_End_Endpoint, waiting for it if Block, and
-   --  collect the job that made it. Received is False if there was no
-   --  call to receive. A call from a stage that is no longer a job's is
-   --  answered, and nothing else.
+   --  The server task's handler for Job_End_Endpoint: keep the report,
+   --  answer the stage, and tell the main task. With Max_Job_Ends kept,
+   --  the call waits until Collect_Jobs takes them.
 
    function New_Server_Bank
      (H : in out Held_Resources)
@@ -989,12 +1021,22 @@ package body Petal.Command_Launch is
    ------------------
 
    procedure Collect_Jobs is
-      Received : Boolean;
+      Report  : Job_End_Report;
+      Found   : Boolean;
+      Refused : Boolean;
    begin
       loop
-         Receive_Job_End (Block => False, Received => Received);
-         exit when not Received;
+         Job_Ends.Get (Report, Found);
+         exit when not Found;
+         Handle_Job_End (Report);
       end loop;
+
+      --  A stage whose report found no room waits for its answer.
+
+      Job_Ends.Take_Refused (Refused);
+      if Refused then
+         Petal.Serving.Unblock (Job_End_Endpoint);
+      end if;
    end Collect_Jobs;
 
    -------------
@@ -1170,64 +1212,32 @@ package body Petal.Command_Launch is
    -- Handle_Job_End --
    --------------------
 
-   procedure Handle_Job_End
-     (Params : in out Rose.Invocation.Invocation_Record)
-   is
-      Answer   : aliased Rose.Invocation.Invocation_Record;
+   procedure Handle_Job_End (Report : Job_End_Report) is
       Position : Job_Maps.Cursor;
       Job      : Job_Access := null;
-
-      function Word (Index : Natural) return Rose.Words.Word
-      is (if Rose.Invocation.Sent_Word_Count (Params) > Index
-          then Params.Data (Rose.Invocation.Parameter_Word_Index (Index))
-          else 0);
-
-      Max_Message : constant := 200;
-      Message     : String (1 .. Max_Message);
-      Length      : Natural := 0;
+      Message  : String renames Report.Message (1 .. Report.Length);
    begin
-      --  The message is copied before the stage is answered, which takes
-      --  the buffer away.
-
-      if Word (0) /= 0
-        and then Params.Control.Flags (Rose.Invocation.Send_Buffer)
-      then
-         Length :=
-           Natural'Min
-             (Natural'Min (Natural (Word (1)), Max_Message),
-              Natural (Params.Buffer_Length));
-         declare
-            Lent : String (1 .. Length)
-              with Import, Address => Params.Buffer_Address;
-         begin
-            Message (1 .. Length) := Lent;
-         end;
-      end if;
-
-      Position := Jobs.Find (Params.Identifier);
+      Position := Jobs.Find (Report.Identifier);
       if Job_Maps.Has_Element (Position) then
          Job := Job_Maps.Element (Position);
       end if;
 
-      Rose.System_Calls.Initialize_Reply (Answer, Params.Reply_Cap);
-      Rose.System_Calls.Invoke_Capability (Answer);
-
       --  A stage of a pipeline that is a job (#1723).
 
       if Job = null then
-         Position := Stage_Jobs.Find (Params.Identifier);
+         Position := Stage_Jobs.Find (Report.Identifier);
          if Job_Maps.Has_Element (Position) then
             Job := Job_Maps.Element (Position);
             for Stage in 1 .. Job.Stage_Count loop
-               if Job.Stage_Ids (Stage) = Params.Identifier
+               if Job.Stage_Ids (Stage) = Report.Identifier
                  and then not Job.Stage_Ended (Stage)
                then
                   End_Stage
                     (Job, Stage,
-                     Status  => Word (0),
-                     Message => Message (1 .. Length),
-                     Failed  => Word (2) /= 0,
-                     Closed  => Word (3) /= 0);
+                     Status  => Report.Status,
+                     Message => Message,
+                     Failed  => Report.Failed,
+                     Closed  => Report.Closed);
                   exit;
                end if;
             end loop;
@@ -1235,12 +1245,12 @@ package body Petal.Command_Launch is
          return;
       end if;
 
-      if Word (2) /= 0 then
+      if Report.Failed then
          End_Job (Job, "failed: the launch call failed");
-      elsif Word (0) = 0 then
+      elsif Report.Status = 0 then
          End_Job (Job, "completed");
-      elsif Length > 0 then
-         End_Job (Job, "failed: " & Message (1 .. Length));
+      elsif Message'Length > 0 then
+         End_Job (Job, "failed: " & Message);
       else
          End_Job (Job, "failed");
       end if;
@@ -1284,13 +1294,99 @@ package body Petal.Command_Launch is
    procedure Job_End_Handler
      (Invocation : in out Rose.Invocation.Invocation_Record)
    is
+      function Word (Index : Natural) return Rose.Words.Word
+      is (if Rose.Invocation.Sent_Word_Count (Invocation) > Index
+          then Invocation.Data (Rose.Invocation.Parameter_Word_Index (Index))
+          else 0);
+
+      Report : Job_End_Report;
+      Kept   : Boolean;
    begin
-      if Collecting then
-         Handle_Job_End (Invocation);
-      else
-         Rose.Server.Block_Current_Request (Job_End_Server.all);
+      Report.Identifier := Invocation.Identifier;
+      Report.Status := Word (0);
+      Report.Failed := Word (2) /= 0;
+      Report.Closed := Word (3) /= 0;
+
+      --  The message is copied before the stage is answered, which takes
+      --  the buffer away.
+
+      if Word (0) /= 0
+        and then Invocation.Control.Flags (Rose.Invocation.Send_Buffer)
+      then
+         Report.Length :=
+           Natural'Min
+             (Natural'Min (Natural (Word (1)), Max_Job_Message),
+              Natural (Invocation.Buffer_Length));
+         declare
+            Lent : String (1 .. Report.Length)
+              with Import, Address => Invocation.Buffer_Address;
+         begin
+            Report.Message (1 .. Report.Length) := Lent;
+         end;
       end if;
+
+      Job_Ends.Put (Report, Kept);
+      if not Kept then
+         Rose.Server.Block_Current_Request (Petal.Serving.Context);
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Reply (Invocation, Invocation.Reply_Cap);
+      Petal.Serving.Notify;
    end Job_End_Handler;
+
+   --------------
+   -- Job_Ends --
+   --------------
+
+   protected body Job_Ends is
+
+      ---------
+      -- Get --
+      ---------
+
+      procedure Get
+        (Report : out Job_End_Report;
+         Found  : out Boolean)
+      is
+      begin
+         Found := Count > 0;
+         if Found then
+            Report := Reports (First);
+            First := (if First = Max_Job_Ends then 1 else First + 1);
+            Count := Count - 1;
+         end if;
+      end Get;
+
+      ---------
+      -- Put --
+      ---------
+
+      procedure Put
+        (Report : Job_End_Report;
+         Kept   : out Boolean)
+      is
+      begin
+         Kept := Count < Max_Job_Ends;
+         if Kept then
+            Reports ((First - 1 + Count) mod Max_Job_Ends + 1) := Report;
+            Count := Count + 1;
+         else
+            Was_Full := True;
+         end if;
+      end Put;
+
+      ------------------
+      -- Take_Refused --
+      ------------------
+
+      procedure Take_Refused (Refused : out Boolean) is
+      begin
+         Refused := Was_Full;
+         Was_Full := False;
+      end Take_Refused;
+
+   end Job_Ends;
 
    ------------
    -- Launch --
@@ -3927,12 +4023,7 @@ package body Petal.Command_Launch is
             --  The cap that the stage reports the end with, whose
             --  identifier is the job's.
 
-            if Job_End_Receive = Rose.Capabilities.Null_Capability then
-               Job_End_Receive :=
-                 Rose.System_Calls.Server.Create_Receive_Cap
-                   (Rose.System_Calls.Create_Endpoint_Capability,
-                    Job_End_Endpoint);
-            end if;
+            Open_Job_Ends;
             if Job_End_Receive /= Rose.Capabilities.Null_Capability then
                Report :=
                  Rose.System_Calls.Server.Create_Endpoint
@@ -4779,12 +4870,7 @@ package body Petal.Command_Launch is
       return Rose.Capabilities.Capability
    is
    begin
-      if Job_End_Receive = Rose.Capabilities.Null_Capability then
-         Job_End_Receive :=
-           Rose.System_Calls.Server.Create_Receive_Cap
-             (Rose.System_Calls.Create_Endpoint_Capability,
-              Job_End_Endpoint);
-      end if;
+      Open_Job_Ends;
       if Job_End_Receive = Rose.Capabilities.Null_Capability then
          return Rose.Capabilities.Null_Capability;
       end if;
@@ -4849,6 +4935,27 @@ package body Petal.Command_Launch is
       return Last_Identifier;
    end Next_Identifier;
 
+   -------------------
+   -- Open_Job_Ends --
+   -------------------
+
+   procedure Open_Job_Ends is
+   begin
+      if Job_End_Receive = Rose.Capabilities.Null_Capability then
+         Job_End_Receive :=
+           Rose.System_Calls.Server.Create_Receive_Cap
+             (Rose.System_Calls.Create_Endpoint_Capability,
+              Job_End_Endpoint);
+         if Job_End_Receive /= Rose.Capabilities.Null_Capability then
+            Rose.Server.Register_Handler
+              (Petal.Serving.Context, Job_End_Endpoint,
+               Job_End_Handler'Access);
+            Petal.Serving.Wake_On (Job_End_Endpoint);
+            Petal.Serving.Start;
+         end if;
+      end if;
+   end Open_Job_Ends;
+
    --------------------
    -- Read_Signature --
    --------------------
@@ -4908,47 +5015,6 @@ package body Petal.Command_Launch is
       Parse (Metadata (1 .. Last), Into);
       Rose.Trace.Event ("metadata read, bytes ", Last);
    end Read_Signature;
-
-   ---------------------
-   -- Receive_Job_End --
-   ---------------------
-
-   procedure Receive_Job_End
-     (Block    : Boolean;
-      Received : out Boolean)
-   is
-      Params : aliased Rose.Invocation.Invocation_Record;
-   begin
-      Received := False;
-
-      --  The job ends that petal's server loop held, while petal waited
-      --  for a line, come first (Serve_Job_Ends).
-
-      if Job_End_Server /= null then
-         Collecting := True;
-         Rose.Server.Unblock_Endpoint (Job_End_Server.all, Job_End_Endpoint);
-         Collecting := False;
-      end if;
-
-      if Job_End_Receive = Rose.Capabilities.Null_Capability then
-         return;
-      end if;
-
-      Rose.System_Calls.Initialize_Receive (Params, Job_End_Receive);
-      Rose.System_Calls.Expect_Buffer (Params);
-      Rose.System_Calls.Receive_Words (Params, 4);
-      Params.Control.Flags (Rose.Invocation.Block) := Block;
-      Rose.System_Calls.Invoke_Capability (Params);
-
-      --  Without Block, Request_Would_Block says that no stage has
-      --  called.
-
-      if Params.Control.Flags (Rose.Invocation.Error) then
-         return;
-      end if;
-      Received := True;
-      Handle_Job_End (Params);
-   end Receive_Job_End;
 
    ---------------------
    -- Release_Bank_Of --
@@ -5967,19 +6033,6 @@ package body Petal.Command_Launch is
       end if;
    end Run_Stage;
 
-   --------------------
-   -- Serve_Job_Ends --
-   --------------------
-
-   procedure Serve_Job_Ends
-     (Context : not null access Rose.Server.Server_Context)
-   is
-   begin
-      Job_End_Server := Context_Access (Context);
-      Rose.Server.Register_Handler
-        (Context.all, Job_End_Endpoint, Job_End_Handler'Access);
-   end Serve_Job_Ends;
-
    -------------------
    -- Set_Interrupt --
    -------------------
@@ -6435,7 +6488,6 @@ package body Petal.Command_Launch is
    -------------------
 
    procedure Wait_For_Jobs (Name : String) is
-      Received : Boolean;
 
       function Done return Boolean
       is (if Name = "" then Jobs.Is_Empty else Find_Job (Name) = null);
@@ -6446,12 +6498,17 @@ package body Petal.Command_Launch is
          return;
       end if;
 
-      while not Done loop
-         Receive_Job_End (Block => True, Received => Received);
-         if not Received then
+      --  The server task keeps the jobs' ends, and serves petal's calls
+      --  meanwhile (#1969).
+
+      loop
+         Collect_Jobs;
+         exit when Done;
+         if Job_End_Receive = Rose.Capabilities.Null_Capability then
             Error ("wait: cannot hear from the jobs");
             return;
          end if;
+         Petal.Serving.Wait;
       end loop;
    end Wait_For_Jobs;
 
