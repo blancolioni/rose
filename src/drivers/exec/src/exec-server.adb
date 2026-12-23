@@ -196,7 +196,8 @@ package body Exec.Server is
    --  Last_Interrupt is set to the signal cap for its Interrupt, which is
    --  kept and deleted as the result is (#1076).
 
-   Max_Install_Caps : constant := 16;
+   Max_Install_Caps : constant := 32;
+   --  As many as init grants a program (#1778)
 
    function Read_Cap_Set
      (Set_Cap : Rose.Capabilities.Capability)

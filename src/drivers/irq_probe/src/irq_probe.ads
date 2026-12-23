@@ -24,9 +24,12 @@ package Irq_Probe is
    --  The slot of a request that init always refuses
    PCI_Device_Cap      : constant Rose.Capabilities.Capability := 4;
    Interrupt_Cap       : constant Rose.Capabilities.Capability := 5;
+   --  Caps 6 to 26 are 21 create-signal caps, which the probe doesn't use:
+   --  they make its list longer than init and exec kept before #1778.
 
-   Console_Writer_Cap  : constant Rose.Capabilities.Capability := 6;
+   Console_Writer_Cap  : constant Rose.Capabilities.Capability := 27;
    --  The persistent console, which the installer gives after the
-   --  driver's own caps (Requires_Console).
+   --  driver's own caps (Requires_Console). It answers only if all 25 of
+   --  the probe's install caps were kept.
 
 end Irq_Probe;

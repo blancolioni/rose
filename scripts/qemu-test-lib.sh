@@ -538,6 +538,11 @@ check_install () {
         # own requests, and a call to the refused slot fails.
         grep -q "irq_probe test: a refused request leaves its slot empty: ok" "$CONSOLE" \
             || { echo "FAIL: irq_probe's refused request did not leave its slot empty"; exit 1; }
+
+        # A program keeps more than 24 install caps (#1778): the probe's
+        # console comes after 25 of them.
+        grep -q "irq_probe test: the console is cap 27, after 25 install caps: ok" "$CONSOLE" \
+            || { echo "FAIL: irq_probe did not keep 25 install caps"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its

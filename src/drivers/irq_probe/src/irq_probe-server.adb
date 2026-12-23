@@ -199,6 +199,8 @@ package body Irq_Probe.Server is
          return;
       end if;
 
+      Put_Line ("irq_probe test: the console is cap 27, after 25 install"
+                & " caps: ok");
       Check_Refused_Slot;
 
       Rose.Interfaces.Devices.Interrupt_Handler.Server.Attach

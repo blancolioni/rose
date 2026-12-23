@@ -17,9 +17,11 @@ with Init.Grants;
 
 package body Init.Installer is
 
-   Grant_Text : String (1 .. 1024);
+   Grant_Text : String (1 .. 4096);
    --  A program's cap requests, which Grant_Caps reads here rather than on
-   --  the stack, which is a page before mem runs (#1004).
+   --  the stack, which is a page before mem runs (#1004). A list longer
+   --  than this is cut off, and the requests after the cut aren't made:
+   --  usb-uhci's, for four controllers, is about 2 KiB (#1778).
 
    Exec_Region_Length : constant := 4 * 2 ** 30;
    --  The storage for the images of the programs that exec installs,
@@ -44,7 +46,10 @@ package body Init.Installer is
      (From : Rose.Interfaces.Streams.Reader.Client.Reader_Client;
       To   : Rose.Interfaces.Storage.Region.Client.Region_Client);
 
-   Max_Granted_Caps : constant := 24;
+   Max_Granted_Caps : constant := 32;
+   --  As many as exec keeps for an installed program (Max_Start_Caps):
+   --  usb-uhci asks for about 25, five for each of four controllers
+   --  (#1778).
 
    type Granted_Caps is
       record
