@@ -12,7 +12,8 @@ package Tests.Contract is
    --  Check each tree: its entries, in order, their kinds and sizes, and
    --  finding them by name; each directory in it; each file's size,
    --  times and bytes, read to the end and past it; the lines of the two
-   --  text files; seeks forwards and backwards, across the zip restart
+   --  text files; that a name in another case finds nothing (ADR 0042,
+   --  section 1); seeks forwards and backwards, across the zip restart
    --  interval, through a large deflated file of bytes that hardly
    --  compress and through a large one that compresses well; and that
    --  asking for the wrong kind of entry, or an entry or a line that
