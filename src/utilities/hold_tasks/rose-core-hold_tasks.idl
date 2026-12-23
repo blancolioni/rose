@@ -1,0 +1,18 @@
+command Rose.Core.Hold_Tasks
+  : Caps.Create_Endpoint, Caps.Create_Signal, Streams.Standard_Output,
+    Time.Timer_Service, Time.Clock_Service
+  with Summary     => "Run two Ada tasks across a restore.",
+       Description => """
+          Hold_Tasks is the test of Ada tasking in the userland run-time
+          system (#363). Init launches it on a new install. It runs two
+          tasks: a producer that puts a number into a protected mailbox
+          at each tick of a delay until, and then hands the consumer the
+          same number in a rendezvous; and a consumer that takes the
+          numbers from the mailbox, waiting on its entry's barrier, and
+          checks that each one is the next and matches the rendezvous.
+          It says on standard output once both have run a few times, and,
+          after a restore, once both have carried on. It never completes.
+          """,
+       Server      => Task_Holder.Start_Server
+is
+end Rose.Core.Hold_Tasks;

@@ -26,9 +26,16 @@ config:
 copy:
 	sh ./create-sources.sh
 
+# gnatbind names libgnarl, the tasking run-time library, in every program
+# whose closure has System.Tasking (#363), and every unit with an access
+# type to a limited class-wide type has it, for the access type's task
+# master. The tasking units are in libgnat with the rest, because some of
+# libgnat needs them; libgnarl is empty.
+
 rts:
 	gprbuild -v rts.gpr
 	ar r $(ADALIB)/libgnat.a support/*.o
+	ar cr $(ADALIB)/libgnarl.a
 
 init:	
 	gcc -c $(ARCH_CFLAGS) start/start.c -o start/start.o

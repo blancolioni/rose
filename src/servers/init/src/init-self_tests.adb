@@ -2693,6 +2693,69 @@ package body Init.Self_Tests is
         and then Params.Data (0) = Completed;
    end Start_Page_Holder;
 
+   -----------------------
+   -- Start_Task_Holder --
+   -----------------------
+
+   function Start_Task_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Create_Signal   : Rose.Capabilities.Capability;
+      Timer           : Rose.Capabilities.Capability;
+      Clock           : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "hold_tasks");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Launch_Cap = Rose.Capabilities.Null_Capability
+        or else Timer = Rose.Capabilities.Null_Capability
+        or else Clock = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its roles' caps, as src/utilities/hold_tasks/
+      --  rose-core-hold_tasks.idl declares them: Create_Endpoint,
+      --  Create_Signal, Standard_Output, Timer_Service and Clock_Service.
+      --  The command replies once its tasks are created.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Signal");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Timer_Service");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Time.Clock_Service");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint,
+          Create_Signal,
+          Standard_Output,
+          Timer,
+          Clock));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+        and then Params.Data (0) = Completed;
+   end Start_Task_Holder;
+
    -------------------------
    -- Start_Thread_Holder --
    -------------------------

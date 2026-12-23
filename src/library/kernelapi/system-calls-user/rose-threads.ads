@@ -77,7 +77,9 @@ package Rose.Threads is
    --  because the process has Rose.Limits.Max_Open_Calls open waits for
    --  one of them to be answered, and is made again. An Interrupt ends
    --  the call with the error Interrupted (ADR 0006, section 4). A call
-   --  to a kernel cap, which answers at once, returns at once.
+   --  to a kernel cap, which answers at once, returns at once. While
+   --  switching is held, the call is made as it would be without the
+   --  library, and the whole process waits for the reply.
 
    --  Time (ADR 0043, section 4). The library sets one timer at a time,
    --  for the earliest deadline of its waiting threads, which signals
@@ -140,8 +142,9 @@ package Rose.Threads is
    procedure Release_Switching;
    function Switching_Held return Boolean;
    --  A count of holds, for protected actions and other state that one
-   --  thread changes at a time. While it is held, Yield does nothing, and
-   --  blocking raises Program_Error. Until the kernel can preempt a
+   --  thread changes at a time. While it is held, Yield does nothing, a
+   --  call blocks the whole process, and waiting for time, a message or
+   --  signals raises Program_Error. Until the kernel can preempt a
    --  thread (#1070), nothing else is needed: threads switch only when
    --  they block. With preemption, a switch that comes while it is held
    --  waits until it isn't, and no caller changes.
@@ -153,5 +156,93 @@ package Rose.Threads is
    --  thread that was waiting is made ready by an event after the
    --  restore. Whatever Handler does, the library sets its timer again,
    --  since the timer service loses its timers at every boot (#1378).
+
+   --  For Ada's tasks (#363): the tasking run-time system's primitives
+   --  (System.Task_Primitives.Operations) make each task a thread.
+
+   procedure Set_Data (Data : System.Address);
+   function Data return System.Address;
+   --  An address that the running thread keeps for its user: the task's
+   --  control block. Null until it is set.
+
+   procedure Suspend;
+   --  Wait until another thread calls Resume for this one. If one has
+   --  done so since this thread last waited here, it returns at once.
+   --  Switching may be held: it is released while the thread waits, and
+   --  held again when it goes on, as a condition variable releases its
+   --  mutex.
+
+   function Suspend_Until (Deadline : Rose.Words.Word_64) return Boolean
+     with Pre => Has_Time;
+   --  As Suspend, but go on at Deadline if no Resume has come: True if
+   --  one came, and False at the deadline.
+
+   procedure Resume (Thread : Thread_Id);
+   --  Make Thread go on, if it waits in Suspend or Suspend_Until; if it
+   --  doesn't, its next Suspend returns at once.
+
+   --  The tasking run-time system's units are preelaborated, and this
+   --  package is not, so they call it through these names, which the
+   --  linker finds in the run-time library (System.Task_Primitives.
+   --  Operations). The package has no elaboration code, so they can be
+   --  called before it is elaborated, or if no unit withs it.
+
+   function RTS_Create
+     (Code       : System.Address;
+      Argument   : System.Address;
+      Stack      : System.Address;
+      Stack_Size : Integer;
+      Priority   : Integer)
+      return Integer
+     with Export, Convention => C,
+          External_Name => "__rose_threads_create";
+   --  Create, with the address of a procedure that takes an address, and
+   --  an Ada priority, which is mapped onto Thread_Priority. Returns the
+   --  thread, or 0.
+
+   function RTS_Current return Integer
+     with Export, Convention => C,
+          External_Name => "__rose_threads_current";
+
+   function RTS_Has_Ended (Thread : Integer) return Integer
+     with Export, Convention => C,
+          External_Name => "__rose_threads_has_ended";
+
+   procedure RTS_Set_Data (Data : System.Address)
+     with Export, Convention => C,
+          External_Name => "__rose_threads_set_data";
+
+   function RTS_Data return System.Address
+     with Export, Convention => C,
+          External_Name => "__rose_threads_data";
+
+   procedure RTS_Suspend
+     with Export, Convention => C,
+          External_Name => "__rose_threads_suspend";
+
+   function RTS_Suspend_Until (Deadline : Rose.Words.Word_64) return Integer
+     with Export, Convention => C,
+          External_Name => "__rose_threads_suspend_until";
+   --  1 if a Resume came, 0 at the deadline.
+
+   procedure RTS_Resume (Thread : Integer)
+     with Export, Convention => C,
+          External_Name => "__rose_threads_resume";
+
+   procedure RTS_Yield
+     with Export, Convention => C,
+          External_Name => "__rose_threads_yield";
+
+   procedure RTS_Hold
+     with Export, Convention => C,
+          External_Name => "__rose_threads_hold";
+
+   procedure RTS_Release
+     with Export, Convention => C,
+          External_Name => "__rose_threads_release";
+
+   function RTS_Has_Time return Integer
+     with Export, Convention => C,
+          External_Name => "__rose_threads_has_time";
 
 end Rose.Threads;

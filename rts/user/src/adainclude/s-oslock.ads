@@ -31,9 +31,9 @@
 
 --  This is a POSIX-like version of this package
 
---  The Rose version: the userland run-time system has no tasking, so a lock
---  holds nothing, and the soft links that operate on locks do nothing
---  (#170).
+--  The Rose version: a lock of the run-time system is a hold on switching
+--  between threads (System.Task_Primitives.Operations, #363), which keeps no
+--  state in the lock (#170).
 
 package System.OS_Locks is
    pragma Preelaborate;

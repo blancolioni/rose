@@ -590,6 +590,21 @@ package body Init.Run is
               (Console_Stream_Cap, "init: hold_threads did not start" & NL);
          end if;
 
+         --  A persistent holder of two Ada tasks, which checks after a
+         --  restore that they carry on (#363).
+
+         if not Init.Self_Tests.Start_Task_Holder
+           (Find_Cap        => Find_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Standard_Output => Console_Stream_Cap,
+            Create_Signal   => Rose.Init_Capabilities.Create_Signal_Cap,
+            Timer           => Init.Boot.Timer_Interface_Cap,
+            Clock           => Clock_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: hold_tasks did not start" & NL);
+         end if;
+
          --  The read-only interfaces of mem and the store, for the
          --  observe server (ADR 0054), once the holders have banks.
 
