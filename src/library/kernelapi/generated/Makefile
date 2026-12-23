@@ -57,7 +57,12 @@ COMMANDS=rose-core streams-standard_input streams-standard_output \
 SOURCES=$(IDL:%=../../../../interfaces/%.idl)
 COMMAND_SOURCES=$(COMMANDS:%=../../../../interfaces/%.idl)
 
-all: check $(IDL)
+# Every interface in the tree, including those that only programs built
+# with the userland run-time system compile, and retired ones: the table
+# of their members, for restore (ADR 0075, section 2; #2022, #2023).
+TREE_SOURCES=$(wildcard ../../../../interfaces/*.idl)
+
+all: check $(IDL) rose-interfaces-member_table.ads
 
 # Check the interfaces together before generating any of them: endpoint
 # ids, file names, missing interfaces, and .idl files that this list
@@ -80,5 +85,8 @@ rose-interfaces-%.ads: ../../../../interfaces/%.idl $(SOURCES) $(IDLE_PROGRAM)
 	$(IDLE) --target kernel -o . $<
 
 $(IDL): %: rose-interfaces-%.ads
+
+rose-interfaces-member_table.ads: $(TREE_SOURCES) $(IDLE_PROGRAM)
+	$(IDLE) --member-table -I ../../../../interfaces -o . $(TREE_SOURCES)
 
 .PHONY: all check clean

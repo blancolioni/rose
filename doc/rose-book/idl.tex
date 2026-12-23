@@ -318,10 +318,36 @@ For an interface \code{G.X}, in the group \code{G}, declared in \code{g-x.idl}, 
 \bottomrule
 \end{longtable}
 
+\subsubsection{Binding an interface's methods}
+\label{binding-methods}
+
+A client gets the capabilities of an interface's methods from the kernel, by endpoint id, without calling the server (\adr{0075}, \issue{2022}).
+
+\begin{itemize}
+\item \textbf{The server declares each interface's members.}
+Once the generated server has registered an interface's endpoints, it calls \code{Rose.Server.Declare\_Members} for the interface and for each of its ancestors.
+Each set is the interface's methods, inherited ones included, with the endpoint ids of its own package.
+\code{Declare\_Members} names a few members in each call to the kernel, three on i686 and seven on x86\_64, and declares an interface only once in a process, although the package of each interface that has it as an ancestor declares it again.
+An ancestor with a method that the server registers under another id, as when two parents declare the same method, isn't declared, so its clients ask by position.
+\item \textbf{The client binds.}
+The generated client invokes the interface capability with the \code{Bind} cap operation, through \code{Rose.System\_Calls.Bind}, naming its methods' endpoint ids, four to a call: \code{Storage.Region}, with six methods, takes two calls.
+The kernel replies with a capability for each method that the server declared, and the null capability for one it didn't.
+\item \textbf{The fallback.}
+If the first call fails with \code{Invalid\_Operation}, because the server declared nothing, as a server built before this did, or the interface capability isn't one the kernel can bind, the client asks the server for the capabilities by position, as described next.
+\item \textbf{Missing methods.}
+A method whose capability is null fails with \code{Invalid\_Operation} when it's called, and nothing is invoked.
+\code{Has\_<Method>\_Operation} says whether the server has the method.
+The IDL marks no method as required: a client that can't work without one asks.
+\item \textbf{The members table.}
+\code{idle -{}-member-table} writes \code{Rose.Interfaces.Member\_Table}, every interface in \code{interfaces/} with its members' endpoint ids, ordered by interface id.
+The build generates it with the kernel target's packages, for \code{restore} to declare the members of servers built before members were declared (\issue{2023}).
+\end{itemize}
+
 \subsubsection{Invoking an interface capability}
 \label{interface-capability-pages}
 
 Invoking an interface capability returns a capability for each method, in the order of the index constants in the interface package (\code{X\_Index}, from 0, and \code{Subprogram\_Count}).
+Generated clients do this only when binding fails (Section~\ref{binding-methods}), and servers answer it for programs built before binding (\adr{0075}, section 6).
 The request has up to three words:
 
 \begin{enumerate}
@@ -341,12 +367,14 @@ A server that answers an interface capability by hand, as the kernel does for \c
 \code{X\_Client} holds the interface capability and one capability for each method.
 
 \begin{itemize}
-\item \code{Open (Client, Interface\_Cap)} invokes the interface capability, which replies with the method capabilities, and stores them.
-An invocation carries at most \code{Rose.Invocation.Max\_Capabilities} capabilities, so \code{Open} asks for them a page at a time (see Section~\ref{interface-capability-pages}).
+\item \code{Open (Client, Interface\_Cap)} binds the method capabilities, four to a call, and stores them (Section~\ref{binding-methods}).
+If the kernel can't bind them, it asks the server for them a page at a time (see Section~\ref{interface-capability-pages}).
 \item \code{Open\_Cap\_Set} builds a client from method capabilities the caller already has.
 \item \code{Close} releases the client.
 \item Each method becomes a subprogram that takes the client as its first parameter.
 It builds an invocation on that method's capability, calls \code{Invoke\_Capability}, and records any error, which \code{Has\_Error} and \code{Get\_Last\_Error} report.
+If the server doesn't have the method, its capability is null, and the error is \code{Invalid\_Operation} without an invocation.
+\item \code{Has\_<Method>\_Operation} says whether the server has the method.
 \item \code{Get\_Interface\_Cap} and \code{Get\_<Method>\_Cap} return the stored capabilities.
 \item A function that returns a \code{String} becomes a procedure with \code{Result : out String; Last : out Natural} parameters, since a kernel-level caller has to supply the buffer.
 \end{itemize}
@@ -391,6 +419,7 @@ The kernel target is for programs that can't propagate exceptions, such as the b
 Failing by raising is for the user-mode target.
 \item \code{Create\_Server} creates the endpoints for the interface's methods and registers the handlers in a \code{Rose.Server.Server\_Context}.
 \code{Attach\_Interface} adds the interface to an existing context, and \code{Publish\_Interface} also publishes it as the server's public interface.
+Both declare the members of the interface and its ancestors (Section~\ref{binding-methods}).
 \item The \code{Instanced} parameter, described next, selects whether one set of method capabilities is shared by every client, or each resource the server manages gets its own.
 \end{itemize}
 
@@ -475,7 +504,7 @@ For an interface \code{G.X}, the user-mode target writes the same three packages
 \midrule
 \endhead
 \code{Rose.Interfaces.G.X} & The endpoint ids, constants and types, as in the kernel target, and \code{type X\_Object is limited interface}, with one abstract primitive for each subprogram, and the abstract function \code{X\_Cap}, which returns the object's capability for \code{X}. IDL parents become interface parents, so \code{File\_Object} is also a \code{Reader\_Object} and a \code{Seekable\_Object}, and has their \code{Reader\_Cap} and \code{Seekable\_Cap}. Every primitive takes \code{Item : in out X\_Object}, functions too, so that a client can get its capabilities on its first call. The package names other interfaces, and its own client, through \code{limited with} clauses, so interface packages can name each other. \\
-\code{Rose.Interfaces.G.X.Client} & \code{X\_Client}, which implements \code{X\_Object} by invoking a capability. \code{Open} records the interface capability, and the client gets the capabilities of the subprograms on its first call. \code{From\_Cap} returns a client opened from a capability, which an interface result is built from. \code{X\_Cap} is the interface capability; for each ancestor \code{A}, \code{A\_Cap} asks the server for the ancestor's interface capability the first time, as the kernel target's conversions do, and keeps it. \code{Close} is as in the kernel target, and a call that fails raises \code{Invocation\_Error}. \\
+\code{Rose.Interfaces.G.X.Client} & \code{X\_Client}, which implements \code{X\_Object} by invoking a capability. \code{Open} records the interface capability, and the client gets the capabilities of the subprograms on its first call, by binding them (Section~\ref{binding-methods}); a call to a subprogram that the server doesn't have raises \code{Invocation\_Error}, and \code{Has\_<Subprogram>\_Operation} asks first. The server declares the members on the first \code{Attach} to a context. \code{From\_Cap} returns a client opened from a capability, which an interface result is built from. \code{X\_Cap} is the interface capability; for each ancestor \code{A}, \code{A\_Cap} asks the server for the ancestor's interface capability the first time, as the kernel target's conversions do, and keeps it. \code{Close} is as in the kernel target, and a call that fails raises \code{Invocation\_Error}. \\
 \code{Rose.Interfaces.G.X.Server} & \code{type X\_Interface is limited interface and X\_Object}, for implementations in the program itself. \code{Attach (Context, Object)} registers an object of any type that implements \code{X\_Interface} with a \code{Rose.Server} context, as an instanced interface (see Section~\ref{kernel-target}), under an identifier of its own. \code{Publish} attaches the object and publishes its interface capability as the server's public interface. \code{Cap\_Of (Context, Object)} gives an attached object's capability, for its cap functions. The generated handlers look the object up in the context that received the call, and make a dispatching call to its primitive. \\
 \bottomrule
 \end{longtable}
