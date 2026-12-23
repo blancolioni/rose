@@ -359,7 +359,7 @@ The driver accepts only the card's MAC address feature.
 \item \textbf{\code{Link\_Up}} is true while the card is started: the card's link status isn't negotiated.
 \end{itemize}
 
-The card's requests come last in its list. On a machine without the card, \code{init} refuses all of them, so the caps before them keep their numbers, and the console is given in the slot where the card's \code{PCI\_Device} would have been. The driver knows that there is no card because the slot where the console would be is empty. It publishes its \code{Network\_Device} all the same, with a MAC address of 0 and no frames, as it does when the card won't start: the installer waits for the published interface, to give it to \code{net} (\issue{296}).
+On a machine without the card, \code{init} refuses the card's requests, and their slots are empty (\issue{1983}), so every cap keeps its number, the console included. The driver knows that there is no card because the call to the card's \code{PCI\_Device} fails. It publishes its \code{Network\_Device} all the same, with a MAC address of 0 and no frames, as it does when the card won't start: the installer waits for the published interface, to give it to \code{net} (\issue{296}).
 
 When it is restored, the driver maps its pages again, switches on the card's I/O space and bus mastering, and starts the card again: the card has been reset, and the DMA pages are never saved (\adr{0030}).
 
@@ -377,6 +377,7 @@ usb-uhci: controller 0 port 1: device 0627:0001 class 0 (full speed), 1 interfac
 \end{lstlisting}
 
 Offering the devices' interfaces to the processes that use them, \code{usb-hid} and \code{usb-storage}, is \issue{1779} onwards; hubs are \issue{1783}.
+Until \code{usb-hid} reads the USB keyboard, only a test install launches \code{usb-uhci}: once it takes a controller from the BIOS, a USB keyboard would stop working, and on some machines it is the only keyboard (\adr{0070}, section 6).
 
 \begin{description}
 \item[{Provides}] \code{Restorable}, and its \code{Replaceable}; nothing to other processes yet.

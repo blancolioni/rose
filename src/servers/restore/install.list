@@ -82,10 +82,11 @@ virtio_net         drivers  launch  requires_console is_command provides_network
 # Every UHCI USB controller (ADR 0070, #1778). It takes them from the
 # BIOS, which stops emulating a PS/2 keyboard for a USB keyboard, and
 # says on the console which devices it sets up. Without a controller, it
-# says so. Offering the devices to the processes that use them is #1779
-# onwards.
+# says so. Only a test install launches it until usb-hid reads the USB
+# keyboard (#1779): on a machine whose only keyboard is a USB one, the
+# keyboard would stop working (ADR 0070, section 6).
 
-usb-uhci           drivers  launch  requires_console is_command
+usb-uhci           drivers  launch  requires_console is_command test_only
 
 # The network stack (ADR 0007, #296), on the card's Network_Device. It
 # writes to the console only on a test install.
