@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""make-package-key [--test | --release] PREFIX: make a key that signs
+packages (ADR 0077, section 1), in PREFIX.key, the private key, and
+PREFIX.public, the public key that check-package and Rose trust.
+
+A test key is for builds that aren't releases, and the build makes one in
+build/package-keys the first time it needs one. A release key is kept
+off the build machines and out of the tree. Only a test key signs a -dev
+version. Neither file is written over."""
+
+import argparse
+import importlib.util
+import os
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+package_format = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(package_format)
+
+
+def main():
+    parser = argparse.ArgumentParser(
+        prog="make-package-key",
+        description="Make a key that signs packages.")
+    use = parser.add_mutually_exclusive_group(required=True)
+    use.add_argument("--test", action="store_const", dest="use",
+                     const="test", help="a key for builds that aren't "
+                     "releases")
+    use.add_argument("--release", action="store_const", dest="use",
+                     const="release", help="a key for releases")
+    parser.add_argument("prefix", help="write PREFIX.key and PREFIX.public")
+    args = parser.parse_args()
+
+    private_path = args.prefix + ".key"
+    public_path = args.prefix + ".public"
+    for path in (private_path, public_path):
+        if os.path.exists(path):
+            sys.exit("make-package-key: %s exists, and isn't written over"
+                     % path)
+
+    key = package_format.new_key(args.use)
+    directory = os.path.dirname(private_path)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    descriptor = os.open(private_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL,
+                         0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8", newline="\n") as f:
+        f.write(key.private_text())
+    with open(public_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(key.public_text())
+    print("make-package-key: %s key %s in %s and %s"
+          % (args.use, key.id.hex()[:16], private_path, public_path))
+
+
+main()

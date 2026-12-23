@@ -39,14 +39,49 @@ A package is one file, a zip archive (ADR 0074), with this tree:
 ```
 manifest              what the package is and what it installs
 bin/<command>         each command's executable
+bin/<command>.caps    and its caps file, which the installer reads
 library/...           the package's files, which become library/<package>
 signature             a signature of the manifest
 ```
 
 - **The manifest** is a text file of records (ADR 0047). It gives the package's name, as in its IDL `package` declaration (`Language.Leander`); its version (section 9); its state version (section 9); the Rose series that it was built for, the interface level of that series it needs, and the target (`i686` or `x86_64`, ADR 0069); each command, with its executable's path and the SHA-256 of the executable; the SHA-256 of each library file; and the packages that it needs, each with its major and the lowest version that it needs (section 9).
 - **The signature signs the manifest,** and the manifest gives the hash of every other entry, so one signature covers the whole package. It is ECDSA P-256 with SHA-256, so it uses the verifier that TLS needs anyway (#1860) and nothing more.
+- **The manifest is text, one entry to a line** (amended by #2071). The record files of ADR 0047 hold one record type each, and a manifest has four kinds of entry, so its records are lines of text, which `cat` shows as they are signed. The format is in the next subsection.
 - **The archive is kept, not unpacked.** The package's library directory is the archive's `library` tree, which the zip command serves read-only (ADR 0074, section 3). An update is a new archive, and an uninstall deletes one file. A packager stores files that are read often, such as Leander's `.skix` images, rather than deflating them.
 - **What a package can contain, for now:** commands and library files. A persistent process, a server that is started at install, a driver, or an interface of the package's own is not something that a package can install yet (section 11). A command that a persistent process of the base system launches, as the console launches trellis, is still a command (section 8).
+
+#### The manifest and the signature (#2071)
+
+The manifest is UTF-8, each line ended by a line feed, with its fields separated by one space and no line empty. The first seven lines are always these, in this order:
+
+```
+format 1
+package Language.Leander
+version 0.1.0
+state 0
+series 0.6
+level 553
+target i686
+```
+
+`format` is the manifest's own format, which is 1. `version` is MAJOR.MINOR.PATCH, with `-rcN` for a release candidate or `-dev` for a build that isn't a release (section 9). `state` is the state version, `series` and `level` the Rose series and its interface level (ADR 0031, section 2), and `target` is `i686` or `x86_64`. The entries follow, the commands first, then the files, then what the package needs, each kind sorted, so that one package has exactly one manifest:
+
+```
+command <name> <SHA-256 of bin/<name>> <SHA-256 of bin/<name>.caps>
+file library/<path> <SHA-256>
+needs <package> <major> <lowest version>
+```
+
+- **Hashes** are SHA-256, as 64 lower-case hexadecimal digits.
+- **A command** is a lower-case name with dashes, and its executable and caps file are always `bin/<name>` and `bin/<name>.caps`.
+- **A file's path** is below `library/`, in parts of letters, digits and `._+-`, none of them `.` or `..`.
+- **A dependency** gives a major (`1`, or `0.4` below 1.0.0) and the lowest version that the package needs, which must be in that major. A package doesn't need itself.
+- **Nothing else is in the archive.** Every entry but `manifest` and `signature` has its line, and every line has its entry.
+- **A package has a command or a file,** or there is nothing to install.
+
+The `signature` entry is 96 bytes: the key id, which is the SHA-256 of the signing key's public point as 64 bytes (x then y), then r and s of the ECDSA signature, 32 bytes each, big-endian. The key id says which trusted key to verify with, and r and s need no ASN.1 to read.
+
+A key is a test key or a release key. A build that isn't a release signs with a test key, which the build makes the first time it needs one, in `build/package-keys`. A release key is kept off the build machines and out of the tree, and doesn't sign a `-dev` version. The host tools are `scripts/make-package-key`, `scripts/make-package` and `scripts/check-package`. `make-package` signs deterministically (RFC 6979), stores the manifest and the signature, and writes the same archive for the same files, manifest and key.
 
 ### 2. A persistent `packages` server holds the right to install
 

@@ -1,0 +1,428 @@
+#!/usr/bin/env python3
+"""test-packages: test the package format's host tools (ADR 0077,
+section 1; #2071): the ECDSA that signs packages, make-package-key,
+make-package and check-package. Run it from the top of the tree; make
+test-host runs it.
+
+The ECDSA is checked against RFC 6979's P-256 vector, and against
+openssl's command where the machine has one (CI's container doesn't)."""
+
+import hashlib
+import importlib.util
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+pf = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(pf)
+
+WORK = "build/test-packages"
+failures = 0
+
+
+def check(condition, what):
+    global failures
+    if condition:
+        print("ok: " + what)
+    else:
+        failures += 1
+        print("FAIL: " + what)
+
+
+def run(*args):
+    return subprocess.run([sys.executable] + list(args),
+                          capture_output=True, text=True)
+
+
+def problems_of(path, keys):
+    return pf.check_package(path, keys)[0]
+
+
+def has_problem(problems, text):
+    return any(text in p for p in problems)
+
+
+# ----------------------------------------------------------------------
+# ECDSA
+
+def test_rfc6979():
+    # RFC 6979, appendix A.2.5: P-256, SHA-256, the message "sample".
+    private = int("C9AFA9D845BA75166B5C215767B1D6934E50C3DB36E89B127B8A62"
+                  "2B120F6721", 16)
+    point = pf.public_point(private)
+    check(point == (
+        int("60FED4BA255A9D31C961EB74C6356D68C049B8923B61FA6CE669622E60F2"
+            "9FB6", 16),
+        int("7903FE1008B8BC99A41AE9E95628BC64F2F1B20C2D7E9F5177A3C294D446"
+            "2299", 16)), "RFC 6979 A.2.5: the public key")
+    r, s = pf.sign(private, b"sample")
+    check((r, s) == (
+        int("EFD48B2AACB6A8FD1140DD9CD45E81D69D2C877B56AAF991C34D0EA84EAF"
+            "3716", 16),
+        int("F7CB1C942D657C41D436C7A1B6E29F65F3E900DBB9AFF4064DC4AB2F843A"
+            "CDA8", 16)), "RFC 6979 A.2.5: the signature of 'sample'")
+    check(pf.verify(point, b"sample", r, s), "the signature verifies")
+    check(not pf.verify(point, b"samplf", r, s),
+          "a signature of another message doesn't")
+    check(not pf.verify(point, b"sample", r, (s + 1) % pf.N),
+          "a changed s doesn't")
+    check(not pf.verify(point, b"sample", 0, s), "r = 0 doesn't")
+    check(not pf.verify(point, b"sample", r, pf.N), "s = n doesn't")
+    check(not pf.verify((point[0], (point[1] + 1) % pf.P), b"sample", r, s),
+          "a point off the curve doesn't")
+
+
+def der_integer(value):
+    data = value.to_bytes(33, "big").lstrip(b"\x00")
+    if not data or data[0] & 0x80:
+        data = b"\x00" + data
+    return b"\x02" + bytes([len(data)]) + data
+
+
+def der_signature(r, s):
+    body = der_integer(r) + der_integer(s)
+    return b"\x30" + bytes([len(body)]) + body
+
+
+def parse_der_signature(data):
+    assert data[0] == 0x30
+    values = []
+    index = 2
+    for _ in range(2):
+        assert data[index] == 0x02
+        length = data[index + 1]
+        values.append(int.from_bytes(data[index + 2:index + 2 + length],
+                                     "big"))
+        index += 2 + length
+    return values
+
+
+def pem(label, der):
+    import base64
+    text = base64.encodebytes(der).decode().replace("\n", "")
+    lines = [text[i:i + 64] for i in range(0, len(text), 64)]
+    return ("-----BEGIN %s-----\n%s\n-----END %s-----\n"
+            % (label, "\n".join(lines), label))
+
+
+def test_openssl():
+    openssl = shutil.which("openssl")
+    if openssl is None:
+        print("skipped: no openssl command to check the ECDSA against")
+        return
+    key = pf.new_key("test")
+    point = b"\x04" + pf.point_bytes(key.point)
+    # SubjectPublicKeyInfo and SEC 1 ECPrivateKey for P-256.
+    public_der = bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d0301"
+                               "07034200") + point
+    private_der = (bytes.fromhex("30770201010420")
+                   + key.private.to_bytes(32, "big")
+                   + bytes.fromhex("a00a06082a8648ce3d030107a144034200")
+                   + point)
+    public_pem = os.path.join(WORK, "openssl-public.pem")
+    private_pem = os.path.join(WORK, "openssl-private.pem")
+    message_path = os.path.join(WORK, "openssl-message")
+    signature_path = os.path.join(WORK, "openssl-signature")
+    with open(public_pem, "w") as f:
+        f.write(pem("PUBLIC KEY", public_der))
+    with open(private_pem, "w") as f:
+        f.write(pem("EC PRIVATE KEY", private_der))
+    message = b"format 1\npackage Rose.Test\n"
+    with open(message_path, "wb") as f:
+        f.write(message)
+
+    r, s = pf.sign(key.private, message)
+    with open(signature_path, "wb") as f:
+        f.write(der_signature(r, s))
+    result = subprocess.run(
+        [openssl, "dgst", "-sha256", "-verify", public_pem, "-signature",
+         signature_path, message_path], capture_output=True, text=True)
+    check(result.returncode == 0, "openssl verifies a signature made here")
+
+    os.remove(signature_path)
+    result = subprocess.run(
+        [openssl, "dgst", "-sha256", "-sign", private_pem, "-out",
+         signature_path, message_path], capture_output=True, text=True)
+    if result.returncode != 0:
+        check(False, "openssl signs: " + result.stderr.strip())
+        return
+    with open(signature_path, "rb") as f:
+        r, s = parse_der_signature(f.read())
+    check(pf.verify(key.point, message, r, s),
+          "a signature that openssl made verifies here")
+
+
+# ----------------------------------------------------------------------
+# Manifests
+
+GOOD = ("format 1\n"
+        "package Rose.Test_Tools\n"
+        "version 1.2.0\n"
+        "state 3\n"
+        "series 0.6\n"
+        "level 1400\n"
+        "target i686\n"
+        "command alpha " + "a" * 64 + " " + "b" * 64 + "\n"
+        "command beta " + "c" * 64 + " " + "d" * 64 + "\n"
+        "file library/docs/readme.txt " + "e" * 64 + "\n"
+        "file library/images/x.skix " + "f" * 64 + "\n"
+        "needs Language.Leander 0.1 0.1.2\n"
+        "needs Language.Raven 2 2.0.0-rc1\n")
+
+
+def bad(text, what):
+    manifest, problems = pf.parse_manifest(text.encode())
+    check(manifest is None and problems, "refused: " + what)
+
+
+def test_manifests():
+    manifest, problems = pf.parse_manifest(GOOD.encode())
+    check(manifest is not None and not problems, "a good manifest parses")
+    if manifest is not None:
+        check(manifest.text() == GOOD, "and gives the same text back")
+        check(manifest.needs[("Language.Leander", "0.1")] == "0.1.2",
+              "a major below 1.0.0 is 0.MINOR")
+    header = GOOD.split("\n")[:7]
+    rest = GOOD.split("\n")[7:]
+    bad(GOOD[:-1], "no line feed at the end")
+    bad(GOOD.replace("\n", "\r\n"), "carriage returns")
+    bad(GOOD.replace("version 1.2.0", "version 1.2"), "a short version")
+    bad(GOOD.replace("version 1.2.0", "version 01.2.0"),
+        "a version with a leading zero")
+    bad(GOOD.replace("state 3", "state -1"), "a negative state")
+    bad(GOOD.replace("target i686", "target arm"), "an unknown target")
+    bad(GOOD.replace("format 1", "format 2"), "another format")
+    bad(GOOD.replace("package Rose.Test_Tools", "package Rose..Test"),
+        "a bad package name")
+    bad("\n".join([header[1], header[0]] + header[2:] + rest),
+        "the header out of order")
+    bad("\n".join(header + [rest[1], rest[0]] + rest[2:]),
+        "commands out of order")
+    bad("\n".join(header + [rest[2], rest[0], rest[1]] + rest[3:]),
+        "a file before a command")
+    bad("\n".join(header + rest[:1] + rest[:1] + rest[1:]),
+        "a command twice")
+    bad(GOOD.replace("command alpha ", "command alpha  "),
+        "two spaces")
+    bad(GOOD.replace("library/docs/readme.txt", "library/../readme.txt"),
+        "a path with ..")
+    bad(GOOD.replace("library/docs/readme.txt", "bin/readme.txt"),
+        "a file outside library")
+    bad(GOOD.replace("0.1 0.1.2", "0.1 0.2.0"),
+        "a lowest version outside its major")
+    bad(GOOD.replace("Language.Leander 0.1", "Rose.Test_Tools 0.1"),
+        "a package that needs itself")
+    bad(GOOD.replace("a" * 64, "A" * 64), "a hash in upper case")
+    bad(GOOD + "extra line\n", "an unknown line")
+    bad("\n".join(header) + "\n", "a package with nothing in it")
+    check(pf.parse_version("1.0.0-dev") < pf.parse_version("1.0.0-rc1")
+          < pf.parse_version("1.0.0-rc2") < pf.parse_version("1.0.0")
+          < pf.parse_version("1.0.1"), "versions sort as ADR 0077 says")
+
+
+# ----------------------------------------------------------------------
+# Packages
+
+def make_files():
+    files = os.path.join(WORK, "files")
+    os.makedirs(os.path.join(files, "lib", "docs"))
+    for name, data in (("alpha", b"\x7fELF alpha"), ("alpha.caps", b""),
+                       ("beta", b"\x7fELF beta"), ("beta.caps", b"caps\n"),
+                       (os.path.join("lib", "docs", "readme.txt"),
+                        b"Read me.\n" * 100),
+                       (os.path.join("lib", "image.skix"), b"\0" * 5000)):
+        with open(os.path.join(files, name), "wb") as f:
+            f.write(data)
+    return files
+
+
+def make(output, key, version="1.2.0", extra=()):
+    files = os.path.join(WORK, "files")
+    return run(os.path.join(HERE, "make-package"), output,
+               "--package", "Rose.Test_Tools", "--version", version,
+               "--key", key, "--state", "3", "--target", "i686",
+               "--series", "0.6", "--level", "1400",
+               "--command", "alpha=" + os.path.join(files, "alpha"),
+               "--command", "beta=" + os.path.join(files, "beta"),
+               "--file", "docs/readme.txt="
+               + os.path.join(files, "lib", "docs", "readme.txt"),
+               "--file", "image.skix="
+               + os.path.join(files, "lib", "image.skix"),
+               "--needs", "Language.Leander:0.1:0.1.0",
+               "--store", "library/*.skix", *extra)
+
+
+def rewrite(source, target, change):
+    """Copy the archive SOURCE to TARGET, with CHANGE applied to the
+    dictionary of its entries' bytes, in their order."""
+    with zipfile.ZipFile(source) as archive:
+        entries = [(info, archive.read(info.filename))
+                   for info in archive.infolist()]
+    table = {info.filename: data for info, data in entries}
+    change(table)
+    with zipfile.ZipFile(target, "w") as archive:
+        done = set()
+        for info, _ in entries:
+            if info.filename in table:
+                archive.writestr(info, table[info.filename])
+                done.add(info.filename)
+        for name in table:
+            if name not in done:
+                archive.writestr(name, table[name])
+
+
+def test_packages():
+    keys = os.path.join(WORK, "keys")
+    result = run(os.path.join(HERE, "make-package-key"), "--test",
+                 os.path.join(keys, "test"))
+    check(result.returncode == 0, "make-package-key makes a test key")
+    result = run(os.path.join(HERE, "make-package-key"), "--test",
+                 os.path.join(keys, "test"))
+    check(result.returncode != 0, "and won't write over it")
+    check(run(os.path.join(HERE, "make-package-key"), "--release",
+              os.path.join(keys, "release")).returncode == 0,
+          "make-package-key makes a release key")
+    check(run(os.path.join(HERE, "make-package-key"), "--test",
+              os.path.join(keys, "other")).returncode == 0,
+          "and another test key")
+    test_key = os.path.join(keys, "test.key")
+    test_public = pf.read_key(os.path.join(keys, "test.public"))
+    release_key = os.path.join(keys, "release.key")
+    release_public = pf.read_key(os.path.join(keys, "release.public"))
+    other_public = pf.read_key(os.path.join(keys, "other.public"))
+    check(os.stat(test_key).st_mode & 0o077 == 0,
+          "a private key file is for its owner alone")
+
+    make_files()
+    out = os.path.join(WORK, "out")
+    package = os.path.join(out, "rose-test-tools-1.2.0.zip")
+    result = make(package, test_key)
+    check(result.returncode == 0, "make-package makes a package"
+          + ("" if result.returncode == 0 else ": " + result.stderr))
+    if result.returncode != 0:
+        return
+    with open(package, "rb") as f:
+        first = f.read()
+    check(make(package, test_key).returncode == 0, "and makes it again")
+    with open(package, "rb") as f:
+        check(f.read() == first, "the same archive both times")
+
+    with zipfile.ZipFile(package) as archive:
+        names = archive.namelist()
+        check(names == ["manifest", "bin/alpha", "bin/alpha.caps",
+                        "bin/beta", "bin/beta.caps",
+                        "library/docs/readme.txt", "library/image.skix",
+                        "signature"],
+              "the manifest first, the signature last, the rest sorted")
+        kinds = {i.filename: i.compress_type for i in archive.infolist()}
+        check(kinds["library/image.skix"] == zipfile.ZIP_STORED
+              and kinds["manifest"] == zipfile.ZIP_STORED,
+              "--store stores, as it does the manifest")
+        check(kinds["library/docs/readme.txt"] == zipfile.ZIP_DEFLATED,
+              "and the rest are deflated")
+        manifest = archive.read("manifest").decode()
+        check("needs Language.Leander 0.1 0.1.0\n" in manifest
+              and "level 1400\n" in manifest,
+              "the manifest has what make-package was given")
+        check(hashlib.sha256(archive.read("bin/beta.caps")).hexdigest()
+              in manifest, "and the caps files' hashes")
+
+    check(problems_of(package, [test_public]) == [],
+          "check-package passes it")
+    result = run(os.path.join(HERE, "check-package"), "--key",
+                 os.path.join(keys, "test.public"), package)
+    check(result.returncode == 0 and ": ok: " in result.stdout,
+          "and so does the command")
+    check(has_problem(problems_of(package, [other_public]),
+                      "isn't trusted"), "refused: another key")
+    check(problems_of(package, [other_public, test_public]) == [],
+          "any trusted key will do")
+
+    def tampered(name, change):
+        path = os.path.join(out, name)
+        rewrite(package, path, change)
+        return problems_of(path, [test_public])
+
+    def flip(table, name, index=0):
+        data = bytearray(table[name])
+        data[index] ^= 1
+        table[name] = bytes(data)
+
+    check(has_problem(tampered("a.zip", lambda t: flip(
+        t, "library/docs/readme.txt")), "doesn't match its hash"),
+        "refused: a changed library file")
+    check(has_problem(tampered("b.zip", lambda t: flip(t, "bin/alpha")),
+                      "doesn't match its hash"),
+          "refused: a changed executable")
+    check(has_problem(tampered("c.zip", lambda t: t.update(
+        manifest=t["manifest"].replace(b"state 3", b"state 4"))),
+        "doesn't verify"), "refused: a changed manifest")
+    check(has_problem(tampered("d.zip", lambda t: flip(t, "signature", 40)),
+                      "doesn't verify"), "refused: a changed signature")
+    check(has_problem(tampered("e.zip", lambda t: t.update(
+        signature=t["signature"][:95])), "not 96"),
+        "refused: a short signature")
+    check(has_problem(tampered("f.zip", lambda t: t.pop("signature")),
+                      "no signature"), "refused: no signature")
+    check(has_problem(tampered("g.zip", lambda t: t.update(
+        {"library/extra.txt": b"extra"})), "isn't in the manifest"),
+        "refused: an entry the manifest doesn't list")
+    check(has_problem(tampered("h.zip", lambda t: t.pop("bin/beta.caps")),
+                      "doesn't have"),
+          "refused: an entry that the manifest lists is missing")
+    with open(os.path.join(out, "i.zip"), "wb") as f:
+        f.write(b"not a zip archive")
+    check(has_problem(problems_of(os.path.join(out, "i.zip"),
+                                  [test_public]), "not a zip"),
+          "refused: a file that isn't a zip archive")
+
+    result = make(os.path.join(out, "rose-test-tools-1.2.0-dev.zip"),
+                  release_key, version="1.2.0-dev")
+    check(result.returncode != 0 and "test key" in result.stderr,
+          "make-package won't sign a -dev version with a release key")
+    dev = os.path.join(out, "rose-test-tools-1.2.0-dev.zip")
+    check(make(dev, test_key, version="1.2.0-dev").returncode == 0,
+          "but a test key signs one")
+    release = os.path.join(out, "rose-test-tools-1.2.0.zip")
+    check(make(release, release_key).returncode == 0
+          and problems_of(release, [release_public]) == [],
+          "a release key signs a release")
+    result = make(os.path.join(out, "wrong-name.zip"), test_key)
+    check(result.returncode != 0 and "rose-test-tools-1.2.0.zip"
+          in result.stderr, "make-package refuses a name that isn't the "
+          "package's")
+    result = make(package, os.path.join(keys, "test.public"))
+    check(result.returncode != 0 and "public key" in result.stderr,
+          "make-package won't sign with a public key")
+    result = make(package, test_key,
+                  extra=("--needs", "Rose.Test_Tools:1:1.0.0"))
+    check(result.returncode != 0, "make-package refuses a package that "
+          "needs itself")
+
+
+def main():
+    if not os.path.isfile("scripts/package-format.py"):
+        sys.exit("test-packages: run it from the top of the tree")
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(WORK)
+    test_rfc6979()
+    test_openssl()
+    test_manifests()
+    test_packages()
+    if failures:
+        print("test-packages: %d failed; the files are in %s"
+              % (failures, WORK))
+        sys.exit(1)
+    shutil.rmtree(WORK)
+    print("test-packages: all passed")
+
+
+main()
