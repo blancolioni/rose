@@ -1,6 +1,6 @@
 # 75. Binding an interface's operations by endpoint id
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-22
 - **Amends:** [ADR 0031](0031-updating-an-installation.md), sections 2 and 7 (what a release may add, and the bridge)
 - **Related:** #1982 (this decision), #1984 (`Get_Pages` folds into `Get`, and positions are checked), #1953 (the bridge from 0.5.N), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
@@ -32,9 +32,9 @@ The same break happens within a series. ADR 0031 section 2 lets a release add op
 
 ### 1. A client binds operations by endpoint id, and the kernel answers
 
-**Binding** turns an interface cap into caps for some of its operations, named by endpoint id. It is a kernel operation on the meta cap, not a call to the server:
+**Binding** turns an interface cap into caps for some of its operations, named by endpoint id. The client asks the kernel through the interface cap itself, and the server isn't called:
 
-- **The request** sends the interface cap and up to four endpoint ids (two words each, eight words in all).
+- **The request** invokes the interface cap with the Bind cap operation (below), with up to four endpoint ids in its data words. An id takes two words on i686 and one on x86_64, so four fit on both.
 - **The reply** has a cap for each id, in the same order, or the null cap for an id that the interface doesn't have.
 - **The kernel checks membership** (section 2): it makes a cap only for an endpoint that the server declared part of that interface. Nothing else can be reached from an interface cap.
 - **The server isn't involved.** Binding doesn't switch to the server, so it costs a system call, not a round trip, and works while the server is busy or blocked.
@@ -45,17 +45,28 @@ A bound cap names the same server process, the operation's endpoint index in tha
 - **The derivation record** is the interface cap's own (ADR 0001, section 1). Rescinding the grant that gave the interface cap also revokes every cap bound from it, and binding spends no records.
 - **The rescinded count** is the operation endpoint's current count, so rescinding the server's own endpoint cap still revokes every copy, as now.
 
+**The cap operation.** Bits 14 and 15 of the invocation's control word are the `Delete` and `Next_Slot` flags (#1022, #1038). Each asks the kernel to do something with the invoked cap number instead of invoking it, and nothing sets both, so the two bits are one field with four values: 0 invokes the cap, 1 is `Delete`, 2 is `Next_Slot`, and 3, unused until now, is `Bind`. `Rose.Invocation` describes the two bits as that field. The flags keep their names and bit positions, so `src/asm/ARCH/mp.s` and every program built before this ADR are unchanged. Binding needs no cap of its own: the interface cap is the right to bind, as it is the right to call its operations, and every client already holds it. A client built before this ADR never sends `Bind`.
+
+The kernel answers `Bind` on an endpoint cap, and on the caps of interfaces that it serves itself (section 2). On an endpoint cap whose endpoint has no member set, and on any other cap, it fails the call with `Invalid_Operation`, and the client falls back to the request by position (section 3). The server never sees a `Bind`, so a server built before this ADR needs nothing to refuse it.
+
 ### 2. A server declares each interface's members when it registers them
 
 The kernel's table of a process's endpoints gets, for each interface endpoint, the set of endpoints that belong to it. With at most 128 endpoints a process, the set is a 128-bit mask over the process's endpoint indices: 16 bytes for each entry. An operation is in the set of every interface that has it, so an inherited operation is in the parent's set and the child's.
 
-`Rose.Server` already registers all of an interface's endpoints together, when it attaches the first object of that interface. The generated code then names the interface's members, inherited ones included, in the same step, through a new operation on the cap that creates endpoints. A member registered later, such as an operation that a new version adds (ADR 0032, section 6), is added to the set when it is registered.
+**Where the sets are kept.** The sets of all 128 endpoints take 2 KiB, which is more than is left of the page that holds a process's record in a checkpoint: with 128 endpoints and 32 shared slots the record is about 3,860 bytes on x86_64 (`Rose.Checkpoints.Process_Record_Bytes`). So the sets go on a page of their own:
 
-A server can only declare its own endpoints, and only into its own interfaces. The set is in the kernel's tables, so it is saved and restored with the endpoint table, and moves with it when ADR 0032's swap gives a new version the old version's table. The new version can add members, never remove them.
+- **In the kernel**, a process gets a member page from the kernel heap when it first declares members. A process that serves no interface has none.
+- **In a checkpoint**, the member page follows the process's capability pages, after its open-call page if it has one. A count in the record, which was reserved space before, says whether it is there, as `Open_Call_Page_Count` does for the open-call page (#1068). This is kernel table version 19.
+
+**Declaring members** is a new meta operation, `Declare_Members`. Its data words are the interface's endpoint id followed by member endpoint ids, as many as the eight words hold: three on i686, seven on x86_64. The caller must have registered every endpoint it names, and the interface's endpoint must be one of its own, or the call fails with `Invalid_Endpoint` and declares nothing. Naming a member twice does no harm. Its cap goes wherever the `Create_Endpoint` cap goes: the `system: create-endpoint` role grants both, and init's fixed lists give both to each boot module. So no program needs a new role, and a program that can register endpoints can always declare them. It isn't a field of `Create_Endpoint`, because an inherited operation belongs to several interfaces: a field would mean a second create of the same endpoint for each further interface, and a cap made by each create that the caller then deletes.
+
+`Rose.Server` already registers all of an interface's endpoints together, when it attaches the first object of that interface. The generated code then declares the interface's members, inherited ones included, in the same step. A member registered later, such as an operation that a new version adds (ADR 0032, section 6), is declared when it is registered.
+
+A server can only declare its own endpoints, and only into its own interfaces. The sets are in the kernel's tables, so they are saved and restored with the endpoint table, and move with it when ADR 0032's swap gives a new version the old version's table. The new version can add members, never remove them.
 
 **Kernel interfaces.** For caps that the kernel serves itself, such as `Processes.Kernel_Process`, the kernel binds from its own fixed tables, as its positional handler does today.
 
-**Servers built before this ADR.** Membership is a fact about the IDL, not about a server: an interface's endpoint id and its operations' ids are hashes of their names, the same in every build. So the build generates a table of every interface in the tree, retired ones included, with its members' ids, and `restore` uses it. For each interface endpoint of a restored process that declared no members, it declares the members that the table lists and the process has registered. A 0.5.N server that the update doesn't replace, such as `exec`, can then be bound like a new one. The only servers that can't be bound are those whose interfaces aren't in the tree: programs with their own IDL, built before this ADR.
+**Servers built before this ADR.** Membership is a fact about the IDL, not about a server: an interface's endpoint id and its operations' ids are hashes of their names, the same in every build. So the build generates a table of every interface in the tree, retired ones included, with its members' ids, and `restore` uses it. `restore` already reads each process's record and sends it to the kernel to recreate the process. For a record of a version before 19, which has no member page, it builds one from the table and sends it with the record: each interface endpoint the process has registered gets the members that the table lists and the process has registered. So `restore` declares nothing through a call of its own. A 0.5.N server that the update doesn't replace, such as `exec`, can then be bound like a new one. The only servers that can't be bound are those whose interfaces aren't in the tree: programs with their own IDL, built before this ADR.
 
 ### 3. The generated client binds, and calls nothing it lacks
 
@@ -63,6 +74,7 @@ The generated `Open` binds every operation of the interface, inherited ones incl
 
 - **An operation the server lacks** gets the null cap. The generated stub for it fails the call with `Invalid_Operation` without invoking the cap, and the client has a generated function to ask whether the operation is there. So a newer client works with an older server, and finds out which operations it can't use when it opens the interface, not when it calls one.
 - **An interface cap the kernel can't bind,** because nothing declared its members (section 2), makes `Open` fall back to today's request by position.
+- **The IDL marks no operation as required.** `Open` succeeds whatever the server lacks. Whether a client can do without an operation is a fact about the client, not the interface, and the same interface has clients that need different parts of it. A client that can't work without an operation asks for it with the generated function after `Open`. One that just calls it gets `Invalid_Operation` raised, as any failing operation is (idle#60).
 
 Servers keep answering the positional request, because programs built before this ADR still send it (section 6).
 
@@ -97,21 +109,23 @@ So:
 - **One implementation.** Binding is in the kernel, and declaring members is in generated code, so no server writes its own interface handler any more, and a hand-written one can't get positions wrong.
 - **Opening is cheaper.** An interface of n operations takes ⌈n/4⌉ system calls instead of ⌈n/4⌉ round trips to its server.
 - **Servers keep fewer caps.** The kernel makes bound caps, so a server needn't keep a cap for each endpoint and identifier (`Rose.Server.Set_Instance_Cap`) to hand out. Whether it still keeps them, for `Remove_Instance`, is for the implementation.
-- **The kernel's tables grow.** 16 bytes an endpoint, about 2 KiB for a process with every endpoint registered, and the kernel's table version goes to 18. `restore` reads 0.5.N's version 16 and 0.6's version 17, which have no members, and declares them from the tree's table (section 2).
+- **The kernel's tables grow.** A process that serves interfaces has one more page in the kernel heap and in each checkpoint, and the kernel's table version goes to 19. `restore` reads 0.5.N's version 16 and 0.6's development versions 17 and 18, which have no member pages, and builds them from the tree's table (section 2).
+- **No new cap for clients.** Binding is an operation on the interface cap, through a value of the cap-operation field that nothing used, so the invocation ABI and every older program are unchanged. The field then has all four of its values in use: a later operation of the same kind needs a new design for it.
 - **Revocation follows the interface cap.** A bound cap shares the interface cap's derivation record, which is what a holder would expect, and costs nothing.
-- **Positions stay for a long time.** Section 5 applies until no process built before 0.6 can be running (section 6), so for longer than one series: a release can't add an operation to an interface with children. A mechanical check, which lists each interface's operations by position and fails if one changes (like `interfaces/record-fields.txt`), would enforce it. That check is left to an issue.
+- **Positions stay for a long time.** Section 5 applies until no process built before 0.6 can be running (section 6), so for longer than one series: a release can't add an operation to an interface with children. `scripts/check-interface-positions` enforces it in every build (#1984).
 
 ## Alternatives considered
 
 - **The server answers binding requests** in `Rose.Server`, at a reserved endpoint that every server process has. No kernel change, and the server can refuse an identifier it doesn't own. But each bind is a round trip, at three ids a call (the eight words carry a selector as well), a busy server delays every client that opens one of its interfaces, and every server has to get it right. A hand-written server that answers by hand is the kind of copy that broke here.
 - **A per-interface binding request generated by idle** (the first plan for #1982): the generated server handler accepts endpoint ids as well as positions. It fixes new clients the same way, but it is written once for each interface and once more for each hand-written server and the kernel, which is the duplication that lets one of them get positions wrong.
 - **Keeping positions stable instead** (a frozen position list per interface, new operations always appended at the end of each list, inherited ones included). It works for old and new clients alike and needs no kernel change, but it keeps the protocol positional for good, and every interface carries a history of its declarations.
+- **Binding on a new meta cap,** as this ADR first said. The kernel path is the same, but the meta cap is a cap like any other: every program that opens an interface would have to be given it, by a role in its signature or in init's fixed lists, and a program built without it could only open by position.
+- **A new invocation flag for `Bind`.** The flags fill bits 0 to 16, and the counts and `Error` the rest of the control word (#994), so a new flag moves them. That changes `mp.s` and the record that every program built before it sends.
+- **A reserved first data word** on an interface cap, which the kernel answers itself when the endpoint has members. It needs no new cap, but it is a convention inside the server's own protocol, and it takes a word from the request: three ids a call on i686, not four.
 - **A version handshake:** the client sends its interface's version, and the server answers as that version did. It needs every server to keep every older layout, or adapters for them, which is far more than a set of endpoint ids. Endpoint ids already identify each operation exactly.
 
 ## Open questions
 
-- **The call's shape.** Whether declaring members is a new operation on the cap that creates endpoints, or a field of creating one, and the meta endpoint's number.
-- **Required operations.** Whether the IDL should mark operations that a client can't do without, so that `Open` fails at once when one is missing, rather than each client checking.
 - **Per-object revocation.** Whether servers that drop an object's caps through `Remove_Instance` need anything more once the kernel makes bound caps for them.
 - **Programs with their own IDL.** Whether their builds should put their interfaces in a table that `restore` can read too, so that old ones can be bound as the tree's are.
 - **Making `exec` and the registry replaceable,** which ends the positional request sooner (section 6). That has its own costs, and is for another issue.
@@ -119,8 +133,8 @@ So:
 ## Steps
 
 1. #1984: `Get_Pages` folds into `Get`, so that `Storage.Region` has 0.5's positions again, and the build checks every position against the release that the series updates from (section 5).
-2. Kernel: the member sets in the endpoint table, the operation that declares them, binding on the meta cap, and kernel table version 18, with `restore` reading 16 and 17.
-3. idle: generated servers declare each interface's members when they register its endpoints; generated clients bind, with the positional fallback, and a function to ask whether an operation is there. The table of every interface's members for `restore`.
-4. `restore`: declares members for restored processes from that table (section 2).
+2. #2021, kernel: member pages, `Declare_Members` and its cap beside `Create_Endpoint`'s, `Bind` as the fourth value of the cap-operation field, binding for the interfaces the kernel serves, and kernel table version 19 with the member page in checkpoints. `restore` reads versions 16 to 18 as before, with no member pages.
+3. #2022, idle: generated servers declare each interface's members when they register its endpoints; generated clients bind, with the positional fallback, and a function to ask whether an operation is there. The table of every interface's members for `restore`.
+4. #2023, `restore`: builds member pages for records before version 19 from that table (section 2).
 5. The fixture tests run against the bridge release's fixture on every build (section 7), with #1953.
 6. ADR 0031 sections 2 and 7 amended, as this ADR says, and the book's chapter on interfaces.
