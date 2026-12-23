@@ -88,6 +88,12 @@ virtio_net         drivers  launch  requires_console is_command provides_network
 
 usb-uhci           drivers  launch  requires_console is_command test_only
 
+# A test driver for PCI memory BARs (#1776): it maps the registers of the
+# test machine's OHCI controller, which init grants uncached, reads the
+# controller's revision and ends. Only a test install launches it.
+
+mmio_probe         drivers  launch  requires_console test_only
+
 # The network stack (ADR 0007, #296), on the card's Network_Device. It
 # writes to the console only on a test install.
 

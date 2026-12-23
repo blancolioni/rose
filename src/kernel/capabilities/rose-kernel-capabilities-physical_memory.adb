@@ -189,9 +189,19 @@ package body Rose.Kernel.Capabilities.Physical_Memory is
                             Cap.Header.Endpoint = Device_Identity_Range;
                First   : constant Word := Params.Data (0);
                Count   : constant Word := Params.Data (1);
+               Flags   : constant Word :=
+                           (if Params.Control.Flags (Send_Words)
+                              and then Params.Control.Last_Sent_Word = 2
+                            then Params.Data (2)
+                            else 0);
+               Uncached : constant Boolean :=
+                            Flags = Rose.Init_Capabilities
+                                      .Device_Range_Uncached;
                Valid   : Boolean :=
                            Params.Control.Flags (Send_Words)
-                           and then Params.Control.Last_Sent_Word = 1
+                           and then Params.Control.Last_Sent_Word in 1 .. 2
+                           and then (Flags = 0 or else Uncached)
+                           and then not (Identity and then Uncached)
                            and then Count in
                              1 .. Pages.Max_Device_Range_Pages
                            and then First <= Rose.Limits.Max_Physical_Pages
@@ -234,6 +244,8 @@ package body Rose.Kernel.Capabilities.Physical_Memory is
                               Endpoint =>
                                 (if Identity
                                  then Pages.Identity_Map_Range
+                                 elsif Uncached
+                                 then Pages.Map_Uncached_Device_Range
                                  else Pages.Map_Device_Range),
                               others   => <>),
                            Payload =>

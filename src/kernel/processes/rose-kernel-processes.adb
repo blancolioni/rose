@@ -3171,7 +3171,8 @@ package body Rose.Kernel.Processes is
       Executable    : Boolean;
       User          : Boolean;
       Managed       : Boolean := False;
-      Write_Tracked : Boolean := False)
+      Write_Tracked : Boolean := False;
+      Cache_Disable : Boolean := False)
    is
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
       Directory : constant Physical_Page_Address :=
@@ -3194,7 +3195,8 @@ package body Rose.Kernel.Processes is
          Executable     => Executable,
          User           => User,
          Managed        => Managed,
-         Write_Tracked  => Write_Tracked);
+         Write_Tracked  => Write_Tracked,
+         Cache_Disable  => Cache_Disable);
    end Map_Page;
 
    --------------------------

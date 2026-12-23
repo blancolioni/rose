@@ -18,7 +18,9 @@ package Rose.Kernel.Capabilities.Physical_Memory is
    --  Only init's Device_Ranges_Cap has this endpoint.  Data words 0 and
    --  1 are the first physical page and the number of pages.  It replies
    --  with a cap that maps them together in the device window (#582),
-   --  unless a page is RAM.
+   --  unless a page is RAM.  Data word 2, if it is sent, holds flags:
+   --  Rose.Init_Capabilities.Device_Range_Uncached makes the cap map the
+   --  pages uncached (#1776).
 
    Device_Identity_Range : constant Rose.Objects.Endpoint_Index :=
                              Rose.Init_Capabilities

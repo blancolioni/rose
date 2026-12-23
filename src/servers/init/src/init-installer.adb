@@ -361,6 +361,9 @@ package body Init.Installer is
             elsif N = "pci-interrupt" and then Count = 0 and then Have_PCI
             then
                Cap := Init.Grants.PCI_Interrupt (Owner, PCI_Client);
+            elsif N = "pci-memory" and then Count = 1 and then Have_PCI
+            then
+               Cap := Init.Grants.PCI_Memory (Owner, PCI_Client, Values (1));
             elsif N = "pci-port-in-8" and then Count = 1 and then Have_PCI
             then
                Cap := PCI_Port (Init_Caps.Port_In_Range_Endpoint,

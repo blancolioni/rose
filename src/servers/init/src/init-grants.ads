@@ -93,6 +93,18 @@ package Init.Grants is
    --  have the same vector, if they too got it with PCI_Interrupt; never
    --  one that Interrupt gave (#1965).
 
+   function PCI_Memory
+     (Owner  : Owner_Id;
+      Device : Rose.Interfaces.Devices.Pci_Device.Client.Pci_Device_Client;
+      BAR    : Rose.Words.Word)
+      return Rose.Capabilities.Capability;
+   --  A cap that maps the pages of Device's memory BAR uncached in the
+   --  device window, as Framebuffer's maps the framebuffer (#1776), or
+   --  the null cap if BAR isn't a memory BAR below 4 GB, another owner
+   --  has any of its pages, or the kernel refuses. A BAR smaller than a
+   --  page gives the page that holds it, so the driver adds the BAR's
+   --  offset in its page, which Get_BAR gives it too.
+
    function PCI_Bus_Ports
      (Owner    : Owner_Id;
       Bus      : Rose.Capabilities.Capability;

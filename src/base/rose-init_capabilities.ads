@@ -140,6 +140,10 @@ package Rose.Init_Capabilities is
    Device_Range_Endpoint     : constant := 5;
    Device_Identity_Range_Endpoint : constant := 6;
 
+   Device_Range_Uncached     : constant := 1;
+   --  The flag in data word 2 of a call to Device_Ranges_Cap that makes
+   --  the range uncached, for a PCI device's memory BAR (#1776)
+
    Port_Out_Endpoint       : constant := 1;
    Port_In_Endpoint        : constant := 2;
    Port_Out_Range_Endpoint : constant := 3;

@@ -54,7 +54,8 @@ package Rose.Kernel.Page_Table is
       Executable     : Boolean;
       User           : Boolean;
       Managed        : Boolean := False;
-      Write_Tracked  : Boolean := False);
+      Write_Tracked  : Boolean := False;
+      Cache_Disable  : Boolean := False);
    --  Managed is true for a page the memory server maps.  Only those are
    --  part of a checkpoint, so Disable_Page_Writes leaves every other
    --  page writable: device pages such as the VGA text page, and shared
@@ -64,6 +65,10 @@ package Rose.Kernel.Page_Table is
    --  the memory server maps read-only to see its first write. During a
    --  checkpoint, the kernel makes it writable itself (ADR 0030, section
    --  3).
+   --
+   --  Cache_Disable maps the page uncached, with both PCD and PWT, for a
+   --  device's registers in memory space (#1776): a read must reach the
+   --  device every time, and a write must reach it at once, in order.
 
    procedure Unmap_Page
      (Directory_Page : Rose.Addresses.Physical_Page_Address;
