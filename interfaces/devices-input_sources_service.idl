@@ -1,0 +1,5 @@
+role Devices.Input_Sources_Service : Devices.Input_Sources;
+--  input's Input_Sources (ADR 0070 section 7, #1779), where a process
+--  adds its keyboards and mice as sources. usb-hid has it: the install
+--  gives it in usb-hid's launch call (requires_input_sources). Petal
+--  gives none, and a command must work without it.

@@ -363,37 +363,94 @@ if [ "$NETWORK_CARD" = virtio ]; then
     [ "$(grep -c "usb-uhci: controller . port .: device" "$CONSOLE")" -eq 3 ] \
         || fail "usb-uhci did not find its three devices again after the restore"
 
-    # The interfaces that usb_probe held before the restore are gone,
-    # and their caps rescinded: a call through each fails. usb offers it
-    # the three found again (#1778, #2012).
+    # The interfaces that usb-hid and usb_probe held before the restore
+    # are gone, and their caps rescinded. usb-hid releases the keyboard's
+    # and the mouse's sources in input, so no key or button is held, and
+    # adds the two that usb offers it again as new sources (ADR 0070,
+    # section 5, #1779). usb_probe finds that a call through the stick's
+    # old cap fails, and reads the stick again (#1778, #2012).
     wait_for_console "usb_probe: stick: INQUIRY: .*: ok" 60 \
         || fail "usb_probe did not read the USB stick again after the restore"
-    wait_for_console "usb_probe: keyboard: 3 reports: ok" 30 \
-        || fail "usb_probe had no reports from the USB keyboard after the restore"
-    grep "usb_probe:" "$CONSOLE"
-    for device in keyboard mouse stick; do
-        grep -q "usb_probe: $device: a call through its old cap fails: ok" \
-            "$CONSOLE" \
-            || fail "the $device's old cap still worked after the restore"
+    for device in keyboard mouse; do
+        wait_for_console "usb-hid: $device 0627:0001: gone: its input source released" 30 \
+            || fail "usb-hid did not release the $device's old source after the restore"
+        wait_for_console "usb-hid: $device 0627:0001: an input source, polling endpoint 8.: ok" 30 \
+            || fail "usb-hid did not take the $device again after the restore"
     done
+    grep "usb-hid:\|usb_probe:" "$CONSOLE"
+    grep -q "usb_probe: stick: a call through its old cap fails: ok" \
+        "$CONSOLE" || fail "the stick's old cap still worked after the restore"
 
     # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
-    # which rescinds the cap, and tells usb, which signals usb_probe.
-    # Plugged in again, it is set up again and offered again (#1778).
+    # which rescinds the cap, and tells usb, which signals usb-hid, which
+    # releases the mouse's source in input. Plugged in again, it is set
+    # up again, offered again, and added as a new source (#1778, #1779).
     mark=$(wc -l < "$CONSOLE")
     monitor "device_del usbmouse"
     wait_for_console "usb-uhci: controller 0 port 2: device unplugged" 30 \
         "$mark" || fail "usb-uhci did not see the USB mouse unplugged"
-    wait_for_console "usb_probe: mouse: a call through its old cap fails: ok" \
-        30 "$mark" || fail "the unplugged mouse's cap still worked"
-    console_since "$mark" | grep "usb\(-uhci\|_probe\)\?:"
+    wait_for_console "usb-hid: mouse 0627:0001: .*: its input source released" \
+        30 "$mark" || fail "usb-hid did not release the unplugged mouse's source"
+    console_since "$mark" | grep "usb\(-uhci\|-hid\)\?:"
     console_since "$mark" | grep -q "usb: controller 1 interface .*: removed, and handler . signalled" \
-        || fail "usb did not signal usb_probe that the mouse had gone"
+        || fail "usb did not signal usb-hid that the mouse had gone"
     mark=$(wc -l < "$CONSOLE")
     monitor "device_add usb-mouse,bus=uhci0.0,port=2,id=usbmouse"
-    wait_for_console "usb_probe: mouse: .* 0627:0001: ok" 30 "$mark" \
-        || fail "the USB mouse was not offered again once plugged in"
-    console_since "$mark" | grep "usb\(-uhci\|_probe\)\?:"
+    wait_for_console "usb-hid: mouse 0627:0001: an input source, polling endpoint 8.: ok" \
+        30 "$mark" || fail "the USB mouse was not added again once plugged in"
+    console_since "$mark" | grep "usb\(-uhci\|-hid\)\?:"
+
+    # The USB mouse, through QMP: QEMU gives the mouse's events to the
+    # USB mouse once usb-hid polls it. With self-tests, usb-hid says what
+    # a mouse's first reports hold, as it sends them to its source: the
+    # movement, then the left button down and up (#1779). In text mode
+    # nothing listens to input's pointer; test-screen moves the USB mouse
+    # through input to the screen.
+    echo "Moving the USB mouse"
+    mark=$(console_mark)
+    usb_input --move 10 20
+    usb_input --button left down
+    usb_input --button left up
+    for report in "10 20 0 0" "0 0 0 1" "0 0 0 0"; do
+        wait_for_console "usb-hid: mouse 0627:0001: report $report" 30 \
+            "$mark" || {
+            console_since "$mark" | grep "usb-hid:"
+            fail "usb-hid did not send the USB mouse's report $report"
+        }
+    done
+    console_since "$mark" | grep "usb-hid:"
+
+    # Typing on the USB keyboard, through QMP's input-send-event to the
+    # console vga, which QEMU gives the USB keyboard alone: it is bound
+    # to vga, and the PS/2 keyboard to no console (start_qemu). usb-hid
+    # says when a keyboard's first key comes, with self-tests, so the
+    # line went through usb-hid, the layout and input to the console
+    # (#1779).
+    echo "Typing on the USB keyboard"
+    mark=$(console_mark)
+    usb_input --type "echo usb typed
+"
+    wait_for_console "usb-hid: keyboard 0627:0001: a key: ok" 30 "$mark" \
+        || fail "usb-hid did not read the USB keyboard's keys"
+    wait_for_console "^usb typed" 30 "$mark" \
+        || fail "the line typed on the USB keyboard did not run"
+
+    # A key held down repeats (#1779): usb-hid repeats it after 500 ms,
+    # then every 92 ms, until it is let go, so z held for a second and a
+    # half gives about a dozen.
+    echo "Holding a key down on the USB keyboard"
+    mark=$(console_mark)
+    usb_input --type "echo r"
+    usb_input --hold z 1.5
+    usb_input --type "
+"
+    wait_for_console "^rz" 30 "$mark" \
+        || fail "the line with the key held down did not run"
+    repeated=$(console_since "$mark" | tr -d '\r' | grep "^rz" | tail -1)
+    echo "Held: $repeated"
+    zs=$(( ${#repeated} - 1 ))
+    [ "$zs" -ge 5 ] && [ "$zs" -le 30 ] \
+        || fail "a key held for 1.5 seconds gave $zs, not about a dozen"
 fi
 
 # The checks that don't test the keyboard are not typed (#1642). They

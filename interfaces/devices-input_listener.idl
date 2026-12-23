@@ -1,0 +1,17 @@
+--  One of input's sources (Devices.Input_Sources, ADR 0070 section 7,
+--  #1779): a keyboard, a mouse, or both. The source sends its keys,
+--  each with its modifiers in one word (Rose.Keys.Pack), with On_Event,
+--  and its movement and buttons with On_Pointer, as its own layout and
+--  state make them: modifiers are the source's, so Shift held on one
+--  keyboard doesn't change the keys of another.
+--
+--  input passes on the buttons that are down on any source: the Buttons
+--  that it gives its own listener are those of every source together.
+--  Release ends the source and lets go of its buttons, so that a mouse
+--  unplugged with a button down doesn't leave it down. After Release,
+--  every call through the cap fails.
+
+interface Devices.Input_Listener
+  : Devices.Event_Listener, Devices.Pointer_Listener, Common.Resource
+is
+end Devices.Input_Listener;

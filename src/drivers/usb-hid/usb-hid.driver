@@ -1,0 +1,9 @@
+create-endpoint
+create-signal                  # offers, reports, repeats and its own work
+timer                          # Set_Timer, to repeat a key held down
+get-ticks                      # the kernel's tick count, for the repeats
+boot-tag           1           # the kernel's command line, for self-tests
+# The installer gives the console and usb's registry after these caps
+# (requires_usb), and the launch call input's Input_Sources
+# (requires_input_sources, #1779). usb-hid is a command, so they come
+# after its Process cap and its own endpoint.

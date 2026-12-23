@@ -5,7 +5,8 @@ package Input with Pure is
    --  The keyboards and mice in one Input_Controller (#1777, ADR 0070
    --  section 7). The screen and vga-console read it in place of one
    --  keyboard's process, so that keys and pointer movement from every
-   --  source reach them: ps2's now, and usb-hid's later (#1779).
+   --  source reach them: ps2's, and usb-hid's keyboards and mice, which
+   --  it adds through input's Input_Sources (#1779).
 
    Create_Endpoint_Cap : constant Rose.Capabilities.Capability := 3;
    Source_Cap          : constant Rose.Capabilities.Capability := 4;

@@ -108,6 +108,9 @@
 16#C550_4CF2_2A68_4255#  interface rose.interfaces.devices.event_source
 16#79CA_7A0A_D102_4F7B#  rose.interfaces.devices.event_source.add_listener(in interface rose.interfaces.devices.event_listener)
 16#3824_2E27_9FA4_3080#  interface rose.interfaces.devices.input_controller
+16#6C76_381C_E176_8C6B#  interface rose.interfaces.devices.input_listener
+16#8B67_3938_8A5C_2AE4#  interface rose.interfaces.devices.input_sources
+16#19B3_8CFA_8CEA_94B6#  rose.interfaces.devices.input_sources.add_source return interface rose.interfaces.devices.input_listener
 16#4E3C_3D4A_E02C_7CEE#  interface rose.interfaces.devices.interrupt_handler
 16#5FDA_85C7_D446_CC09#  rose.interfaces.devices.interrupt_handler.handle_interrupt(in word)
 16#085A_3B29_1282_973F#  interface rose.interfaces.devices.network_device

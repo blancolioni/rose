@@ -303,6 +303,8 @@ end Writable_Directory;
 \code{Input\_Controller} & \code{Event\_Source}, \code{Pointer\_Source} &  & \code{ps2}, \code{input} \\
 \code{Pointer\_Listener} &  & \code{On\_Pointer} & \code{input}, \code{screen} \\
 \code{Event\_Listener} &  & \code{On\_Event} & \code{input}, \code{screen}, \code{vga-console} \\
+\code{Input\_Sources} &  & \code{Add\_Source} & \code{input} \\
+\code{Input\_Listener} & \code{Event\_Listener}, \code{Pointer\_Listener}, \code{Resource} &  & \code{input} \\
 \code{USB\_Registry} &  & \code{Add\_Controller}, \code{Add\_Class\_Handler}, \code{Add\_Product\_Handler} & \code{usb} \\
 \code{USB\_Controller} &  & \code{Next\_Change}, \code{Get\_Device} & \code{usb-uhci} \\
 \code{USB\_Offers} &  & \code{Next\_Event}, \code{Get\_Device}, \code{Take}, \code{Decline} & \code{usb} \\
@@ -312,6 +314,8 @@ end Writable_Directory;
 
 A block array (\code{Storage.Block\_Array}) has blocks of up to \code{Max\_Block\_Size} (65536) bytes, addressed by a 64-bit block number.
 The \code{partition} server serves each partition of a device as a block array of its own.
+
+\code{input} takes keys and movement from any number of sources (\adr{0070}, section 7; \issue{1779}): a process adds a source with \code{Add\_Source}, which returns an \code{Input\_Listener} that it pushes its keys and movement into, and releases it when its device goes. \code{input} never calls a source, and passes on the buttons down on any source, so a source released with a button down lets go of it (see Section~\ref{_input}).
 
 The USB interfaces (\adr{0070}, \issue{2012}) connect the controller processes to the class processes through \code{usb} (see Section~\ref{_usb}). A \code{USB\_Device} is one interface of one device: its holder sees nothing of the controller or the port behind it, and every operation fails once the device has gone, since its controller rescinds the cap.
 

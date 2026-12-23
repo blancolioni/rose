@@ -40,7 +40,9 @@ package Restore.Installer is
       Is_Command,
       Display_Only,
       Provides_USB,
-      Requires_USB);
+      Requires_USB,
+      Provides_Input_Sources,
+      Requires_Input_Sources);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -121,6 +123,14 @@ package Restore.Installer is
    --  its own caps. It must come after usb in the list, and is the only
    --  Requires_ flag that gives a cap on its line. Both come after
    --  init's bits, so they don't move.
+
+   --  Provides_Input_Sources: the program is input, a command whose
+   --  second result is its Devices.Input_Sources (ADR 0070, section 7,
+   --  #1779). Requires_Input_Sources: the program is a command, usb-hid,
+   --  whose launch call gives it that Input_Sources as its role
+   --  Devices.Input_Sources_Service, since its install caps, the console and
+   --  usb's registry (Requires_USB), fill the message. It must come after
+   --  input in the list. Both come after init's bits, so they don't move.
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

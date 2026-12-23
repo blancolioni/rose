@@ -1,0 +1,18 @@
+--  The sources of keys and pointer movement that input puts in its one
+--  Input_Controller (ADR 0070, section 7, #1779). input serves it, and
+--  the install gives it to usb-hid, which adds a source for each USB
+--  keyboard and mouse that it takes. Sources come and go while input
+--  runs.
+--
+--  A source pushes what it has into its own Input_Listener, and input
+--  never calls a source: calls go one way, from the source to input, so
+--  a source that hangs holds up only itself.
+
+interface Devices.Input_Sources is
+
+   function Add_Source return interface Devices.Input_Listener;
+   --  A new source, which sends its keys and pointer movement to the
+   --  Input_Listener that this returns, until it releases it. Fails if
+   --  input has as many sources as it keeps.
+
+end Devices.Input_Sources;

@@ -3,13 +3,13 @@ with Rose.Capabilities;
 package USB_Probe is
 
    --  usb_probe is the class process of the USB tests (#1778). It
-   --  registers with usb for the boot keyboard (class 3 subclass 1
-   --  protocol 1), the boot mouse (3/1/2) and the bulk-only SCSI stick
-   --  (8/6/80), takes each that usb offers, and writes on the console
-   --  what it reads through the interface's cap: the device descriptor,
-   --  the keyboard's reports, the stick's INQUIRY. When usb says that an
-   --  interface has gone, it checks that a call through the old cap
-   --  fails. Only a test install has it.
+   --  registers with usb for the bulk-only SCSI stick (class 8 subclass
+   --  6 protocol 80), takes each that usb offers, and writes on the
+   --  console what it reads through the interface's cap: the device
+   --  descriptor and the stick's INQUIRY. When usb says that the stick
+   --  has gone, it checks that a call through the old cap fails. The
+   --  keyboard and the mouse are usb-hid's (#1779). Only a test install
+   --  has it.
 
    pragma Pure (USB_Probe);
 

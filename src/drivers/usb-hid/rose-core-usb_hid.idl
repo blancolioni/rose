@@ -1,0 +1,29 @@
+command Rose.Core.USB_HID : Devices.Input_Sources_Service
+  with Summary     => "Reads the USB keyboards and mice.",
+       Description => """
+          USB_HID reads the USB keyboards and mice that speak the boot
+          protocol (ADR 0070, #1779). It registers with usb for the boot
+          keyboard (class 3, subclass 1, protocol 1) and the boot mouse
+          (protocol 2), takes each that usb offers it, and adds a source
+          for it to input, through input's Input_Sources, which its
+          launch call gives it. It sends a keyboard's keys through the
+          keyboard layout, with a state of its own for each keyboard, and
+          repeats a key held down itself: after 500 ms, then every 92 ms.
+          It sends a mouse's movement, buttons and wheel as they come.
+          The install launches it once, as a persistent process.
+
+          When a device goes, or a call to it fails, it releases the
+          device's source, which lets go of its buttons and stops its
+          repeat. A restore resets every device, which usb offers again,
+          so each comes back as a new source, with no key held (ADR 0070,
+          section 5). With self-tests on the kernel's command line, it
+          says on the console when a keyboard's first key comes, and what
+          a mouse's first reports hold, for the boot test.
+
+          Its install caps are in fixed slots (src/drivers/usb-hid/src/
+          usb_hid.ads): the caps of usb-hid.driver, then the console and
+          usb's registry, which the install gives for requires_usb.
+          """,
+       Server      => USB_HID_Server.Start_Server
+is
+end Rose.Core.USB_HID;

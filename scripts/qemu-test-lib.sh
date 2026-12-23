@@ -6,7 +6,9 @@
 #   . "$HERE/qemu-test-lib.sh"
 #
 # It sets WORK, a new directory for the test's files, DISK, the test's
-# disk image, MONITOR, QEMU's monitor, CONSOLE, the copy of the console
+# disk image, MONITOR, QEMU's monitor, QMP, its QMP socket, which the
+# USB keyboard and mouse are driven through (#1779), CONSOLE, the copy of
+# the console
 # that the menu's serial-console entries write to COM2 (#904), and the
 # first user's name and password.  The tests need $QEMU_SYSTEM, the
 # QEMU for ARCH (scripts/arch.sh: qemu-system-i386 for i686 and
@@ -38,6 +40,7 @@ mkdir -p "$ROSE_TEST_DIR" || exit 2
 WORK=$(mktemp -d "$ROSE_TEST_DIR/rose-test.XXXXXX") || exit 2
 DISK=$WORK/disk.img
 MONITOR=$WORK/monitor
+QMP=$WORK/qmp
 CONSOLE=$WORK/console
 QEMU_MEMORY=${QEMU_MEMORY:-64}
 NETWORK_CARD=${NETWORK_CARD:-virtio}
@@ -75,22 +78,24 @@ start_qemu () {
     # slot 5, with a stick in its first port. A third device on the first
     # would need a hub, which QEMU would add for it, and usb-uhci doesn't
     # set up hubs yet (#1783). The stick is a small blank image of its
-    # own. QEMU gives the mouse to the PS/2 mouse until something reads
-    # the USB one, but it would give the keys that the tests type to the
-    # USB keyboard, which nothing reads yet, from the moment it is
-    # attached. So the USB keyboard is bound to the display's console,
-    # and the monitor's keys, which come from no console, go to the
-    # PS/2 keyboard. The display is QEMU's default, with an id for that.
-    # usb_probe reads the USB keyboard's reports, but not the mouse's,
-    # which would take the mouse from the PS/2 one (#1778). The USB
-    # devices have ids, so that test-boot can unplug the mouse and plug
-    # it in again.
+    # own. QEMU would give the keys that the tests type to the USB
+    # keyboard from the moment it is attached. So the USB keyboard is
+    # bound to the display's console, and the monitor's keys, which come
+    # from no console, go to the PS/2 keyboard, which the typing tests
+    # use; the keys that QMP's input-send-event sends to the console vga
+    # go to the USB keyboard (qemu-usb-input.py, #1779). The display is
+    # QEMU's default, with an id for that. A mouse can't be bound to a
+    # console: QEMU gives the PS/2 mouse the mouse's events until
+    # usb-hid first polls the USB mouse, and the USB mouse from then on,
+    # so the monitor's mouse_move moves the USB mouse once Rose is up
+    # (#1779). The USB devices have ids, so that test-boot can unplug the
+    # mouse and plug it in again.
     #
     # An OHCI controller in slot 6, with nothing plugged in, for
     # mmio_probe, which reads its registers through its memory BAR
     # (#1776). usb-uhci asks only for UHCI controllers, so it leaves this
     # one alone.
-    rm -f "$MONITOR"
+    rm -f "$MONITOR" "$QMP"
     [ -f "$WORK/usb-stick" ] \
         || qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
     if [ -n "${PS2_TRACE:-}" ]; then
@@ -109,7 +114,8 @@ start_qemu () {
         -device usb-mouse,bus=uhci0.0,port=2,id=usbmouse \
         -drive if=none,id=stick,file="$WORK/usb-stick",format=raw \
         -device usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick \
-        -monitor unix:"$MONITOR",server,nowait -pidfile "$WORK/pid" \
+        -monitor unix:"$MONITOR",server,nowait \
+        -qmp unix:"$QMP",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
     sleep 2
@@ -269,6 +275,13 @@ type_text () {
 press () {
     # press KEY...: press keys by their QEMU names, such as up or ctrl-s
     python3 "$HERE/qemu-keys.py" "$MONITOR" --key "$@"
+}
+
+usb_input () {
+    # usb_input --type TEXT | --hold KEY SECONDS | --move DX DY |
+    #           --button BUTTON down|up: type on the USB keyboard, or move
+    # or click the USB mouse, through QMP (qemu-usb-input.py, #1779)
+    python3 "$HERE/qemu-usb-input.py" "$QMP" "$@"
 }
 
 # The wait_for functions look once a second, and give up when SECONDS
@@ -581,28 +594,28 @@ check_install () {
         grep -q "usb-uhci: controller 0: its first interrupt" "$CONSOLE" \
             || { echo "FAIL: usb-uhci had no interrupt from its first controller"; exit 1; }
 
-        # usb (#2012) offers each of the three interfaces to usb_probe,
-        # the tests' class process, which reads each device's descriptor
-        # through the cap of its interface, the keyboard's reports, which
-        # usb-uhci polls for, and the stick's INQUIRY, with bulk
+        # usb (#2012) offers the keyboard and the mouse to usb-hid, which
+        # puts each in the boot protocol, adds a source to input for it,
+        # and polls its interrupt endpoint (#1779), and the stick to
+        # usb_probe, the tests' class process, which reads its descriptor
+        # through the cap of its interface, and its INQUIRY, with bulk
         # transfers (#1778).
-        grep -a "usb: \|usb_probe:" "$CONSOLE"
+        grep -a "usb: \|usb-hid:\|usb_probe:" "$CONSOLE"
         wait_for_console "usb_probe: stick: INQUIRY: .*: ok" 30 \
             || { echo "FAIL: usb_probe did not read the USB stick's INQUIRY"; exit 1; }
-        wait_for_console "usb_probe: keyboard: 3 reports: ok" 30 \
-            || { echo "FAIL: usb_probe had no reports from the USB keyboard"; exit 1; }
-        for device in "keyboard: .* 0627:0001" "mouse: .* 0627:0001" \
-                      "stick: .* 46f4:0001"; do
-            grep -q "usb_probe: $device: ok" "$CONSOLE" \
-                || { echo "FAIL: usb_probe did not read the descriptor: $device"; exit 1; }
+        grep -q "usb_probe: stick: .* 46f4:0001: ok" "$CONSOLE" \
+            || { echo "FAIL: usb_probe did not read the stick's descriptor"; exit 1; }
+        for device in keyboard mouse; do
+            wait_for_console "usb-hid: $device 0627:0001: an input source, polling endpoint 8.: ok" 30 \
+                || { echo "FAIL: usb-hid did not set up the USB $device"; exit 1; }
         done
         [ "$(grep -c "usb: controller 1 interface .*: handler . took it" "$CONSOLE")" -eq 3 ] \
-            || { echo "FAIL: usb did not give usb_probe the three interfaces"; exit 1; }
+            || { echo "FAIL: usb did not give usb-hid and usb_probe the three interfaces"; exit 1; }
 
         # usb never calls a class process (#2012): usb_probe registers a
-        # fourth handler while it has an offer to take, and usb answers.
+        # second handler while it has an offer to take, and usb answers.
         grep -q "usb_probe: registered another handler with an offer pending: ok" "$CONSOLE" \
-            && grep -q "usb: handler 4: class 3 subclass any protocol any" "$CONSOLE" \
+            && grep -q "usb: handler .: class 8 subclass 6 protocol any" "$CONSOLE" \
             || { echo "FAIL: usb_probe could not register while it had an offer to take"; exit 1; }
     else
         grep -q "usb-uhci: no UHCI controllers" "$CONSOLE" \

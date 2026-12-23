@@ -17,7 +17,11 @@ with the action copy (ADR 0050), and nothing else. A library file can't
 be in a directory cache in a package's directory, library/<package>/cache,
 which is reserved for package state (ADR 0060). A program with requires_usb
 must come after the one with provides_usb (ADR 0070, #2012), which is
-installed whenever it is, and has no other flag that gives a cap. Restore
+installed whenever it is, and has no other flag that gives a cap but
+requires_input_sources. A command with requires_input_sources, whose
+launch call gives it input's Input_Sources, must come after the command
+with provides_input_sources (ADR 0070 section 7, #1779), which is installed
+whenever it is; both are launched commands. Restore
 refuses a bad line at install time and goes on; this finds it when Rose is
 built.
 
@@ -66,7 +70,7 @@ def main():
 
     problems = []
     seen = {}
-    usb_provider = None
+    providers = {}
 
     def problem(number, text):
         problems.append(f"check-install-list: {list_path}:{number}: {text}")
@@ -123,22 +127,36 @@ def main():
         for flag in line_flags:
             if flag not in flags:
                 problem(number, f"unknown flag {flag}")
-        if "provides_usb" in line_flags:
-            if usb_provider is not None:
+        for kind in ("usb", "input_sources"):
+            provides, requires = f"provides_{kind}", f"requires_{kind}"
+            if provides in line_flags:
+                if kind in providers:
+                    problem(number,
+                            f"{provides} is already on line "
+                            f"{providers[kind][0]}")
+                else:
+                    providers[kind] = (number, "test_only" in line_flags)
+            if requires in line_flags:
+                if kind not in providers:
+                    problem(number, f"{requires} comes before {provides}")
+                elif providers[kind][1] and "test_only" not in line_flags:
+                    problem(number,
+                            f"{requires} without test_only, but "
+                            f"{provides} on line {providers[kind][0]} is "
+                            f"test_only")
+        if "provides_input_sources" in line_flags \
+                or "requires_input_sources" in line_flags:
+            # Input_Sources is input's second result, and usb-hid's is a
+            # role of its launch call (#1779).
+            if action != "launch" or "is_command" not in line_flags:
                 problem(number,
-                        f"provides_usb is already on line {usb_provider[0]}")
-            else:
-                usb_provider = (number, "test_only" in line_flags)
+                        "provides_input_sources and requires_input_sources "
+                        "are for a launched command (is_command)")
         if "requires_usb" in line_flags:
-            if usb_provider is None:
-                problem(number, "requires_usb comes before provides_usb")
-            elif usb_provider[1] and "test_only" not in line_flags:
-                problem(number,
-                        f"requires_usb without test_only, but usb on line "
-                        f"{usb_provider[0]} is test_only")
             giving = [f for f in line_flags
-                      if f.startswith("requires_") and f != "requires_usb"
-                      and f not in ("requires_framebuffer",
+                      if f.startswith("requires_")
+                      and f not in ("requires_usb", "requires_input_sources",
+                                    "requires_framebuffer",
                                     "requires_no_framebuffer")]
             if giving:
                 problem(number,

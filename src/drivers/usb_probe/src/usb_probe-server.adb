@@ -21,18 +21,16 @@ package body USB_Probe.Server is
    package Device_Client renames Rose.Interfaces.Devices.Usb_Device.Client;
    package Offers_Client renames Rose.Interfaces.Devices.Usb_Offers.Client;
 
-   --  usb_probe registers three handlers, one for each kind, and a
-   --  fourth while it has an offer to take, which usb answers at once:
-   --  usb never calls a class process (#2012). It takes its offers when
-   --  their signal comes.
+   --  usb_probe registers a handler for the stick, and a second while
+   --  it has an offer to take, which usb answers at once: usb never
+   --  calls a class process (#2012). It takes its offers when their
+   --  signal comes. The keyboard and the mouse are usb-hid's (#1779).
 
-   type Kind_Type is (Keyboard, Mouse, Stick);
+   type Kind_Type is (Stick);
 
    function Name (Kind : Kind_Type) return String
    is (case Kind is
-          when Keyboard => "keyboard",
-          when Mouse    => "mouse",
-          when Stick    => "stick");
+          when Stick => "stick");
 
    type Taken_Interface is
       record
@@ -42,13 +40,9 @@ package body USB_Probe.Server is
          Handler  : Natural := 0;
          Key      : Rose.Words.Word_32 := 0;
          --  The handler that took it, and the key it was offered with
-         Kind     : Kind_Type := Keyboard;
+         Kind     : Kind_Type := Stick;
          Vendor   : Natural := 0;
          Product  : Natural := 0;
-         Endpoint : Natural := 0;
-         --  The keyboard's interrupt IN endpoint, once it is polled
-         Reports  : Natural := 0;
-         --  The keyboard's reports taken so far
       end record;
 
    Max_Taken : constant := 8;
@@ -60,7 +54,7 @@ package body USB_Probe.Server is
    Taken   : Taken_Array;
    Clients : Client_Array;
 
-   Max_Handlers : constant := 4;
+   Max_Handlers : constant := 2;
    type Handler_Array is
      array (1 .. Max_Handlers) of Offers_Client.Usb_Offers_Client;
 
@@ -68,7 +62,7 @@ package body USB_Probe.Server is
    Handler_Total : Natural := 0;
    Extra_Handler : Boolean := False;
    --  The handlers registered, each with its offers, and whether the
-   --  fourth has been
+   --  second has been
 
    Registry    : Rose.Interfaces.Devices.Usb_Registry.Client
      .Usb_Registry_Client;
@@ -77,25 +71,13 @@ package body USB_Probe.Server is
 
    Work_Bit   : constant := 8;
    Offers_Bit : constant := 9;
-   Report_Bit : constant := 10;
    --  An interface has been taken; usb has offers or removals for a
-   --  handler; the keyboard has sent reports
+   --  handler
 
    Work_Signal   : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
    Offers_Signal : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
-   Report_Signal : Rose.Capabilities.Capability :=
-                     Rose.Capabilities.Null_Capability;
-
-   Wanted_Reports : constant := 3;
-   --  The keyboard's reports that the test waits for
-
-   Idle_Duration : constant := 25;
-   --  The keyboard's SET_IDLE, in 4 ms: a report every 100 ms, with no
-   --  key pressed
-
-   No_Data : constant Stream_Element_Array (1 .. 0) := (others => 0);
 
    procedure Accept_Offer
      (Handler  : Positive;
@@ -105,9 +87,8 @@ package body USB_Probe.Server is
       Protocol : Natural;
       Vendor   : Natural;
       Product  : Natural);
-   --  Take the interface Key that Handler was offered, if it is one of
-   --  the three kinds and there is room, and raise the work signal, or
-   --  decline it
+   --  Take the interface Key that Handler was offered, if it is a stick
+   --  and there is room, and raise the work signal, or decline it
 
    function Find_Endpoint
      (Configuration : Stream_Element_Array;
@@ -139,9 +120,6 @@ package body USB_Probe.Server is
    procedure On_Offers;
    --  Take each handler's events from usb: offers and removals
 
-   procedure On_Reports;
-   --  Take the keyboard's reports, and count them
-
    procedure On_Work;
    --  Probe the interfaces taken since the last time
 
@@ -150,7 +128,7 @@ package body USB_Probe.Server is
 
    procedure Probe (Index : Taken_Index);
    --  Read the device descriptor through the interface's cap, and then
-   --  the keyboard's reports or the stick's INQUIRY
+   --  the stick's INQUIRY
 
    procedure Put_Line (Text : String);
    --  Write Text and a new line to the console, and flush it
@@ -183,22 +161,17 @@ package body USB_Probe.Server is
 
       --  Registering while an offer is waiting to be taken: usb answers
       --  at once, since it never waits on a class process (#2012). The
-      --  fourth handler matches what the first two take first, so it is
+      --  second handler matches what the first takes first, so it is
       --  offered nothing.
 
       if not Extra_Handler then
          Extra_Handler := True;
-         Register (3, Rose.Interfaces.Devices.Usb_Registry.Any,
-                   Rose.Interfaces.Devices.Usb_Registry.Any);
+         Register (8, 6, Rose.Interfaces.Devices.Usb_Registry.Any);
          Put_Line ("usb_probe: registered another handler with an offer "
                    & "pending: ok");
       end if;
 
-      if Class = 3 and then Subclass = 1 and then Protocol = 1 then
-         Kind := Keyboard;
-      elsif Class = 3 and then Subclass = 1 and then Protocol = 2 then
-         Kind := Mouse;
-      elsif Class = 8 and then Subclass = 6 and then Protocol = 80 then
+      if Class = 8 and then Subclass = 6 and then Protocol = 80 then
          Kind := Stick;
       else
          Handlers (Handler).Decline (Key);
@@ -222,8 +195,7 @@ package body USB_Probe.Server is
                           Key     => Key,
                           Kind    => Kind,
                           Vendor  => Vendor,
-                          Product => Product,
-                          others  => <>);
+                          Product => Product);
             Raise_Signal (Work_Signal);
             return;
          end if;
@@ -242,18 +214,13 @@ package body USB_Probe.Server is
       Has_Console := Open_Console;
 
       Work_Signal := Rose.System_Calls.Create_Signal_Cap (Work_Bit);
-      Report_Signal := Rose.System_Calls.Create_Signal_Cap (Report_Bit);
       Offers_Signal := Rose.System_Calls.Create_Signal_Cap (Offers_Bit);
       Rose.Server.Set_Signal_Handler (Context, Work_Bit, On_Work'Access);
       Rose.Server.Set_Signal_Handler
         (Context, Offers_Bit, On_Offers'Access);
-      Rose.Server.Set_Signal_Handler
-        (Context, Report_Bit, On_Reports'Access);
 
       Rose.Interfaces.Devices.Usb_Registry.Client.Open
         (Registry, USB_Registry_Cap);
-      Register (3, 1, 1);
-      Register (3, 1, 2);
       Register (8, 6, 80);
    end Create_Server;
 
@@ -469,49 +436,6 @@ package body USB_Probe.Server is
       end loop;
    end On_Offers;
 
-   ----------------
-   -- On_Reports --
-   ----------------
-
-   procedure On_Reports is
-      Reports : Stream_Element_Array (1 .. 1024);
-      Last    : Stream_Element_Offset;
-   begin
-      for I in Taken'Range loop
-         if Taken (I).Used and then Taken (I).Endpoint /= 0
-           and then Taken (I).Reports < Wanted_Reports
-         then
-            begin
-               Clients (I).Take_Reports (Taken (I).Endpoint, Reports, Last);
-
-               declare
-                  P : Stream_Element_Offset := Reports'First;
-               begin
-                  while P <= Last loop
-                     Taken (I).Reports := Taken (I).Reports + 1;
-                     P := P + 1 + Stream_Element_Offset (Reports (P));
-                  end loop;
-               end;
-
-               if Taken (I).Reports >= Wanted_Reports then
-                  Put_Line ("usb_probe: keyboard: "
-                            & Image (Taken (I).Reports)
-                            & " reports: ok");
-
-                  --  Reports only when a key changes, from now on
-
-                  Clients (I).Control_Out
-                    (16#21#, 16#0A#, 0, Clients (I).Interface_Number,
-                     No_Data);
-               end if;
-            exception
-               when Rose.Interfaces.Objects.Invocation_Error =>
-                  null;
-            end;
-         end if;
-      end loop;
-   end On_Reports;
-
    -------------
    -- On_Work --
    -------------
@@ -583,35 +507,7 @@ package body USB_Probe.Server is
                       then ": ok" else ": not the device offered"));
       end;
 
-      case Item.Kind is
-         when Keyboard =>
-            declare
-               Configuration : Stream_Element_Array (1 .. 256);
-               Number        : constant Natural := Client.Interface_Number;
-               Endpoint      : Natural;
-            begin
-               Client.Configuration (Configuration, Last);
-               Endpoint :=
-                 Find_Endpoint (Configuration (1 .. Last), Number, 3, True);
-               if Endpoint = 0 then
-                  Put_Line (Where & ": no interrupt IN endpoint");
-                  return;
-               end if;
-
-               --  SET_IDLE, so that the keyboard reports with no key
-               --  pressed (HID 1.11, section 7.2.4)
-
-               Client.Control_Out
-                 (16#21#, 16#0A#, Idle_Duration * 256, Number, No_Data);
-               Client.Start_Interrupt_In (Endpoint, Report_Signal);
-               Item.Endpoint := Endpoint;
-               Put_Line (Where & ": polling endpoint " & Hex (Endpoint, 2));
-            end;
-         when Mouse =>
-            null;
-         when Stick =>
-            Inquire (Index);
-      end case;
+      Inquire (Index);
    end Probe;
 
    --------------
