@@ -36,6 +36,10 @@ package body Timer.Server is
 
    Max_Timer_Count : constant := 100;
    type Timer_Count is range 0 .. Max_Timer_Count;
+   --  Set_Timer refuses a timer when the queue is full, so the count
+   --  never passes Max_Timer_Count. Nothing else stops it: checks are
+   --  off, and it is one signed byte, so at 128 it would read as -128,
+   --  the queue would look empty, and no timer would fire again (#2093).
    subtype Timer_Index is Timer_Count range 1 .. Timer_Count'Last;
 
    Queue       : array (Timer_Index) of Timeout_Entry;
@@ -230,38 +234,54 @@ package body Timer.Server is
       return Rose.Capabilities.Capability
    is
       pragma Unreferenced (Id);
-      New_Id    : constant Rose.Objects.Capability_Identifier := Next_Id;
-      New_Entry : constant Timeout_Entry :=
-                    Timeout_Entry'
-                      (Id          => New_Id,
-                       Timeout     => To_Ticks (Milliseconds) + Current_Ticks,
-                       Cap         => Cap,
-                       Control_Cap =>
-                         Rose.System_Calls.Server.Create_Endpoint
-                           (Create_Cap  => Create_Endpoint_Cap,
-                            Endpoint_Id => Rose.Interfaces.Caps.Cap
-                              .Cap_Interface,
-                            Identifier  => New_Id));
-      Index     : Timer_Count := Queue_Front;
-      Reset     : constant Boolean :=
-                    (Queue_Front = 0
-                     or else New_Entry.Timeout
-                     < Queue (Queue_Front).Timeout);
    begin
-      while Index > 0
-        and then Queue (Index).Timeout < New_Entry.Timeout
-      loop
-         Queue (Index + 1) := Queue (Index);
-         Index := Index - 1;
-      end loop;
-      Queue (Index + 1) := New_Entry;
-      Queue_Front := Queue_Front + 1;
 
-      if Reset then
-         Update_Timer_Queue;
+      --  A full queue refuses the timer: the caller's cap is deleted,
+      --  and the call fails (#2093). This comes before the control cap
+      --  is made, so a refused call leaves nothing behind.
+
+      if Queue_Front = Max_Timer_Count then
+         Rose.System_Calls.Delete_Cap (Cap);
+         Rose.Server.Fail (Rose.Invocation.Out_Of_Capabilities);
+         return Rose.Capabilities.Null_Capability;
       end if;
 
-      return New_Entry.Control_Cap;
+      declare
+         New_Id    : constant Rose.Objects.Capability_Identifier :=
+                       Next_Id;
+         New_Entry : constant Timeout_Entry :=
+                       Timeout_Entry'
+                         (Id          => New_Id,
+                          Timeout     =>
+                            To_Ticks (Milliseconds) + Current_Ticks,
+                          Cap         => Cap,
+                          Control_Cap =>
+                            Rose.System_Calls.Server.Create_Endpoint
+                              (Create_Cap  => Create_Endpoint_Cap,
+                               Endpoint_Id => Rose.Interfaces.Caps.Cap
+                                 .Cap_Interface,
+                               Identifier  => New_Id));
+         Index     : Timer_Count := Queue_Front;
+         Reset     : constant Boolean :=
+                       (Queue_Front = 0
+                        or else New_Entry.Timeout
+                        < Queue (Queue_Front).Timeout);
+      begin
+         while Index > 0
+           and then Queue (Index).Timeout < New_Entry.Timeout
+         loop
+            Queue (Index + 1) := Queue (Index);
+            Index := Index - 1;
+         end loop;
+         Queue (Index + 1) := New_Entry;
+         Queue_Front := Queue_Front + 1;
+
+         if Reset then
+            Update_Timer_Queue;
+         end if;
+
+         return New_Entry.Control_Cap;
+      end;
    end Set_Timer;
 
    ---------------

@@ -1,0 +1,45 @@
+#!/bin/sh
+# switch-arch ARCH: make this tree's shared build outputs ARCH's (#1769).
+#
+# A tree builds one architecture at a time.  The kernel, the modules,
+# the drivers' copies, the user libraries and the run-time systems are
+# built in per-architecture directories, but each program's own build
+# directory, the host library, the install staging, the iso staging and
+# the images are shared, and gprbuild would mix the two architectures'
+# objects there.  So build/arch records the architecture the tree last
+# built, and when make is run with another ARCH this clears what the two
+# share first.  The test scripts refuse to run when build/arch names
+# another architecture (qemu-test-lib.sh).  To keep both architectures
+# built, use a worktree for each.
+#
+# The top Makefile runs this from the top of the tree.  A tree built
+# before build/arch existed was built for i686.
+
+new=$1
+case "$new" in
+    i686|x86_64) ;;
+    *)
+        echo "switch-arch: unknown ARCH $new" >&2
+        exit 2
+        ;;
+esac
+
+stamp=build/arch
+if [ -f "$stamp" ]; then
+    old=$(cat "$stamp")
+elif [ -d build/i686 ] || [ -e images/rose.iso ]; then
+    old=i686
+else
+    old=$new
+fi
+
+if [ "$old" != "$new" ]; then
+    echo "switching this tree from $old to $new: clearing the shared program builds" >&2
+    rm -rf src/servers/*/build src/drivers/*/build src/utilities/*/build
+    rm -rf src/library/host/build
+    rm -rf build/install build/iso
+    rm -rf images/tmp images/drivers images/rose.iso
+fi
+
+mkdir -p build
+echo "$new" > "$stamp"

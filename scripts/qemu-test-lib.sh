@@ -35,6 +35,14 @@
 
 . "$HERE/arch.sh"
 
+# A tree builds one architecture at a time (scripts/switch-arch), and
+# build/arch names it.
+built=$(cat "$HERE/../build/arch" 2>/dev/null)
+if [ -n "$built" ] && [ "$built" != "$ARCH" ]; then
+    echo "this tree was built for $built; run make ARCH=$ARCH first, or test $ARCH in another worktree" >&2
+    exit 2
+fi
+
 ROSE_TEST_DIR=${ROSE_TEST_DIR:-$HOME/scratch}
 mkdir -p "$ROSE_TEST_DIR" || exit 2
 WORK=$(mktemp -d "$ROSE_TEST_DIR/rose-test.XXXXXX") || exit 2

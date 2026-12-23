@@ -126,7 +126,7 @@ package Rose.Threads is
    --  message that comes while no thread waits for one is kept, a few of
    --  them, and a call that finds no room fails with Request_Would_Block.
    --  Messages are received with every data word and cap, and with the
-   --  process's buffer if it has one (Rose.System_Calls.Have_Buffer).
+   --  buffer that the sender lends, if it lends one.
    --  Once a thread has waited for a message, the signals that no thread
    --  waits for, and the restore notice, come as messages too, as they
    --  came to a server that received them itself.

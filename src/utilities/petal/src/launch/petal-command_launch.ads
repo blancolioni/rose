@@ -1,5 +1,4 @@
 with Rose.Capabilities;
-with Rose.Server;
 
 package Petal.Command_Launch is
 
@@ -104,13 +103,6 @@ package Petal.Command_Launch is
    --  with Prefix, for completion (#791): its name as it is written after
    --  "--", and whether it takes a value after "=". Nothing is called if
    --  Command isn't in the registry.
-
-   procedure Serve_Job_Ends
-     (Context : not null access Rose.Server.Server_Context);
-   --  Petal serves its interpreter with Context (#1576), whose server loop
-   --  receives on every endpoint of petal's, the one that a job's end is
-   --  reported on among them. Hold such a call there until petal next
-   --  collects jobs, which reports the job then, as before a line.
 
    procedure Wait_For_Jobs (Name : String);
    --  Collect jobs until the job Name has ended, or until every job has,

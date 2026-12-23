@@ -76,10 +76,30 @@ package body USB_HID.Server is
          --  and when it next repeats
          Traced     : Natural := 0;
          --  The reports said on the console, with self-tests
+         Restored   : Boolean := False;
+         --  It was held at the checkpoint, so it is gone with the
+         --  restore, which needs no word on the console (#2056)
+         Again      : Boolean := False;
+         --  It is one of those, offered again after the restore
       end record;
 
    Max_Devices : constant := 8;
    type Device_Index is range 1 .. Max_Devices;
+
+   type Known_Device is
+      record
+         Used    : Boolean := False;
+         Kind    : Kind_Type := Keyboard;
+         Vendor  : Natural := 0;
+         Product : Natural := 0;
+      end record;
+
+   type Known_Array is array (Device_Index) of Known_Device;
+
+   Returning : Known_Array;
+   --  The devices held at the checkpoint that usb has not offered again
+   --  since the restore. One that is offered again is taken without a
+   --  word on the console: the user saw it come before (#2056).
 
    type Device_Array is array (Device_Index) of Device_State;
    type Client_Array is
@@ -312,6 +332,18 @@ package body USB_HID.Server is
                             Vendor  => Vendor,
                             Product => Product,
                             others  => <>);
+
+            for Known of Returning loop
+               if Known.Used and then Known.Kind = Kind
+                 and then Known.Vendor = Vendor
+                 and then Known.Product = Product
+               then
+                  Known.Used := False;
+                  Devices (I).Again := True;
+                  exit;
+               end if;
+            end loop;
+
             Raise_Signal (Work_Signal);
             return;
          end if;
@@ -778,8 +810,10 @@ package body USB_HID.Server is
                      if Devices (I).Used and then Devices (I).Handler = H
                        and then Devices (I).Key = Key
                      then
-                        Put_Line ("usb-hid: " & Name (I)
-                                  & ": gone: its input source released");
+                        if Tracing or else not Devices (I).Restored then
+                           Put_Line ("usb-hid: " & Name (I)
+                                     & ": gone: its input source released");
+                        end if;
                         Drop (I, Release_Device => False);
                      end if;
                   end loop;
@@ -997,6 +1031,21 @@ package body USB_HID.Server is
       end loop;
       Timer_Armed := False;
 
+      --  The console hears only of devices that weren't there at the
+      --  checkpoint (#2056); usb-uhci says which have gone. With
+      --  self-tests, the devices taken again are said, for test-boot.
+
+      Returning := (others => <>);
+      for I in Devices'Range loop
+         if Devices (I).Used then
+            Devices (I).Restored := True;
+            Returning (I) := (Used    => True,
+                              Kind    => Devices (I).Kind,
+                              Vendor  => Devices (I).Vendor,
+                              Product => Devices (I).Product);
+         end if;
+      end loop;
+
       --  usb's signal may have been raised before the checkpoint and not
       --  received.
 
@@ -1082,8 +1131,14 @@ package body USB_HID.Server is
 
       Client.Start_Interrupt_In (Endpoint, Report_Signal);
       Device.Endpoint := Endpoint;
-      Put_Line ("usb-hid: " & Name (Index) & ": an input source, polling "
-                & "endpoint " & Hex (Endpoint, 2) & ": ok");
+      if not Device.Again then
+         Put_Line ("usb-hid: " & Name (Index) & ": an input source, polling "
+                   & "endpoint " & Hex (Endpoint, 2) & ": ok");
+      elsif Tracing then
+         Put_Line ("usb-hid: " & Name (Index)
+                   & ": taken again after the restore, polling endpoint "
+                   & Hex (Endpoint, 2) & ": ok");
+      end if;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
          Put_Line ("usb-hid: " & Name (Index)

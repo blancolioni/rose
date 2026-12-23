@@ -106,6 +106,24 @@ package body USB_Storage.Server is
       end record;
 
    type Stick_Array is array (Stick_Index) of Stick_State;
+
+   type Known_Stick is
+      record
+         Used        : Boolean := False;
+         Vendor      : Natural := 0;
+         Product     : Natural := 0;
+         Block_Count : Block_Address := 0;
+         Block_Bytes : Natural := 0;
+         Read_Only   : Boolean := False;
+      end record;
+
+   type Known_Array is array (Stick_Index) of Known_Stick;
+
+   Returning : Known_Array;
+   --  The sticks served at the checkpoint that haven't been served again
+   --  since the restore. One that is, the same size, is served as a new
+   --  block array without a word on the console: the user saw it come
+   --  before (#2056).
    type Client_Array is
      array (Stick_Index) of Device_Client.Usb_Device_Client;
 
@@ -1027,8 +1045,10 @@ package body USB_Storage.Server is
       end if;
 
       if Restored_Count > 0 then
-         Put_Line ("usb-storage: restored: block arrays rescinded: "
-                   & Image (Rose.Words.Word_64 (Restored_Count)));
+         if Tracing then
+            Put_Line ("usb-storage: restored: block arrays rescinded: "
+                      & Image (Rose.Words.Word_64 (Restored_Count)));
+         end if;
          Restored_Count := 0;
       end if;
 
@@ -1358,11 +1378,23 @@ package body USB_Storage.Server is
       --  another stick's blocks through it (ADR 0070, section 5). usb
       --  says that each has gone, and offers them again, each to be
       --  served as a new block array, with a new number.
+      --
+      --  The console hears only of sticks that weren't there at the
+      --  checkpoint (#2056); usb-uhci says which have gone. With
+      --  self-tests, what was rescinded and served again is said, for
+      --  test-boot.
 
+      Returning := (others => <>);
       for I in Sticks'Range loop
          if Sticks (I).Used then
             if Sticks (I).Served then
                Restored_Count := Restored_Count + 1;
+               Returning (I) := (Used        => True,
+                                 Vendor      => Sticks (I).Vendor,
+                                 Product     => Sticks (I).Product,
+                                 Block_Count => Sticks (I).Block_Count,
+                                 Block_Bytes => Sticks (I).Block_Bytes,
+                                 Read_Only   => Sticks (I).Read_Only);
             end if;
             Forget (I, Detach_Array => True, Release_Device => False);
          end if;
@@ -1674,14 +1706,39 @@ package body USB_Storage.Server is
          Array_Server.Attach (Context, Arrays (Index)'Access);
          Stick.Served := True;
 
-         Put_Line ("usb-storage: " & Name (Index) & ": " & Description
-                   & ", " & Image (Rose.Words.Word_64 (Stick.Block_Count))
-                   & " blocks of "
-                   & Image (Rose.Words.Word_64 (Stick.Block_Bytes))
-                   & " bytes"
-                   & (if Stick.Read_Only then ", write-protected" else "")
-                   & ": block array "
-                   & Image (Rose.Words.Word_64 (Stick.Number)) & ": ok");
+         declare
+            Again : Boolean := False;
+         begin
+            for Known of Returning loop
+               if Known.Used and then Known.Vendor = Stick.Vendor
+                 and then Known.Product = Stick.Product
+                 and then Known.Block_Count = Stick.Block_Count
+                 and then Known.Block_Bytes = Stick.Block_Bytes
+                 and then Known.Read_Only = Stick.Read_Only
+               then
+                  Known.Used := False;
+                  Again := True;
+                  exit;
+               end if;
+            end loop;
+
+            if not Again then
+               Put_Line
+                 ("usb-storage: " & Name (Index) & ": " & Description
+                  & ", " & Image (Rose.Words.Word_64 (Stick.Block_Count))
+                  & " blocks of "
+                  & Image (Rose.Words.Word_64 (Stick.Block_Bytes))
+                  & " bytes"
+                  & (if Stick.Read_Only then ", write-protected" else "")
+                  & ": block array "
+                  & Image (Rose.Words.Word_64 (Stick.Number)) & ": ok");
+            elsif Tracing then
+               Put_Line
+                 ("usb-storage: " & Name (Index)
+                  & ": served again after the restore: block array "
+                  & Image (Rose.Words.Word_64 (Stick.Number)) & ": ok");
+            end if;
+         end;
 
          Queue_Event
            (Rose.Interfaces.Storage.Block_Device_Events.Added, Stick.Number);

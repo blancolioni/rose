@@ -2,6 +2,13 @@ ROOT=.
 PARALLEL=yes
 include $(ROOT)/mk/common.mk
 
+# One architecture per tree: build/arch records the one it last built,
+# and building another clears what the two share (scripts/switch-arch,
+# #1769).
+ifeq ($(filter clean,$(MAKECMDGOALS)),)
+$(shell sh scripts/switch-arch $(ARCH) >&2)
+endif
+
 TARGET=$(ARCH)-unknown-rose
 ROSE=./build/$(TARGET)
 BUILDDIR=./build/$(ARCH)/kernel/obj

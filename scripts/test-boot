@@ -199,6 +199,13 @@ fi
 
 echo "Booting from the disk, which restores the install's checkpoint"
 start_qemu
+# The USB stick is unplugged while the machine is off, as it were: before
+# the restore, so that usb-uhci finds its port empty, and says that the
+# stick has gone since the checkpoint (#2056). It is plugged in again
+# once usb-uhci has said so.
+if [ "$NETWORK_CARD" != none ]; then
+    monitor "device_del usbstick"
+fi
 choose_last_entry
 log_in
 
@@ -358,13 +365,25 @@ grep -q "hold_tasks: restored: the tasks carried on: ok" \
 # The restore has reset the UHCI controllers and their devices, so
 # usb-uhci takes the controllers again, and finds the devices from
 # scratch, as if they had been plugged in again (ADR 0070, section 5;
-# #1778). The stick, on the second controller, is the last it finds.
+# #1778). The console hears only of what changed while the machine was
+# off (#2056): nothing of the keyboard and the mouse, which are where
+# they were at the checkpoint, nor of the controllers' first interrupts,
+# but that the stick, unplugged before the restore, has gone. Plugged in
+# again, the stick is a device that usb-uhci reports.
 if [ "$NETWORK_CARD" != none ]; then
-    wait_for_console "usb-uhci: controller 1 port 1: device 46f4:0001" 60 \
-        || fail "usb-uhci did not find the USB stick again after the restore"
-    grep "usb-uhci: controller . port .: device" "$CONSOLE"
-    [ "$(grep -c "usb-uhci: controller . port .: device" "$CONSOLE")" -eq 3 ] \
-        || fail "usb-uhci did not find its three devices again after the restore"
+    wait_for_console "usb-uhci: controller 1 port 1: device gone since the checkpoint" 60 \
+        || fail "usb-uhci did not say that the USB stick had gone since the checkpoint"
+    grep "usb-uhci:" "$CONSOLE"
+    if grep -q "usb-uhci: controller . port .: device [0-9a-f]\{4\}:" "$CONSOLE"; then
+        fail "usb-uhci reported devices that were there at the checkpoint"
+    fi
+    if grep -q "usb-uhci: controller .: its first interrupt" "$CONSOLE"; then
+        fail "usb-uhci reported a controller's first interrupt again after the restore"
+    fi
+    mark=$(wc -l < "$CONSOLE")
+    monitor "device_add usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick"
+    wait_for_console "usb-uhci: controller 1 port 1: device 46f4:0001" 30 "$mark" \
+        || fail "usb-uhci did not report the USB stick plugged in after the restore"
 
     # The interfaces that usb-hid and usb-storage held before the restore
     # are gone, and their caps rescinded. usb-hid releases the keyboard's
@@ -373,7 +392,8 @@ if [ "$NETWORK_CARD" != none ]; then
     # section 5, #1779). usb-storage rescinds the stick's block array when
     # it is restored, and serves the stick that usb offers it again as a
     # new one: block_probe finds that a call through the old one fails,
-    # and tests the new one (#1780).
+    # and tests the new one (#1780). Each says so only with self-tests,
+    # and as devices taken again, not new ones (#2056).
     wait_for_console "block_probe: block array .*: gone: a call through it fails: ok" 60 \
         || fail "the USB stick's old block array still worked after the restore"
     wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" 60 \
@@ -381,12 +401,17 @@ if [ "$NETWORK_CARD" != none ]; then
     for device in keyboard mouse; do
         wait_for_console "usb-hid: $device 0627:0001: gone: its input source released" 30 \
             || fail "usb-hid did not release the $device's old source after the restore"
-        wait_for_console "usb-hid: $device 0627:0001: an input source, polling endpoint 8.: ok" 30 \
+        wait_for_console "usb-hid: $device 0627:0001: taken again after the restore, polling endpoint 8.: ok" 30 \
             || fail "usb-hid did not take the $device again after the restore"
     done
     grep "usb-hid:\|usb-storage:\|block_probe:" "$CONSOLE"
+    if grep -q "usb-hid: .*: an input source, polling" "$CONSOLE"; then
+        fail "usb-hid reported a device that was there at the checkpoint as a new one"
+    fi
     grep -q "usb-storage: restored: block arrays rescinded: 1" "$CONSOLE" \
         || fail "usb-storage did not rescind the stick's block array when it was restored"
+    grep -q "usb-storage: stick 46f4:0001: served again after the restore: block array [0-9]*: ok" "$CONSOLE" \
+        || fail "usb-storage did not serve the stick as one it had at the checkpoint"
 
     # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
     # which rescinds the cap, and tells usb, which signals usb-hid, which
