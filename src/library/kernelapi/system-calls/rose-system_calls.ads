@@ -318,6 +318,43 @@ package Rose.System_Calls is
    --  (#1038). Next_Slot (0) is the first. It says which numbers are in
    --  use, and nothing of what they hold.
 
+   type Endpoint_Id_Array is
+     array (Positive range <>) of Rose.Objects.Endpoint_Id;
+
+   procedure Bind
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Ids           : Endpoint_Id_Array;
+      Caps          : out Rose.Capabilities.Capability_Array;
+      Error         : out Rose.Invocation.Invocation_Error);
+   --  Bind the operations Ids of the interface whose cap is Interface_Cap
+   --  (ADR 0075): Caps (I) is the cap of the I'th id, or null if the
+   --  interface has no such member. The server isn't called. Error is
+   --  OK, or Invalid_Operation if the server declared no members, so
+   --  that the caller asks for the caps by position (Get_Interface_Caps),
+   --  and every cap is null. Ids has 1 to Rose.Invocation.Max_Bind_Ids
+   --  ids, and Caps as many elements; the rest are ignored.
+
+   Max_Declared_Members : constant :=
+     Rose.Invocation.Max_Parameter_Words / Rose.Invocation.Word_64_Words
+     - 1;
+   --  The members that one Declare_Members names: three on i686, and
+   --  seven on x86_64.
+
+   procedure Declare_Members
+     (Interface_Id : Rose.Objects.Endpoint_Id;
+      Members      : Endpoint_Id_Array;
+      Error        : out Rose.Invocation.Invocation_Error);
+   --  Declare Members to be members of the interface Interface_Id, so
+   --  that clients can bind them (ADR 0075, section 2), through the
+   --  process's Create_Endpoint cap. The process must have registered
+   --  every one of them, or Error is Invalid_Endpoint and none is
+   --  declared. Error is Invalid_Capability if the process has no
+   --  Create_Endpoint cap, Request_Would_Block if the kernel has no room
+   --  for the process's member sets yet, and OK if they were declared.
+   --  The interface can be bound once it has been declared, even with no
+   --  members. Members has at most Max_Declared_Members ids; the rest
+   --  are ignored.
+
    procedure Use_Capabilities
      (Create_Endpoint, Delete_Cap, Rescind_Cap : Rose.Capabilities.Capability
       := Rose.Capabilities.Null_Capability;

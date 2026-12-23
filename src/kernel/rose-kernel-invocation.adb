@@ -185,7 +185,7 @@ package body Rose.Kernel.Invocation is
       Params.Endpoint := 0;
       Params.Identifier := 0;
 
-      if Params.Control.Flags (Rose.Invocation.Next_Slot) then
+      if Rose.Invocation.Is_Next_Slot (Params.Control) then
 
          --  Which numbers are in use grants nothing, and tells nothing of
          --  what they hold, so any process may ask (#1038). The invoked
@@ -214,7 +214,21 @@ package body Rose.Kernel.Invocation is
          Rose.Kernel.Processes.Return_Error
            (Params, Rose.Invocation.Invalid_Capability);
 
-      elsif Params.Control.Flags (Rose.Invocation.Delete) then
+      elsif Rose.Invocation.Is_Bind (Params.Control) then
+
+         --  Binding is answered from the kernel's tables and never calls
+         --  the server or blocks (ADR 0075), so it comes before the
+         --  Interrupt check, and before a single-use interface cap would
+         --  go: the caps it makes are the interface's own, which is still
+         --  held.
+
+         Get_Cap (Pid, Params.Cap, Cap);
+         if Log then
+            Rose.Kernel.Debug.Put_Call ("bind", Cap, Params.all);
+         end if;
+         Rose.Kernel.Capabilities.Bind (Cap, Params);
+
+      elsif Rose.Invocation.Is_Delete (Params.Control) then
 
          --  Giving up a cap grants nothing, so any process may do it, with
          --  no cap to do it with (#1022). It is done before the cap's

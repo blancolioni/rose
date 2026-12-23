@@ -385,6 +385,18 @@ package body Init.Run is
               (Console_Stream_Cap, "init: swap test failed" & NL);
          end if;
 
+         --  Binding an interface's operations by endpoint id (ADR 0075,
+         --  #2021), on endpoints that init registers.
+
+         if not Init.Self_Tests.Bind_Test
+           (Standard_Output => Console_Stream_Cap,
+            Create_Endpoint => Create_Endpoint_Cap,
+            Derive_Cap      => Derive_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: bind test failed" & NL);
+         end if;
+
          --  The store's part: a replaced process's sub-banks move to its
          --  successor (ADR 0032, #863).
 

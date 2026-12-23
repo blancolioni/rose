@@ -3,6 +3,7 @@ with Ada.Text_IO;
 with Rose.Invocation;
 with Rose.Objects;
 with Rose.System_Calls.Server;
+with Rose.Words;
 
 with Rose.Interfaces.Open_Hold.Client;
 
@@ -15,6 +16,10 @@ package body Open_Call_Holder is
    --  What Kept is told to answer after the restore.
 
    Kept_Client : Rose.Interfaces.Open_Hold.Client.Open_Hold_Client;
+   Kept_Cap    : Rose.Capabilities.Capability :=
+                   Rose.Capabilities.Null_Capability;
+   --  The persistent server's Open_Hold interface, which is bound by
+   --  endpoint id before and after the restore (ADR 0075, #2021).
    Kept_Number : Rose.Objects.Call_Number := 0;
    Lost_Number : Rose.Objects.Call_Number := 0;
    Receive_Cap : Rose.Capabilities.Capability :=
@@ -39,6 +44,46 @@ package body Open_Call_Holder is
    procedure Put (Text : String);
    --  Write Text on standard output, after the program's name.
 
+   function Bind_Answer return Rose.Capabilities.Capability;
+   --  Bind Kept_Cap's Wait and Answer, and an id that Open_Hold doesn't
+   --  have, and say whether the first two were bound and the third was
+   --  null. The result is the Answer cap, or null if it wasn't bound.
+
+   -----------------
+   -- Bind_Answer --
+   -----------------
+
+   function Bind_Answer return Rose.Capabilities.Capability is
+      use type Rose.Capabilities.Capability;
+      Not_A_Member : constant Rose.Objects.Endpoint_Id :=
+                       16#2021_B14D_0000_00FF#;
+      Caps         : Rose.Capabilities.Capability_Array (1 .. 3);
+      Error        : Rose.Invocation.Invocation_Error;
+   begin
+      Rose.System_Calls.Bind
+        (Kept_Cap,
+         Rose.System_Calls.Endpoint_Id_Array'
+           (Rose.Interfaces.Open_Hold.Wait_Endpoint,
+            Rose.Interfaces.Open_Hold.Answer_Endpoint,
+            Not_A_Member),
+         Caps, Error);
+
+      if Error /= Rose.Invocation.OK then
+         Put ("FAIL: binding Open_Hold ended with error"
+              & Natural'Image (Rose.Invocation.Invocation_Error'Pos (Error)));
+         return Rose.Capabilities.Null_Capability;
+      elsif Caps (1) = Rose.Capabilities.Null_Capability
+        or else Caps (2) = Rose.Capabilities.Null_Capability
+        or else Caps (3) /= Rose.Capabilities.Null_Capability
+      then
+         Put ("FAIL: binding Open_Hold gave the wrong caps");
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Rose.System_Calls.Delete_Cap (Caps (1));
+      return Caps (2);
+   end Bind_Answer;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -53,6 +98,7 @@ package body Open_Call_Holder is
       Lost_Ok     : Boolean;
    begin
       Rose.Interfaces.Open_Hold.Client.Open (Kept_Client, Kept);
+      Kept_Cap := Kept;
       Receive_Cap :=
         Rose.System_Calls.Server.Create_Receive_Cap
           (Rose.System_Calls.Create_Endpoint_Capability);
@@ -69,6 +115,16 @@ package body Open_Call_Holder is
       else
          Put ("FAIL: an open call failed");
       end if;
+
+      declare
+         use type Rose.Capabilities.Capability;
+         Answer : constant Rose.Capabilities.Capability := Bind_Answer;
+      begin
+         if Answer /= Rose.Capabilities.Null_Capability then
+            Put ("bound Open_Hold by endpoint id");
+            Rose.System_Calls.Delete_Cap (Answer);
+         end if;
+      end;
    end Create_Server;
 
    ---------------
@@ -150,12 +206,33 @@ package body Open_Call_Holder is
          elsif Number = Lost_Number then
             if Error = Rose.Invocation.Restarted then
                Lost_Ended := True;
+
+               --  Kept is answered through an Answer cap bound after the
+               --  restore, from the member sets that the checkpoint saved
+               --  (ADR 0075).
+
+               declare
+                  use type Rose.Capabilities.Capability;
+                  Answer : constant Rose.Capabilities.Capability :=
+                             Bind_Answer;
+                  Params : aliased Rose.Invocation.Invocation_Record;
                begin
-                  Kept_Client.Answer (Answer_Value);
-               exception
-                  when others =>
-                     Put ("FAIL: restored: the restored server refused"
-                          & " Answer");
+                  if Answer = Rose.Capabilities.Null_Capability then
+                     Put ("FAIL: restored: Open_Hold wasn't bound");
+                  else
+                     Rose.System_Calls.Initialize_Send (Params, Answer);
+                     Rose.System_Calls.Send_Word
+                       (Params, Rose.Words.Word (Answer_Value));
+                     Rose.System_Calls.Invoke_Capability (Params);
+                     if Params.Control.Flags (Rose.Invocation.Error) then
+                        Put ("FAIL: restored: the restored server refused"
+                             & " Answer through the bound cap");
+                     else
+                        Put ("restored: bound Open_Hold by endpoint id,"
+                             & " and called its Answer");
+                     end if;
+                     Rose.System_Calls.Delete_Cap (Answer);
+                  end if;
                end;
             else
                Put ("FAIL: restored: the call to the transient server"

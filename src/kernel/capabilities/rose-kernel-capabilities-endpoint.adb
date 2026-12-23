@@ -17,6 +17,12 @@ package body Rose.Kernel.Capabilities.Endpoint is
       Identifier : Rose.Objects.Capability_Identifier;
       Params     : Rose.Invocation.Invocation_Access);
 
+   procedure Check_Receiver
+     (Cap   : Rose.Capabilities.Layout.Capability_Layout;
+      Error : out Rose.Invocation.Invocation_Error);
+   --  Error is OK if Cap, an endpoint cap, names a registered endpoint of
+   --  a process that takes calls, and why not otherwise.
+
    function Receiver_Is_Waiting
      (Sender   : Rose.Kernel.Processes.Process_Id;
       Receiver : Rose.Kernel.Processes.Process_Id;
@@ -29,6 +35,153 @@ package body Rose.Kernel.Capabilities.Endpoint is
    --  True if Receiver waits to receive Sender's call on Endpoint, which
    --  is then delivered at once. A call to a process whose calls are held
    --  waits, as if the process were busy (ADR 0032).
+
+   ----------
+   -- Bind --
+   ----------
+
+   procedure Bind
+     (Cap    : Rose.Capabilities.Layout.Capability_Layout;
+      Params : Rose.Invocation.Invocation_Access)
+   is
+      use Rose.Kernel.Processes;
+      use type Rose.Invocation.Invocation_Error;
+      use type Rose.Objects.Endpoint_Index;
+      Pid             : constant Rose.Kernel.Processes.Process_Id :=
+                          Rose.Kernel.Processes.To_Process_Id
+                            (Rose.Capabilities.Layout.Object_Of (Cap));
+      Interface_Index : constant Rose.Objects.Endpoint_Index :=
+                          Cap.Header.Endpoint;
+      Error           : Rose.Invocation.Invocation_Error;
+      Count           : constant Natural :=
+                          Natural'Min (Sent_Id_Count (Params.all),
+                                       Rose.Invocation.Max_Bind_Ids);
+      Layouts         : Bound_Caps;
+      Found           : Bound_Flags := (others => False);
+   begin
+
+      --  The interface cap is checked as a call through it would be, so
+      --  that one that was rescinded, or whose grant was, binds nothing:
+      --  the caps it would make take the endpoints' current counts, and
+      --  would otherwise be valid (ADR 0075, section 1).
+
+      Check_Receiver (Cap, Error);
+
+      if Error = Rose.Invocation.OK
+        and then not Is_Valid_Entry
+          (Source_Cap => Cap, Destination_Process => Pid)
+      then
+         Error := Rose.Invocation.Invalid_Capability;
+      end if;
+
+      if Error /= Rose.Invocation.OK then
+         Return_Error (Params, Error);
+         return;
+      end if;
+
+      if not Has_Members (Pid, Interface_Index) then
+         Return_Error (Params, Rose.Invocation.Invalid_Operation);
+         return;
+      end if;
+
+      if Count = 0 then
+         Return_Error (Params, Rose.Invocation.Request_Error);
+         return;
+      end if;
+
+      for I in 0 .. Count - 1 loop
+         declare
+            Index  : constant Rose.Invocation.Capability_Index :=
+                       Rose.Invocation.Capability_Index (I);
+            Member : constant Rose.Objects.Endpoint_Index :=
+                       Member_Index
+                         (Pid, Interface_Index, Sent_Id (Params.all, I));
+         begin
+            if Member /= 0 then
+               Layouts (Index) := Cap;
+               Layouts (Index).Header.Endpoint := Member;
+               Layouts (Index).Header.Single_Use := False;
+               Layouts (Index).Header.Rescinded_Count :=
+                 Endpoint_Rescinded_Count (Pid, Member);
+               Found (Index) := True;
+            end if;
+         end;
+      end loop;
+
+      Reply_Bound (Params, Count, Layouts, Found);
+   end Bind;
+
+   --------------------
+   -- Check_Receiver --
+   --------------------
+
+   procedure Check_Receiver
+     (Cap   : Rose.Capabilities.Layout.Capability_Layout;
+      Error : out Rose.Invocation.Invocation_Error)
+   is
+      use Rose.Kernel.Processes;
+      Oid : constant Rose.Objects.Object_Id :=
+              Rose.Capabilities.Layout.Object_Of (Cap);
+      Pid : constant Rose.Kernel.Processes.Process_Id :=
+              (if Rose.Objects.Is_Process_Object_Id (Oid)
+               then Rose.Kernel.Processes.To_Process_Id (Oid)
+               else Rose.Kernel.Processes.Null_Process_Id);
+      Endpoint_Index : constant Rose.Objects.Endpoint_Index :=
+                         Cap.Header.Endpoint;
+   begin
+      Error := Rose.Invocation.OK;
+
+      if Pid = Null_Process_Id then
+         Rose.Boot.Console.Put ("endpoint-cap: bad object id: ");
+         Rose.Boot.Console.Put (Oid);
+         Rose.Boot.Console.New_Line;
+         Error := Rose.Invocation.Invalid_Capability;
+         return;
+      end if;
+
+      if not Is_Valid_Process_Id (Pid) then
+         Rose.Boot.Console.Put ("endpoint-cap: bad pid ");
+         Rose.Kernel.Processes.Debug.Put (Pid);
+         Rose.Boot.Console.New_Line;
+         Error := Rose.Invocation.Invalid_Capability;
+         return;
+      end if;
+
+      if not Is_Active_Process_Id (Pid) then
+         Rose.Boot.Console.Put ("endpoint-cap: inactive pid ");
+         Rose.Kernel.Processes.Debug.Put (Pid);
+         Rose.Boot.Console.New_Line;
+         Error := Rose.Invocation.Invalid_Capability;
+         return;
+      end if;
+
+      --  A retired process has handed its object id to its new version,
+      --  and the caps that still reach it named the new version's
+      --  launch-time object id (ADR 0032).
+
+      if Is_Retired (Pid) then
+         Error := Rose.Invocation.Invalid_Capability;
+         return;
+      end if;
+
+      --  A process that has ended is Killed until mem frees it
+      --  (Exit_Process), and takes no calls meanwhile: a call would wait
+      --  for ever. A named signal ends a process while others hold its
+      --  caps (#1075).
+
+      if Current_State (Pid) = Killed then
+         Error := Rose.Invocation.Invalid_Capability;
+         return;
+      end if;
+
+      if not Is_Valid_Endpoint_Index (Pid, Endpoint_Index) then
+         Rose.Boot.Console.Put ("endpoint-cap: invalid endpoint ");
+         Rose.Boot.Console.Put (Rose.Words.Word_8 (Endpoint_Index));
+         Rose.Boot.Console.New_Line;
+         Error := Rose.Invocation.Invalid_Endpoint;
+         return;
+      end if;
+   end Check_Receiver;
 
    ------------
    -- Handle --
@@ -50,56 +203,13 @@ package body Rose.Kernel.Capabilities.Endpoint is
       Open_Call      : constant Boolean :=
                          Params.Control.Flags (Rose.Invocation.Open_Call);
       Number         : Rose.Objects.Call_Number := 0;
+      Error          : Rose.Invocation.Invocation_Error;
+      use type Rose.Invocation.Invocation_Error;
    begin
+      Check_Receiver (Cap, Error);
 
-      if Pid = Null_Process_Id then
-         Rose.Boot.Console.Put ("endpoint-cap: bad object id: ");
-         Rose.Boot.Console.Put (Oid);
-         Rose.Boot.Console.New_Line;
-         Return_Error (Params, Rose.Invocation.Invalid_Capability);
-         return;
-      end if;
-
-      if not Is_Valid_Process_Id (Pid) then
-         Rose.Boot.Console.Put ("endpoint-cap: bad pid ");
-         Rose.Kernel.Processes.Debug.Put (Pid);
-         Rose.Boot.Console.New_Line;
-         Return_Error (Params, Rose.Invocation.Invalid_Capability);
-         return;
-      end if;
-
-      if not Is_Active_Process_Id (Pid) then
-         Rose.Boot.Console.Put ("endpoint-cap: inactive pid ");
-         Rose.Kernel.Processes.Debug.Put (Pid);
-         Rose.Boot.Console.New_Line;
-         Return_Error (Params, Rose.Invocation.Invalid_Capability);
-         return;
-      end if;
-
-      --  A retired process has handed its object id to its new version,
-      --  and the caps that still reach it named the new version's
-      --  launch-time object id (ADR 0032).
-
-      if Is_Retired (Pid) then
-         Return_Error (Params, Rose.Invocation.Invalid_Capability);
-         return;
-      end if;
-
-      --  A process that has ended is Killed until mem frees it
-      --  (Exit_Process), and takes no calls meanwhile: a call would wait
-      --  for ever. A named signal ends a process while others hold its
-      --  caps (#1075).
-
-      if Current_State (Pid) = Killed then
-         Return_Error (Params, Rose.Invocation.Invalid_Capability);
-         return;
-      end if;
-
-      if not Is_Valid_Endpoint_Index (Pid, Endpoint_Index) then
-         Rose.Boot.Console.Put ("endpoint-cap: invalid endpoint ");
-         Rose.Boot.Console.Put (Rose.Words.Word_8 (Endpoint_Index));
-         Rose.Boot.Console.New_Line;
-         Return_Error (Params, Rose.Invocation.Invalid_Endpoint);
+      if Error /= Rose.Invocation.OK then
+         Return_Error (Params, Error);
          return;
       end if;
 

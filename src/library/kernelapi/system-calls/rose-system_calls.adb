@@ -64,6 +64,52 @@ package body Rose.System_Calls is
    --  as an invocation carries: the next one would wrap around and
    --  replace the first (#985).
 
+   ----------
+   -- Bind --
+   ----------
+
+   procedure Bind
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Ids           : Endpoint_Id_Array;
+      Caps          : out Rose.Capabilities.Capability_Array;
+      Error         : out Rose.Invocation.Invocation_Error)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+      Count  : constant Natural :=
+                 Natural'Min (Natural'Min (Ids'Length, Caps'Length),
+                              Rose.Invocation.Max_Bind_Ids);
+   begin
+      Caps := (others => Rose.Capabilities.Null_Capability);
+
+      if Count = 0 then
+         Error := Rose.Invocation.Request_Error;
+         return;
+      end if;
+
+      Initialize_Send (Params, Interface_Cap);
+      Params.Control.Flags (Rose.Invocation.Delete) := True;
+      Params.Control.Flags (Rose.Invocation.Next_Slot) := True;
+      for I in Ids'First .. Ids'First + Count - 1 loop
+         Send_Endpoint (Params, Ids (I));
+      end loop;
+      Receive_Caps (Params, Count);
+      Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         Error := Params.Control.Error;
+         return;
+      end if;
+
+      Error := Rose.Invocation.OK;
+
+      for I in Caps'First .. Caps'First + Count - 1 loop
+         Caps (I) :=
+           Rose.Invocation.Sent_Cap
+             (Params,
+              Rose.Invocation.Capability_Index (I - Caps'First));
+      end loop;
+   end Bind;
+
    --------------------
    -- Buffer_Address --
    --------------------
@@ -239,6 +285,42 @@ package body Rose.System_Calls is
    begin
       return Local_Create_Signal;
    end Create_Signal_Capability;
+
+   ---------------------
+   -- Declare_Members --
+   ---------------------
+
+   procedure Declare_Members
+     (Interface_Id : Rose.Objects.Endpoint_Id;
+      Members      : Endpoint_Id_Array;
+      Error        : out Rose.Invocation.Invocation_Error)
+   is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Create_Endpoint_Capability = Rose.Capabilities.Null_Capability then
+         Error := Rose.Invocation.Invalid_Capability;
+         return;
+      end if;
+
+      --  The Create_Endpoint cap without Recv_Caps declares, and doesn't
+      --  register (ADR 0075, section 2).
+
+      Initialize_Send (Params, Create_Endpoint_Capability);
+      Send_Endpoint (Params, Interface_Id);
+      for I in Members'First
+        .. Members'First
+           + Natural'Min (Members'Length, Max_Declared_Members) - 1
+      loop
+         Send_Endpoint (Params, Members (I));
+      end loop;
+      Invoke_Capability (Params);
+
+      Error :=
+        (if Params.Control.Flags (Rose.Invocation.Error)
+         then Params.Control.Error
+         else Rose.Invocation.OK);
+   end Declare_Members;
 
    ----------------
    -- Delete_Cap --

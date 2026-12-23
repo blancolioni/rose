@@ -8,6 +8,7 @@ with Rose.Interfaces.Processes.Restorable;
 with Rose.Interfaces.Processes.Signalled;
 
 with Rose.Arch.Interrupts;
+with Rose.Checkpoints;
 with Rose.Kernel.Cap_Tables;
 with Rose.Kernel.Capabilities.Processes;
 with Rose.Kernel.Checkpoint_Copies;
@@ -34,6 +35,10 @@ package body Rose.Kernel.Processes is
      with Alignment => 16;
    --  FXSAVE and FXRSTOR need an area aligned to 16, which a process
    --  table entry is not, so the state passes through here.
+
+   Swap_Member_Sets : Rose.Checkpoints.Member_Set_Array;
+   --  Where Swap_Processes builds the new process's member sets, which at
+   --  2 KiB are kept off the kernel stack.
 
    Log_Shared_Buffers : constant Boolean := False;
    Log_State_Changes  : constant Boolean := False;
@@ -1217,6 +1222,82 @@ package body Rose.Kernel.Processes is
       return Rose.Words.Word_64 (High) * 2 ** 32 + Rose.Words.Word_64 (Low);
    end Current_Tick;
 
+   ---------------------
+   -- Declare_Members --
+   ---------------------
+
+   procedure Declare_Members
+     (Pid   : Process_Id;
+      Ids   : Endpoint_Id_Array;
+      Error : out Rose.Invocation.Invocation_Error)
+   is
+      use type Rose.Objects.Endpoint_Id;
+      use type Rose.Objects.Endpoint_Index;
+      P       : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Indices : array (Ids'Range) of Rose.Objects.Endpoint_Index :=
+                  (others => 0);
+   begin
+      if Ids'Length = 0 then
+         Error := Rose.Invocation.Request_Error;
+         return;
+      end if;
+
+      --  Find_Endpoint would find a free entry for the null id.
+
+      for I in Ids'Range loop
+         if Ids (I) /= Rose.Objects.Null_Endpoint_Id then
+            Indices (I) := Find_Endpoint (Pid, Ids (I));
+         end if;
+
+         if Indices (I) = 0 then
+            Error := Rose.Invocation.Invalid_Endpoint;
+            return;
+         end if;
+      end loop;
+
+      if P.Member_Page = 0 then
+         if Rose.Kernel.Heap.Available_Heap < Physical_Page_Bytes then
+            Debug.Put (Pid);
+            Rose.Boot.Console.Put_Line (": no heap for a member page");
+            Expand_Heap (128 * 1024);
+            Error := Rose.Invocation.Request_Would_Block;
+            return;
+         end if;
+
+         P.Member_Page := Rose.Kernel.Heap.Allocate_Page;
+
+         declare
+            Page : Rose.Checkpoints.Member_Page
+              with Import,
+              Address => Rose.Kernel.Heap.Page_Address (P.Member_Page);
+         begin
+            --  The page is all zeros, so every set is empty.
+
+            Page.Magic := Rose.Checkpoints.Member_Page_Magic;
+         end;
+      end if;
+
+      declare
+         Page      : Rose.Checkpoints.Member_Page
+           with Import,
+           Address => Rose.Kernel.Heap.Page_Address (P.Member_Page);
+         Interface_Index : constant Positive :=
+                             Positive (Indices (Ids'First));
+         Set       : Rose.Checkpoints.Member_Set :=
+                       Page.Sets (Interface_Index);
+      begin
+         --  The set is changed in a copy: GNAT can't assign a component
+         --  of a packed array in place in the packed page.
+
+         for Index of Indices loop
+            Set (Positive (Index)) := True;
+         end loop;
+         Page.Sets (Interface_Index) := Set;
+      end;
+
+      Error := Rose.Invocation.OK;
+   end Declare_Members;
+
    ----------------
    -- Delete_Cap --
    ----------------
@@ -1492,6 +1573,16 @@ package body Rose.Kernel.Processes is
       Rose.Boot.Console.New_Line;
       Rose.Kernel.Page_Table.End_Page_Writes (Addr, Saved);
    end End_Write_Pages;
+
+   ------------------------------
+   -- Endpoint_Rescinded_Count --
+   ------------------------------
+
+   function Endpoint_Rescinded_Count
+     (Pid   : Process_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Rose.Objects.Rescinded_Count
+   is (Send_Layout (Pid, Index).Header.Rescinded_Count);
 
    ----------------------
    -- Enter_Checkpoint --
@@ -2115,6 +2206,33 @@ package body Rose.Kernel.Processes is
         and then (for some Call of Entry_Of (Pid).Open_Calls =>
                     Call.State = Replied);
    end Has_Held_Reply;
+
+   -----------------
+   -- Has_Members --
+   -----------------
+
+   function Has_Members
+     (Pid             : Process_Id;
+      Interface_Index : Rose.Objects.Endpoint_Index)
+      return Boolean
+   is
+      P : Kernel_Process_Entry renames Entry_Of (Pid).all;
+   begin
+      if P.Member_Page = 0
+        or else Interface_Index not in Registered_Endpoint_Index
+      then
+         return False;
+      end if;
+
+      declare
+         Page : Rose.Checkpoints.Member_Page
+           with Import,
+           Address => Rose.Kernel.Heap.Page_Address (P.Member_Page);
+      begin
+         return Page.Sets (Positive (Interface_Index))
+                         (Positive (Interface_Index));
+      end;
+   end Has_Members;
 
    -----------------------
    -- Has_Pending_Fault --
@@ -3214,6 +3332,43 @@ package body Rose.Kernel.Processes is
          Virtual_Page   => Virtual_Page);
    end Mapped_Physical_Page;
 
+   ------------------
+   -- Member_Index --
+   ------------------
+
+   function Member_Index
+     (Pid             : Process_Id;
+      Interface_Index : Rose.Objects.Endpoint_Index;
+      Member          : Rose.Objects.Endpoint_Id)
+      return Rose.Objects.Endpoint_Index
+   is
+      use type Rose.Objects.Endpoint_Id;
+      use type Rose.Objects.Endpoint_Index;
+      P     : Kernel_Process_Entry renames Entry_Of (Pid).all;
+      Index : Rose.Objects.Endpoint_Index;
+   begin
+      if not Has_Members (Pid, Interface_Index)
+        or else Member = Rose.Objects.Null_Endpoint_Id
+      then
+         return 0;
+      end if;
+
+      Index := Find_Endpoint (Pid, Member);
+
+      if Index = 0 then
+         return 0;
+      end if;
+
+      declare
+         Page : Rose.Checkpoints.Member_Page
+           with Import,
+           Address => Rose.Kernel.Heap.Page_Address (P.Member_Page);
+      begin
+         return (if Page.Sets (Positive (Interface_Index)) (Positive (Index))
+                 then Index else 0);
+      end;
+   end Member_Index;
+
    -----------------
    -- Memory_Idle --
    -----------------
@@ -3975,6 +4130,10 @@ package body Rose.Kernel.Processes is
 
       if P.Invocation_Page /= 0 then
          Rose.Kernel.Heap.Free_Page (P.Invocation_Page);
+      end if;
+
+      if P.Member_Page /= 0 then
+         Rose.Kernel.Heap.Free_Page (P.Member_Page);
       end if;
 
       --  The process table starts out zeroed, as the kernel heap gives
@@ -5658,6 +5817,29 @@ package body Rose.Kernel.Processes is
          Rose.Kernel.Interrupts.Iterate_Cap_Handlers (Count'Access);
       end;
 
+      --  Old_Pid's member sets go to New_Pid with its endpoints (ADR
+      --  0075, section 2), so New_Pid needs a member page if Old_Pid has
+      --  one. One that the swap then fails to finish leaves New_Pid with
+      --  a page of empty sets, which is harmless.
+
+      if Old_Entry.Member_Page /= 0 and then New_Entry.Member_Page = 0 then
+         if Rose.Kernel.Heap.Available_Heap < Physical_Page_Bytes then
+            Expand_Heap (128 * 1024);
+            Fail ("no heap for a member page");
+            return;
+         end if;
+
+         New_Entry.Member_Page := Rose.Kernel.Heap.Allocate_Page;
+
+         declare
+            Page : Rose.Checkpoints.Member_Page
+              with Import,
+              Address => Rose.Kernel.Heap.Page_Address (New_Entry.Member_Page);
+         begin
+            Page.Magic := Rose.Checkpoints.Member_Page_Magic;
+         end;
+      end if;
+
       declare
          Spare      : Rose.Capabilities.Capability_Array (1 .. Needed);
          Next_Spare : Positive := 1;
@@ -5798,6 +5980,53 @@ package body Rose.Kernel.Processes is
 
          if New_Entry.Command_Endpoint in Registered_Endpoint_Index then
             New_Entry.Command_Endpoint := Map (New_Entry.Command_Endpoint);
+         end if;
+
+         --  The member sets follow the endpoints: each entry of the new
+         --  table has Old_Pid's set at the same index, with New_Pid's own
+         --  set for the endpoint it came from, moved to the new indices.
+         --  A new version can add members, and never takes any away.
+
+         if New_Entry.Member_Page /= 0 then
+            declare
+               use Rose.Checkpoints;
+               New_Page : Member_Page
+                 with Import,
+                 Address =>
+                   Rose.Kernel.Heap.Page_Address (New_Entry.Member_Page);
+               Sets     : Member_Set_Array renames Swap_Member_Sets;
+            begin
+               Sets := (others => (others => False));
+               if Old_Entry.Member_Page /= 0 then
+                  declare
+                     Old_Page : Member_Page
+                       with Import,
+                       Address =>
+                         Rose.Kernel.Heap.Page_Address
+                           (Old_Entry.Member_Page);
+                  begin
+                     for I in Registered_Endpoint_Index loop
+                        if Table (I).Endpoint /= 0 then
+                           Sets (Positive (I)) := Old_Page.Sets (Positive (I));
+                        end if;
+                     end loop;
+                  end;
+               end if;
+
+               for I in Registered_Endpoint_Index loop
+                  if Table (I).Endpoint /= 0 and then Source (I) /= 0 then
+                     for J in Registered_Endpoint_Index loop
+                        if New_Page.Sets (Positive (Source (I))) (Positive (J))
+                          and then Map (J) /= 0
+                        then
+                           Sets (Positive (I)) (Positive (Map (J))) := True;
+                        end if;
+                     end loop;
+                  end if;
+               end loop;
+
+               New_Page.Sets := Sets;
+            end;
          end if;
 
          New_Entry.Endpoints := Table;

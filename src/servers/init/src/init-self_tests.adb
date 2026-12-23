@@ -144,6 +144,190 @@ package body Init.Self_Tests is
    --  A call through Cap, a copy of the registry's capability, is
    --  answered.
 
+   ---------------
+   -- Bind_Test --
+   ---------------
+
+   function Bind_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Derive_Cap      : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Invocation.Invocation_Error;
+      subtype Endpoint_Id is Rose.Objects.Endpoint_Id;
+      subtype Ids is Rose.System_Calls.Endpoint_Id_Array;
+
+      Interface_Id    : constant Endpoint_Id := 16#2021_B14D_0000_0001#;
+      Member_Id       : constant Endpoint_Id := 16#2021_B14D_0000_0002#;
+      Outsider_Id     : constant Endpoint_Id := 16#2021_B14D_0000_0003#;
+      Undeclared_Id   : constant Endpoint_Id := 16#2021_B14D_0000_0004#;
+      Unregistered_Id : constant Endpoint_Id := 16#2021_B14D_0000_0005#;
+      --  Init registers the first four, and never the last. Member is in
+      --  Interface's set, Outsider is registered and in no set, and
+      --  Undeclared is an interface with no members declared.
+
+      Passed : Boolean := True;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Endpoint
+        (Id : Endpoint_Id)
+         return Rose.Capabilities.Capability;
+      --  Register Id in init, and return its endpoint cap.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "bind test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+      --------------
+      -- Endpoint --
+      --------------
+
+      function Endpoint
+        (Id : Endpoint_Id)
+         return Rose.Capabilities.Capability
+      is
+         Params : aliased Rose.Invocation.Invocation_Record;
+      begin
+         Rose.System_Calls.Initialize_Send (Params, Create_Endpoint);
+         Rose.System_Calls.Send_Endpoint (Params, Id);
+         Rose.System_Calls.Receive_Caps (Params, 1);
+         Rose.System_Calls.Invoke_Capability (Params);
+         return Rose.Invocation.Sent_Cap (Params, 0);
+      end Endpoint;
+
+      Interface_Cap  : constant Rose.Capabilities.Capability :=
+                         Endpoint (Interface_Id);
+      Member_Cap     : constant Rose.Capabilities.Capability :=
+                         Endpoint (Member_Id);
+      Outsider_Cap   : constant Rose.Capabilities.Capability :=
+                         Endpoint (Outsider_Id);
+      Undeclared_Cap : constant Rose.Capabilities.Capability :=
+                         Endpoint (Undeclared_Id);
+      Error          : Rose.Invocation.Invocation_Error;
+      One            : Rose.Capabilities.Capability_Array (1 .. 1);
+      Three          : Rose.Capabilities.Capability_Array (1 .. 3);
+
+   begin
+      Check ("registered four endpoints",
+             Interface_Cap /= Rose.Capabilities.Null_Capability
+             and then Member_Cap /= Rose.Capabilities.Null_Capability
+             and then Outsider_Cap /= Rose.Capabilities.Null_Capability
+             and then Undeclared_Cap /= Rose.Capabilities.Null_Capability);
+
+      --  An id that init hasn't registered: nothing is declared.
+
+      Rose.System_Calls.Declare_Members
+        (Interface_Id, Ids'(Member_Id, Unregistered_Id), Error);
+      Check ("declaring an unregistered member fails",
+             Error = Rose.Invocation.Invalid_Endpoint);
+
+      Rose.System_Calls.Bind (Interface_Cap, Ids'(1 => Member_Id), One, Error);
+      Check ("a failed declaration declares nothing",
+             Error = Rose.Invocation.Invalid_Operation
+             and then One (1) = Rose.Capabilities.Null_Capability);
+
+      Rose.System_Calls.Declare_Members
+        (Unregistered_Id, Ids'(1 => Member_Id), Error);
+      Check ("declaring into an unregistered interface fails",
+             Error = Rose.Invocation.Invalid_Endpoint);
+
+      --  Interface with Member.
+
+      Rose.System_Calls.Declare_Members
+        (Interface_Id, Ids'(1 => Member_Id), Error);
+      Check ("declaring members", Error = Rose.Invocation.OK);
+
+      Rose.System_Calls.Bind
+        (Interface_Cap, Ids'(Member_Id, Outsider_Id, Unregistered_Id),
+         Three, Error);
+      Check ("binding a declared interface",
+             Error = Rose.Invocation.OK
+             and then Three (1) /= Rose.Capabilities.Null_Capability);
+      Check ("ids outside its set bind the null cap",
+             Three (2) = Rose.Capabilities.Null_Capability
+             and then Three (3) = Rose.Capabilities.Null_Capability);
+      Rose.System_Calls.Delete_Cap (Three (1));
+
+      Rose.System_Calls.Bind
+        (Undeclared_Cap, Ids'(1 => Member_Id), One, Error);
+      Check ("an interface with no members declared refuses",
+             Error = Rose.Invocation.Invalid_Operation);
+
+      Rose.System_Calls.Bind (Member_Cap, Ids'(1 => Member_Id), One, Error);
+      Check ("a member that is no interface refuses",
+             Error = Rose.Invocation.Invalid_Operation);
+
+      --  Revocation: Granted is derived from Grant, and Bound from
+      --  Granted, with Granted's derivation record. Rescinding Grant
+      --  revokes what was derived from it, so Bound too, and a revoked
+      --  cap binds nothing.
+
+      declare
+         Grant   : constant Rose.Capabilities.Capability :=
+                     Derive (Derive_Cap, Interface_Cap);
+         Granted : constant Rose.Capabilities.Capability :=
+                     Derive (Derive_Cap, Grant);
+         Bound   : Rose.Capabilities.Capability :=
+                     Rose.Capabilities.Null_Capability;
+      begin
+         if Grant /= Rose.Capabilities.Null_Capability
+           and then Granted /= Rose.Capabilities.Null_Capability
+         then
+            Rose.System_Calls.Bind
+              (Granted, Ids'(1 => Member_Id), One, Error);
+            Bound := One (1);
+         end if;
+
+         Check ("binding through a granted interface cap",
+                Bound /= Rose.Capabilities.Null_Capability);
+
+         --  A bound cap of Member is valid until then: Member has no set,
+         --  so it refuses to bind as a valid cap does.
+
+         Rose.System_Calls.Bind (Bound, Ids'(1 => Member_Id), One, Error);
+         Check ("the bound cap is valid",
+                Error = Rose.Invocation.Invalid_Operation);
+
+         Rose.System_Calls.Rescind_Cap (Grant);
+
+         Rose.System_Calls.Bind (Bound, Ids'(1 => Member_Id), One, Error);
+         Check ("rescinding the grant revokes the bound cap",
+                Error = Rose.Invocation.Invalid_Capability);
+
+         Rose.System_Calls.Bind
+           (Granted, Ids'(1 => Member_Id), One, Error);
+         Check ("and the interface cap binds nothing",
+                Error = Rose.Invocation.Invalid_Capability
+                and then One (1) = Rose.Capabilities.Null_Capability);
+
+         Rose.System_Calls.Delete_Cap (Bound);
+         Rose.System_Calls.Delete_Cap (Granted);
+         Rose.System_Calls.Delete_Cap (Grant);
+      end;
+
+      Rose.System_Calls.Bind
+        (Interface_Cap, Ids'(1 => Member_Id), One, Error);
+      Check ("the interface cap itself still binds",
+             Error = Rose.Invocation.OK
+             and then One (1) /= Rose.Capabilities.Null_Capability);
+      Rose.System_Calls.Delete_Cap (One (1));
+
+      return Passed;
+   end Bind_Test;
+
    -------------
    -- Call_On --
    -------------

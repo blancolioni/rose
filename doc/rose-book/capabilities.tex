@@ -637,6 +637,11 @@ A boot test with it shows any reader that goes past what was sent.
 \bottomrule
 \end{longtable}
 
+Nothing sets \code{Delete} and \code{Next\_Slot} together, so the two bits are one field, the capability operation, and both set is a third operation, \code{Bind} (\adr{0075}; \issue{2021}).
+On an interface's endpoint capability, it replies with a capability for each of up to four endpoint ids in the data words, in order, or the null capability for an id that isn't one of the interface's operations, without calling the server.
+A server says which operations its interfaces have by invoking its \code{Create\_Endpoint} capability without \code{Recv\_Caps} (\code{Rose.System\_Calls.Declare\_Members}), and an interface that it has said nothing about refuses \code{Bind} with \code{Invalid\_Operation}.
+A bound capability has the interface capability's access and derivation record, so rescinding what the interface capability was derived from revokes it too.
+
 An invocation fails with an \code{Invocation\_Error}, in \code{Error}: \code{Invalid\_Capability} (the capability is null, has no handler, or is not valid), \code{Out\_Of\_Capabilities}, \code{Out\_Of\_Endpoints}, \code{Unknown\_Request}, \code{Request\_Error}, \code{No\_Access}, \code{Request\_Would\_Block}, \code{Closed}, \code{Invalid\_Endpoint}, \code{Invalid\_Operation}, \code{Invalid\_Object}, \code{Operation\_Not\_Implemented}, \code{Missing\_Data}, \code{Unknown\_Error}, \code{Undefined\_Error}, \code{Interrupted} (an \code{Interrupt} that the process handles cancelled the call or the receive, or refused it, or an \code{Interrupt} ended the process it called; see Section~\ref{named-signals}) and \code{Buffer\_Too\_Large} (the call lends another process more than 16 pages; \issue{1910}).
 
 \label{continued-calls}%

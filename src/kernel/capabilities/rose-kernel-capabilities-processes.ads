@@ -29,4 +29,10 @@ package Rose.Kernel.Capabilities.Processes is
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);
 
+   procedure Bind
+     (Cap    : Rose.Capabilities.Layout.Capability_Layout;
+      Params : Rose.Invocation.Invocation_Access);
+   --  Bind (ADR 0075) on Cap, a Kernel_Process interface cap, from the
+   --  kernel's own table of the interface's members.
+
 end Rose.Kernel.Capabilities.Processes;
