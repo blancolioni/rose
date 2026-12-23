@@ -1,6 +1,5 @@
 with Rose.Objects;
 with Rose.Server;
-with Rose.System_Calls;
 
 with Rose.Interfaces.Open_Hold.Server;
 
@@ -57,17 +56,6 @@ package body Open_Hold_Server is
    begin
       Rose.Interfaces.Open_Hold.Server.Attach (Context, The_Hold'Access);
       Held := Rose.Interfaces.Open_Hold.Server.Cap_Of (Context, The_Hold);
-
-      --  Open_Hold's members, so that hold_open_calls can bind them,
-      --  before and after a restore (ADR 0075, #2021). Until the
-      --  generated server declares them itself (#2022), it is done here.
-      --  If it fails, hold_open_calls says so when it binds.
-
-      Rose.Server.Declare_Members
-        (Rose.Interfaces.Open_Hold.Open_Hold_Interface,
-         Rose.System_Calls.Endpoint_Id_Array'
-           (Rose.Interfaces.Open_Hold.Wait_Endpoint,
-            Rose.Interfaces.Open_Hold.Answer_Endpoint));
    end Create_Server;
 
    ------------------
