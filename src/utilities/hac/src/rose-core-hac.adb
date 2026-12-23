@@ -23,7 +23,9 @@ with Rose.Interfaces.Files.Writable_Directory;
 with Rose.Paths;
 
 procedure Rose.Core.HAC
-  (Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+  (Create_Signal : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
+   Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
+   Timer_Service : in out Rose.Interfaces.Time.Timer.Timer_Object'Class;
    Source        : String;
    Arguments     : Rose.Command_Line.String_List;
    Directory     : in out
@@ -39,6 +41,11 @@ is
    --  The generated main has opened the role's clock for Ada.Calendar
    --  (#1455): HAC times its compilation, and the program can read the
    --  time.
+
+   pragma Unreferenced (Create_Signal, Timer_Service);
+   --  The generated main has given the run-time system the timer, and the
+   --  cap that makes the signal cap the timer signals, so the program's
+   --  delays wait (#363): HAC's virtual machine delays with Ada's own.
 
    package Interpreter renames HAC_Sys.PCode.Interpreter;
 

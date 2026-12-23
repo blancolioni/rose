@@ -1,6 +1,7 @@
 command Rose.Core.HAC
   : Streams.Standard_Input, Streams.Standard_Output, Streams.Standard_Error,
-    Time.Clock_Service
+    Caps.Create_Endpoint, Caps.Create_Signal, Time.Clock_Service,
+    Time.Timer_Service
   with Summary     => "Compile and run an Ada program with HAC.",
        Description => """
           HAC compiles SOURCE, an Ada main procedure, with HAC, the HAC
@@ -14,9 +15,9 @@ command Rose.Core.HAC
           is the current directory if it is not given. Given a writable
           directory, the program can write files and make directories in
           it; given a fixed or a read-only one, a write raises Use_Error
-          in the program. The program has standard input and output, and
-          the clock. With VERBOSITY 1 or more, HAC says which view it was
-          given.
+          in the program. The program has standard input and output, the
+          clock, and the timer, with which its delays wait (#363). With
+          VERBOSITY 1 or more, HAC says which view it was given.
 
           HAC fails if SOURCE doesn't compile, or if the program ends
           with an exception that it didn't handle.

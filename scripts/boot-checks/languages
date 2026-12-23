@@ -9,5 +9,6 @@ copy //library/samples/hac/round_trip.adb .
 hac round_trip.adb
 hac -v 1 -c round_trip.adb
 hac no_such_program.adb
+hac -d //library/samples/hac pause.adb
 echo == leander
 leander -d //library/rose-core-tests/boot-checks --main Smoke.hs

@@ -290,7 +290,7 @@ Hello, Rose, from HAC on Rose
 What HAC can't do on Rose:
 
 \begin{itemize}
-\item \textbf{\code{delay}} raises \code{Program\_Error}: HAC waits with Ada's own \code{delay}, and \code{hac} doesn't have the \code{Time.Timer\_Service} role that a delay needs (\issue{363}).
+\item \textbf{\code{delay}} waits: HAC waits with Ada's own \code{delay}, and \code{hac} has the roles that a delay needs (\issue{363}).
 \item \textbf{\code{Shell\_Execute}} fails: Rose has no shell string to run.
 \item \textbf{Environment variables} don't exist (\adr{0037}): \code{Get\_Env} finds none, and \code{Set\_Env} raises \code{Program\_Error}.
 \item \textbf{The interpreter's stack} holds 100,000 entries, which the fork of HAC fixes so that \code{hac} fits in memory; some large programs need more (\issue{1429}).

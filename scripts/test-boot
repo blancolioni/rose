@@ -1078,7 +1078,8 @@ in_section "^petal: " \
 # round_trip.adb writes the file and reads it back. hac's Directory is
 # Directory, Fixed_Directory or Writable_Directory, and petal passes the
 # widest view it holds (#1453): //library fixed, and home writable,
-# which hac says with -v 1.
+# which hac says with -v 1. pause.adb delays, which waits on hac's timer
+# role (#363).
 echo "Running Ada programs with hac"
 check_section hac 420
 in_section "^Hello, Rose, from HAC on Rose" \
@@ -1093,6 +1094,8 @@ in_section "^read back: written by HAC" \
     || { show_section; fail "hac did not write in //home"; }
 in_section "no source file named 'no_such_program.adb'" \
     || { show_section; fail "hac ran a missing source"; }
+in_section "^HAC waited a quarter of a second" \
+    || { show_section; fail "a delay in hac did not wait"; }
 
 # Leander (#1481) runs a small program, Smoke.hs, as a main: the
 # Prelude comes from its image in //library/language-leander (#1560), and

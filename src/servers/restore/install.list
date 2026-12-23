@@ -319,6 +319,7 @@ samples/hac/greet.adb       library  copy    test_only
 samples/hac/greetings.ads   library  copy    test_only
 samples/hac/greetings.adb   library  copy    test_only
 samples/hac/round_trip.adb  library  copy    test_only
+samples/hac/pause.adb       library  copy    test_only
 
 # The library directory of the package Rose.Core.Tests, which state_test
 # reads through //state (ADR 0060). A package's files are in
