@@ -39,10 +39,14 @@ package body Rose.Kernel.Capabilities.Pages is
             Rose.Kernel.Processes.Set_Current_State
               (Pid, Rose.Kernel.Processes.Ready);
 
-         when Map_Device_Range =>
+         when Map_Device_Range | Map_Uncached_Device_Range =>
             declare
                use Rose.Invocation;
                use Rose.Words;
+               use type Rose.Objects.Endpoint_Index;
+               Uncached   : constant Boolean :=
+                              Cap.Header.Endpoint
+                                = Map_Uncached_Device_Range;
                Range_Id   : constant Rose.Objects.Object_Id :=
                               Cap.Payload
                               - Rose.Objects.Page_Object_Id'First;
@@ -93,7 +97,8 @@ package body Rose.Kernel.Capabilities.Pages is
                         Readable      => True,
                         Writable      => True,
                         Executable    => False,
-                        User          => True);
+                        User          => True,
+                        Cache_Disable => Uncached);
                   end loop;
 
                   Params.Control.Flags :=

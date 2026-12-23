@@ -570,7 +570,10 @@ package Rose.Kernel.Processes is
       Executable    : Boolean;
       User          : Boolean;
       Managed       : Boolean := False;
-      Write_Tracked : Boolean := False);
+      Write_Tracked : Boolean := False;
+      Cache_Disable : Boolean := False);
+   --  Cache_Disable maps the page uncached, for a device's registers
+   --  (Rose.Kernel.Page_Table.Map_Page, #1776).
 
    function Can_Map_Page
      (Pid          : Process_Id;

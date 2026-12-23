@@ -16,6 +16,13 @@ package Rose.Kernel.Capabilities.Pages is
    --  word 0 is the number of pages in the range, so that its holder
    --  knows how much it can map (#1587).
 
+   Map_Uncached_Device_Range : constant Rose.Objects.Endpoint_Index := 4;
+   --  As Map_Device_Range, but the pages are mapped uncached: a PCI
+   --  device's memory BAR, whose registers must be read and written
+   --  where they are, every time (#1776). The cap keeps the endpoint
+   --  through a checkpoint, so the range is mapped uncached again when
+   --  its holder maps it after a restore.
+
    Identity_Map_Range : constant Rose.Objects.Endpoint_Index := 3;
    --  A range of device pages in the first megabyte (#291), mapped at
    --  their own addresses, writable and not executable, so that the

@@ -116,7 +116,8 @@ package body Rose.Kernel.Page_Table is
       Executable     : Boolean;
       User           : Boolean;
       Managed        : Boolean;
-      Write_Tracked  : Boolean := False);
+      Write_Tracked  : Boolean := False;
+      Cache_Disable  : Boolean := False);
 
    procedure Unmap_Page
      (Directory      : in out Page_Table_Array;
@@ -598,7 +599,8 @@ package body Rose.Kernel.Page_Table is
       Executable     : Boolean;
       User           : Boolean;
       Managed        : Boolean := False;
-      Write_Tracked  : Boolean := False)
+      Write_Tracked  : Boolean := False;
+      Cache_Disable  : Boolean := False)
    is
       Directory : Page_Table_Array;
       pragma Import (Ada, Directory);
@@ -607,7 +609,7 @@ package body Rose.Kernel.Page_Table is
    begin
       Map_Page (Directory, Virtual_Page, Physical_Page,
                 Readable, Writable, Executable, User, Managed,
-                Write_Tracked);
+                Write_Tracked, Cache_Disable);
    end Map_Page;
 
    --------------
@@ -623,7 +625,8 @@ package body Rose.Kernel.Page_Table is
       Executable     : Boolean;
       User           : Boolean;
       Managed        : Boolean;
-      Write_Tracked  : Boolean := False)
+      Write_Tracked  : Boolean := False;
+      Cache_Disable  : Boolean := False)
    is
       pragma Unreferenced (Executable, Readable);   --   :-(
       Directory_Index : constant Page_Entry_Index :=
@@ -683,6 +686,8 @@ package body Rose.Kernel.Page_Table is
          Table_Entry.User := User;
          Table_Entry.Managed := Managed;
          Table_Entry.Write_Tracked := Write_Tracked and then not Writable;
+         Table_Entry.Cache_Disable := Cache_Disable;
+         Table_Entry.Transparent_Write := Cache_Disable;
          if Log_Page_Table then
             Show_Page_Entry (Table_Entry);
          end if;

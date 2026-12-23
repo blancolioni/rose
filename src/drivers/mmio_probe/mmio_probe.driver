@@ -1,0 +1,5 @@
+# The first OHCI USB controller, which the test machine has for this
+# probe, and its memory BAR, mapped uncached (#1776). Without one, init
+# refuses both requests, and the probe says so.
+pci-class          0x0C 0x03 0x10 0
+pci-memory         0

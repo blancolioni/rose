@@ -81,6 +81,11 @@ start_qemu () {
     # attached. So the USB keyboard is bound to the display's console,
     # and the monitor's keys, which come from no console, go to the
     # PS/2 keyboard. The display is QEMU's default, with an id for that.
+    #
+    # An OHCI controller in slot 6, with nothing plugged in, for
+    # mmio_probe, which reads its registers through its memory BAR
+    # (#1776). usb-uhci asks only for UHCI controllers, so it leaves this
+    # one alone.
     rm -f "$MONITOR"
     [ -f "$WORK/usb-stick" ] \
         || qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
@@ -95,6 +100,7 @@ start_qemu () {
         -device virtio-net-pci,netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
         -device piix3-usb-uhci,addr=5,id=uhci1 \
+        -device pci-ohci,addr=6 \
         -device usb-kbd,bus=uhci0.0,port=1,display=vga \
         -device usb-mouse,bus=uhci0.0,port=2 \
         -drive if=none,id=stick,file="$WORK/usb-stick",format=raw \
@@ -573,6 +579,19 @@ check_install () {
     else
         grep -q "usb-uhci: no UHCI controllers" "$CONSOLE" \
             || { echo "FAIL: usb-uhci did not say that there is no UHCI controller"; exit 1; }
+    fi
+
+    # mmio_probe (#1776) reads the OHCI controller's revision through a
+    # pci-memory grant, an uncached range of the controller's memory BAR.
+    # Bochs has no OHCI controller, and init refuses the probe's
+    # requests.
+    grep -a "mmio_probe" "$CONSOLE"
+    if [ "$NETWORK_CARD" = virtio ]; then
+        grep -q "mmio_probe test: HcRevision through pci-memory: ok" "$CONSOLE" \
+            || { echo "FAIL: mmio_probe did not read the OHCI controller's registers"; exit 1; }
+    else
+        grep -q "mmio_probe: no OHCI controller" "$CONSOLE" \
+            || { echo "FAIL: mmio_probe did not say that there is no OHCI controller"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its

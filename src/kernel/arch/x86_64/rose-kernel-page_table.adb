@@ -171,7 +171,8 @@ package body Rose.Kernel.Page_Table is
       Writable       : Boolean;
       User           : Boolean;
       Managed        : Boolean;
-      Write_Tracked  : Boolean);
+      Write_Tracked  : Boolean;
+      Cache_Disable  : Boolean := False);
    --  Fill in the page table entry at Entry_Address, which maps Address.
 
    -----------------------------
@@ -656,7 +657,8 @@ package body Rose.Kernel.Page_Table is
       Executable     : Boolean;
       User           : Boolean;
       Managed        : Boolean := False;
-      Write_Tracked  : Boolean := False)
+      Write_Tracked  : Boolean := False;
+      Cache_Disable  : Boolean := False)
    is
       pragma Unreferenced (Readable, Executable);
       --  No page is execute-disabled until boot.s sets EFER.NXE: until
@@ -668,7 +670,8 @@ package body Rose.Kernel.Page_Table is
       Set_Page_Entry
         (Find_Entry (Frame_Address (Directory_Page), Address,
                      Create => True),
-         Address, Physical_Page, Writable, User, Managed, Write_Tracked);
+         Address, Physical_Page, Writable, User, Managed, Write_Tracked,
+         Cache_Disable);
    end Map_Page;
 
    --------------------------
@@ -816,7 +819,8 @@ package body Rose.Kernel.Page_Table is
       Writable       : Boolean;
       User           : Boolean;
       Managed        : Boolean;
-      Write_Tracked  : Boolean)
+      Write_Tracked  : Boolean;
+      Cache_Disable  : Boolean := False)
    is
       Item : Page_Entry with Import, Address => Entry_Address;
    begin
@@ -828,6 +832,8 @@ package body Rose.Kernel.Page_Table is
                User          => User,
                Managed       => Managed,
                Write_Tracked => Write_Tracked and then not Writable,
+               Cache_Disable     => Cache_Disable,
+               Transparent_Write => Cache_Disable,
                others        => <>);
 
       if Log_Page_Table then

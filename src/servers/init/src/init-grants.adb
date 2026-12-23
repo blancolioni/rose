@@ -521,6 +521,53 @@ package body Init.Grants is
          Rose.Init_Capabilities.First_Device_Vector + Rose.Words.Word (Line));
    end PCI_Interrupt;
 
+   ----------------
+   -- PCI_Memory --
+   ----------------
+
+   function PCI_Memory
+     (Owner  : Owner_Id;
+      Device : Rose.Interfaces.Devices.Pci_Device.Client.Pci_Device_Client;
+      BAR    : Rose.Words.Word)
+      return Rose.Capabilities.Capability
+   is
+      package Device_Client renames
+        Rose.Interfaces.Devices.Pci_Device.Client;
+      Page_Bytes : constant := 4096;
+      Is_IO      : Boolean;
+      Base, Span : Rose.Words.Word_32;
+   begin
+      if BAR > 5 then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      --  The pci server gives a 64-bit BAR above 4 GB a size of 0, and
+      --  fails for the upper half of one, so a BAR it sizes is below
+      --  4 GB.
+
+      Device_Client.Get_Bar (Device, Natural (BAR), Is_IO, Base, Span);
+
+      if Device_Client.Has_Error or else Is_IO or else Span = 0
+        or else Base = 0 or else Span - 1 > Rose.Words.Word_32'Last - Base
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      declare
+         First : constant Word := Word (Base / Page_Bytes);
+         Last  : constant Word := Word ((Base + (Span - 1)) / Page_Bytes);
+      begin
+         if not Claim (Page_Grant, Owner, First, Last) then
+            return Rose.Capabilities.Null_Capability;
+         end if;
+
+         return Init.Calls.Call
+           (Rose.Init_Capabilities.Device_Ranges_Cap,
+            (First, Last - First + 1,
+             Rose.Init_Capabilities.Device_Range_Uncached));
+      end;
+   end PCI_Memory;
+
    ---------------
    -- PCI_Ports --
    ---------------
