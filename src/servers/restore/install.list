@@ -47,9 +47,11 @@ ps2                drivers  launch  is_command provides_keyboard_interface
 
 # input puts every keyboard and mouse in one Input_Controller (#1777, ADR
 # 0070 section 7): it takes ps2's, and provides its own in its place, so
-# the screen and the console read input, not ps2. It writes nothing.
+# the screen and the console read input, not ps2. Its second result is
+# its Input_Sources, where usb-hid adds its USB keyboards and mice
+# (provides_input_sources, #1779). It writes nothing.
 
-input              drivers  launch  requires_input_controller is_command provides_keyboard_interface
+input              drivers  launch  requires_input_controller is_command provides_keyboard_interface provides_input_sources
 
 # With a framebuffer, the screen driver holds it, and the keys and the
 # mouse go to the screen (ADR 0022, #582, #653, #588). It is a command,
@@ -83,29 +85,38 @@ virtio_net         drivers  launch  requires_console is_command provides_network
 # take them (ADR 0070, sections 1 and 3, #2012): the controller processes
 # and the class processes are given its registry (requires_usb), and come
 # after it. It holds no hardware, and says on the console what it
-# matches. Only a test install launches it, as usb-uhci, until usb-hid
-# (#1779).
+# matches. Every install launches it, with usb-hid and usb-uhci (#1779).
 
-usb                drivers  launch  provides_usb requires_console test_only
+usb                drivers  launch  provides_usb requires_console
+
+# The USB keyboards and mice (ADR 0070, #1779): usb-hid registers with usb
+# for the boot keyboard and the boot mouse, and adds a source to input for
+# each it takes, which it releases when the device goes. Its install caps
+# are the console and usb's registry (requires_usb), and its launch call
+# gives it input's Input_Sources (requires_input_sources). It comes after
+# usb and input, and before the controller processes, so that a USB
+# keyboard has a class process to read it by the time the BIOS stops
+# emulating a PS/2 keyboard for it (ADR 0070, section 6).
+
+usb-hid            drivers  launch  requires_usb requires_input_sources is_command
 
 # The USB tests' class process (#1778): it registers with usb for the
-# boot keyboard, the boot mouse and the bulk-only stick, and says on the
-# console what it reads through the caps that usb offers it, and that a
-# call through one fails once its device has gone. A class process comes
-# before the controller processes (ADR 0070, section 6).
+# bulk-only stick, and says on the console what it reads through the cap
+# that usb offers it, and that a call through it fails once the stick has
+# gone. A class process comes before the controller processes (ADR 0070,
+# section 6).
 
 usb_probe          drivers  launch  requires_usb test_only
 
 # Every UHCI USB controller (ADR 0070, #1778). It takes them from the
 # BIOS, which stops emulating a PS/2 keyboard for a USB keyboard, and
 # says on the console which devices it sets up. Without a controller, it
-# says so. Only a test install launches it until usb-hid reads the USB
-# keyboard (#1779): on a machine whose only keyboard is a USB one, the
-# keyboard would stop working (ADR 0070, section 6). It comes after usb,
-# whose registry it is given with the console (requires_usb), and after
-# the class processes (ADR 0070, section 6).
+# says so. Every install launches it since usb-hid reads the USB keyboard
+# (#1779). It comes after usb, whose registry it is given with the
+# console (requires_usb), and after the class processes (ADR 0070,
+# section 6).
 
-usb-uhci           drivers  launch  requires_usb is_command test_only
+usb-uhci           drivers  launch  requires_usb is_command
 
 # A test driver for PCI memory BARs (#1776): it maps the registers of the
 # test machine's OHCI controller, which init grants uncached, reads the

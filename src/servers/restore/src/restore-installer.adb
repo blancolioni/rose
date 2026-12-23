@@ -56,15 +56,20 @@ package body Restore.Installer is
      (Process_Cap : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability;
 
-   function Launch_Command_Program
+   procedure Launch_Command_Program
      (Launch_Cap : Rose.Capabilities.Capability;
-      Name       : String)
-      return Rose.Capabilities.Capability;
+      Name       : String;
+      Flags      : Install_Flag_Array;
+      First      : out Rose.Capabilities.Capability;
+      Second     : out Rose.Capabilities.Capability);
    --  Launch the command whose Launch interface is Launch_Cap, which the
    --  install list names with Is_Command, against exec's bank, with the
-   --  cap set server's Constructor as its Caps.Cap_Set_Service, and
-   --  return its first result, or null if its launch call failed, which
-   --  the console reports with Name (#1094).
+   --  cap set server's Constructor as its Caps.Cap_Set_Service, and with
+   --  input's Input_Sources as Devices.Input_Sources_Service if Flags has
+   --  Requires_Input_Sources (#1779). First and Second are its first two
+   --  results, or null for each it doesn't have, as for a command with no
+   --  results, and both are null if its launch call failed, which the
+   --  console reports with Name (#1094).
 
    function Get_Ancestor_Interface
      (Interface_Cap : Rose.Capabilities.Capability;
@@ -145,6 +150,10 @@ package body Restore.Installer is
    USB_Registry_Cap       : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  usb's USB_Registry, for Requires_USB (ADR 0070, #2012).
+   Input_Sources_Cap      : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  input's Input_Sources, its second result, for
+   --  Requires_Input_Sources (ADR 0070 section 7, #1779).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -551,6 +560,10 @@ package body Restore.Installer is
                Matches := Word = "provides_usb";
             when Requires_USB =>
                Matches := Word = "requires_usb";
+            when Provides_Input_Sources =>
+               Matches := Word = "provides_input_sources";
+            when Requires_Input_Sources =>
+               Matches := Word = "requires_input_sources";
          end case;
 
          if Matches then
@@ -1230,6 +1243,9 @@ package body Restore.Installer is
                   Reply          : aliased Rose.Invocation.Invocation_Record;
                   Command_Result : Rose.Capabilities.Capability :=
                                      Rose.Capabilities.Null_Capability;
+                  Second_Result  : Rose.Capabilities.Capability :=
+                                     Rose.Capabilities.Null_Capability;
+                  --  A command's second result: input's Input_Sources
 
                   function Public return Rose.Capabilities.Capability
                   is (if Flags (Is_Command)
@@ -1250,8 +1266,12 @@ package body Restore.Installer is
                         --  its first result is its interface (#1094).
 
                         if Flags (Is_Command) then
-                           Command_Result :=
-                             Launch_Command_Program (Params.Caps (1), Name);
+                           Launch_Command_Program
+                             (Launch_Cap => Params.Caps (1),
+                              Name       => Name,
+                              Flags      => Flags,
+                              First      => Command_Result,
+                              Second     => Second_Result);
                         else
                            Rose.System_Calls.Initialize_Send
                              (Reply, Params.Caps (0));
@@ -1279,6 +1299,13 @@ package body Restore.Installer is
 
                         if Flags (Provides_USB) then
                            USB_Registry_Cap := Public;
+                        end if;
+
+                        --  input's Input_Sources is its second result,
+                        --  after its Input_Controller (#1779).
+
+                        if Flags (Provides_Input_Sources) then
+                           Input_Sources_Cap := Second_Result;
                         end if;
 
                         if Flags (Provides_Network) then
@@ -1405,10 +1432,12 @@ package body Restore.Installer is
    -- Launch_Command_Program --
    ----------------------------
 
-   function Launch_Command_Program
+   procedure Launch_Command_Program
      (Launch_Cap : Rose.Capabilities.Capability;
-      Name       : String)
-      return Rose.Capabilities.Capability
+      Name       : String;
+      Flags      : Install_Flag_Array;
+      First      : out Rose.Capabilities.Capability;
+      Second     : out Rose.Capabilities.Capability)
    is
       use type Rose.Capabilities.Capability;
       use type Rose.Words.Word;
@@ -1417,6 +1446,9 @@ package body Restore.Installer is
       Endpoint  : Rose.Capabilities.Capability;
       Params    : aliased Rose.Invocation.Invocation_Record;
    begin
+      First := Rose.Capabilities.Null_Capability;
+      Second := Rose.Capabilities.Null_Capability;
+
       Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
       Endpoint :=
         Rose.Interfaces.Processes.Launch.Client.Launch_Command
@@ -1425,16 +1457,23 @@ package body Restore.Installer is
       if Endpoint = Rose.Capabilities.Null_Capability then
          Rose.Console_IO.Put ("restore: cannot launch ");
          Rose.Console_IO.Put_Line (Name);
-         return Rose.Capabilities.Null_Capability;
+         return;
       end if;
 
       --  The cap set server is installed before any launched command, so
-      --  that a replaceable one can hand its caps over (#1094).
+      --  that a replaceable one can hand its caps over (#1094). usb-hid's
+      --  role Devices.Input_Sources_Service is input's, which a message of
+      --  install caps has no room for, after its console and usb's
+      --  registry (#1779).
 
       Rose.System_Calls.Initialize_Send (Params, Endpoint);
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Send_Cap
         (Params, "Caps.Cap_Set_Service", Cap_Set_Service_Cap);
+      if Flags (Requires_Input_Sources) then
+         Rose.Launch_Calls.Send_Cap
+           (Params, "Devices.Input_Sources_Service", Input_Sources_Cap);
+      end if;
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 4);
@@ -1443,15 +1482,15 @@ package body Restore.Installer is
       if Params.Control.Flags (Rose.Invocation.Error)
         or else not Params.Control.Flags (Rose.Invocation.Send_Words)
         or else Params.Data (0) /= Completed
-        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
       then
          Rose.Console_IO.Put ("restore: ");
          Rose.Console_IO.Put (Name);
          Rose.Console_IO.Put_Line (" failed its launch call");
-         return Rose.Capabilities.Null_Capability;
+         return;
       end if;
 
-      return Params.Caps (0);
+      First := Rose.Invocation.Sent_Cap (Params, 0);
+      Second := Rose.Invocation.Sent_Cap (Params, 1);
    end Launch_Command_Program;
 
    --------------------

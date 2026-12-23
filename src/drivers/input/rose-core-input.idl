@@ -8,6 +8,14 @@ command Rose.Core.Input : Caps.Cap_Set_Service
           input, not ps2. The install launches it once, as a persistent
           process.
 
+          It takes any number of other sources through its
+          Input_Sources (#1779): usb-hid adds one for each USB keyboard
+          and mouse, and releases it when the device goes. Each source
+          pushes its keys and movement to its own Input_Listener, and
+          input never calls a source. The buttons that input passes on
+          are those down on any source, so a mouse that goes with a
+          button down lets go of it.
+
           Its install caps are in fixed slots (src/drivers/input/src/
           input.ads): the endpoint cap of input.driver, then ps2's
           Input_Controller, which the install gives for
@@ -17,18 +25,21 @@ command Rose.Core.Input : Caps.Cap_Set_Service
 
           A new version of the program can take over from a running one
           (ADR 0032, #1094). Its state is the identifiers of its
-          Input_Controller and of the listener that ps2 sends to, and its
-          listeners' caps. ps2's caps name the listener, which moves to
-          the new version, so the new version doesn't listen to ps2
-          again. Cap_Set_Service is its argument, which the handover
-          passes on (#901), so a new version is launched with Previous
-          alone.
+          Input_Controller, its Input_Sources, the listener that ps2
+          sends to and each source's listener, with the buttons down on
+          each source, and its listeners' caps. Its sources' caps name
+          their listeners, which move to the new version, so neither ps2
+          nor the other sources are asked again. Cap_Set_Service is its
+          argument, which the handover passes on (#901), so a new version
+          is launched with Previous alone.
           """,
        Server      => Input_Server.Start_Server,
        Replaceable => Input_Server
 is
    Controller : out Devices.Input_Controller
      with Help => "every keyboard and mouse";
+   Sources    : out Devices.Input_Sources
+     with Help => "where usb-hid adds its keyboards and mice";
    Control    : out Processes.Replaceable
      with Help => "its Replaceable interface";
 end Rose.Core.Input;

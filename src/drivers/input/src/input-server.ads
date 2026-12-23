@@ -7,7 +7,7 @@ package Input.Server is
 
    --  The server of Rose.Core.Input. A new version of the program can
    --  take over from a running one (ADR 0032, #1094), with its listeners,
-   --  and the listener that ps2 sends to.
+   --  the listener that ps2 sends to, and its other sources (#1779).
 
    procedure Write_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
@@ -24,13 +24,15 @@ package Input.Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Controller      : out Rose.Capabilities.Capability;
+      Sources         : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Take the install caps, and attach input's objects. A fresh input
    --  publishes its Input_Controller, and listens to the source's
    --  keyboard and mouse. One that took over attaches its objects with
    --  the identifiers that clients' caps name: ps2's caps name its
-   --  listener, so it doesn't listen to ps2 again. Return the
-   --  Input_Controller cap, and the Replaceable cap, Control.
+   --  listener, so it doesn't listen to ps2 again, and usb-hid's name
+   --  its sources' listeners. Return the Input_Controller cap, the
+   --  Input_Sources cap, Sources, and the Replaceable cap, Control.
    --  Cap_Set_Service is the cap set server's Constructor, for the
    --  handover.
 

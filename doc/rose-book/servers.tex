@@ -313,7 +313,7 @@ The movement of the packets that arrive together, with the same buttons, is adde
 A key is the Unicode code point of the character that it types, or a named key above the code points: the arrows, Home, End, Page Up, Page Down, Insert, Delete and F1 to F12.
 Ctrl with a letter gives its control character.
 \code{Scan\_Codes} decodes scan code set 1 into key positions, which are the keys' USB HID usages, and \code{Rose.Keyboard\_Layouts} turns a position into the key it types (\issue{1777}, \adr{0070}).
-The layout has an AltGr level and dead keys, and keeps the modifiers held and a pending dead key in a state for each keyboard, so that \code{usb-hid} can use it too (\issue{1779}); only the US layout exists, and choosing another is \issue{743}.
+The layout has an AltGr level and dead keys, and keeps the modifiers held and a pending dead key in a state for each keyboard, which \code{usb-hid} uses too (\issue{1779}); only the US layout exists, and choosing another is \issue{743}.
 \code{make test-ps2} tests the scan codes and the layout on the host.
 It doesn't echo the keys; the console does.
 
@@ -322,17 +322,28 @@ It doesn't echo the keys; the console does.
 
 Every keyboard and mouse in one \code{Input\_Controller} (\issue{1777}, \adr{0070}, section 7).
 The screen and \code{vga-console} read \code{input}, not the processes that drive the keyboards, so that keys and the pointer's movement from each of them reach the same place.
-Today its one source is \code{ps2}; \code{usb-hid} will add one for each USB keyboard and mouse (\issue{1779}).
+Its sources are \code{ps2}, which it listens to, and the USB keyboards and mice, which \code{usb-hid} adds through its \code{Input\_Sources} and releases when they go (\issue{1779}).
 
 \begin{description}
-\item[{Provides}] \code{Input\_Controller}, published, as \code{ps2} does: \code{Add\_Listener} and \code{Add\_Pointer\_Listener} each register one listener, the first, since a second would see every key typed; and the \code{Event\_Listener} and \code{Pointer\_Listener} that it registers with its source.
+\item[{Provides}] \code{Input\_Controller}, published, as \code{ps2} does: \code{Add\_Listener} and \code{Add\_Pointer\_Listener} each register one listener, the first, since a second would see every key typed; the \code{Event\_Listener} and \code{Pointer\_Listener} that it registers with \code{ps2}; \code{Input\_Sources}, its second result, whose \code{Add\_Source} returns an \code{Input\_Listener} for a new source; and its \code{Replaceable}.
 \item[{Requests}] \code{create-endpoint}; and, from \code{restore}, \code{ps2}'s \code{Input\_Controller} (the flag \code{requires\_input\_controller}).
-\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}.
+\item[{Used by}] \code{vga-console}, which is given the \code{Event\_Source}, and \code{screen}; and \code{usb-hid}, whose launch call gives it the \code{Input\_Sources} (\code{provides\_input\_sources} and \code{requires\_input\_sources}).
 \end{description}
 
-\code{input} passes each key and each movement on as it comes, with nothing added: the source has already turned it into a key with its modifiers, with its own keyboard's state.
+\code{input} passes each key and each movement on as it comes: the source has already turned it into a key with its modifiers, with its own keyboard's state, so Shift held on one keyboard doesn't change the keys of another.
 A key that comes before anything listens is dropped.
-\code{input} holds no hardware, so it has nothing to do after a restore.
+
+\textbf{Sources come and go.}
+Each source that \code{Add\_Source} adds is an \code{Input\_Listener} of its own, an \code{Event\_Listener}, a \code{Pointer\_Listener} and a \code{Resource}, with its own identifier: the source pushes its keys and movement into it, and \code{input} never calls a source, so a source that hangs holds up only itself.
+\code{Release} ends the source, and every call through its cap fails from then on.
+\code{input} keeps up to 16 sources besides \code{ps2}.
+
+\textbf{Buttons are combined.}
+\code{input} keeps the buttons down on each source, \code{ps2}'s included, and the buttons that it passes on are those down on any of them.
+A source released with a button down lets go of it, unless another source holds the same button, and \code{input} tells its listener so: a mouse unplugged in the middle of a drag doesn't leave the button down.
+
+\code{input} holds no hardware, so it has nothing to do after a restore: \code{usb-hid} releases its old sources and adds new ones.
+A new version takes over from a running one with the identifiers of its objects, each source's among them, and the buttons down on each, so that \code{ps2} and \code{usb-hid} send to it without being asked again; it reads the state of a version without sources as well.
 
 \subsection{\code{virtio\_net}}
 \label{_virtio_net}
@@ -376,7 +387,7 @@ It holds nothing but the caps it is given.
 \begin{description}
 \item[{Provides}] \code{USB\_Registry}, published; a \code{USB\_Offers} for each handler; and \code{Restorable}.
 \item[{Requests}] \code{create-endpoint} and \code{create-signal}. It also has the console (\code{requires\_console}).
-\item[{Used by}] the controller and class processes, which the installer gives its \code{USB\_Registry} after the console (\code{provides\_usb} and \code{requires\_usb}); they come after it in the install list. Only a test install launches it until \code{usb-hid} (\issue{1779}), as it launches \code{usb-uhci}.
+\item[{Used by}] the controller and class processes, which the installer gives its \code{USB\_Registry} after the console (\code{provides\_usb} and \code{requires\_usb}); they come after it in the install list. Every install launches it, with \code{usb-hid} and \code{usb-uhci} (\issue{1779}).
 \end{description}
 
 \begin{itemize}
@@ -391,6 +402,32 @@ It says on the console which controllers and handlers it has, what each controll
 
 \code{usb} holds no hardware. After a restore, which resets every device, the controllers report every interface they had as gone and every one they find again as new (\adr{0070}, section 5), so \code{usb} only takes their changes when it is restored, in case a signal was lost.
 
+\subsection{\code{usb-hid}}
+\label{_usb_hid}
+
+The USB keyboards and mice that speak the boot protocol (\adr{0070}, sections 1, 5 and 7; \issue{1779}).
+It is a command, \code{Rose.Core.USB\_HID}, which every install launches once, after \code{usb} and \code{input} and before the controller processes: so a USB keyboard has a class process to read it by the time a controller process takes its controller from the BIOS, which stops emulating a PS/2 keyboard for it (\adr{0070}, section 6).
+
+\begin{description}
+\item[{Provides}] a source in \code{input} for each keyboard and mouse it takes; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}; \code{create-signal}, for \code{usb}'s offers, the devices' reports, the repeats and its own work; \code{timer} and \code{get-ticks}, for the repeats; and \code{boot-tag 1}, the kernel's command line. Its install caps then are the console and \code{usb}'s \code{USB\_Registry} (\code{requires\_usb}), which fill the install message, so \code{input}'s \code{Input\_Sources} comes in its launch call, as the role \code{Devices.Input\_Sources\_Service} (\code{requires\_input\_sources}).
+\item[{Used by}] the restore, which calls its \code{Restorable}, and nothing else: it pushes keys and movement to \code{input}, and calls \code{usb} and the controller processes, none of which calls it.
+\end{description}
+
+Once its launch call has completed, \code{usb-hid} registers two handlers with \code{usb}, for the boot keyboard (class 3 subclass 1 protocol 1) and the boot mouse (protocol 2), and takes their offers and removals when \code{usb} signals.
+For each interface it takes, it sends \code{SET\_PROTOCOL} for the boot protocol and \code{SET\_IDLE} with no idle rate, so that the device reports only when something changes (a mouse may stall \code{SET\_IDLE}), finds the interrupt IN endpoint in the configuration, adds a source to \code{input} with \code{Add\_Source}, and polls the endpoint with \code{Start\_Interrupt\_In}; the console says so.
+It keeps up to eight devices, of either kind, at once; it declines a ninth.
+
+\begin{itemize}
+\item \textbf{A keyboard}'s report is compared with the last: the modifiers' bits are usages \code{E0} to \code{E7}, and the six key slots the keys that are down. Releases come first, then the modifiers, then the keys pressed, so that Shift and a letter in one report give the capital. Each goes through \code{Rose.Keyboard\_Layouts} with a \code{Keyboard\_State} of the keyboard's own, as \code{ps2}'s keys do, and what the layout gives goes to the keyboard's source with \code{On\_Event}. A usage that the layout doesn't know gives nothing. A report of \code{ErrorRollOver}, with more keys down than the keyboard can say, is ignored. The keyboard's LEDs aren't set: the layout has no lock keys yet (\issue{2043}).
+\item \textbf{Repeat} is \code{usb-hid}'s own, since a USB keyboard only says which keys are down: the last key pressed that is still down repeats after 500 ms, then every 92 ms, the rate a PS/2 keyboard has after a reset, until it is let go, another key is pressed, or the keyboard goes. One timer serves every keyboard, set for the next repeat that is due; the kernel's tick count says which are.
+\item \textbf{A mouse}'s report gives its buttons (bit 0 the left, 1 the right, 2 the middle, as \code{On\_Pointer}'s), its movement in X and Y, signed bytes with Y positive down, and its wheel, if the report has a fourth byte, negated, since the boot report's wheel is positive away from the user and \code{On\_Pointer}'s towards. It goes to the mouse's source with \code{On\_Pointer} as it comes.
+\item \textbf{A device that goes}, when \code{usb} says so, or when a call to it fails, has its source released, which lets go of its buttons in \code{input}, and its repeat stopped.
+\end{itemize}
+
+A restore resets every device, so \code{usb} tells \code{usb-hid} that each it held has gone, and offers it each one found again: each keyboard and mouse comes back as a new source, and no key is held (\adr{0070}, section 5). When it is restored, \code{usb-hid} stops every repeat at once, since \code{timer} has lost its timers, and takes \code{usb}'s events, in case a signal was lost.
+With \code{self-tests} on the kernel's command line, as at a test install, it says on the console when a keyboard's first key comes, and what a mouse's first six reports hold, for the boot test, which types on the USB keyboard and moves the USB mouse through QEMU's QMP (\code{scripts/qemu-usb-input.py}).
+
 \subsection{\code{usb-uhci}}
 \label{_usb_uhci}
 
@@ -402,13 +439,13 @@ It says on the console what it found, one line for each device:
 usb-uhci: controller 0 port 1: device 0627:0001 class 0 (full speed), 1 interface: class 3 subclass 1 protocol 1
 \end{lstlisting}
 
-Each interface of a device that is set up, in its first alternate setting, is an object of its own, which serves \code{USB\_Device}, and \code{usb-uhci} reports it to \code{usb}, which offers it to the class processes (see Section~\ref{_usb}). The class processes that use them, \code{usb-hid} and \code{usb-storage}, are \issue{1779} onwards; hubs are \issue{1783}.
-Until \code{usb-hid} reads the USB keyboard, only a test install launches \code{usb-uhci}: once it takes a controller from the BIOS, a USB keyboard would stop working, and on some machines it is the only keyboard (\adr{0070}, section 6).
+Each interface of a device that is set up, in its first alternate setting, is an object of its own, which serves \code{USB\_Device}, and \code{usb-uhci} reports it to \code{usb}, which offers it to the class processes (see Section~\ref{_usb}). The class processes that use them are \code{usb-hid} (see Section~\ref{_usb_hid}) and, to come, \code{usb-storage} (\issue{1780}); hubs are \issue{1783}.
+Once \code{usb-uhci} takes a controller from the BIOS, the BIOS stops emulating a PS/2 keyboard for a USB keyboard, and on some machines that is the only keyboard (\adr{0070}, section 6). So every install launches it after \code{usb-hid}, which reads the USB keyboard from then on (\issue{1779}).
 
 \begin{description}
 \item[{Provides}] a \code{USB\_Device} for each interface of each device it sets up, which \code{usb} gives to the class process that takes it; its \code{USB\_Controller}, which it gives \code{usb}; \code{Restorable}; and its \code{Replaceable}.
 \item[{Requests}] \code{create-endpoint}; \code{create-signal} and \code{timer}, for the polls and its waits; \code{device-pages 64 32} (the 128 KiB at \code{40000}, see Section~\ref{dma-pages}); for each of four controllers, \code{pci-class 0x0C 0x03 0x00 INDEX}, its BAR 4 as 16-bit input and output ports and 32-bit output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}); and \code{rescind-endpoint}, for the caps of the devices that go. It also has the console, in cap 28, after the 25 caps of its requests, and then \code{usb}'s \code{USB\_Registry} (\code{requires\_usb}).
-\item[{Used by}] \code{usb}, and the class processes that take its interfaces: in a test install, \code{usb\_probe}.
+\item[{Used by}] \code{usb}, and the class processes that take its interfaces: \code{usb-hid}, and in a test install \code{usb\_probe}.
 \end{description}
 
 Init refuses the requests for the controllers that the machine doesn't have, and their slots are empty (\issue{1983}): \code{usb-uhci} calls each controller's \code{PCI\_Device}, and leaves out those whose call fails. Without any controller, it says so on the console, and does nothing else.
@@ -429,7 +466,7 @@ When it is restored, \code{usb-uhci} maps its pages again, takes and resets ever
 
 \subsubsection{\code{usb\_probe}}
 
-The class process of the boot tests (\issue{1778}), which only a test install launches, between \code{usb} and \code{usb-uhci} (\code{requires\_usb}). It registers three handlers, for the boot keyboard (class 3 subclass 1 protocol 1), the boot mouse (3/1/2) and the bulk-only SCSI stick (8/6/80), all with one signal, and when the signal comes it takes each handler's offers and removals from its \code{USB\_Offers}, and takes each interface it is offered. It registers a fourth handler while its first offer waits to be taken, which \code{usb} answers at once, since it never waits on a class process. Through the interface's cap, it reads the device's descriptor, sets the keyboard's idle rate and takes its reports from its interrupt IN endpoint, and sends the stick an \code{INQUIRY} with bulk transfers. When \code{usb} says that an interface it took has gone, it checks that a call through the old cap fails. The boot tests unplug the mouse, with QEMU's monitor, and plug it in again.
+The class process of the boot tests (\issue{1778}), which only a test install launches, between \code{usb-hid} and \code{usb-uhci} (\code{requires\_usb}). It registers a handler for the bulk-only SCSI stick (class 8 subclass 6 protocol 80), and when its signal comes it takes the handler's offers and removals from its \code{USB\_Offers}, and takes each stick it is offered. It registers a second handler, for class 8 subclass 6 and any protocol, while its first offer waits to be taken, which \code{usb} answers at once, since it never waits on a class process; the second is offered nothing, since the first takes every stick first. Through the interface's cap, it reads the device's descriptor, and sends the stick an \code{INQUIRY} with bulk transfers. When \code{usb} says that the stick has gone, it checks that a call through the old cap fails. The keyboard and the mouse are \code{usb-hid}'s (\issue{1779}).
 
 \subsection{\code{net}}
 \label{_net}
