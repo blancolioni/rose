@@ -96,7 +96,12 @@ package Mem.Processes is
      (Process         : Process_Id);
 
    procedure Kill_Process
-     (Process         : Process_Id);
+     (Process   : Process_Id;
+      Bank_Gone : Boolean);
+   --  Destroy Process and drop its segments and caps. A private segment's
+   --  region is released, unless Bank_Gone: the store has destroyed the
+   --  process's bank, and with it the private regions that elf made in
+   --  it, so their owner caps name nothing and are only deleted (#2002).
 
    procedure Fault_Process
      (Process : Process_Id;

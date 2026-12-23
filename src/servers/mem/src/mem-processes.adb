@@ -1614,7 +1614,10 @@ package body Mem.Processes is
    -- Kill_Process --
    ------------------
 
-   procedure Kill_Process (Process : Process_Id) is
+   procedure Kill_Process
+     (Process   : Process_Id;
+      Bank_Gone : Boolean)
+   is
       use Rose.Interfaces.Processes.Kernel_Process.Client;
       P : Memory_Process_Record renames Process_Table (Entry_Of (Process));
 
@@ -1665,6 +1668,16 @@ package body Mem.Processes is
       Close (P.Process);
 
       for Segment of P.Segments (1 .. P.Num_Segments) loop
+
+         --  A private region went with the bank, so opening its owner
+         --  cap to release it fails, and the client's Close then called
+         --  Release through a null cap (#2002). The cap is deleted, as
+         --  when the store releases the region (Drop_Region_Segments).
+
+         if Bank_Gone then
+            Delete (Segment.Owner);
+            Segment.Owner := Rose.Capabilities.Null_Capability;
+         end if;
          Close_Segment (Segment);
       end loop;
       P.Num_Segments := 0;
