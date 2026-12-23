@@ -81,6 +81,10 @@ start_qemu () {
     # attached. So the USB keyboard is bound to the display's console,
     # and the monitor's keys, which come from no console, go to the
     # PS/2 keyboard. The display is QEMU's default, with an id for that.
+    # usb_probe reads the USB keyboard's reports, but not the mouse's,
+    # which would take the mouse from the PS/2 one (#1778). The USB
+    # devices have ids, so that test-boot can unplug the mouse and plug
+    # it in again.
     #
     # An OHCI controller in slot 6, with nothing plugged in, for
     # mmio_probe, which reads its registers through its memory BAR
@@ -101,10 +105,10 @@ start_qemu () {
         -device piix3-usb-uhci,addr=4,id=uhci0 \
         -device piix3-usb-uhci,addr=5,id=uhci1 \
         -device pci-ohci,addr=6 \
-        -device usb-kbd,bus=uhci0.0,port=1,display=vga \
-        -device usb-mouse,bus=uhci0.0,port=2 \
+        -device usb-kbd,bus=uhci0.0,port=1,display=vga,id=usbkbd \
+        -device usb-mouse,bus=uhci0.0,port=2,id=usbmouse \
         -drive if=none,id=stick,file="$WORK/usb-stick",format=raw \
-        -device usb-storage,bus=uhci1.0,port=1,drive=stick \
+        -device usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick \
         -monitor unix:"$MONITOR",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
@@ -559,7 +563,7 @@ check_install () {
     fi
 
     # usb-uhci (#1778) asks for four controllers, and its console is cap
-    # 27, after the 24 caps of its requests (#1778): it answers only if
+    # 28, after the 25 caps of its requests (#1778): it answers only if
     # every slot was kept, and the slots of the controllers that the
     # machine doesn't have stayed empty (#1983). QEMU's machine has two,
     # with a keyboard and a mouse on the first and a stick on the second,
@@ -576,6 +580,30 @@ check_install () {
             || { echo "FAIL: usb-uhci did not set up the USB stick"; exit 1; }
         grep -q "usb-uhci: controller 0: its first interrupt" "$CONSOLE" \
             || { echo "FAIL: usb-uhci had no interrupt from its first controller"; exit 1; }
+
+        # usb (#2012) offers each of the three interfaces to usb_probe,
+        # the tests' class process, which reads each device's descriptor
+        # through the cap of its interface, the keyboard's reports, which
+        # usb-uhci polls for, and the stick's INQUIRY, with bulk
+        # transfers (#1778).
+        grep -a "usb: \|usb_probe:" "$CONSOLE"
+        wait_for_console "usb_probe: stick: INQUIRY: .*: ok" 30 \
+            || { echo "FAIL: usb_probe did not read the USB stick's INQUIRY"; exit 1; }
+        wait_for_console "usb_probe: keyboard: 3 reports: ok" 30 \
+            || { echo "FAIL: usb_probe had no reports from the USB keyboard"; exit 1; }
+        for device in "keyboard: .* 0627:0001" "mouse: .* 0627:0001" \
+                      "stick: .* 46f4:0001"; do
+            grep -q "usb_probe: $device: ok" "$CONSOLE" \
+                || { echo "FAIL: usb_probe did not read the descriptor: $device"; exit 1; }
+        done
+        [ "$(grep -c "usb: controller 1 interface .*: handler . took it" "$CONSOLE")" -eq 3 ] \
+            || { echo "FAIL: usb did not give usb_probe the three interfaces"; exit 1; }
+
+        # usb never calls a class process (#2012): usb_probe registers a
+        # fourth handler while it has an offer to take, and usb answers.
+        grep -q "usb_probe: registered another handler with an offer pending: ok" "$CONSOLE" \
+            && grep -q "usb: handler 4: class 3 subclass any protocol any" "$CONSOLE" \
+            || { echo "FAIL: usb_probe could not register while it had an offer to take"; exit 1; }
     else
         grep -q "usb-uhci: no UHCI controllers" "$CONSOLE" \
             || { echo "FAIL: usb-uhci did not say that there is no UHCI controller"; exit 1; }

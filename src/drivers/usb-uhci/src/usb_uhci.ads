@@ -5,8 +5,9 @@ package USB_UHCI is
    --  usb-uhci runs every UHCI controller on the machine, up to four
    --  (ADR 0070, section 1, #1778). It takes each from the BIOS, sets up
    --  its schedule, polls its two root ports, and sets up each device
-   --  that is plugged in, with the USB library (Rose.USB). Offering the
-   --  devices' interfaces to the processes that use them is #1779 on.
+   --  that is plugged in, with the USB library (Rose.USB). It serves a
+   --  Devices.USB_Device for each interface of each device, and reports
+   --  them to usb, which offers them to the class processes (#2012).
 
    pragma Pure (USB_UHCI);
 
@@ -64,12 +65,20 @@ package USB_UHCI is
          (First_Controller_Cap + Caps_Per_Controller * Natural (Index)
           + 4));
 
-   Console_Writer_Cap  : constant Rose.Capabilities.Capability :=
+   Rescind_Cap         : constant Rose.Capabilities.Capability :=
                            Rose.Capabilities.Capability
                              (First_Controller_Cap
                               + Caps_Per_Controller * Max_Controllers);
+   --  rescind-endpoint, after the controllers' requests: detaching an
+   --  interface's object when its device goes rescinds its caps (ADR
+   --  0070, section 4)
+
+   Console_Writer_Cap  : constant Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Capability
+                             (First_Controller_Cap
+                              + Caps_Per_Controller * Max_Controllers + 1);
    --  The persistent console, which the installer gives after the
-   --  program's own caps (Requires_USB): cap 27, after the 24 of
+   --  program's own caps (Requires_USB): cap 28, after the 25 of
    --  usb-uhci.driver, more than init and exec kept before #1778. On a
    --  machine with one controller, init refuses the other three's
    --  fifteen requests, and the console keeps this slot all the same
@@ -78,10 +87,9 @@ package USB_UHCI is
    USB_Registry_Cap    : constant Rose.Capabilities.Capability :=
                            Rose.Capabilities.Capability
                              (First_Controller_Cap
-                              + Caps_Per_Controller * Max_Controllers + 1);
+                              + Caps_Per_Controller * Max_Controllers + 2);
    --  usb's Devices.USB_Registry, which the installer gives after the
-   --  console (Requires_USB, #2012). Reporting the devices' interfaces
-   --  to it is #1778's next step.
+   --  console (Requires_USB, #2012)
 
    First_DMA_Page : constant := 16#40#;
    DMA_Page_Count : constant := 32;

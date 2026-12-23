@@ -26,3 +26,4 @@ pci-port-in-16     4
 pci-port-out-16    4
 pci-port-out-32    4
 pci-interrupt
+rescind-endpoint                  # an unplugged device's caps (ADR 0070, 4)

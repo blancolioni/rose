@@ -88,6 +88,14 @@ virtio_net         drivers  launch  requires_console is_command provides_network
 
 usb                drivers  launch  provides_usb requires_console test_only
 
+# The USB tests' class process (#1778): it registers with usb for the
+# boot keyboard, the boot mouse and the bulk-only stick, and says on the
+# console what it reads through the caps that usb offers it, and that a
+# call through one fails once its device has gone. A class process comes
+# before the controller processes (ADR 0070, section 6).
+
+usb_probe          drivers  launch  requires_usb test_only
+
 # Every UHCI USB controller (ADR 0070, #1778). It takes them from the
 # BIOS, which stops emulating a PS/2 keyboard for a USB keyboard, and
 # says on the console which devices it sets up. Without a controller, it

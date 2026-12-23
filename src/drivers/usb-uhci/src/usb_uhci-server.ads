@@ -5,16 +5,19 @@ with Rose.Replacement;
 
 package USB_UHCI.Server is
 
-   --  The server of Rose.Core.USB_UHCI. It serves nothing to other
-   --  processes yet: it takes the controllers' interrupts, polls their
-   --  root ports on the timer, and is Restorable and Replaceable.
+   --  The server of Rose.Core.USB_UHCI. It takes the controllers'
+   --  interrupts, polls their root ports on the timer, serves a
+   --  USB_Device for each interface of each device it sets up, and its
+   --  USB_Controller, which usb takes them from (#1778, #2012), and is
+   --  Restorable and Replaceable.
 
    procedure Write_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
       Named  : in out Rose.Replacement.Named_Caps);
    --  The process's state, for a new version: the identifiers of its
    --  objects, which controllers it has, and which of them have their
-   --  interrupts registered, with the caps that acknowledge them.
+   --  interrupts registered, with the caps that acknowledge them, and
+   --  the keys of its interfaces, which the new version reports gone.
 
    procedure Read_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
