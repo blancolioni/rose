@@ -249,6 +249,15 @@ package body Rose.Kernel.Processes is
    --  its address space, and its heap. None exists when it is made. In
    --  the self tests, 71 of 80 processes had 3 or 4 (#1546).
 
+   Process_Heap_Reserve : constant := 64 * 1024;
+   --  A new process takes heap pages at once, and more as it runs, for
+   --  page tables and capabilities. Below this, it is refused, and the
+   --  heap is left to the processes there are, rather than panic when
+   --  mem can only add a few pages at a time (#1286). The page tables
+   --  that the heap keeps, for the processes there are and for this
+   --  one, don't count (#1546). A restored process waits for it too
+   --  (Heap_For_Process, #1769).
+
    Owed_Tables : Natural := 0;
    --  The page tables that the heap keeps for the processes there are:
    --  the sum of their Tables_Owed.
@@ -2416,6 +2425,29 @@ package body Rose.Kernel.Processes is
       end loop;
    end Heap_Answered;
 
+   ----------------------
+   -- Heap_For_Process --
+   ----------------------
+
+   procedure Heap_For_Process
+     (Extra_Pages : Natural;
+      Ready       : out Boolean;
+      Would_Wait  : out Boolean)
+   is
+   begin
+      Ready := Unowed_Heap
+        >= Process_Heap_Reserve
+          + Rose.Addresses.Physical_Bytes
+              (Page_Tables_Per_Process + Extra_Pages)
+            * Physical_Page_Bytes;
+      Would_Wait := False;
+
+      if not Ready then
+         Expand_Heap (128 * 1024);
+         Would_Wait := not Heap_Refused;
+      end if;
+   end Heap_For_Process;
+
    ----------------
    -- Hold_Calls --
    ----------------
@@ -3456,14 +3488,6 @@ package body Rose.Kernel.Processes is
      return Process_Id
    is
       Pid : Process_Id;
-
-      Process_Heap_Reserve : constant := 64 * 1024;
-      --  A new process takes heap pages at once, and more as it runs, for
-      --  page tables and capabilities. Below this, it is refused, and the
-      --  heap is left to the processes there are, rather than panic when
-      --  mem can only add a few pages at a time (#1286). The page tables
-      --  that the heap keeps, for the processes there are and for this
-      --  one, don't count (#1546).
 
    begin
       Would_Wait := False;

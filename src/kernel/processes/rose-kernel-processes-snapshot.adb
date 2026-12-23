@@ -9,6 +9,7 @@ with Rose.Kernel.Cap_Tables;
 with Rose.Kernel.Derivations;
 with Rose.Kernel.Heap;
 with Rose.Kernel.Interrupts;
+with Rose.Kernel.Page_Table;
 with Rose.Kernel.Processes.Debug;
 with Rose.Kernel.Processes.Queue;
 
@@ -499,13 +500,15 @@ package body Rose.Kernel.Processes.Snapshot is
      (Pages          : System.Storage_Elements.Storage_Array;
       Next_Object_Id : Rose.Objects.Object_Id;
       Pid            : out Process_Id;
-      Success        : out Boolean)
+      Success        : out Boolean;
+      Would_Wait     : out Boolean)
    is
       Item : Rose.Checkpoints.Process_Record
         with Import, Address => Pages'Address;
    begin
       Pid := Null_Process_Id;
       Success := False;
+      Would_Wait := False;
 
       if Pages'Length < Page_Bytes
         or else Item.Magic /= Rose.Checkpoints.Process_Record_Magic
@@ -582,6 +585,31 @@ package body Rose.Kernel.Processes.Snapshot is
          then
             return;
          end if;
+
+         --  The heap grows only when mem answers, so a process whose
+         --  pages don't fit now waits for it, rather than lose the
+         --  capabilities that find no page (#1769). It needs its page
+         --  directory, its invocation page, and its capability pages.
+
+         declare
+            Ready : Boolean;
+         begin
+            Heap_For_Process
+              (Extra_Pages =>
+                 Rose.Kernel.Page_Table.Directory_Pages + 1
+                 + Natural (Item.Last_Cap)
+                   / Cap_Tables.Capabilities_Per_Page + 1,
+               Ready       => Ready,
+               Would_Wait  => Would_Wait);
+
+            if not Ready then
+               if not Would_Wait then
+                  Rose.Boot.Console.Put_Line
+                    ("kernel: too little heap to restore a process");
+               end if;
+               return;
+            end if;
+         end;
 
          Pid := Find_Available_Entry (1);
 

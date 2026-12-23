@@ -27,7 +27,8 @@ package Rose.Kernel.Processes.Snapshot is
      (Pages          : System.Storage_Elements.Storage_Array;
       Next_Object_Id : Rose.Objects.Object_Id;
       Pid            : out Process_Id;
-      Success        : out Boolean);
+      Success        : out Boolean;
+      Would_Wait     : out Boolean);
    --  Recreate the process whose record page and capability pages are
    --  Pages, with the object id, caps, endpoints and registers it had,
    --  in any free entry.  It is not runnable until
@@ -39,7 +40,10 @@ package Rose.Kernel.Processes.Snapshot is
    --  converts it (Restore.Checkpoints), so that the process is as old
    --  as it was then.  Success is False if the record is not valid, its object
    --  id is a boot module's or a live process's, or there is no free
-   --  entry.
+   --  entry. If the heap has too little room for the process's page
+   --  tables and capability pages, nothing is restored, Success is False,
+   --  and Would_Wait says that mem has been asked for more: the caller
+   --  waits for its answer, and asks again (#1769).
 
    procedure Resume_Restored_Process
      (Pid     : Process_Id;

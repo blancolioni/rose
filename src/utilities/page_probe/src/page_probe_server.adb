@@ -7,6 +7,7 @@ with Rose.Interfaces.Common.Named.Server;
 with Rose.Interfaces.Streams.Writer.Client;
 with Rose.Interfaces.Streams.Writer.Server;
 with Rose.Invocation;
+with Rose.Limits;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
@@ -21,9 +22,10 @@ package body Page_Probe_Server is
    Chunk_Pages : constant := 1024;
    --  The filler takes a checkpoint after each chunk.
 
-   Max_Chunks  : constant := 20;
-   --  80 MiB, which is more than the 64 MiB machine of the boot tests
-   --  has (scripts/qemu-test-lib.sh, #1345).
+   Max_Chunks  : constant := Rose.Limits.Min_Memory_MB * 5 / 16;
+   --  One and a quarter times the least memory that Rose runs in: 80 MiB
+   --  on i686 and 160 MiB on x86_64, which is more than the machine of
+   --  the boot tests has (scripts/qemu-test-lib.sh, #1345, #1769).
 
    Page_Words  : constant := Page_Size / 4;
 

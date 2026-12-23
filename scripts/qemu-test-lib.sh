@@ -14,8 +14,8 @@
 # QEMU for ARCH (scripts/arch.sh: qemu-system-i386 for i686 and
 # qemu-system-x86_64 for x86_64), qemu-img and python3.
 #
-# The machine has QEMU_MEMORY megabytes, 64 unless the test sets it
-# before sourcing this.
+# The machine has QEMU_MEMORY megabytes, MIN_MEMORY (scripts/arch.sh: 64
+# on i686, 128 on x86_64) unless the test sets it before sourcing this.
 #
 # The tests choose the menu's last entry, which is the serial-console one,
 # and read results from CONSOLE, where nothing scrolls away, rather than
@@ -42,7 +42,7 @@ DISK=$WORK/disk.img
 MONITOR=$WORK/monitor
 QMP=$WORK/qmp
 CONSOLE=$WORK/console
-QEMU_MEMORY=${QEMU_MEMORY:-64}
+QEMU_MEMORY=${QEMU_MEMORY:-$MIN_MEMORY}
 NETWORK_CARD=${NETWORK_CARD:-virtio}
 # The machine's network card: virtio, which start_qemu gives the guest
 # (#293), or none, as under Bochs. check_install requires the virtio-net
@@ -642,9 +642,10 @@ check_install () {
 
     # Init's page test fills more memory than the machine has, so mem drops
     # clean pages, and skips those of the buffer that the test holds in a
-    # call (#972, #973). Its probes hold 160 MiB, so with more memory than
-    # 128 MB nothing is dropped and there is no pinned page to meet (#1690).
-    if [ "$QEMU_MEMORY" -le 128 ]; then
+    # call (#972, #973). Its probes hold two and a half times MIN_MEMORY,
+    # 160 MiB on i686, so with more than twice MIN_MEMORY nothing is dropped
+    # and there is no pinned page to meet (#1690, #1769).
+    if [ "$QEMU_MEMORY" -le $((MIN_MEMORY * 2)) ]; then
         grep -a "unmap refused" "$WORK/serial" | tail -1
         grep -a -q "unmap refused" "$WORK/serial" \
             || { echo "FAIL: init's page test did not meet a pinned page"; exit 1; }
