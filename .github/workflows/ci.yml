@@ -282,9 +282,11 @@ jobs:
       - name: Build
         run: ./clean-build.sh
 
-  # The x86_64 kernel, boot modules, userland run-time system and user
-  # library, built, and no tests yet (#1771, #1968, #1765, #1767): the
-  # commands aren't built for x86_64 yet.
+  # Rose built for x86_64, and no tests yet (#1771, #1762): the kernel,
+  # the boot modules and the userland run-time system first, each a step
+  # of its own so that a failure is easy to place, then make ARCH=x86_64,
+  # which builds every program, the install tree and the boot disk, so the
+  # job installs the image tools that check-env asks for.
   # The server run-time system is for check-invocation-offsets, which
   # checks mp.s's copy of the invocation record before it is assembled.
   # grub2-file checks that GRUB would load the image with Multiboot 2.
@@ -303,7 +305,8 @@ jobs:
         run: |
           dnf install -y --setopt=install_weak_deps=False \
               git-core make gcc gcc-gnat gprbuild binutils findutils gawk sed \
-              python3 python3-pyyaml grub2-tools curl unzip diffutils
+              python3 python3-pyyaml xorriso grub2-tools grub2-tools-extra \
+              grub2-pc-modules mtools qemu-img curl unzip diffutils
 
       - uses: actions/checkout@v4
         with:
@@ -342,8 +345,8 @@ jobs:
       - name: Build the x86_64 userland run-time system
         run: make -C rts/user ARCH=x86_64
 
-      - name: Build the x86_64 user library
-        run: make ARCH=x86_64 user-library
+      - name: Build Rose for x86_64
+        run: make ARCH=x86_64
 
   # The SPARK proofs (make prove, #1417), on Fedora 44 with gnatprove from
   # Alire.  make prove builds the userland run-time system, which needs idle,

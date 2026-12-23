@@ -1,7 +1,24 @@
 # The GNAT run-time units that the userland RTS takes from the installed
 # GCC on x86_64 only (#1765): the units for the 128-bit integers that GNAT
-# has on 64-bit targets, which the RTS's own units reach. Value of a
-# Long_Long_Long_Integer, for Ada.Numerics.Big_Numbers. See gnat-units.
+# has on 64-bit targets. Each is the 128-bit counterpart of a 64-bit unit
+# in gnat-units. The RTS's own units reach some (the value of a
+# Long_Long_Long_Integer, for Ada.Numerics.Big_Numbers), and programs the
+# rest: GNAT takes the image of a universal integer, such as X'Length'Image,
+# through the 128-bit Image, and 128-bit arithmetic with overflow checks
+# through System.Arith_128. See gnat-units.
 
 s-valllli.ads
 s-vallllu.ads
+s-arit128.ads
+s-arit128.adb
+s-exnllli.ads
+s-expllli.ads
+s-fode128.ads
+s-imde128.ads
+s-imfi128.ads
+s-imglllb.ads
+s-imgllli.ads
+s-imglllu.ads
+s-imglllw.ads
+s-vade128.ads
+s-vafi128.ads
