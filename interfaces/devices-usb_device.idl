@@ -1,0 +1,109 @@
+--  One interface of one USB device (ADR 0070, section 2, #1778, #2012).
+--  The controller process that the device is plugged in to serves it,
+--  and the class process that took the interface from usb holds it
+--  (Devices.USB_Offers). The controller has set the device's address and
+--  configuration before it reports the interface, so the holder sees
+--  only its interface: the cap says nothing of the controller or the port
+--  behind it.
+--
+--  Each operation raises if it fails: a stall, a timeout, a request that
+--  isn't the holder's to make, or a device that has gone. When the device
+--  is unplugged, and after a restore, which resets every device, the
+--  controller rescinds every cap to its interfaces, so that each call
+--  through any copy of one fails, in whichever process holds it (ADR
+--  0070, sections 4 and 5). Release does the same for one interface, as
+--  if it had gone.
+--
+--  A controller process never calls the holder, which can hold up only
+--  itself: it answers calls, and tells of interrupt reports with a
+--  signal.
+
+interface Devices.USB_Device : Common.Resource is
+
+   Max_Transfer : constant := 2048;
+   --  The most bytes that a control or bulk transfer moves
+
+   procedure Device_Descriptor
+     (Descriptor : out Stream_Element_Array;
+      Last       : out Stream_Element_Offset);
+   --  The device's descriptor, as the device sends it: 18 bytes, if
+   --  Descriptor has room for them
+
+   procedure Configuration
+     (Descriptor : out Stream_Element_Array;
+      Last       : out Stream_Element_Offset);
+   --  The configuration that the device is set to, as the device sends
+   --  it: the configuration descriptor, then each interface with its
+   --  endpoints and class descriptors. It holds every interface, not only
+   --  this one, which Interface_Number names. At most Descriptor'Length
+   --  bytes of it.
+
+   function Interface_Number return Natural;
+   --  This interface's number in the configuration (bInterfaceNumber)
+
+   procedure Control_In
+     (Request_Type : Natural;
+      Request      : Natural;
+      Value        : Natural;
+      Index        : Natural;
+      Data         : out Stream_Element_Array;
+      Last         : out Stream_Element_Offset);
+   --  A control transfer on endpoint 0 that reads up to Data'Length
+   --  bytes, at most Max_Transfer: the setup packet is Request_Type,
+   --  whose bit 7 must be set, Request, Value, Index and Data'Length.
+   --  Last is the last byte that the device sent, which can be fewer
+   --  than asked. Fails for a request to another interface, or to an
+   --  endpoint that isn't this interface's.
+
+   procedure Control_Out
+     (Request_Type : Natural;
+      Request      : Natural;
+      Value        : Natural;
+      Index        : Natural;
+      Data         : Stream_Element_Array);
+   --  A control transfer on endpoint 0 that sends Data, which can be
+   --  empty, as Control_In with bit 7 of Request_Type clear. The standard
+   --  requests that would change the device for its other interfaces,
+   --  SET_ADDRESS, SET_CONFIGURATION and SET_DESCRIPTOR, fail. A
+   --  CLEAR_FEATURE of an endpoint's halt, and a SET_INTERFACE, start the
+   --  endpoints' data toggles again, as they do on the device.
+
+   procedure Bulk_Read
+     (Endpoint : Natural;
+      Data     : out Stream_Element_Array;
+      Last     : out Stream_Element_Offset);
+   --  Read up to Data'Length bytes, at most Max_Transfer, from the bulk IN
+   --  endpoint whose address is Endpoint (bEndpointAddress, with bit 7
+   --  set), and return when the transfer is over: when Data is full, or
+   --  the device ends it with a short packet. Fails if the endpoint isn't
+   --  one of this interface's bulk IN endpoints, if it stalls, or if the
+   --  device doesn't finish within five seconds.
+
+   procedure Bulk_Write
+     (Endpoint : Natural;
+      Data     : Stream_Element_Array);
+   --  Write Data, at most Max_Transfer bytes, to the bulk OUT endpoint
+   --  whose address is Endpoint, and return when the device has taken
+   --  all of it. Fails as Bulk_Read does.
+
+   procedure Start_Interrupt_In
+     (Endpoint : Natural;
+      Signal   : Capability);
+   --  Poll the interrupt IN endpoint whose address is Endpoint from now
+   --  on. Each report that the device sends is queued, and the controller
+   --  invokes Signal, a signal cap (ADR 0006), never waiting. The holder
+   --  then takes the reports with Take_Reports. A second call for the
+   --  same endpoint replaces the signal. Fails if the endpoint isn't one
+   --  of this interface's interrupt IN endpoints. When the queue is full,
+   --  the oldest report is dropped.
+
+   procedure Take_Reports
+     (Endpoint : Natural;
+      Reports  : out Stream_Element_Array;
+      Last     : out Stream_Element_Offset);
+   --  Take the reports queued for Endpoint, oldest first, as many whole
+   --  ones as fit: each is one byte of its length, then its bytes. Never
+   --  waits: Last < Reports'First if none is queued. Fails if
+   --  Start_Interrupt_In hasn't been called for Endpoint.
+
+end Devices.USB_Device;

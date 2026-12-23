@@ -1,0 +1,37 @@
+--  A USB controller process, such as usb-uhci, as usb sees it (ADR 0070,
+--  sections 1 and 3, #2012). The controller gives this to usb with
+--  USB_Registry.Add_Controller, and then never calls usb again: when an
+--  interface is set up or goes, it queues the change, and invokes the
+--  signal cap that Add_Controller returned. usb then takes the changes
+--  with Next_Change. So a controller answers calls and raises signals,
+--  and nothing that usb or a class process does can hold it up (ADR
+--  0070, section 2), as a network card's process tells net that frames
+--  have come (Devices.Network_Device).
+
+interface Devices.USB_Controller is
+
+   No_Change : constant := 0;
+   Added     : constant := 1;
+   Removed   : constant := 2;
+   --  What Next_Change says
+
+   procedure Next_Change
+     (Kind     : out Natural;
+      Key      : out Word_32;
+      Class    : out Natural;
+      Subclass : out Natural;
+      Protocol : out Natural;
+      Vendor   : out Natural;
+      Product  : out Natural);
+   --  Take the oldest change: Kind is No_Change if there is none, Added
+   --  for an interface that has been set up, and Removed for one that has
+   --  gone. Key names the interface for Get_Device and in its removal,
+   --  and the controller never uses it for another. With Added, Class,
+   --  Subclass and Protocol are the interface's, and Vendor and Product
+   --  its device's ids. With Removed, they are 0.
+
+   function Get_Device (Key : Word_32) return interface Devices.USB_Device;
+   --  The interface Key, whose cap the controller rescinds when it goes.
+   --  Fails if it has gone.
+
+end Devices.USB_Controller;

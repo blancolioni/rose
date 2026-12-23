@@ -365,6 +365,32 @@ When it is restored, the driver maps its pages again, switches on the card's I/O
 
 On a test install, with \code{self-tests} on the kernel's command line, the driver sends an ARP request for \code{10.0.2.2}, QEMU's gateway, and a second one once it has acknowledged the interrupt of the first reply. The boot tests require both replies: the second shows that the line was unmasked.
 
+\subsection{\code{usb}}
+\label{_usb}
+
+The registry of USB interfaces and the processes that take them (\adr{0070}, sections 1 and 3; \issue{2012}).
+Controller processes, such as \code{usb-uhci}, give it the interfaces that they set up, and class processes, such as \code{usb-hid} and \code{usb-storage} to come, register handlers for the interfaces that they take.
+\code{usb} offers each interface to the handlers that match it, and is then out of the way: the \code{USB\_Device} cap that a handler takes is served by the controller process, which the handler calls directly.
+It holds nothing but the caps it is given.
+
+\begin{description}
+\item[{Provides}] \code{USB\_Registry}, published; a \code{USB\_Offers} for each handler; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint} and \code{create-signal}. It also has the console (\code{requires\_console}).
+\item[{Used by}] the controller and class processes, which the installer gives its \code{USB\_Registry} after the console (\code{provides\_usb} and \code{requires\_usb}); they come after it in the install list. Only a test install launches it until \code{usb-hid} (\issue{1779}), as it launches \code{usb-uhci}.
+\end{description}
+
+\begin{itemize}
+\item \textbf{A controller} calls \code{Add\_Controller} once, with its \code{USB\_Controller}, and is given a signal cap. From then on it never calls \code{usb}: when an interface is set up or goes, it queues the change and raises the signal, and \code{usb} takes the changes with \code{Next\_Change}, and the cap of each new interface with \code{Get\_Device}. So the controller answers calls and raises signals, as a network card's process does for \code{net}, and nothing that \code{usb} or a class process does can hold it up (\adr{0070}, section 2).
+\item \textbf{A class process} registers a handler, with \code{Add\_Class\_Handler} for a class, subclass and protocol, or \code{Add\_Product\_Handler} for a vendor and product, each of them a number or \code{Any}, and a signal cap. It is given the handler's \code{USB\_Offers}.
+\item \textbf{Matching} offers each interface, in the order the controllers reported them, to the handlers that match it, in the order they registered, one at a time. \code{usb} signals the handler, and the class process takes its offers with \code{Next\_Event}, gets each interface's \code{USB\_Device} with \code{Get\_Device}, and answers with \code{Take} or \code{Decline}. A decline offers the interface to the next handler that matches; an offer that is neither taken nor declined stays with its handler. An interface that no handler takes is kept, and offered to each handler that matches it when it registers. \code{Rose.USB.Matching} in \code{src/library/usb} does the matching, with no I/O, and \code{make test-usb-matching} tests it on the host.
+\item \textbf{An interface that goes} is forgotten, with any offer of it still to make, and the handler that took it, or was given the offer, is signalled, and is given its key by \code{Next\_Event}, before any offer. A call to the interface fails, since its controller has rescinded its cap (\adr{0070}, section 4).
+\end{itemize}
+
+\code{usb} never calls a class process: it only answers calls, and raises signals, apart from taking the controllers' changes when they signal it. It doesn't take them during \code{Add\_Controller}, since the controller is waiting for that call: the call raises a signal of \code{usb}'s own, and the changes are taken when it comes. So no process waits on a class process or on \code{usb}, and a class process can register a handler at any time, even while it has offers to take (\adr{0070}, as amended by \issue{2012}).
+It says on the console which controllers and handlers it has, what each controller reports, which handler each interface is offered to, and who took or declined it.
+
+\code{usb} holds no hardware. After a restore, which resets every device, the controllers report every interface they had as gone and every one they find again as new (\adr{0070}, section 5), so \code{usb} only takes their changes when it is restored, in case a signal was lost.
+
 \subsection{\code{usb-uhci}}
 \label{_usb_uhci}
 
@@ -381,7 +407,7 @@ Until \code{usb-hid} reads the USB keyboard, only a test install launches \code{
 
 \begin{description}
 \item[{Provides}] \code{Restorable}, and its \code{Replaceable}; nothing to other processes yet.
-\item[{Requests}] \code{create-endpoint}; \code{create-signal} and \code{timer}, for the polls and its waits; \code{device-pages 64 32} (the 128 KiB at \code{40000}, see Section~\ref{dma-pages}); and for each of four controllers, \code{pci-class 0x0C 0x03 0x00 INDEX}, its BAR 4 as 16-bit input and output ports and 32-bit output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}). It also has the console, in cap 27, after the 24 caps of its requests.
+\item[{Requests}] \code{create-endpoint}; \code{create-signal} and \code{timer}, for the polls and its waits; \code{device-pages 64 32} (the 128 KiB at \code{40000}, see Section~\ref{dma-pages}); and for each of four controllers, \code{pci-class 0x0C 0x03 0x00 INDEX}, its BAR 4 as 16-bit input and output ports and 32-bit output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}). It also has the console, in cap 27, after the 24 caps of its requests, and then \code{usb}'s \code{USB\_Registry} (\code{requires\_usb}), which it doesn't use yet.
 \item[{Used by}] nothing yet.
 \end{description}
 

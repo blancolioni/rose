@@ -132,6 +132,28 @@
 16#B095_0940_8905_FBBE#  rose.interfaces.devices.pointer_listener.on_pointer(in integer_32; in integer_32; in integer_32; in word)
 16#E460_BFDB_DFB2_5337#  interface rose.interfaces.devices.pointer_source
 16#A015_DDDD_CFC3_3894#  rose.interfaces.devices.pointer_source.add_pointer_listener(in interface rose.interfaces.devices.pointer_listener)
+16#1644_DCAB_E6BD_76FF#  interface rose.interfaces.devices.usb_controller
+16#E338_B2EB_85A4_15B3#  rose.interfaces.devices.usb_controller.next_change(out natural; out word_32; out natural; out natural; out natural; out natural; out natural)
+16#05A9_7468_F702_49C4#  rose.interfaces.devices.usb_controller.get_device(in word_32) return interface rose.interfaces.devices.usb_device
+16#49A5_FE12_F10A_76C4#  interface rose.interfaces.devices.usb_device
+16#151C_D293_4E74_886E#  rose.interfaces.devices.usb_device.device_descriptor(out stream_element_array; out stream_element_offset)
+16#60E1_86DB_9DFC_795B#  rose.interfaces.devices.usb_device.configuration(out stream_element_array; out stream_element_offset)
+16#DBB8_43CE_B249_0B55#  rose.interfaces.devices.usb_device.interface_number return natural
+16#FD91_74AB_6F59_1E2C#  rose.interfaces.devices.usb_device.control_in(in natural; in natural; in natural; in natural; out stream_element_array; out stream_element_offset)
+16#3BEA_4823_357D_3912#  rose.interfaces.devices.usb_device.control_out(in natural; in natural; in natural; in natural; in stream_element_array)
+16#4A6F_E1CC_204E_C2A3#  rose.interfaces.devices.usb_device.bulk_read(in natural; out stream_element_array; out stream_element_offset)
+16#BAFD_AEB4_E55D_4947#  rose.interfaces.devices.usb_device.bulk_write(in natural; in stream_element_array)
+16#80E8_62BA_306A_D672#  rose.interfaces.devices.usb_device.start_interrupt_in(in natural; in capability)
+16#280A_4790_4DD1_374D#  rose.interfaces.devices.usb_device.take_reports(in natural; out stream_element_array; out stream_element_offset)
+16#F113_8BC6_B70C_2836#  interface rose.interfaces.devices.usb_offers
+16#999C_9000_3A21_1B7B#  rose.interfaces.devices.usb_offers.next_event(out natural; out word_32; out natural; out natural; out natural; out natural; out natural)
+16#40C6_2ED8_F224_EA11#  rose.interfaces.devices.usb_offers.get_device(in word_32) return interface rose.interfaces.devices.usb_device
+16#9CA9_7BB4_02FE_0C24#  rose.interfaces.devices.usb_offers.take(in word_32)
+16#6DB2_F0CB_3018_AE55#  rose.interfaces.devices.usb_offers.decline(in word_32)
+16#CCFD_B575_8A20_DAD1#  interface rose.interfaces.devices.usb_registry
+16#DCDF_5946_541B_96B0#  rose.interfaces.devices.usb_registry.add_controller(in interface rose.interfaces.devices.usb_controller) return capability
+16#3604_5459_29B8_541A#  rose.interfaces.devices.usb_registry.add_class_handler(in capability; in natural; in natural; in natural) return interface rose.interfaces.devices.usb_offers
+16#7975_6EB9_4378_103F#  rose.interfaces.devices.usb_registry.add_product_handler(in capability; in natural; in natural) return interface rose.interfaces.devices.usb_offers
 16#287F_188F_36A1_0F16#  interface rose.interfaces.files.directory
 16#73CC_523C_3838_6440#  rose.interfaces.files.directory.entry_file_kind(in positive) return rose.interfaces.files.directory.file_kind
 16#AC27_39EA_3493_1BEC#  rose.interfaces.files.directory.entry_size(in positive) return storage_count

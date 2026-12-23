@@ -69,11 +69,19 @@ package USB_UHCI is
                              (First_Controller_Cap
                               + Caps_Per_Controller * Max_Controllers);
    --  The persistent console, which the installer gives after the
-   --  program's own caps (Requires_Console): cap 27, after the 24 of
+   --  program's own caps (Requires_USB): cap 27, after the 24 of
    --  usb-uhci.driver, more than init and exec kept before #1778. On a
    --  machine with one controller, init refuses the other three's
    --  fifteen requests, and the console keeps this slot all the same
    --  (#1983).
+
+   USB_Registry_Cap    : constant Rose.Capabilities.Capability :=
+                           Rose.Capabilities.Capability
+                             (First_Controller_Cap
+                              + Caps_Per_Controller * Max_Controllers + 1);
+   --  usb's Devices.USB_Registry, which the installer gives after the
+   --  console (Requires_USB, #2012). Reporting the devices' interfaces
+   --  to it is #1778's next step.
 
    First_DMA_Page : constant := 16#40#;
    DMA_Page_Count : constant := 32;

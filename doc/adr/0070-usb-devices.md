@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-19
+- **Amended:** 2026-12-23 by #2012: controllers and class processes don't call `usb` back and aren't called by it; `usb` pulls changes from the controllers, and class processes pull their offers from `usb`. No process waits on a class process or on `usb`.
 - **Related:** #1785 (the tracking issue), #1775 (this ADR), #1776 (`pci-memory`), #1777 (`input`), #1778 (`usb-uhci`), #1779 (`usb-hid`), #1780 (`usb-storage`), #1781 (restore), #1782 (`usb-ohci`), #1783 (hubs), #1784 (`usb-ehci`), #1773 (installing from a stick), [ADR 0001](0001-capability-revocation.md) (revocation), [ADR 0022](0022-display-server.md) (the screen holds the input), [ADR 0069](0069-the-x86-64-target.md) (x86_64)
 
 ## Context
@@ -29,14 +30,15 @@ USB differs from Rose's other hardware in three ways:
 
 | Process | Holds | Serves |
 |---|---|---|
-| `usb-uhci`, later `usb-ohci` and `usb-ehci` | Every controller of its kind on the machine | `Devices.USB_Device`, one object for each interface of each device |
-| `usb` | Nothing but the caps it is given | `Devices.USB_Registry`: controllers report interfaces, class processes register what they accept |
+| `usb-uhci`, later `usb-ohci` and `usb-ehci` | Every controller of its kind on the machine | `Devices.USB_Device`, one object for each interface of each device, and `Devices.USB_Controller`, which it gives `usb` |
+| `usb` | Nothing but the caps it is given | `Devices.USB_Registry`: controllers hand over their `USB_Controller`, class processes register what they accept; `Devices.USB_Offers` for each handler |
 | `usb-hid` | A `USB_Device` for each keyboard and mouse | An `Input_Controller` for each, which it gives to `input` |
 | `usb-storage` | A `USB_Device` for each stick or disk | A `Storage.Block_Array` for each |
 | `input` | The sources it is given | `Input_Controller` to the screen and `Event_Source` to `vga-console` |
 
 - **One process per kind of controller.** A machine often has two to four UHCI functions, and each program is launched once, so `usb-uhci` asks for all of them. Finding and setting up devices (descriptors, addresses, configurations, hubs) is a library that each controller process links.
 - **`usb` is where class processes go**, however many controllers there are. It matches interfaces to class processes (section 3), and then is out of the way: the `USB_Device` cap it passes on is served by the controller process, so transfers go straight from the class process to the controller process.
+- **`usb` calls only the controllers,** and only to take their changes when they signal it. It never calls a class process. Calls go one way: class processes call `usb` and the controllers, `usb` calls the controllers, and the controllers call no one.
 - **Wiring** is two new flags in `install.list`: `provides_usb` on `usb`, and `requires_usb` on the controller and class processes. `input` provides the `Input_Controller` and `Event_Source` that the screen and `vga-console` require today, so they don't change (section 7).
 
 ### 2. `Devices.USB_Device`
@@ -51,14 +53,14 @@ A new interface in the `Devices` group, one object for one interface of one devi
 
 **A controller process never calls a class process.** It answers calls and sends signals. A class process that hangs then holds up only itself, never the controller, and so never the keyboard on another port. This is why interrupt reports are queued and signalled rather than delivered by calling a listener, as `ps2` does.
 
-The controller's library sets each device's address and configuration before offering it, so a class process sees only its interface.
+The controller's library sets each device's address and configuration before reporting it, so a class process sees only its interface.
 
 ### 3. Matching
 
-- **A class process registers a handler** with `usb`: a `Devices.USB_Handler` cap, a signal cap, and what it accepts, as class, subclass and protocol, or as vendor and product.
-- **A controller reports each interface** it finds to `usb`, with its descriptors and the `USB_Device` cap for it.
-- **`usb` offers it** to the handlers that match, in the order they registered, with `Offer`. A handler takes it by returning and declines by raising. An interface that no handler takes is kept, and offered again when a handler registers.
-- **`usb` calls handlers,** unlike the controllers. A handler that hangs holds up matching, not transfers, and `Offer` only records the interface and returns.
+- **A controller hands `usb` its `Devices.USB_Controller`** once, when it starts, and is given a signal cap. After that it never calls `usb`. When an interface is set up or goes, the controller queues the change and signals. `usb` takes the changes with `Next_Change`, and the `USB_Device` cap of each new interface with `Get_Device`.
+- **A class process registers a handler** with `usb`: a signal cap, and what it accepts, as class, subclass and protocol, or as vendor and product. It is given a `Devices.USB_Offers` for the handler.
+- **`usb` offers each interface** to the handlers that match, in the order they registered, one at a time. It signals the handler, and the class process takes the offer from its `USB_Offers` with `Next_Event`, gets the cap with `Get_Device`, and answers with `Take` or `Decline`. A decline moves the offer to the next handler that matches. An offer that is neither taken nor declined stays with its handler. An interface that no handler takes is kept, and offered when a handler that matches registers.
+- **`usb` never calls a class process.** A class process that hangs holds up only its own offers. A class process can register at any time, even while it has offers to take.
 
 A class process holds a `USB_Device` cap for each interface it took, and the cap is all it knows about the device: it can't ask which controller or port is behind it.
 
@@ -69,7 +71,7 @@ Each `USB_Device` cap that a controller gives out is derived (ADR 0001, layer 1)
 When a device goes away:
 
 1. the controller rescinds the device's caps, so every call through any copy of them fails, in whichever process holds it;
-2. it tells `usb`, which drops any offer still waiting, and signals the handler that holds the interface, with the signal cap the handler registered;
+2. it queues the removal for `usb` and signals it. `usb` drops any offer still waiting, and signals the handler that took the interface, or was given the offer, with the signal cap the handler registered. The class process takes the removal from its `USB_Offers`;
 3. the class process revokes what it served from that device in the same way: `usb-storage` the `Block_Array`, `usb-hid` its source in `input`.
 
 A process that holds a cap to a device that has gone finds out by calling it, and the call raises. Nothing waits on a device that will not answer.
@@ -110,7 +112,7 @@ Controllers' schedules and buffers are in `device-pages`, below 4 GB. UHCI, OHCI
 ## Consequences
 
 - **New programs:** `usb`, `usb-uhci`, `usb-hid`, `usb-storage` and `input` in 0.6.0, and `usb-ohci` and `usb-ehci` in 0.7.0, each in `src/drivers` with its `.driver` file.
-- **New interfaces** in the `Devices` group: `USB_Device`, `USB_Registry`, `USB_Handler` and `Input_Sources`.
+- **New interfaces** in the `Devices` group: `USB_Device`, `USB_Controller`, `USB_Registry`, `USB_Offers` and `Input_Sources`.
 - **`install.list`** gains `provides_usb` and `requires_usb`, and `input` comes between `ps2` and the screen. `restore-install` learns the new flags.
 - **`ps2`** gives its source to `input` instead of serving the screen and `vga-console` directly, and its layout code moves to the shared library.
 - **Derivation records:** each attached interface uses one, of the kernel's 4,095, while it is attached.
@@ -123,5 +125,6 @@ Controllers' schedules and buffers are in `device-pages`, below 4 GB. UHCI, OHCI
 - **`usb` on the data path,** owning the device tree and forwarding transfers. One more call on every transfer, and a stuck controller would hold up the others behind `usb`.
 - **One process per controller function.** Each program is launched once; it would need numbered copies of each controller program in the install.
 - **A listener that the controller calls with each report,** as `ps2` calls the screen. A class process that stops answering would then stop the controller, and every device on it.
+- **Controllers that call `usb` to report, and `usb` that calls handlers to offer** (this ADR before #2012). A class process registering a second handler while `usb` offered it an interface waited for `usb` while `usb` waited for it, and a controller reporting while `usb` called it would do the same. Signals and pulls make every call one way.
 - **Restore as a protocol of its own,** with controllers trying to give devices back their old addresses and caps. A restore resets the devices anyway, and treating it as unplug and plug again means one path, tested by hot plug.
 - **Taking the controllers in the install boot,** so that `isofs` reads the stick directly. It needs the whole USB stack in the install boot to keep the keyboard (section 6).

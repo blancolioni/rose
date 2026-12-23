@@ -15,8 +15,11 @@ each program the build installs, once, in its category (DRIVERS in
 drivers, UTILITIES in bin), and each file of LIBRARY, once, in library
 with the action copy (ADR 0050), and nothing else. A library file can't
 be in a directory cache in a package's directory, library/<package>/cache,
-which is reserved for package state (ADR 0060). Restore refuses a bad line
-at install time and goes on; this finds it when Rose is built.
+which is reserved for package state (ADR 0060). A program with requires_usb
+must come after the one with provides_usb (ADR 0070, #2012), which is
+installed whenever it is, and has no other flag that gives a cap. Restore
+refuses a bad line at install time and goes on; this finds it when Rose is
+built.
 
 Run from the top of the tree, by "make check-install-list". It prints
 each problem, and exits with 1 if there is one.
@@ -63,6 +66,7 @@ def main():
 
     problems = []
     seen = {}
+    usb_provider = None
 
     def problem(number, text):
         problems.append(f"check-install-list: {list_path}:{number}: {text}")
@@ -119,6 +123,27 @@ def main():
         for flag in line_flags:
             if flag not in flags:
                 problem(number, f"unknown flag {flag}")
+        if "provides_usb" in line_flags:
+            if usb_provider is not None:
+                problem(number,
+                        f"provides_usb is already on line {usb_provider[0]}")
+            else:
+                usb_provider = (number, "test_only" in line_flags)
+        if "requires_usb" in line_flags:
+            if usb_provider is None:
+                problem(number, "requires_usb comes before provides_usb")
+            elif usb_provider[1] and "test_only" not in line_flags:
+                problem(number,
+                        f"requires_usb without test_only, but usb on line "
+                        f"{usb_provider[0]} is test_only")
+            giving = [f for f in line_flags
+                      if f.startswith("requires_") and f != "requires_usb"
+                      and f not in ("requires_framebuffer",
+                                    "requires_no_framebuffer")]
+            if giving:
+                problem(number,
+                        f"requires_usb gives the console and the registry, "
+                        f"so not {giving[0]} as well")
         if name in seen:
             problem(number, f"{name} is already on line {seen[name]}")
             continue
