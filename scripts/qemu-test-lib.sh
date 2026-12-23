@@ -855,6 +855,13 @@ log_in () {
     done
     if screen | grep -q "console is locked"; then
         unlock
+        # The session's screen comes back as it was, with all that was
+        # printed on it since, while it was locked as well: each restore
+        # adds usb-uhci's devices and the hold tests' lines, and after a
+        # few boots they have pushed petal's prompt off the top (#2051).
+        # Ask for a new one, as a person would.
+        sleep 1
+        press ret
         wait_for "petal>" 60 || fail "the unlocked session has no prompt"
         return
     fi
