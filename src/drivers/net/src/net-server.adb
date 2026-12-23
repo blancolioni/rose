@@ -9,7 +9,7 @@ with Rose.Standard_Streams;
 with Rose.System_Calls;
 with Rose.Words;
 
-with Rose.Interfaces.Caps.Cap;
+with Rose.Interfaces.Caps.Cap.Client;
 with Rose.Interfaces.Devices.Network_Device.Client;
 with Rose.Interfaces.Network.Connection.Client;
 with Rose.Interfaces.Network.Connection.Server;
@@ -26,6 +26,7 @@ with Rose.Interfaces.Network.Remote_Hosts.Server;
 with Rose.Interfaces.Network.Service.Client;
 with Rose.Interfaces.Network.Service.Server;
 with Rose.Interfaces.Network.Stack.Server;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Time.Timer.Client;
 
@@ -436,10 +437,14 @@ package body Net.Server is
                     Rose.Capabilities.Null_Capability;
 
    Timer_Due : Time := Time'Last;
-   --  When the earliest timer that is set will expire, or Time'Last if
-   --  none is set. A timer that is no longer needed is left to expire:
-   --  its signal makes the link look at its deadlines, which does no
-   --  harm.
+   --  The deadline of the one timer that net has set, or Time'Last if
+   --  none is set.
+
+   Timer_Handle : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+   --  The cap that destroys that timer. Net keeps one timer at a time:
+   --  when it left the ones it no longer needed to expire, every timer
+   --  signal added another, and they filled the timer's queue (#2094).
 
    Name_Servers      : array (1 .. Max_Name_Servers) of IPv4_Address :=
                          (others => Any_Address);
@@ -638,6 +643,15 @@ package body Net.Server is
 
    procedure Put_Line (Text : String);
    --  Write Text and a new line to the console, and flush it.
+
+   procedure Arm_Timer (Deadline : Time);
+   --  Destroy the timer that is set, if there is one, and set one for
+   --  Deadline. If the timer refuses it, no timer is set, and the next
+   --  Reschedule tries again.
+
+   procedure Forget_Timer;
+   --  The timer has fired, or is gone with a restore: delete its handle,
+   --  whose other end the timer has deleted.
 
    procedure Reschedule;
    --  Set a timer for the next deadline of the link or the pinger, unless
@@ -891,6 +905,60 @@ package body Net.Server is
          end if;
       end loop;
    end Answer_Echoes;
+
+   ---------------
+   -- Arm_Timer --
+   ---------------
+
+   procedure Arm_Timer (Deadline : Time) is
+      Current : constant Time := Now;
+      Wait    : constant Time :=
+        (if Deadline > Current then Deadline - Current else 0)
+        + Milliseconds_Per_Tick;
+      --  A tick more, so that the deadline has passed when the timer
+      --  expires, even after rounding.
+   begin
+      if Timer_Handle /= Rose.Capabilities.Null_Capability then
+         declare
+            Handle : Rose.Interfaces.Caps.Cap.Client.Cap_Client :=
+              Rose.Interfaces.Caps.Cap.Client.From_Cap (Timer_Handle);
+         begin
+            begin
+               Handle.Destroy;
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+
+                  --  It fired as it was replaced, and the timer deleted
+                  --  its end. Its signal comes before the deadline of
+                  --  the next, so On_Timer_Signal knows it for a stale
+                  --  one.
+
+                  null;
+            end;
+
+            --  Close deletes the handle, and the caps that Destroy
+            --  fetched to make its call.
+
+            Rose.Interfaces.Caps.Cap.Client.Close (Handle);
+         end;
+         Timer_Handle := Rose.Capabilities.Null_Capability;
+      end if;
+
+      declare
+         Handle : constant Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
+           Timer.Set_Timer (Rose.Words.Word (Wait), Timer_Signal);
+      begin
+         Timer_Handle := Handle.Cap_Cap;
+         Timer_Due := Deadline;
+      end;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+
+         --  The timer's queue is full (#2093). With no timer set, the
+         --  next frame, call or signal tries again.
+
+         Timer_Due := Time'Last;
+   end Arm_Timer;
 
    ----------------
    -- Check_Test --
@@ -1222,6 +1290,20 @@ package body Net.Server is
             return "the connection was reset";
       end case;
    end Failure_Text;
+
+   ------------------
+   -- Forget_Timer --
+   ------------------
+
+   procedure Forget_Timer is
+   begin
+      if Timer_Handle /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Timer_Handle);
+         Timer_Handle := Rose.Capabilities.Null_Capability;
+      end if;
+      Timer_Due := Time'Last;
+   end Forget_Timer;
+
    ---------------------
    -- Full_Access_Cap --
    ---------------------
@@ -1662,7 +1744,16 @@ package body Net.Server is
    procedure On_Timer_Signal is
       Current : constant Time := Now;
    begin
-      Timer_Due := Time'Last;
+
+      --  The timer that is set fires at its deadline or after it. A
+      --  signal before then is from one that fired as Arm_Timer replaced
+      --  it, and the one that is set stays.
+
+      if Timer_Handle /= Rose.Capabilities.Null_Capability
+        and then Current >= Timer_Due
+      then
+         Forget_Timer;
+      end if;
 
       if Start_Again then
          Start_Again := False;
@@ -2096,23 +2187,7 @@ package body Net.Server is
          return;
       end if;
 
-      declare
-         Current : constant Time := Now;
-         Wait    : constant Time :=
-           (if Deadline > Current then Deadline - Current else 0)
-           + Milliseconds_Per_Tick;
-         --  A tick more, so that the deadline has passed when the timer
-         --  expires, even after rounding.
-         Handle  : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-           Timer.Set_Timer (Rose.Words.Word (Wait), Timer_Signal);
-      begin
-
-         --  The handle would only cancel the timer, and net lets its
-         --  timers expire.
-
-         Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
-         Timer_Due := Deadline;
-      end;
+      Arm_Timer (Deadline);
    end Reschedule;
 
    ------------------
@@ -2170,7 +2245,7 @@ package body Net.Server is
       Pinger.Fail_All;
       Datagrams.Empty_Queues;
       Connections.Abort_All;
-      Timer_Due := Time'Last;
+      Forget_Timer;
       Test := Off;
 
       --  The card's process was restored as well, and keeps the signal
@@ -2523,13 +2598,7 @@ package body Net.Server is
       --  serves, so a timer's signal starts the echoes and connections
       --  again, and fails the held calls of the connections.
 
-      declare
-         Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-           Timer.Set_Timer
-             (Rose.Words.Word (Milliseconds_Per_Tick), Timer_Signal);
-      begin
-         Rose.System_Calls.Delete_Cap (Handle.Cap_Cap);
-      end;
+      Arm_Timer (Now);
       Start_Again := True;
    end Take_Over;
 
