@@ -1400,7 +1400,7 @@ if [ "$NETWORK_CARD" = virtio ]; then
         || { show_section; fail "serve's status page did not list serve"; }
     in_section '<link rel="icon" href="favicon.svg"' \
         || { show_section; fail "serve's status page did not link its icon"; }
-    in_section "<dt>Received</dt>" \
+    in_section "<dt>Called</dt>" \
         || { show_section; fail "serve's status page did not explain its columns"; }
     check_section serve-404 60
     in_section "Not Found" \

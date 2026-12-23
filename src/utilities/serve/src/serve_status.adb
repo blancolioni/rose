@@ -174,7 +174,9 @@ package body Serve_Status is
          Column ("Age", "How long ago it started.");
          Column ("Memory", "The memory it has in use now.");
          Column ("Calls", "The calls and messages it has sent.");
-         Column ("Received", "The messages it has received.");
+         Column ("Called",
+                 "The calls and messages sent to it. The reply to a call "
+                 & "that it waits on is not counted.");
          Add ("</dl>");
          Add ("<p>At most " & Image (Max_Rows) & " processes are listed.</p>");
       end Add_Columns;
@@ -216,7 +218,7 @@ package body Serve_Status is
          Add ("<table>");
          Add ("<tr><th>Name</th><th>State</th><th class=""n"">CPU</th>"
               & "<th class=""n"">Age</th><th class=""n"">Memory</th>"
-              & "<th class=""n"">Calls</th><th class=""n"">Received</th>"
+              & "<th class=""n"">Calls</th><th class=""n"">Called</th>"
               & "</tr>");
 
          Process := Observer.Next_Process (0);
