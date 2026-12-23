@@ -4,15 +4,16 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Invocation;
-with Rose.System_Calls;
+with Rose.System_Calls.Server;
 with Rose.Threads;
 with Rose.Words;
 
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Open_Hold.Client;
 
 package body Thread_Holder is
 
-   use type Rose.Invocation.Invocation_Error;
+   use type Rose.Capabilities.Capability;
    use type Rose.Threads.Thread_Id;
    use type Rose.Words.Word_64;
 
@@ -27,11 +28,7 @@ package body Thread_Holder is
    Sharer_Stack   : System.Storage_Elements.Storage_Array (1 .. Stack_Size)
      with Alignment => 16;
 
-   Held       : Rose.Interfaces.Open_Hold.Client.Open_Hold_Client;
-   Wait_Cap   : Rose.Capabilities.Capability :=
-                  Rose.Capabilities.Null_Capability;
-   Answer_Cap : Rose.Capabilities.Capability :=
-                  Rose.Capabilities.Null_Capability;
+   Held : Rose.Interfaces.Open_Hold.Client.Open_Hold_Client;
 
    Replies    : Natural := 0;
    Last_Value : Natural := 0;
@@ -89,17 +86,22 @@ package body Thread_Holder is
          Rose.Threads.Delay_For (300 * Millisecond);
          Rounds := Rounds + 1;
 
+         --  A call to a kernel cap, which answers at once, goes through
+         --  the scheduler too, and comes back at once (#363).
+
          declare
-            Params : aliased Rose.Invocation.Invocation_Record;
+            Cap : constant Rose.Capabilities.Capability :=
+                    Rose.System_Calls.Server.Create_Receive_Cap
+                      (Rose.System_Calls.Create_Endpoint_Capability);
          begin
-            Rose.System_Calls.Initialize_Send (Params, Answer_Cap);
-            Rose.System_Calls.Send_Word (Params, Rounds);
-            Rose.Threads.Call (Params);
-            if Params.Control.Flags (Rose.Invocation.Error) then
-               Fail ("the call to Answer failed");
+            if Cap = Rose.Capabilities.Null_Capability then
+               Fail ("a kernel cap didn't answer");
+            else
+               Rose.System_Calls.Delete_Cap (Cap);
             end if;
          end;
 
+         Held.Answer (Rounds);
          Check_Progress;
       end loop;
    exception
@@ -114,36 +116,36 @@ package body Thread_Holder is
 
    procedure Caller (Argument : System.Address) is
       pragma Unreferenced (Argument);
+      Errors : Natural := 0;
+      --  The calls in a row that ended with an error.
    begin
       loop
+
+         --  The generated client's call goes through the scheduler, so
+         --  the other threads run while it waits (#363).
+
          declare
-            Params : aliased Rose.Invocation.Invocation_Record;
+            Value : Natural;
          begin
-            Rose.System_Calls.Initialize_Send (Params, Wait_Cap);
-            Rose.System_Calls.Receive_Words (Params, 1);
-            Rose.Threads.Call (Params);
+            Value := Held.Wait;
+            Errors := 0;
+            if Value <= Last_Value then
+               Fail ("Wait's answers came out of order");
+            end if;
+            Last_Value := Value;
+            Replies := Replies + 1;
+         exception
 
             --  A restore ends a call that nothing restored can answer
-            --  (#1068); Held is restored, so its calls go on, but the
-            --  call is made again if it ends anyway.
+            --  (#1068), with Restarted; Held is restored, so its calls go
+            --  on, but the call is made again if it ends anyway.
 
-            if Params.Control.Flags (Rose.Invocation.Error) then
-               if Params.Control.Error /= Rose.Invocation.Restarted then
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Errors := Errors + 1;
+               if Errors > 3 then
                   Fail ("the call to Wait failed");
-                  Rose.Threads.Delay_For (1_000 * Millisecond);
                end if;
-            else
-               declare
-                  Value : constant Natural :=
-                            Natural (Rose.System_Calls.Get_Word (Params, 0));
-               begin
-                  if Value <= Last_Value then
-                     Fail ("Wait's answers came out of order");
-                  end if;
-                  Last_Value := Value;
-                  Replies := Replies + 1;
-               end;
-            end if;
+               Rose.Threads.Delay_For (100 * Millisecond);
          end;
 
          Check_Progress;
@@ -192,11 +194,6 @@ package body Thread_Holder is
       Created : Rose.Threads.Thread_Id;
    begin
       Rose.Interfaces.Open_Hold.Client.Open (Thread_Holder.Held, Held);
-      Wait_Cap :=
-        Rose.Interfaces.Open_Hold.Client.Get_Wait_Cap (Thread_Holder.Held);
-      Answer_Cap :=
-        Rose.Interfaces.Open_Hold.Client.Get_Answer_Cap
-          (Thread_Holder.Held);
 
       Rose.Threads.Set_Restored_Handler (On_Restored'Access);
 

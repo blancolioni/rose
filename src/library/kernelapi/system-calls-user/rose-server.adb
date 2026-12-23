@@ -8,6 +8,7 @@ with Rose.Interfaces.Processes.Process;
 with Rose.Interfaces.Processes.Restorable;
 with Rose.Interfaces.Processes.Signalled;
 with Rose.System_Calls.Server;
+with Rose.Threads;
 with Rose.Words;
 
 package body Rose.Server is
@@ -606,24 +607,13 @@ package body Rose.Server is
       use type Rose.Capabilities.Capability;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
-      if Context.Receive_Cap = Rose.Capabilities.Null_Capability then
-         Context.Receive_Cap :=
-           Rose.System_Calls.Server.Create_Receive_Cap
-             (Rose.System_Calls.Create_Endpoint_Capability);
-      end if;
 
-      Rose.System_Calls.Initialize_Receive (Params, Context.Receive_Cap);
-      Rose.System_Calls.Receive_Words
-        (Params, Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
-      Rose.System_Calls.Receive_Caps
-        (Params, Natural (Rose.Invocation.Capability_Index'Last) + 1);
+      --  The scheduler receives, with every word and cap, and the buffer
+      --  if there is one, so that the process's other threads run while
+      --  this one waits, and their replies, signals and timers reach
+      --  them (#363). A process with one thread waits as it did.
 
-      Rose.System_Calls.Expect_Buffer (Params);
-      if Rose.System_Calls.Have_Buffer then
-         Rose.System_Calls.Receive_Buffer (Params);
-      end if;
-
-      Rose.System_Calls.Invoke_Capability (Params);
+      Rose.Threads.Wait_Message (Params);
 
       if Context.Hook /= null then
          Context.Hook (Params);

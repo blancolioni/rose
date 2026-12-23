@@ -3460,8 +3460,15 @@ package body Rose.Kernel.Processes is
    begin
       Call.State := Open;
       P.Flags (Sending_Open_Call) := False;
+
+      --  Open_Call says that the call is open: a kernel cap, which makes
+      --  no open call, answers at once, and its reply doesn't have it
+      --  (#363).
+
       P.Current_Params.Control.Flags :=
-        (Rose.Invocation.Reply => True, others => False);
+        (Rose.Invocation.Reply     => True,
+         Rose.Invocation.Open_Call => True,
+         others                    => False);
       P.Current_Params.Control.Last_Sent_Word := 0;
       P.Current_Params.Control.Last_Sent_Cap := 0;
       P.Current_Params.Reply_Cap := Rose.Capabilities.Null_Capability;

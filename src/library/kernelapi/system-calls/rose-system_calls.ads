@@ -28,6 +28,18 @@ package Rose.System_Calls is
    --  Send_Cap had no room for another cap, or Too_Many_Words if
    --  Send_Word had no room for another word.
 
+   type Call_Hook is access procedure
+     (Params  : in out Rose.Invocation.Invocation_Record;
+      Handled : out Boolean);
+
+   procedure Set_Call_Hook (Hook : Call_Hook);
+   --  Give Hook each call that Invoke_Capability makes and waits for the
+   --  reply to: one that sends with Block and Create_Reply_Cap, and
+   --  doesn't receive, reply or make an open call. If Hook sets Handled,
+   --  it has made the call, and Params has the reply; if not,
+   --  Invoke_Capability makes the call. Rose.Threads sets it, so that a
+   --  call waits only in the thread that makes it (#363).
+
    procedure Invoke
      (Cap       : Rose.Capabilities.Capability;
       Flags     : Invocation_Flag_Array;
@@ -196,8 +208,10 @@ package Rose.System_Calls is
      (Params : in out Rose.Invocation.Invocation_Record;
       Cap    : Rose.Capabilities.Capability);
    --  As Initialize_Send, for an open call (ADR 0043, section 3; #1068):
-   --  Invoke_Capability returns once the server has the call, and
-   --  Call_Number (Params) is then its number. The reply comes later, to
+   --  Invoke_Capability returns once the server has the call, with Reply
+   --  and Open_Call set, and Call_Number (Params) is then its number. A
+   --  kernel cap makes no open call: it answers at once, and its reply
+   --  doesn't have Open_Call (#363). The reply comes later, to
    --  a receive on every endpoint, with Reply set and the same number.
    --  The call fails with Request_Would_Block if the process already has
    --  Rose.Limits.Max_Open_Calls open calls.

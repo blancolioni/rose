@@ -13,11 +13,14 @@ package Rose.Threads is
    --  checkpoint saves them, and a restore brings them back.
    --
    --  A thread blocks only through this package: Call, Delay_Until,
-   --  Delay_For, Wait_Message, Wait_Signals and Yield. Anything else that
-   --  waits, such as an invocation made directly, waits with every thread
-   --  of the process. When no thread is ready, the library receives on
-   --  every endpoint, and the next reply, message, signal or restore
-   --  notice makes the thread that waits for it ready.
+   --  Delay_For, Wait_Message, Wait_Signals and Yield. Once a thread has
+   --  been created, Rose.System_Calls.Invoke_Capability gives Call every
+   --  call that waits for a reply (Set_Call_Hook), so a client call waits
+   --  only in its thread (#363). Rose.Server receives with Wait_Message.
+   --  Anything else that waits, such as a receive made directly, waits
+   --  with every thread of the process. When no thread is ready, the
+   --  library receives on every endpoint, and the next reply, message,
+   --  signal or restore notice makes the thread that waits for it ready.
    --
    --  Nothing here is specific to Ada: the tasking run-time (#363) and a
    --  process scheduler (#1066) are built on it. A switch happens only
@@ -73,7 +76,8 @@ package Rose.Threads is
    --  while this one waits for the reply. A call that the kernel refuses
    --  because the process has Rose.Limits.Max_Open_Calls open waits for
    --  one of them to be answered, and is made again. An Interrupt ends
-   --  the call with the error Interrupted (ADR 0006, section 4).
+   --  the call with the error Interrupted (ADR 0006, section 4). A call
+   --  to a kernel cap, which answers at once, returns at once.
 
    --  Time (ADR 0043, section 4). The library sets one timer at a time,
    --  for the earliest deadline of its waiting threads, which signals
@@ -119,8 +123,11 @@ package Rose.Threads is
    --  Wait for the next message to one of the process's endpoints. A
    --  message that comes while no thread waits for one is kept, a few of
    --  them, and a call that finds no room fails with Request_Would_Block.
-   --  Messages are received with every data word and cap, and without a
-   --  buffer.
+   --  Messages are received with every data word and cap, and with the
+   --  process's buffer if it has one (Rose.System_Calls.Have_Buffer).
+   --  Once a thread has waited for a message, the signals that no thread
+   --  waits for, and the restore notice, come as messages too, as they
+   --  came to a server that received them itself.
 
    procedure Wait_Signals
      (Mask    : Rose.Words.Word_32;
