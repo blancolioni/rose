@@ -1,4 +1,5 @@
 with Ada.Strings.Fixed;
+with Ada.Strings.Unbounded;
 
 with Ada_Text_IO;
 
@@ -6,11 +7,13 @@ with Rose.Interfaces.Commands.Interpreter.Server;
 with Rose.Interfaces.Streams.Writer.Client;
 with Rose.Server;
 with Rose.Standard_Streams;
+with Rose.System_Calls;
 
 with Petal.Command_Launch;
 with Petal.Command_Lines;
 with Petal.Completion_Words;
 with Petal.Read;
+with Petal.Serving;
 with Petal.Session;
 
 package body Petal_Interpreter is
@@ -20,11 +23,76 @@ package body Petal_Interpreter is
      Rose.Interfaces.Commands.Interpreter.Server;
    package Writers renames Rose.Interfaces.Streams.Writer;
 
-   Context  : aliased Rose.Server.Server_Context;
+   Context  : Rose.Server.Server_Context renames Petal.Serving.Context;
    Attached : Boolean := False;
    --  The two objects are attached to Context.
    Serving  : Boolean := False;
-   --  Create_Server was called: Start_Server serves Context.
+   --  Create_Server was called: Start_Server runs the lines.
+
+   --  A line runs in petal's main task, while the server task answers
+   --  calls (#1969). Execute posts the line and defers its call, which
+   --  the server task runs again when the line is done, and which then
+   --  returns the line's result. One line runs at a time: an Execute
+   --  that comes while one is posted or running waits for it.
+
+   type Line_State is (Idle, Posted, Running, Done);
+
+   protected Lines is
+
+      function State return Line_State;
+
+      function Owner return Boolean;
+      --  Whether the line is the restricted object's.
+
+      procedure Post
+        (Line       : String;
+         Write      : Rose.Capabilities.Capability;
+         Restricted : Boolean;
+         Logout     : Boolean);
+      --  Idle: post Line, which writes to Write.
+
+      procedure Take
+        (Line       : out Ada.Strings.Unbounded.Unbounded_String;
+         Write      : out Rose.Capabilities.Capability;
+         Restricted : out Boolean;
+         Logout     : out Boolean;
+         Taken      : out Boolean);
+      --  Posted: take the line, to run it.
+
+      procedure Finish
+        (Result : Interpreters.Execute_Result;
+         Raised : Boolean);
+      --  Running: the line is done, with Result, or with an exception.
+
+      procedure Collect
+        (Result : out Interpreters.Execute_Result;
+         Raised : out Boolean;
+         Write  : out Rose.Capabilities.Capability);
+      --  Done: take the result, and go back to Idle.
+
+   private
+      Current     : Line_State := Idle;
+      Text        : Ada.Strings.Unbounded.Unbounded_String;
+      Write_Cap   : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+      Is_Owner    : Boolean := False;
+      Is_Logout   : Boolean := False;
+      Line_Result : Interpreters.Execute_Result := Interpreters.Done;
+      Line_Raised : Boolean := False;
+   end Lines;
+
+   procedure Drop_Done_Line;
+   --  After the deferred calls have run again: a line that is still done
+   --  has no call to answer, as when its caller wasn't restored, or its
+   --  call found no room to wait. Let it go, so that the next one runs.
+
+   procedure Run_Line;
+   --  Run the posted line, if there is one, with petal's standard output
+   --  and error sent to its writer.
+
+   procedure Run_Lines (While_Jobs : Boolean);
+   --  Run the lines that come, until no job is left if While_Jobs, and
+   --  for good otherwise. While_Jobs, collect the jobs that end too.
 
    --  The candidates of the last Complete (#791), in order, each once,
    --  with what goes after each: a space, a '/' or a '=', or nothing if
@@ -78,7 +146,8 @@ package body Petal_Interpreter is
    --  Run Line, with petal's standard output and error, and so the
    --  command's, sent to Output. "logout", or any line after End_Of_Input,
    --  ends the session instead. Restricted, Line fails unless it runs in
-   --  the background, and "logout" and "sign-out" sign out.
+   --  the background, and "logout" and "sign-out" sign out. The line runs
+   --  in the main task, and the call is answered when it is done.
 
    overriding function Prompt
      (Item : in out Shell_Interpreter)
@@ -181,7 +250,11 @@ package body Petal_Interpreter is
       if not Attached then
          Interpreter_Server.Attach (Context, The_Interpreter'Access);
          Interpreter_Server.Attach (Context, The_Command_Interpreter'Access);
-         Petal.Command_Launch.Serve_Job_Ends (Context'Access);
+         Petal.Serving.Wake_On (Interpreters.Execute_Endpoint);
+         Petal.Serving.Wake_On (Interpreters.Prompt_Endpoint);
+         Petal.Serving.Wake_On (Interpreters.Complete_Endpoint);
+         Petal.Serving.Set_After_Wake (Drop_Done_Line'Access);
+         Petal.Serving.Start;
          Attached := True;
       end if;
    end Attach_Objects;
@@ -303,6 +376,10 @@ package body Petal_Interpreter is
       end Add_View_Kind;
 
    begin
+      if Petal.Serving.Defer_If_Working then
+         return 0;
+      end if;
+
       Candidate_Count := 0;
       Text_Last := 0;
       Start := Word.Start;
@@ -345,6 +422,23 @@ package body Petal_Interpreter is
       return The_Interpreter.Interpreter_Cap;
    end Create_Server;
 
+   --------------------
+   -- Drop_Done_Line --
+   --------------------
+
+   procedure Drop_Done_Line is
+      Unused_Result : Interpreters.Execute_Result;
+      Unused_Raised : Boolean;
+      Write         : Rose.Capabilities.Capability;
+   begin
+      if Lines.State = Done then
+         Lines.Collect (Unused_Result, Unused_Raised, Write);
+         Rose.System_Calls.Delete_Cap (Write);
+         Rose.Server.Unblock_Endpoint
+           (Context, Interpreters.Execute_Endpoint);
+      end if;
+   end Drop_Done_Line;
+
    ------------------
    -- End_Of_Input --
    ------------------
@@ -369,86 +463,54 @@ package body Petal_Interpreter is
       Output : in out Writers.Writer_Object'Class)
       return Interpreters.Execute_Result
    is
-      Text      : constant String := Line;
-      --  Line is in the message, which petal's own calls can reuse.
-      Client    : Writers.Client.Writer_Client renames
-                    Writers.Client.Writer_Client (Output);
-      Saved_Out : constant Rose.Capabilities.Capability :=
-                    Rose.Standard_Streams.Standard_Output;
-      Saved_Err : constant Rose.Capabilities.Capability :=
-                    Rose.Standard_Streams.Standard_Error;
-      Trimmed   : constant String :=
-                    Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
-      Logout    : constant Boolean :=
-                    Item.Ended or else Trimmed = "logout";
-
-      procedure Restore;
-      --  Send petal's output where it went before, and let the writer
-      --  go: a command that runs on, in the background, has its own cap.
-
-      -------------
-      -- Restore --
-      -------------
-
-      procedure Restore is
-      begin
-         Flush_Output;
-         Rose.Standard_Streams.Set_Standard_Output (Saved_Out);
-         Rose.Standard_Streams.Set_Standard_Error (Saved_Err);
-         Client.Close;
-      end Restore;
-
+      Client : Writers.Client.Writer_Client renames
+                 Writers.Client.Writer_Client (Output);
    begin
-      Flush_Output;
+      case Lines.State is
+         when Idle =>
+            declare
+               Text    : constant String := Line;
+               --  Line is in the message, which petal's own calls can
+               --  reuse.
+               Trimmed : constant String :=
+                           Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
+            begin
+               Lines.Post
+                 (Line       => Text,
+                  Write      => Client.Get_Write_Cap,
+                  Restricted => Item.Restricted,
+                  Logout     => Item.Ended or else Trimmed = "logout");
+            end;
+            Petal.Serving.Notify;
 
-      declare
-         Write : constant Rose.Capabilities.Capability :=
-                   Client.Get_Write_Cap;
-      begin
-         Rose.Standard_Streams.Set_Standard_Output (Write);
-         Rose.Standard_Streams.Set_Standard_Error (Write);
-      end;
+         when Done =>
 
-      --  A command, such as a toolbar button, runs a line only in the
-      --  background, so that it never reads the console beside the front
-      --  end; and its logout ends the session signed in at the console,
-      --  as sign-out does, because the front end, waiting for a key,
-      --  can't be told that its session is over (#1720).
+            --  The call that posted the line is run again: answer it, and
+            --  let the writer go, as a command that runs on in the
+            --  background has its own cap.
 
-      if Item.Restricted then
-         if Trimmed = "logout" or else Trimmed = "sign-out" then
-            Petal.Read.Execute ("sign-out");
-            Restore;
-            return Interpreters.Done;
-         elsif Trimmed /= ""
-           and then not Petal.Command_Lines.Runs_In_Background (Trimmed)
-         then
-            Ada_Text_IO.Put_Line
-              ("petal: a command can run a line only in the background: "
-               & Trimmed);
-            Restore;
-            return Interpreters.Failed;
-         end if;
-      elsif Logout then
-         Ada_Text_IO.Put_Line ("logout");
-         Restore;
-         return Interpreters.Finished;
-      end if;
+            if Lines.Owner = Item.Restricted then
+               declare
+                  Result : Interpreters.Execute_Result;
+                  Raised : Boolean;
+                  Write  : Rose.Capabilities.Capability;
+               begin
+                  Lines.Collect (Result, Raised, Write);
+                  Rose.System_Calls.Delete_Cap (Write);
+                  Client.Close;
+                  if Raised then
+                     raise Program_Error;
+                  end if;
+                  return Result;
+               end;
+            end if;
 
-      Petal.Read.Execute (Text);
-      Restore;
+         when Posted | Running =>
+            null;
+      end case;
 
-      --  Only an interrupted line is told apart: a line that fails
-      --  returns Done, so that a script goes on after it, as it always
-      --  has (#1076).
-
-      return (if Petal.Read.Interrupted then Interpreters.Interrupted
-              else Interpreters.Done);
-
-   exception
-      when others =>
-         Restore;
-         raise;
+      Petal.Serving.Defer;
+      return Interpreters.Done;
    end Execute;
 
    ------------------
@@ -471,10 +533,216 @@ package body Petal_Interpreter is
    is
       pragma Unreferenced (Item);
    begin
+      if Petal.Serving.Defer_If_Working then
+         return "";
+      end if;
       Petal.Command_Launch.Collect_Jobs;
       Flush_Output;
       return "petal> ";
    end Prompt;
+
+   -----------
+   -- Lines --
+   -----------
+
+   protected body Lines is
+
+      -------------
+      -- Collect --
+      -------------
+
+      procedure Collect
+        (Result : out Interpreters.Execute_Result;
+         Raised : out Boolean;
+         Write  : out Rose.Capabilities.Capability)
+      is
+      begin
+         Result := Line_Result;
+         Raised := Line_Raised;
+         Write := Write_Cap;
+         Write_Cap := Rose.Capabilities.Null_Capability;
+         Text := Ada.Strings.Unbounded.Null_Unbounded_String;
+         Current := Idle;
+      end Collect;
+
+      ------------
+      -- Finish --
+      ------------
+
+      procedure Finish
+        (Result : Interpreters.Execute_Result;
+         Raised : Boolean)
+      is
+      begin
+         Line_Result := Result;
+         Line_Raised := Raised;
+         Current := Done;
+      end Finish;
+
+      -----------
+      -- Owner --
+      -----------
+
+      function Owner return Boolean is (Is_Owner);
+
+      ----------
+      -- Post --
+      ----------
+
+      procedure Post
+        (Line       : String;
+         Write      : Rose.Capabilities.Capability;
+         Restricted : Boolean;
+         Logout     : Boolean)
+      is
+      begin
+         Text := Ada.Strings.Unbounded.To_Unbounded_String (Line);
+         Write_Cap := Write;
+         Is_Owner := Restricted;
+         Is_Logout := Logout;
+         Current := Posted;
+      end Post;
+
+      -----------
+      -- State --
+      -----------
+
+      function State return Line_State is (Current);
+
+      ----------
+      -- Take --
+      ----------
+
+      procedure Take
+        (Line       : out Ada.Strings.Unbounded.Unbounded_String;
+         Write      : out Rose.Capabilities.Capability;
+         Restricted : out Boolean;
+         Logout     : out Boolean;
+         Taken      : out Boolean)
+      is
+      begin
+         Taken := Current = Posted;
+         Line := Text;
+         Write := Write_Cap;
+         Restricted := Is_Owner;
+         Logout := Is_Logout;
+         if Taken then
+            Current := Running;
+         end if;
+      end Take;
+
+   end Lines;
+
+   --------------
+   -- Run_Line --
+   --------------
+
+   procedure Run_Line is
+      Line       : Ada.Strings.Unbounded.Unbounded_String;
+      Write      : Rose.Capabilities.Capability;
+      Restricted : Boolean;
+      Logout     : Boolean;
+      Taken      : Boolean;
+      Result     : Interpreters.Execute_Result := Interpreters.Done;
+      Raised     : Boolean := False;
+      Saved_Out  : constant Rose.Capabilities.Capability :=
+                     Rose.Standard_Streams.Standard_Output;
+      Saved_Err  : constant Rose.Capabilities.Capability :=
+                     Rose.Standard_Streams.Standard_Error;
+   begin
+      Lines.Take (Line, Write, Restricted, Logout, Taken);
+      if not Taken then
+         return;
+      end if;
+
+      Flush_Output;
+      Rose.Standard_Streams.Set_Standard_Output (Write);
+      Rose.Standard_Streams.Set_Standard_Error (Write);
+
+      declare
+         Text    : constant String := Ada.Strings.Unbounded.To_String (Line);
+         Trimmed : constant String :=
+                     Ada.Strings.Fixed.Trim (Text, Ada.Strings.Both);
+      begin
+
+         --  A command, such as a toolbar button, runs a line only in the
+         --  background, so that it never reads the console beside the
+         --  front end; and its logout ends the session signed in at the
+         --  console, as sign-out does, because the front end, waiting for
+         --  a key, can't be told that its session is over (#1720).
+
+         if Restricted
+           and then (Trimmed = "logout" or else Trimmed = "sign-out")
+         then
+            Petal.Read.Execute ("sign-out");
+         elsif Restricted
+           and then Trimmed /= ""
+           and then not Petal.Command_Lines.Runs_In_Background (Trimmed)
+         then
+            Ada_Text_IO.Put_Line
+              ("petal: a command can run a line only in the background: "
+               & Trimmed);
+            Result := Interpreters.Failed;
+         elsif not Restricted and then Logout then
+            Ada_Text_IO.Put_Line ("logout");
+            Result := Interpreters.Finished;
+         else
+            Petal.Read.Execute (Text);
+
+            --  Only an interrupted line is told apart: a line that fails
+            --  returns Done, so that a script goes on after it, as it
+            --  always has (#1076).
+
+            if Petal.Read.Interrupted then
+               Result := Interpreters.Interrupted;
+            end if;
+         end if;
+
+      exception
+         when others =>
+            Raised := True;
+      end;
+
+      --  Send petal's output where it went before.
+
+      Flush_Output;
+      Rose.Standard_Streams.Set_Standard_Output (Saved_Out);
+      Rose.Standard_Streams.Set_Standard_Error (Saved_Err);
+      Lines.Finish (Result, Raised);
+   end Run_Line;
+
+   ---------------
+   -- Run_Lines --
+   ---------------
+
+   procedure Run_Lines (While_Jobs : Boolean) is
+   begin
+      Petal.Serving.Start;
+      loop
+         Run_Line;
+
+         --  A job's end is kept by the server task until Collect_Jobs
+         --  collects it, which reports it, as a prompt would.
+
+         if While_Jobs then
+            Petal.Command_Launch.Collect_Jobs;
+            Flush_Output;
+         end if;
+
+         --  The calls that waited while petal ran the line run now: the
+         --  line's own Execute is answered, and the next one is posted.
+
+         Petal.Serving.Release;
+         exit when While_Jobs
+           and then not Petal.Command_Launch.Has_Jobs
+           and then Lines.State /= Posted;
+         if Lines.State /= Posted then
+            Petal.Serving.Wait;
+         end if;
+         Petal.Serving.Hold;
+      end loop;
+      Petal.Serving.Hold;
+   end Run_Lines;
 
    ----------------------
    -- Serve_While_Jobs --
@@ -482,18 +750,9 @@ package body Petal_Interpreter is
 
    procedure Serve_While_Jobs is
    begin
-      if not Attached then
-         return;
+      if Attached then
+         Run_Lines (While_Jobs => True);
       end if;
-
-      --  A job's end is held by the server loop's handler until
-      --  Collect_Jobs collects it, which reports it, as a prompt would.
-
-      while Petal.Command_Launch.Has_Jobs loop
-         Rose.Server.Receive_Message (Context);
-         Petal.Command_Launch.Collect_Jobs;
-         Flush_Output;
-      end loop;
    end Serve_While_Jobs;
 
    ------------------
@@ -503,7 +762,7 @@ package body Petal_Interpreter is
    procedure Start_Server is
    begin
       if Serving then
-         Rose.Server.Start_Server (Context);
+         Run_Lines (While_Jobs => False);
       end if;
    end Start_Server;
 

@@ -33,8 +33,9 @@ package Petal_Interpreter is
    --  buttons send it lines (#1716). Returns at once if none was.
 
    procedure Start_Server;
-   --  Serve the interpreter, until the session's bank ends petal. Returns
-   --  at once if Create_Server wasn't called, as when petal isn't
+   --  Run the interpreter's lines, which petal's server task receives
+   --  (Petal.Serving), until the session's bank ends petal. Returns at
+   --  once if Create_Server wasn't called, as when petal isn't
    --  interactive (#1327).
 
 end Petal_Interpreter;

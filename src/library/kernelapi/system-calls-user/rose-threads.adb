@@ -1146,10 +1146,12 @@ package body Rose.Threads is
          Arm_Timer;
       end if;
 
-      --  A message comes with the process's buffer, if it has one, as
-      --  Rose.Server received them. While a message that hasn't been
-      --  answered has it, the kernel fails another call that sends one
-      --  with Request_Would_Block (#1910).
+      --  A message comes with its sender's buffer, which the kernel maps
+      --  into one of the process's shared slots (#1910): the receive only
+      --  says that it expects one. The process's own buffer isn't lent to
+      --  the receive, and isn't cleared, since a thread's open call may
+      --  have lent it, and the reply's data is in it until that thread
+      --  copies it out (#1969).
 
       Open_Receive_Cap;
       Rose.System_Calls.Initialize_Receive (Params, Receive_Cap);
@@ -1158,9 +1160,6 @@ package body Rose.Threads is
       Rose.System_Calls.Receive_Caps
         (Params, Natural (Rose.Invocation.Capability_Index'Last) + 1);
       Rose.System_Calls.Expect_Buffer (Params);
-      if Rose.System_Calls.Have_Buffer then
-         Rose.System_Calls.Receive_Buffer (Params);
-      end if;
       Rose.System_Calls.Invoke_Capability (Params);
       Dispatch (Params);
 
