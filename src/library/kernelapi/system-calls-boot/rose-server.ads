@@ -121,7 +121,8 @@ package Rose.Server is
    --  has no room for the process's first member page, before anything is
    --  declared, and then the interface stays undeclared and its clients
    --  ask for its caps by position (ADR 0075, section 3). It does nothing
-   --  without a Create_Endpoint cap.
+   --  without a Create_Endpoint cap. An interface that has been declared
+   --  whole isn't declared again.
 
    procedure Publish_Interface
      (Interface_Cap : Rose.Capabilities.Capability);

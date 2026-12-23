@@ -13,6 +13,17 @@ with Rose.Words;
 
 package body Rose.Server is
 
+   Max_Declared : constant := 64;
+   Declared     : array (1 .. Max_Declared) of Rose.Objects.Endpoint_Id;
+   Declared_Count : Natural := 0;
+   --  The interfaces that Declare_Members has declared, so that each is
+   --  declared once: the server package of each interface declares its
+   --  ancestors too, and a process that serves several interfaces with a
+   --  common ancestor would declare it again for each (rose#2022). An
+   --  interface's set is the same whichever package declares it. Once
+   --  the list is full, interfaces are declared every time, which does
+   --  no harm.
+
    Signal_Handlers : array (Signal_Bit) of Signal_Handler :=
                        (others => null);
    --  A process's signals are its own, whichever context receives them.
@@ -304,10 +315,17 @@ package body Rose.Server is
       Members      : Rose.System_Calls.Endpoint_Id_Array)
    is
       use type Rose.Invocation.Invocation_Error;
+      use type Rose.Objects.Endpoint_Id;
       First : Positive := Members'First;
       Last  : Natural;
       Error : Rose.Invocation.Invocation_Error;
    begin
+      for Index in 1 .. Declared_Count loop
+         if Declared (Index) = Interface_Id then
+            return;
+         end if;
+      end loop;
+
       loop
          Last :=
            Natural'Min
@@ -319,6 +337,15 @@ package body Rose.Server is
            or else Last >= Members'Last;
          First := Last + 1;
       end loop;
+
+      --  Only an interface that was declared whole is noted, so that one
+      --  that failed is tried again the next time.
+
+      if Error = Rose.Invocation.OK and then Declared_Count < Max_Declared
+      then
+         Declared_Count := Declared_Count + 1;
+         Declared (Declared_Count) := Interface_Id;
+      end if;
    end Declare_Members;
 
    -----------
