@@ -107,6 +107,12 @@ The drivers and the utilities are built with run-time checks: range, index and
 overflow checks, and assertions.  `ROSE_CHECKS=unchecked make` builds them
 without any, as they were built before, which makes them 1% to 6% smaller.
 
+`make ARCH=x86_64` builds Rose for x86_64 instead of i686, and
+`ARCH=x86_64 make test` tests it.  A tree builds one architecture at a time:
+`build/arch` records the one it last built, `make` with another ARCH clears the
+program builds the two share and rebuilds them, and the tests refuse a tree
+built for another architecture.  To keep both built, use a worktree for each.
+
 ### Building in a container
 
 On a system without gcc 15 or 16, or without the packages above, build in a
