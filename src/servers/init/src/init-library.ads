@@ -95,4 +95,14 @@ package Init.Library is
    --  console binds the display server's library roles (ADR 0062, #1523).
    --  Nothing happens if either is null. System stays init's.
 
+   procedure Give_Commands
+     (Surface_Console : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability);
+   --  Give Surface_Console, the console's published interface, Commands,
+   --  the registry's Commands interface, in which the console finds the
+   --  display server by name each time it launches it (#2080). Nothing
+   --  happens if either is null. Commands stays init's. A failure is
+   --  written to Console.
+
 end Init.Library;

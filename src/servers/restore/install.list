@@ -197,7 +197,7 @@ memory_surface     drivers  save    test_only display_only
 # when Ctrl+Alt+D is typed, and the install gives that console its Launch
 # cap once it has finished (#655). The self tests run it too.
 
-trellis            drivers  save    provides_display_server display_only
+trellis            drivers  save    display_only
 
 # Saved, not launched: a terminal in a window of the display server, and
 # the session that it runs, for the user signed in at the console. The
