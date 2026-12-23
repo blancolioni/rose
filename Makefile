@@ -132,7 +132,8 @@ endif
 rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code install-list programs copy-test-images library leander-package stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
-    raven-library ui-library dcf-library zip-library trees-library
+    raven-library ui-library dcf-library zip-library trees-library \
+    fat-library
 
 # The kernel and the boot modules, and nothing that runs on the userland
 # run-time system: the x86_64 build in CI makes these (#1968).
@@ -149,7 +150,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -378,13 +379,21 @@ host-dcf:
 host-zip: host-dcf
 	gprbuild -q -p -j0 -P src/library/zip/zip_tests.gpr
 
-test-host: host-commands host-hac host-raven host-dcf host-zip
+# Fat_Trees's tests (#2035): src/library/fat/fat_tests.gpr builds fat_tree
+# for the host from the same sources as src/library/fat/fat.gpr, with the
+# model of a tree from the trees library. test-host runs them
+# (scripts/test-fat), on disk images made with mtools.
+host-fat:
+	gprbuild -q -p -j0 -P src/library/fat/fat_tests.gpr
+
+test-host: host-commands host-hac host-raven host-dcf host-zip host-fat
 	sh ./scripts/test-host
 	python3 ./scripts/test-hac
 	sh ./scripts/test-raven
 	python3 ./scripts/test-dcf
 	python3 ./scripts/test-zip
 	python3 ./scripts/test-packages
+	python3 ./scripts/test-fat
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -816,6 +825,7 @@ raven-library: $(USER_RTS_LIB)
 dcf-library: $(USER_RTS_LIB)
 zip-library: dcf-library trees-library
 trees-library: user-library
+fat-library: trees-library
 ui-library: user-library
 trellis: leander-library trellis-host-binding
 hac: hac-library
@@ -936,6 +946,16 @@ zip-library:
 trees-library:
 	gprbuild -p -j0 -P src/library/trees/trees.gpr \
 	    -XROSE_TREES_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
+
+# Fat_Trees, a FAT file system as a read-only tree (#2035), as a library
+# for media, which serves USB sticks' file systems (ADR 0078):
+# src/library/fat/fat.gpr, on the trees library. As with the user library,
+# the programs see it as already built, so it is built here, even before a
+# program imports it.
+
+fat-library:
+	gprbuild -p -j0 -P src/library/fat/fat.gpr \
+	    -XROSE_FAT_LIBRARY_BUILT=false $(GPRBUILD_CARGS)
 
 # Rose.UI, user interfaces in HTML and CSS (ADR 0066, #1668), as a
 # library for the programs that use it: src/library/ui/ui.gpr. As with
