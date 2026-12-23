@@ -1,0 +1,35 @@
+command Rose.Core.E1000 : Caps.Cap_Set_Service
+  with Summary     => "The driver of Intel 8254x network cards.",
+       Description => """
+          E1000 serves Devices.Network_Device for an Intel 8254x network
+          card (#1760): the 82540EM, which QEMU and Bochs emulate, or the
+          82541PI or 82541GI, the Intel PRO/1000 GT Desktop card, through
+          its registers in memory BAR 0. The install launches it once, as
+          a persistent process, and gives net its Network_Device when it
+          has a card.
+
+          Its install caps are in fixed slots (src/drivers/e1000/src/
+          e1000.ads): the caps of e1000.driver, then the console, which
+          the install gives for requires_console. An update keeps them for
+          the new version (#1094), so a new version uses the same slots,
+          and can't ask for more (#1742).
+
+          A new version of the program can take over from a running one
+          (ADR 0032, #1094). Its state is the identifiers of its objects,
+          and the card as the old version left it: which card it is,
+          where it is in each ring, and the card's address, with the caps
+          of net's signal and of the interrupt's acknowledgement. The new
+          version maps the same DMA pages and registers and carries on,
+          without resetting the card, and the kernel sends it the
+          interrupt that the old version registered. Cap_Set_Service is
+          its argument, which the handover passes on (#901), so a new
+          version is launched with Previous alone.
+          """,
+       Server      => E1000_Server.Start_Server,
+       Replaceable => E1000_Server
+is
+   Device  : out Devices.Network_Device
+     with Help => "the network card";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.E1000;

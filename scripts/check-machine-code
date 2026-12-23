@@ -15,6 +15,7 @@
 # file                                          why it is the same everywhere
 SAME="
 src/drivers/virtio_net/src/virtio_net-device.adb   no instruction: a memory clobber
+src/drivers/e1000/src/e1000-device.adb             no instruction: a memory clobber
 src/drivers/usb-uhci/src/usb_uhci-host.adb        no instruction: a memory clobber
 src/kernel/rose-kernel-panic.adb                  cli, hlt and jmp
 src/library/kernelapi/devices/rose-devices-gpt.adb rdtsc, into two 32-bit halves

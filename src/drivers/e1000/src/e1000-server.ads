@@ -1,0 +1,43 @@
+with Ada.Streams;
+
+with Rose.Capabilities;
+with Rose.Replacement;
+
+package E1000.Server is
+
+   --  The server of Rose.Core.E1000. A new version of the program can
+   --  take over from a running one (ADR 0032, #1094), with the card as
+   --  the old version left it.
+
+   procedure Write_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : in out Rose.Replacement.Named_Caps);
+   --  The driver's state, for a new version.
+
+   procedure Read_State
+     (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
+      Named  : Rose.Replacement.Named_Caps);
+   --  The state of the version that this one takes over from, which the
+   --  main reads before it calls the command. It raises Bad_State if it
+   --  can't read the format.
+
+   procedure Create_Server
+     (Cap_Set_Service : Rose.Capabilities.Capability;
+      Device          : out Rose.Capabilities.Capability;
+      Control         : out Rose.Capabilities.Capability);
+   --  A fresh driver finds the first of its cards that the machine has,
+   --  starts it, and publishes Network_Device. Without a card, or if it
+   --  won't start, Network_Device is published all the same, with a MAC
+   --  address of 0 and no frames, and the installer gives net another
+   --  card's (#1760). One that took over attaches its objects with the
+   --  identifiers that clients' caps name, maps the DMA pages and the
+   --  registers, and carries on with the card where the old version left
+   --  it: it doesn't reset the card, or register its interrupt again.
+   --  Return the Network_Device cap, and the Replaceable cap, Control.
+   --  Cap_Set_Service is the cap set server's Constructor, for the
+   --  handover.
+
+   procedure Start_Server;
+   --  Serve, and never return.
+
+end E1000.Server;

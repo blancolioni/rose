@@ -1,0 +1,16 @@
+create-endpoint
+boot-tag           1              # the kernel's command line, for self-tests
+device-pages       96 16          # 60000 to 6FFFF: the rings and buffers
+# The cards, each with its memory BAR 0 and its interrupt (#1760): the
+# 82540EM, which QEMU and Bochs emulate, then the 82541PI and the 82541GI.
+# Init refuses the requests of the cards that the machine doesn't have,
+# and their slots are empty (#1983). The driver takes the first it has.
+pci-device         0x8086 0x100E 0
+pci-memory         0
+pci-interrupt
+pci-device         0x8086 0x107C 0
+pci-memory         0
+pci-interrupt
+pci-device         0x8086 0x1076 0
+pci-memory         0
+pci-interrupt

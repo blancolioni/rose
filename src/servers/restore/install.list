@@ -81,6 +81,14 @@ clock              drivers  launch  is_command provides_clock
 
 virtio_net         drivers  launch  requires_console is_command provides_network_device
 
+# The Intel 8254x cards (#1760): the 82540EM, which QEMU and Bochs emulate,
+# and the 82541PI and 82541GI. Like virtio_net, it writes to the console
+# only on a test install, or when its card won't start, and without a card
+# it serves a Network_Device whose MAC address is 0. net is given the
+# first card's that has an address.
+
+e1000              drivers  launch  requires_console is_command provides_network_device
+
 # usb matches the interfaces of USB devices to the class processes that
 # take them (ADR 0070, sections 1 and 3, #2012): the controller processes
 # and the class processes are given its registry (requires_usb), and come

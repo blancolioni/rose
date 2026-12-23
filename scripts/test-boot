@@ -203,7 +203,7 @@ start_qemu
 # the restore, so that usb-uhci finds its port empty, and says that the
 # stick has gone since the checkpoint (#2056). It is plugged in again
 # once usb-uhci has said so.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     monitor "device_del usbstick"
 fi
 choose_last_entry
@@ -370,7 +370,7 @@ grep -q "hold_tasks: restored: the tasks carried on: ok" \
 # they were at the checkpoint, nor of the controllers' first interrupts,
 # but that the stick, unplugged before the restore, has gone. Plugged in
 # again, the stick is a device that usb-uhci reports.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     wait_for_console "usb-uhci: controller 1 port 1: device gone since the checkpoint" 60 \
         || fail "usb-uhci did not say that the USB stick had gone since the checkpoint"
     grep "usb-uhci:" "$CONSOLE"
@@ -588,7 +588,7 @@ show_section | grep -a "Timer test" | grep -q -v "skipped" \
 # resolver tests run from the prompt as well, when the machine has a
 # card. The datagram test asks QEMU's DNS forwarder (#298), and the
 # resolver test asks dns, which asks the forwarder.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     for test in "Network echo test" "Network datagram test" \
                 "Network resolver test"; do
         show_section | grep -a "$test" | grep -q -v "skipped" \
@@ -1387,7 +1387,7 @@ wait_for_prompt 60 "$checks_mark" \
 
 # Petal binds an in Network.Host word with the network's Remote_Hosts
 # (#1188). QEMU's user-mode network answers echoes from its gateway.
-if [ "$NETWORK_CARD" = virtio ]; then
+if [ "$NETWORK_CARD" != none ]; then
     echo "Pinging from the prompt"
     run_checks network
     check_section ping-remote 30
