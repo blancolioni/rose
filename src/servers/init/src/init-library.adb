@@ -20,6 +20,62 @@ with Init.Calls;
 
 package body Init.Library is
 
+   Set_Commands_Position : constant := 30;
+   --  The position of Screens.Session_Console's Set_Commands, counted
+   --  from 0 with the inherited operations first, as idle numbers them
+   --  (Set_Commands_Index). The kernel target has no Session_Console
+   --  package, since its operations take interfaces that the kernel
+   --  target doesn't build, so it is called by position (#2080).
+   --  check-interface-positions keeps it.
+
+   function Call_At_Position
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Position      : Natural;
+      Argument      : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Call the operation at Position of the interface whose cap is
+   --  Interface_Cap, with the one cap Argument, as a generated client
+   --  would: ask the interface for the operation's cap by its position,
+   --  which check-interface-positions keeps from moving, and call it.
+   --  False if the interface has no such operation, or the call failed.
+
+   ----------------------
+   -- Call_At_Position --
+   ----------------------
+
+   function Call_At_Position
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Position      : Natural;
+      Argument      : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Capabilities.Capability;
+      Params    : aliased Rose.Invocation.Invocation_Record;
+      Operation : Rose.Capabilities.Capability;
+      Failed    : Boolean;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
+      Rose.System_Calls.Send_Word (Params, Natural (0));
+      Rose.System_Calls.Send_Word (Params, Position);
+      Rose.System_Calls.Send_Word (Params, Natural (1));
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+        or else Params.Caps (0) = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Operation := Params.Caps (0);
+      Rose.System_Calls.Initialize_Send (Params, Operation);
+      Rose.System_Calls.Send_Cap (Params, Argument);
+      Rose.System_Calls.Invoke_Capability (Params);
+      Failed := Params.Control.Flags (Rose.Invocation.Error);
+      Rose.System_Calls.Delete_Cap (Operation);
+      return not Failed;
+   end Call_At_Position;
+
    use all type Rose.Launch_Manifests.Entry_Kind;
    use System.Storage_Elements;
    use type Rose.Capabilities.Capability;
@@ -416,6 +472,37 @@ package body Init.Library is
       Directory_Count := Directory_Count + 1;
       Index := Directory_Count;
    end Find_Or_Launch;
+
+   -------------------
+   -- Give_Commands --
+   -------------------
+
+   procedure Give_Commands
+     (Surface_Console : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+   is
+   begin
+      if Surface_Console = Rose.Capabilities.Null_Capability
+        or else Commands = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      --  The console gets its own copy of Commands: init keeps Commands
+      --  for petal and the self tests, and Surface_Console as well.
+      --  Surface_Console is the console's Session_Console, whose
+      --  Set_Commands is called by position (Set_Commands_Position).
+
+      if not Call_At_Position
+        (Surface_Console, Set_Commands_Position, Commands)
+      then
+         Init.Calls.Send_String
+           (Console,
+            "init: the console can't find the display server"
+            & Character'Val (10));
+      end if;
+   end Give_Commands;
 
    ---------------------------
    -- Give_Display_Settings --

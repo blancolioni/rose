@@ -31,7 +31,6 @@ package Restore.Installer is
       Test_Only,
       Requires_Input_Controller,
       Provides_Surface_Console,
-      Provides_Display_Server,
       Provides_Network_Device,
       Requires_Network_Device,
       Provides_Network,
@@ -86,10 +85,8 @@ package Restore.Installer is
 
    --  Provides_Surface_Console: with Provides_Console, the console
    --  publishes Surface_Console, whose ancestor is the Terminal (#655).
-   --  Provides_Display_Server: the program is the display server, which
-   --  the console on the surface launches; its Launch cap is given to
-   --  that console once the install has finished (#655). Both come after
-   --  init's bits, so they don't move.
+   --  It comes after init's bits, so it doesn't move. The console finds
+   --  the display server by name (#2080), so no flag marks it.
 
    --  Provides_Network_Device: the program is a network card's process,
    --  such as virtio_net, which publishes Devices.Network_Device with or

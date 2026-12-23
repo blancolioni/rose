@@ -167,6 +167,15 @@ package body Surface_Console.Server is
      (Item     : in out Console;
       Settings : in out Rose.Interfaces.Common.Tree.Tree_Object'Class);
 
+   overriding procedure Set_Commands
+     (Item     : in out Console;
+      Commands : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class);
+
+   overriding procedure Set_Cap_Set_Service
+     (Item            : in out Console;
+      Cap_Set_Service : in out
+        Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class);
+
    overriding procedure Set_System_Directory
      (Item   : in out Console;
       System : in out
@@ -1158,6 +1167,34 @@ package body Surface_Console.Server is
       Surface_Console.Screen.Operate
         (Item.Screen, (Text_Console.Set_Attributes, (Bold, Reverse_Video)));
    end Set_Attributes;
+
+   -------------------------
+   -- Set_Cap_Set_Service --
+   -------------------------
+
+   overriding procedure Set_Cap_Set_Service
+     (Item            : in out Console;
+      Cap_Set_Service : in out
+        Rose.Interfaces.Caps.Bank_Constructor.Bank_Constructor_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Display.Set_Cap_Set_Service
+        (Cap_Set_Service.Bank_Constructor_Cap);
+   end Set_Cap_Set_Service;
+
+   ------------------
+   -- Set_Commands --
+   ------------------
+
+   overriding procedure Set_Commands
+     (Item     : in out Console;
+      Commands : in out Rose.Interfaces.Commands.Lookup.Lookup_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Display.Set_Commands (Commands.Lookup_Cap);
+   end Set_Commands;
 
    ------------------------
    -- Set_Display_Server --

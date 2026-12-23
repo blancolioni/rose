@@ -89,4 +89,20 @@ interface Screens.Session_Console : Screens.Surface_Console is
    --  their numbers: the supervisor calls it before Start_Session, and
    --  leaves alone a console from before it, which doesn't answer it.
 
+   procedure Set_Commands (Commands : interface Commands.Lookup);
+   --  Where the console finds the display server, by its name, trellis,
+   --  each time it launches it (ADR 0077, section 8, #2080): the
+   --  registry's Commands, which init gives at install, and the update
+   --  boot gives again. A system without trellis there is text-only, and
+   --  Ctrl+Alt+D says that there is no display server. With
+   --  Set_Cap_Set_Service, it replaces the retired
+   --  Surface_Console.Set_Display_Server, and comes after Set_Viewing,
+   --  so that the operations before it keep their numbers.
+
+   procedure Set_Cap_Set_Service
+     (Cap_Set_Service : interface Caps.Bank_Constructor);
+   --  The cap set server's Constructor, which the display server is given
+   --  for its Replaceable interface. The installer gives it once it has
+   --  launched the cap set server, which comes after the console.
+
 end Screens.Session_Console;

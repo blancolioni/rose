@@ -17,20 +17,37 @@ package Surface_Console.Display is
    --  trellis is in the console's bank tree, so a checkpoint holds it,
    --  and a restore brings it back, with the console on its surface.
 
+   --  The console finds the display server by its name, trellis, in the
+   --  registry, each time it launches it (ADR 0077, section 8, #2080). A
+   --  system without trellis there is text-only.
+
    --  With a framebuffer, Rose installs in graphical mode (ADR 0067,
-   --  section 1): once the console has the display server, the display
-   --  settings and the system directory, which come in that order at
-   --  install, it moves onto the display server, before init launches
-   --  the lock process and the supervisor. It does so only once. If the
-   --  display server doesn't start, the console stays on the screen.
+   --  section 1): once the console has the cap set server, the registry,
+   --  the display settings and the system directory, which come in that
+   --  order at install, it moves onto the display server, if the registry
+   --  has one, before init launches the lock process and the supervisor.
+   --  It does so only once. If the display server doesn't start, the
+   --  console stays on the screen.
 
    procedure Set_Server
      (Server          : Rose.Capabilities.Capability;
       Cap_Set_Service : Rose.Capabilities.Capability);
    --  The display server's Launch cap, and the cap set server's
-   --  Constructor, which the display server is given. The installer gives
-   --  them once the install has finished. Until then, Toggle says that
-   --  there is no display server.
+   --  Constructor, from the retired Set_Display_Server. The console
+   --  launches through Server only while it has no registry
+   --  (Set_Commands).
+
+   procedure Set_Commands (Commands : Rose.Capabilities.Capability);
+   --  The registry's Commands, a Commands.Lookup, in which the console
+   --  finds the display server each time it launches it. Init gives it
+   --  at install, and the update boot gives it again. Until then, and
+   --  without a Set_Server, Toggle says that there is no display server.
+
+   procedure Set_Cap_Set_Service
+     (Cap_Set_Service : Rose.Capabilities.Capability);
+   --  The cap set server's Constructor, which the display server is
+   --  given. The installer gives it once it has launched the cap set
+   --  server.
 
    procedure Set_Settings (Settings : Rose.Capabilities.Capability);
    --  The display's default settings, a Tree (ADR 0051, section 4), which

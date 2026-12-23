@@ -13,9 +13,16 @@ interface Screens.Surface_Console : Screens.Lockable_Terminal is
    --  The display server, trellis, which the console launches on the
    --  screen's surface when Ctrl+Alt+D is typed, and the cap set
    --  server's Constructor, which trellis is given for its Replaceable
-   --  interface. The installer calls this once the install has saved
-   --  trellis and launched the cap set server, both of which come after
-   --  the console. Until then, Ctrl+Alt+D does nothing.
+   --  interface.
+   --
+   --  Retired by #2080: the console finds the display server by name,
+   --  through Session_Console.Set_Commands, and is given the cap set
+   --  server by Session_Console.Set_Cap_Set_Service (ADR 0077, section
+   --  8). They are in Session_Console, the leaf, so that no operation
+   --  moves (#1982). The console still answers this,
+   --  and launches through Server until it is given Set_Commands, as a
+   --  console that was installed before #2080 is until an update gives
+   --  it the registry.
 
    procedure Set_Display_Settings (Settings : interface Common.Tree);
    --  The display's default settings, //library/display/settings (ADR

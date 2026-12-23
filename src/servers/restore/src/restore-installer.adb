@@ -9,18 +9,17 @@ with Rose.Invocation;
 with Rose.Launch_Calls;
 with Rose.System_Calls;
 
-with Rose.Interfaces.Caps.Bank_Constructor.Client;
 with Rose.Interfaces.Devices.Network_Device.Client;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Files.File.Client;
 with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Commands.Map.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client.Conversions;
 with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Screens.Lockable_Terminal;
-with Rose.Interfaces.Screens.Surface_Console.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 
 with Restore.Checkpoints;
@@ -28,6 +27,15 @@ with Restore.Command_Line;
 with Restore.Replacing;
 
 package body Restore.Installer is
+
+   Set_Commands_Position        : constant := 30;
+   Set_Cap_Set_Service_Position : constant := 31;
+   --  The positions of Screens.Session_Console's Set_Commands and
+   --  Set_Cap_Set_Service, counted from 0 with the inherited operations
+   --  first, as idle numbers them (Set_Commands_Index). The kernel
+   --  target has no Session_Console package, since its operations take
+   --  interfaces that the kernel target doesn't build, so they are
+   --  called by position (#2080). check-interface-positions keeps them.
 
    function Skip_Test_Program
      (Name  : String;
@@ -131,13 +139,12 @@ package body Restore.Installer is
                               Rose.Capabilities.Null_Capability;
    Surface_Console_Cap    : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
-   Display_Server_Cap     : Rose.Capabilities.Capability :=
-                              Rose.Capabilities.Null_Capability;
    Cap_Set_Service_Cap    : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
-   --  The console's Surface_Console interface, the display server's
-   --  Launch cap, and the cap set server's Constructor, which the console
-   --  is given once the install has finished (#655).
+   --  The console's Surface_Console interface, and the cap set server's
+   --  Constructor, which the console is given once the install has
+   --  finished, for the display server (#655). The console finds the
+   --  display server itself, by name (#2080).
    Terminal_Cap           : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    Console_Writer_Cap     : Rose.Capabilities.Capability :=
@@ -283,6 +290,10 @@ package body Restore.Installer is
    --  console and on the restored persistent console, which is the one
    --  left on the screen (#1109).
 
+   procedure Give_Console_Commands;
+   --  Give the console on a surface the registry's Commands, on the
+   --  update boot, once the servers are replaced (#2080).
+
    procedure Update_Executable
      (Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
       Root_Path : String;
@@ -365,6 +376,18 @@ package body Restore.Installer is
    --  Give init the Constructor of the userland cap set server (#825).
    --  Nothing is sent if there is none, as for the clock.
 
+
+   function Call_At_Position
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Position      : Natural;
+      Argument      : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Call the operation at Position of the interface whose cap is
+   --  Interface_Cap, with the one cap Argument, as a generated client
+   --  would: ask the interface for the operation's cap by its position,
+   --  which check-interface-positions keeps from moving, and call it.
+   --  False if the interface has no such operation, or the call failed.
+
    ------------
    -- Append --
    ------------
@@ -380,6 +403,43 @@ package body Restore.Installer is
          To (Last) := Ch;
       end loop;
    end Append;
+
+   ----------------------
+   -- Call_At_Position --
+   ----------------------
+
+   function Call_At_Position
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Position      : Natural;
+      Argument      : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Capabilities.Capability;
+      Params    : aliased Rose.Invocation.Invocation_Record;
+      Operation : Rose.Capabilities.Capability;
+      Failed    : Boolean;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
+      Rose.System_Calls.Send_Word (Params, Natural (0));
+      Rose.System_Calls.Send_Word (Params, Position);
+      Rose.System_Calls.Send_Word (Params, Natural (1));
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+        or else Params.Caps (0) = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Operation := Params.Caps (0);
+      Rose.System_Calls.Initialize_Send (Params, Operation);
+      Rose.System_Calls.Send_Cap (Params, Argument);
+      Rose.System_Calls.Invoke_Capability (Params);
+      Failed := Params.Control.Flags (Rose.Invocation.Error);
+      Rose.System_Calls.Delete_Cap (Operation);
+      return not Failed;
+   end Call_At_Position;
 
    -----------------------
    -- Copy_Library_File --
@@ -555,8 +615,6 @@ package body Restore.Installer is
                Matches := Word = "requires_input_controller";
             when Provides_Surface_Console =>
                Matches := Word = "provides_surface_console";
-            when Provides_Display_Server =>
-               Matches := Word = "provides_display_server";
             when Provides_Network_Device =>
                Matches := Word = "provides_network_device";
             when Requires_Network_Device =>
@@ -1012,6 +1070,51 @@ package body Restore.Installer is
       return Interface_Cap;
    end Get_Public_Interface_From_Process;
 
+   ---------------------------
+   -- Give_Console_Commands --
+   ---------------------------
+
+   procedure Give_Console_Commands is
+      use Rose.Capabilities;
+      Session_Console_Interface : constant := 16#7EC4_0737_ABC1_69F9#;
+      --  Screens.Session_Console's interface endpoint, as
+      --  interfaces/endpoint-ids.txt pins it. The kernel target has no
+      --  package for it (Set_Commands_Position), and the console's
+      --  Surface_Console endpoint serves only that interface's own
+      --  operations.
+
+      Console_Cap : constant Capability :=
+                      Restore.Checkpoints.Find_Server
+                        (Session_Console_Interface);
+   begin
+      --  The console on a surface finds the display server by name in
+      --  the registry (#2080). One installed before that has only the
+      --  Launch cap that its install gave it, so it is given the
+      --  registry's Commands here, once it has been replaced by this
+      --  version. A system with the VGA console has none to give.
+
+      if Console_Cap = Null_Capability then
+         return;
+      end if;
+
+      declare
+         Commands : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client :=
+                      Rose.Interfaces.Commands.Map.Client.Get_Commands
+                        (Map_Client);
+      begin
+         if not Call_At_Position
+           (Console_Cap, Set_Commands_Position,
+            Rose.Interfaces.Commands.Lookup.Client.Get_Interface_Cap
+              (Commands))
+         then
+            Rose.Console_IO.Put_Line
+              ("restore: the console keeps the display server it was "
+               & "installed with");
+         end if;
+         Rose.Interfaces.Commands.Lookup.Client.Close (Commands);
+      end;
+   end Give_Console_Commands;
+
    ----------------------
    -- Has_Network_Card --
    ----------------------
@@ -1095,30 +1198,21 @@ package body Restore.Installer is
       end;
 
       --  The console on a surface launches the display server when
-      --  Ctrl+Alt+D is typed (#655). Both the display server and the cap
-      --  set server, which it needs, are installed after the console.
-      --  The VGA console has no surface, and isn't told.
+      --  Ctrl+Alt+D is typed (#655), which it finds by name in the
+      --  registry that init gives it (#2080). The cap set server, which
+      --  the display server needs, is installed after the console. The
+      --  VGA console has no surface, and isn't told.
 
       if Surface_Console_Cap /= Rose.Capabilities.Null_Capability
-        and then Display_Server_Cap /= Rose.Capabilities.Null_Capability
         and then Cap_Set_Service_Cap /= Rose.Capabilities.Null_Capability
       then
-         declare
-            Console : Rose.Interfaces.Screens.Surface_Console.Client
-              .Surface_Console_Client;
-            Server  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
-            Service : Rose.Interfaces.Caps.Bank_Constructor.Client
-              .Bank_Constructor_Client;
-         begin
-            Rose.Interfaces.Screens.Surface_Console.Client.Open
-              (Console, Surface_Console_Cap);
-            Rose.Interfaces.Processes.Launch.Client.Open
-              (Server, Display_Server_Cap);
-            Rose.Interfaces.Caps.Bank_Constructor.Client.Open
-              (Service, Cap_Set_Service_Cap);
-            Rose.Interfaces.Screens.Surface_Console.Client
-              .Set_Display_Server (Console, Server, Service);
-         end;
+         if not Call_At_Position
+           (Surface_Console_Cap, Set_Cap_Set_Service_Position,
+            Cap_Set_Service_Cap)
+         then
+            Rose.Console_IO.Put_Line
+              ("restore: the console can't launch the display server");
+         end if;
       end if;
 
    end Install;
@@ -1458,10 +1552,6 @@ package body Restore.Installer is
                         Rose.System_Calls.Send_Text (Reply, Name);
                         Rose.System_Calls.Send_Cap (Reply, Params.Caps (1));
                         Rose.System_Calls.Invoke_Capability (Reply);
-
-                        if Flags (Provides_Display_Server) then
-                           Display_Server_Cap := Params.Caps (1);
-                        end if;
 
                         if Name = "replaceable_test" then
                            Send_Forward_Test (Directory, Exec_Index);
@@ -2132,6 +2222,8 @@ package body Restore.Installer is
       --  with the programs just installed (ADR 0031 section 5, #830).
 
       Restore.Replacing.Replace_Servers;
+
+      Give_Console_Commands;
    end Update;
 
    -----------------------

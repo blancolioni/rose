@@ -1421,6 +1421,15 @@ package body Init.Run is
             "init: unable to create the system directory" & NL);
       end if;
 
+      --  The registry's Commands go to the console on a surface, which
+      --  finds the display server there by name at each Ctrl+Alt+D
+      --  (#2080). A text-only install has none.
+
+      Init.Library.Give_Commands
+        (Surface_Console => Session_Console_Cap,
+         Commands        => Commands_Cap,
+         Console         => Console_Stream_Cap);
+
       --  The display's default settings, which the library now has, go to
       --  the console on a surface, which gives them to trellis at each
       --  Ctrl+Alt+D (ADR 0051, section 4).
@@ -1432,8 +1441,9 @@ package body Init.Run is
       --  The system directory goes to the console too, which binds
       --  trellis's library role from its library entry at each
       --  Ctrl+Alt+D, whether or not anyone is signed in (ADR 0062, #1523).
-      --  With the display server, the settings and the system directory,
-      --  the console moves onto the display server, so that the sign-in
+      --  With the registry, the settings and the system directory, the
+      --  console moves onto the display server, if there is one, so that
+      --  the sign-in
       --  after the install is on the display (ADR 0067, section 1): before
       --  the lock process and the supervisor are launched below.
 

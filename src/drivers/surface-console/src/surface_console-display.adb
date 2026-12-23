@@ -9,6 +9,7 @@ with Rose.System_Calls.Own_Bank;
 
 with Rose.Core.Trellis_Client;
 
+with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Common.Tree.Client;
 with Rose.Interfaces.Processes.Launch.Client;
 with Rose.Interfaces.Screens.Toolbar_Display.Client;
@@ -31,8 +32,31 @@ package body Surface_Console.Display is
      renames Rose.Capabilities.Null_Capability;
 
    Server_Cap  : Rose.Capabilities.Capability := Null_Cap;
+   --  The display server's Launch cap, from the retired
+   --  Set_Display_Server, which the console uses only while it has no
+   --  registry: a console installed before #2080, until an update gives
+   --  it Commands_Cap.
+
    Service_Cap : Rose.Capabilities.Capability := Null_Cap;
-   --  From the installer, once it has finished.
+   --  The cap set server's Constructor, from the installer.
+
+   Commands_Cap : Rose.Capabilities.Capability := Null_Cap;
+   --  The registry's Commands, from init, in which the console finds the
+   --  display server by name each time it launches it (#2080).
+
+   The_Commands : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client;
+   --  A client of Commands_Cap, while there is one, opened once.
+
+   Display_Server_Name : constant String := "trellis";
+
+   function Find_Server return Rose.Capabilities.Capability;
+   --  A Launch cap for the display server: a new one, found by name in
+   --  the registry, which the caller deletes, if the console has the
+   --  registry; and otherwise Server_Cap itself, which may be null. Null
+   --  if the registry has no display server, which is a text-only system.
+
+   function Has_Server return Boolean;
+   --  Whether there is a display server to launch.
 
    Settings_Cap : Rose.Capabilities.Capability := Null_Cap;
    --  The display's default settings, a Tree, from init once it has made
@@ -117,6 +141,7 @@ package body Surface_Console.Display is
    --  Write Text on the console, on a line of its own.
 
    Launch_Name    : constant String := "display-launch";
+   Commands_Name  : constant String := "display-commands";
    Cap_Sets_Name  : constant String := "display-cap-sets";
    Settings_Name  : constant String := "display-settings";
    System_Name    : constant String := "display-system";
@@ -310,8 +335,17 @@ package body Surface_Console.Display is
    -----------
 
    procedure Enter is
+      Found : Rose.Capabilities.Capability := Null_Cap;
+      --  The display server's Launch cap, which Enter deletes if it is a
+      --  new one from the registry.
    begin
-      if Server_Cap = Null_Cap or else Service_Cap = Null_Cap then
+      if Service_Cap = Null_Cap then
+         Say ("display: there is no display server");
+         return;
+      end if;
+
+      Found := Find_Server;
+      if Found = Null_Cap then
          Say ("display: there is no display server");
          return;
       end if;
@@ -334,7 +368,7 @@ package body Surface_Console.Display is
       declare
          Launch   : Rose.Interfaces.Processes.Launch.Client.Launch_Client :=
                       Rose.Interfaces.Processes.Launch.Client.From_Cap
-                        (Server_Cap);
+                        (Found);
          Served   : Rose.Capabilities.Capability := Null_Cap;
          Lock     : Rose.Capabilities.Capability := Null_Cap;
          Control  : Rose.Capabilities.Capability := Null_Cap;
@@ -363,6 +397,14 @@ package body Surface_Console.Display is
 
          if Library /= Null_Cap then
             Rose.System_Calls.Delete_Cap (Library);
+         end if;
+
+         --  A Launch cap from the registry is the console's own copy, and
+         --  Close deletes it, with the operations' caps.
+
+         if Commands_Cap /= Null_Cap then
+            Rose.Interfaces.Processes.Launch.Client.Close (Launch);
+            Found := Null_Cap;
          end if;
 
          --  Control, trellis's Replaceable interface, is for an update
@@ -418,6 +460,9 @@ package body Surface_Console.Display is
 
    exception
       when others =>
+         if Commands_Cap /= Null_Cap and then Found /= Null_Cap then
+            Rose.System_Calls.Delete_Cap (Found);
+         end if;
          if Bank_Cap /= Null_Cap then
             declare
                Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
@@ -437,6 +482,44 @@ package body Surface_Console.Display is
          end if;
          Say ("display: the display server didn't start");
    end Enter;
+
+   -----------------
+   -- Find_Server --
+   -----------------
+
+   function Find_Server return Rose.Capabilities.Capability is
+   begin
+      if Commands_Cap = Null_Cap then
+         return Server_Cap;
+      end if;
+
+      declare
+         Found : constant Rose.Interfaces.Processes.Launch.Launch_Object'Class
+           := The_Commands.Find (Display_Server_Name);
+      begin
+         return Rose.Interfaces.Processes.Launch.Client.Get_Interface_Cap
+           (Rose.Interfaces.Processes.Launch.Client.Launch_Client (Found));
+      end;
+   exception
+      when others =>
+         return Null_Cap;
+   end Find_Server;
+
+   ----------------
+   -- Has_Server --
+   ----------------
+
+   function Has_Server return Boolean is
+      Found : constant Rose.Capabilities.Capability := Find_Server;
+   begin
+      if Found = Null_Cap then
+         return False;
+      end if;
+      if Commands_Cap /= Null_Cap then
+         Rose.System_Calls.Delete_Cap (Found);
+      end if;
+      return True;
+   end Has_Server;
 
    -----------
    -- Leave --
@@ -551,6 +634,11 @@ package body Surface_Console.Display is
       Boolean'Read (Stream, Started);
 
       Server_Cap := Named.Cap (Launch_Name);
+      Commands_Cap := Named.Cap (Commands_Name);
+      if Commands_Cap /= Null_Cap then
+         Rose.Interfaces.Commands.Lookup.Client.Open
+           (The_Commands, Commands_Cap);
+      end if;
       Service_Cap := Named.Cap (Cap_Sets_Name);
       Settings_Cap := Named.Cap (Settings_Name);
       System_Cap := Named.Cap (System_Name);
@@ -579,6 +667,35 @@ package body Surface_Console.Display is
          & Character'Val (13) & Character'Val (10));
    end Say;
 
+
+   -------------------------
+   -- Set_Cap_Set_Service --
+   -------------------------
+
+   procedure Set_Cap_Set_Service
+     (Cap_Set_Service : Rose.Capabilities.Capability)
+   is
+   begin
+      Service_Cap := Cap_Set_Service;
+      Start_At_Install;
+   end Set_Cap_Set_Service;
+
+   ------------------
+   -- Set_Commands --
+   ------------------
+
+   procedure Set_Commands (Commands : Rose.Capabilities.Capability) is
+   begin
+      if Commands_Cap /= Null_Cap then
+         Rose.Interfaces.Commands.Lookup.Client.Close (The_Commands);
+      end if;
+      Commands_Cap := Commands;
+      if Commands_Cap /= Null_Cap then
+         Rose.Interfaces.Commands.Lookup.Client.Open
+           (The_Commands, Commands_Cap);
+      end if;
+      Start_At_Install;
+   end Set_Commands;
 
    -------------------
    -- Set_Overrides --
@@ -689,9 +806,10 @@ package body Surface_Console.Display is
    procedure Start_At_Install is
    begin
       if Started
-        or else Server_Cap = Null_Cap
+        or else Service_Cap = Null_Cap
         or else Settings_Cap = Null_Cap
         or else System_Cap = Null_Cap
+        or else not Has_Server
       then
          return;
       end if;
@@ -769,6 +887,7 @@ package body Surface_Console.Display is
       Boolean'Write (Stream, Started);
 
       Add (Launch_Name, Server_Cap);
+      Add (Commands_Name, Commands_Cap);
       Add (Cap_Sets_Name, Service_Cap);
       Add (Settings_Name, Settings_Cap);
       Add (System_Name, System_Cap);
