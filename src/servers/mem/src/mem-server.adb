@@ -1029,7 +1029,7 @@ package body Mem.Server is
       --  any index (ADR 0028, section 4).
 
       Mem.Change_Table.Forget (Pid);
-      Mem.Processes.Kill_Process (Pid);
+      Mem.Processes.Kill_Process (Pid, Bank_Gone);
       if not Bank_Gone then
          Mem.Processes.End_Bank (Oid);
 
