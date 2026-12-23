@@ -443,17 +443,15 @@ package body Rose.Threads is
                Wake_Expired;
 
                --  The timer forgets a timer that has fired (#503). One
-               --  that this one replaced may fire later, for nothing.
+               --  that this one replaced may fire later, for nothing. The
+               --  timer can also fire before the deadline, as it counts
+               --  whole ticks: the next wait sets it again for what is
+               --  left, rather than wait for a signal that won't come.
 
-               if Armed
-                 and then Armed_Deadline <= Rose.Clock_Source.Monotonic
-               then
-                  Armed := False;
-                  if Timer_Handle /= Rose.Capabilities.Null_Capability
-                  then
-                     Rose.System_Calls.Delete_Cap (Timer_Handle);
-                     Timer_Handle := Rose.Capabilities.Null_Capability;
-                  end if;
+               Armed := False;
+               if Timer_Handle /= Rose.Capabilities.Null_Capability then
+                  Rose.System_Calls.Delete_Cap (Timer_Handle);
+                  Timer_Handle := Rose.Capabilities.Null_Capability;
                end if;
             end if;
 
