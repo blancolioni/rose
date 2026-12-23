@@ -7,9 +7,93 @@ with Rose.Kernel.Processes;
 with Rose.Kernel.Processes.Debug;
 with Rose.Kernel.Capabilities.Meta;
 
+with Rose.Interfaces.Processes.Kernel_Process;
+
 package body Rose.Kernel.Capabilities.Processes is
 
    use type Rose.Kernel.Processes.Process_Id;
+
+   ----------
+   -- Bind --
+   ----------
+
+   procedure Bind
+     (Cap    : Rose.Capabilities.Layout.Capability_Layout;
+      Params : Rose.Invocation.Invocation_Access)
+   is
+      use Rose.Capabilities.Layout;
+      use type Rose.Objects.Endpoint_Id;
+      package Kernel_Process renames
+        Rose.Interfaces.Processes.Kernel_Process;
+
+      type Member is
+         record
+            Id       : Rose.Objects.Endpoint_Id;
+            Cap_Type : Capability_Type;
+            Endpoint : Rose.Objects.Endpoint_Index;
+         end record;
+
+      Members : constant array (Positive range <>) of Member :=
+                  [(Kernel_Process.Kernel_Process_Interface,
+                    Process_Cap, Process_Interface_Endpoint),
+                   (Kernel_Process.Name_Endpoint,
+                    Process_Cap, Get_Name_Endpoint),
+                   (Kernel_Process.Destroy_Endpoint,
+                    Process_Cap, Kill_Process_Endpoint),
+                   (Kernel_Process.Get_Object_Id_Endpoint,
+                    Meta_Cap, Meta.Get_Object_Id_Endpoint),
+                   (Kernel_Process.Resume_Endpoint,
+                    Process_Cap, Resume_Process_Endpoint),
+                   (Kernel_Process.Fault_Endpoint,
+                    Process_Cap, Faulted_Process_Endpoint),
+                   (Kernel_Process.Signal_Cap_Endpoint,
+                    Process_Cap, Named_Signal_Cap_Endpoint)];
+      --  The interface itself, and its members as the positional request
+      --  in Handle gives them.
+
+      Count   : constant Natural :=
+                  Natural'Min (Sent_Id_Count (Params.all),
+                               Rose.Invocation.Max_Bind_Ids);
+      Layouts : Bound_Caps;
+      Found   : Bound_Flags := (others => False);
+   begin
+      if Rose.Kernel.Processes.To_Process_Id (Object_Of (Cap))
+        = Rose.Kernel.Processes.Null_Process_Id
+      then
+         Rose.Kernel.Processes.Return_Error
+           (Params, Rose.Invocation.Invalid_Object);
+         return;
+      end if;
+
+      if Count = 0 then
+         Rose.Kernel.Processes.Return_Error
+           (Params, Rose.Invocation.Request_Error);
+         return;
+      end if;
+
+      for I in 0 .. Count - 1 loop
+         declare
+            Index : constant Rose.Invocation.Capability_Index :=
+                      Rose.Invocation.Capability_Index (I);
+            Id    : constant Rose.Objects.Endpoint_Id :=
+                      Sent_Id (Params.all, I);
+         begin
+            for M of Members loop
+               if M.Id = Id then
+                  Layouts (Index) :=
+                    (Header  =>
+                       (Cap_Type => M.Cap_Type,
+                        Endpoint => M.Endpoint,
+                        others   => <>),
+                     Payload => Object_Of (Cap));
+                  Found (Index) := True;
+               end if;
+            end loop;
+         end;
+      end loop;
+
+      Reply_Bound (Params, Count, Layouts, Found);
+   end Bind;
 
    ------------
    -- Handle --

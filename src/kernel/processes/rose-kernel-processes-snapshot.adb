@@ -7,6 +7,7 @@ with Rose.Limits;
 
 with Rose.Kernel.Cap_Tables;
 with Rose.Kernel.Derivations;
+with Rose.Kernel.Heap;
 with Rose.Kernel.Interrupts;
 with Rose.Kernel.Processes.Debug;
 with Rose.Kernel.Processes.Queue;
@@ -102,6 +103,11 @@ package body Rose.Kernel.Processes.Snapshot is
 
    function Open_Call_Page_Count (P : Kernel_Process_Entry) return Natural
    is (if Has_Saved_Open_Calls (P) then 1 else 0);
+
+   function Member_Page_Count (P : Kernel_Process_Entry) return Natural
+   is (if P.Member_Page /= 0 then 1 else 0);
+   --  1 if P has declared members, whose page a checkpoint saves after its
+   --  open-call page (ADR 0075).
 
    procedure Save_Open_Calls
      (P    : Kernel_Process_Entry;
@@ -504,9 +510,11 @@ package body Rose.Kernel.Processes.Snapshot is
       if Pages'Length < Page_Bytes
         or else Item.Magic /= Rose.Checkpoints.Process_Record_Magic
         or else Item.Open_Call_Page_Count > 1
+        or else Item.Member_Page_Count > 1
         or else Pages'Length
           < Storage_Count
-              (1 + Item.Cap_Page_Count + Item.Open_Call_Page_Count)
+              (1 + Item.Cap_Page_Count + Item.Open_Call_Page_Count
+               + Item.Member_Page_Count)
             * Page_Bytes
         or else Item.Cap_Count > Item.Last_Cap
         or else Item.Last_Cap > Cap_Tables.Max_Capability_Index
@@ -542,6 +550,23 @@ package body Rose.Kernel.Processes.Snapshot is
                   return;
                end if;
             end loop;
+         end;
+      end if;
+
+      --  Its member sets, if it declared any (ADR 0075).
+
+      if Item.Member_Page_Count = 1 then
+         declare
+            Page : Rose.Checkpoints.Member_Page
+              with Import,
+              Address => Pages'Address
+                + Storage_Offset
+                    (1 + Item.Cap_Page_Count + Item.Open_Call_Page_Count)
+                  * Page_Bytes;
+         begin
+            if Page.Magic /= Rose.Checkpoints.Member_Page_Magic then
+               return;
+            end if;
          end;
       end if;
 
@@ -666,6 +691,39 @@ package body Rose.Kernel.Processes.Snapshot is
                     Rose.Capabilities.Capability (Saved.Send_Cap));
             end;
          end loop;
+
+         --  Its member sets, on a page of the kernel heap as they were.
+         --  Without room for it, the process can't be bound, and its
+         --  clients ask it for their caps by position.
+
+         P.Member_Page := 0;
+
+         if Item.Member_Page_Count = 1 then
+            if Rose.Kernel.Heap.Available_Heap
+              < Rose.Addresses.Physical_Page_Bytes
+            then
+               Debug.Put (Pid);
+               Rose.Boot.Console.Put_Line
+                 (": no heap for its member page; it can't be bound");
+               Expand_Heap (128 * 1024);
+            else
+               P.Member_Page := Rose.Kernel.Heap.Allocate_Page;
+               declare
+                  Saved : Storage_Array (1 .. Page_Bytes)
+                    with Import,
+                    Address => Pages'Address
+                      + Storage_Offset
+                          (1 + Item.Cap_Page_Count
+                           + Item.Open_Call_Page_Count)
+                        * Page_Bytes;
+                  Page  : Storage_Array (1 .. Page_Bytes)
+                    with Import,
+                    Address => Rose.Kernel.Heap.Page_Address (P.Member_Page);
+               begin
+                  Page := Saved;
+               end;
+            end if;
+         end if;
 
          --  The caps go back at the indices they had, since the process's
          --  code and data refer to them by index.
@@ -1378,6 +1436,7 @@ package body Rose.Kernel.Processes.Snapshot is
       Item.Handled_Signals := P.Handled_Signals;
       Item.Ignored_Signals := P.Ignored_Signals;
       Item.Open_Call_Page_Count := Word_32 (Open_Call_Page_Count (P));
+      Item.Member_Page_Count := Word_32 (Member_Page_Count (P));
 
       for I in Page_Range_Index loop
          declare
@@ -1494,7 +1553,8 @@ package body Rose.Kernel.Processes.Snapshot is
                Process_Count := Process_Count + 1;
                Page_Count := Page_Count + 1
                  + Cap_Page_Count (Active_Cap_Count (P))
-                 + Open_Call_Page_Count (P);
+                 + Open_Call_Page_Count (P)
+                 + Member_Page_Count (P);
             end if;
          end;
       end loop;
@@ -1614,6 +1674,20 @@ package body Rose.Kernel.Processes.Snapshot is
                   if Item.Open_Call_Page_Count > 0 then
                      Next_Page := Next_Page + 1;
                      Save_Open_Calls (P, Page_Address (Next_Page));
+                  end if;
+                  if Item.Member_Page_Count > 0 then
+                     Next_Page := Next_Page + 1;
+                     declare
+                        Saved : Storage_Array (1 .. Page_Bytes)
+                          with Import,
+                          Address => Page_Address (Next_Page);
+                        Page  : Storage_Array (1 .. Page_Bytes)
+                          with Import,
+                          Address =>
+                            Rose.Kernel.Heap.Page_Address (P.Member_Page);
+                     begin
+                        Saved := Page;
+                     end;
                   end if;
                end;
             end if;

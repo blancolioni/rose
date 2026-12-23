@@ -125,13 +125,14 @@ MEM_PROCESS_MAGIC = 0x4D50524F43455331
 MAX_SAVED_SEGMENTS = 32
 
 KERNEL_TABLE_MAGIC = 0x4B5441424C455331
-KERNEL_TABLE_VERSION = 18
+KERNEL_TABLE_VERSION = 19
 MAX_SAVED_INTERRUPTS = 32
 RECORDS_PER_PAGE = PAGE_SIZE // 4
 MAX_RECORD_PAGES = 4
 MAX_RECORD_DEPTH = 8
 RECORD_USED = 1
 PROCESS_RECORD_MAGIC = 0x50524F4345535331
+MEMBER_PAGE_MAGIC = 0x4D454D4245525331   # Rose.Checkpoints.Member_Page_Magic
 CAPS_PER_PAGE = PAGE_SIZE // 20
 
 # Rose.Kernel.Processes.Process_State, in order.
@@ -544,6 +545,11 @@ def check_kernel_tables(log, first, last, verbose):
     architecture = u32(page, 568) or 3
     open_offset = 3676 if architecture == 3 else 3852
 
+    # Version 19 has a page of member sets after that, or after the cap
+    # pages, of a process that has declared members (ADR 0075). Its count
+    # is the field after the open-call count.
+    member_offset = open_offset + 4
+
     location = first + 1 + record_pages
     for i in range(process_count):
         record = log.page(location)
@@ -572,7 +578,16 @@ def check_kernel_tables(log, first, last, verbose):
         if open_pages > 1:
             return False, ("process %d (%s): %d open-call pages"
                            % (oid, name, open_pages)), 0, oids
-        location += 1 + cap_pages + open_pages
+        member_pages = u32(record, member_offset) if version >= 19 else 0
+        if member_pages > 1:
+            return False, ("process %d (%s): %d member pages"
+                           % (oid, name, member_pages)), 0, oids
+        if member_pages == 1:
+            member_page = log.page(location + 1 + cap_pages + open_pages)
+            if u64(member_page, 0) != MEMBER_PAGE_MAGIC:
+                return False, ("process %d (%s): its member page has no "
+                               "magic" % (oid, name)), 0, oids
+        location += 1 + cap_pages + open_pages + member_pages
 
     if location != first + page_count:
         return False, ("kernel tables hold %d pages of records, header "

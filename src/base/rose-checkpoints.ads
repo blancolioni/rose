@@ -39,7 +39,7 @@ package Rose.Checkpoints is
    --  sends the interrupt to.
 
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
-   Kernel_Table_Version        : constant := 18;
+   Kernel_Table_Version        : constant := 19;
    Oldest_Kernel_Table_Version : constant := 16;
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
@@ -60,14 +60,18 @@ package Rose.Checkpoints is
    --  checkpoint in the header, so that a process record changes only
    --  when the process does (#1951), and version 18 each process's open
    --  calls, in a page after its capability pages, and the call that
-   --  each shared slot was lent for (#1068).
+   --  each shared slot was lent for (#1068), and version 19 each
+   --  process's member sets, in a page after those (ADR 0075, #2021).
 
    --  Restore reads versions Oldest_Kernel_Table_Version to
    --  Kernel_Table_Version: those of the bridge release, 0.5.N, and
    --  of this series (ADR 0031, section 7). It converts a version 16
    --  process record as it loads it (Restore.Checkpoints). A record of
    --  version 16 or 17 has zero for its open-call pages and for the
-   --  call of each shared slot, so it needs nothing more.
+   --  call of each shared slot, so it needs nothing more. A record
+   --  before version 19 has zero for its member page: its process can't
+   --  be bound until restore builds the page from the tree's table of
+   --  interfaces (#2023).
 
    Architecture_I686   : constant := 3;
    Architecture_X86_64 : constant := 62;
@@ -292,11 +296,12 @@ package Rose.Checkpoints is
                             + 4
                             + 4
                             + 4
+                            + 4
                             + 4;
    --  The bytes of a process record page that are in use, field by field
    --  (#1198), so that the record's Size clause fails the build if its
    --  tables no longer fit a page. With 128 endpoints and 32 shared
-   --  slots it is 3,680 on i686, and 3,856 on x86_64.
+   --  slots it is 3,684 on i686, and 3,860 on x86_64.
 
    --  State is the kernel's Process_State'Pos, and bit N of Flags is set
    --  if the process has the flag whose Process_Flag'Pos is N.
@@ -377,6 +382,11 @@ package Rose.Checkpoints is
          --  1 if an Open_Call_Page follows the capability pages, and 0 if
          --  the process has no open calls to save (#1068). A record before
          --  version 18 has zero here.
+         Member_Page_Count : Rose.Words.Word_32 := 0;
+         --  1 if a Member_Page follows the open-call page, or the
+         --  capability pages if there is none, and 0 if the process has
+         --  declared no members (ADR 0075). A record before version 19
+         --  has zero here: restore builds the page for it (#2023).
          Reserved         : System.Storage_Elements.Storage_Array
                               (1 .. Rose.Limits.Page_Size
                                    - Process_Record_Bytes) :=
@@ -479,6 +489,43 @@ package Rose.Checkpoints is
                               - Max_Saved_Open_Calls
                                 * Saved_Open_Call_Bytes) :=
                            (others => 0);
+      end record
+     with Pack, Size => Rose.Limits.Page_Size * 8;
+
+   --  A process's member sets (ADR 0075, section 2) are in a page after
+   --  its open-call page, or after its capability pages if it has none,
+   --  if it has declared members (version 19). Sets (I) is the set of
+   --  the endpoint at index I of the process's endpoint table: element J
+   --  is set if endpoint J is a member of that interface. An endpoint
+   --  whose own element is set has declared members, and one whose own
+   --  element is clear has none, and can't be bound. The kernel keeps a
+   --  process's sets in this layout too, on a page of its heap, so a
+   --  checkpoint copies the page as it is.
+
+   Member_Page_Magic : constant := 16#4D45_4D42_4552_5331#;
+
+   type Member_Set is
+     array (1 .. Max_Saved_Endpoints) of Boolean
+     with Pack, Size => Max_Saved_Endpoints;
+
+   type Member_Set_Array is
+     array (1 .. Max_Saved_Endpoints) of Member_Set
+     with Size => Max_Saved_Endpoints * Max_Saved_Endpoints;
+
+   Member_Page_Header_Bytes : constant := 16;
+   Member_Sets_Bytes        : constant :=
+                                Max_Saved_Endpoints * Max_Saved_Endpoints / 8;
+
+   type Member_Page is
+      record
+         Magic    : Rose.Words.Word_64 := Member_Page_Magic;
+         Unused   : Rose.Words.Word_64 := 0;
+         Sets     : Member_Set_Array := (others => (others => False));
+         Reserved : System.Storage_Elements.Storage_Array
+                      (1 .. Rose.Limits.Page_Size
+                           - Member_Page_Header_Bytes
+                           - Member_Sets_Bytes) :=
+                        (others => 0);
       end record
      with Pack, Size => Rose.Limits.Page_Size * 8;
 

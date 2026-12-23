@@ -57,6 +57,27 @@ is
    --                  told, and nothing of what they hold, so any process
    --                  can ask, with no cap to do it with. The kernel
    --                  ignores the rest of the record.
+   --
+   --  Delete and Next_Slot are one field, the cap operation, which asks
+   --  the kernel to do something with the invoked cap instead of
+   --  invoking it: neither set invokes it, Delete alone is Delete,
+   --  Next_Slot alone is Next_Slot, and both are Bind (ADR 0075). The
+   --  flags keep their names and bits, so that src/asm/ARCH/mp.s and
+   --  programs built before Bind are unchanged.
+   --
+   --    Bind          On an interface cap, which is an endpoint cap whose
+   --                  server declared the interface's members
+   --                  (Declare_Members, Rose.System_Calls), or one that
+   --                  the kernel serves: reply with a cap for each
+   --                  endpoint id in the data words, up to four, in the
+   --                  same order, or the null cap for an id that isn't a
+   --                  member. The server isn't called. A bound cap has the
+   --                  interface cap's access, derivation and identifier,
+   --                  so that rescinding the interface cap's grant revokes
+   --                  it too. Bind fails with Invalid_Operation on an
+   --                  endpoint whose server declared no members, and on a
+   --                  cap of any other kind: the client then asks the
+   --                  server for its caps by position.
 
    type Invocation_Flag is
      (Writable_Buffer,
@@ -232,6 +253,20 @@ is
       end record;
 
    type Invocation_Access is access all Invocation_Record;
+
+   function Is_Bind (Control : Control_Word) return Boolean
+   is (Control.Flags (Delete) and then Control.Flags (Next_Slot));
+   --  True if the cap operation is Bind (ADR 0075).
+
+   function Is_Delete (Control : Control_Word) return Boolean
+   is (Control.Flags (Delete) and then not Control.Flags (Next_Slot));
+
+   function Is_Next_Slot (Control : Control_Word) return Boolean
+   is (Control.Flags (Next_Slot) and then not Control.Flags (Delete));
+
+   Max_Bind_Ids : constant := Max_Capabilities;
+   --  The endpoint ids that one Bind takes: four, which fit in the data
+   --  words on i686 too, at two words an id.
 
    function Waiting (Invocation : Invocation_Record) return Boolean
    is (Invocation.Control.Flags (Block)

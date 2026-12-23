@@ -8,7 +8,8 @@
 #   0. boots the install media on a machine with 32 MB, which the kernel
 #      has to refuse, saying how much memory Rose needs (#1346);
 #   1. installs Rose on a new disk, waits for the install to finish, and
-#      checks that init's derive test (#116) and swap test (#862) passed,
+#      checks that init's derive test (#116), swap test (#862) and bind
+#      test (#2021) passed,
 #      that hold_pages filled its 96 MiB (#975), and that hold_caps made
 #      its 2,000 caps (#1924);
 #   2. boots from the disk, which restores the checkpoint, checks that the
@@ -96,6 +97,16 @@ if sed -n '/The system is installed/,$p' "$CONSOLE" | grep -q "login:"; then
     fail "login asked for a user before the restart"
 fi
 
+# Init binds its own endpoints by endpoint id during the install (ADR
+# 0075, #2021).
+grep "bind test:" "$CONSOLE" | tail -1
+if grep -q "bind test: .*: FAIL" "$CONSOLE"; then
+    grep "bind test: .*: FAIL" "$CONSOLE"
+    fail "init's bind test failed"
+fi
+grep -q "bind test: the interface cap itself still binds: ok" "$CONSOLE" \
+    || fail "init's bind test did not finish"
+
 # Hold_pages fills 96 MiB, more than the machine has, during the install
 # (#975).
 grep "hold_pages:" "$CONSOLE" | tail -1
@@ -119,6 +130,11 @@ grep -q "hold_transient: holding its marker" "$CONSOLE" \
 grep "hold_open_calls:" "$CONSOLE" | tail -1
 grep -q "hold_open_calls: holding two open calls" "$CONSOLE" \
     || fail "hold_open_calls did not open its calls at the install"
+
+# It binds the persistent server's Open_Hold by endpoint id, which the
+# server declared (ADR 0075, #2021).
+grep -q "hold_open_calls: bound Open_Hold by endpoint id" "$CONSOLE" \
+    || fail "hold_open_calls could not bind Open_Hold at the install"
 
 # Hold_threads runs three threads of Rose.Threads, which make calls, wait
 # on timeouts, and change shared state with switching held (#1069).
@@ -306,6 +322,11 @@ wait_for_console "hold_open_calls: .*restored" 60 \
 grep "hold_open_calls:" "$CONSOLE" | tail -1
 grep -q "hold_open_calls: restored: the open call to the restored server was answered" \
     "$CONSOLE" || fail "hold_open_calls's open calls were wrong after the restore"
+
+# The server's member sets were saved and restored: Open_Hold binds after
+# the restore, and the bound Answer reaches the server (ADR 0075, #2021).
+grep -q "hold_open_calls: restored: bound Open_Hold by endpoint id, and called its Answer" \
+    "$CONSOLE" || fail "hold_open_calls could not bind Open_Hold after the restore"
 
 # Hold_threads's three threads carry on after the restore: the restore
 # notice reaches the library, which sets its timer again (#1069).

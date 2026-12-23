@@ -797,8 +797,8 @@ finished: iso
 # linked into the kernel's sources.
 
 KERNEL_INTERFACES=checkpoints checkpoints-kernel_log processes \
-    processes-memory processes-process processes-restorable \
-    processes-signalled
+    processes-kernel_process processes-memory processes-process \
+    processes-restorable processes-signalled
 
 # Links left from an earlier list, such as before the interfaces were
 # grouped, would name files that no longer exist, so they go first.

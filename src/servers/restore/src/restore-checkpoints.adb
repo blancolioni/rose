@@ -54,8 +54,9 @@ package body Restore.Checkpoints is
      with Alignment => Page_Size;
    --  The derivation records, for the kernel.
 
-   Max_Process_Pages : constant := 2 + Rose.Checkpoints.Max_Cap_Pages;
-   --  A process record, its cap pages, and its open-call page (#1068).
+   Max_Process_Pages : constant := 3 + Rose.Checkpoints.Max_Cap_Pages;
+   --  A process record, its cap pages, its open-call page (#1068), and
+   --  its member page (ADR 0075).
 
    Process_Pages : Storage_Array (1 .. Max_Process_Pages * Page_Size)
      with Alignment => Page_Size;
@@ -697,6 +698,9 @@ package body Restore.Checkpoints is
                              Natural (Process_Item.Cap_Page_Count);
                Open_Pages : constant Natural :=
                               Natural (Process_Item.Open_Call_Page_Count);
+               Member_Pages : constant Natural :=
+                                Natural (Process_Item.Member_Page_Count);
+               Extra_Pages  : constant Natural := Open_Pages + Member_Pages;
                Params    : aliased Rose.Invocation.Invocation_Record;
                Saved     : Rose.Invocation.Invocation_Record;
                Saved_Bytes : System.Storage_Elements.Storage_Array
@@ -734,7 +738,8 @@ package body Restore.Checkpoints is
                --  first.
 
                if Open_Pages > 1
-                 or else 1 + Cap_Pages + Open_Pages > Max_Process_Pages
+                 or else Member_Pages > 1
+                 or else 1 + Cap_Pages + Extra_Pages > Max_Process_Pages
                then
                   Put_Process (Process_Item.Name);
                   Rose.Console_IO.Put
@@ -763,13 +768,14 @@ package body Restore.Checkpoints is
                      .. Storage_Offset (C + 1) * Page_Size) := Page;
                end loop;
 
-               --  The process's open calls, after its caps (#1068).
+               --  The process's open calls, after its caps (#1068), and its
+               --  member sets after those (ADR 0075).
 
-               for O in Cap_Pages + 1 .. Cap_Pages + Open_Pages loop
+               for O in Cap_Pages + 1 .. Cap_Pages + Extra_Pages loop
                   if not Read (Reader, Checkpoint, Index + O) then
                      Put_Process (Process_Item.Name);
                      Rose.Console_IO.Put_Line
-                       ("cannot read its open calls");
+                       ("cannot read its open calls or member sets");
                      return;
                   end if;
                   Process_Pages
@@ -794,7 +800,7 @@ package body Restore.Checkpoints is
                Rose.System_Calls.Send_Object_Id (Params, Next_Object_Id);
                Rose.System_Calls.Send_Buffer
                  (Params,
-                  Storage_Count (1 + Cap_Pages + Open_Pages) * Page_Size,
+                  Storage_Count (1 + Cap_Pages + Extra_Pages) * Page_Size,
                   Process_Pages'Address, False);
                Rose.System_Calls.Receive_Caps (Params, 4);
                Rose.System_Calls.Receive_Words (Params, 2);
@@ -815,7 +821,7 @@ package body Restore.Checkpoints is
                   Buffer_First => First_Page,
                   Buffer_Count => Page_Count);
 
-               Index := Index + 1 + Cap_Pages + Open_Pages;
+               Index := Index + 1 + Cap_Pages + Extra_Pages;
             end;
          end loop;
       end;

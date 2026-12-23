@@ -46,6 +46,22 @@ package Init.Self_Tests is
    --  True if the command completed, False if it could not be run, or
    --  failed because a test failed.
 
+   function Bind_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Derive_Cap      : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Register endpoints in init, declare an interface's members, and bind
+   --  them through its endpoint cap (ADR 0075, #2021): a declared
+   --  interface binds, with the null cap for an id that isn't one of its
+   --  members; one with no members declared refuses with
+   --  Invalid_Operation; declaring an id that init hasn't registered
+   --  fails with Invalid_Endpoint and declares nothing; and rescinding
+   --  the cap that an interface cap was derived from revokes the caps
+   --  bound through it. Binding never calls the server, so init can bind
+   --  its own endpoints. It reports each check on Standard_Output, and is
+   --  True if they all passed.
+
    function Derive_Test
      (Find_Cap        : Rose.Capabilities.Capability;
       Standard_Output : Rose.Capabilities.Capability;

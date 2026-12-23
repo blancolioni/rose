@@ -1,5 +1,7 @@
+with Rose.Invocation;
 with Rose.Objects;
 with Rose.Server;
+with Rose.System_Calls;
 
 with Rose.Interfaces.Open_Hold.Server;
 
@@ -53,9 +55,24 @@ package body Open_Hold_Server is
    -------------------
 
    procedure Create_Server (Held : out Rose.Capabilities.Capability) is
+      Error : Rose.Invocation.Invocation_Error;
+      pragma Warnings (Off, Error);
+      --  Not read: hold_open_calls finds out whether it worked.
    begin
       Rose.Interfaces.Open_Hold.Server.Attach (Context, The_Hold'Access);
       Held := Rose.Interfaces.Open_Hold.Server.Cap_Of (Context, The_Hold);
+
+      --  Open_Hold's members, so that hold_open_calls can bind them,
+      --  before and after a restore (ADR 0075, #2021). Until the
+      --  generated server declares them itself (#2022), it is done here.
+      --  If it fails, hold_open_calls says so when it binds.
+
+      Rose.System_Calls.Declare_Members
+        (Rose.Interfaces.Open_Hold.Open_Hold_Interface,
+         Rose.System_Calls.Endpoint_Id_Array'
+           (Rose.Interfaces.Open_Hold.Wait_Endpoint,
+            Rose.Interfaces.Open_Hold.Answer_Endpoint),
+         Error);
    end Create_Server;
 
    ------------------

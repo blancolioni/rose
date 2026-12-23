@@ -16,6 +16,12 @@ package body Rose.Kernel.Capabilities.Meta is
      (Params : Rose.Invocation.Invocation_Access);
    --  Make a signal cap for the caller's own bit in data word 0.
 
+   procedure Declare_Members
+     (Params : Rose.Invocation.Invocation_Access);
+   --  The Create_Endpoint cap invoked without Recv_Caps: the data words
+   --  are endpoint ids, Word_64_Words words each, the first an interface
+   --  and the rest its members (Rose.Kernel.Processes.Declare_Members).
+
    procedure Derive_Capability
      (Params : Rose.Invocation.Invocation_Access);
 
@@ -42,6 +48,19 @@ package body Rose.Kernel.Capabilities.Meta is
       Receive_Cap    : Rose.Capabilities.Capability := Null_Capability;
       Endpoint_Cap   : Rose.Capabilities.Capability := Null_Capability;
    begin
+
+      --  Without Recv_Caps, which registering an endpoint needs, the call
+      --  declares the members of one of the caller's interfaces (ADR
+      --  0075, section 2): a program that can register endpoints can
+      --  declare them, with the same cap.
+
+      if not Params.Control.Flags (Recv_Caps)
+        and then Params.Control.Flags (Send_Words)
+      then
+         Declare_Members (Params);
+         return;
+      end if;
+
       if not Params.Control.Flags (Recv_Caps)
         or else not Params.Control.Flags (Send_Words)
       then
@@ -225,6 +244,36 @@ package body Rose.Kernel.Capabilities.Meta is
       Rose.Kernel.Processes.Set_Current_State
         (Process_Id, Rose.Kernel.Processes.Ready);
    end Create_Signal_Cap;
+
+   ---------------------
+   -- Declare_Members --
+   ---------------------
+
+   procedure Declare_Members
+     (Params : Rose.Invocation.Invocation_Access)
+   is
+      use Rose.Invocation;
+      Process_Id : constant Rose.Kernel.Processes.Process_Id :=
+                     Rose.Kernel.Processes.Current_Process_Id;
+      Count      : constant Natural := Sent_Id_Count (Params.all);
+      Ids        : Rose.Kernel.Processes.Endpoint_Id_Array (1 .. Count);
+      Error      : Invocation_Error;
+   begin
+      for I in Ids'Range loop
+         Ids (I) := Sent_Id (Params.all, I - 1);
+      end loop;
+
+      Rose.Kernel.Processes.Declare_Members (Process_Id, Ids, Error);
+
+      if Error /= OK then
+         Rose.Kernel.Processes.Return_Error (Params, Error);
+         return;
+      end if;
+
+      Params.Control.Flags := (Reply => True, others => False);
+      Rose.Kernel.Processes.Set_Current_State
+        (Process_Id, Rose.Kernel.Processes.Ready);
+   end Declare_Members;
 
    -----------------------
    -- Derive_Capability --

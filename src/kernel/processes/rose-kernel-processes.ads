@@ -277,6 +277,44 @@ package Rose.Kernel.Processes is
       Endpoint   : Rose.Objects.Endpoint_Id)
       return Rose.Capabilities.Capability;
 
+   type Endpoint_Id_Array is
+     array (Positive range <>) of Rose.Objects.Endpoint_Id;
+
+   procedure Declare_Members
+     (Pid   : Process_Id;
+      Ids   : Endpoint_Id_Array;
+      Error : out Rose.Invocation.Invocation_Error);
+   --  Ids (Ids'First) is an interface's endpoint id, and the rest are its
+   --  members' (ADR 0075, section 2). Each must be one of Pid's
+   --  registered endpoints, or Error is Invalid_Endpoint and nothing is
+   --  declared. Otherwise the members join the interface's set, and the
+   --  interface has declared members, even if Ids has no others. Pid's
+   --  member page is made the first time: Error is Request_Would_Block if
+   --  the kernel heap has no room for it yet, and the call can be made
+   --  again once mem has answered. Error is OK if it was done.
+
+   function Has_Members
+     (Pid             : Process_Id;
+      Interface_Index : Rose.Objects.Endpoint_Index)
+      return Boolean;
+   --  True if Pid's endpoint Interface_Index has declared members, and
+   --  can be bound.
+
+   function Endpoint_Rescinded_Count
+     (Pid   : Process_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Rose.Objects.Rescinded_Count;
+   --  The rescinded count of Pid's endpoint Index, which the caps that
+   --  reach it have to carry to be valid.
+
+   function Member_Index
+     (Pid             : Process_Id;
+      Interface_Index : Rose.Objects.Endpoint_Index;
+      Member          : Rose.Objects.Endpoint_Id)
+      return Rose.Objects.Endpoint_Index;
+   --  The index of Pid's endpoint Member, if it is in the set of the
+   --  interface at Interface_Index, and 0 if not.
+
    procedure Set_Receive_Cap
      (Pid : Process_Id;
       Endpoint    : Rose.Objects.Endpoint_Index;
@@ -1116,6 +1154,10 @@ private
                                Rose.Capabilities.Null_Capability;
          Caps              : Rose.Kernel.Cap_Tables.Cap_Table;
          Endpoints         : Registered_Endpoint_Array;
+         Member_Page       : Rose.Addresses.Physical_Page_Address := 0;
+         --  The page of the kernel heap with the member sets of the
+         --  process's endpoints, as a Rose.Checkpoints.Member_Page, or 0
+         --  if it has declared none (ADR 0075).
          Page_Ranges       : Page_Range_Array;
          Page_Flags        : Page_Flag_Array;
          Priority          : Process_Priority;

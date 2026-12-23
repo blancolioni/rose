@@ -24,6 +24,34 @@ package body Rose.Kernel.Capabilities is
 
    use Rose.Capabilities.Layout;
 
+   ----------
+   -- Bind --
+   ----------
+
+   procedure Bind
+     (Cap    : Rose.Capabilities.Layout.Capability_Layout;
+      Params : Rose.Invocation.Invocation_Access)
+   is
+      use type Rose.Objects.Endpoint_Index;
+   begin
+      case Cap.Header.Cap_Type is
+         when Endpoint_Cap =>
+            Rose.Kernel.Capabilities.Endpoint.Bind (Cap, Params);
+         when Process_Cap =>
+            if Cap.Header.Endpoint
+              = Rose.Kernel.Capabilities.Processes.Process_Interface_Endpoint
+            then
+               Rose.Kernel.Capabilities.Processes.Bind (Cap, Params);
+            else
+               Rose.Kernel.Processes.Return_Error
+                 (Params, Rose.Invocation.Invalid_Operation);
+            end if;
+         when others =>
+            Rose.Kernel.Processes.Return_Error
+              (Params, Rose.Invocation.Invalid_Operation);
+      end case;
+   end Bind;
+
    ------------
    -- Handle --
    ------------
@@ -78,5 +106,73 @@ package body Rose.Kernel.Capabilities is
       end case;
 
    end Handle;
+
+   -----------------
+   -- Reply_Bound --
+   -----------------
+
+   procedure Reply_Bound
+     (Params  : Rose.Invocation.Invocation_Access;
+      Count   : Positive;
+      Layouts : Bound_Caps;
+      Found   : Bound_Flags)
+   is
+      use Rose.Invocation;
+      use type Rose.Capabilities.Capability;
+      Pid  : constant Rose.Kernel.Processes.Process_Id :=
+               Rose.Kernel.Processes.Current_Process_Id;
+      Last : constant Capability_Index := Capability_Index (Count - 1);
+      Caps : Capability_Words :=
+               (others => Rose.Capabilities.Null_Capability);
+   begin
+      for I in 0 .. Last loop
+         if Found (I) then
+            Caps (I) := Rose.Kernel.Processes.Create_Cap (Pid);
+
+            if Caps (I) = Rose.Capabilities.Null_Capability then
+               for J in 0 .. Last loop
+                  if Caps (J) /= Rose.Capabilities.Null_Capability then
+                     Rose.Kernel.Processes.Delete_Cap (Pid, Caps (J));
+                  end if;
+               end loop;
+               Rose.Kernel.Processes.Return_Error
+                 (Params, Out_Of_Capabilities);
+               return;
+            end if;
+         end if;
+      end loop;
+
+      for I in 0 .. Last loop
+         if Found (I) then
+            Rose.Kernel.Processes.Set_Cap (Pid, Caps (I), Layouts (I));
+         end if;
+      end loop;
+
+      Params.Control.Flags :=
+        (Rose.Invocation.Reply => True, others => False);
+
+      for I in 0 .. Last loop
+         Send_Cap (Params.all, Caps (I));
+      end loop;
+
+      Rose.Kernel.Processes.Set_Current_State
+        (Pid, Rose.Kernel.Processes.Ready);
+   end Reply_Bound;
+
+   -------------
+   -- Sent_Id --
+   -------------
+
+   function Sent_Id
+     (Params : Rose.Invocation.Invocation_Record;
+      Index  : Natural)
+      return Rose.Objects.Endpoint_Id
+   is
+      use Rose.Invocation;
+   begin
+      return Rose.Objects.Endpoint_Id
+        (Get_Object_Id
+           (Params, Parameter_Word_Index (Index * Word_64_Words)));
+   end Sent_Id;
 
 end Rose.Kernel.Capabilities;
