@@ -300,6 +300,21 @@ package body USB_UHCI.Server is
    Pools   : Pool_Array := (others => Empty_Pool);
    --  What each port has, and the addresses of each controller's bus
 
+   Before  : Device_Table;
+   Pending : array (Controller_Index, 1 .. Port_Count) of Boolean :=
+               (others => (others => False));
+   --  What each port had at the checkpoint, and whether that device has
+   --  yet to be found again since the restore. One that is found again
+   --  is set up without a word on the console, which reports only what
+   --  changed while the machine was off: the user saw the rest before
+   --  (#2056).
+
+   Settle_Polls : constant := 4;
+   Settling     : Natural := 0;
+   --  The polls after a restore before a device that hasn't been found
+   --  again is reported gone. A port can take a moment to see its device
+   --  again after the controller is reset.
+
    Has_Console : Boolean := False;
 
    Timer       : Rose.Interfaces.Time.Timer.Client.Timer_Client;
@@ -457,6 +472,10 @@ package body USB_UHCI.Server is
    procedure Register_IRQ (Index : Controller_Index);
    --  Register Interrupts (Index) for controller Index's interrupt, and
    --  keep the cap that acknowledges it
+
+   function Same_Device (Left, Right : Device_Record) return Boolean;
+   --  Left and Right describe the same kind of device, set up the same
+   --  way: its speed and its descriptors, but not its address
 
    procedure Start_Controllers;
    --  Map the DMA pages, and take and start every controller there is,
@@ -1284,9 +1303,16 @@ package body USB_UHCI.Server is
                      when No_Change =>
                         null;
                      when Attached =>
-                        Put_Line (Where & Summary (Devices (I, Port)));
+                        if not Pending (I, Port)
+                          or else not Same_Device
+                            (Before (I, Port), Devices (I, Port))
+                        then
+                           Put_Line (Where & Summary (Devices (I, Port)));
+                        end if;
+                        Pending (I, Port) := False;
                         Attach_Interfaces (I, Port);
                      when Not_Attached =>
+                        Pending (I, Port) := False;
                         Put_Line (Where & "device not set up: "
                                   & Result_Text (Result));
                      when Detached =>
@@ -1297,6 +1323,22 @@ package body USB_UHCI.Server is
             end loop;
          end if;
       end loop;
+
+      if Settling > 0 then
+         Settling := Settling - 1;
+         if Settling = 0 then
+            for I in Controller_Index loop
+               for Port in 1 .. Port_Count loop
+                  if Pending (I, Port) then
+                     Pending (I, Port) := False;
+                     Put_Line ("usb-uhci: controller " & Image (Natural (I))
+                               & " port " & Image (Port)
+                               & ": device gone since the checkpoint");
+                  end if;
+               end loop;
+            end loop;
+         end if;
+      end if;
 
       Raise_Changed;
       Arm_Poll;
@@ -1555,6 +1597,12 @@ package body USB_UHCI.Server is
       --  are detached, which rescinds their caps, and reported gone, and
       --  those found are new ones. The schedule is gone with the pages,
       --  so the interrupt endpoints are only forgotten.
+      --
+      --  The console hears only of what changed while the machine was
+      --  off (#2056): the devices there were are kept in Before, and one
+      --  found again in its port is set up without a word, and one not
+      --  found within Settle_Polls is reported gone. Heard_From is kept,
+      --  so a controller's first interrupt is reported once, at boot.
 
       for K in Objects'Range loop
          if Objects (K).Active then
@@ -1562,11 +1610,33 @@ package body USB_UHCI.Server is
          end if;
       end loop;
 
+      for I in Controller_Index loop
+         for Port in 1 .. Port_Count loop
+            Before (I, Port) := Devices (I, Port);
+            Pending (I, Port) := Devices (I, Port).Present;
+         end loop;
+      end loop;
+      Settling := Settle_Polls;
+
       Poll_Armed := False;
       Start_Controllers;
       Arm_Poll;
       Raise_Changed;
    end Restored;
+
+   -----------------
+   -- Same_Device --
+   -----------------
+
+   function Same_Device (Left, Right : Device_Record) return Boolean is
+      use type Rose.USB.Descriptors.Device_Descriptor;
+      use type Rose.USB.Descriptors.Configuration_Descriptor;
+   begin
+      return Left.Present and then Right.Present
+        and then Left.Speed = Right.Speed
+        and then Left.Device = Right.Device
+        and then Left.Configuration = Right.Configuration;
+   end Same_Device;
 
    ------------------------
    -- Service_Interrupts --
@@ -1632,7 +1702,6 @@ package body USB_UHCI.Server is
 
       for I in Controller_Index loop
          Running (I) := False;
-         Heard_From (I) := False;
          Pools (I) := Empty_Pool;
          for Port in 1 .. Port_Count loop
             Devices (I, Port) := (others => <>);
