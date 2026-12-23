@@ -5,6 +5,7 @@ with Ada.Streams;
 with Rose.Capabilities;
 with Rose.Invocation;
 with Rose.Objects;
+with Rose.System_Calls;
 with Rose.Signals;
 
 package Rose.Server is
@@ -280,6 +281,22 @@ package Rose.Server is
 
    procedure Create_Anonymous_Endpoint
      (Endpoint_Id  : Rose.Objects.Endpoint_Id);
+
+   procedure Declare_Members
+     (Interface_Id : Rose.Objects.Endpoint_Id;
+      Members      : Rose.System_Calls.Endpoint_Id_Array);
+   --  Declare Members, the endpoints of every operation of the interface
+   --  Interface_Id, inherited ones included, so that clients can bind
+   --  them by endpoint id (ADR 0075, section 2). The process must have
+   --  registered all of them. They are declared a few at a time
+   --  (Rose.System_Calls.Max_Declared_Members), each time naming the
+   --  interface; with no members, the interface is still declared.
+   --  Nothing is raised or reported: if a call fails, the rest are not
+   --  made. Declaring fails with Request_Would_Block only when the kernel
+   --  has no room for the process's first member page, before anything is
+   --  declared, and then the interface stays undeclared and its clients
+   --  ask for its caps by position (ADR 0075, section 3). It does nothing
+   --  without a Create_Endpoint cap.
 
    procedure Publish_Interface
      (Interface_Cap : Rose.Capabilities.Capability);
