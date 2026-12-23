@@ -295,6 +295,32 @@ package body Rose.Server is
          Endpoint_Id, Identifier);
    end Create_Endpoint;
 
+   ---------------------
+   -- Declare_Members --
+   ---------------------
+
+   procedure Declare_Members
+     (Interface_Id : Rose.Objects.Endpoint_Id;
+      Members      : Rose.System_Calls.Endpoint_Id_Array)
+   is
+      use type Rose.Invocation.Invocation_Error;
+      First : Positive := Members'First;
+      Last  : Natural;
+      Error : Rose.Invocation.Invocation_Error;
+   begin
+      loop
+         Last :=
+           Natural'Min
+             (Members'Last,
+              First + Rose.System_Calls.Max_Declared_Members - 1);
+         Rose.System_Calls.Declare_Members
+           (Interface_Id, Members (First .. Last), Error);
+         exit when Error /= Rose.Invocation.OK
+           or else Last >= Members'Last;
+         First := Last + 1;
+      end loop;
+   end Declare_Members;
+
    -----------
    -- Defer --
    -----------
