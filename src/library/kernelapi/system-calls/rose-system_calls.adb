@@ -22,6 +22,9 @@ package body Rose.System_Calls is
    Invoke_Buffer_Addr : System.Address := System.Null_Address;
    Invoke_Buffer_Len  : System.Storage_Elements.Storage_Count := 0;
 
+   Local_Call_Hook : Call_Hook := null;
+   --  The hook given to Set_Call_Hook, or null.
+
    procedure Send_Native_Word
      (Params : in out Rose.Invocation.Invocation_Record;
       Value  : Rose.Words.Word);
@@ -720,6 +723,24 @@ package body Rose.System_Calls is
          return;
       end if;
 
+      if Local_Call_Hook /= null
+        and then Item.Control.Flags (Rose.Invocation.Send)
+        and then Item.Control.Flags (Rose.Invocation.Block)
+        and then Item.Control.Flags (Rose.Invocation.Create_Reply_Cap)
+        and then not Item.Control.Flags (Rose.Invocation.Receive)
+        and then not Item.Control.Flags (Rose.Invocation.Reply)
+        and then not Item.Control.Flags (Rose.Invocation.Open_Call)
+      then
+         declare
+            Handled : Boolean;
+         begin
+            Local_Call_Hook (Item, Handled);
+            if Handled then
+               return;
+            end if;
+         end;
+      end if;
+
       Enter_Kernel (Item);
    end Invoke_Capability;
 
@@ -1247,6 +1268,15 @@ package body Rose.System_Calls is
          Send_Word (Params, Rose.Words.Word_64 (Value));
       end if;
    end Send_Word;
+
+   -------------------
+   -- Set_Call_Hook --
+   -------------------
+
+   procedure Set_Call_Hook (Hook : Call_Hook) is
+   begin
+      Local_Call_Hook := Hook;
+   end Set_Call_Hook;
 
    -----------------
    -- Start_Items --

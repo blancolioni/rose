@@ -83,6 +83,19 @@ package body Rose.Threads is
 
    Pending_Signals : Rose.Words.Word_32 := 0;
 
+   In_Scheduler : Boolean := False;
+   --  The library is waiting for an event, or handling one: a call that
+   --  it makes then, to set the timer or for the restore handler, waits
+   --  with every thread, and doesn't come back through Scheduled_Call.
+
+   Serving : Boolean := False;
+   --  A thread has waited for a message, as Rose.Server does: the signals
+   --  that no thread waits for, and the restore notice, are passed on as
+   --  messages (#363).
+
+   Hook_Set : Boolean := False;
+   --  Scheduled_Call is the call hook, since the first thread was made.
+
    Max_Messages : constant := 8;
 
    type Message_Array is
@@ -137,9 +150,26 @@ package body Rose.Threads is
    --  Take the first thread of the highest ready priority off its queue,
    --  or return Null_Thread if none is ready.
 
-   procedure Open_Receive_Caps;
-   --  Make Receive_Cap and Restored_Cap, and register the signal
-   --  endpoint, if that isn't done yet.
+   procedure Open_Receive_Cap;
+   --  Make Receive_Cap, if that isn't done yet.
+
+   procedure Pass_Message (Params : Rose.Invocation.Invocation_Record);
+   --  Give Params to a thread that waits for a message, or keep it for
+   --  the next one that does.
+
+   procedure Register_Notices;
+   --  Register the endpoints of the restore notice and of signals, if
+   --  that isn't done yet. The kernel sends them only to a process that
+   --  has, and the library does only when it needs them: to set a timer,
+   --  for a restore handler, or for a thread that waits for signals. A
+   --  process that only serves gets them as Rose.Server registers them.
+
+   procedure Scheduled_Call
+     (Params  : in out Rose.Invocation.Invocation_Record;
+      Handled : out Boolean);
+   --  The call hook (Rose.System_Calls.Set_Call_Hook): make the call with
+   --  Call, so that only the thread that makes it waits, unless the
+   --  library makes it itself, while it waits for an event.
 
    procedure Reply_Error
      (Call  : Rose.Invocation.Invocation_Record;
@@ -190,7 +220,7 @@ package body Rose.Threads is
          return;
       end if;
 
-      Open_Receive_Caps;
+      Register_Notices;
 
       if Signal_Cap = Rose.Capabilities.Null_Capability then
          Signal_Cap := Rose.System_Calls.Create_Signal_Cap (Timeout_Bit);
@@ -260,6 +290,17 @@ package body Rose.Threads is
          Switch_Away;
       end loop;
 
+      --  Only an endpoint makes an open call, and its result says that
+      --  the call is open. A kernel cap answers at once, and its result
+      --  is the reply (#363).
+
+      if not (Work.Control.Flags (Rose.Invocation.Open_Call)
+              and then Work.Control.Flags (Rose.Invocation.Reply))
+      then
+         Params := Work;
+         return;
+      end if;
+
       Open_Count := Open_Count + 1;
       This.Number := Rose.System_Calls.Call_Number (Work);
       This.Params := Work'Address;
@@ -318,6 +359,14 @@ package body Rose.Threads is
                Argument      => Argument,
                others        => <>);
             Make_Ready (Id);
+
+            --  From now on, a call waits only in the thread that makes it.
+
+            if not Hook_Set then
+               Rose.System_Calls.Set_Call_Hook (Scheduled_Call'Access);
+               Hook_Set := True;
+            end if;
+
             return Id;
          end if;
       end loop;
@@ -457,6 +506,20 @@ package body Rose.Threads is
 
             Pending_Signals := Pending_Signals or Bits;
             Deliver_Signals;
+
+            --  In a process that serves, the signals that no thread
+            --  waits for go to the server, as they did when it received
+            --  them itself (#363).
+
+            if Serving and then Pending_Signals /= 0 then
+               declare
+                  Forward : Rose.Invocation.Invocation_Record := Params;
+               begin
+                  Forward.Data (0) := Rose.Words.Word (Pending_Signals);
+                  Pending_Signals := 0;
+                  Pass_Message (Forward);
+               end;
+            end if;
          end;
 
       elsif Params.Endpoint
@@ -477,30 +540,15 @@ package body Rose.Threads is
             On_Restored.all;
          end if;
 
-      else
-         for Id in Threads'Range loop
-            declare
-               Thread : Thread_Record renames Threads (Id);
-            begin
-               if Thread.State = Waiting_Message then
-                  declare
-                     Message : Rose.Invocation.Invocation_Record
-                       with Import, Address => Thread.Params;
-                  begin
-                     Message := Params;
-                  end;
-                  Make_Ready (Id);
-                  return;
-               end if;
-            end;
-         end loop;
+         --  The server has its own work to do at a restore, such as
+         --  forgetting the calls whose callers weren't restored (#1114).
 
-         if Message_Count < Max_Messages then
-            Message_Count := Message_Count + 1;
-            Messages (Message_Count) := Params;
-         else
-            Reply_Error (Params, Rose.Invocation.Request_Would_Block);
+         if Serving then
+            Pass_Message (Params);
          end if;
+
+      else
+         Pass_Message (Params);
       end if;
    end Dispatch;
 
@@ -584,10 +632,10 @@ package body Rose.Threads is
    end Next_Ready;
 
    -----------------------
-   -- Open_Receive_Caps --
-   -----------------------
+   -- Open_Receive_Cap --
+   ----------------------
 
-   procedure Open_Receive_Caps is
+   procedure Open_Receive_Cap is
    begin
       if Receive_Cap = Rose.Capabilities.Null_Capability then
          Receive_Cap :=
@@ -597,6 +645,47 @@ package body Rose.Threads is
             raise Program_Error with "Rose.Threads: no endpoint cap";
          end if;
       end if;
+   end Open_Receive_Cap;
+
+   ------------------
+   -- Pass_Message --
+   ------------------
+
+   procedure Pass_Message (Params : Rose.Invocation.Invocation_Record) is
+   begin
+      for Id in Threads'Range loop
+         declare
+            Thread : Thread_Record renames Threads (Id);
+         begin
+            if Thread.State = Waiting_Message then
+               declare
+                  Message : Rose.Invocation.Invocation_Record
+                    with Import, Address => Thread.Params;
+               begin
+                  Message := Params;
+               end;
+               Make_Ready (Id);
+               return;
+            end if;
+         end;
+      end loop;
+
+      if Message_Count < Max_Messages then
+         Message_Count := Message_Count + 1;
+         Messages (Message_Count) := Params;
+      else
+         Reply_Error (Params, Rose.Invocation.Request_Would_Block);
+      end if;
+   end Pass_Message;
+
+   ----------------------
+   -- Register_Notices --
+   ----------------------
+
+   procedure Register_Notices is
+      Was_In_Scheduler : constant Boolean := In_Scheduler;
+   begin
+      In_Scheduler := True;
 
       --  The kernel sends the restore notice only to a process that has
       --  the endpoint (ADR 0004).
@@ -618,7 +707,9 @@ package body Rose.Threads is
             Rose.Interfaces.Processes.Signalled.Signal_Endpoint);
          Signals_Registered := True;
       end if;
-   end Open_Receive_Caps;
+
+      In_Scheduler := Was_In_Scheduler;
+   end Register_Notices;
 
    -----------------------
    -- Release_Switching --
@@ -649,6 +740,21 @@ package body Rose.Threads is
       end if;
    end Reply_Error;
 
+   --------------------
+   -- Scheduled_Call --
+   --------------------
+
+   procedure Scheduled_Call
+     (Params  : in out Rose.Invocation.Invocation_Record;
+      Handled : out Boolean)
+   is
+   begin
+      Handled := not In_Scheduler;
+      if Handled then
+         Call (Params);
+      end if;
+   end Scheduled_Call;
+
    --------------------------
    -- Set_Restored_Handler --
    --------------------------
@@ -656,7 +762,7 @@ package body Rose.Threads is
    procedure Set_Restored_Handler (Handler : Restored_Handler) is
    begin
       On_Restored := Handler;
-      Open_Receive_Caps;
+      Register_Notices;
    end Set_Restored_Handler;
 
    -----------------
@@ -726,22 +832,40 @@ package body Rose.Threads is
    procedure Wait_For_Event is
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
+      In_Scheduler := True;
+
       if Has_Time then
          Wake_Expired;
          if Any_Ready then
+            In_Scheduler := False;
             return;
          end if;
          Arm_Timer;
       end if;
 
-      Open_Receive_Caps;
+      --  A message comes with the process's buffer, if it has one, as
+      --  Rose.Server received them. While a message that hasn't been
+      --  answered has it, the kernel fails another call that sends one
+      --  with Request_Would_Block (#1910).
+
+      Open_Receive_Cap;
       Rose.System_Calls.Initialize_Receive (Params, Receive_Cap);
       Rose.System_Calls.Receive_Words
         (Params, Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
       Rose.System_Calls.Receive_Caps
         (Params, Natural (Rose.Invocation.Capability_Index'Last) + 1);
+      Rose.System_Calls.Expect_Buffer (Params);
+      if Rose.System_Calls.Have_Buffer then
+         Rose.System_Calls.Receive_Buffer (Params);
+      end if;
       Rose.System_Calls.Invoke_Capability (Params);
       Dispatch (Params);
+
+      In_Scheduler := False;
+   exception
+      when others =>
+         In_Scheduler := False;
+         raise;
    end Wait_For_Event;
 
    ------------------
@@ -754,6 +878,7 @@ package body Rose.Threads is
       This : Thread_Record renames Threads (Running_Thread);
    begin
       Check_Not_Held;
+      Serving := True;
 
       if Message_Count > 0 then
          Params := Messages (1);
@@ -785,6 +910,7 @@ package body Rose.Threads is
          return;
       end if;
 
+      Register_Notices;
       This.Mask := Mask;
       This.State := Waiting_Signals;
       Switch_Away;
