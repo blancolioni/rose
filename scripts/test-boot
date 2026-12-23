@@ -346,6 +346,38 @@ if [ "$NETWORK_CARD" = virtio ]; then
     grep "usb-uhci: controller . port .: device" "$CONSOLE"
     [ "$(grep -c "usb-uhci: controller . port .: device" "$CONSOLE")" -eq 3 ] \
         || fail "usb-uhci did not find its three devices again after the restore"
+
+    # The interfaces that usb_probe held before the restore are gone,
+    # and their caps rescinded: a call through each fails. usb offers it
+    # the three found again (#1778, #2012).
+    wait_for_console "usb_probe: stick: INQUIRY: .*: ok" 60 \
+        || fail "usb_probe did not read the USB stick again after the restore"
+    wait_for_console "usb_probe: keyboard: 3 reports: ok" 30 \
+        || fail "usb_probe had no reports from the USB keyboard after the restore"
+    grep "usb_probe:" "$CONSOLE"
+    for device in keyboard mouse stick; do
+        grep -q "usb_probe: $device: a call through its old cap fails: ok" \
+            "$CONSOLE" \
+            || fail "the $device's old cap still worked after the restore"
+    done
+
+    # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
+    # which rescinds the cap, and tells usb, which signals usb_probe.
+    # Plugged in again, it is set up again and offered again (#1778).
+    mark=$(wc -l < "$CONSOLE")
+    monitor "device_del usbmouse"
+    wait_for_console "usb-uhci: controller 0 port 2: device unplugged" 30 \
+        "$mark" || fail "usb-uhci did not see the USB mouse unplugged"
+    wait_for_console "usb_probe: mouse: a call through its old cap fails: ok" \
+        30 "$mark" || fail "the unplugged mouse's cap still worked"
+    console_since "$mark" | grep "usb\(-uhci\|_probe\)\?:"
+    console_since "$mark" | grep -q "usb: controller 1 interface .*: removed, and handler . signalled" \
+        || fail "usb did not signal usb_probe that the mouse had gone"
+    mark=$(wc -l < "$CONSOLE")
+    monitor "device_add usb-mouse,bus=uhci0.0,port=2,id=usbmouse"
+    wait_for_console "usb_probe: mouse: .* 0627:0001: ok" 30 "$mark" \
+        || fail "the USB mouse was not offered again once plugged in"
+    console_since "$mark" | grep "usb\(-uhci\|_probe\)\?:"
 fi
 
 # The checks that don't test the keyboard are not typed (#1642). They

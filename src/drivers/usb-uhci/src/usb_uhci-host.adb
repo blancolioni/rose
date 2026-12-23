@@ -24,6 +24,9 @@ package body USB_UHCI.Host is
    Frame_List_Base : constant := First_DMA_Page * Page_Size;
    Queue_Base      : constant := Frame_List_Base + 4 * Page_Size;
    Buffer_Base     : constant := Frame_List_Base + 8 * Page_Size;
+   Interrupt_Base  : constant := Frame_List_Base + 12 * Page_Size;
+   Bulk_TD_Base    : constant := Frame_List_Base + 16 * Page_Size;
+   Bulk_Data_Base  : constant := Frame_List_Base + 20 * Page_Size;
    --  Each controller has one page in each of these, by its index
 
    Frame_Count : constant := 1024;
@@ -31,6 +34,22 @@ package body USB_UHCI.Host is
    Interrupt_QH_Offset : constant := 16#00#;
    Control_QH_Offset   : constant := 16#10#;
    Bulk_QH_Offset      : constant := 16#20#;
+   --  The interrupt queue head of every frame, which is the tree's head
+   --  for an interval of one frame. The heads for 2, 4, 8, 16 and 32
+   --  frames follow the bulk queue head.
+
+   Max_Level : constant := 5;
+   type Interval_Level is range 0 .. Max_Level;
+   --  An interval of 2 ** Level frames
+
+   Slot_Size        : constant := 16#80#;
+   Slot_TD_Offset   : constant := 16#20#;
+   Slot_Data_Offset : constant := 16#40#;
+   --  Each interrupt slot's part of the interrupt page: its queue head,
+   --  its transfer descriptor, and its buffer
+
+   Bulk_Polls : constant := 500;
+   --  A bulk transfer is polled every 10 ms, for five seconds at most
    First_TD_Offset     : constant := 16#100#;
    TD_Size             : constant := 32;
    --  A transfer descriptor is 16 bytes of the controller's, aligned to
@@ -96,6 +115,11 @@ package body USB_UHCI.Host is
    --  data stage, and the status stage goes on, as a control transfer
    --  wants.
 
+   TD_Short_Packet : constant Word_32 := 16#2000_0000#;
+   --  Short packet detect: a short packet ends the transfer, and the
+   --  controller leaves the descriptors after it in the queue, so that
+   --  a bulk IN transfer ends with it. A control transfer has it clear.
+
    TD_Three_Errors : constant Word_32 := 16#1800_0000#;
    TD_Low_Speed    : constant Word_32 := 16#0400_0000#;
    TD_IOC          : constant Word_32 := 16#0100_0000#;
@@ -156,6 +180,50 @@ package body USB_UHCI.Host is
    is (Queues (Controller) + First_TD_Offset
        + Integer_Address (Index) * TD_Size);
 
+   function Skeleton
+     (Controller : UHCI_Controller;
+      Level      : Interval_Level)
+      return Integer_Address
+   is (Queues (Controller)
+       + (if Level = 0 then Interrupt_QH_Offset
+          else Bulk_QH_Offset + 16#10# * Integer_Address (Level)));
+   --  The tree's queue head for an interval of 2 ** Level frames
+
+   function Level_Of (Interval : Positive) return Interval_Level;
+   --  The level of the largest interval of the tree that is no more than
+   --  Interval
+
+   function Slot_QH
+     (Controller : UHCI_Controller;
+      Slot       : Interrupt_Slot)
+      return Integer_Address
+   is (Interrupt_Base + Integer_Address (Controller.Index) * Page_Size
+       + Integer_Address (Slot - 1) * Slot_Size);
+
+   function Slot_TD
+     (Controller : UHCI_Controller;
+      Slot       : Interrupt_Slot)
+      return Integer_Address
+   is (Slot_QH (Controller, Slot) + Slot_TD_Offset);
+
+   function Slot_Data
+     (Controller : UHCI_Controller;
+      Slot       : Interrupt_Slot)
+      return Integer_Address
+   is (Slot_QH (Controller, Slot) + Slot_Data_Offset);
+
+   function Bulk_TD
+     (Controller : UHCI_Controller;
+      Index      : Natural)
+      return Integer_Address
+   is (Bulk_TD_Base + Integer_Address (Controller.Index) * Page_Size
+       + Integer_Address (Index) * TD_Size);
+
+   function Bulk_Data (Controller : UHCI_Controller) return Integer_Address
+   is (Bulk_Data_Base + Integer_Address (Controller.Index) * Page_Size);
+
+   Max_Bulk_TDs : constant := Page_Size / TD_Size;
+
    function In_16
      (Controller : UHCI_Controller;
       Register   : Word_8)
@@ -178,8 +246,8 @@ package body USB_UHCI.Host is
 
    procedure Set_Up_Schedule (Controller : UHCI_Controller);
    --  Clear the controller's page of queue heads and transfer
-   --  descriptors, link its three queue heads, each empty, and point
-   --  every frame at the first
+   --  descriptors, link its queue heads, each empty, and point each
+   --  frame at the head of the tree for its interval
 
    -------------
    -- Barrier --
@@ -190,6 +258,158 @@ package body USB_UHCI.Host is
       System.Machine_Code.Asm
         ("", Volatile => True, Clobber => "memory");
    end Barrier;
+
+   -------------------
+   -- Bulk_Transfer --
+   -------------------
+
+   procedure Bulk_Transfer
+     (Controller      : in out UHCI_Controller;
+      Address         : Rose.USB.Device_Address;
+      Endpoint        : Rose.Words.Word_8;
+      Max_Packet_Size : Positive;
+      Toggle          : in out Natural;
+      Data            : in out Rose.USB.Byte_Array;
+      Length          : out Natural;
+      Status          : out Rose.USB.Transfer_Status)
+   is
+      Is_In       : constant Boolean := (Endpoint and 16#80#) /= 0;
+      Data_Length : constant Natural := Data'Length;
+      Packets     : constant Natural :=
+                      Natural'Max
+                        (1, (Data_Length + Max_Packet_Size - 1)
+                         / Max_Packet_Size);
+      --  An OUT transfer of no bytes is one zero-length packet
+      Bulk_QH     : constant Integer_Address :=
+                      Queues (Controller) + Bulk_QH_Offset;
+      Done_Count  : Natural := 0;
+      --  The descriptors that completed, which the toggle moves on by
+
+      function Size_Of (P : Positive) return Natural
+      is (Natural'Min (Max_Packet_Size,
+                       Data_Length - (P - 1) * Max_Packet_Size));
+      --  The bytes of packet P
+
+   begin
+      Length := 0;
+
+      if Data_Length > Max_Bulk_Length or else Packets > Max_Bulk_TDs then
+         Status := Failed;
+         return;
+      end if;
+
+      if not Is_In and then Data_Length > 0 then
+         declare
+            Out_Bytes : Byte_Array (1 .. Data_Length)
+              with Import, Volatile,
+                   Address => To_Address (Bulk_Data (Controller));
+         begin
+            Out_Bytes := Data;
+         end;
+      end if;
+
+      for P in 1 .. Packets loop
+         declare
+            Item     : constant Integer_Address := Bulk_TD (Controller, P - 1);
+            Size     : constant Natural := Size_Of (P);
+            Max_Size : constant Word_32 :=
+                         (if Size = 0 then 16#7FF# else Word_32 (Size - 1));
+         begin
+            Put_32 (Item,
+                    (if P = Packets then Link_Terminate
+                     else Word_32 (Bulk_TD (Controller, P)) or Link_Depth));
+            Put_32 (Item + 4,
+                    TD_Three_Errors or TD_Active
+                    or (if Is_In then TD_Short_Packet else 0)
+                    or (if P = Packets then TD_IOC else 0));
+            Put_32 (Item + 8,
+                    Max_Size * 2 ** 21
+                    or Word_32 ((Toggle + P - 1) mod 2) * 2 ** 19
+                    or Word_32 (Endpoint and 16#0F#) * 2 ** 15
+                    or Word_32 (Address) * 2 ** 8
+                    or (if Is_In then PID_In else PID_Out));
+            Put_32 (Item + 12,
+                    Word_32 (Bulk_Data (Controller)
+                             + Integer_Address ((P - 1) * Max_Packet_Size)));
+         end;
+      end loop;
+
+      Barrier;
+      Put_32 (Bulk_QH + 4, Word_32 (Bulk_TD (Controller, 0)));
+
+      Status := Timed_Out;
+
+      --  The transfer is over when every descriptor has completed, when
+      --  one has failed, or, for IN, when one has completed short: the
+      --  controller leaves those after it.
+
+      for Poll in 1 .. Bulk_Polls loop
+         Controller.Wait (Poll_Interval);
+         Barrier;
+
+         declare
+            Over : Boolean := True;
+         begin
+            Length := 0;
+            Done_Count := 0;
+            for P in 1 .. Packets loop
+               declare
+                  State  : constant Word_32 :=
+                             Get_32 (Bulk_TD (Controller, P - 1) + 4);
+                  Actual : constant Natural :=
+                             Natural ((State + 1) and 16#7FF#);
+               begin
+                  if (State and TD_Active) /= 0 then
+                     Over := False;
+                     exit;
+                  elsif (State and TD_Errors) /= 0 then
+                     Status :=
+                       (if (State and TD_Stalled) /= 0 then Stalled
+                        elsif (State and TD_Timeout) /= 0 then Timed_Out
+                        else Failed);
+                     exit;
+                  end if;
+
+                  Done_Count := Done_Count + 1;
+                  Length := Length + Actual;
+                  if P = Packets or else (Is_In and then Actual < Size_Of (P))
+                  then
+                     Status := Completed;
+                     exit;
+                  end if;
+               end;
+            end loop;
+
+            exit when Over;
+         end;
+      end loop;
+
+      --  Take the descriptors out of the queue, finished or not, and let
+      --  a frame go by, so that the controller is done with them before
+      --  the next transfer uses them.
+
+      Put_32 (Bulk_QH + 4, Link_Terminate);
+      Barrier;
+      Toggle := (Toggle + Done_Count) mod 2;
+
+      if Status /= Completed then
+         Length := 0;
+         Controller.Wait (Poll_Interval);
+         return;
+      end if;
+
+      Length := Natural'Min (Length, Data_Length);
+
+      if Is_In and then Length > 0 then
+         declare
+            In_Bytes : Byte_Array (1 .. Length)
+              with Import, Volatile,
+                   Address => To_Address (Bulk_Data (Controller));
+         begin
+            Data (Data'First .. Data'First + Length - 1) := In_Bytes;
+         end;
+      end if;
+   end Bulk_Transfer;
 
    ----------------------
    -- Control_Transfer --
@@ -409,6 +629,30 @@ package body USB_UHCI.Host is
       end if;
    end Interrupted;
 
+   -------------
+   -- Is_Free --
+   -------------
+
+   function Is_Free
+     (Controller : UHCI_Controller;
+      Slot       : Interrupt_Slot)
+      return Boolean
+   is (not Controller.Slots (Slot).Used);
+
+   --------------
+   -- Level_Of --
+   --------------
+
+   function Level_Of (Interval : Positive) return Interval_Level is
+      Level : Interval_Level := 0;
+   begin
+      while Level < Max_Level and then 2 ** Natural (Level + 1) <= Interval
+      loop
+         Level := Level + 1;
+      end loop;
+      return Level;
+   end Level_Of;
+
    ---------------
    -- Map_Pages --
    ---------------
@@ -447,6 +691,70 @@ package body USB_UHCI.Host is
       Rose.Devices.Port_IO.Port_Out_32
         (Port_Out_32_Cap (Controller.Index), Register, Value);
    end Out_32;
+
+   --------------------
+   -- Poll_Interrupt --
+   --------------------
+
+   procedure Poll_Interrupt
+     (Controller : in out UHCI_Controller;
+      Slot       : Interrupt_Slot;
+      Data       : out Report_Buffer;
+      Length     : out Natural;
+      Event      : out Interrupt_Event)
+   is
+      State_Of : Slot_State renames Controller.Slots (Slot);
+      Item     : constant Integer_Address := Slot_TD (Controller, Slot);
+      State    : Word_32;
+   begin
+      Data := (others => 0);
+      Length := 0;
+      Event := No_Report;
+
+      if not State_Of.Used or else not State_Of.Running then
+         return;
+      end if;
+
+      Barrier;
+      State := Get_32 (Item + 4);
+
+      if (State and TD_Active) /= 0 then
+         return;
+      end if;
+
+      if (State and TD_Errors) /= 0 then
+         State_Of.Running := False;
+         Event := Halted;
+         return;
+      end if;
+
+      Length := Natural'Min (Natural ((State + 1) and 16#7FF#),
+                             Max_Report_Length);
+      if Length > 0 then
+         declare
+            Bytes : Byte_Array (1 .. Length)
+              with Import, Volatile,
+                   Address => To_Address (Slot_Data (Controller, Slot));
+         begin
+            Data (1 .. Length) := Bytes;
+         end;
+      end if;
+      Event := Report;
+
+      --  The next report has the other toggle. The controller moved the
+      --  queue head past the descriptor, so pointing it back polls the
+      --  endpoint again.
+
+      State_Of.Toggle := 1 - State_Of.Toggle;
+      Put_32 (Item + 8,
+              (Get_32 (Item + 8) and not (2 ** 19))
+              or State_Of.Toggle * 2 ** 19);
+      Put_32 (Item + 4,
+              TD_Three_Errors or TD_Active or TD_IOC
+              or (State and TD_Low_Speed));
+      Barrier;
+      Put_32 (Slot_QH (Controller, Slot) + 4, Word_32 (Item));
+   end Poll_Interrupt;
 
    ----------------
    -- Port_Count --
@@ -559,12 +867,10 @@ package body USB_UHCI.Host is
    ---------------------
 
    procedure Set_Up_Schedule (Controller : UHCI_Controller) is
-      Interrupt_QH : constant Integer_Address :=
-                       Queues (Controller) + Interrupt_QH_Offset;
-      Control_QH   : constant Integer_Address :=
-                       Queues (Controller) + Control_QH_Offset;
-      Bulk_QH      : constant Integer_Address :=
-                       Queues (Controller) + Bulk_QH_Offset;
+      Control_QH : constant Integer_Address :=
+                     Queues (Controller) + Control_QH_Offset;
+      Bulk_QH    : constant Integer_Address :=
+                     Queues (Controller) + Bulk_QH_Offset;
    begin
       declare
          Pages : Storage_Array (1 .. Page_Size)
@@ -573,16 +879,36 @@ package body USB_UHCI.Host is
          Pages := (others => 0);
       end;
 
-      Put_32 (Interrupt_QH, Word_32 (Control_QH) or Link_Queue);
-      Put_32 (Interrupt_QH + 4, Link_Terminate);
+      for Level in Interval_Level loop
+         Put_32 (Skeleton (Controller, Level),
+                 (if Level = 0 then Word_32 (Control_QH)
+                  else Word_32 (Skeleton (Controller, Level - 1)))
+                 or Link_Queue);
+         Put_32 (Skeleton (Controller, Level) + 4, Link_Terminate);
+      end loop;
+
       Put_32 (Control_QH, Word_32 (Bulk_QH) or Link_Queue);
       Put_32 (Control_QH + 4, Link_Terminate);
       Put_32 (Bulk_QH, Link_Terminate);
       Put_32 (Bulk_QH + 4, Link_Terminate);
 
+      --  Frame F starts at the head of the largest interval that divides
+      --  it, so the head for 2 ** L frames is in every 2 ** L'th frame,
+      --  and the heads after it in it too.
+
       for Frame in 0 .. Frame_Count - 1 loop
-         Put_32 (Frame_List (Controller) + Integer_Address (Frame) * 4,
-                 Word_32 (Interrupt_QH) or Link_Queue);
+         declare
+            Level : Interval_Level := 0;
+         begin
+            while Level < Max_Level
+              and then Frame mod 2 ** Natural (Level + 1) = 0
+            loop
+               Level := Level + 1;
+            end loop;
+
+            Put_32 (Frame_List (Controller) + Integer_Address (Frame) * 4,
+                    Word_32 (Skeleton (Controller, Level)) or Link_Queue);
+         end;
       end loop;
 
       Barrier;
@@ -617,6 +943,7 @@ package body USB_UHCI.Host is
 
    begin
       Controller.Index := Index;
+      Controller.Slots := (others => <>);
       Success := False;
 
       Rose.Interfaces.Devices.Pci_Device.Client.Open
@@ -662,6 +989,92 @@ package body USB_UHCI.Host is
       when Rose.Interfaces.Objects.Invocation_Error =>
          Success := False;
    end Start;
+
+   ---------------------
+   -- Start_Interrupt --
+   ---------------------
+
+   procedure Start_Interrupt
+     (Controller      : in out UHCI_Controller;
+      Slot            : Interrupt_Slot;
+      Address         : Rose.USB.Device_Address;
+      Speed           : Rose.USB.Speed_Type;
+      Endpoint        : Rose.Words.Word_8;
+      Max_Packet_Size : Positive;
+      Interval        : Positive)
+   is
+      Level : constant Interval_Level := Level_Of (Interval);
+      Head  : constant Integer_Address := Skeleton (Controller, Level);
+      QH    : constant Integer_Address := Slot_QH (Controller, Slot);
+      Item  : constant Integer_Address := Slot_TD (Controller, Slot);
+      Size  : constant Natural :=
+                Natural'Min (Max_Packet_Size, Max_Report_Length);
+   begin
+      Controller.Slots (Slot) :=
+        (Used     => True,
+         Running  => True,
+         Interval => 2 ** Natural (Level),
+         Toggle   => 0);
+
+      Put_32 (Item, Link_Terminate);
+      Put_32 (Item + 4,
+              TD_Three_Errors or TD_Active or TD_IOC
+              or (if Speed = Low_Speed then TD_Low_Speed else 0));
+      Put_32 (Item + 8,
+              Word_32 (Size - 1) * 2 ** 21
+              or Word_32 (Endpoint and 16#0F#) * 2 ** 15
+              or Word_32 (Address) * 2 ** 8
+              or PID_In);
+      Put_32 (Item + 12, Word_32 (Slot_Data (Controller, Slot)));
+
+      --  The new queue head goes straight after the head of its interval,
+      --  in front of the others there.
+
+      Put_32 (QH + 4, Word_32 (Item));
+      Put_32 (QH, Get_32 (Head));
+      Barrier;
+      Put_32 (Head, Word_32 (QH) or Link_Queue);
+      Barrier;
+   end Start_Interrupt;
+
+   --------------------
+   -- Stop_Interrupt --
+   --------------------
+
+   procedure Stop_Interrupt
+     (Controller : in out UHCI_Controller;
+      Slot       : Interrupt_Slot)
+   is
+      QH       : constant Integer_Address := Slot_QH (Controller, Slot);
+      Previous : Integer_Address;
+      Next     : Word_32;
+   begin
+      if not Controller.Slots (Slot).Used then
+         return;
+      end if;
+
+      --  Find the queue head that links to it, from the head of its
+      --  interval, and link that to the one after it.
+
+      Previous :=
+        Skeleton (Controller, Level_Of (Controller.Slots (Slot).Interval));
+      for Step in 1 .. Max_Interrupt_Endpoints + 1 loop
+         Next := Get_32 (Previous);
+         exit when (Next and Link_Terminate) /= 0;
+         if Integer_Address (Next and not 16#F#) = QH then
+            Put_32 (Previous, Get_32 (QH));
+            exit;
+         end if;
+         Previous := Integer_Address (Next and not 16#F#);
+      end loop;
+
+      Barrier;
+      Controller.Slots (Slot) := (others => <>);
+
+      --  The controller may be reading the queue head in this frame.
+
+      Controller.Wait (2);
+   end Stop_Interrupt;
 
    ----------
    -- Wait --
