@@ -301,6 +301,8 @@ s-fileio.ads
 s-fileio.adb
 s-ficobl.ads
 a-tigeli.adb
+a-caldel.adb
+a-caldel.ads
 a-calend.adb
 a-calend.ads
 a-calfor.adb

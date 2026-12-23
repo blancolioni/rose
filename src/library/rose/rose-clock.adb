@@ -10,8 +10,10 @@ package body Rose.Clock is
    Source : Rose.Interfaces.Time.Clock.Client.Clock_Client;
    Opened : Boolean := False;
 
+   function Read_Monotonic return Rose.Words.Word_64;
    function Read_Realtime return Rose.Words.Word_64;
-   --  Realtime, for Rose.Clock_Source, which can't have a precondition.
+   --  Monotonic and Realtime, for Rose.Clock_Source, which can't have
+   --  preconditions.
 
    -------------
    -- Is_Open --
@@ -43,11 +45,21 @@ package body Rose.Clock is
       Source.Open (Clock);
       Opened := True;
 
-      --  Ada.Calendar.Clock reads the clock through the run-time system,
-      --  which has no cap of its own (#497).
+      --  Ada.Calendar.Clock and the delays read the clock through the
+      --  run-time system, which has no cap of its own (#497, #363).
 
       Rose.Clock_Source.Set (Read_Realtime'Access);
+      Rose.Clock_Source.Set_Monotonic (Read_Monotonic'Access);
    end Open;
+
+   --------------------
+   -- Read_Monotonic --
+   --------------------
+
+   function Read_Monotonic return Rose.Words.Word_64 is
+   begin
+      return Monotonic;
+   end Read_Monotonic;
 
    -------------------
    -- Read_Realtime --

@@ -1,4 +1,3 @@
-with Rose.Clock;
 with Thread_Holder;
 
 procedure Rose.Core.Hold_Threads
@@ -7,18 +6,13 @@ procedure Rose.Core.Hold_Threads
    Clock_Service : in out Rose.Interfaces.Time.Clock.Clock_Object'Class;
    Held          : in out Rose.Interfaces.Open_Hold.Open_Hold_Object'Class)
 is
+   pragma Unreferenced (Create_Signal, Timer_Service, Clock_Service);
 begin
-   --  The threads' delays read the clock through Rose.Clock.
+   --  The generated main has given Create_Endpoint and Create_Signal to
+   --  Use_Capabilities, Standard_Output to Ada.Text_IO, and the clock and
+   --  the timer to Rose.Threads, through Rose.Clock and Rose.Timer (#363).
+   --  The launch call completes once the threads are created, and then it
+   --  runs Thread_Holder.Start_Server, which never returns.
 
-   Rose.Clock.Open (Clock_Service.Clock_Cap);
-
-   --  The generated main has given Create_Endpoint to Use_Capabilities
-   --  and Standard_Output to Ada.Text_IO. The launch call completes once
-   --  the threads are created, and then it runs Thread_Holder
-   --  .Start_Server, which never returns.
-
-   Thread_Holder.Create_Server
-     (Create_Signal => Create_Signal.Cap_Cap,
-      Timer         => Timer_Service.Timer_Cap,
-      Held          => Held.Open_Hold_Cap);
+   Thread_Holder.Create_Server (Held => Held.Open_Hold_Cap);
 end Rose.Core.Hold_Threads;

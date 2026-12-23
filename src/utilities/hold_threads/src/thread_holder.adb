@@ -3,15 +3,12 @@ with Ada.Text_IO;
 
 with System.Storage_Elements;
 
-with Rose.Clock;
 with Rose.Invocation;
 with Rose.System_Calls;
 with Rose.Threads;
 with Rose.Words;
 
-with Rose.Interfaces.Caps.Cap;
 with Rose.Interfaces.Open_Hold.Client;
-with Rose.Interfaces.Time.Timer.Client;
 
 package body Thread_Holder is
 
@@ -19,7 +16,7 @@ package body Thread_Holder is
    use type Rose.Threads.Thread_Id;
    use type Rose.Words.Word_64;
 
-   Millisecond : constant Rose.Words.Word_64 := 1_000_000;
+   Millisecond : constant := 1_000_000;
 
    Stack_Size : constant := 16_384;
 
@@ -30,7 +27,6 @@ package body Thread_Holder is
    Sharer_Stack   : System.Storage_Elements.Storage_Array (1 .. Stack_Size)
      with Alignment => 16;
 
-   Timer      : Rose.Interfaces.Time.Timer.Client.Timer_Client;
    Held       : Rose.Interfaces.Open_Hold.Client.Open_Hold_Client;
    Wait_Cap   : Rose.Capabilities.Capability :=
                   Rose.Capabilities.Null_Capability;
@@ -77,16 +73,10 @@ package body Thread_Holder is
 
    procedure Put (Text : String);
 
-   function Read_Clock return Rose.Words.Word_64;
-
-   function Set_Timer
-     (Milliseconds : Rose.Words.Word;
-      Signal       : Rose.Capabilities.Capability)
-      return Rose.Capabilities.Capability;
-
    procedure Sharer (Argument : System.Address);
    --  Change X and Y with switching held, and check them, again and
-   --  again.
+   --  again, with a delay statement between, which waits through
+   --  Ada.Calendar.Delays and Rose.Threads (#363).
 
    --------------
    -- Answerer --
@@ -198,15 +188,9 @@ package body Thread_Holder is
    -- Create_Server --
    -------------------
 
-   procedure Create_Server
-     (Create_Signal : Rose.Capabilities.Capability;
-      Timer         : Rose.Capabilities.Capability;
-      Held          : Rose.Capabilities.Capability)
-   is
+   procedure Create_Server (Held : Rose.Capabilities.Capability) is
       Created : Rose.Threads.Thread_Id;
    begin
-      Rose.System_Calls.Use_Capabilities (Create_Signal => Create_Signal);
-      Rose.Interfaces.Time.Timer.Client.Open (Thread_Holder.Timer, Timer);
       Rose.Interfaces.Open_Hold.Client.Open (Thread_Holder.Held, Held);
       Wait_Cap :=
         Rose.Interfaces.Open_Hold.Client.Get_Wait_Cap (Thread_Holder.Held);
@@ -214,7 +198,6 @@ package body Thread_Holder is
         Rose.Interfaces.Open_Hold.Client.Get_Answer_Cap
           (Thread_Holder.Held);
 
-      Rose.Threads.Use_Time (Read_Clock'Access, Set_Timer'Access);
       Rose.Threads.Set_Restored_Handler (On_Restored'Access);
 
       Created := Rose.Threads.Create
@@ -269,30 +252,6 @@ package body Thread_Holder is
       Ada.Text_IO.Put_Line ("hold_threads: " & Text);
    end Put;
 
-   ----------------
-   -- Read_Clock --
-   ----------------
-
-   function Read_Clock return Rose.Words.Word_64 is
-   begin
-      return Rose.Clock.Monotonic;
-   end Read_Clock;
-
-   ---------------
-   -- Set_Timer --
-   ---------------
-
-   function Set_Timer
-     (Milliseconds : Rose.Words.Word;
-      Signal       : Rose.Capabilities.Capability)
-      return Rose.Capabilities.Capability
-   is
-      Handle : Rose.Interfaces.Caps.Cap.Cap_Object'Class :=
-                 Timer.Set_Timer (Milliseconds, Signal);
-   begin
-      return Handle.Cap_Cap;
-   end Set_Timer;
-
    ------------
    -- Sharer --
    ------------
@@ -316,7 +275,7 @@ package body Thread_Holder is
          end if;
 
          Shared_Rounds := Shared_Rounds + 1;
-         Rose.Threads.Delay_For (100 * Millisecond);
+         delay 0.1;
          Check_Progress;
       end loop;
    exception
