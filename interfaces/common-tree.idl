@@ -16,7 +16,10 @@ interface Common.Tree is
    function Entry_Kind_Of (Index : Positive) return Entry_Kind;
 
    function Find_Entry (Name : String) return Natural;
-   --  The index of the entry Name, or 0 if there is none.
+   --  The index of the entry Name, or 0 if there is none. Name matches
+   --  an entry only if it is the same text as Entry_Name gives for it,
+   --  case included, and no tree has two entries with the same name
+   --  (ADR 0042, section 1).
 
    function Get_Branch (Index : Positive) return interface Common.Tree;
    --  Fails if the entry isn't a branch.

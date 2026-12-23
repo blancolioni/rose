@@ -226,6 +226,10 @@ package body Tests.Contract is
    function Lines_Text return String;
    --  The bytes of lines.txt.
 
+   function Other_Case (Name : String) return String;
+   --  Name with the case of each ASCII letter changed. Every name in the
+   --  tree has a letter, so the result is never Name.
+
    function Matches
      (Item   : Content;
       Offset : Natural;
@@ -587,6 +591,7 @@ package body Tests.Contract is
       for I in Names'Range loop
          if Item.Entry_Name (I) /= Names (I).all
            or else Item.Find_Entry (Names (I).all) /= I
+           or else Item.Find_Entry (Other_Case (Names (I).all)) /= 0
          then
             return False;
          end if;
@@ -889,6 +894,24 @@ package body Tests.Contract is
       Noise_Next := Noise_Next + 1;
       Byte := Stream_Element (Noise_State and 16#FF#);
    end Next_Noise;
+
+   ----------------
+   -- Other_Case --
+   ----------------
+
+   function Other_Case (Name : String) return String is
+      Result : String := Name;
+      Shift  : constant := Character'Pos ('a') - Character'Pos ('A');
+   begin
+      for Ch of Result loop
+         if Ch in 'a' .. 'z' then
+            Ch := Character'Val (Character'Pos (Ch) - Shift);
+         elsif Ch in 'A' .. 'Z' then
+            Ch := Character'Val (Character'Pos (Ch) + Shift);
+         end if;
+      end loop;
+      return Result;
+   end Other_Case;
 
    ---------
    -- Run --

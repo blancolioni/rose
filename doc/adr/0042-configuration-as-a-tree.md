@@ -3,6 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-11-22
 - **Related:** #729 (this decision), #730 (the base interfaces), #731 (a configuration server), #732 (the `Rose.Configuration` library), [ADR 0010](0010-resources.md) (resources, `Releasable_Reader`), [ADR 0022](0022-display-server.md) (the display server), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0031](0031-updating-an-installation.md) (the interfaces freeze with 0.4.0), [ADR 0034](0034-interface-packages.md) (interface packages), [ADR 0035](0035-system-directory-and-special-files.md) (special files), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0040](0040-package-state.md) (package state), [ADR 0051](0051-display-configuration.md) (display configuration, which replaces the display's `launch/` example), #933 (interfaces before the 0.4.0 tag)
+- **Amended by:** #2029, where `Find_Entry` matches names exactly, case included, in every tree (section 1)
 
 ## Context
 
@@ -43,6 +44,7 @@ end Common.Tree;
 - **`Readable` is in `Streams`,** beside `Reader` and `Seekable`, because what it does is open readers.
 - **`Tree` is in `Common`,** because interfaces of more than one group descend from it: `Files.Directory`, and the configuration server's interface (#731). That is ADR 0034's rule for `Common`.
 - **`Find_Entry` is in the base,** because looking up each element of a path by name is the main thing configuration does. It returns 0 for a name that isn't there.
+- **Names match exactly.** Amended by #2029. `Find_Entry (Name)` finds an entry only if `Name` is the same text as `Entry_Name` gives for it, case included, and a tree never has two entries with the same name. That is part of the contract, not each server's choice, so code that compares names as text, such as the run-time system's (ADR 0056), is right for every tree. Matching names regardless of case was rejected: the folding rule would have to stay fixed for as long as stored directories last, every comparison of names would have to fold too, and an archive holding `Makefile` and `makefile` couldn't be served as it is. A program that helps a person type names, such as petal's completion (#2030), can ignore case, since nothing stored depends on its rule.
 - **`Other` is an entry that a `Tree` can't give,** such as a special file in a directory, or a cap in a configuration. Code that only knows `Tree` walks branches and leaves and skips the rest. A descendant interface says what its other entries are.
 - **Getters fail by raising:** `Get_Branch` on a leaf, `Get_Leaf` on a branch, and either on an index past the end.
 

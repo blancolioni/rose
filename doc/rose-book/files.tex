@@ -491,7 +491,7 @@ A move needs an operation that hands the entry over, which \code{Files.Writable\
 \item \textbf{\code{Delete\_Tree} isn't atomic.}
 If a delete fails part way, what was already deleted stays deleted, and the exception comes from where it failed.
 \item \textbf{\code{Size} of a directory or a special file raises \code{Use\_Error},} and so does \code{Modification\_Time} of a file served without a clock, whose time is 0 (\adr{0053}).
-\item \textbf{Names are case sensitive,} and the name functions (\code{Simple\_Name}, \code{Containing\_Directory}, \code{Compose}, \code{Hierarchical\_File\_Names}) work on the text only.
+\item \textbf{Names are case sensitive} in every directory, whoever serves it: a name finds an entry only if it is the same text (\adr{0042}). The name functions (\code{Simple\_Name}, \code{Containing\_Directory}, \code{Compose}, \code{Hierarchical\_File\_Names}) work on the text only.
 A full name starts with \code{//}, and a \code{//name} alone is a root, which has no containing directory.
 \item \textbf{\code{Form} strings are ignored,} and \code{Ada.Directories.Information} isn't there.
 \end{itemize}

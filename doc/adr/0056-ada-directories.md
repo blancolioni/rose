@@ -57,7 +57,7 @@ Rights are tested by the type of the cap that the run-time system holds, with a 
 | `Rename` | `Writable_Directory` | section 5 |
 | `Copy_File` | read the source; `Fixed_Directory` to replace a target, `Writable_Directory` to create one | `Open_Reader`; `Get_Writable_File` or `Create_File`; `New_Version`, `Rewrite`, copy, commit |
 | `Simple_Name`, `Containing_Directory`, `Extension`, `Base_Name`, `Compose`, `Ada.Directories.Hierarchical_File_Names` | nothing | name arithmetic, section 7 |
-| `Name_Case_Equivalence` | nothing | `Case_Sensitive`, as entry names are |
+| `Name_Case_Equivalence` | nothing | `Case_Sensitive`, since every tree matches names exactly (ADR 0042, section 1) |
 
 - **Each change is one directory operation,** and so one transaction of that directory's server, except `Create_Path`, `Delete_Tree` and `Copy_File`, which are several.
 - **`Copy_File` commits once,** when the copy is complete, as `Text_IO`'s `Close` does (ADR 0045, section 5). If the copy fails, the target is left as it was. A new target is created first with `Create_File`, so a failed copy can leave it empty, as ADR 0045 says for `Create` (ADR 0027).

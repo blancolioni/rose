@@ -58,7 +58,7 @@ An `in Directory` or `in Writable_Directory` argument is resolved as a path, not
 
 ### 6. Names
 
-- **Authorities are the table's names,** compared as entry names are, so they are case-sensitive.
+- **Authorities are the table's names,** compared exactly, as entry names are (ADR 0042, section 1), so they are case-sensitive.
 - **A name with a space in it is quoted,** as petal already quotes words. Percent-encoding isn't used, since petal never takes a path from anywhere that needs it.
 - **Schemes are for later.** `scheme://authority/path` is the general form of a URI. When Rose has a use for one, such as network names, a scheme would name a cap that petal holds and that resolves the rest, as a table name names a directory cap. Nothing in this ADR depends on it.
 
