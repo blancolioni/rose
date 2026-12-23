@@ -1,0 +1,296 @@
+# 77. Installing packages: florist, and a package for each program outside the base system
+
+- **Status:** Accepted
+- **Date:** 2026-12-23
+- **Related:** #655 (the console launches trellis), #1498 (the uninstaller), #1941 (text-only installs), #1853 (TLS), #1860 (ECDSA verification), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands and the registry), [ADR 0014](0014-banks.md) (banks), [ADR 0021](0021-privilege.md) (privilege and `sudo`), [ADR 0029](0029-installed-capabilities.md) (installed capabilities), [ADR 0031](0031-updating-an-installation.md) (updating an installation), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (configuration), [ADR 0050](0050-the-library-directory.md) (the library directory), [ADR 0057](0057-urls-name-things-to-read.md) (URLs), [ADR 0060](0060-package-caches.md) (package caches), [ADR 0062](0062-library-roles.md) (library roles), [ADR 0065](0065-trellis-scripts-in-haskell.md) (trellis scripts in Haskell), [ADR 0069](0069-the-x86-64-target.md) (the x86_64 target), [ADR 0071](0071-tls-1-3.md) (TLS 1.3), [ADR 0074](0074-zip-archives-as-a-file-kind.md) (zip archives), [ADR 0076](0076-what-leaves-the-core-repository.md) (what leaves the core repository)
+
+## Context
+
+Everything on a Rose system arrives on the install media. The install list (`src/servers/restore/install.list`) names each program and each library file, init installs them on the install boot, and the update boot installs them again (ADR 0031). Nothing can be added to a running system afterwards, and nothing is removed.
+
+That has two costs.
+
+- **Adding a program edits the core.** Leander is a submodule pinned to a commit. Its command is a line in the install list, and its library is 22 more lines, each a file that the Makefile copies from the submodule. A new Leander release is a core PR. ADR 0076 found the same for every program added since September, and made "installs without editing the core" a criterion for leaving the repository (section 4, criterion 4), with its own ADR to follow (step 3). This is that ADR.
+- **A user can't install anything.** There is no way to get a program onto a running system, not even into one's own home, without rebuilding the install media.
+
+### What exists today
+
+- **Exec installs a program from a stream** and returns its launch cap: `Processes.Exec.Install (Executable, Name, Install_Caps)`. `Exec.Update` installs a new version under the same name and retires the old one, whose processes keep running it (ADR 0031, section 4).
+- **The command registry maps names to launch caps.** `Commands.Map` adds and removes entries. Petal holds `Commands.Lookup` alone, through the `Commands.Find_Command` role, and finds each command by name.
+- **Only init and the update boot hold `Exec` and `Commands.Map`.** Init gives them up when the install is done. ADR 0031 gives `restore-install` a way to reach them again on the update boot, and nothing else has one.
+- **The library is written only at install.** Each directory is a directory process that the installer launches, each file is made read-only, and the installer keeps no cap to it afterwards (ADR 0050, section 2). An update can't add to it (ADR 0050, section 6), because nothing holds the writable `system` (ADR 0035's open question).
+- **The registry already knows packages.** An IDL `package` declaration gives a name, a version, a licence and authors, which the IDL compiler copies into each command's metadata. Petal treats packages like Ada `use` clauses, so a command can be run by its qualified name (ADR 0002, section 3).
+- **A package has places to keep things:** its directory in the library (`library/<package>`, ADR 0050 and ADR 0062), each user's state for it (`home/package-state/<package>`, ADR 0040), and its cache (ADR 0060).
+- **A zip archive is a directory.** The zip command serves its tree, complete and read-only (ADR 0074).
+- **`http://` URLs can be read** (ADR 0057). `https://` waits for TLS (ADR 0071, #1853), and ECDSA verification is one of its primitives (#1860).
+- **Leander's library is used by the display.** Trellis's layouts are Haskell scripts (ADR 0065), compiled against `Trellis.hs` and `Trellis/Host.hs`, which are installed in Leander's library directory, `library/language-leander`, beside the Prelude.
+- **Trellis is a command, wired at install.** The install list saves it as a command with the flag `provides_display_server`, and the installer gives its launch cap to the console on the surface, which launches it (#655). A text-only install leaves it out, and the update boot tells a text-only system by trellis's absence from the registry (#1941).
+
+### What is particular to Rose
+
+On Unix, installing needs root because programs go into shared directories that every user's search path reads, and a program runs with all of its user's authority. Neither is true on Rose. A program can reach only what it is given. Installing it gives it nothing: its signature lists every cap it can be given (ADR 0002), and its installed caps can only be lookup-only (ADR 0029, section 4). Installing a program for oneself therefore puts no one else at risk, and needs no privilege. Only changing what every user sees does.
+
+## Decision
+
+### 1. A package is a signed zip archive
+
+A package is one file, a zip archive (ADR 0074), with this tree:
+
+```
+manifest              what the package is and what it installs
+bin/<command>         each command's executable
+library/...           the package's files, which become library/<package>
+signature             a signature of the manifest
+```
+
+- **The manifest** is a text file of records (ADR 0047). It gives the package's name, as in its IDL `package` declaration (`Language.Leander`); its version (section 9); its state version (section 9); the Rose series that it was built for, the interface level of that series it needs, and the target (`i686` or `x86_64`, ADR 0069); each command, with its executable's path and the SHA-256 of the executable; the SHA-256 of each library file; and the packages that it needs, each with its major and the lowest version that it needs (section 9).
+- **The signature signs the manifest,** and the manifest gives the hash of every other entry, so one signature covers the whole package. It is ECDSA P-256 with SHA-256, so it uses the verifier that TLS needs anyway (#1860) and nothing more.
+- **The archive is kept, not unpacked.** The package's library directory is the archive's `library` tree, which the zip command serves read-only (ADR 0074, section 3). An update is a new archive, and an uninstall deletes one file. A packager stores files that are read often, such as Leander's `.skix` images, rather than deflating them.
+- **What a package can contain, for now:** commands and library files. A persistent process, a server that is started at install, a driver, or an interface of the package's own is not something that a package can install yet (section 11). A command that a persistent process of the base system launches, as the console launches trellis, is still a command (section 8).
+
+### 2. A persistent `packages` server holds the right to install
+
+A new persistent process, `packages`, holds what installing needs, and nothing else holds it after the install:
+
+- `Processes.Exec`, to install and retire programs;
+- the right to link entries into `library`, which answers ADR 0035's open question for `library` (and not for the rest of `system`);
+- a writable directory of its own, `system/packages`, where it keeps the archives of the packages installed for everyone. Every user can read it through `//system/packages`, so anyone can see what is installed.
+
+It serves two kinds of object:
+
+- **The system's packages** (`Packages.System_Packages`): install, update and remove a package for every user. This is a categorised role, `Category => "packages"`, so it is reached only through the rights broker and `sudo` (ADR 0021). Like every privileged role, it is served by the broker as a proxy, which is revoked when the command ends.
+- **A user's packages** (`Packages.User_Packages`): install, update and remove a package for one user. Each user has one, created by `packages` the first time the user signs in, and login gives it to the user's petal, as it gives `Rights`. It is a public role, since all it can change is what that user sees.
+
+Both answer `Commands.Lookup`, and each user's object looks a name up in three places, in this order:
+
+1. the base system's registry, which init and the update boot fill, as now;
+2. the system's packages;
+3. the user's own packages.
+
+**Login gives petal the user's `Packages.User_Packages`** as its `Commands.Find_Command`, in place of the registry. Petal finds commands as it does now, through one cap, and knows nothing about packages.
+
+**A command name is never taken over by a later layer.** A user's package can't hide a system command, and a system package can't hide a base one, since a user typing `date` under `sudo` must get the `date` that they think they are getting. A command whose name is already visible from an earlier layer is installed, with the warning that ADR 0002 already gives, and is run by its qualified name, such as `language.leander.leander`. **The one exception is the same package and major, from the same publisher:** a user who installs their own copy of a major that the system has, signed by the key that signed the system's copy, gets their own copy's commands, newer or older, because it is the same package and the user chose the version (section 10).
+
+**Exec's names come from `packages`.** Exec names each installed program, and two users can have two versions of one package installed, and one layer can have two majors (section 9). `packages` gives exec a name that includes the layer, the package, the major and the version, so that exec's names never collide.
+
+### 3. Installing for oneself needs no privilege
+
+`florist install leander` installs Leander for the user who runs it.
+
+- **It is charged to the user.** Each user's object holds a sub-bank of the user's bank, which the user server gives it (ADR 0014), and exec reserves the user's executables from it, so a user's packages use the user's storage, and a limit on the user's bank limits them too.
+- **The archive is kept in the user's home,** in `home/packages`. The user can see it, back it up and delete it. Deleting it by hand removes the package's library files. `florist` notices this and offers to remove the package.
+- **The package's library is the user's.** Petal binds a library role (ADR 0062) and `Package_Library` for a user's package to that archive's `library` tree. It asks the user's `Packages.User_Packages` for the package's library directory, and that object answers from the user's packages, then from the system's library.
+- **It gives the package nothing.** The package's commands get what their signatures say, bound as for any command. A categorised role is asked of the rights broker, which decides by the user's policy and doesn't trust the command's metadata (ADR 0021, section 3). So a package that a user installs can do no more than its user could do by running the same code.
+- **Nothing that the user installs is seen by anyone else.** Another user's lookup never reaches it.
+
+### 4. Installing for everyone needs `Package_Admin`
+
+`sudo packages florist install leander` installs Leander for every user.
+
+- **`florist` takes `Packages.System_Packages` as an optional role** (ADR 0021, section 1). Plain `florist` gets the null cap for it and works on the user's own packages. Under `sudo packages`, it gets the system's packages and works on those.
+- **The archive goes in `system/packages`,** and `packages` links its `library` tree into `library` as `library/<package>-<major>` (section 9), so it is in `//library` for every user.
+- **It is charged to `packages`'s own bank,** which init creates under the root bank with a limit set at install.
+
+### 5. Installing checks before it changes anything
+
+`packages` does the checking itself, because `florist` runs as the user and isn't trusted with the system's packages.
+
+1. **Verify.** The signature must be made by a key that the layer trusts (section 7), and every entry's hash must match the manifest. An unsigned package, or one signed by a key that isn't trusted, is refused for the system. For the user's own packages it is a question, which `florist` asks, and the answer is recorded with the package.
+2. **Check the series.** Within a series, interfaces only grow (ADR 0031, section 2), so a package built for 0.6.0 runs on any 0.6.N where N is at least the release whose interface level the manifest gives. A package built for another series is refused.
+3. **Check what it needs.** Each package in its manifest must be installed, in the major that it names and at least the lowest version, in the same layer or an earlier one. `florist` offers to install what is missing, in the same step, with the newest version of that major (section 9). A version that the sources don't have is refused (section 10).
+4. **Show the signatures.** `florist` lists each command with the roles and arguments in its signature, and the categories of any categorised roles, before installing: a command's signature is what it can reach (ADR 0002). Installed arguments (ADR 0029) are shown with what they will be bound to. The user confirms, as every install asks first.
+5. **Install the executables** with `Exec.Install`, and resolve each installed argument from the package's own tree or another package's exports (ADR 0029, section 5). Nothing can find them yet.
+6. **Make it visible in one step.** `packages` adds the package's record to the layer's table, which is when lookups first find its commands and its library. For the system, it then links `library/<package>-<major>`. When an install brings its dependencies with it, they are all added in the same step.
+
+A restore in the middle of an install comes back to a `packages` whose table either has the package or doesn't. The executables of an install that never finished are retired on `Restored`.
+
+### 6. Updating and removing
+
+- **`florist update leander`** asks the package's source for the newest version of each installed major (section 9). If it is newer than the installed version, it installs it as in section 5 with `Exec.Update`, so the old version is retired and its running processes finish with the old code (ADR 0031, section 4). The table then names the new archive, and the old archive is deleted once nothing has its library tree open.
+- **A new major is never an update.** `florist update` says that one exists, and `florist install leander@2` installs it beside the old major, which stays until it is removed (section 10). The short name `leander` moves to the new major.
+- **`florist update`,** with no name, does the same for each package in the layer. An update within a major can't break a dependent (section 9), so it needs no check of what depends on it. It skips a major that is held, and replaces a withdrawn version (section 9).
+- **A package's state is kept across updates.** `home/package-state/<package>-<major>` belongs to the major, not to a version (ADR 0040, amended in section 9). Its format has a state version of its own (section 9).
+- **`florist remove leander`** removes the package's record from the table, retires its executables, unlinks its library directory, and deletes its archive. With two majors installed, it names one: `florist remove leander@1`. It is refused while a package that needs that major is installed in the same layer, and `florist` names what needs it. A package in a later layer, another user's, doesn't stop it (section 10).
+- **Removing a package for everyone leaves each user's state.** `packages` holds no cap to anyone's home, so it couldn't remove it if it tried. ADR 0040, section 7, is amended: each user removes their own state, with `florist forget leander@1`, which deletes `home/package-state/language-leander-1`. That is a step that the user takes, and not one that an administrator can take for them.
+
+### 7. Sources
+
+A *source* is a place that packages come from: an `http` URL with an index file beside the archives (ADR 0057), and the key that signs them.
+
+- **The index is a text file of records,** one for each version of each package: its name, version, series, the archive's path below the source, the archive's SHA-256, and whether the version is withdrawn, with a reason and the version that replaces it (section 9). It is signed by the source's key, in `index.signature`.
+- **The keys are data.** A source's key is part of the source's entry, and the system's sources are installed configuration of the florist package (ADR 0042, section 5): its defaults hold the Rose project's source, `rose`, which serves the packages built from Rose's own releases. A user adds sources for their own packages in their settings (ADR 0042, section 7). The system's sources are changed under `sudo packages`.
+- **Signatures, not the transport, make a download safe.** Every archive is checked against its signed index and its own signature, so `http` is enough, and `florist` doesn't wait for TLS. When TLS is done, `https` sources work too, without any change here.
+- **`florist install leander`** searches each source in order and installs the newest version of the newest major for the running series and target. `florist install leander@1` names a major. `florist install rose:leander` names the source. `florist install //home/leander-1.5.0.zip` installs a file that the user already has.
+- **Downloads go in `florist`'s cache** (ADR 0060), and are handed to `packages` as a `Files.File`.
+
+### 8. The install media installs packages
+
+The build makes each package outside the base system as an archive, and the install media carries them in `/rose/install/packages`.
+
+- **The install list gains the category `package`,** with the action `install`. Init gives each archive to `packages` for the system layer, after the base commands are installed. The package's own install-list lines, its commands and each of its library files, go.
+- **The base system never needs a package.** A base command doesn't declare a package's library role, link against a package or launch a package's command by a cap that it was given at install. `make check-install-list` refuses one that does. The base system then installs, restores and updates without any package, and a package can always be removed.
+- **Trellis is a package,** which needs Leander. Its package holds the `trellis` command, and its own Haskell modules, `Trellis.hs` and `Trellis/Host.hs`, in its own library directory, not in Leander's. It declares both `Language.Leander_Library`, for the major of Leander that it was built against, and its own library role, so that its scripts are compiled against both (ADR 0062, section 2). Its command leaves `Rose.Core`, the base package, for a package of its own, so its qualified name changes, and `trellis` doesn't.
+- **The console finds the display server by name,** not by a launch cap that the installer gives it (#655). The console on the surface asks the system's layers, the base registry and then the system's packages, for `trellis` each time it starts one. A system without the trellis package is text-only, so the install's `text-only` choice is the choice not to install it, and the update boot tells a text-only system by the package's absence (#1941). The display can be installed later, with `sudo packages florist install trellis`, and its fixes reach a system with `florist update`, without an update boot.
+- **Test installs install the packages that the tests need.** `run_self_tests` declares Leander's library role. It is a test program, not part of the base system, and a test install has the packages. Without one, it is given the null directory (ADR 0062, section 3), and the tests that need it fail and say why.
+- **The update boot updates the system's packages** from the media, the way `florist update` does, but only to a newer version of an installed major, or by adding a new major beside the old one: it never replaces a newer version that `florist` installed (section 10). It leaves each user's packages alone. Like `exec` and the registry, `packages` is reached on the update boot by its interface's endpoint (ADR 0031, section 4).
+- **This is how Leander gets out of the core.** Leander's repository builds `language-leander-<version>.zip` against the SDK (ADR 0076, step 4), and its releases publish it to the `rose` source. The core's Makefile pins a release of the archive and copies it to the media, not the source.
+
+### 9. Versions
+
+A package's version says what changed in what the package promises. The promise is:
+
+- the signature of each command: its name, its arguments, their types and modes, and its roles;
+- the files of its library, by path, which the programs of other packages may read (a Haskell module, a Scheme library);
+- its exports (ADR 0029, section 5);
+- the format of its state, which the user keeps across updates (ADR 0040).
+
+**A version is MAJOR.MINOR.PATCH,** with an optional `-rcN` for a release candidate, as Rose's own releases have.
+
+| Change | What it may do |
+|---|---|
+| PATCH | Nothing to the promise. Fixes only. |
+| MINOR | Add to the promise: new commands, new arguments with defaults, new library files, new exports. Nothing is removed, renamed or changed in type. |
+| MAJOR | Anything. |
+
+- **Below 1.0.0, MINOR is the major.** `0.4.x` to `0.5.0` may change anything, and `0.4.1` to `0.4.2` only fixes. This is the rule that Rose's own series follow (ADR 0031, section 2). In what follows, a package's *major* is its first number, or `0.MINOR` below 1.0.0.
+- **The rule is checked where it can be.** `make-package` compares a package with its previous release in the same major, as `check-interface-positions` does for interfaces: the commands' signatures, from their metadata, and the library's paths and exports. A PATCH or MINOR release that removes or changes one is refused. What a library file means can't be checked, and is the packager's promise.
+- **A release candidate is installed only when it is named,** `florist install leander@1.6.0-rc1`, or when a source's settings say to offer them. It comes before its release: `1.6.0-rc1` < `1.6.0`.
+- **A version names one archive.** A package's name, version and key name exactly one manifest. A source never publishes other bytes under a version that it has published, and `florist` refuses an index whose hash for an installed version differs from the installed archive's.
+- **A package's version is its own,** and says nothing about the Rose series. A release can have an archive for each series and target that it supports. The index lists each, and `florist` takes the one for the running series and target.
+
+**Each major is a package of its own in a layer.** Leander 1 and Leander 2 are two entries in a layer's table, and both can be installed, as Go treats a module's version 2 as another module. The major is part of every name through which two versions could meet:
+
+- **The library directory** is `library/<package>-<major>`: `library/language-leander-1`. ADR 0062 is amended: a library role names a major as well as a package, and it is the major that the command was built against, which idle writes into the command's metadata beside the package. A command built against Leander 1 reads Leander 1's modules, whichever majors are installed.
+- **The state directory** is `home/package-state/<package>-<major>` (ADR 0040 is amended). Two majors never share state, so a user can run both.
+- **The cache** (ADR 0060) and **exports** (ADR 0029) are a major's own too.
+- **Commands:** the newest installed major gets the short name, `leander`. An older major is run as `leander@1`, or by its qualified name.
+- **Exec's names** include the major, with the layer and the version (section 2).
+
+**A new major can take the previous major's state.** A package that wants it declares the role `Files.Previous_Package_State : Files.Directory`. Petal binds it to the state directory of the newest older major that the user has, read-only, or to the null directory, so the new major's first run can convert what it finds. The old state is left as it was, for the old major and for going back.
+
+**A dependency names a major and a lowest version.** `Language.Leander 1.4` in a manifest means major 1, at least 1.4.0. There are no exact pins, no upper bounds and no other ranges. A package that needs one patch, not a later one, is a package that broke the rule above.
+
+**Choosing versions needs no search.** Within a major, a MINOR or PATCH release only adds, so the newest installed version of a major satisfies every dependent that names that major with a lowest version at or below it. `florist` takes, for each major that something needs, the highest of the lowest versions, and installs the newest published version of that major. It is never older than that highest minimum, and always fits. This is Go's minimal version selection, with one difference: Go builds with the highest minimum itself, for builds that can be repeated, while `florist` installs the newest release in the major, because an installed system is meant to get fixes, and the promise above is what makes that safe.
+
+**The state version is separate.** A manifest gives the version of its state's format, a number that only goes up within a major, and may go up in any release. A program converts older state when it first runs, and refuses state with a newer state version than its own, saying which version of the package wrote it, so an older version never misreads newer state.
+
+**Going back is deliberate.** `florist install leander@1.4.0` installs an older version in its major, with a warning, and is refused for a user whose state for that major is newer than 1.4.0's state version, until they `florist forget leander@1` or keep a copy. For the system, `packages` can't see users' state, and the program's own refusal protects it.
+
+**A publisher can withdraw a release.** `make-package` can't check what a file or a command means, so a release can keep every signature and still break the packages that depend on it. The publisher then marks the version as withdrawn in its signed index (section 7), with a reason and, once there is one, the version that fixes it.
+
+- **`florist` never chooses a withdrawn version** for an install or an update. In choosing versions (above), the newest version of a major is the newest that isn't withdrawn, and a dependent whose lowest version is withdrawn is met by the next version up that isn't.
+- **Where a withdrawn version is installed,** `florist` says so, with the reason, and `florist update` replaces it with the newest version that isn't withdrawn, even an older one, as long as every dependent's lowest version still allows it. For a user whose state the withdrawn version has already converted, the older version refuses that state (above), and the user waits for the fixed version, which `florist` says.
+- **Withdrawing deletes nothing.** The archive stays published, so a system that has it can still be checked against the index, and a hold (below) can keep it.
+- **It is the only change to a published version.** A version names one archive, and its record never changes otherwise.
+
+**A hold keeps a package where it is.** `florist hold leander@1.5.1` keeps Leander's major 1 at 1.5.1 in the user's own layer, and `sudo packages florist hold leander@1.5.1` does it in the system's. `florist update` skips a held major and says so, and `florist unhold leander@1` ends the hold.
+
+- **A hold is a decision by the person who saw the problem,** about their own layer. It is never written into a manifest, so it never holds anyone else back.
+- **A hold can keep a withdrawn version.** `florist` still says that it is withdrawn.
+- **The update boot keeps the system's holds,** as `florist update` does.
+
+### 10. Conflicts
+
+**A diamond doesn't conflict.** If A needs C 1 and B needs C 2, both majors of C are installed, and A and B each get the one that they name. Nothing in Rose makes the two meet:
+
+- each program is linked on its own, so no two programs share C's code;
+- a dependency reached through an installed argument is bound at install to one exact version, which exec keeps while anything uses it (ADR 0029, section 6);
+- library roles, state, caches and exports are named with their major (section 9);
+- within a major, choosing versions can't fail (section 9).
+
+Most package managers keep one version of each package and search for a set of versions that every range accepts, which is NP-complete in general. With arbitrary ranges, a diamond whose ends disagree can only fail, however clearly it is reported. Keeping every version apart, as Nix does, removes the conflict, but makes every version a separate install and leaves shared state to the program. This design takes the middle way: apart by major, where the promise allows changes, and one version within a major, where it doesn't.
+
+What is left, and what happens:
+
+- **A version that the sources don't have.** A lowest version higher than any published one, or one with no archive for the running series or target, is refused before anything changes, naming the package, the version and what needs it.
+- **Two versions that must meet.** That happens only where a package serves something that other packages use: an interface of its own, or a persistent process (section 11). There are none yet. When there are, the decision that allows them says how two majors of a server meet, and until then, it is a refusal that names both dependents.
+- **A system change leaves a user's package without its dependency.** An update within a major never does this, by the promise. Removing a major for the system can, and it never fails because of a user's package: one user can't stop an administrator, and `packages` doesn't tell an administrator what users have installed for themselves. The user's table marks the dependent as unmet, and the user's next `florist` says so, with two ways out: update the dependent, or install the major that it needs for themselves, which sits beside the system's.
+- **A user wants another version of a system package's major.** A user's own copy of a package's major is visible to that user instead of the system's (section 2), newer or older, if the same key signed it. That is how a user tries a release candidate, or keeps an older version, without changing anything for anyone else. Another major isn't a conflict at all: it is installed beside the system's.
+- **Two publishers use one name.** A package is its name and its key. An update must be signed by the key that signed the installed version, and a package with the same name and another key is a different package: it is refused, naming both keys, in the layer that has the first and in the user layer above a system copy. Changing publisher is a remove and an install. A publisher that changes its key signs the new key with the old one, in the manifest of the first release with the new key, and `florist` accepts it as the same publisher.
+- **Two packages have a command with the same name.** In one layer, the first installed keeps the short name, and the other is run by its qualified name, with ADR 0002's warning. When the first is removed, the short name goes to the other, and `florist` says so. Across layers, section 2's order decides. Two majors of one package aren't two packages: the newest major has the short name (section 9).
+- **Majors that nothing needs.** Installing a new major leaves the old one, since a dependent or a user's state may still need it. `florist list` shows which majors no package in the layer needs, and `florist remove leander@1` removes one. Removing a major is refused while a package in the same layer needs it.
+- **The install media has a different version.** The update boot installs a version from the media only when it is newer than the installed version of its major. A new major on the media is installed beside the old one, and nothing is removed. It never goes back to an older version, and so never breaks a dependent. It skips a held major, and never installs a withdrawn version.
+- **A hold below what a dependent needs.** Installing or updating a package that needs a later version of a held major is refused, naming the hold, and the user decides which to give up.
+
+### 11. Not yet
+
+- **Persistent processes and drivers.** A package that starts a server needs install-time wiring and a place in the update boot's order of replacement (ADR 0031, section 5), and a driver needs device caps. These come after the commands work, in their own decision.
+- **A package's own interfaces.** A package that declares an interface needs endpoint ids that don't collide with the core's or another package's. For now a package uses the SDK's interfaces only (ADR 0076, section 2).
+- **Libraries within a language.** If Leander grows Haskell libraries that programs combine into one compiled program, those libraries share types and instances, so a program needs one version of each, a solver to find them, and ranges to guide it, as Cabal has. That would be a package manager for Leander, working inside a `florist` package's library and state. It is not `florist`'s business, and this decision doesn't make it.
+
+## Example: Leander
+
+```
+$ florist install leander
+language.leander 1.5.0, from rose
+  leander    Standard_Input, Standard_Output, Standard_Error, Console,
+             Package_State (home/package-state/language-leander-1),
+             Package_Library (library/language-leander-1)
+signed by rose (key 3f9a...c2); built for 0.6.0
+install for you? [y/N] y
+installed language.leander 1.5.0
+$ leander --version
+leander (Language.Leander) 1.5.0
+$ sudo packages florist update
+language.leander: 1.4.0 → 1.5.0
+update for everyone? [y/N] y
+updated language.leander to 1.5.0
+```
+
+## Consequences
+
+- A program outside the base system can be released, installed and updated without a core PR. ADR 0076's criterion 4 can be met.
+- Installing for oneself is ordinary and safe, as it can't be on a system where a program has its user's authority. Privilege is needed only to change what every user sees.
+- The install list gets shorter. A package's files are in its archive, not in the core's install list and Makefile.
+- A package is one file wherever it is installed, which makes uninstalling and backing up simple. Reading the library goes through the zip command, which costs a little more than reading a file; stored entries keep it small.
+- `packages` is one more persistent process that must be replaceable (ADR 0032), with its tables as its state.
+- `Exec` needs two additions: installing into a bank that the caller gives, and retiring a program by name without a new version. The user server needs a bank for the user's packages.
+- Petal's `Commands.Find_Command` comes from `packages`, not the registry, so every command lookup goes through one more process. The base layer is looked up first, so the common case adds one call.
+- What a user installs uses their storage, and a user with a bank limit can't fill the system with packages.
+- The display becomes optional software: a text-only system is one without the trellis package, the display can be added after the install, and trellis can be updated without an update boot.
+- A package's version is a promise that `make-package` checks, as Rose's interfaces are. A packager who wants to break it has to say so with a new major version, and a user's `florist update` never takes a new major without being asked.
+- A diamond of dependencies never conflicts, and choosing versions needs no solver: majors sit side by side, and within a major the newest version fits every dependent. The price is that a layer can hold several majors of a package, each with its own library directory and each user's own state, until someone removes the ones that nothing needs.
+- Two majors of one package never share state, so a user can run both. A package that wants its users' state to follow it to a new major has to import it (`Previous_Package_State`), and the old major's state is kept until the user forgets it.
+- A release that breaks its dependents is fixed where the problem is known: its publisher withdraws it, once, for everyone, and a user who meets it holds the package in their own layer. No manifest is edited after it is published, and no dependent has to guess in advance which versions will break it.
+- ADR 0040 is amended twice, for state for each major and for uninstalling (its section 7), ADR 0062 once, for a library role that names a major, and ADR 0050 once, since `packages` can now add to `library` after the install (its section 6).
+
+## Alternatives considered
+
+- **Unpack each package into `library`.** This is how the install media works today. It makes uninstalling a walk of the tree, leaves a half-unpacked package after a failure, and gives a user's own install no place to unpack to that the user can't change underneath the program anyway. The archive is already a directory (ADR 0074).
+- **Installing needs privilege, as on Unix.** Rejected: on Rose an installed program has no authority from being installed, so there is nothing for the privilege to protect, except what other users see. Asking for it anyway would teach users to elevate for things that don't need it.
+- **The user's packages first in the lookup, as a search path.** Rejected: a user's own `date` would then be the one that `sudo time date` runs. Names in earlier layers win, with the one exception of the same package from the same publisher.
+- **One version of each package, and a solver** (apt, pip, Cargo within a major, Dart's pub with PubGrub). Rejected: with arbitrary ranges, finding a set of versions that every range accepts is NP-complete (the EDOS project's result, and Russ Cox's "Version SAT"), and a diamond whose ends disagree can only fail. The best of these, PubGrub, explains the failure well, but it is still a failure. Section 9's promise makes the search unnecessary within a major, and majors side by side remove the failure.
+- **Every version apart** (Nix and Guix, npm's nested copies). Every dependent is bound to the exact version that it was built with, so nothing conflicts. Rose's installed arguments already work this way (ADR 0029, section 6). Taken for majors and not for every version: a fix in a library within a major should reach every dependent without reinstalling each, which only works if the dependents share the newest version. Nix also leaves state to the program, which is the one place where two versions really do meet.
+- **Majors as separate packages, with minimal version selection** (Go modules, and Cargo across majors). This is what section 9 takes, with one change: `florist` installs the newest version in a major, not the highest minimum, because an installed system should get fixes, and Go's reason for the minimum, builds that repeat, is about building and not about installing.
+- **Several versions visible within a major.** Rejected: every command name and every library path would need a full version in it, and versions within a major don't differ in what they promise. A user who needs another version of a major than the system's installs it for themselves (section 10).
+- **Version ranges with upper bounds, as Cabal has** (Haskell's Package Versioning Policy). Rejected. Cabal needs one version of each library in a build plan, because types and instances cross package boundaries, so it needs a solver, and ranges to guide it. An upper bound is a prediction, made when a package is released, about versions that don't exist yet, and the Haskell world's experience is that the prediction is usually too cautious. That led to releases that only widen bounds, to Hackage's metadata revisions, which edit the bounds of published packages after the fact, and to curated snapshots (Stackage), which find versions that work together. Cabal 2.0's `^>=` operator, the recommended way to write a PVP dependency, means what a dependency means here: this version or later, below the next major. (The PVP's major is two numbers, A.B; here it is one, or 0.MINOR below 1.0.0.) The rest of what upper bounds are for, a release that turns out to break its dependents, is answered better after the fact, by the people who know: the publisher withdraws the release, and a user who sees the problem holds the package (section 9).
+- **Exact pins and arbitrary ranges in dependencies.** Rejected: they let one package hold every other back, they bring back the search, and they hide a package that broke its version's promise. One rule for what a version may change, checked by `make-package`, lets every dependency be a major and a lowest version.
+- **Force an install past a conflict.** Rejected: with majors side by side, the refusals left (section 10) are a missing version, another publisher and two servers that must meet, and none of those is made right by forcing.
+- **One state directory for each package, across majors.** Rejected: an older major refuses state that a newer major has converted (section 9), so a user with both installed would be locked out of the older one as soon as the newer one ran. A directory for each major, and an import on the new major's first run, keeps both working.
+- **A base system that needs packages.** Considered while Leander's library held trellis's modules: Leander would have been a package that the system could never remove. Making trellis a package with a dependency on Leander, and finding the display server by name, removes the case, and the rule that the base never needs a package keeps it removed.
+- **A separate registry for each user, served by the user server.** It would work, but the user server would need `Exec`, and the rules of section 2 would be split between two servers.
+- **`florist` installs directly, holding `Exec` under `sudo`.** Rejected: `florist` runs as the user and talks to the network, and `Exec` lets its holder install anything. `packages` holds it and checks every install itself, and `florist` is a client.
+- **Trust the transport instead of signing.** Rejected: it would wait for TLS, and it trusts the server, not the package. A mirror, a cache or a file that a user downloaded is as good as the source when the package is signed.
+- **A package format of Rose's own.** A zip archive is already served as a directory (ADR 0074), and any tool can make one.
+
+## Open questions
+
+- **Names.** `florist` for the command, as you get roses from a florist; `packages` for the server; `packages` for the category. Should sources have a name of their own?
+- **Bank charging in exec.** Exec maps every program from its own region. Charging a user's images to the user's bank needs exec to reserve from a bank that the caller gives, which it can't yet. Until it can, are a user's packages charged to `packages`'s own bank, with a count of packages for each user as the limit?
+- **Trusted keys for the user's own packages.** Is the system's list of keys a default that a user can only add to, or can a user remove the `rose` key for themselves?
+- **Updating across a series.** A series update is a new install for now (0.4 to 0.5 was). When the 0.5 to 0.6 bridge (#1953) carries a system across, what happens to packages built for the old series: refused, kept as they are and marked old, or updated from their sources by the update boot?
+- **An unmet dependency in a user's layer.** Should petal refuse to launch a command of a package whose dependency the system has taken away, rather than letting it fail when it reads its library?
+- **Majors of the base system's libraries.** Raven's library is in the base system, not a package, and has no major in its path. If Raven became a package, `//library/language-raven` would become `language-raven-1`. Should a library role's path keep a name without the major for the newest one, so that such a move doesn't change every path that a user has written?
+- **Importing state.** Is `Previous_Package_State` enough, or should a package be able to say that its new major's state format is unchanged, so that the new major uses the old directory's contents without a converter?
+- **Trellis's package name.** Trellis leaves `Rose.Core`. Is its package `Rose.Display`, `Display.Trellis`, or something else, and does the screen driver's and the console's display side follow it later?
+
+## Steps
+
+1. The package format: the manifest, the signature, and a host tool `make-package` that builds an archive from a command's build and its library files, and checks it. The build makes Leander's archive, but still installs from the install list.
+2. `packages` with the system layer only, and the install list's category `package`, so that init installs Leander from its archive, and the install list loses Leander's lines. Login gives petal the lookup from `packages`. This is enough for ADR 0076's criterion 4.
+3. Trellis as a package: its modules move out of Leander's library into its own, the console finds `trellis` by name in the system's layers, a text-only install is one without the package, and `make check-install-list` refuses a base command that needs a package. The base system then needs no package.
+4. `Exec` retires a program by name; `florist install`, `update` and `remove` from a local archive, for the system, under `sudo packages`.
+5. The user layer: the user server's bank for packages, exec's install into a bank, `home/packages`, and petal's binding of a user's library roles.
+6. Sources, the signed index, and the `rose` source on rose-os.org, which a release publishes to. `make-package` checks a release against the previous one (section 9), and `florist` chooses versions by major (section 9). Idle writes a library role's major into the command's metadata, and petal binds `Previous_Package_State`. Withdrawn versions in the index, and holds.
+7. The update boot updates the system's packages from the media.
+8. Leander's own repository builds its archive and publishes it, and the core pins a release of it.

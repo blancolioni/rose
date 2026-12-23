@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-11-22
+- **Amended by:** [ADR 0077](0077-installing-packages.md): each major of a package has its own state directory, `home/package-state/<package>-<major>` (section 2), and a system uninstall can't reach users' homes, so each user removes their own state with `florist forget` (section 7)
 - **Related:** [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands and directory caps, section 5), [ADR 0003](0003-directories-files-and-users.md) (directories, files and users), [ADR 0012](0012-argument-modes-writable-interfaces-and-transactions.md) (argument modes), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0029](0029-installed-capabilities.md) (installed capabilities, section 4), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory and special files), [ADR 0036](0036-directory-views.md) (directory views), #729 (configuration as a `Tree`), #929 (the null stream), #1044 (the role), #1045 (the null directory), #1039 (Z-code interpreter), #1037 (`scheme`)
 
 ## Context
