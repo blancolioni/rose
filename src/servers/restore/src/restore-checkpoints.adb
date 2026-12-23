@@ -297,7 +297,6 @@ package body Restore.Checkpoints is
       Interface_Id : Rose.Objects.Endpoint_Id)
       return Rose.Capabilities.Capability
    is
-      use type Rose.Objects.Endpoint_Id;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
       if Restored_Endpoint_Cap = Rose.Capabilities.Null_Capability
@@ -310,9 +309,7 @@ package body Restore.Checkpoints is
       Rose.Invocation.Send_Object_Id
         (Params, Rose.Objects.Object_Id (Restored (Index).Oid));
       Rose.System_Calls.Send_Word
-        (Params, Rose.Words.Word (Interface_Id mod 2 ** 32));
-      Rose.System_Calls.Send_Word
-        (Params, Rose.Words.Word (Interface_Id / 2 ** 32));
+        (Params, Rose.Words.Word_64 (Interface_Id));
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
       Rose.System_Calls.Receive_Caps (Params, 1);
       Rose.System_Calls.Invoke_Capability (Params);
