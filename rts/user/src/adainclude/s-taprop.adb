@@ -310,6 +310,25 @@ package body System.Task_Primitives.Operations is
       Succeeded := True;
    end Create_Task;
 
+   --  GCC 15's spec declares the suspension objects' operations, and GCC
+   --  16's Is_Task_Context instead: the body has them all, and the ones
+   --  that a compiler's spec doesn't declare aren't used. Around each,
+   --  warnings that it isn't used are off, and so is the style check that
+   --  wants a spec, since the other compiler's spec has one.
+
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
+   -------------------
+   -- Current_State --
+   -------------------
+
+   function Current_State (S : Suspension_Object) return Boolean is
+   begin
+      return S.State;
+   end Current_State;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
+
    --------------
    -- Deadline --
    --------------
@@ -359,6 +378,20 @@ package body System.Task_Primitives.Operations is
    begin
       Thread_Set_Data (System.Null_Address);
    end Exit_Task;
+
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
+   --------------
+   -- Finalize --
+   --------------
+
+   procedure Finalize (S : in out Suspension_Object) is
+      pragma Unreferenced (S);
+   begin
+      null;
+   end Finalize;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
 
    -------------------
    -- Finalize_Lock --
@@ -428,6 +461,17 @@ package body System.Task_Primitives.Operations is
       Enter_Task (Environment_Task);
    end Initialize;
 
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
+   procedure Initialize (S : in out Suspension_Object) is
+   begin
+      S.State := False;
+      S.Waiting := False;
+      S.Waiter := 0;
+   end Initialize;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
+
    ---------------------
    -- Initialize_Lock --
    ---------------------
@@ -466,10 +510,14 @@ package body System.Task_Primitives.Operations is
    -- Is_Task_Context --
    ---------------------
 
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
    function Is_Task_Context return Boolean is
    begin
       return True;
    end Is_Task_Context;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
 
    -------------------
    -- Is_Valid_Task --
@@ -576,6 +624,19 @@ package body System.Task_Primitives.Operations is
       L.Ceiling := Prio;
    end Set_Ceiling;
 
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
+   ---------------
+   -- Set_False --
+   ---------------
+
+   procedure Set_False (S : in out Suspension_Object) is
+   begin
+      S.State := False;
+   end Set_False;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
+
    ------------------
    -- Set_Priority --
    ------------------
@@ -599,6 +660,27 @@ package body System.Task_Primitives.Operations is
    begin
       null;
    end Set_Task_Affinity;
+
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
+   --------------
+   -- Set_True --
+   --------------
+
+   procedure Set_True (S : in out Suspension_Object) is
+   begin
+      Thread_Hold;
+      if S.Waiting then
+         S.Waiting := False;
+         S.State := False;
+         Thread_Resume (S.Waiter);
+      else
+         S.State := True;
+      end if;
+      Thread_Release;
+   end Set_True;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
 
    -----------
    -- Sleep --
@@ -654,6 +736,35 @@ package body System.Task_Primitives.Operations is
    begin
       return False;
    end Suspend_Task;
+
+   pragma Warnings (Off, "is not referenced");
+   pragma Style_Checks (Off);
+   ------------------------
+   -- Suspend_Until_True --
+   ------------------------
+
+   procedure Suspend_Until_True (S : in out Suspension_Object) is
+   begin
+      Thread_Hold;
+      if S.Waiting then
+         Thread_Release;
+         raise Program_Error with "a task already waits on the object";
+      elsif S.State then
+         S.State := False;
+         Thread_Release;
+      else
+
+         --  Suspend releases the hold while the task waits, and Set_True
+         --  resumes it; a Resume that comes first isn't lost.
+
+         S.Waiting := True;
+         S.Waiter := Thread_Current;
+         Thread_Suspend;
+         Thread_Release;
+      end if;
+   end Suspend_Until_True;
+   pragma Style_Checks (On);
+   pragma Warnings (On, "is not referenced");
 
    -----------------
    -- Timed_Delay --

@@ -62,6 +62,10 @@ package System.Task_Primitives is
    Alternate_Stack_Size : constant := 0;
    --  No alternate signal stack is used on this platform
 
+   type Suspension_Object is limited private;
+   --  Used for Ada.Synchronous_Task_Control: GCC 15's System.Task_
+   --  Primitives.Operations has its operations; GCC 16's doesn't use it.
+
 private
 
    type Lock is record
@@ -74,6 +78,17 @@ private
 
       Stack : System.Address := System.Null_Address;
       --  The task's stack, which Create_Task allocated, or null
+   end record;
+
+   type Suspension_Object is limited record
+      State   : Boolean := False;
+      --  True once Set_True has come with no task waiting
+
+      Waiting : Boolean := False;
+      --  True while a task waits in Suspend_Until_True
+
+      Waiter  : System.OS_Interface.Thread_Id := 0;
+      --  The thread of the task that waits
    end record;
 
 end System.Task_Primitives;
