@@ -474,27 +474,72 @@ package body Exec.Library is
 
    procedure Find_Metadata (Program : in out Installed_Program_Record) is
       Section_Name : constant String := ".rose_command";
-      Header       : Storage_Array (0 .. 51);
+      Header       : Storage_Array (0 .. 63);
       Valid        : Boolean;
+      Is_64        : Boolean;
+
+      function Field
+        (Data   : Storage_Array;
+         Offset : Storage_Offset)
+         return Storage_Count;
+      --  The address or offset at Offset in Data: four bytes in ELF32,
+      --  eight in ELF64 (#1769). One that doesn't fit in 32 bits is
+      --  beyond any image, so it is No_Field, and nothing is found.
+
+      No_Field : constant Storage_Count := Storage_Count'Last;
+
+      -----------
+      -- Field --
+      -----------
+
+      function Field
+        (Data   : Storage_Array;
+         Offset : Storage_Offset)
+         return Storage_Count
+      is
+      begin
+         if Is_64 and then Unsigned (Data, Offset + 4, 4) /= 0 then
+            return No_Field;
+         end if;
+         return Unsigned (Data, Offset, 4);
+      end Field;
+
    begin
       Read_Image (Program, 0, Header, Valid);
       if not Valid
         or else Header (0 .. 3) /=
           (16#7F#, Character'Pos ('E'), Character'Pos ('L'),
            Character'Pos ('F'))
+        or else Header (4) not in 1 .. 2
       then
          return;
       end if;
 
+      --  The identification's class says the layout of the file header
+      --  and of the section headers: ELF32 on i686, ELF64 on x86_64.
+
+      Is_64 := Header (4) = 2;
+
       declare
-         Table_Offset : constant Storage_Count := Unsigned (Header, 32, 4);
-         Entry_Size   : constant Storage_Count := Unsigned (Header, 46, 2);
-         Entry_Count  : constant Storage_Count := Unsigned (Header, 48, 2);
-         Names_Index  : constant Storage_Count := Unsigned (Header, 50, 2);
-         Section      : Storage_Array (0 .. 39);
+         Table_Offset : constant Storage_Count :=
+                          Field (Header, (if Is_64 then 40 else 32));
+         Entry_Size   : constant Storage_Count :=
+                          Unsigned (Header, (if Is_64 then 58 else 46), 2);
+         Entry_Count  : constant Storage_Count :=
+                          Unsigned (Header, (if Is_64 then 60 else 48), 2);
+         Names_Index  : constant Storage_Count :=
+                          Unsigned (Header, (if Is_64 then 62 else 50), 2);
+         Offset_At    : constant Storage_Offset :=
+                          (if Is_64 then 24 else 16);
+         Size_At      : constant Storage_Offset :=
+                          (if Is_64 then 32 else 20);
+         Section      : Storage_Array
+           (0 .. (if Is_64 then 63 else 39));
          Names_Offset : Storage_Count;
       begin
-         if Entry_Size < Section'Length or else Names_Index >= Entry_Count
+         if Table_Offset = No_Field
+           or else Entry_Size < Section'Length
+           or else Names_Index >= Entry_Count
          then
             return;
          end if;
@@ -505,7 +550,10 @@ package body Exec.Library is
          if not Valid then
             return;
          end if;
-         Names_Offset := Unsigned (Section, 16, 4);
+         Names_Offset := Field (Section, Offset_At);
+         if Names_Offset = No_Field then
+            return;
+         end if;
 
          for Index in 0 .. Entry_Count - 1 loop
             Read_Image
@@ -532,8 +580,13 @@ package body Exec.Library is
                      end loop;
 
                      if Found then
-                        Program.Metadata_Offset := Unsigned (Section, 16, 4);
-                        Program.Metadata_Length := Unsigned (Section, 20, 4);
+                        if Field (Section, Offset_At) = No_Field
+                          or else Field (Section, Size_At) = No_Field
+                        then
+                           return;
+                        end if;
+                        Program.Metadata_Offset := Field (Section, Offset_At);
+                        Program.Metadata_Length := Field (Section, Size_At);
                         Check_Metadata_Length (Program);
                         return;
                      end if;
