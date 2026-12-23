@@ -1740,6 +1740,12 @@ package body Rose.Kernel.Processes is
       Restart_Call (P);
       P.Flags (Call_Restart) := True;
 
+      --  An open call that waited for its receiver has a slot, which the
+      --  call made again would not use: it would take another, and the
+      --  reply to it would be lost (#2068).
+
+      Cancel_Open_Call (Pid);
+
       Count_Page_Fault (Pid);
 
       Handle_Page_Fault

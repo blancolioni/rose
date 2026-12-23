@@ -668,7 +668,9 @@ package Rose.Kernel.Processes is
    --  is not mapped, or is mapped read-only and Write is True (#713).
    --  Give mem the page fault that Pid would have taken if it had used
    --  the page itself, and make the call again when mem resumes Pid. The
-   --  call has done nothing yet.
+   --  call has done nothing yet: an open call that waited for its
+   --  receiver gives its slot back, and takes another when it is made
+   --  again (#2068).
 
    procedure Check_Reply_Record
      (Pid      : Process_Id;
