@@ -432,7 +432,6 @@ package body Checkpoint.Server is
    ----------------
 
    procedure Hold_Store is
-      use type Rose.Objects.Endpoint_Id;
       Params : aliased Rose.Invocation.Invocation_Record;
       Except : constant Rose.Objects.Endpoint_Id :=
                  Rose.Interfaces.Checkpoints.Storage_Checkpoint
@@ -446,10 +445,7 @@ package body Checkpoint.Server is
       Rose.System_Calls.Initialize_Send (Params, Hold_Cap);
       Rose.System_Calls.Send_Cap (Params, Store_Checkpoint_Cap);
       Rose.System_Calls.Send_Cap (Params, Memory_Checkpoint_Cap);
-      Rose.System_Calls.Send_Word
-        (Params, Rose.Words.Word (Except mod 2 ** 32));
-      Rose.System_Calls.Send_Word
-        (Params, Rose.Words.Word (Except / 2 ** 32));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word_64 (Except));
       Rose.System_Calls.Invoke_Capability (Params);
    end Hold_Store;
 

@@ -42,16 +42,23 @@ package body Rose.System_Calls.Server is
                    Recv_Caps  => True,
                    Send_Words => True,
                    others     => False),
-                Last_Sent_Word => 2,
+                Last_Sent_Word => Word_64_Words,
                 Last_Recv_Cap  => 1,
                 others         => <>),
            Cap           => Create_Cap,
-           Data          =>
-             (Rose.Words.Word (Endpoint_Id mod 2 ** 32),
-              Rose.Words.Word (Endpoint_Id / 2 ** 32),
-              Rose.Words.Word (Identifier),
-              others => 0),
+           Data          => (others => 0),
            others        => <>);
+
+      --  The endpoint's id in Word_64_Words words, as the kernel reads it
+      --  (one on x86_64, two on i686), and the cap's identifier after it.
+
+      if Object_Fits_In_Word then
+         Params.Data (0) := Rose.Words.Word (Endpoint_Id);
+      else
+         Params.Data (0) := Rose.Words.Word (Endpoint_Id mod 2 ** 32);
+         Params.Data (1) := Rose.Words.Word (Endpoint_Id / 2 ** 32);
+      end if;
+      Params.Data (Word_64_Words) := Rose.Words.Word (Identifier);
 
       Invoke_Capability (Params);
 
@@ -72,11 +79,21 @@ package body Rose.System_Calls.Server is
    is
       use type Rose.Objects.Endpoint_Id;
    begin
-      return Rose.System_Calls.Client.Get_Capability
-        (Create_Cap,
-         (Rose.Words.Word (Endpoint_Id mod 2 ** 32),
-          Rose.Words.Word (Endpoint_Id / 2 ** 32),
-          Rose.Words.Word (Identifier)));
+      --  As the procedure above: the id in Word_64_Words words, then the
+      --  identifier.
+
+      if Rose.Invocation.Object_Fits_In_Word then
+         return Rose.System_Calls.Client.Get_Capability
+           (Create_Cap,
+            (Rose.Words.Word (Endpoint_Id),
+             Rose.Words.Word (Identifier)));
+      else
+         return Rose.System_Calls.Client.Get_Capability
+           (Create_Cap,
+            (Rose.Words.Word (Endpoint_Id mod 2 ** 32),
+             Rose.Words.Word (Endpoint_Id / 2 ** 32),
+             Rose.Words.Word (Identifier)));
+      end if;
    end Create_Endpoint;
 
    ------------------------
