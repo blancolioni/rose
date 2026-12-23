@@ -69,12 +69,16 @@ is
    is
    begin
 
-      --  The low half, and then the high half. Converting Oid to a Word
-      --  fails a range check for an id of 2 ** 32 or more, which the
-      --  minimal run-time system, built without checks, let pass.
+      --  The whole id in one word where it fits (x86_64), and otherwise
+      --  the low half and then the high half (i686), as Get_Object_Id
+      --  reads it. On i686, converting Oid to a Word fails a range check
+      --  for an id of 2 ** 32 or more, which the minimal run-time system,
+      --  built without checks, let pass.
 
-      Send_Word (Params, Word (Word_64 (Oid) mod 2 ** 32));
-      if not Object_Fits_In_Word then
+      if Object_Fits_In_Word then
+         Send_Word (Params, Word (Word_64 (Oid)));
+      else
+         Send_Word (Params, Word (Word_64 (Oid) mod 2 ** 32));
          Send_Word (Params, Word (Word_64 (Oid) / 2 ** 32));
       end if;
    end Send_Object_Id;
