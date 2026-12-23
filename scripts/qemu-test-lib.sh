@@ -66,20 +66,39 @@ start_qemu () {
     # port 7, an echo server for the self tests' connection test (#301),
     # and http-fixture.sh for each to port 80, an HTTP server for their
     # http test (#1382). HERE, the scripts' directory, must have no comma,
-    # which would end QEMU's option. The UHCI controller, with nothing
-    # plugged in, is in slot 4, after the display (2) and the card (3),
-    # where its pin D is routed to the card's interrupt line (11), for
-    # irq_probe's test of shared lines (#1965).
+    # which would end QEMU's option.
+    #
+    # Two UHCI controllers, for usb-uhci (#1778): the first in slot 4,
+    # after the display (2) and the card (3), where its pin D is routed
+    # to the card's interrupt line (11), which they share (#1965), with
+    # a keyboard and a mouse in its two root ports, and the second in
+    # slot 5, with a stick in its first port. A third device on the first
+    # would need a hub, which QEMU would add for it, and usb-uhci doesn't
+    # set up hubs yet (#1783). The stick is a small blank image of its
+    # own. QEMU gives the mouse to the PS/2 mouse until something reads
+    # the USB one, but it would give the keys that the tests type to the
+    # USB keyboard, which nothing reads yet, from the moment it is
+    # attached. So the USB keyboard is bound to the display's console,
+    # and the monitor's keys, which come from no console, go to the
+    # PS/2 keyboard. The display is QEMU's default, with an id for that.
     rm -f "$MONITOR"
+    [ -f "$WORK/usb-stick" ] \
+        || qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
     if [ -n "${PS2_TRACE:-}" ]; then
         [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
         [ -f "$WORK/serial" ] && cat "$WORK/serial" >> "$WORK/serial.prev"
     fi
     "$QEMU_SYSTEM" -m "$QEMU_MEMORY" -display none -serial file:"$WORK/serial" \
+        -vga none -device VGA,id=vga,addr=2 \
         -serial file:"$CONSOLE" \
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
         -device virtio-net-pci,netdev=net0 \
-        -device piix3-usb-uhci,addr=4 \
+        -device piix3-usb-uhci,addr=4,id=uhci0 \
+        -device piix3-usb-uhci,addr=5,id=uhci1 \
+        -device usb-kbd,bus=uhci0.0,port=1,display=vga \
+        -device usb-mouse,bus=uhci0.0,port=2 \
+        -drive if=none,id=stick,file="$WORK/usb-stick",format=raw \
+        -device usb-storage,bus=uhci1.0,port=1,drive=stick \
         -monitor unix:"$MONITOR",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
         > "$WORK/qemu.log" 2>&1 &
@@ -517,32 +536,43 @@ check_install () {
         grep -q "net test: gateway 10.0.2.2 is at [0-9a-f:]*: ok" "$CONSOLE" \
             || { echo "FAIL: net did not resolve the gateway"; exit 1; }
 
-        # irq_probe (#1965) has the UHCI controller's interrupt. The
-        # kernel says which vector each driver registered: the probe's
-        # has to be the card's, or the line isn't shared.
-        grep "irq_probe:" "$CONSOLE" | head -4
+        # usb-uhci's first controller shares the card's interrupt line
+        # (#1965). The kernel says which vector each process registered:
+        # the controller's has to be the card's, or the line isn't
+        # shared. The network tests above passing says that usb-uhci
+        # acknowledged the card's interrupts too.
         card_irq=$(grep -a "/virtio_net\[.*added handler for irq" \
                        "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
                        | head -1)
-        probe_irq=$(grep -a "/irq_probe\[.*added handler for irq" \
-                        "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
-                        | head -1)
-        echo "The network card's interrupt is vector ${card_irq:-none}, irq_probe's ${probe_irq:-none}"
-        [ -n "$card_irq" ] && [ "$card_irq" = "$probe_irq" ] \
-            || { echo "FAIL: irq_probe does not share the network card's interrupt line"; exit 1; }
-        grep -q "irq_probe: 1 interrupt" "$CONSOLE" \
-            || { echo "FAIL: irq_probe was sent no interrupt on the shared line"; exit 1; }
+        uhci_irq=$(grep -a "/usb-uhci\[.*added handler for irq" \
+                       "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
+                       | head -1)
+        echo "The network card's interrupt is vector ${card_irq:-none}, the first UHCI controller's ${uhci_irq:-none}"
+        [ -n "$card_irq" ] && [ "$card_irq" = "$uhci_irq" ] \
+            || { echo "FAIL: usb-uhci does not share the network card's interrupt line"; exit 1; }
+    fi
 
-        # A refused request keeps its slot (#1983): the probe's second
-        # request is always refused, its console is in the slot after its
-        # own requests, and a call to the refused slot fails.
-        grep -q "irq_probe test: a refused request leaves its slot empty: ok" "$CONSOLE" \
-            || { echo "FAIL: irq_probe's refused request did not leave its slot empty"; exit 1; }
-
-        # A program keeps more than 24 install caps (#1778): the probe's
-        # console comes after 25 of them.
-        grep -q "irq_probe test: the console is cap 27, after 25 install caps: ok" "$CONSOLE" \
-            || { echo "FAIL: irq_probe did not keep 25 install caps"; exit 1; }
+    # usb-uhci (#1778) asks for four controllers, and its console is cap
+    # 27, after the 24 caps of its requests (#1778): it answers only if
+    # every slot was kept, and the slots of the controllers that the
+    # machine doesn't have stayed empty (#1983). QEMU's machine has two,
+    # with a keyboard and a mouse on the first and a stick on the second,
+    # which usb-uhci has to have set up. Bochs has none.
+    grep -a "usb-uhci:" "$CONSOLE"
+    if [ "$NETWORK_CARD" = virtio ]; then
+        grep -q "usb-uhci: 2 UHCI controllers" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci did not find both UHCI controllers"; exit 1; }
+        grep -q "usb-uhci: controller 0 port 1: device 0627:0001 .*: class 3 subclass 1 protocol 1" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci did not set up the USB keyboard"; exit 1; }
+        grep -q "usb-uhci: controller 0 port 2: device 0627:0001 .*: class 3 subclass 1 protocol 2" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci did not set up the USB mouse"; exit 1; }
+        grep -q "usb-uhci: controller 1 port 1: device 46f4:0001 .*: class 8 subclass 6 protocol 80" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci did not set up the USB stick"; exit 1; }
+        grep -q "usb-uhci: controller 0: its first interrupt" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci had no interrupt from its first controller"; exit 1; }
+    else
+        grep -q "usb-uhci: no UHCI controllers" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci did not say that there is no UHCI controller"; exit 1; }
     fi
 
     # The kernel writes each swap of the swap test (ADR 0032, #862) to its

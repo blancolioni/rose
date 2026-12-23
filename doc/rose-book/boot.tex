@@ -228,7 +228,7 @@ The process maps the pages again in \code{Restored}, and sets its device up agai
 A device writes them without going through the page tables, so \code{mem} could neither protect nor copy them during a checkpoint (\adr{0030}).
 \end{itemize}
 
-The pool is less than 640 KiB, and which program has which pages is written in each program's list, or for a boot server, in \code{boot.yaml}: \code{ata} has \code{20} to \code{30} (\issue{1233}).
+The pool is less than 640 KiB, and which program has which pages is written in each program's list, or for a boot server, in \code{boot.yaml}: \code{virtio\_net} has \code{10} to \code{1F}, \code{ata} \code{20} to \code{30} (\issue{1233}), and \code{usb-uhci} \code{40} to \code{5F} (\issue{1778}).
 A general allocator, for RAM above the first megabyte, is \issue{1201}.
 
 \subsection{PCI devices}
