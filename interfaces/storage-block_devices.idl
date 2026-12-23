@@ -1,0 +1,22 @@
+--  The block devices that a process serves as they come and go (ADR 0070,
+--  #1780), such as usb-storage's USB sticks. A process that uses them
+--  registers a signal cap, and is given a Storage.Block_Device_Events,
+--  from which it takes the devices that come and go, and the block array
+--  of each.
+--
+--  The server only answers calls and raises signals: it never calls a
+--  process that registered, which can hold up only itself (ADR 0070, as
+--  amended by #2012).
+
+interface Storage.Block_Devices is
+
+   function Register
+     (Signal : Capability)
+      return interface Storage.Block_Device_Events;
+   --  Register Signal, a signal cap (ADR 0006), which the server invokes,
+   --  never waiting, when the Block_Device_Events that this returns has
+   --  an event to take. Its first events say that each device that is
+   --  there already has been added. Fails if the server has no room for
+   --  another.
+
+end Storage.Block_Devices;

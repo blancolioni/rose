@@ -1,0 +1,6 @@
+create-endpoint
+create-signal                  # usb's offers and removals, and its own work
+rescind-endpoint               # a stick's block array, when it goes (ADR 0070, 4)
+boot-tag           1           # the kernel's command line, for self-tests
+# The installer gives the console and usb's registry after these caps
+# (requires_usb).

@@ -3,21 +3,20 @@ with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../../../projects/user_library.gpr";
 
-project USB_Probe is
+project USB_Storage is
 
-   --  usb_probe (#1778), the USB tests' class process, built with the
-   --  userland run-time system and the user-mode IDL target, as usb is
-   --  (#2012).
+   --  usb-storage (#1780), the USB sticks, built with the userland
+   --  run-time system and the user-mode IDL target, as usb is (#2012).
 
    for Source_Dirs use ("src");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";
-   for Main use ("usb_probe-driver.adb");
+   for Main use ("usb_storage-driver.adb");
 
    package Builder is
-      for Global_Configuration_Pragmas use "usb_probe-pragmas.config";
+      for Global_Configuration_Pragmas use "usb_storage-pragmas.config";
       for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
-      for Executable ("usb_probe-driver.adb") use "usb_probe";
+      for Executable ("usb_storage-driver.adb") use "usb-storage";
    end Builder;
 
    package Compiler is
@@ -37,4 +36,4 @@ project USB_Probe is
       for Default_Switches ("ada") use ("-M72");
    end Pretty_Printer;
 
-end USB_Probe;
+end USB_Storage;

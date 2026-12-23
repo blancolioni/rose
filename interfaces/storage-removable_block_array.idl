@@ -1,0 +1,20 @@
+--  A block array on a medium that can go while Rose runs, such as a USB
+--  stick (ADR 0070, sections 4 and 5, #1780). usb-storage serves one for
+--  each stick that it takes, and gives it out through
+--  Storage.Block_Device_Events. A holder that needs only the blocks uses
+--  it as its ancestor, Storage.Block_Array.
+--
+--  When the medium goes, and after a restore, which resets every device,
+--  the server rescinds every cap to the array, so that each call through
+--  any copy of one fails, in whichever process holds it. A medium that
+--  comes back is served as a new array, never as the old one: it may have
+--  been changed meanwhile. Release ejects the medium: the server gives it
+--  up, and its array goes as if it had been unplugged, for every holder,
+--  until it is plugged in again.
+--
+--  Each operation raises if it fails: an error from the medium, blocks
+--  outside the array or a buffer too small for them, or a medium that has
+--  gone. Write_Blocks raises on a medium that is write-protected.
+
+interface Storage.Removable_Block_Array : Storage.Block_Array, Common.Resource is
+end Storage.Removable_Block_Array;

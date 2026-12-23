@@ -85,7 +85,8 @@ virtio_net         drivers  launch  requires_console is_command provides_network
 # take them (ADR 0070, sections 1 and 3, #2012): the controller processes
 # and the class processes are given its registry (requires_usb), and come
 # after it. It holds no hardware, and says on the console what it
-# matches. Every install launches it, with usb-hid and usb-uhci (#1779).
+# matches. Every install launches it, with usb-hid, usb-storage and
+# usb-uhci (#1779, #1780).
 
 usb                drivers  launch  provides_usb requires_console
 
@@ -100,13 +101,24 @@ usb                drivers  launch  provides_usb requires_console
 
 usb-hid            drivers  launch  requires_usb requires_input_sources is_command
 
-# The USB tests' class process (#1778): it registers with usb for the
-# bulk-only stick, and says on the console what it reads through the cap
-# that usb offers it, and that a call through it fails once the stick has
-# gone. A class process comes before the controller processes (ADR 0070,
-# section 6).
+# The USB sticks (ADR 0070, #1780): usb-storage registers with usb for
+# the bulk-only SCSI interface, and serves each stick it takes as a block
+# array, which it rescinds when the stick goes. Its install caps are the
+# console and usb's registry (requires_usb), and it publishes
+# Block_Devices, which tells the processes that register with it of each
+# stick that comes or goes (provides_block_devices). A class process comes
+# before the controller processes (ADR 0070, section 6). Every install
+# launches it.
 
-usb_probe          drivers  launch  requires_usb test_only
+usb-storage        drivers  launch  requires_usb provides_block_devices
+
+# The USB tests' user of the sticks' block arrays (#1780): it registers
+# with usb-storage's Block_Devices, which the installer gives it with the
+# console (requires_block_devices), and says on the console what it reads
+# from and writes to the test stick, and that a call through a stick's
+# block array fails once the stick has gone.
+
+block_probe        drivers  launch  requires_block_devices test_only
 
 # Every UHCI USB controller (ADR 0070, #1778). It takes them from the
 # BIOS, which stops emulating a PS/2 keyboard for a USB keyboard, and

@@ -1,0 +1,55 @@
+#!/usr/bin/env python3
+"""The test stick's patterns (#1780).
+
+usage: usb-stick-pattern write IMAGE
+       usb-stick-pattern check IMAGE
+
+IMAGE is the raw image of QEMU's USB stick, which start_qemu creates
+(scripts/qemu-test-lib.sh). "write" writes the first pattern into it,
+which block_probe reads through usb-storage's block array: 64 KiB from
+byte 65536, block 128, whose byte K is (K * 31 + 7) mod 251. "check" looks
+for the second, which block_probe writes and flushes: 64 KiB from byte
+262144, block 512, whose byte K is (K * 13 + 101) mod 253, and exits with
+1 if it isn't there, once QEMU has stopped. src/drivers/block_probe/src/
+block_probe.ads has the same.
+"""
+
+import sys
+
+LENGTH = 65536
+FIRST_OFFSET = 65536
+SECOND_OFFSET = 262144
+
+
+def first_pattern():
+    return bytes((k * 31 + 7) % 251 for k in range(LENGTH))
+
+
+def second_pattern():
+    return bytes((k * 13 + 101) % 253 for k in range(LENGTH))
+
+
+def main():
+    if len(sys.argv) != 3 or sys.argv[1] not in ("write", "check"):
+        sys.exit(__doc__.strip().splitlines()[2])
+    action, image = sys.argv[1:]
+    if action == "write":
+        with open(image, "r+b") as f:
+            f.seek(FIRST_OFFSET)
+            f.write(first_pattern())
+        return 0
+    with open(image, "rb") as f:
+        f.seek(SECOND_OFFSET)
+        found = f.read(LENGTH)
+    if found != second_pattern():
+        wrong = next((k for k in range(min(len(found), LENGTH))
+                      if found[k] != second_pattern()[k]), len(found))
+        print(f"usb-stick-pattern: {image}: block_probe's pattern is not "
+              f"there: wrong from byte {wrong}")
+        return 1
+    print(f"usb-stick-pattern: {image}: block_probe's pattern is there")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

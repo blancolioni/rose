@@ -89,15 +89,20 @@ start_qemu () {
     # usb-hid first polls the USB mouse, and the USB mouse from then on,
     # so the monitor's mouse_move moves the USB mouse once Rose is up
     # (#1779). The USB devices have ids, so that test-boot can unplug the
-    # mouse and plug it in again.
+    # mouse and the stick, and plug them in again. The stick's image is a
+    # -blockdev, which outlives its device, where a -drive would be
+    # deleted with it. It starts with the pattern that block_probe reads
+    # (scripts/usb-stick-pattern, #1780).
     #
     # An OHCI controller in slot 6, with nothing plugged in, for
     # mmio_probe, which reads its registers through its memory BAR
     # (#1776). usb-uhci asks only for UHCI controllers, so it leaves this
     # one alone.
     rm -f "$MONITOR" "$QMP"
-    [ -f "$WORK/usb-stick" ] \
-        || qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
+    if [ ! -f "$WORK/usb-stick" ]; then
+        qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
+        python3 "$HERE/usb-stick-pattern" write "$WORK/usb-stick"
+    fi
     if [ -n "${PS2_TRACE:-}" ]; then
         [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
         [ -f "$WORK/serial" ] && cat "$WORK/serial" >> "$WORK/serial.prev"
@@ -112,7 +117,7 @@ start_qemu () {
         -device pci-ohci,addr=6 \
         -device usb-kbd,bus=uhci0.0,port=1,display=vga,id=usbkbd \
         -device usb-mouse,bus=uhci0.0,port=2,id=usbmouse \
-        -drive if=none,id=stick,file="$WORK/usb-stick",format=raw \
+        -blockdev driver=raw,node-name=stick,file.driver=file,file.filename="$WORK/usb-stick" \
         -device usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick \
         -monitor unix:"$MONITOR",server,nowait \
         -qmp unix:"$QMP",server,nowait -pidfile "$WORK/pid" \
@@ -597,26 +602,35 @@ check_install () {
         # usb (#2012) offers the keyboard and the mouse to usb-hid, which
         # puts each in the boot protocol, adds a source to input for it,
         # and polls its interrupt endpoint (#1779), and the stick to
-        # usb_probe, the tests' class process, which reads its descriptor
-        # through the cap of its interface, and its INQUIRY, with bulk
-        # transfers (#1778).
-        grep -a "usb: \|usb-hid:\|usb_probe:" "$CONSOLE"
-        wait_for_console "usb_probe: stick: INQUIRY: .*: ok" 30 \
-            || { echo "FAIL: usb_probe did not read the USB stick's INQUIRY"; exit 1; }
-        grep -q "usb_probe: stick: .* 46f4:0001: ok" "$CONSOLE" \
-            || { echo "FAIL: usb_probe did not read the stick's descriptor"; exit 1; }
+        # usb-storage, which serves it as a block array (#1780).
+        # block_probe, the tests' user of the block arrays, reads the
+        # pattern that start_qemu wrote into the stick's image, and writes,
+        # flushes and reads back another, which is in the image once QEMU
+        # has stopped.
+        grep -a "usb: \|usb-hid:\|usb-storage:\|block_probe:" "$CONSOLE"
+        wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" 30 \
+            || { echo "FAIL: block_probe did not write the USB stick through its block array"; exit 1; }
+        grep -q "usb-storage: stick 46f4:0001: QEMU QEMU HARDDISK, 2048 blocks of 512 bytes: block array [0-9]*: ok" "$CONSOLE" \
+            || { echo "FAIL: usb-storage did not serve the USB stick"; exit 1; }
+        grep -q "block_probe: block array .*: read the test pattern: ok" "$CONSOLE" \
+            || { echo "FAIL: block_probe did not read the test pattern from the USB stick"; exit 1; }
+        grep -q "block_probe: block array .*: a read past its end fails: ok" "$CONSOLE" \
+            || { echo "FAIL: a read past the USB stick's last block did not fail"; exit 1; }
+        python3 "$HERE/usb-stick-pattern" check "$WORK/usb-stick" \
+            || { echo "FAIL: what block_probe wrote is not in the USB stick's image"; exit 1; }
         for device in keyboard mouse; do
             wait_for_console "usb-hid: $device 0627:0001: an input source, polling endpoint 8.: ok" 30 \
                 || { echo "FAIL: usb-hid did not set up the USB $device"; exit 1; }
         done
         [ "$(grep -c "usb: controller 1 interface .*: handler . took it" "$CONSOLE")" -eq 3 ] \
-            || { echo "FAIL: usb did not give usb-hid and usb_probe the three interfaces"; exit 1; }
+            || { echo "FAIL: usb did not give usb-hid and usb-storage the three interfaces"; exit 1; }
 
-        # usb never calls a class process (#2012): usb_probe registers a
-        # second handler while it has an offer to take, and usb answers.
-        grep -q "usb_probe: registered another handler with an offer pending: ok" "$CONSOLE" \
+        # usb never calls a class process (#2012): usb-storage registers a
+        # second handler while it has an offer to take, with self-tests,
+        # and usb answers.
+        grep -q "usb-storage: registered another handler with an offer pending: ok" "$CONSOLE" \
             && grep -q "usb: handler .: class 8 subclass 6 protocol any" "$CONSOLE" \
-            || { echo "FAIL: usb_probe could not register while it had an offer to take"; exit 1; }
+            || { echo "FAIL: usb-storage could not register while it had an offer to take"; exit 1; }
     else
         grep -q "usb-uhci: no UHCI controllers" "$CONSOLE" \
             || { echo "FAIL: usb-uhci did not say that there is no UHCI controller"; exit 1; }
