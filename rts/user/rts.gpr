@@ -7,7 +7,6 @@ library project rts is
    for Languages use ("Ada");
    for Source_Dirs use
      ("src/adainclude",
-      "src/arch/" & Arch.Name,
       "../../src/base",
       "../../src/library/capabilities",
       "../../src/library/kernelapi/system-calls",

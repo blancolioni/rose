@@ -5,7 +5,7 @@
 --                               S Y S T E M                                --
 --                                                                          --
 --                                 S p e c                                  --
---                            (Rose/i686 Version)                           --
+--                              (Rose Version)                              --
 --                                                                          --
 --          Copyright (C) 1992-2025, Free Software Foundation, Inc.         --
 --                                                                          --
@@ -49,6 +49,10 @@
 --
 --    Run_Time_Name names the Rose run-time system in error messages about
 --    constructs that it does not support.
+--
+--  It is the same on i686 and x86_64 (#1765): the sizes of Address and of
+--  the largest integers come from Standard's attributes, which GCC sets for
+--  the target.
 
 package System is
    pragma Pure;

@@ -2,11 +2,12 @@
 . ../../scripts/arch.sh
 OS=rose
 TARGET=$ARCH-$OS
-DIRS="src/adainclude src/arch/$ARCH ../../src/base ../../src/library/capabilities ../../src/library/kernelapi/system-calls ../../src/library/kernelapi/system-calls-user ../../src/library/kernelapi/arch/$ARCH"
+DIRS="src/adainclude ../../src/base ../../src/library/capabilities ../../src/library/kernelapi/system-calls ../../src/library/kernelapi/system-calls-user ../../src/library/kernelapi/arch/$ARCH"
 
 # The GNAT units that the RTS takes unchanged from the installed GCC: those
-# listed in gnat-units (#416), and in gnat-units-15 or gnat-units-16 for
-# the units that only that version of GCC has (#1412).
+# listed in gnat-units (#416), in gnat-units-15 or gnat-units-16 for the
+# units that only that version of GCC has (#1412), and in gnat-units-ARCH,
+# if there is one, for those that only that architecture needs (#1765).
 
 GCC_MAJOR=`gcc -dumpversion | cut -d. -f1`
 [ -f gnat-units-$GCC_MAJOR ] || {
@@ -15,7 +16,9 @@ GCC_MAJOR=`gcc -dumpversion | cut -d. -f1`
 }
 GNAT_INCLUDE=`gcc -print-file-name=adainclude`
 mkdir -p build/gnat-src
-for file in `cat gnat-units gnat-units-$GCC_MAJOR | grep -v '^#'`
+ARCH_UNITS=
+[ -f gnat-units-$ARCH ] && ARCH_UNITS=gnat-units-$ARCH
+for file in `cat gnat-units gnat-units-$GCC_MAJOR $ARCH_UNITS | grep -v '^#'`
 do
     cp $GNAT_INCLUDE/$file build/gnat-src/ || exit 1
 done

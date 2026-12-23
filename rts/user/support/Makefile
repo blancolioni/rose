@@ -18,9 +18,11 @@ GCC_INCLUDE=$(shell $(GCC) $(ARCH_CFLAGS) -print-file-name=include)
 LIBGCC_EH=$(shell $(GCC) $(ARCH_CFLAGS) -print-file-name=libgcc_eh.a)
 UNWIND_OBJECTS=unwind-dw2.o unwind-dw2-fde-dip.o
 
-# 64-bit division (#497): the compiler calls these for the Duration and
-# Time arithmetic of Ada.Calendar, and the installed GCC's 32-bit libgcc has
-# them, with nothing else that they need.
+# Division of integers twice the word's size (#497): the compiler calls
+# these for the Duration and Time arithmetic of Ada.Calendar, and the
+# installed GCC's libgcc has them, with nothing else that they need. On
+# i686 they are the 64-bit divisions (__divdi3 and the rest); on x86_64 the
+# same objects hold the 128-bit ones (__divti3 and the rest, #1765).
 
 LIBGCC=$(shell $(GCC) $(ARCH_CFLAGS) -print-libgcc-file-name)
 DIVISION_OBJECTS=_divdi3.o _moddi3.o _divmoddi4.o _udivdi3.o _umoddi3.o \
