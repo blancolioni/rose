@@ -54,6 +54,8 @@ cd
 cat //library/rose-core-tests/sample.zip;No.Such_Kind/hello.txt
 cd //library/rose-core-tests/sample.zip;Text.Lines
 cd //library/rose-core-tests/no-such.zip;Archives.Zip_Archive
+cd //library/rose-core-tests/sample.zip/docs
+cd //library/rose-core-tests/boot-checks/pipelines/x
 copy //library/rose-core-tests/sample.zip view.zip
 kind view.zip
 list view.zip;Archives.Zip_Archive/docs

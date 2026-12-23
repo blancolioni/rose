@@ -286,6 +286,19 @@ package Petal.Session is
    --  current directory if Path is "", for completion (#791). Nothing is
    --  called if there is no directory at Path that petal can open.
 
+   procedure List_View_Kinds
+     (Path    : String;
+      Name    : String;
+      Process : not null access procedure (Kind_Name : String));
+   --  Call Process with the name of each archive kind that petal can view
+   --  the ordinary file Name as, Name being in the directory at Path, or
+   --  the current directory if Path is "", for completion after "NAME;"
+   --  (#2027). Only kinds that have a viewer are given. If the file holds
+   --  the signature of some of them (Rose.Kind_Names), only those are
+   --  given, and otherwise all of them. That a file holds a kind's
+   --  signature only suggests the kind: the view is still asked for.
+   --  Nothing is called if there's no such file, or petal has no viewers.
+
    procedure List_Roots
      (Process : not null access procedure (Name : String));
    --  Call Process with the name of each named directory, such as home,

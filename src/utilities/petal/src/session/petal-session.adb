@@ -9,8 +9,10 @@ with Rose.System_Calls.Own_Bank;
 with System.Storage_Elements;
 
 with Rose.Command_Line.Launch_Client;
+with Rose.Content_Signatures;
 with Rose.Kind_Names;
 with Rose.Objects;
+with Rose.Words;
 
 with Rose.Interfaces.Archives.Archive.Client;
 with Rose.Interfaces.Files.Directory;
@@ -28,6 +30,8 @@ with Rose.Interfaces.Streams.Stream.Client;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
+with Rose.Interfaces.Streams.Seekable_Reader;
+with Rose.Interfaces.Streams.Seekable_Reader.Client;
 with Rose.Interfaces.Files.Transactional_Writable_File.Client;
 with Rose.Interfaces.Files.Viewing_Kind_Table.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
@@ -155,6 +159,38 @@ package body Petal.Session is
    Viewing_Cap : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The Viewing_Kind_Table that Set_Viewing kept, or null.
+
+   function Has_Viewer (Kind : Rose.Objects.Endpoint_Id) return Boolean;
+   --  True if petal has a viewing table and it gives a viewer for Kind.
+   --  The table is only asked: nothing is launched.
+
+   function Holds_Signature
+     (Directory : Directory_Access;
+      Index     : Positive;
+      Kind      : Rose.Objects.Endpoint_Id)
+      return Boolean;
+   --  True if Kind has a signature (Rose.Kind_Names) and the ordinary file
+   --  at Index in Directory holds it (#2027). Only the signature's window
+   --  of the file is read. False if the file can't be read.
+
+   function View_Hint
+     (Directory : Directory_Access;
+      Index     : Positive;
+      Name      : String)
+      return String;
+   --  What to add to "'Name' is not a directory" for the ordinary file at
+   --  Index in Directory (#2027): if the file holds the signature of an
+   --  archive kind that has a viewer, the view that Name could have
+   --  meant, and retype if Directory can be written; or else "". It only
+   --  suggests: a path never goes into a file because of its contents
+   --  (ADR 0074, section 9).
+
+   procedure With_Directory
+     (Path    : String;
+      Process : not null access procedure (Target : Directory_Access));
+   --  Call Process with the directory at Path, or the current directory if
+   --  Path is "", and close what was opened to reach it. Nothing is called
+   --  if there is no directory at Path that petal can open.
 
    --  Views that In_Directory opened to resolve a path for a command,
    --  which must last until the command has run: a file or directory in
@@ -1254,7 +1290,8 @@ package body Petal.Session is
             --  (ADR 0074, section 1). The grant is its tree's cap.
 
             if not Is_Archive (Directory, Index) then
-               Set_Error ("'" & Path & "' is not a directory");
+               Set_Error ("'" & Path & "' is not a directory"
+                          & View_Hint (Directory, Index, Name));
             elsif View /= Read_Only_View then
                Set_Error ("'" & Path & "' is read-only");
             else
@@ -1394,6 +1431,37 @@ package body Petal.Session is
       end case;
    end Grant_Of;
 
+   ----------------
+   -- Has_Viewer --
+   ----------------
+
+   function Has_Viewer (Kind : Rose.Objects.Endpoint_Id) return Boolean is
+   begin
+      if Viewing_Cap = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      declare
+
+         --  The client of the table that petal keeps isn't closed, which
+         --  would delete its cap. The viewer's launch cap is petal's own.
+
+         Table  : Rose.Interfaces.Files.Viewing_Kind_Table.Client
+           .Viewing_Kind_Table_Client :=
+             Rose.Interfaces.Files.Viewing_Kind_Table.Client.From_Cap
+               (Viewing_Cap);
+         Viewer : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
+           Table.View_For (Kind);
+      begin
+         Rose.Interfaces.Processes.Launch.Client.Close
+           (Rose.Interfaces.Processes.Launch.Client.Launch_Client (Viewer));
+         return True;
+      end;
+   exception
+      when Invocation_Error =>
+         return False;
+   end Has_Viewer;
+
    ---------------
    -- Hold_View --
    ---------------
@@ -1418,6 +1486,106 @@ package body Petal.Session is
       return Reader_Count > 0 or else Version_Count > 0
         or else Held_Count > View_Floor;
    end Holds_Files;
+
+   ---------------------
+   -- Holds_Signature --
+   ---------------------
+
+   function Holds_Signature
+     (Directory : Directory_Access;
+      Index     : Positive;
+      Kind      : Rose.Objects.Endpoint_Id)
+      return Boolean
+   is
+      use type Ada.Streams.Stream_Element_Offset;
+
+      File        : Rose.Interfaces.Files.File.Client.File_Client;
+      Reader      : Rose.Interfaces.Streams.Seekable_Reader.Client
+        .Seekable_Reader_Client;
+      File_Open   : Boolean := False;
+      Reader_Open : Boolean := False;
+      Result      : Boolean;
+
+      procedure Read
+        (Offset : Rose.Words.Word_64;
+         Data   : out String;
+         Last   : out Natural);
+      --  Read Data from Offset, in as many reads as the file takes.
+
+      function Found is new Rose.Content_Signatures.Found (Read);
+
+      ----------
+      -- Read --
+      ----------
+
+      procedure Read
+        (Offset : Rose.Words.Word_64;
+         Data   : out String;
+         Last   : out Natural)
+      is
+         Piece : Ada.Streams.Stream_Element_Array
+           (1 .. Ada.Streams.Stream_Element_Offset (Data'Length));
+         Got   : Ada.Streams.Stream_Element_Offset := 0;
+      begin
+         Reader.Seek (Offset);
+         while Got < Piece'Last loop
+            declare
+               Part      : Ada.Streams.Stream_Element_Array
+                 (1 .. Piece'Last - Got);
+               Part_Last : Ada.Streams.Stream_Element_Offset;
+            begin
+               Reader.Read (Part, Part_Last);
+               exit when Part_Last < Part'First;
+               Piece (Got + 1 .. Got + Part_Last) := Part (1 .. Part_Last);
+               Got := Got + Part_Last;
+            end;
+         end loop;
+
+         Last := Data'First + Natural (Got) - 1;
+         for I in 1 .. Got loop
+            Data (Data'First + Natural (I) - 1) := Character'Val (Piece (I));
+         end loop;
+      end Read;
+
+   begin
+      if not Rose.Kind_Names.Has_Signature (Kind) then
+         return False;
+      end if;
+
+      File.Open (Entry_File (Directory, Index, Writable => False));
+      File_Open := True;
+
+      declare
+         Opened : Rose.Interfaces.Streams.Seekable_Reader
+           .Seekable_Reader_Object'Class := File.Open_Seekable_Reader;
+      begin
+         Reader.Open (Opened.Seekable_Reader_Cap);
+         Reader_Open := True;
+      end;
+
+      Result := Found (Rose.Kind_Names.Signature (Kind),
+                       Rose.Words.Word_64 (File.Size));
+
+      Reader_Open := False;
+      Reader.Close;
+      File_Open := False;
+      File.Close;
+      return Result;
+   exception
+      when Invocation_Error =>
+         begin
+            if Reader_Open then
+               Reader.Close;
+            end if;
+         exception
+            when Invocation_Error =>
+               null;
+         end;
+         if File_Open then
+            File.Close;
+         end if;
+         return False;
+   end Holds_Signature;
 
    ------------------
    -- In_Directory --
@@ -1548,15 +1716,8 @@ package body Petal.Session is
         (Name         : String;
          Is_Directory : Boolean))
    is
-      Root   : Natural;
-      Names  : Name_Array;
-      Count  : Natural := 0;
-      Opened : Level_Array;
-      Keep   : Natural := 0;
-      Target : Directory_Access;
-      Valid  : Boolean;
 
-      procedure List;
+      procedure List (Target : Directory_Access);
       --  Call Process with the entries of Target. A directory that fails
       --  while it is listed gives the entries before.
 
@@ -1564,7 +1725,7 @@ package body Petal.Session is
       -- List --
       ----------
 
-      procedure List is
+      procedure List (Target : Directory_Access) is
          Entries : Natural;
       begin
          Entries :=
@@ -1597,35 +1758,7 @@ package body Petal.Session is
       end List;
 
    begin
-      if Path = "" then
-         Target := Current_Directory;
-         if Target /= null then
-            List;
-         end if;
-         return;
-      end if;
-
-      Parse_Path (Path, Root, Names, Count, Valid);
-      if Valid then
-         Walk (Root, Names, Count, Opened, Keep, Target, Valid);
-      end if;
-      if not Valid then
-         return;
-      end if;
-
-      begin
-         List;
-      exception
-         when others =>
-            for Item of Opened (Keep + 1 .. Count) loop
-               Close_Level (Item);
-            end loop;
-            raise;
-      end;
-
-      for Item of Opened (Keep + 1 .. Count) loop
-         Close_Level (Item);
-      end loop;
+      With_Directory (Path, List'Access);
    end List_Directory;
 
    ----------------
@@ -1640,6 +1773,83 @@ package body Petal.Session is
          Process (Root_Name (Root));
       end loop;
    end List_Roots;
+
+   ---------------------
+   -- List_View_Kinds --
+   ---------------------
+
+   procedure List_View_Kinds
+     (Path    : String;
+      Name    : String;
+      Process : not null access procedure (Kind_Name : String))
+   is
+
+      procedure Offer (Target : Directory_Access);
+      --  Call Process with the kinds that Target's file Name can be
+      --  viewed as.
+
+      -----------
+      -- Offer --
+      -----------
+
+      procedure Offer (Target : Directory_Access) is
+         Index : constant Natural := Entry_Index (Target, Name);
+         Any   : Boolean := False;
+
+         procedure Offer_Held (Kind : Rose.Objects.Endpoint_Id);
+         --  Offer Kind if it has a viewer and the file holds its
+         --  signature.
+
+         procedure Offer_Viewed (Kind : Rose.Objects.Endpoint_Id);
+         --  Offer Kind if it has a viewer.
+
+         ----------------
+         -- Offer_Held --
+         ----------------
+
+         procedure Offer_Held (Kind : Rose.Objects.Endpoint_Id) is
+         begin
+            if Has_Viewer (Kind)
+              and then Holds_Signature (Target, Index, Kind)
+            then
+               Any := True;
+               Process (Rose.Kind_Names.Kind_Name (Kind));
+            end if;
+         end Offer_Held;
+
+         ------------------
+         -- Offer_Viewed --
+         ------------------
+
+         procedure Offer_Viewed (Kind : Rose.Objects.Endpoint_Id) is
+         begin
+            if Has_Viewer (Kind) then
+               Process (Rose.Kind_Names.Kind_Name (Kind));
+            end if;
+         end Offer_Viewed;
+
+      begin
+         if Index = 0
+           or else Entry_Kind (Target, Index)
+                     /= Rose.Interfaces.Files.Directory.Ordinary_File
+         then
+            return;
+         end if;
+
+         Rose.Kind_Names.Iterate_Archive_Kinds (Offer_Held'Access);
+         if not Any then
+            Rose.Kind_Names.Iterate_Archive_Kinds (Offer_Viewed'Access);
+         end if;
+      exception
+         when Invocation_Error =>
+            null;
+      end Offer;
+
+   begin
+      if Viewing_Cap /= Rose.Capabilities.Null_Capability then
+         With_Directory (Path, Offer'Access);
+      end if;
+   end List_View_Kinds;
 
    ------------------
    -- Make_Version --
@@ -3269,6 +3479,51 @@ package body Petal.Session is
    end View_Base;
 
    ---------------
+   -- View_Hint --
+   ---------------
+
+   function View_Hint
+     (Directory : Directory_Access;
+      Index     : Positive;
+      Name      : String)
+      return String
+   is
+      Found : Rose.Objects.Endpoint_Id := 0;
+
+      procedure Try (Kind : Rose.Objects.Endpoint_Id);
+      --  Keep Kind if none is kept yet, it has a viewer, and the file holds
+      --  its signature.
+
+      ---------
+      -- Try --
+      ---------
+
+      procedure Try (Kind : Rose.Objects.Endpoint_Id) is
+      begin
+         if Found = 0 and then Has_Viewer (Kind)
+           and then Holds_Signature (Directory, Index, Kind)
+         then
+            Found := Kind;
+         end if;
+      end Try;
+
+   begin
+      Rose.Kind_Names.Iterate_Archive_Kinds (Try'Access);
+      if Found = 0 then
+         return "";
+      end if;
+
+      declare
+         Kind_Name : constant String := Rose.Kind_Names.Kind_Name (Found);
+      begin
+         return "; its contents look like " & Kind_Name
+           & ": use " & Name & ";" & Kind_Name
+           & (if Directory.Mode = Writable_Mode then ", or retype it"
+              else "");
+      end;
+   end View_Hint;
+
+   ---------------
    -- View_Kind --
    ---------------
 
@@ -3449,6 +3704,11 @@ package body Petal.Session is
                   Child := Open_Directory
                     (Archive_Tree_Cap (Target, Index), Read_Only_Mode);
                elsif Entry_Kind (Target, Index)
+                 = Rose.Interfaces.Files.Directory.Ordinary_File
+               then
+                  Set_Error ("'" & Name (Level) & "' is not a directory"
+                             & View_Hint (Target, Index, Name (Level)));
+               elsif Entry_Kind (Target, Index)
                  /= Rose.Interfaces.Files.Directory.Directory
                then
                   Set_Error ("'" & Name (Level) & "' is not a directory");
@@ -3480,5 +3740,52 @@ package body Petal.Session is
 
       Valid := True;
    end Walk;
+
+   --------------------
+   -- With_Directory --
+   --------------------
+
+   procedure With_Directory
+     (Path    : String;
+      Process : not null access procedure (Target : Directory_Access))
+   is
+      Root   : Natural;
+      Names  : Name_Array;
+      Count  : Natural := 0;
+      Opened : Level_Array;
+      Keep   : Natural := 0;
+      Target : Directory_Access;
+      Valid  : Boolean;
+   begin
+      if Path = "" then
+         Target := Current_Directory;
+         if Target /= null then
+            Process (Target);
+         end if;
+         return;
+      end if;
+
+      Parse_Path (Path, Root, Names, Count, Valid);
+      if Valid then
+         Walk (Root, Names, Count, Opened, Keep, Target, Valid);
+      end if;
+      if not Valid then
+         return;
+      end if;
+
+      begin
+         Process (Target);
+      exception
+         when others =>
+            for Item of Opened (Keep + 1 .. Count) loop
+               Close_Level (Item);
+            end loop;
+            raise;
+      end;
+
+      for Item of Opened (Keep + 1 .. Count) loop
+         Close_Level (Item);
+      end loop;
+   end With_Directory;
 
 end Petal.Session;
