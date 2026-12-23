@@ -154,6 +154,9 @@ package body Restore.Installer is
                               Rose.Capabilities.Null_Capability;
    --  input's Input_Sources, its second result, for
    --  Requires_Input_Sources (ADR 0070 section 7, #1779).
+   Block_Devices_Cap      : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  usb-storage's Block_Devices, for Requires_Block_Devices (#1780).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -564,6 +567,10 @@ package body Restore.Installer is
                Matches := Word = "provides_input_sources";
             when Requires_Input_Sources =>
                Matches := Word = "requires_input_sources";
+            when Provides_Block_Devices =>
+               Matches := Word = "provides_block_devices";
+            when Requires_Block_Devices =>
+               Matches := Word = "requires_block_devices";
          end case;
 
          if Matches then
@@ -1216,6 +1223,13 @@ package body Restore.Installer is
 
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
             Rose.System_Calls.Send_Cap (Params, USB_Registry_Cap);
+         elsif Flags (Requires_Block_Devices) then
+
+            --  A user of the USB sticks' block arrays: the console, then
+            --  usb-storage's Block_Devices (#1780).
+
+            Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
+            Rose.System_Calls.Send_Cap (Params, Block_Devices_Cap);
          elsif Flags (Requires_Console) then
             Rose.System_Calls.Send_Cap (Params, Console_Writer_Cap);
          end if;
@@ -1299,6 +1313,10 @@ package body Restore.Installer is
 
                         if Flags (Provides_USB) then
                            USB_Registry_Cap := Public;
+                        end if;
+
+                        if Flags (Provides_Block_Devices) then
+                           Block_Devices_Cap := Public;
                         end if;
 
                         --  input's Input_Sources is its second result,

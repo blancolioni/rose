@@ -295,6 +295,9 @@ end Writable_Directory;
 \midrule
 \endhead
 \code{Block\_Array} &  & \code{Get\_Parameters}, \code{Read\_Blocks}, \code{Write\_Blocks} & \code{ata}, \code{partition} \\
+\code{Removable\_Block\_Array} & \code{Block\_Array}, \code{Resource} &  & \code{usb-storage} \\
+\code{Block\_Devices} &  & \code{Register} & \code{usb-storage} \\
+\code{Block\_Device\_Events} &  & \code{Next\_Event}, \code{Get\_Block\_Array} & \code{usb-storage} \\
 \code{ATA} &  & \code{Get\_Device} & \code{ata} \\
 \code{Partitions} & \code{Resource} & \code{Partition\_Count}, \code{Get\_Partition} & \code{scan} \\
 \code{Interrupt\_Handler} &  & \code{Handle\_Interrupt} & \code{ps2} \\
@@ -314,6 +317,8 @@ end Writable_Directory;
 
 A block array (\code{Storage.Block\_Array}) has blocks of up to \code{Max\_Block\_Size} (65536) bytes, addressed by a 64-bit block number.
 The \code{partition} server serves each partition of a device as a block array of its own.
+A removable block array (\code{Storage.Removable\_Block\_Array}) is one on a medium that can go while Rose runs, such as a USB stick (\issue{1780}): when it goes, and after a restore, its server rescinds it, so that every call through it fails, and a medium that comes back is a new one. Its \code{Release} ejects the medium.
+\code{Storage.Block\_Devices} gives out such block arrays as they come and go: a process registers a signal cap with \code{Register}, and is given a \code{Block\_Device\_Events}, from which it takes each device that is added or goes with \code{Next\_Event}, and the block array of each with \code{Get\_Block\_Array}, as a class process takes its offers from \code{usb}. The server never calls it (see Section~\ref{_usb_storage}).
 
 \code{input} takes keys and movement from any number of sources (\adr{0070}, section 7; \issue{1779}): a process adds a source with \code{Add\_Source}, which returns an \code{Input\_Listener} that it pushes its keys and movement into, and releases it when its device goes. \code{input} never calls a source, and passes on the buttons down on any source, so a source released with a button down lets go of it (see Section~\ref{_input}).
 

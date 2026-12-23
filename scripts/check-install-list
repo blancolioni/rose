@@ -21,7 +21,10 @@ installed whenever it is, and has no other flag that gives a cap but
 requires_input_sources. A command with requires_input_sources, whose
 launch call gives it input's Input_Sources, must come after the command
 with provides_input_sources (ADR 0070 section 7, #1779), which is installed
-whenever it is; both are launched commands. Restore
+whenever it is; both are launched commands. A program with
+requires_block_devices must come after the one with provides_block_devices
+(#1780), which is installed whenever it is, and has no other flag that
+gives a cap. Restore
 refuses a bad line at install time and goes on; this finds it when Rose is
 built.
 
@@ -127,7 +130,7 @@ def main():
         for flag in line_flags:
             if flag not in flags:
                 problem(number, f"unknown flag {flag}")
-        for kind in ("usb", "input_sources"):
+        for kind in ("usb", "input_sources", "block_devices"):
             provides, requires = f"provides_{kind}", f"requires_{kind}"
             if provides in line_flags:
                 if kind in providers:
@@ -162,6 +165,16 @@ def main():
                 problem(number,
                         f"requires_usb gives the console and the registry, "
                         f"so not {giving[0]} as well")
+        if "requires_block_devices" in line_flags:
+            giving = [f for f in line_flags
+                      if f.startswith("requires_")
+                      and f not in ("requires_block_devices",
+                                    "requires_framebuffer",
+                                    "requires_no_framebuffer")]
+            if giving:
+                problem(number,
+                        f"requires_block_devices gives the console and "
+                        f"Block_Devices, so not {giving[0]} as well")
         if name in seen:
             problem(number, f"{name} is already on line {seen[name]}")
             continue

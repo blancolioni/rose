@@ -9,8 +9,8 @@
 #
 #   1. restore-install skips the programs that only the tests use, and
 #      init runs none of its tests and starts no holder; it launches the
-#      USB stack, usb, usb-hid and usb-uhci, which every install has
-#      (#1779);
+#      USB stack, usb, usb-hid, usb-storage and usb-uhci, which every
+#      install has (#1779, #1780);
 #   2. the disk boots, restores no holder, and the first user can log in
 #      and run a command;
 #   3. net has an address from DHCP without the tests' help, after the
@@ -37,7 +37,7 @@ command -v "$QEMU_SYSTEM" > /dev/null || {
 
 TEST_PROGRAMS="process_probe run_self_tests hold_derived hold_file hold_home
 hold_cap_set hold_caps hold_timer swap_probe page_probe hold_pages
-hold_transient usb_probe mmio_probe
+hold_transient block_probe mmio_probe
 replaceable_test text_file_test directories_test code_point_test"
 
 # What a text-only install leaves out: display_only in the install list.
@@ -67,14 +67,14 @@ done
 echo "restore-install skipped the test programs"
 
 # The USB stack is in every install since usb-hid reads the USB keyboard
-# and mouse (#1779).
-for program in usb usb-hid usb-uhci; do
+# and mouse (#1779), and usb-storage serves the sticks (#1780).
+for program in usb usb-hid usb-storage usb-uhci; do
     grep -q "restore: installing: $program: " "$CONSOLE" \
         && ! grep -q "restore: installing: $program: \(skipped\|FAIL\)" \
             "$CONSOLE" \
         || fail "$program was not launched"
 done
-echo "restore-install launched usb, usb-hid and usb-uhci"
+echo "restore-install launched usb, usb-hid, usb-storage and usb-uhci"
 
 if [ -n "${ROSE_TEST_TEXT_ONLY:-}" ]; then
     for program in $DISPLAY_PROGRAMS; do

@@ -42,7 +42,9 @@ package Restore.Installer is
       Provides_USB,
       Requires_USB,
       Provides_Input_Sources,
-      Requires_Input_Sources);
+      Requires_Input_Sources,
+      Provides_Block_Devices,
+      Requires_Block_Devices);
    --  Provides_Console: the program is the persistent console, a
    --  Terminal, whose Writer init gives everything installed after
    --  it as standard output (#454). With Provides_Input_Stream as well,
@@ -131,6 +133,13 @@ package Restore.Installer is
    --  Devices.Input_Sources_Service, since its install caps, the console and
    --  usb's registry (Requires_USB), fill the message. It must come after
    --  input in the list. Both come after init's bits, so they don't move.
+
+   --  Provides_Block_Devices: the program is usb-storage, which publishes
+   --  Storage.Block_Devices (#1780). Requires_Block_Devices: the program
+   --  is given the console's Writer and then that Block_Devices after its
+   --  own caps, as block_probe is. It must come after usb-storage in the
+   --  list, and is the only Requires_ flag that gives a cap on its line.
+   --  Both come after init's bits, so they don't move.
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

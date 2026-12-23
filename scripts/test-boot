@@ -363,23 +363,27 @@ if [ "$NETWORK_CARD" = virtio ]; then
     [ "$(grep -c "usb-uhci: controller . port .: device" "$CONSOLE")" -eq 3 ] \
         || fail "usb-uhci did not find its three devices again after the restore"
 
-    # The interfaces that usb-hid and usb_probe held before the restore
+    # The interfaces that usb-hid and usb-storage held before the restore
     # are gone, and their caps rescinded. usb-hid releases the keyboard's
     # and the mouse's sources in input, so no key or button is held, and
     # adds the two that usb offers it again as new sources (ADR 0070,
-    # section 5, #1779). usb_probe finds that a call through the stick's
-    # old cap fails, and reads the stick again (#1778, #2012).
-    wait_for_console "usb_probe: stick: INQUIRY: .*: ok" 60 \
-        || fail "usb_probe did not read the USB stick again after the restore"
+    # section 5, #1779). usb-storage rescinds the stick's block array when
+    # it is restored, and serves the stick that usb offers it again as a
+    # new one: block_probe finds that a call through the old one fails,
+    # and tests the new one (#1780).
+    wait_for_console "block_probe: block array .*: gone: a call through it fails: ok" 60 \
+        || fail "the USB stick's old block array still worked after the restore"
+    wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" 60 \
+        || fail "block_probe did not write the USB stick's new block array after the restore"
     for device in keyboard mouse; do
         wait_for_console "usb-hid: $device 0627:0001: gone: its input source released" 30 \
             || fail "usb-hid did not release the $device's old source after the restore"
         wait_for_console "usb-hid: $device 0627:0001: an input source, polling endpoint 8.: ok" 30 \
             || fail "usb-hid did not take the $device again after the restore"
     done
-    grep "usb-hid:\|usb_probe:" "$CONSOLE"
-    grep -q "usb_probe: stick: a call through its old cap fails: ok" \
-        "$CONSOLE" || fail "the stick's old cap still worked after the restore"
+    grep "usb-hid:\|usb-storage:\|block_probe:" "$CONSOLE"
+    grep -q "usb-storage: restored: block arrays rescinded: 1" "$CONSOLE" \
+        || fail "usb-storage did not rescind the stick's block array when it was restored"
 
     # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
     # which rescinds the cap, and tells usb, which signals usb-hid, which
@@ -399,6 +403,24 @@ if [ "$NETWORK_CARD" = virtio ]; then
     wait_for_console "usb-hid: mouse 0627:0001: an input source, polling endpoint 8.: ok" \
         30 "$mark" || fail "the USB mouse was not added again once plugged in"
     console_since "$mark" | grep "usb\(-uhci\|-hid\)\?:"
+
+    # Unplugging the stick: usb-uhci detaches its interface, and usb tells
+    # usb-storage, which rescinds its block array and tells block_probe,
+    # whose call through it then fails. Plugged in again, it is a new block
+    # array, which block_probe tests (#1780).
+    mark=$(wc -l < "$CONSOLE")
+    monitor "device_del usbstick"
+    wait_for_console "usb-uhci: controller 1 port 1: device unplugged" 30 \
+        "$mark" || fail "usb-uhci did not see the USB stick unplugged"
+    wait_for_console "usb-storage: stick 46f4:0001: gone: block array [0-9]* rescinded" \
+        30 "$mark" || fail "usb-storage did not rescind the unplugged stick's block array"
+    wait_for_console "block_probe: block array .*: gone: a call through it fails: ok" \
+        30 "$mark" || fail "the unplugged stick's block array still worked"
+    mark=$(wc -l < "$CONSOLE")
+    monitor "device_add usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick"
+    wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" \
+        60 "$mark" || fail "the USB stick was not served again once plugged in"
+    console_since "$mark" | grep "usb-storage:\|block_probe:"
 
     # The USB mouse, through QMP: QEMU gives the mouse's events to the
     # USB mouse once usb-hid polls it. With self-tests, usb-hid says what

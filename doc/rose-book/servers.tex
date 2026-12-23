@@ -380,14 +380,14 @@ On a test install, with \code{self-tests} on the kernel's command line, the driv
 \label{_usb}
 
 The registry of USB interfaces and the processes that take them (\adr{0070}, sections 1 and 3; \issue{2012}).
-Controller processes, such as \code{usb-uhci}, give it the interfaces that they set up, and class processes, such as \code{usb-hid} and \code{usb-storage} to come, register handlers for the interfaces that they take.
+Controller processes, such as \code{usb-uhci}, give it the interfaces that they set up, and class processes, such as \code{usb-hid} and \code{usb-storage}, register handlers for the interfaces that they take.
 \code{usb} offers each interface to the handlers that match it, and is then out of the way: the \code{USB\_Device} cap that a handler takes is served by the controller process, which the handler calls directly.
 It holds nothing but the caps it is given.
 
 \begin{description}
 \item[{Provides}] \code{USB\_Registry}, published; a \code{USB\_Offers} for each handler; and \code{Restorable}.
 \item[{Requests}] \code{create-endpoint} and \code{create-signal}. It also has the console (\code{requires\_console}).
-\item[{Used by}] the controller and class processes, which the installer gives its \code{USB\_Registry} after the console (\code{provides\_usb} and \code{requires\_usb}); they come after it in the install list. Every install launches it, with \code{usb-hid} and \code{usb-uhci} (\issue{1779}).
+\item[{Used by}] the controller and class processes, which the installer gives its \code{USB\_Registry} after the console (\code{provides\_usb} and \code{requires\_usb}); they come after it in the install list. Every install launches it, with \code{usb-hid}, \code{usb-storage} and \code{usb-uhci} (\issue{1779}, \issue{1780}).
 \end{description}
 
 \begin{itemize}
@@ -428,6 +428,42 @@ It keeps up to eight devices, of either kind, at once; it declines a ninth.
 A restore resets every device, so \code{usb} tells \code{usb-hid} that each it held has gone, and offers it each one found again: each keyboard and mouse comes back as a new source, and no key is held (\adr{0070}, section 5). When it is restored, \code{usb-hid} stops every repeat at once, since \code{timer} has lost its timers, and takes \code{usb}'s events, in case a signal was lost.
 With \code{self-tests} on the kernel's command line, as at a test install, it says on the console when a keyboard's first key comes, and what a mouse's first six reports hold, for the boot test, which types on the USB keyboard and moves the USB mouse through QEMU's QMP (\code{scripts/qemu-usb-input.py}).
 
+\subsection{\code{usb-storage}}
+\label{_usb_storage}
+
+The USB sticks, served as block arrays (\adr{0070}, sections 1, 4 and 5; \issue{1780}).
+Every install launches it once, after \code{usb} and \code{usb-hid} and before the controller processes.
+
+\begin{description}
+\item[{Provides}] \code{Storage.Block\_Devices}, published; a \code{Block\_Device\_Events} for each process that registers with it; a \code{Removable\_Block\_Array} for each stick it serves; and \code{Restorable}.
+\item[{Requests}] \code{create-endpoint}; \code{create-signal}, for \code{usb}'s offers and its own work; \code{rescind-endpoint}, for the block arrays of the sticks that go; and \code{boot-tag 1}, the kernel's command line. It also has the console, and then \code{usb}'s \code{USB\_Registry} (\code{requires\_usb}).
+\item[{Used by}] the processes that the installer gives its \code{Block\_Devices} after the console (\code{provides\_block\_devices} and \code{requires\_block\_devices}): in a test install, \code{block\_probe}. Nothing takes a block array from it outside the tests yet; reading a stick's files is \issue{2035}.
+\end{description}
+
+Once it has published \code{Block\_Devices}, \code{usb-storage} registers a handler with \code{usb} for the bulk-only SCSI interface (class 8 subclass 6 protocol 50 hex), and takes its offers and removals when \code{usb} signals. It keeps up to eight sticks at once, and declines a ninth.
+For each interface it takes, it finds the bulk IN and OUT endpoints in the configuration, and speaks SCSI to the stick's first LUN with the bulk-only transport; it doesn't ask how many LUNs there are.
+It sends \code{INQUIRY}, and serves only a direct-access device; \code{TEST UNIT READY} until the stick is ready, up to 20 times, with \code{REQUEST SENSE} after each that fails, which clears the unit attention of a reset; \code{READ CAPACITY (10)}, for the number of blocks and their size; and \code{MODE SENSE (6)}, whose header says whether the medium is write-protected. Then it attaches a block array for the stick, with a number of its own, and the console says so:
+
+\begin{lstlisting}
+usb-storage: stick 46f4:0001: QEMU QEMU HARDDISK, 2048 blocks of 512 bytes: block array 1: ok
+\end{lstlisting}
+
+A stick that fails any of this is released, as are a stick of 2 TB or more, which would need \code{READ CAPACITY (16)}, and one whose blocks don't divide 64 KiB.
+
+\begin{itemize}
+\item \textbf{The bulk-only transport} sends each command in a command block wrapper, moves its data in chunks of \code{Max\_Transfer} (2048) bytes, a bulk transfer each, and reads its command status wrapper. A stall in the data stage ends it, and the endpoint's halt is cleared before the status is read; a stall of the status is cleared, and the status read again, once. A status that doesn't come, isn't the command's, or says the phases have gone wrong, is met with the reset recovery, a Bulk-Only Mass Storage Reset and then \code{CLEAR\_FEATURE (ENDPOINT\_HALT)} of both bulk endpoints, and the call fails. A command that the stick refuses fails too, after \code{REQUEST SENSE}, whose sense key and code the console gives.
+\item \textbf{Reading and writing} are \code{READ (10)} and \code{WRITE (10)} of up to 64 KiB each, which a call of 64 KiB, the most that a call lends, needs only one of. A request outside the stick's blocks, or with a buffer too small, fails, and so does a write to a write-protected stick. \code{Flush} sends \code{SYNCHRONIZE CACHE (10)}; a stick that refuses it has no cache to write, and the flush succeeds.
+\item \textbf{The block array} is a \code{Removable\_Block\_Array}, a \code{Block\_Array} and a \code{Resource}, which is an object attached for the stick, with an identifier and caps of its own. When the stick goes, \code{usb-storage} detaches it, which rescinds every cap to it, so that a call through any copy of one fails (\adr{0070}, section 4). \code{Release} ejects the stick: it is forgotten, and its interface given up, until it is plugged in again.
+\item \textbf{\code{Block\_Devices}} is how a process finds the sticks, as \code{usb}'s \code{USB\_Offers} is how a class process finds its interfaces: it calls \code{Register} with a signal cap, up to four processes, and is given a \code{Block\_Device\_Events}. \code{usb-storage} queues an event for each stick that is added or goes, up to 32 for each process, and raises the signal; the process takes them with \code{Next\_Event}, and each new stick's block array with \code{Get\_Block\_Array}. A process's first events are the sticks there already. A stick that comes and goes before its process has taken its \code{Added} is never told of. \code{usb-storage} never calls a process that registered.
+\end{itemize}
+
+A restore resets every stick, and a stick may have been changed while the machine was off: when it is restored, \code{usb-storage} detaches every block array, and tells the processes that registered that each has gone, so that no holder reads another stick's blocks through an old one; \code{usb} then offers it each stick found again, which it serves as a new block array, with a new number (\adr{0070}, section 5).
+With \code{self-tests} on the kernel's command line, as at a test install, it registers a second handler with \code{usb}, for any protocol, while its first offer waits to be taken, which \code{usb} answers at once, since it never waits on a class process; the second is offered nothing, since the first takes every stick first.
+
+\subsubsection{\code{block\_probe}}
+
+The boot tests' user of \code{usb-storage}'s block arrays (\issue{1780}), which only a test install launches, after \code{usb-storage} (\code{requires\_block\_devices}). It registers with \code{Block\_Devices}, and for each stick it is told has come, it reads the 64 KiB from block 128 in one call, the pattern that the test script writes into the stick's image before QEMU starts (\code{scripts/usb-stick-pattern}); checks that a read past the last block fails; and writes another 64 KiB from block 512, flushes it and reads it back, which the script finds in the image once QEMU has stopped. When a stick goes, it checks that a call through its old block array fails. The boot test unplugs the stick and plugs it in again, and restores, and each time the stick comes back as a new block array. \code{block\_probe} reads raw blocks: reading a known image through \code{isofs}, as \issue{1780} first planned, waits for a file system that can be given a block array while Rose runs (\issue{2035}).
+
 \subsection{\code{usb-uhci}}
 \label{_usb_uhci}
 
@@ -439,13 +475,13 @@ It says on the console what it found, one line for each device:
 usb-uhci: controller 0 port 1: device 0627:0001 class 0 (full speed), 1 interface: class 3 subclass 1 protocol 1
 \end{lstlisting}
 
-Each interface of a device that is set up, in its first alternate setting, is an object of its own, which serves \code{USB\_Device}, and \code{usb-uhci} reports it to \code{usb}, which offers it to the class processes (see Section~\ref{_usb}). The class processes that use them are \code{usb-hid} (see Section~\ref{_usb_hid}) and, to come, \code{usb-storage} (\issue{1780}); hubs are \issue{1783}.
+Each interface of a device that is set up, in its first alternate setting, is an object of its own, which serves \code{USB\_Device}, and \code{usb-uhci} reports it to \code{usb}, which offers it to the class processes (see Section~\ref{_usb}). The class processes that use them are \code{usb-hid} (see Section~\ref{_usb_hid}) and \code{usb-storage} (see Section~\ref{_usb_storage}); hubs are \issue{1783}.
 Once \code{usb-uhci} takes a controller from the BIOS, the BIOS stops emulating a PS/2 keyboard for a USB keyboard, and on some machines that is the only keyboard (\adr{0070}, section 6). So every install launches it after \code{usb-hid}, which reads the USB keyboard from then on (\issue{1779}).
 
 \begin{description}
 \item[{Provides}] a \code{USB\_Device} for each interface of each device it sets up, which \code{usb} gives to the class process that takes it; its \code{USB\_Controller}, which it gives \code{usb}; \code{Restorable}; and its \code{Replaceable}.
 \item[{Requests}] \code{create-endpoint}; \code{create-signal} and \code{timer}, for the polls and its waits; \code{device-pages 64 32} (the 128 KiB at \code{40000}, see Section~\ref{dma-pages}); for each of four controllers, \code{pci-class 0x0C 0x03 0x00 INDEX}, its BAR 4 as 16-bit input and output ports and 32-bit output ports, and \code{pci-interrupt} (see Section~\ref{pci-devices}); and \code{rescind-endpoint}, for the caps of the devices that go. It also has the console, in cap 28, after the 25 caps of its requests, and then \code{usb}'s \code{USB\_Registry} (\code{requires\_usb}).
-\item[{Used by}] \code{usb}, and the class processes that take its interfaces: \code{usb-hid}, and in a test install \code{usb\_probe}.
+\item[{Used by}] \code{usb}, and the class processes that take its interfaces: \code{usb-hid} and \code{usb-storage}.
 \end{description}
 
 Init refuses the requests for the controllers that the machine doesn't have, and their slots are empty (\issue{1983}): \code{usb-uhci} calls each controller's \code{PCI\_Device}, and leaves out those whose call fails. Without any controller, it says so on the console, and does nothing else.
@@ -463,10 +499,6 @@ Init refuses the requests for the controllers that the machine doesn't have, and
 The setting up is the USB library, \code{Rose.USB} in \code{src/library/usb}, which works through an interface to a controller, \code{Rose.USB.Controllers}: \code{usb-ohci} and \code{usb-ehci} will link it too, each with its own kind of controller.
 
 When it is restored, \code{usb-uhci} maps its pages again, takes and resets every controller again, and finds the devices from scratch, saying on the console what it found, as it does at its start: the controllers and the devices have been reset, and the DMA pages are never saved (\adr{0070}, section 5). Every interface it had is detached and reported gone, and those found again are new ones, with new keys and new caps. A new version that takes over from a running one does the same, and reports the old version's interfaces gone.
-
-\subsubsection{\code{usb\_probe}}
-
-The class process of the boot tests (\issue{1778}), which only a test install launches, between \code{usb-hid} and \code{usb-uhci} (\code{requires\_usb}). It registers a handler for the bulk-only SCSI stick (class 8 subclass 6 protocol 80), and when its signal comes it takes the handler's offers and removals from its \code{USB\_Offers}, and takes each stick it is offered. It registers a second handler, for class 8 subclass 6 and any protocol, while its first offer waits to be taken, which \code{usb} answers at once, since it never waits on a class process; the second is offered nothing, since the first takes every stick first. Through the interface's cap, it reads the device's descriptor, and sends the stick an \code{INQUIRY} with bulk transfers. When \code{usb} says that the stick has gone, it checks that a call through the old cap fails. The keyboard and the mouse are \code{usb-hid}'s (\issue{1779}).
 
 \subsection{\code{net}}
 \label{_net}

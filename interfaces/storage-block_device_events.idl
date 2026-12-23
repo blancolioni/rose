@@ -1,0 +1,30 @@
+--  One registration with Storage.Block_Devices (#1780): the devices that
+--  have come and gone since, and the block array of each. The server
+--  invokes the signal that it was registered with when there is an event
+--  to take, and the process that registered takes the events when the
+--  signal comes, until there are none.
+
+interface Storage.Block_Device_Events is
+
+   No_Event : constant := 0;
+   Added    : constant := 1;
+   Gone     : constant := 2;
+   --  What Next_Event says
+
+   procedure Next_Event
+     (Kind   : out Natural;
+      Number : out Word_32);
+   --  Take the next event, oldest first: Kind is No_Event if there is
+   --  none, Added for a device that has come, and Gone for one that has
+   --  gone, whose block array fails from now on. Number names the device:
+   --  the server never uses it for another, even after a restore, which
+   --  makes every device go, and those found again come as new ones. A
+   --  device that goes before its Added has been taken is not told of.
+
+   function Get_Block_Array
+     (Number : Word_32)
+      return interface Storage.Removable_Block_Array;
+   --  The block array of device Number, which has been added. Fails for
+   --  a device that has gone, or never was.
+
+end Storage.Block_Device_Events;
