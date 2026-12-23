@@ -20,7 +20,7 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     time-timer caps-constructor caps-bank_constructor \
     caps-cap_set caps-releasable_cap_set screens-terminal \
     devices-event_source devices-event_listener devices-pci_bus \
-    devices-pci_device commands-lookup \
+    devices-pci_device devices-network_device commands-lookup \
     commands-map processes-heap processes-heap_growth caps-receiver \
     common-named \
     processes-kernel_process checkpoints-kernel_log \

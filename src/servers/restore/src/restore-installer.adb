@@ -10,6 +10,7 @@ with Rose.Launch_Calls;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Caps.Bank_Constructor.Client;
+with Rose.Interfaces.Devices.Network_Device.Client;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Files.File.Client;
@@ -91,6 +92,12 @@ package body Restore.Installer is
    --  Lockable_Terminal, the ancestor of Surface_Console after Terminal
    --  (#507).
 
+   function Has_Network_Card
+     (Device_Cap : Rose.Capabilities.Capability)
+      return Boolean;
+   --  True if the Network_Device that Device_Cap names has a MAC address,
+   --  which a card's process gives only when it has its card (#1760).
+
    function Take_Console_Lock
      (Lockable_Cap : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability;
@@ -142,7 +149,12 @@ package body Restore.Installer is
    Network_Device_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  The card's Network_Device, for Requires_Network_Device (#296).
-   Network_Hosts_Cap      : Rose.Capabilities.Capability :=
+   Have_Network_Card      : Boolean := False;
+   --  Whether Network_Device_Cap has a card behind it. Every card's
+   --  process publishes a Network_Device, with a MAC address of 0 when
+   --  its card isn't there, so net is given the first that has an
+   --  address, or else the last (#1760).
+   Network_Hosts_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    Network_Status_Cap     : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
@@ -993,6 +1005,47 @@ package body Restore.Installer is
       return Interface_Cap;
    end Get_Public_Interface_From_Process;
 
+   ----------------------
+   -- Has_Network_Card --
+   ----------------------
+
+   function Has_Network_Card
+     (Device_Cap : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use Rose.Interfaces.Devices.Network_Device.Client;
+      use type Rose.Capabilities.Capability;
+      use type Rose.Words.Word_64;
+      Device  : Network_Device_Client;
+      Address : Rose.Words.Word_64;
+   begin
+      if Device_Cap = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      Open (Device, Device_Cap);
+      if Has_Error then
+         return False;
+      end if;
+
+      Address := Mac_Address (Device);
+
+      declare
+         Found : constant Boolean := not Has_Error and then Address /= 0;
+      begin
+
+         --  Close would delete Device_Cap too, which net is given, so
+         --  only the caps of the methods that Open fetched are deleted.
+
+         Rose.System_Calls.Delete_Cap (Get_Mac_Address_Cap (Device));
+         Rose.System_Calls.Delete_Cap (Get_Link_Up_Cap (Device));
+         Rose.System_Calls.Delete_Cap (Get_Notify_Cap (Device));
+         Rose.System_Calls.Delete_Cap (Get_Send_Frame_Cap (Device));
+         Rose.System_Calls.Delete_Cap (Get_Receive_Frame_Cap (Device));
+         return Found;
+      end;
+   end Has_Network_Card;
+
    -------------
    -- Install --
    -------------
@@ -1293,8 +1346,12 @@ package body Restore.Installer is
                                (Input_Controller_Cap, Event_Source_Ancestor);
                         end if;
 
-                        if Flags (Provides_Network_Device) then
+                        if Flags (Provides_Network_Device)
+                          and then not Have_Network_Card
+                        then
                            Network_Device_Cap := Public;
+                           Have_Network_Card :=
+                             Has_Network_Card (Network_Device_Cap);
                         end if;
 
                         if Flags (Provides_USB) then

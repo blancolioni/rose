@@ -28,7 +28,9 @@ package Virtio_Net.Server is
    --  A fresh driver finds the card, starts it, and publishes
    --  Network_Device. Without a card, or if it won't start,
    --  Network_Device is published all the same, with a MAC address of 0
-   --  and no frames, so that the installer can give it to net (#296).
+   --  and no frames, so that the installer can give it to net (#296)
+   --  when no card's process has a card. The installer gives net the
+   --  first Network_Device with an address instead (#1760).
    --  One that took over attaches its objects with the identifiers that
    --  clients' caps name, maps the DMA pages, and carries on with the
    --  card where the old version left it: it doesn't reset the card, or

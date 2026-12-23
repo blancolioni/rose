@@ -124,8 +124,9 @@ usb-uhci           drivers  launch  requires_usb is_command
 
 mmio_probe         drivers  launch  requires_console test_only
 
-# The network stack (ADR 0007, #296), on the card's Network_Device. It
-# writes to the console only on a test install.
+# The network stack (ADR 0007, #296), on the card's Network_Device. Each
+# card's process above publishes one; net is given the first whose card
+# is there (#1760). It writes to the console only on a test install.
 
 net                drivers  launch  requires_network_device is_command provides_network
 

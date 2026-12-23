@@ -91,8 +91,10 @@ package Restore.Installer is
 
    --  Provides_Network_Device: the program is a network card's process,
    --  such as virtio_net, which publishes Devices.Network_Device with or
-   --  without a card (#296). Requires_Network_Device: the program is net,
-   --  which is given that Network_Device and then the console's Writer
+   --  without a card, with a MAC address of 0 without one (#296).
+   --  Requires_Network_Device: the program is net, which is given the
+   --  first of those Network_Devices that has an address, or the last if
+   --  none has (#1760), and then the console's Writer
    --  after its own caps: the only program given two. Provides_Network:
    --  the program is net, which publishes Network.Stack, and whose
    --  Remote_Hosts and Status init gets (#297). Requires_Network: the
