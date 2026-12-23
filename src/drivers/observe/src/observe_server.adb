@@ -852,13 +852,19 @@ package body Observe_Server is
       Reading := No_Reading;
       Found := False;
 
-      --  A process's object id fits in a word (Rose.Objects).
+      --  A process's object id fits in a word (Rose.Objects). On x86_64
+      --  a word is 64 bits, as an object id is, so the second test is
+      --  always False there.
 
+      pragma Warnings (Off, "condition is always False");
+      pragma Warnings (Off, "condition can only be True if invalid");
       if Process = 0
         or else Process > Rose.Objects.Object_Id (Rose.Words.Word'Last)
       then
          return;
       end if;
+      pragma Warnings (On, "condition is always False");
+      pragma Warnings (On, "condition can only be True if invalid");
 
       Rose.System_Calls.Initialize_Send (Params, Caps_Cap);
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Process));

@@ -298,7 +298,7 @@ package body Dial_Face is
    procedure On_Events is
       Buffer : Ada.Streams.Stream_Element_Array (1 .. 16 * Event_Bytes)
         with Alignment => 4;
-      Words  : array (0 .. 16 * Event_Bytes / 4 - 1) of Rose.Words.Word
+      Words  : array (0 .. 16 * Event_Bytes / 4 - 1) of Rose.Words.Word_32
         with Import, Address => Buffer'Address;
       Last   : Ada.Streams.Stream_Element_Offset;
       Resize : Boolean := False;
