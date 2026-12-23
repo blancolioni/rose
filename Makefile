@@ -102,6 +102,16 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose-core/login.html \
     rose-core/login.css
 GENERATED_LIBRARY_DIR=build/library-generated
+# Leander's package (ADR 0077, section 1; #2071): the leander command and
+# Leander's own modules with their images, which are stored rather than
+# deflated, since they are read often. Trellis's modules are trellis's
+# (#2081). The build makes it beside the install, which still installs
+# Leander from the install list until #2079. Builds that aren't releases
+# sign it with a test key, which the build makes the first time.
+LEANDER_VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' \
+    src/library/leander/leander/alire.toml)
+LEANDER_PACKAGE=build/packages/$(ARCH)/language-leander-$(LEANDER_VERSION).zip
+PACKAGE_TEST_KEY=build/package-keys/test
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -119,7 +129,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code install-list programs copy-test-images library stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code install-list programs copy-test-images library leander-package stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library
@@ -139,7 +149,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library raven-library ui-library dcf-library zip-library trees-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -374,6 +384,7 @@ test-host: host-commands host-hac host-raven host-dcf host-zip
 	sh ./scripts/test-raven
 	python3 ./scripts/test-dcf
 	python3 ./scripts/test-zip
+	python3 ./scripts/test-packages
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \
@@ -713,6 +724,20 @@ $(LEANDER_IMAGE_DIR)/.stamp: $(LEANDER_PRECOMPILE) \
 	$(LEANDER_PRECOMPILE) $(LEANDER_IMAGE_DIR) Prelude.hs \
 	    $(filter-out Prelude.hs,$(LEANDER_MODULES)) $(TRELLIS_MODULES)
 	touch $@
+
+leander-package: leander library $(PACKAGE_TEST_KEY).key
+	python3 ./scripts/make-package $(LEANDER_PACKAGE) \
+	    --package Language.Leander --version $(LEANDER_VERSION) \
+	    --key $(PACKAGE_TEST_KEY).key --target $(ARCH) \
+	    --command leander=build/install/bin/leander \
+	    $(foreach m,$(LEANDER_MODULES) $(LEANDER_IMAGES),\
+	        --file modules/$(m)=$(GENERATED_LIBRARY_DIR)/language-leander/modules/$(m)) \
+	    --store 'library/*.skix'
+	python3 ./scripts/check-package --key $(PACKAGE_TEST_KEY).public \
+	    $(LEANDER_PACKAGE)
+
+$(PACKAGE_TEST_KEY).key:
+	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)
 
 # The binding of Trellis.Host (ADR 0065, section 2), from the copy of
 # it beside its image. Nobody edits it: a change to the boundary is a

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""make-package OUTPUT --package NAME --version VERSION --key KEY ...:
+make the package OUTPUT (ADR 0077, section 1), signed by the private key
+in the file KEY, which make-package-key makes.
+
+    --command NAME=PATH     the command NAME, from the executable PATH and
+                            its caps file PATH.caps, as bin/NAME and
+                            bin/NAME.caps
+    --file PATH=HOST_PATH   the file HOST_PATH, as library/PATH
+    --needs PACKAGE:MAJOR:VERSION
+                            a package that this one needs, in MAJOR, at
+                            least VERSION
+    --store PATTERN         store the entries whose paths match PATTERN,
+                            such as library/*.skix, rather than deflate
+                            them, for files that are read often
+    --state N               the version of the package's state (0)
+    --target TARGET         i686 or x86_64 (ARCH, or i686)
+    --series S, --level L   the Rose series and its interface level, which
+                            are this tree's by default: the series from
+                            src/base/rose-version.ads, and the level as
+                            scripts/make-interface-level counts it
+
+OUTPUT's name must be the one that the package's name and version give,
+such as language-leander-0.1.0.zip. The archive is the same for the same
+files, manifest and key. make-package checks what it made as
+check-package does, and run it from the top of the tree."""
+
+import argparse
+import importlib.util
+import os
+import re
+import sys
+
+# Loading package-format.py as a module would leave its bytecode in
+# scripts/__pycache__.
+sys.dont_write_bytecode = True
+HERE = os.path.dirname(os.path.abspath(__file__))
+spec = importlib.util.spec_from_file_location(
+    "package_format", os.path.join(HERE, "package-format.py"))
+package_format = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(package_format)
+
+VERSION_FILE = "src/base/rose-version.ads"
+ENDPOINT_IDS = "interfaces/endpoint-ids.txt"
+
+
+def fail(message):
+    sys.exit("make-package: " + message)
+
+
+def tree_series():
+    with open(VERSION_FILE, encoding="utf-8") as f:
+        text = f.read()
+    parts = []
+    for name in ("Version_Major", "Version_Minor"):
+        m = re.search(name + r"\s*:\s*constant\s*:=\s*([0-9]+);", text)
+        if not m:
+            fail("no %s in %s" % (name, VERSION_FILE))
+        parts.append(m.group(1))
+    return ".".join(parts)
+
+
+def tree_level():
+    with open(ENDPOINT_IDS, encoding="utf-8") as f:
+        return sum(1 for line in f if line.startswith("16#"))
+
+
+def pair(text, option):
+    name, sep, value = text.partition("=")
+    if not sep or not name or not value:
+        fail("%s wants NAME=PATH, not %s" % (option, text))
+    return name, value
+
+
+def read(path):
+    try:
+        with open(path, "rb") as f:
+            return f.read()
+    except OSError as error:
+        fail(str(error))
+
+
+def counted(number, noun):
+    return "%d %s%s" % (number, noun, "" if number == 1 else "s")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="make-package",
+                                     description="Make a package.")
+    parser.add_argument("output")
+    parser.add_argument("--package", required=True)
+    parser.add_argument("--version", required=True)
+    parser.add_argument("--key", required=True)
+    parser.add_argument("--state", type=int, default=0)
+    parser.add_argument("--target",
+                        default=os.environ.get("ARCH", "i686"))
+    parser.add_argument("--series")
+    parser.add_argument("--level", type=int)
+    parser.add_argument("--command", action="append", default=[])
+    parser.add_argument("--file", action="append", default=[])
+    parser.add_argument("--needs", action="append", default=[])
+    parser.add_argument("--store", action="append", default=[])
+    args = parser.parse_args()
+
+    name = package_format.archive_name(args.package, args.version)
+    if os.path.basename(args.output) != name:
+        fail("the package %s %s is %s, not %s"
+             % (args.package, args.version, name,
+                os.path.basename(args.output)))
+
+    try:
+        key = package_format.read_key(args.key)
+    except (OSError, ValueError) as error:
+        fail(str(error))
+    if key.private is None:
+        fail(args.key + " is a public key, and signing needs a private one")
+
+    manifest = package_format.Manifest(
+        args.package, args.version, args.state,
+        args.series or tree_series(),
+        args.level if args.level is not None else tree_level(),
+        args.target)
+
+    contents = {}
+    for text in args.command:
+        command, path = pair(text, "--command")
+        if command in manifest.commands:
+            fail("the command %s is given twice" % command)
+        manifest.commands[command] = None
+        contents["bin/" + command] = read(path)
+        contents["bin/" + command + ".caps"] = read(path + ".caps")
+    for text in args.file:
+        path, host_path = pair(text, "--file")
+        entry = "library/" + path
+        if entry in contents:
+            fail("the file %s is given twice" % path)
+        contents[entry] = read(host_path)
+    for text in args.needs:
+        fields = text.split(":")
+        if len(fields) != 3:
+            fail("--needs wants PACKAGE:MAJOR:VERSION, not " + text)
+        if (fields[0], fields[1]) in manifest.needs:
+            fail("%s %s is needed twice" % (fields[0], fields[1]))
+        manifest.needs[(fields[0], fields[1])] = fields[2]
+
+    directory = os.path.dirname(args.output)
+    if directory:
+        os.makedirs(directory, exist_ok=True)
+    temporary = args.output + ".new"
+    try:
+        package_format.write_package(temporary, manifest, contents, key,
+                                     args.store)
+    except ValueError as error:
+        if os.path.exists(temporary):
+            os.remove(temporary)
+        fail(str(error))
+
+    problems, _ = package_format.check_package(temporary, [key])
+    if problems:
+        os.remove(temporary)
+        for problem in problems:
+            print("make-package: %s: %s" % (args.output, problem),
+                  file=sys.stderr)
+        sys.exit(1)
+    os.replace(temporary, args.output)
+    print("make-package: %s: %s %s for %s, %s, %s, signed by %s key %s"
+          % (args.output, manifest.package, manifest.version,
+             manifest.target, counted(len(manifest.commands), "command"),
+             counted(len(manifest.files), "file"), key.use,
+             key.id.hex()[:16]))
+
+
+main()
