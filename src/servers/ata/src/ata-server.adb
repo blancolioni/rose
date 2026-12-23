@@ -378,8 +378,9 @@ package body ATA.Server is
                                          (Params, 0));
                   Block_Count   : constant Natural :=
                                     Natural
-                                      (Rose.System_Calls.Get_Word_64
-                                         (Params, 2));
+                                      (Rose.System_Calls.Get_Word
+                                         (Params,
+                                          Rose.Invocation.Word_64_Words));
                   Drive         : constant ATA.Drives.ATA_Drive :=
                                     ATA.Drives.Get
                                       (ATA.Drives.ATA_Drive_Index
@@ -421,8 +422,9 @@ package body ATA.Server is
                                          (Params, 0));
                   Block_Count   : constant Natural :=
                                     Natural
-                                      (Rose.System_Calls.Get_Word_64
-                                         (Params, 2));
+                                      (Rose.System_Calls.Get_Word
+                                         (Params,
+                                          Rose.Invocation.Word_64_Words));
                   Drive         : constant ATA.Drives.ATA_Drive :=
                                     ATA.Drives.Get
                                       (ATA.Drives.ATA_Drive_Index
