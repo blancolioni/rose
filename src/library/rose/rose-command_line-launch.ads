@@ -209,7 +209,9 @@ package Rose.Command_Line.Launch is
    --  compiler. The standard streams go to Ada.Text_IO, as the Use_
    --  procedures above give them. Time.Clock_Service's clock is opened
    --  with Rose.Clock.Open, so that Ada.Calendar.Clock works before the
-   --  command's main runs (#1455). The current-directory roles and
+   --  command's main runs (#1455), and Time.Zone_Service's zone with
+   --  Rose.Local_Zone.Open, so that Ada.Calendar's local time is the
+   --  zone's (#2157). The current-directory roles and
    --  Files.Named_Directories go to Rose.Paths, which opens files by
    --  name for Ada.Text_IO. The cap stays the command's: the command's
    --  own client of it is unchanged.

@@ -7,6 +7,7 @@ with Rose.Command_Line.Items;
 with Rose.File_Streams;
 with Rose.Last_Chance;
 with Rose.Launch_Manifests.Bindings;
+with Rose.Local_Zone;
 with Rose.Paths;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
@@ -995,6 +996,19 @@ package body Rose.Command_Line.Launch is
          begin
             if Timer /= Rose.Capabilities.Null_Capability then
                Rose.Timer.Open (Timer);
+            end if;
+         end;
+      elsif Named ("Time.Zone_Service") then
+
+         --  And Ada.Calendar's local time asks the role's zone (#2157).
+
+         declare
+            use type Rose.Capabilities.Capability;
+            Zone : constant Rose.Capabilities.Capability :=
+                     Cap_Argument (Call, Cap_Index);
+         begin
+            if Zone /= Rose.Capabilities.Null_Capability then
+               Rose.Local_Zone.Open (Zone);
             end if;
          end;
       elsif Named ("Caps.Create_Signal") then
