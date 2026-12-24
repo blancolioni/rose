@@ -25,6 +25,7 @@ with Tests.Records;
 with Tests.Zip;
 with Tests.Pipe;
 with Tests.Task_Calls;
+with Tests.Thread_Buffers;
 with Tests.Stage;
 with Tests.Render;
 with Tests.Regions;
@@ -150,6 +151,7 @@ package Tests.Suite is
                    --  open call (ADR 0043), which tests that make their own
                    --  open calls, such as Open_Calls_Test, can't allow.
 
-                   Tests.Task_Calls.Task_Call_Test'Access);
+                   Tests.Task_Calls.Task_Call_Test'Access,
+                   Tests.Thread_Buffers.Thread_Buffer_Test'Access);
 
 end Tests.Suite;
