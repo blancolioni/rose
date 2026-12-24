@@ -3,7 +3,7 @@
 - **Status:** Accepted
 - **Date:** 2026-12-22
 - **Amends:** [ADR 0031](0031-updating-an-installation.md), sections 2 and 7 (what a release may add, and the bridge)
-- **Amended by:** #2021, where `Declare_Members` is the `Create_Endpoint` cap invoked without `Recv_Caps`, not a cap of its own (section 2)
+- **Amended by:** #2021, where `Declare_Members` is the `Create_Endpoint` cap invoked without `Recv_Caps`, not a cap of its own (section 2); 2026-12-24, where extending an interface moves the positions of another parent's operations in a child that inherits both, and clients built from 0.6.0 on are not affected (Context and section 5)
 - **Related:** #1982 (this decision), #1984 (`Get_Pages` folds into `Get`, and positions are checked), #1953 (the bridge from 0.5.N), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
 
 ## Context
@@ -20,7 +20,7 @@ A client gets those caps from an **interface cap**. The generated `Open` asks th
 
 No endpoint id changed. Only positions did, and positions are the one part of the protocol that the ids were meant to make unnecessary.
 
-The same break happens within a series. ADR 0031 section 2 lets a release add operations, and an operation added to an interface that has children moves every position after it in each child. No test sees it, because the fixture tests use the fixture of the build's own series, and before that series' first release candidate there is none.
+The same break happens within a series. ADR 0031 section 2 lets a release add operations, and an operation added to an interface that has children moves every position after it in each child. That includes the operations of the child's other parents: a child that inherits X and then Y lists X's operations before Y's, so an operation added to X shifts every one of Y's positions in that child, although Y didn't change. Extending an interface can change positions. No test sees it, because the fixture tests use the fixture of the build's own series, and before that series' first release candidate there is none.
 
 ### Constraints
 
@@ -85,7 +85,11 @@ Binding by id is only as reliable as the ids. A new parameter, or a changed one,
 
 ### 5. What a release may add, until positions are gone
 
-While old clients open interfaces by position, the positions they know must stay. A release may add an operation only to an interface with no children, or in a new interface that descends from the one it extends, which the client binds instead, as ADR 0032 section 6 describes. Adding to a parent with children waits until no client that can still be running opens it by position (section 6). #1984 put `Storage.Region` back at 0.5's positions. A new interface for `Get_Pages` would not have been enough, since mem is handed plain `Region_Access` caps by elf, restore and `Rose.Shared_Regions`, so `Get_Pages` became a `Get` of more than a page instead. `scripts/check-interface-positions` fails the build when an operation of the release that the series updates from has moved.
+While old clients open interfaces by position, the positions they know must stay. Extending an interface can move them, and not only its own: in a child that inherits the extended interface X and then another interface Y, every one of Y's positions moves by the operations added to X. So X has children as soon as one interface inherits it, whatever else that interface inherits.
+
+This is fixed from 0.6.0. A client built from 0.6.0 on binds every operation by its endpoint id (section 3), so a position that moves doesn't reach it. The rule below protects only programs built before 0.6.0, which open by position, for as long as one of them can be running (section 6).
+
+A release may add an operation only to an interface with no children, or in a new interface that descends from the one it extends, which the client binds instead, as ADR 0032 section 6 describes. Adding to a parent with children waits until no client that can still be running opens it by position (section 6). #1984 put `Storage.Region` back at 0.5's positions. A new interface for `Get_Pages` would not have been enough, since mem is handed plain `Region_Access` caps by elf, restore and `Rose.Shared_Regions`, so `Get_Pages` became a `Get` of more than a page instead. `scripts/check-interface-positions` fails the build when an operation of the release that the series updates from has moved.
 
 ### 6. Taking out the positional request
 
