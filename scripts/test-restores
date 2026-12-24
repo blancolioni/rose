@@ -10,8 +10,11 @@
 # restore N with every page intact. It writes a quarter of its pages
 # again, so the boot waits for a checkpoint that begins after the report,
 # and then stops the machine; the next boot finds those pages in a later
-# entry of the log than the rest. Last, check-log.py has to find the log
-# consistent.
+# entry of the log than the rest. Each boot also checks the USB devices
+# after its restore (ADR 0070, section 5; #1781): usb-hid takes the
+# keyboard again, a line typed on it runs, and usb-storage serves the
+# stick again as a new block array, which block_probe writes and reads
+# back. Last, check-log.py has to find the log consistent.
 #
 # It isn't part of "make test", or of CI. It takes about fifteen minutes,
 # exits with 0 if everything passed, and keeps the disk image and QEMU's
@@ -47,6 +50,22 @@ for n in 1 2 3; do
     echo "$report"
     echo "$report" | grep -q "pages intact" \
         || fail "hold_pages found its pages wrong after restore $n"
+
+    # The USB devices after restore N: test-boot checks them after one
+    # restore, with the stick taken out; these keep every device in, and
+    # check that a second and third restore find them again too.
+    wait_for_console "usb-hid: keyboard 0627:0001: taken again after the restore, polling endpoint 8.: ok" \
+        60 "$mark" || fail "usb-hid did not take the USB keyboard again after restore $n"
+    wait_for_console "usb-storage: stick 46f4:0001: served again after the restore: block array [0-9]*: ok" \
+        60 "$mark" || fail "usb-storage did not serve the USB stick again after restore $n"
+    wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" \
+        60 "$mark" || fail "block_probe did not write the USB stick's new block array after restore $n"
+    typed=$(console_mark)
+    usb_input --type "echo usb typed $n
+"
+    wait_for_console "^usb typed $n" 30 "$typed" \
+        || fail "the line typed on the USB keyboard did not run after restore $n"
+    console_since "$mark" | grep "usb-hid:\|usb-storage:\|block_probe:"
 
     # A checkpoint that was running when hold_pages wrote its pages again
     # doesn't have them all, so wait for the next one to end.
