@@ -76,6 +76,17 @@ package body Init.Run is
    Zones_Cap        : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  zones's Time.Zones (ADR 0079, section 4; #2156).
+   Exec_Interface_Cap : Rose.Capabilities.Capability :=
+                          Rose.Capabilities.Null_Capability;
+   --  exec's Processes.Exec, which init gives the packages server.
+   Packages_Cap     : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   Archives_Cap     : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  The packages server's Packages.Maintenance, which init gives the
+   --  rights broker, and the Writable_Directory of its archives, which it
+   --  links into the system directory, and then deletes (ADR 0077,
+   --  section 2; #2192).
    Http_Cap         : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
@@ -666,6 +677,18 @@ package body Init.Run is
 
          --  An observer sees only its bank's scope (ADR 0054, section 1).
 
+         --  The system's packages, which are the registry's commands
+         --  while nothing is installed (ADR 0077, section 2; #2192).
+
+         if not Init.Self_Tests.Packages_Test
+           (Standard_Output => Console_Stream_Cap,
+            Packages        => Packages_Cap,
+            Commands        => Commands_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: packages test failed" & NL);
+         end if;
+
          if not Init.Self_Tests.Observer_Test
            (Find_Cap        => Find_Cap,
             Standard_Output => Console_Stream_Cap,
@@ -833,6 +856,7 @@ package body Init.Run is
                         "unable to find exec interface" & NL);
                   else
                      Init.Calls.Open_Interface (Public_Cap, Caps);
+                     Exec_Interface_Cap := Public_Cap;
                      Install_Cap :=
                        Caps (Rose.Interfaces.Processes.Exec.Install_Index + 1);
                      Set_Output_Cap :=
@@ -1365,6 +1389,23 @@ package body Init.Run is
            (Console_Stream_Cap, "init: unable to start zones" & NL);
       end if;
 
+      --  The packages server (ADR 0077, section 2), before the self
+      --  tests, which test it, and the rights broker, which holds its
+      --  Packages.Maintenance.
+
+      Init.Users.Start_Packages
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint_Cap,
+         Cap_Sets        => Cap_Sets_Cap,
+         Exec            => Exec_Interface_Cap,
+         Commands        => Commands_Cap,
+         Archives        => Archives_Cap,
+         Packages        => Packages_Cap);
+      if Packages_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start packages" & NL);
+      end if;
+
       --  The observe server (ADR 0054, section 6), which alone gets the
       --  kernel's Process_Readings and Process_Caps caps and the observer
       --  interfaces of mem, the store and the log server, before the self
@@ -1430,9 +1471,10 @@ package body Init.Run is
       end if;
 
       --  The rights broker, which holds the clock's Clock_Admin
-      --  interface, an observer of every process, and net's Local_Ports,
-      --  and decides who may have them (ADR 0021, ADR 0054, #1441). Init
-      --  hands them over, and keeps no copy.
+      --  interface, an observer of every process, net's Local_Ports and
+      --  the system's packages, and decides who may have them (ADR 0021,
+      --  ADR 0054, #1441, ADR 0077). Init hands them over, and keeps no
+      --  copy.
 
       Init.Users.Start_Rights
         (Find_Cap        => Find_Cap,
@@ -1442,6 +1484,7 @@ package body Init.Run is
          Storage         => Storage_Cap,
          Observing       => Observing_Cap,
          Local_Ports     => Network_Ports_Cap,
+         Packages        => Packages_Cap,
          Rights          => Rights_Cap,
          Admin           => Rights_Admin_Cap);
       if Rights_Cap = Null_Capability
@@ -1455,6 +1498,10 @@ package body Init.Run is
       if Network_Ports_Cap /= Null_Capability then
          Rose.System_Calls.Delete_Cap (Network_Ports_Cap);
          Network_Ports_Cap := Null_Capability;
+      end if;
+      if Packages_Cap /= Null_Capability then
+         Rose.System_Calls.Delete_Cap (Packages_Cap);
+         Packages_Cap := Null_Capability;
       end if;
 
       --  The system directory, with the null stream in it as null (ADR
@@ -1475,7 +1522,12 @@ package body Init.Run is
               Cap_Sets        => Cap_Sets_Cap,
               Console         => Console_Stream_Cap),
          Media           => Media_Cap,
+         Packages        => Archives_Cap,
          System          => System_Directory_Cap);
+      if Archives_Cap /= Null_Capability then
+         Rose.System_Calls.Delete_Cap (Archives_Cap);
+         Archives_Cap := Null_Capability;
+      end if;
       if System_Directory_Cap = Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap,
@@ -1585,7 +1637,8 @@ package body Init.Run is
       --  The first user may have every category of authority, under sudo
       --  (ADR 0021). Every later user starts with none. Check that the
       --  broker has it: it refuses an ordinary request for the clock's
-      --  admin role, and grants one under sudo. Init needs the broker's
+      --  admin role, or for the system's packages (ADR 0077, section 2),
+      --  and grants each under sudo. Init needs the broker's
       --  Rights_Admin interface no more after that.
 
       if User_Cap /= Null_Capability then
@@ -1599,6 +1652,8 @@ package body Init.Run is
                & First_User (1 .. First_Last) & NL);
          elsif Init.Users.Check_Rights
            (Rights_Cap, User_Cap, "Clock_Admin_Service")
+           and then Init.Users.Check_Rights
+             (Rights_Cap, User_Cap, "System_Packages_Service")
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "rights: policy checked" & NL);

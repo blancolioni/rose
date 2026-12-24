@@ -1,0 +1,42 @@
+with "../../../projects/arch.gpr";
+with "../../../projects/checks.gpr";
+with "../../../rts/user/rose_rts.gpr";
+with "../../../projects/user_library.gpr";
+
+project Packages is
+
+   --  Built with the userland run-time system, as zones is. The Makefile
+   --  generates the command's own units in build/generated.
+
+   for Source_Dirs use
+      ("src",
+       "build/generated",
+       "../../library/replacement");
+   for Object_Dir use "./build/obj";
+   for Exec_Dir use "./build/bin";
+   for Main use ("rose-core-packages_main.adb");
+
+   package Builder is
+      for Global_Configuration_Pragmas use "packages-pragmas.config";
+      for Default_Switches ("ada") use ("-s", "-k", "-g", "-C", "-j2", "--RTS=../../../rts/user/build/" & Arch.Name & "-rose");
+      for Executable ("rose-core-packages_main.adb") use "packages";
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use ("-g", "-gnatwael", "-gnatwJ", "-gnatVa", "-gnatyabcefhiklmnoprst") & Arch.Target_Switches & ("-gnat2022", "-fno-strict-aliasing", "-nostdlib") & Checks.Switches
+        & Checks.Optimisation_Switches;
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-E");
+   end Binder;
+
+   package Linker is
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+   end Linker;
+
+   package Pretty_Printer is
+      for Default_Switches ("ada") use ("-M72");
+   end Pretty_Printer;
+
+end Packages;

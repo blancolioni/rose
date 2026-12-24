@@ -1,0 +1,38 @@
+command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
+  with Summary     => "Serve the packages installed for everyone.",
+       Description => """
+          Packages holds what installing a package needs, and serves the
+          system's layer of packages, which every user sees (ADR 0077,
+          section 2). Init launches it, against a bank of its own with a
+          limit, and gives it exec, the base system's commands, and the
+          directory system/packages, where it keeps the archives of the
+          packages that it installs, and which everyone can read as
+          //system/packages. Its Packages.Maintenance goes to the rights
+          broker, which gives it out as the categorised role
+          Packages.System_Packages_Service, under sudo packages (ADR
+          0021).
+
+          A lookup finds a command in the base system's registry first,
+          and then in the system's packages, so that no package hides a
+          base command. Until installing is done (#2193), the system's
+          layer is empty, so a lookup finds what the registry has, and
+          Install and Remove fail.
+
+          A new version of the program can take over from a running one
+          (ADR 0032). Its state is the system's table of packages, with
+          the identifier that holders' caps name.
+          """,
+       Server      => Packages_Server.Start_Server,
+       Replaceable => Packages_Server
+is
+   Exec : in Processes.Exec
+     with Help => "exec, to install and retire programs";
+   Commands : in Commands.Lookup
+     with Help => "the base system's commands";
+   Archives : in Files.Writable_Directory
+     with Help => "system/packages, where the archives are kept";
+   System : out Packages.Maintenance
+     with Help => "the packages installed for everyone";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Packages;

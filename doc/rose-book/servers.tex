@@ -636,6 +636,25 @@ The time zones of the tz database, by name (\adr{0079}, section 4, \issue{2156})
 
 \code{Rose.Time\_Zones} needs nothing from Rose, and \code{make test-time-zones} tests it on the host, on the build's own zones.
 
+\subsection{\code{packages}}
+\label{_packages}
+
+The packages installed for everyone (\adr{0077}, section 2, \issue{2192}): it holds what installing a package needs, and nothing else holds it after the install.
+
+\begin{description}
+\item[{Provides}] \code{Packages.Maintenance} for the system's layer, the result of its command, \code{Rose.Core.Packages}.
+\item[{Requests}] \code{Create\_Endpoint} and \code{Cap\_Set\_Service}, as roles of its command declaration; and as its arguments \code{Exec}, exec's \code{Processes.Exec}, \code{Commands}, the registry's \code{Commands.Lookup}, and \code{Archives}, the \code{Writable\_Directory} where it keeps the archives of the packages it installs.
+\item[{Used by}] \code{init}, which launches it at install, against a bank of its own below the system bank, with a limit of 64 MiB, tests it, and gives its \code{Packages.Maintenance} to \code{rights}, which grants it as \code{System\_Packages\_Service} under \code{sudo packages}. Init links the archives into the system directory as \code{packages}, so everyone can read them as \code{//system/packages}.
+\end{description}
+
+\begin{itemize}
+\item \textbf{A lookup asks the base system first.} \code{Find}, \code{First\_Position} and \code{Name\_At} give the registry's answer, and then the system's packages', so that no package hides a base command.
+\item \textbf{Nothing can be installed yet.} Until \issue{2193}, the system's layer is empty: \code{Installed\_At} gives no package, \code{Library} fails, and so do \code{Install} and \code{Remove}.
+\item \textbf{It is replaceable.} A new version takes over the system's table and the identifier that holders' caps name.
+\end{itemize}
+
+Init's packages test checks that the layer's command names and positions are the registry's, that it finds a base command and refuses an unknown one, and that it has no package, no package's library, and none to remove.
+
 \subsection{\code{observe}}
 \label{observe}
 
@@ -949,13 +968,13 @@ The rights broker (\adr{0021}, \issue{549}): it holds the caps that grant author
 
 \begin{description}
 \item[{Provides}] \code{Rights}, whose \code{Request} asks for the authority of a role and \code{Finish} ends a grant; and \code{Rights\_Admin}, whose \code{Allow} sets the policy.
-\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service} and \code{Local\_Ports\_Service}, so far), as roles of its command declaration.
-\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), and \code{net}'s \code{Local\_Ports} (\issue{1441}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
+\item[{Requests}] \code{Create\_Endpoint}, \code{Standard\_Output} and the privileged roles that it holds (\code{Clock\_Admin\_Service}, \code{System\_Observer\_Service}, \code{Local\_Ports\_Service} and \code{System\_Packages\_Service}, so far), as roles of its command declaration.
+\item[{Used by}] \code{init}, which launches it on a first boot and gives the first user a policy of \code{elevate} for every category (\issue{550}). Its roles are the clock's \code{Clock\_Admin} interface, an observer of the store's root bank, from \code{observe} (\issue{198}), \code{net}'s \code{Local\_Ports} (\issue{1441}), and the system's packages, from \code{packages} (\issue{2192}). \code{petal} asks it for a command's privileged roles (see Section~\ref{sudo}).
 \end{description}
 
 \begin{itemize}
-\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer and \code{Local\_Ports} once the broker has them, and of \code{Rights\_Admin} once the first user's policy is set.
-Before that it checks the policy, through the first user's \code{User} cap: an ordinary request for the clock's admin role is refused, and one under \code{sudo} is granted (\code{rights: policy checked} on the console).
+\item \textbf{Init keeps no privileged cap.} It deletes its copies of \code{Clock\_Admin}, the root bank's observer, \code{Local\_Ports} and the system's packages once the broker has them, and of \code{Rights\_Admin} once the first user's policy is set.
+Before that it checks the policy, through the first user's \code{User} cap: an ordinary request for the clock's admin role, or for the system's packages, is refused, and one under \code{sudo} is granted (\code{rights: policy checked} on the console).
 \item \textbf{A policy is a mode for a user and a category:} \code{none} (the default), \code{elevate}, which is for a launch under \code{sudo}, and \code{granted}, for any launch.
 A policy for a category covers the categories below it (\code{hardware} covers \code{hardware.ports}), \code{*} covers all of them, and the most specific policy wins.
 \item \textbf{The user is who the \code{User} cap says.} The broker asks the cap its name.
@@ -967,6 +986,7 @@ Releasing a grant of the system observer ends that grant, as \code{Finish} does,
 \item \textbf{A port outlives its grant.} \code{Get\_Local\_Port} on a grant of \code{Local\_Ports\_Service} returns \code{net}'s own \code{Local\_Port}, so revoking the grant stops it giving more ports, and not a port it has given, or a listener on one.
 That is what keeps \code{serve} listening across a restore (\issue{1441}).
 The broker keeps the last port's cap, and deletes it at the next \code{Get\_Local\_Port}.
+\item \textbf{An install outlives its grant,} as a port does. The broker keeps the last command and library directory that a grant of \code{System\_Packages\_Service} found, and deletes each at the next \code{Find} or \code{Library}.
 \item \textbf{A refusal is a result.} \code{Request} returns no cap, and \code{Allow} returns 0.
 \item \textbf{Only the user that a grant was made to can end it.}
 \item \textbf{A restore revokes every grant,} because elevation comes from an authentication, and a restore ends authentication (\adr{0018}).

@@ -120,6 +120,16 @@ fi
 grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
     || fail "init's zones test did not finish"
 
+# Init checks the system's packages against the registry during the
+# install (ADR 0077, section 2; #2192).
+grep "packages test:" "$CONSOLE" | tail -1
+if grep -q "packages test: .*: FAIL" "$CONSOLE"; then
+    grep "packages test: .*: FAIL" "$CONSOLE"
+    fail "init's packages test failed"
+fi
+grep -q "packages test: done: ok" "$CONSOLE" \
+    || fail "init's packages test did not finish"
+
 # Hold_pages fills 96 MiB, more than the machine has, during the install
 # (#975).
 grep "hold_pages:" "$CONSOLE" | tail -1
@@ -1133,6 +1143,8 @@ echo "Using //library"
 check_section library 30
 in_section "^library  *directory " \
     || fail "list //system does not show the library"
+in_section "^packages  *directory " \
+    || fail "list //system does not show the packages server's archives"
 in_section "^stories  *directory " \
     || fail "list //library does not show stories"
 in_section "^zork1.z3  *ordinary_file " \

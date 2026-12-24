@@ -197,6 +197,12 @@ http               drivers  save
 
 zones              drivers  save
 
+# Saved, not launched: init launches it once, against a bank of its own,
+# with exec, the registry's lookup and system/packages, and gives its
+# Packages.Maintenance to the rights broker (ADR 0077, section 2; #2192).
+
+packages           drivers  save
+
 # Saved, not launched: init launches it once, with the kernel's
 # Process_Readings and Process_Caps caps and the observer interfaces of
 # mem and the store, and gives its System_Statistics out for the
