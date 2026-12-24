@@ -9,6 +9,7 @@ with Rose.Words;
 
 with Rose.Init_Capabilities;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
+with Rose.Interfaces.Processes.Record_Swapper.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
@@ -3251,7 +3252,8 @@ package body Init.Self_Tests is
      (Find_Cap        : Rose.Capabilities.Capability;
       Standard_Output : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
-      Derive_Cap      : Rose.Capabilities.Capability)
+      Derive_Cap      : Rose.Capabilities.Capability;
+      Record_Swapper  : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Words.Word;
@@ -3269,6 +3271,8 @@ package body Init.Self_Tests is
       Bank_Cap   : constant Rose.Capabilities.Capability :=
                      Init.Grants.Bank (Probe_Page_Limit, Probe_Region_Limit);
       Bank       : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+      Swapper    : Rose.Interfaces.Processes.Record_Swapper.Client
+        .Record_Swapper_Client;
 
       Passed     : Boolean := True;
       Probe_1    : Rose.Capabilities.Capability;
@@ -3359,11 +3363,14 @@ package body Init.Self_Tests is
    begin
       if Launch_Cap = Rose.Capabilities.Null_Capability
         or else Bank_Cap = Rose.Capabilities.Null_Capability
+        or else Record_Swapper = Rose.Capabilities.Null_Capability
       then
          return False;
       end if;
 
       Rose.Interfaces.Storage.Bank.Client.Open (Bank, Bank_Cap);
+      Rose.Interfaces.Processes.Record_Swapper.Client.Open
+        (Swapper, Record_Swapper);
 
       Probe_1 := Launch_Probe (Launch_Cap, Bank_Cap, Create_Endpoint, 1,
                                Rose.Capabilities.Null_Capability);
@@ -3409,30 +3416,46 @@ package body Init.Self_Tests is
                 Ok and then State = Calling);
       end if;
 
-      --  Mem knows the probes by their object ids, which the swap
-      --  exchanges, and this test doesn't tell mem of the swap, as a
-      --  replacement does (Mem.Server.Commit_Replacement). A probe that
-      --  waits for mem to resume it after a page fault when they are
-      --  swapped would wait for ever: mem would resume the other one,
-      --  which has its object id by then (#2116). So the swap waits
-      --  until both are back in their receives, as a replacement waits
-      --  for its old version to be between calls (ADR 0032, section 4),
-      --  for up to five seconds, which a fault on a loaded host can take.
+      --  The kernel refuses the swap while a probe waits for mem to
+      --  answer a fault, since mem knows the probes by their object ids,
+      --  which the swap exchanges (#2116). So the swap waits until both
+      --  are back in their receives, as a replacement waits for its old
+      --  version to be between calls (ADR 0032, section 4), and is tried
+      --  again if a probe faults before it is made, for up to five
+      --  seconds, which a fault on a loaded host can take.
 
+      Ok := False;
       for Attempt in 1 .. 500 loop
-         Ok := Both_Receiving;
-         exit when Ok;
+         if Both_Receiving then
+            Kernel_Call (Init_Caps.Swap_Processes_Cap, Probe_1, Probe_2,
+                         Ok, State);
+            exit when Ok;
+         end if;
          Init.Boot_Steps.Wait (10);
       end loop;
-      Check ("probes 1 and 2 wait to receive", Ok);
+      Check ("swap probes 1 and 2 once both wait to receive", Ok);
+
+      --  A refused swap changed nothing, and the calls to probe 1 are
+      --  still held, so the probes can't be checked; ending the bank
+      --  ends them.
 
       if not Ok then
          Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
          return False;
       end if;
 
-      Kernel_Call (Init_Caps.Swap_Processes_Cap, Probe_1, Probe_2, Ok, State);
-      Check ("swap probes 1 and 2", Ok);
+      --  Mem's records of the probes follow their object ids, as a
+      --  replacement's Commit has them follow, so that a fault of probe
+      --  2's is served from its own record, not probe 1's (#2116).
+
+      Ok := Rose.Interfaces.Processes.Record_Swapper.Client.Swap_Records
+        (Swapper, Probe_1, Probe_2);
+      Check ("mem swaps its records of probes 1 and 2", Ok);
+
+      if not Ok then
+         Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+         return False;
+      end if;
 
       --  Probe_1 now names probe 2's process, which has the calls held.
 

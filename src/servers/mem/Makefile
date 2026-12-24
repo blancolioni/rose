@@ -49,6 +49,8 @@ OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-processes-replacement-server.o \
 	$(BUILDDIR)/rose-interfaces-processes-replacer.o \
 	$(BUILDDIR)/rose-interfaces-processes-replacer-server.o \
+	$(BUILDDIR)/rose-interfaces-processes-record_swapper.o \
+	$(BUILDDIR)/rose-interfaces-processes-record_swapper-server.o \
 	$(BUILDDIR)/rose-interfaces-storage-region-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-region_access-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-bank.o \

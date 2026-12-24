@@ -379,7 +379,8 @@ package body Init.Run is
            (Find_Cap        => Find_Cap,
             Standard_Output => Console_Stream_Cap,
             Create_Endpoint => Create_Endpoint_Cap,
-            Derive_Cap      => Derive_Cap)
+            Derive_Cap      => Derive_Cap,
+            Record_Swapper  => Init.Boot.Mem_Record_Swapper_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: swap test failed" & NL);

@@ -21,6 +21,7 @@ with Rose.Interfaces.Processes.Process_Control.Server;
 with Rose.Interfaces.Caps.Receiver.Server;
 with Rose.Interfaces.Processes.Replacement.Server;
 with Rose.Interfaces.Processes.Replacer.Server;
+with Rose.Interfaces.Processes.Record_Swapper.Server;
 with Rose.Interfaces.Processes.Segment;
 
 
@@ -262,6 +263,13 @@ package body Mem.Server is
 
    procedure Release_Replacement
      (Id : Rose.Objects.Capability_Identifier);
+
+   function Swap_Records
+     (Id     : Rose.Objects.Capability_Identifier;
+      First  : Rose.Capabilities.Capability;
+      Second : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Record_Swapper.Swap_Records, for init's swap test (#2116).
 
    function New_Process
      (Id          : Rose.Objects.Capability_Identifier;
@@ -924,6 +932,13 @@ package body Mem.Server is
       Rose.Interfaces.Processes.Signalled.Server.Attach_Interface
         (Server_Context => Server,
          Signal         => On_Signal'Access);
+
+      --  Attached last, for the same reason (#2116). Only init has it,
+      --  for its swap test.
+
+      Rose.Interfaces.Processes.Record_Swapper.Server.Attach_Interface
+        (Server_Context => Server,
+         Swap_Records   => Swap_Records'Access);
    end Create_Server;
 
    ----------------------
@@ -2398,6 +2413,55 @@ package body Mem.Server is
       Rose.System_Calls.Invoke_Capability (Params);
       Rose.Server.Start_Server (Server);
    end Start_Server;
+
+   ------------------
+   -- Swap_Records --
+   ------------------
+
+   function Swap_Records
+     (Id     : Rose.Objects.Capability_Identifier;
+      First  : Rose.Capabilities.Capability;
+      Second : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      pragma Unreferenced (Id);
+      use type Rose.Objects.Object_Id;
+      use type Rose.Words.Word;
+      First_Activity  : Rose.Words.Word;
+      Second_Activity : Rose.Words.Word;
+      First_Oid       : Rose.Objects.Object_Id;
+      Second_Oid      : Rose.Objects.Object_Id;
+      First_Pid       : Process_Id;
+      Second_Pid      : Process_Id;
+   begin
+      Kernel_Activity (First, First_Activity, First_Oid);
+      Kernel_Activity (Second, Second_Activity, Second_Oid);
+      Rose.System_Calls.Delete_Cap (First);
+      Rose.System_Calls.Delete_Cap (Second);
+
+      First_Pid := Mem.Processes.Get_Process_Id (First_Oid);
+      Second_Pid := Mem.Processes.Get_Process_Id (Second_Oid);
+
+      --  Both processes wait to receive, so neither waits for mem to
+      --  answer a fault, which mem would answer from the other's record
+      --  once they are swapped, and neither has a fault held for the
+      --  next checkpoint. A replacement swaps its own records.
+
+      if First_Oid = 0
+        or else Second_Oid = 0
+        or else First_Oid = Second_Oid
+        or else not Mem.Processes.Is_Launched (First_Pid)
+        or else not Mem.Processes.Is_Launched (Second_Pid)
+        or else First_Activity /= 1
+        or else Second_Activity /= 1
+        or else Current_Replacement.Active
+      then
+         return False;
+      end if;
+
+      Mem.Processes.Swap_Records (First_Pid, Second_Pid);
+      return True;
+   end Swap_Records;
 
    --------------------------
    -- Take_Physical_Memory --
