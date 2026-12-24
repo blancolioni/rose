@@ -1108,16 +1108,17 @@ check_section zone-role 90
 [ "$(show_section | grep -c "names no zone")" -eq 1 ] \
     || { show_section; fail "petal didn't say once that the setting names no zone"; }
 
-# zone-display (ADR 0079, section 7; #2159): a table shows its moments
+# zone-display (ADR 0079, section 6; #2159): a table shows its moments
 # in the user's zone, and then names the zone. The zone archive's entries
-# are dated 2026-01-01 00:00 UTC, which is 2025-12-31 in New York, a date
-# in another year from now's whatever the year, so the table shows it.
+# are dated 2026-01-01 00:00 UTC, which is 2025-12-31 19:00 in New York.
+# How short a cell is depends on render's clock: without one that can be
+# trusted, as on CI, it is the date and the time.
 check_section zone-display 90
 [ "$(show_section | grep -c "^version ")" -eq 2 ] \
     || { show_section; fail "list of the zone archive didn't show version twice"; }
-in_section "^version  *\(01-01 00:00\|2026-01-01\)$" \
+in_section "^version  *\(01-01 00:00\|2026-01-01\|2026-01-01 00:00\)$" \
     || { show_section; fail "a table without a zone setting didn't show UTC"; }
-in_section "^version  *2025-12-31$" \
+in_section "^version  *\(12-31 19:00\|2025-12-31\|2025-12-31 19:00\)$" \
     || { show_section; fail "a table didn't show its moments in America/New_York"; }
 [ "$(show_section | grep -c "^times in America/New_York$")" -eq 1 ] \
     || { show_section; fail "a table in America/New_York didn't name its zone once"; }
