@@ -8,6 +8,7 @@
 - **Amended by:** #890, where 0.5.0 takes no update from 0.4 (section 7)
 - **Amended by:** #1904, where an update replaces `trellis` too (section 5)
 - **Amended by:** #1929, where a series is released first as release candidates, and freezes at the first (sections 2 and 9)
+- **Amended by:** 2026-12-24, where 0.6.0 takes no update from 0.5, the 0.5 series is experimental, and bridge releases start with 0.6 (section 7)
 
 ## Context
 
@@ -119,7 +120,9 @@ The restore test from the frozen release's image (#737) checks section 2 on ever
 
 ### 7. Updating to a new series
 
-Amended by #890. **0.4 has no bridge release.** 0.5.0 doesn't update a 0.4 disk, so moving from 0.4 to 0.5 is a fresh install. 0.4 was the first series with a stable checkpoint, and 0.5 changes how persistent processes hand caps to each other: for example, the supervisor sends petal a new layout (#1280). Keeping 0.4.N's layouts and endpoint ids working would hold those changes back. 0.5.0's `restore` refuses a 0.4 entry by its series (section 2), and the release notes of 0.5.0 say that a 0.4 installation needs a new install. Bridge releases start with 0.5: 0.6.0 updates from 0.5.N. The rest of this section applies from then on.
+Amended by #890. **0.4 has no bridge release.** 0.5.0 doesn't update a 0.4 disk, so moving from 0.4 to 0.5 is a fresh install. 0.4 was the first series with a stable checkpoint, and 0.5 changes how persistent processes hand caps to each other: for example, the supervisor sends petal a new layout (#1280). Keeping 0.4.N's layouts and endpoint ids working would hold those changes back. 0.5.0's `restore` refuses a 0.4 entry by its series (section 2), and the release notes of 0.5.0 say that a 0.4 installation needs a new install. Bridge releases were to start with 0.5.
+
+Amended 2026-12-24. **0.5 has no bridge release either.** 0.6.0 doesn't update a 0.5 disk, so moving from 0.5 to 0.6 is a fresh install, and the 0.5 series is experimental: the release notes of every 0.5.x say that its installations don't carry over to 0.6. Keeping 0.5.N's interface positions, endpoint ids, table formats and saved states working in 0.6 would hold back changes that 0.6 needs, such as adding an operation to an interface that other interfaces inherit (ADR 0075, section 5), and no installation depends on 0.5 yet. 0.6.0's `restore` refuses a 0.5 entry by its series (section 2), and the release notes of 0.6.0 say that a 0.5 installation needs a new install. Bridge releases start with 0.6: 0.7.0 updates from 0.6.N. The rest of this section applies from then on, one series later than its examples say: where it names 0.5.N and 0.6.0, read 0.6.N and 0.7.0.
 
 A new series updates a disk from one release of the series before it, its **bridge release**, and from no other. 0.6.0 updates a disk that 0.5.N wrote. A disk on an earlier 0.5.x is updated to 0.5.N first, with 0.5.N's install media, and then to 0.6.0. A disk on a later 0.5.x is refused.
 
@@ -166,9 +169,10 @@ Amended by #1929. From 0.5 on, a series is released first as release candidates,
 - **Updating needs the install media,** as installing does. A network update can use the same steps once there is a network (ADR 0007), with the media replaced by a downloaded image.
 - **The boot partition holds two boot sets,** about 7 MB of its 16 MiB. A much larger boot set needs a larger boot partition, which needs a new install.
 - **An update boot is a restore,** so it runs the restore path with a new boot set, which is what #737 tests.
-- **From 0.5 on, every series can take over the one before it,** from one release, so an installation can be updated indefinitely, through each bridge release in turn.
+- **From 0.6 on, every series can take over the one before it,** from one release, so an installation can be updated indefinitely, through each bridge release in turn.
 - **A new series carries a little of the old one** in its first release: readers for the bridge release's table and state formats, and the endpoint ids that its unreplaced processes call. A later release of the new series drops the readers.
 - **A 0.4 installation doesn't carry over to 0.5.** 0.5.0 is a fresh install (section 7), so 0.4 commits to nothing for 0.5.
+- **A 0.5 installation doesn't carry over to 0.6 either.** 0.6.0 is a fresh install too (section 7, as amended 2026-12-24), so 0.5 commits to nothing for 0.6, and 0.6 carries nothing of 0.5.
 
 ## Alternatives considered
 

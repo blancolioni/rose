@@ -24,7 +24,10 @@
 #
 # The tag is the frozen release of the series before (scripts/frozen-
 # release), the earliest that the series updates from (ADR 0031, section
-# 7). Updates start with 0.5, so a 0.5 or earlier tree is not checked.
+# 7). Updates across a series start with 0.6: 0.6.0 is a fresh install
+# from 0.5, and 0.7.0 updates from 0.6.N (ADR 0031 section 7, ADR 0075
+# section 5, as amended 2026-12-24). So a 0.6 or earlier tree is not
+# checked.
 # POSITIONS_TAG names another tag to check against, for testing.
 #
 # Run from the top of the tree, by "make check-interface-positions", which
@@ -45,7 +48,7 @@ MINOR=$(version_part Version_Minor)
 }
 
 if [ -z "$POSITIONS_TAG" ]; then
-    if [ "$MAJOR" -eq 0 ] && [ "$MINOR" -le 5 ]; then
+    if [ "$MAJOR" -eq 0 ] && [ "$MINOR" -le 6 ]; then
         echo "check-interface-positions: $MAJOR.$MINOR updates from no" \
              "earlier series, so the positions are not checked"
         exit 0
