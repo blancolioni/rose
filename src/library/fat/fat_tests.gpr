@@ -1,0 +1,38 @@
+--  Fat_Trees built for the host, with the same sources that fat.gpr builds
+--  for Rose, and Read_Only_Trees and its code page 437 from the trees
+--  library's sources, without its service, which is Rose's, for its tests
+--  (#2035): fat_tree lists the volumes on a disk image, and a volume's
+--  tree, reads its files with seeks, and checks that readers fail once
+--  the tree is loaded again. scripts/test-fat runs it; "make host-fat"
+--  builds it, and test-host runs the tests.
+
+project Fat_Tests is
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src", "host", "../trees/src");
+   for Excluded_Source_Files use
+     ("read_only_trees-services.ads", "read_only_trees-services.adb");
+   for Object_Dir use "../../../build/host/fat/obj";
+   for Exec_Dir use "../../../build/host/fat";
+   for Main use ("fat_tree.adb");
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   --  The trees library is Ada 2012, as trees.gpr builds it.
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-O2", "-gnat2022", "-gnata", "-gnatVa", "-gnatwael",
+         "-gnatyM79abcefhiklnoprst");
+      for Switches ("read_only_trees-code_page_437.adb") use
+        ("-g", "-O2", "-gnat12", "-gnata", "-gnatVa", "-gnatwael",
+         "-gnatyM79abcefhiklnoprst");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end Fat_Tests;

@@ -1,0 +1,886 @@
+#!/usr/bin/env python3
+"""Fat_Trees, a FAT file system as a tree, tested on the host (#2035).
+
+"make test-host" builds fat_tree from src/library/fat with
+src/library/fat/fat_tests.gpr, which takes the same sources as
+src/library/fat/fat.gpr does for Rose, and runs this. It makes disk
+images under ROSE_TEST_DIR ($HOME/scratch by default), with mtools
+(mformat, mmd, mcopy, mattrib, mdel) and with bytes that Python writes
+where mtools can't, and checks what fat_tree gives for each against what
+the image holds. The directory is removed when everything passes.
+
+Trees, each listed node for node and in order (each directory's children
+by the bytes of their names), with every node found again by name, and
+every file read and compared with what was copied in:
+
+  fat12        a 1.44 MB floppy: nested directories, files of 0, 1, 511,
+               512, 513, 5,000 and 70,000 bytes, long names with and
+               without non-ASCII letters, an all-lower-case name that
+               mtools stores as a short name with the NT case flags,
+               hidden and system files, and modification times set with
+               mcopy -m, read as UTC (created and modified, to 2 s)
+  fat16        the same on a 16 MB volume
+  fat32        the same on a 40 MB volume (a sparse file)
+  fat32-4096   the fat32 image read in blocks of 4,096 bytes, eight of
+               its sectors to a block
+  empty        a volume with nothing in it: the root alone, and its label
+
+The volumes on a disk (Fat_Trees.Volumes):
+
+  superfloppy  each image above is one volume, the whole disk
+  mbr          an MBR with a FAT16 and a FAT32 partition, each read as a
+               tree, a Linux partition (83) and an extended one (0F),
+               each refused with its reason
+  extended-05  an extended partition of type 05 beside a FAT partition
+  gpt          a protective MBR (EE): one volume, refused as GPT
+  other        a partition of type 83 alone
+  no-partitions  an MBR with an empty table
+  not-fat      random bytes
+  bad-partition-boot  a FAT partition whose first sector is random
+  past-end     a FAT partition that runs past the disk
+  damaged-boot a superfloppy whose boot sector gives more sectors than
+               the disk has: listed as damaged, and Load refuses it
+
+Names and times, from directory entries that Python writes:
+
+  names        long names in the BMP and beyond it (a surrogate pair);
+               short names with the NT case flags for the base, the
+               extension and both; a lead byte of 05 (E5, a sigma in code
+               page 437) and another code page 437 letter; a short name
+               with no extension; a long name whose checksum doesn't
+               match, and one with an entry missing, each giving the short
+               name; two names that differ only in case, both listed and
+               each found exactly; deleted entries and the volume label
+               left out; hidden and system entries listed
+  times        created with its hundredths of a second, modified to 2 s,
+               and a date of 0 and an impossible date, each giving 0
+
+Labels:
+
+  label-entry  the root directory's label entry wins over the boot
+               sector's, in its own case
+  label-boot   without an entry, the boot sector's label
+  no-name      mformat's "NO NAME" is given as it is
+  no-label     neither: ""
+
+Readers:
+
+  fragmented   a file written into the gaps that deleted files leave:
+               its run count is the number of runs in its chain, and
+               reads after seeks to the start, the end, cluster edges and
+               places within runs give the right bytes
+  changed      a reader opened before the volume is loaded again fails
+               with Tree_Changed on Read and on Seek, and a reader opened
+               on the new tree reads the file
+
+Volumes refused as a whole, each with a message that says why:
+
+  dir-loop     a directory whose cluster chain loops
+  dir-cycle    a directory whose cluster is its parent's
+  duplicate    two entries of a directory with one name
+  slash        an entry whose name has a "/" in it
+  node-limit   a tree with one node more than the limit; at the limit, it
+               loads
+
+Files that fail on their own, listed with their size, and refused by
+Open with the reason:
+
+  short-chain  a file whose chain ends before its size
+  file-loop    a file whose chain loops
+  out-of-range a file whose first cluster is past the volume
+"""
+
+import calendar
+import os
+import random
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TREE = os.path.abspath(
+    os.path.join(HERE, "..", "build", "host", "fat", "fat_tree"))
+TIMEOUT = 120
+MTOOLS = ["mformat", "mmd", "mcopy", "mattrib", "mdel"]
+
+failures = 0
+
+
+def report(passed, name, detail=""):
+    global failures
+    if not passed:
+        failures += 1
+    line = ("PASS" if passed else "FAIL") + " fat: " + name
+    print(line + (": " + detail if detail else ""))
+
+
+def run(*args):
+    """Exit status and output lines of fat_tree."""
+    try:
+        done = subprocess.run([TREE] + [str(a) for a in args],
+                              capture_output=True, timeout=TIMEOUT)
+    except subprocess.TimeoutExpired:
+        return None, ["timed out after %d s" % TIMEOUT]
+    lines = done.stdout.decode("utf-8", "replace").splitlines()
+    if done.stderr:
+        lines += ["stderr: " + done.stderr.decode("utf-8", "replace")]
+    return done.returncode, lines
+
+
+ENV = dict(os.environ, MTOOLS_SKIP_CHECK="1", TZ="UTC", LANG="C.UTF-8",
+           LC_ALL="C.UTF-8")
+
+
+def mtools(*args):
+    subprocess.run([str(a) for a in args], env=ENV, check=True,
+                   capture_output=True, timeout=TIMEOUT)
+
+
+def ns(seconds):
+    return int(seconds) * 1_000_000_000
+
+
+def utc(*fields):
+    return calendar.timegm(tuple(fields) + (0, 0, 0))
+
+
+# A tree to put on a volume: (path, data or None for a directory, mtime,
+# attributes for mattrib)
+
+
+def tree_items(rng):
+    base = utc(2001, 2, 3, 4, 5, 6)
+    items = [
+        ("docs", None, None, None),
+        ("docs/notes", None, None, None),
+        ("docs/notes/deep", None, None, None),
+        ("empty.txt", b"", base + 1, None),
+        ("one", b"x", base + 2 * 86400 + 3, None),
+        ("docs/511.bin", rng.randbytes(511), base + 3 * 86400, None),
+        ("docs/512.bin", rng.randbytes(512), base + 4 * 86400 + 1, None),
+        ("docs/513.bin", rng.randbytes(513), base + 5 * 86400, None),
+        ("docs/notes/five thousand.dat", rng.randbytes(5000),
+         base + 400 * 86400 + 59, None),
+        ("docs/notes/deep/big.bin", rng.randbytes(70000),
+         utc(2107, 12, 31, 23, 59, 58), None),
+        ("Long name \u00fcn\u00efcode.txt", b"long\n", base + 7, None),
+        ("plain.txt", b"plain\n", utc(1980, 1, 1, 0, 0, 0), None),
+        ("README.TXT", b"readme\n", base + 9, None),
+        ("MiXeD Case.Txt", b"mixed\n", base + 11, None),
+        ("noext", b"no extension\n", base + 13, None),
+        ("hidden.txt", b"hidden\n", base + 15, "+h"),
+        ("system.sys", b"system\n", base + 17, "+s"),
+    ]
+    return items
+
+
+def put_tree(image, items, work):
+    """Copy items onto the volume in image with mtools."""
+    source = os.path.join(work, "source")
+    for path, data, mtime, attribute in items:
+        target = "::" + path
+        if data is None:
+            mtools("mmd", "-i", image, target)
+        else:
+            with open(source, "wb") as f:
+                f.write(data)
+            os.utime(source, (mtime, mtime))
+            mtools("mcopy", "-m", "-i", image, source, target)
+            if attribute:
+                mtools("mattrib", "-i", image, attribute, target)
+    os.unlink(source)
+
+
+def parse_listing(lines):
+    """The header fields and node lines of fat_tree list."""
+    header = {}
+    nodes = []
+    for line in lines:
+        fields = line.split("\t")
+        if fields[0] in ("type", "label", "cluster"):
+            header[fields[0]] = fields[1]
+        elif fields[0] in ("d", "f") and len(fields) == 6:
+            nodes.append(fields)
+        else:
+            nodes.append(["?", line])
+    return header, nodes
+
+
+def expected_order(paths):
+    """Paths depth first, each directory's children by their bytes."""
+    children = {"": []}
+    for path in paths:
+        parent = path.rpartition("/")[0]
+        children.setdefault(parent, []).append(path)
+        children.setdefault(path, [])
+    order = []
+
+    def walk(directory):
+        for child in sorted(children[directory],
+                            key=lambda p: p.rpartition("/")[2]
+                            .encode("utf-8")):
+            order.append(child)
+            walk(child)
+
+    walk("")
+    return order
+
+
+def check_tree(work, name, image, items, label, kind, volume=1,
+               block_size=None, made=None):
+    """List the tree of volume in image, and read each of its files."""
+    prefix = ["--block-size", block_size] if block_size else []
+    status, lines = run(*prefix, image, volume, "list")
+    header, nodes = parse_listing(lines)
+    problems = []
+    if status != 0:
+        problems.append("status %s: %r" % (status, lines[:5]))
+    if header.get("type") != kind:
+        problems.append("type %r" % header.get("type"))
+    if header.get("label") != '"%s"' % label:
+        problems.append("label %r" % header.get("label"))
+
+    model = {path: (data, mtime) for path, data, mtime, _ in items}
+    want = ["/"] + expected_order(list(model))
+    got = [node[1] for node in nodes]
+    if got != want:
+        problems.append("paths %r, not %r" % (got, want))
+
+    now = time.time()
+    for node in nodes:
+        if node[0] == "?" or node[1] == "/":
+            if node[0] == "?":
+                problems.append("line %r" % node[1])
+            elif node[2:] != ["0", "0", "0", "ok"]:
+                problems.append("root %r" % node)
+            continue
+        kind_of, path, size, created, modified, reason = node
+        data, mtime = model.get(path, (None, None))
+        if data is None:
+            stamp = int(modified) / 1e9
+            if kind_of != "d" or size != "0" or reason != "ok" \
+                    or abs(stamp - (made or now)) > 3600:
+                problems.append("directory %r" % node)
+            continue
+        want_time = str(ns(mtime // 2 * 2))
+        if (kind_of, size, created, modified, reason) \
+                != ("f", str(len(data)), want_time, want_time, "ok"):
+            problems.append("file %r, not %s bytes at %s"
+                            % (node, len(data), want_time))
+            continue
+        output = os.path.join(work, "out")
+        status, lines = run(*prefix, image, volume, "cat", path, output)
+        with open(output, "rb") as f:
+            read = f.read()
+        if status != 0 or read != data:
+            problems.append("cat %s: status %s, %d bytes %r"
+                            % (path, status, len(read), lines))
+    report(not problems, name, "; ".join(problems)[:2000])
+
+
+def check_volumes(name, image, want, block_size=None):
+    prefix = ["--block-size", block_size] if block_size else []
+    status, lines = run(*prefix, image, "volumes")
+    got = [line.split("\t") for line in lines]
+    passed = status == 0 and len(got) == len(want) and all(
+        len(g) == 7 and g[1] == w[0] and g[2] == str(w[1])
+        and g[3] == w[2] and w[3] in g[6]
+        for g, w in zip(got, want))
+    report(passed, name, "" if passed else repr(lines))
+    return got
+
+
+def check_refused(name, image, message, volume=1, *more):
+    status, lines = run(image, volume, "list", *more)
+    passed = status == 2 and len(lines) == 1 \
+        and lines[0].startswith("NOT_A_TREE: ") and message in lines[0]
+    report(passed, name, lines[0] if passed and lines else repr(lines))
+
+
+# Raw FAT, for what mtools won't write
+
+
+class Fat:
+    """A FAT volume at offset bytes into image, read from its boot sector."""
+
+    def __init__(self, image, offset=0):
+        self.image = image
+        self.offset = offset
+        boot = self.read(0, 512)
+        (self.bps, self.spc, self.reserved, self.fats, self.root_entries,
+         total16, _, fat16) = struct.unpack_from("<HBHBHHBH", boot, 11)
+        total32, fat32 = struct.unpack_from("<II", boot, 32)
+        self.total = total16 or total32
+        self.fat_sectors = fat16 or fat32
+        root_sectors = (self.root_entries * 32 + self.bps - 1) // self.bps
+        self.root_offset = (self.reserved + self.fats * self.fat_sectors) \
+            * self.bps
+        self.data = self.root_offset + root_sectors * self.bps
+        self.cluster = self.bps * self.spc
+        clusters = (self.total * self.bps - self.data) // self.cluster
+        self.bits = 12 if clusters < 4085 else 16 if clusters < 65525 \
+            else 32
+        self.root_cluster = struct.unpack_from("<I", boot, 44)[0] \
+            if self.bits == 32 else 0
+
+    def read(self, offset, length):
+        with open(self.image, "rb") as f:
+            f.seek(self.offset + offset)
+            return f.read(length)
+
+    def write(self, offset, data):
+        with open(self.image, "r+b") as f:
+            f.seek(self.offset + offset)
+            f.write(data)
+
+    def get(self, cluster):
+        base = self.reserved * self.bps
+        if self.bits == 16:
+            return struct.unpack("<H", self.read(base + 2 * cluster, 2))[0]
+        if self.bits == 32:
+            return struct.unpack(
+                "<I", self.read(base + 4 * cluster, 4))[0] & 0x0FFFFFFF
+        value = struct.unpack("<H", self.read(base + cluster * 3 // 2, 2))[0]
+        return value >> 4 if cluster % 2 else value & 0xFFF
+
+    def set(self, cluster, value):
+        assert self.bits in (16, 32)
+        for copy in range(self.fats):
+            base = (self.reserved + copy * self.fat_sectors) * self.bps
+            if self.bits == 16:
+                self.write(base + 2 * cluster, struct.pack("<H", value))
+            else:
+                self.write(base + 4 * cluster, struct.pack("<I", value))
+
+    def chain(self, first):
+        clusters = [first]
+        end = {12: 0xFF8, 16: 0xFFF8, 32: 0x0FFFFFF8}[self.bits]
+        while self.get(clusters[-1]) < end:
+            clusters.append(self.get(clusters[-1]))
+        return clusters
+
+    def offset_of(self, cluster):
+        return self.data + (cluster - 2) * self.cluster
+
+    def extents(self, cluster):
+        if cluster == 0:
+            return [(self.root_offset, self.root_entries * 32)]
+        return [(self.offset_of(c), self.cluster) for c in self.chain(cluster)]
+
+    def entries(self, cluster):
+        """(offset, entry) for each entry of a directory, to its end."""
+        found = []
+        for start, length in self.extents(cluster):
+            data = self.read(start, length)
+            for at in range(0, length, 32):
+                if data[at] == 0:
+                    return found
+                found.append((start + at, data[at:at + 32]))
+        return found
+
+    def find(self, path, cluster=None):
+        """(offset, entry) of the short names in path, from the root."""
+        cluster = self.root_cluster if cluster is None else cluster
+        name, _, rest = path.partition("/")
+        raw = short_raw(name)
+        for offset, item in self.entries(cluster):
+            if item[0] != 0xE5 and item[11] & 0x3F != 0x0F \
+                    and item[:11] == raw:
+                if not rest:
+                    return offset, item
+                return self.find(rest, first_cluster(item, self.bits))
+        raise KeyError(path)
+
+
+def short_raw(name):
+    base, _, extension = name.partition(".")
+    return (base.ljust(8) + extension.ljust(3)).encode("latin-1")
+
+
+def first_cluster(item, bits):
+    low = struct.unpack_from("<H", item, 26)[0]
+    high = struct.unpack_from("<H", item, 20)[0] if bits == 32 else 0
+    return high << 16 | low
+
+
+def checksum(raw):
+    total = 0
+    for byte in raw:
+        total = (((total & 1) << 7) + (total >> 1) + byte) & 0xFF
+    return total
+
+
+def fat_date(year, month, day):
+    return (year - 1980) << 9 | month << 5 | day
+
+
+def fat_time(hour, minute, second):
+    return hour << 11 | minute << 5 | second // 2
+
+
+def short_entry(raw, attributes=0x20, flags=0, cluster=0, size=0,
+                created=(0, 0, 0), modified=(0, 0)):
+    """A short entry: created is (date, time, hundredths), modified
+    (date, time)."""
+    assert len(raw) == 11
+    return raw + struct.pack("<BBBHHHHHHHI", attributes, flags, created[2],
+                             created[1], created[0], 0, cluster >> 16,
+                             modified[1], modified[0], cluster & 0xFFFF,
+                             size)
+
+
+def long_entries(name, raw, sum_of=None):
+    """The long name entries for name, in the order they are on disk."""
+    units = list(struct.unpack("<%dH" % (len(name.encode("utf-16-le")) // 2),
+                               name.encode("utf-16-le")))
+    if len(units) % 13:
+        units.append(0)
+    while len(units) % 13:
+        units.append(0xFFFF)
+    count = len(units) // 13
+    total = checksum(sum_of if sum_of is not None else raw)
+    result = []
+    for number in range(count, 0, -1):
+        part = units[(number - 1) * 13:number * 13]
+        result.append(
+            struct.pack("<B5HBBB6HH2H",
+                        number | (0x40 if number == count else 0),
+                        *part[:5], 0x0F, 0, total, *part[5:11], 0,
+                        *part[11:]))
+    return result
+
+
+def new_image(path, size, *options, label=None):
+    with open(path, "wb") as f:
+        f.truncate(size)
+    arguments = ["mformat", "-i", path]
+    if label is not None:
+        arguments += ["-v", label]
+    mtools(*arguments, *options, "::")
+
+
+def make_disk(path, sectors, partitions):
+    """An MBR disk: partitions are (type, first, count, image or None)."""
+    table = b""
+    for kind, first, count, _ in partitions:
+        table += struct.pack("<B3sB3sII", 0, b"\0\0\0", kind, b"\0\0\0",
+                             first, count)
+    table = table.ljust(64, b"\0")
+    mbr = b"\x33\xc0" + bytes(444) + table + b"\x55\xaa"
+    with open(path, "wb") as f:
+        f.truncate(sectors * 512)
+        f.write(mbr)
+        for _, first, _, image in partitions:
+            if image is not None:
+                f.seek(first * 512)
+                with open(image, "rb") as part:
+                    f.write(part.read())
+
+
+def check_names(work, rng):
+    """Directory entries that Python writes into a FAT16 root."""
+    image = os.path.join(work, "names.img")
+    new_image(image, 16 * 1024 * 1024, label="NAMES")
+    contents = [rng.randbytes(n) for n in (100, 2000, 513, 0)]
+    source = os.path.join(work, "source")
+    for index, data in enumerate(contents):
+        with open(source, "wb") as f:
+            f.write(data)
+        mtools("mcopy", "-i", image, source, "::F%d.BIN" % index)
+    os.unlink(source)
+    fat = Fat(image)
+    placed = [fat.find("F%d.BIN" % i)[1] for i in range(len(contents))]
+    clusters = [first_cluster(item, 16) for item in placed]
+
+    created = (fat_date(2023, 7, 14), fat_time(12, 34, 56), 123)
+    modified = (fat_date(2023, 7, 15), fat_time(1, 2, 5))
+    created_ns = ns(utc(2023, 7, 14, 12, 34, 56)) + 1_230_000_000
+    modified_ns = ns(utc(2023, 7, 15, 1, 2, 4))
+    when = dict(created=created, modified=modified)
+
+    def short(raw, data=3, **fields):
+        if data is not None:
+            fields.setdefault("cluster", clusters[data])
+            fields.setdefault("size", len(contents[data]))
+        return [short_entry(raw, **fields)]
+
+    unicode_name = "\u00dcn\u00efc\u00f6d\u00e9 na\u00efve.txt"
+    smile = "smile \U0001F600 ok.txt"
+    broken = long_entries("a long name that needs three entries.txt",
+                          b"BROKEN  TXT")
+    entries = (
+        [short_entry(b"NAMES      ", attributes=0x08)]
+        + long_entries(unicode_name, b"UNICOD~1TXT")
+        + short(b"UNICOD~1TXT", 0, **when)
+        + long_entries(smile, b"SMILE~1 TXT")
+        + short(b"SMILE~1 TXT", 1)
+        + short(b"LOWER   TXT", 2, flags=0x18)
+        + short(b"MIXED   TXT", flags=0x08)
+        + short(b"UPPER   TXT", flags=0x10)
+        + short(b"\x05BC     TXT")
+        + short(b"M\x81SIC   TXT")
+        + short(b"NOEXT      ")
+        + long_entries("orphaned long name.txt", b"ORPHAN  TXT",
+                       sum_of=b"OTHER   TXT")
+        + short(b"ORPHAN  TXT")
+        + [broken[0], broken[2]]
+        + short(b"BROKEN  TXT")
+        + long_entries("Readme.txt", b"README~1TXT")
+        + short(b"README~1TXT")
+        + short(b"README  TXT")
+        + [b"\xe5" + e[1:] for e in long_entries("gone.txt", b"GONE    TXT")]
+        + [b"\xe5" + short_entry(b"GONE    TXT")[1:]]
+        + short(b"HIDDEN  TXT", attributes=0x22)
+        + short(b"SYSTEM  TXT", attributes=0x24)
+        + short(b"ZERO    TXT",
+                created=(0, fat_time(1, 2, 3), 0), modified=(0, 0))
+        + short(b"BADDATE TXT",
+                created=(fat_date(2020, 13, 1), 0, 0),
+                modified=(fat_date(2021, 2, 30), 0))
+    )
+    root = b"".join(entries).ljust(fat.root_entries * 32, b"\0")
+    fat.write(fat.root_offset, root)
+
+    want = {
+        unicode_name: (contents[0], created_ns, modified_ns),
+        smile: (contents[1], 0, 0),
+        "lower.txt": (contents[2], 0, 0),
+        "mixed.TXT": (b"", 0, 0),
+        "UPPER.txt": (b"", 0, 0),
+        "\u03c3BC.TXT": (b"", 0, 0),
+        "M\u00fcSIC.TXT": (b"", 0, 0),
+        "NOEXT": (b"", 0, 0),
+        "ORPHAN.TXT": (b"", 0, 0),
+        "BROKEN.TXT": (b"", 0, 0),
+        "Readme.txt": (b"", 0, 0),
+        "README.TXT": (b"", 0, 0),
+        "HIDDEN.TXT": (b"", 0, 0),
+        "SYSTEM.TXT": (b"", 0, 0),
+        "ZERO.TXT": (b"", 0, 0),
+        "BADDATE.TXT": (b"", 0, 0),
+    }
+    status, lines = run(image, 1, "list")
+    header, nodes = parse_listing(lines)
+    problems = []
+    order = sorted(want, key=lambda n: n.encode("utf-8"))
+    got = [node[1] for node in nodes[1:]]
+    if status != 0 or got != order:
+        problems.append("names %r, not %r" % (got or lines, order))
+    for node in nodes[1:]:
+        if node[1] not in want:
+            continue
+        data, created_want, modified_want = want[node[1]]
+        if node[2:] != [str(len(data)), str(created_want),
+                        str(modified_want), "ok"]:
+            problems.append("node %r" % node)
+            continue
+        output = os.path.join(work, "out")
+        status, cat = run(image, 1, "cat", node[1], output)
+        with open(output, "rb") as f:
+            if status != 0 or f.read() != data:
+                problems.append("cat %r: %r" % (node[1], cat))
+    if header.get("label") != '"NAMES"':
+        problems.append("label %r" % header.get("label"))
+    report(not problems, "names", "; ".join(problems)[:2000])
+
+    times = [n for n in nodes if n[1] in (unicode_name, "ZERO.TXT",
+                                          "BADDATE.TXT")]
+    report(len(times) == 3 and all(
+        n[3:5] == [str(want[n[1]][1]), str(want[n[1]][2])] for n in times),
+        "times", "" if len(times) == 3 else repr(times))
+
+
+def check_labels(work):
+    image = os.path.join(work, "label.img")
+    new_image(image, 2 * 1024 * 1024, label="BOOTLABEL")
+    fat = Fat(image)
+    offset, item = next((o, e) for o, e in fat.entries(0) if e[11] == 0x08)
+    fat.write(offset, b"Entry Label")
+
+    def listed():
+        status, lines = run(image, 1, "list")
+        header, _ = parse_listing(lines)
+        status, volumes = run(image, "volumes")
+        return header.get("label"), volumes[0].split("\t")[6] \
+            if volumes else None
+
+    got = listed()
+    report(got == ('"Entry Label"', '"Entry Label"'), "label-entry",
+           repr(got))
+    fat.write(offset, b"\xe5")
+    got = listed()
+    report(got == ('"BOOTLABEL"', '"BOOTLABEL"'), "label-boot", repr(got))
+    fat.write(43, b" " * 11)
+    got = listed()
+    report(got == ('""', '""'), "no-label", repr(got))
+
+    image = os.path.join(work, "noname.img")
+    new_image(image, 2 * 1024 * 1024)
+    status, lines = run(image, 1, "list")
+    header, _ = parse_listing(lines)
+    report(header.get("label") == '"NO NAME"', "no-name",
+           repr(header.get("label")))
+
+
+def check_fragmented(work, rng):
+    image = os.path.join(work, "fragmented.img")
+    new_image(image, 16 * 1024 * 1024, "-c", "1", label="FRAG")
+    source = os.path.join(work, "source")
+    for index in range(1, 9):
+        with open(source, "wb") as f:
+            f.write(rng.randbytes(2000))
+        mtools("mcopy", "-i", image, source, "::F%d.BIN" % index)
+    for index in (2, 4, 6):
+        mtools("mdel", "-i", image, "::F%d.BIN" % index)
+    data = rng.randbytes(40000)
+    with open(source, "wb") as f:
+        f.write(data)
+    mtools("mcopy", "-i", image, source, "::BIG.BIN")
+    os.unlink(source)
+
+    fat = Fat(image)
+    chain = fat.chain(first_cluster(fat.find("BIG.BIN")[1], 16))
+    runs = 1 + sum(1 for a, b in zip(chain, chain[1:]) if b != a + 1)
+    size = fat.cluster
+    targets = [0, 1, size - 1, size, 2047, 2048, 6000, 20000, 39999, 40000,
+               len(data) - 4096, 3 * size + 7, 0]
+    output = os.path.join(work, "out")
+    status, lines = run(image, 1, "seek", "BIG.BIN", output, *targets)
+    with open(output, "rb") as f:
+        got = f.read()
+    expected = b"".join(data[t:t + 4096] for t in targets)
+    passed = status == 0 and runs > 1 and lines == ["runs %d" % runs] \
+        and got == expected
+    report(passed, "fragmented",
+           "%d runs in the chain, fat_tree: %r" % (runs, lines))
+
+
+def check_changed(image):
+    status, lines = run(image, 1, "changed", "docs/notes/deep/big.bin")
+    want = ["read: FAT_TREES.TREE_CHANGED", "seek: FAT_TREES.TREE_CHANGED",
+            "fresh: 70000 bytes"]
+    report(status == 0 and lines == want, "changed",
+           "" if lines == want else repr(lines))
+
+
+def broken_image(work, name):
+    """A FAT16 volume with directories and files to break."""
+    image = os.path.join(work, name + ".img")
+    new_image(image, 16 * 1024 * 1024, "-c", "1", label="BROKEN")
+    for directory in ("::OUTER", "::OUTER/INNER"):
+        mtools("mmd", "-i", image, directory)
+    source = os.path.join(work, "source")
+    with open(source, "wb") as f:
+        f.write(bytes(range(256)) * 20)
+    for target in ("::OUTER/INNER/FILE.BIN", "::OTHER.BIN", "::GOOD.TXT"):
+        mtools("mcopy", "-i", image, source, target)
+    os.unlink(source)
+    return image, Fat(image)
+
+
+def check_broken(work):
+    image, fat = broken_image(work, "dir-loop")
+    inner = first_cluster(fat.find("OUTER/INNER")[1], 16)
+    fat.set(inner, inner)
+    check_refused("dir-loop", image,
+                  'the directory "OUTER/INNER" can\'t be read: its cluster'
+                  ' chain loops')
+
+    image, fat = broken_image(work, "dir-cycle")
+    outer = first_cluster(fat.find("OUTER")[1], 16)
+    offset, item = fat.find("OUTER/INNER")
+    fat.write(offset + 26, struct.pack("<H", outer))
+    check_refused("dir-cycle", image,
+                  "meets another directory's or file's at cluster %d" % outer)
+
+    image, fat = broken_image(work, "duplicate")
+    offset, _ = fat.find("OTHER.BIN")
+    fat.write(offset, b"GOOD    TXT")
+    check_refused("duplicate", image,
+                  'the root directory has two entries called "GOOD.TXT"')
+
+    image, fat = broken_image(work, "slash")
+    offset, _ = fat.find("OTHER.BIN")
+    fat.write(offset, b"A/B     TXT")
+    check_refused("slash", image, 'has an entry called "A/B.TXT", with a /')
+
+    image, fat = broken_image(work, "node-limit")
+    check_refused("node-limit", image, "more than 5 files and directories",
+                  1, 5)
+    status, lines = run(image, 1, "list", 6)
+    report(status == 0 and len(lines) == 9, "node-limit: 6 nodes load",
+           "" if status == 0 else repr(lines))
+
+    def per_file(name, change, path, reason):
+        image, fat = broken_image(work, name)
+        change(fat)
+        status, lines = run(image, 1, "list")
+        line = next((l for l in lines if l.split("\t")[1:2] == [path]), "")
+        listed = line.split("\t")
+        output = os.path.join(work, "out")
+        cat_status, cat = run(image, 1, "cat", path, output)
+        good_status, _ = run(image, 1, "cat", "GOOD.TXT", output)
+        passed = (status == 0 and len(listed) == 6 and listed[2] == "5120"
+                  and reason in listed[5] and cat_status == 2
+                  and cat == ["UNREADABLE_FILE: " + listed[5]]
+                  and good_status == 0)
+        report(passed, name, listed[5] if passed else repr((lines, cat)))
+
+    def short_chain(fat):
+        first = first_cluster(fat.find("OUTER/INNER/FILE.BIN")[1], 16)
+        fat.set(fat.chain(first)[3], 0xFFFF)
+
+    def file_loop(fat):
+        first = first_cluster(fat.find("OTHER.BIN")[1], 16)
+        fat.set(fat.chain(first)[4], first)
+
+    def out_of_range(fat):
+        offset, _ = fat.find("OTHER.BIN")
+        fat.write(offset + 26, struct.pack("<H", 0xFFF0))
+
+    per_file("short-chain", short_chain, "OUTER/INNER/FILE.BIN",
+             "its cluster chain ends early, after 4 of the 10 clusters")
+    per_file("file-loop", file_loop, "OTHER.BIN",
+             "its cluster chain loops, or meets another file's")
+    per_file("out-of-range", out_of_range, "OTHER.BIN",
+             "its first cluster, 65520, is out of range")
+
+
+def main():
+    if not os.access(TREE, os.X_OK):
+        print("test-fat: fat_tree isn't built for the host (make host-fat)")
+        return 2
+    for tool in MTOOLS:
+        if shutil.which(tool) is None:
+            print("test-fat: %s (mtools) isn't installed" % tool)
+            return 2
+
+    base = os.environ.get("ROSE_TEST_DIR",
+                          os.path.join(os.environ["HOME"], "scratch"))
+    os.makedirs(base, exist_ok=True)
+    work = tempfile.mkdtemp(prefix="rose-fat.", dir=base)
+    rng = random.Random(2035)
+    items = tree_items(rng)
+
+    def image(name):
+        return os.path.join(work, name + ".img")
+
+    made = time.time()
+    new_image(image("fat12"), 1440 * 1024, "-f", "1440", label="FLOPPY")
+    put_tree(image("fat12"), items, work)
+    check_tree(work, "fat12", image("fat12"), items, "FLOPPY", "FAT_12",
+               made=made)
+
+    new_image(image("fat16"), 16 * 1024 * 1024, label="SIXTEEN")
+    put_tree(image("fat16"), items, work)
+    check_tree(work, "fat16", image("fat16"), items, "SIXTEEN", "FAT_16",
+               made=made)
+
+    new_image(image("fat32"), 40 * 1024 * 1024, "-F", label="THIRTYTWO")
+    put_tree(image("fat32"), items, work)
+    check_tree(work, "fat32", image("fat32"), items, "THIRTYTWO", "FAT_32",
+               made=made)
+    check_tree(work, "fat32-4096", image("fat32"), items, "THIRTYTWO",
+               "FAT_32", block_size=4096, made=made)
+
+    new_image(image("empty"), 1440 * 1024, "-f", "1440", label="EMPTY")
+    check_tree(work, "empty", image("empty"), [], "EMPTY", "FAT_12")
+
+    check_volumes("superfloppy", image("fat16"),
+                  [("FAT_VOLUME", 0, "00", '"SIXTEEN"')])
+
+    mbr = image("mbr")
+    make_disk(mbr, 120832,
+              [(0x06, 2048, 32768, image("fat16")),
+               (0x0C, 34816, 81920, image("fat32")),
+               (0x83, 116736, 2048, None),
+               (0x0F, 118784, 2048, None)])
+    check_volumes("mbr", mbr,
+                  [("FAT_VOLUME", 1, "06", '"SIXTEEN"'),
+                   ("FAT_VOLUME", 2, "0C", '"THIRTYTWO"'),
+                   ("OTHER_PARTITION", 3, "83",
+                    "partition 3 is of type 83, which isn't FAT"),
+                   ("EXTENDED_PARTITION", 4, "0F",
+                    "partition 4 is an extended partition (type 0F)")])
+    check_tree(work, "mbr: partition 1", mbr, items, "SIXTEEN", "FAT_16",
+               volume=1, made=made)
+    check_tree(work, "mbr: partition 2", mbr, items, "THIRTYTWO", "FAT_32",
+               volume=2, made=made)
+
+    disk = image("extended-05")
+    make_disk(disk, 36864, [(0x05, 2048, 2048, None),
+                            (0x0E, 4096, 32768, image("fat16"))])
+    check_volumes("extended-05", disk,
+                  [("EXTENDED_PARTITION", 1, "05",
+                    "partition 1 is an extended partition (type 05)"),
+                   ("FAT_VOLUME", 2, "0E", '"SIXTEEN"')])
+
+    disk = image("gpt")
+    make_disk(disk, 4096, [(0xEE, 1, 4095, None)])
+    check_volumes("gpt", disk,
+                  [("GPT_DISK", 0, "EE", "GUID partition table")])
+
+    disk = image("other")
+    make_disk(disk, 4096, [(0x83, 2048, 2048, None)])
+    check_volumes("other", disk,
+                  [("OTHER_PARTITION", 1, "83", "of type 83")])
+
+    disk = image("no-partitions")
+    make_disk(disk, 4096, [])
+    check_volumes("no-partitions", disk,
+                  [("NO_FILE_SYSTEM", 0, "00",
+                    "the partition table has no partitions")])
+
+    disk = image("not-fat")
+    with open(disk, "wb") as f:
+        f.write(rng.randbytes(1024 * 1024))
+    check_volumes("not-fat", disk,
+                  [("NO_FILE_SYSTEM", 0, "00",
+                    "neither a FAT boot sector nor a partition table")])
+
+    garbage = image("garbage")
+    with open(garbage, "wb") as f:
+        f.write(rng.randbytes(1024 * 1024))
+    disk = image("bad-partition-boot")
+    make_disk(disk, 4096, [(0x06, 2048, 2048, garbage)])
+    check_volumes("bad-partition-boot", disk,
+                  [("DAMAGED_VOLUME", 1, "06",
+                    "partition 1: its first sector isn't a FAT boot sector")])
+
+    disk = image("past-end")
+    make_disk(disk, 4096, [(0x0B, 2048, 4096, None)])
+    check_volumes("past-end", disk,
+                  [("DAMAGED_VOLUME", 1, "0B",
+                    "partition 1 runs past the end of the disk")])
+
+    damaged = image("damaged-boot")
+    shutil.copyfile(image("empty"), damaged)
+    with open(damaged, "r+b") as f:
+        f.seek(19)
+        f.write(struct.pack("<H", 0))
+        f.seek(32)
+        f.write(struct.pack("<I", 100000))
+    check_volumes("damaged-boot", damaged,
+                  [("DAMAGED_VOLUME", 0, "00",
+                    "more than the volume's 1474560 bytes")])
+    check_refused("damaged-boot: Load", damaged,
+                  "more than the volume's 1474560 bytes")
+
+    check_names(work, rng)
+    check_labels(work)
+    check_fragmented(work, rng)
+    check_changed(image("fat16"))
+    check_broken(work)
+
+    if failures == 0:
+        shutil.rmtree(work)
+    else:
+        print("test-fat: %d failed; files kept in %s" % (failures, work))
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

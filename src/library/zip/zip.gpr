@@ -2,16 +2,19 @@ with "../../../projects/arch.gpr";
 with "../../../projects/checks.gpr";
 with "../../../rts/user/rose_rts.gpr";
 with "../dcf/dcf.gpr";
+with "../trees/trees.gpr";
 
 --  Zip_Trees, a zip archive as a tree of directories and files (ADR 0074,
 --  #1932), as a library for programs built with the userland run-time
 --  system: the zip kind's command and the zip viewer. It reads archives
---  with DCF-Ada (dcf.gpr), and has no other part of Rose in it, so its
---  host tests (zip_tests.gpr, scripts/test-zip) build the same sources.
+--  with DCF-Ada (dcf.gpr), and converts names in code page 437 with
+--  Read_Only_Trees.Code_Page_437 (trees.gpr). It has no other part of
+--  Rose in it, so its host tests (zip_tests.gpr, scripts/test-zip) build
+--  the same sources.
 --
 --  The top-level Makefile's zip-library target builds it, with
---  ROSE_ZIP_LIBRARY_BUILT=false, after dcf-library and before the
---  programs that import it.
+--  ROSE_ZIP_LIBRARY_BUILT=false, after dcf-library and trees-library and
+--  before the programs that import it.
 
 library project Zip is
 
