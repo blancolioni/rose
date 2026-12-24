@@ -1,0 +1,15 @@
+rsa.txt holds Wycheproof's RSA signature verification vectors (#1859),
+which wycheproof.py converts from the JSON files of
+https://github.com/C2SP/wycheproof/tree/main/testvectors_v1:
+
+    rsa_signature_{2048,3072,4096}_{sha256,sha384,sha512}_test.json
+    rsa_pss_{2048,3072,4096}_sha256_mgf1_32_test.json
+
+as fetched on 2026-12-24. To bring them up to date, fetch those files
+into a directory and run, from src/tests/crypto,
+
+    python3 wycheproof.py DIRECTORY > vectors/rsa.txt
+
+Wycheproof is Copyright 2016-2026 The Wycheproof Authors, and is
+licensed under the Apache License, Version 2.0:
+https://www.apache.org/licenses/LICENSE-2.0

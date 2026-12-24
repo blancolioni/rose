@@ -3,13 +3,18 @@ with Ada.Text_IO;
 
 with System.Storage_Elements;
 
+with Big_Number_Tests;
+with RSA_Tests;
+
 with Rose.Crypto.HMAC_SHA_256;
 with Rose.Crypto.PBKDF2_HMAC_SHA_256;
 with Rose.Crypto.SHA_256;
 
 --  Check Rose.Crypto against published test vectors (#455): FIPS 180-4's
 --  for SHA-256, RFC 4231's for HMAC-SHA-256, and the usual ones for
---  PBKDF2-HMAC-SHA-256. It runs on the host.
+--  PBKDF2-HMAC-SHA-256; and Wycheproof's for RSA (#1859), from the file
+--  that the argument names, vectors/rsa.txt by default. It runs on the
+--  host.
 
 procedure Crypto_Test is
 
@@ -174,6 +179,13 @@ begin
                     and then not Equal (Bytes ("abc"), Bytes ("ab"))
                  then 1 else 0)),
           "01");
+
+   Big_Number_Tests (Failures);
+   RSA_Tests
+     ((if Ada.Command_Line.Argument_Count > 0
+       then Ada.Command_Line.Argument (1)
+       else "vectors/rsa.txt"),
+      Failures);
 
    if Failures > 0 then
       Ada.Command_Line.Set_Exit_Status (Ada.Command_Line.Failure);
