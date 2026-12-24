@@ -143,6 +143,9 @@ jobs:
       - name: Test the QOI decoder
         run: make test-qoi
 
+      - name: Test the reader of the time zones
+        run: make test-time-zones
+
       - name: Test Rose.Crypto against published vectors
         run: make test-crypto
 

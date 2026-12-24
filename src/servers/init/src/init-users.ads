@@ -38,6 +38,18 @@ package Init.Users is
    --  is the cap set server's Constructor, its Cap_Set_Service role, with
    --  which an update can replace it (#1094).
 
+   procedure Start_Zones
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Zones           : out Rose.Capabilities.Capability);
+   --  Launch the zones command, with the library, read-only, and return
+   --  its Time.Zones (ADR 0079, section 4; #2156), or the null cap if it
+   --  can't be launched. Init gives it to the self tests, and later to
+   --  the programs that have the public Time.Zones_Service role (#2158).
+   --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service
+   --  role, with which an update can replace it.
+
    procedure Start_Observe
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;

@@ -51,6 +51,10 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-store_observer-client.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_observer.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_observer-client.o \
+	$(BUILDDIR)/rose-interfaces-time-zone.o \
+	$(BUILDDIR)/rose-interfaces-time-zone-client.o \
+	$(BUILDDIR)/rose-interfaces-time-zones.o \
+	$(BUILDDIR)/rose-interfaces-time-zones-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-system_statistics.o \
 	$(BUILDDIR)/rose-interfaces-processes-system_statistics-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-observer.o \

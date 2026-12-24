@@ -181,6 +181,11 @@ zip_view           drivers  save
 
 http               drivers  save
 
+# Saved, not launched: init launches it once, with the library, and gives
+# its Time.Zones to the self tests (ADR 0079, section 4, #2156).
+
+zones              drivers  save
+
 # Saved, not launched: init launches it once, with the kernel's
 # Process_Readings and Process_Caps caps and the observer interfaces of
 # mem and the store, and gives its System_Statistics out for the
