@@ -1,6 +1,6 @@
 # 80. Boot servers' endpoints across a restore
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-24
 - **Related:** #2141 (this decision), #2169 (pci's 0.5 order), #2126 (ata as a generated server), #372 (boot servers' fixed object ids), [ADR 0004](0004-restore-notification.md) (telling a process it has been restored), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0031](0031-updating-an-installation.md) (updating an installation, section 7), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process, section 6), [ADR 0075](0075-binding-operations-by-endpoint-id.md) (binding operations by endpoint id)
 
