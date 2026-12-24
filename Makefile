@@ -159,7 +159,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -399,6 +399,13 @@ host-dcf:
 host-zip: host-dcf
 	gprbuild -q -p -j0 -P src/library/zip/zip_tests.gpr
 
+# Rose.Packages's tests (#2073): src/tests/packages/packages_test.gpr
+# builds package_check for the host from the same sources as
+# user_library.gpr does for Rose, with Zip_Trees from zip_tests.gpr.
+# test-host runs it from scripts/test-packages, against package-format.py.
+host-packages: host-zip
+	gprbuild -q -p -j0 -P src/tests/packages/packages_test.gpr
+
 # Fat_Trees's tests (#2035): src/library/fat/fat_tests.gpr builds fat_tree
 # for the host from the same sources as src/library/fat/fat.gpr, with the
 # model of a tree from the trees library. test-host runs them
@@ -406,7 +413,8 @@ host-zip: host-dcf
 host-fat:
 	gprbuild -q -p -j0 -P src/library/fat/fat_tests.gpr
 
-test-host: host-commands host-hac host-raven host-dcf host-zip host-fat
+test-host: host-commands host-hac host-raven host-dcf host-zip host-fat \
+		host-packages
 	sh ./scripts/test-host
 	python3 ./scripts/test-hac
 	sh ./scripts/test-raven

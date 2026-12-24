@@ -1,0 +1,54 @@
+--  Versions and majors (ADR 0077, section 9), as text, as a manifest
+--  gives them.
+--
+--  A version is MAJOR.MINOR.PATCH, each a decimal number without a
+--  leading zero, of any length, then "-rcN" for a release candidate (N
+--  from 1), or "-dev" for a build that isn't a release. Versions are
+--  ordered by their numbers, and within one MAJOR.MINOR.PATCH a -dev
+--  build comes first, then the release candidates in order of N, then
+--  the release: 1.6.0-dev < 1.6.0-rc1 < 1.6.0-rc2 < 1.6.0.
+--
+--  A version's major is its first number, or "0.MINOR" below 1.0.0:
+--  "1" for 1.4.2, "0.4" for 0.4.1. Each major is a package of its own in
+--  a layer.
+
+package Rose.Packages.Versions is
+
+   pragma Pure;
+
+   function Is_Number (Text : String) return Boolean;
+   --  Decimal digits, with no leading zero unless it is "0"
+
+   function Number_Less
+     (Left, Right : String)
+      return Boolean
+     with Pre => Is_Number (Left) and then Is_Number (Right);
+   --  Left < Right, as numbers, however many digits they have
+
+   function Is_Version (Text : String) return Boolean;
+
+   function Is_Development (Version : String) return Boolean
+     with Pre => Is_Version (Version);
+   --  True if Version ends with "-dev"
+
+   function Earlier
+     (Left, Right : String)
+      return Boolean
+     with Pre => Is_Version (Left) and then Is_Version (Right);
+   --  Left comes before Right
+
+   function Is_Major (Text : String) return Boolean;
+   --  A number other than 0, or "0." and a number
+
+   function Major_Of (Version : String) return String
+     with Pre  => Is_Version (Version),
+          Post => Is_Major (Major_Of'Result);
+
+   function In_Major
+     (Version : String;
+      Major   : String)
+      return Boolean
+   is (Major_Of (Version) = Major)
+     with Pre => Is_Version (Version) and then Is_Major (Major);
+
+end Rose.Packages.Versions;
