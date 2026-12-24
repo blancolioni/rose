@@ -146,6 +146,53 @@ package body Rose.Threads is
    --  The messages that came while no thread waited for one, oldest
    --  first.
 
+   --  The buffers that open calls lend in place of the process's buffer
+   --  (#2115). A thread has at most one open call, so there are at most
+   --  Max_Threads of them. The first is static, so a program whose calls
+   --  aren't open at the same time never allocates one; the others are
+   --  allocated when they are first needed, and never freed.
+
+   Page_Size : constant := 4096;
+
+   type Buffer_Index is range 0 .. Max_Threads;
+
+   No_Buffer : constant Buffer_Index := 0;
+
+   First_Buffer : System.Storage_Elements.Storage_Array (1 .. Page_Size)
+     with Alignment => Page_Size;
+   pragma Suppress_Initialization (First_Buffer);
+
+   type Buffer_Address_Array is
+     array (1 .. Buffer_Index'Last) of System.Address;
+   pragma Suppress_Initialization (Buffer_Address_Array);
+
+   type Buffer_Flag_Array is array (1 .. Buffer_Index'Last) of Boolean;
+   pragma Suppress_Initialization (Buffer_Flag_Array);
+
+   Buffers     : Buffer_Address_Array;
+   Buffer_Used : Buffer_Flag_Array;
+   --  Each buffer, or No_Address until it is allocated, and whether an
+   --  open call has it. Set by Start.
+
+   function Malloc
+     (Size : System.Storage_Elements.Storage_Count)
+      return System.Address
+     with Import, Convention => C, External_Name => "__gnat_malloc";
+   --  Size is a size_t, which has the width of a Storage_Count.
+
+   function Claim_Buffer return Buffer_Index;
+   --  A buffer that no open call has, which it now has.
+
+   function Lends_Process_Buffer
+     (Params : Rose.Invocation.Invocation_Record)
+      return Boolean;
+   --  True if the call in Params lends the process's invocation buffer.
+
+   procedure Copy
+     (From   : System.Address;
+      To     : System.Address;
+      Length : System.Storage_Elements.Storage_Count);
+
    procedure Switch
      (From : System.Address;
       To   : System.Address)
@@ -313,9 +360,35 @@ package body Rose.Threads is
    ----------
 
    procedure Call (Params : in out Rose.Invocation.Invocation_Record) is
-      Request : constant Rose.Invocation.Invocation_Record := Params;
+      Request : Rose.Invocation.Invocation_Record := Params;
       Work    : aliased Rose.Invocation.Invocation_Record;
       This    : Thread_Record renames Threads (Running_Thread);
+      Lent    : Buffer_Index := No_Buffer;
+
+      procedure Finish;
+      --  Params is the call's result: copy what the server could write
+      --  back into the process's buffer, and give the buffer back.
+
+      ------------
+      -- Finish --
+      ------------
+
+      procedure Finish is
+      begin
+         Params := Work;
+         if Lent /= No_Buffer then
+            if Request.Control.Flags (Rose.Invocation.Writable_Buffer) then
+               Copy (From   => Buffers (Lent),
+                     To     => Rose.System_Calls.Buffer_Address,
+                     Length => Request.Buffer_Length);
+            end if;
+            if Params.Buffer_Address = Buffers (Lent) then
+               Params.Buffer_Address := Rose.System_Calls.Buffer_Address;
+            end if;
+            Buffer_Used (Lent) := False;
+         end if;
+      end Finish;
+
    begin
       Start;
 
@@ -331,6 +404,20 @@ package body Rose.Threads is
          return;
       end if;
 
+      --  The process has one invocation buffer, which every thread fills
+      --  and reads. An open call lends a buffer of its own instead, so
+      --  that what the server writes into it isn't cleared or overwritten
+      --  by another thread's call before this thread copies it out
+      --  (#2115).
+
+      if Lends_Process_Buffer (Request) then
+         Lent := Claim_Buffer;
+         Copy (From   => Request.Buffer_Address,
+               To     => Buffers (Lent),
+               Length => Request.Buffer_Length);
+         Request.Buffer_Address := Buffers (Lent);
+      end if;
+
       loop
          Work := Request;
          Work.Control.Flags (Rose.Invocation.Open_Call) := True;
@@ -344,7 +431,7 @@ package body Rose.Threads is
          if Work.Control.Error /= Rose.Invocation.Request_Would_Block
            or else Open_Count = 0
          then
-            Params := Work;
+            Finish;
             return;
          end if;
 
@@ -359,7 +446,7 @@ package body Rose.Threads is
       if not (Work.Control.Flags (Rose.Invocation.Open_Call)
               and then Work.Control.Flags (Rose.Invocation.Reply))
       then
-         Params := Work;
+         Finish;
          return;
       end if;
 
@@ -368,7 +455,7 @@ package body Rose.Threads is
       This.Params := Work'Address;
       This.State := Calling;
       Switch_Away;
-      Params := Work;
+      Finish;
    end Call;
 
    --------------------
@@ -382,6 +469,40 @@ package body Rose.Threads is
       end if;
    end Check_Not_Held;
 
+   ------------------
+   -- Claim_Buffer --
+   ------------------
+
+   function Claim_Buffer return Buffer_Index is
+   begin
+      for Index in Buffers'Range loop
+         if Buffers (Index) = No_Address then
+            declare
+               use System.Storage_Elements;
+               Block : constant System.Address :=
+                         Malloc (2 * Page_Size);
+            begin
+               if Block = System.Null_Address then
+                  raise Storage_Error with "Rose.Threads: no call buffer";
+               end if;
+               Buffers (Index) :=
+                 To_Address
+                   ((To_Integer (Block) + Page_Size - 1)
+                    / Page_Size * Page_Size);
+            end;
+         end if;
+
+         if not Buffer_Used (Index) then
+            Buffer_Used (Index) := True;
+            return Index;
+         end if;
+      end loop;
+
+      --  Each thread has at most one open call.
+
+      raise Program_Error with "Rose.Threads: out of call buffers";
+   end Claim_Buffer;
+
    -----------
    -- Clock --
    -----------
@@ -390,6 +511,23 @@ package body Rose.Threads is
    begin
       return Rose.Clock_Source.Monotonic;
    end Clock;
+
+   ----------
+   -- Copy --
+   ----------
+
+   procedure Copy
+     (From   : System.Address;
+      To     : System.Address;
+      Length : System.Storage_Elements.Storage_Count)
+   is
+      Source : System.Storage_Elements.Storage_Array (1 .. Length)
+        with Import, Address => From;
+      Target : System.Storage_Elements.Storage_Array (1 .. Length)
+        with Import, Address => To;
+   begin
+      Target := Source;
+   end Copy;
 
    ------------
    -- Create --
@@ -651,6 +789,22 @@ package body Rose.Threads is
    begin
       Hold_Count := Hold_Count + 1;
    end Hold_Switching;
+
+   --------------------------
+   -- Lends_Process_Buffer --
+   --------------------------
+
+   function Lends_Process_Buffer
+     (Params : Rose.Invocation.Invocation_Record)
+      return Boolean
+   is
+   begin
+      return Params.Control.Flags (Rose.Invocation.Send_Buffer)
+        and then Params.Buffer_Address /= System.Null_Address
+        and then Params.Buffer_Address = Rose.System_Calls.Buffer_Address
+        and then Params.Buffer_Length > 0
+        and then Params.Buffer_Length <= Page_Size;
+   end Lends_Process_Buffer;
 
    ----------------
    -- Make_Ready --
@@ -1012,6 +1166,8 @@ package body Rose.Threads is
       Queue_First := (others => Null_Thread);
       Queue_Last := (others => Null_Thread);
       Message_Count := 0;
+      Buffers := (1 => First_Buffer'Address, others => No_Address);
+      Buffer_Used := (others => False);
       Started := True;
    end Start;
 
