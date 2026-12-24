@@ -35,6 +35,9 @@ pwd
 cd tree.zip/hello.txt
 cd tree.zip/no-such
 cat tree.zip/no-such.txt
+cat tree.zip/HELLO.TXT
+cd tree.zip/DOCS
+cd //HOME
 echo no > tree.zip/new.txt
 cd tree.zip
 mkdir made

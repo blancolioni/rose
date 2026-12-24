@@ -8,6 +8,8 @@ with Rose.System_Calls.Own_Bank;
 
 with System.Storage_Elements;
 
+with Petal.Name_Case;
+
 with Rose.Command_Line.Launch_Client;
 with Rose.Content_Signatures;
 with Rose.Kind_Names;
@@ -215,6 +217,36 @@ package body Petal.Session is
       Name      : String)
       return Natural;
    --  The index of the entry Name in Directory, or 0 if there is none.
+
+   procedure List_Entries
+     (Target  : Directory_Access;
+      Process : not null access procedure
+        (Name         : String;
+         Is_Directory : Boolean));
+   --  Call Process with each entry of Target. A directory that fails
+   --  while it is listed gives the entries before.
+
+   procedure Add_Case_Matches
+     (Target : Directory_Access;
+      Name   : String;
+      Prefix : String;
+      Found  : in out Petal.Name_Case.Suggestions);
+   --  Offer each entry of Target that is Name in another case, after
+   --  Prefix, for a hint that there is no entry Name (#2030).
+
+   procedure Add_Root_Matches
+     (Name  : String;
+      Found : in out Petal.Name_Case.Suggestions);
+   --  Offer //ROOT for each named directory ROOT that is Name in another
+   --  case (#2030).
+
+   function Case_Hint
+     (Target : Directory_Access;
+      Name   : String;
+      Prefix : String := "")
+      return String;
+   --  The hint for an error saying that Target has no entry Name: ""
+   --  or "; did you mean ...?" (#2030).
 
    function Entry_Kind
      (Directory : Directory_Access;
@@ -541,6 +573,39 @@ package body Petal.Session is
    --  Release Version, which drops what wasn't committed, and delete
    --  petal's caps for it. A version that is already gone is only closed.
 
+   ----------------------
+   -- Add_Case_Matches --
+   ----------------------
+
+   procedure Add_Case_Matches
+     (Target : Directory_Access;
+      Name   : String;
+      Prefix : String;
+      Found  : in out Petal.Name_Case.Suggestions)
+   is
+
+      procedure Offer (Entry_Name : String; Is_Directory : Boolean);
+
+      -----------
+      -- Offer --
+      -----------
+
+      procedure Offer (Entry_Name : String; Is_Directory : Boolean) is
+         pragma Unreferenced (Is_Directory);
+      begin
+         if Entry_Name /= Name
+           and then Petal.Name_Case.Same_Ignoring_Case (Entry_Name, Name)
+         then
+            Petal.Name_Case.Add (Found, Prefix & Entry_Name);
+         end if;
+      end Offer;
+
+   begin
+      if Name /= "" then
+         List_Entries (Target, Offer'Access);
+      end if;
+   end Add_Case_Matches;
+
    -------------------
    -- Add_Directory --
    -------------------
@@ -581,6 +646,25 @@ package body Petal.Session is
       end;
       Publish_Entry (Directory_Count);
    end Add_Entry;
+
+   ----------------------
+   -- Add_Root_Matches --
+   ----------------------
+
+   procedure Add_Root_Matches
+     (Name  : String;
+      Found : in out Petal.Name_Case.Suggestions)
+   is
+   begin
+      for Root in 1 .. Directory_Count loop
+         if Root_Name (Root) /= Name
+           and then Petal.Name_Case.Same_Ignoring_Case
+                      (Root_Name (Root), Name)
+         then
+            Petal.Name_Case.Add (Found, "//" & Root_Name (Root));
+         end if;
+      end loop;
+   end Add_Root_Matches;
 
    ----------------
    -- Add_Scheme --
@@ -640,6 +724,72 @@ package body Petal.Session is
          Rose.System_Calls.Delete_Cap (File_Cap);
          raise;
    end Archive_Tree_Cap;
+
+   ---------------
+   -- Case_Hint --
+   ---------------
+
+   function Case_Hint
+     (Target : Directory_Access;
+      Name   : String;
+      Prefix : String := "")
+      return String
+   is
+      Found : Petal.Name_Case.Suggestions;
+   begin
+      Add_Case_Matches (Target, Name, Prefix, Found);
+      return Petal.Name_Case.Hint (Found);
+   end Case_Hint;
+
+   ---------------
+   -- Case_Hint --
+   ---------------
+
+   function Case_Hint (Path : String) return String is
+      Last  : Natural := Path'Last;
+      Slash : Natural := 0;
+      Found : Petal.Name_Case.Suggestions;
+   begin
+      while Last >= Path'First and then Path (Last) = '/' loop
+         Last := Last - 1;
+      end loop;
+
+      for I in reverse Path'First .. Last loop
+         if Path (I) = '/' then
+            Slash := I;
+            exit;
+         end if;
+      end loop;
+
+      if Last < Path'First then
+         return "";
+      elsif Slash = Path'First + 1 and then Path (Path'First) = '/' then
+         Add_Root_Matches (Path (Slash + 1 .. Last), Found);
+      else
+         declare
+            Directory : constant String :=
+              (if Slash = 0 then "" else Path (Path'First .. Slash));
+            Name      : constant String :=
+              Path ((if Slash = 0 then Path'First else Slash + 1) .. Last);
+
+            procedure Look (Target : Directory_Access);
+
+            ----------
+            -- Look --
+            ----------
+
+            procedure Look (Target : Directory_Access) is
+            begin
+               Add_Case_Matches (Target, Name, Directory, Found);
+            end Look;
+
+         begin
+            With_Directory (Directory, Look'Access);
+         end;
+      end if;
+
+      return Petal.Name_Case.Hint (Found);
+   end Case_Hint;
 
    ----------------------
    -- Change_Directory --
@@ -1281,7 +1431,15 @@ package body Petal.Session is
 
          Index := Entry_Index (Directory, Name);
          if Index = 0 then
-            Set_Error ("no directory named '" & Path & "'");
+            Set_Error
+              ("no directory named '" & Path & "'"
+               & Case_Hint
+                   (Directory, Name,
+                    (if Path'Length > Name'Length
+                       and then Path (Path'Last - Name'Length + 1
+                                      .. Path'Last) = Name
+                     then Path (Path'First .. Path'Last - Name'Length)
+                     else "")));
          elsif Entry_Kind (Directory, Index)
            = Rose.Interfaces.Files.Directory.Ordinary_File
          then
@@ -1718,48 +1876,60 @@ package body Petal.Session is
    is
 
       procedure List (Target : Directory_Access);
-      --  Call Process with the entries of Target. A directory that fails
-      --  while it is listed gives the entries before.
 
       ----------
       -- List --
       ----------
 
       procedure List (Target : Directory_Access) is
-         Entries : Natural;
       begin
-         Entries :=
-           (case Target.Mode is
-               when Writable_Mode  => Target.Writable_Client.Entry_Count,
-               when Fixed_Mode     => Target.Fixed_Client.Entry_Count,
-               when Read_Only_Mode => Target.Read_Only_Client.Entry_Count);
-
-         --  An archive is listed as the file it is, though a path goes
-         --  into it: completion completes its name as a file's.
-
-         for Index in 1 .. Entries loop
-            declare
-               Name : constant String :=
-                 (case Target.Mode is
-                     when Writable_Mode  =>
-                        Target.Writable_Client.Entry_Name (Index),
-                     when Fixed_Mode     =>
-                        Target.Fixed_Client.Entry_Name (Index),
-                     when Read_Only_Mode =>
-                        Target.Read_Only_Client.Entry_Name (Index));
-            begin
-               Process (Name, Entry_Kind (Target, Index)
-                                = Rose.Interfaces.Files.Directory.Directory);
-            end;
-         end loop;
-      exception
-         when Invocation_Error =>
-            null;
+         List_Entries (Target, Process);
       end List;
 
    begin
       With_Directory (Path, List'Access);
    end List_Directory;
+
+   ------------------
+   -- List_Entries --
+   ------------------
+
+   procedure List_Entries
+     (Target  : Directory_Access;
+      Process : not null access procedure
+        (Name         : String;
+         Is_Directory : Boolean))
+   is
+      Entries : Natural;
+   begin
+      Entries :=
+        (case Target.Mode is
+            when Writable_Mode  => Target.Writable_Client.Entry_Count,
+            when Fixed_Mode     => Target.Fixed_Client.Entry_Count,
+            when Read_Only_Mode => Target.Read_Only_Client.Entry_Count);
+
+      --  An archive is listed as the file it is, though a path goes
+      --  into it: completion completes its name as a file's.
+
+      for Index in 1 .. Entries loop
+         declare
+            Name : constant String :=
+              (case Target.Mode is
+                  when Writable_Mode  =>
+                     Target.Writable_Client.Entry_Name (Index),
+                  when Fixed_Mode     =>
+                     Target.Fixed_Client.Entry_Name (Index),
+                  when Read_Only_Mode =>
+                     Target.Read_Only_Client.Entry_Name (Index));
+         begin
+            Process (Name, Entry_Kind (Target, Index)
+                             = Rose.Interfaces.Files.Directory.Directory);
+         end;
+      end loop;
+   exception
+      when Invocation_Error =>
+         null;
+   end List_Entries;
 
    ----------------
    -- List_Roots --
@@ -2640,9 +2810,15 @@ package body Petal.Session is
 
             Root := Find_Root (Path (Path'First + 2 .. Slash - 1));
             if Root = 0 then
-               Set_Error
-                 ("no directory named '" & Path (Path'First .. Slash - 1)
-                  & "'");
+               declare
+                  Found : Petal.Name_Case.Suggestions;
+               begin
+                  Add_Root_Matches
+                    (Path (Path'First + 2 .. Slash - 1), Found);
+                  Set_Error
+                    ("no directory named '" & Path (Path'First .. Slash - 1)
+                     & "'" & Petal.Name_Case.Hint (Found));
+               end;
                return;
             end if;
             First := Slash + 1;
@@ -3680,7 +3856,8 @@ package body Petal.Session is
 
                   if Index = 0 then
                      Set_Error
-                       ("no file named '" & View_Base (Name (Level)) & "'");
+                       ("no file named '" & View_Base (Name (Level)) & "'"
+                        & Case_Hint (Target, View_Base (Name (Level))));
                   elsif Entry_Kind (Target, Index)
                     /= Rose.Interfaces.Files.Directory.Ordinary_File
                   then
@@ -3692,7 +3869,9 @@ package body Petal.Session is
                         View_Kind (Name (Level)));
                   end if;
                elsif Index = 0 then
-                  Set_Error ("no directory named '" & Name (Level) & "'");
+                  Set_Error
+                    ("no directory named '" & Name (Level) & "'"
+                     & Case_Hint (Target, Name (Level)));
                elsif Entry_Kind (Target, Index)
                  = Rose.Interfaces.Files.Directory.Ordinary_File
                  and then Is_Archive (Target, Index)

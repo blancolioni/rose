@@ -12,6 +12,7 @@ with Rose.System_Calls;
 with Petal.Command_Launch;
 with Petal.Command_Lines;
 with Petal.Completion_Words;
+with Petal.Name_Case;
 with Petal.Read;
 with Petal.Serving;
 with Petal.Session;
@@ -96,7 +97,8 @@ package body Petal_Interpreter is
 
    --  The candidates of the last Complete (#791), in order, each once,
    --  with what goes after each: a space, a '/' or a '=', or nothing if
-   --  Suffix is NUL.
+   --  Suffix is NUL. A Folded candidate is a name that starts with the
+   --  word only if case is ignored (#2030).
 
    Max_Candidates     : constant := 256;
    Max_Candidate_Text : constant := 8192;
@@ -106,6 +108,7 @@ package body Petal_Interpreter is
          First  : Positive := 1;
          Last   : Natural := 0;
          Suffix : Character := Character'Val (0);
+         Folded : Boolean := False;
       end record;
 
    Candidates      : array (1 .. Max_Candidates) of Candidate_Entry;
@@ -116,9 +119,15 @@ package body Petal_Interpreter is
 
    procedure Add_Candidate
      (Name   : String;
-      Suffix : Character);
+      Suffix : Character;
+      Folded : Boolean := False);
    --  Add Name to the candidates, in its place, unless it is one of them
    --  already or there is no room.
+
+   procedure Drop_Folded_Candidates;
+   --  If a candidate starts with the word as it was typed, drop those
+   --  that start with it only if case is ignored: a name in another
+   --  case is offered only when nothing matches the case typed (#2030).
 
    function Candidate_Name (Index : Positive) return String
    is (Candidate_Text (Candidates (Index).First .. Candidates (Index).Last));
@@ -206,7 +215,8 @@ package body Petal_Interpreter is
 
    procedure Add_Candidate
      (Name   : String;
-      Suffix : Character)
+      Suffix : Character;
+      Folded : Boolean := False)
    is
       Place : Positive := Candidate_Count + 1;
    begin
@@ -235,7 +245,8 @@ package body Petal_Interpreter is
 
       Candidates (Place + 1 .. Candidate_Count + 1) :=
         Candidates (Place .. Candidate_Count);
-      Candidates (Place) := (Text_Last + 1, Text_Last + Name'Length, Suffix);
+      Candidates (Place) :=
+        (Text_Last + 1, Text_Last + Name'Length, Suffix, Folded);
       Candidate_Text (Text_Last + 1 .. Text_Last + Name'Length) := Name;
       Text_Last := Text_Last + Name'Length;
       Candidate_Count := Candidate_Count + 1;
@@ -318,9 +329,12 @@ package body Petal_Interpreter is
       ---------------
 
       procedure Add_Entry (Name : String; Is_Directory : Boolean) is
+         Suffix : constant Character := (if Is_Directory then '/' else ' ');
       begin
          if Starts_With_Prefix (Name) then
-            Add_Candidate (Name, (if Is_Directory then '/' else ' '));
+            Add_Candidate (Name, Suffix);
+         elsif Petal.Name_Case.Starts_Ignoring_Case (Name, Prefix) then
+            Add_Candidate (Name, Suffix, Folded => True);
          end if;
       end Add_Entry;
 
@@ -341,6 +355,8 @@ package body Petal_Interpreter is
       begin
          if Starts_With_Prefix (Name) then
             Add_Candidate (Name, '/');
+         elsif Petal.Name_Case.Starts_Ignoring_Case (Name, Prefix) then
+            Add_Candidate (Name, '/', Folded => True);
          end if;
       end Add_Root;
 
@@ -408,6 +424,7 @@ package body Petal_Interpreter is
             end if;
       end case;
 
+      Drop_Folded_Candidates;
       return Candidate_Count;
    end Complete;
 
@@ -438,6 +455,28 @@ package body Petal_Interpreter is
            (Context, Interpreters.Execute_Endpoint);
       end if;
    end Drop_Done_Line;
+
+   ----------------------------
+   -- Drop_Folded_Candidates --
+   ----------------------------
+
+   procedure Drop_Folded_Candidates is
+      Kept : Natural := 0;
+   begin
+      if (for all Index in 1 .. Candidate_Count =>
+            Candidates (Index).Folded)
+      then
+         return;
+      end if;
+
+      for Index in 1 .. Candidate_Count loop
+         if not Candidates (Index).Folded then
+            Kept := Kept + 1;
+            Candidates (Kept) := Candidates (Index);
+         end if;
+      end loop;
+      Candidate_Count := Kept;
+   end Drop_Folded_Candidates;
 
    ------------------
    -- End_Of_Input --

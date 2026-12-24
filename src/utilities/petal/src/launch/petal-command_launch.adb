@@ -1742,6 +1742,7 @@ package body Petal.Command_Launch is
                Fail
                  (if Writable /= File_Found and then Readable /= File_Found
                   then "no file named '" & Text & "'"
+                       & Petal.Session.Case_Hint (Text)
                   else "cannot write '" & Text & "'");
             end;
 
@@ -2498,7 +2499,8 @@ package body Petal.Command_Launch is
                         when File_Found =>
                            null;
                         when No_Such_File =>
-                           Fail ("no file named '" & Text & "'");
+                           Fail ("no file named '" & Text & "'"
+                                 & Petal.Session.Case_Hint (Text));
                         when Not_A_File =>
                            Fail ("'" & Text & "' is not a file");
                         when Bad_Path =>
@@ -2522,7 +2524,8 @@ package body Petal.Command_Launch is
                         when File_Found =>
                            null;
                         when No_Such_File =>
-                           Fail ("no file named '" & Text & "'");
+                           Fail ("no file named '" & Text & "'"
+                                 & Petal.Session.Case_Hint (Text));
                         when Not_A_File =>
                            Fail ("'" & Text & "' is not a file");
                         when Bad_Path =>
