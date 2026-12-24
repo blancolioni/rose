@@ -66,6 +66,19 @@ package Rose.Kernel.Processes.Snapshot is
    --  records already.  Each record has a slot of its own until
    --  Release_Restore_Holds, which counts the capabilities that name it.
 
+   procedure Restore_Boot_Endpoints
+     (Pages          : System.Storage_Elements.Storage_Array;
+      Endpoint_Count : Natural;
+      Success        : out Boolean);
+   --  Keep the boot servers' endpoints in Pages, which are Endpoint_Count
+   --  of Rose.Checkpoints.Saved_Boot_Endpoint, until the first restored
+   --  process resumes. Each Restore_Process after it maps the restored
+   --  process's endpoint caps to boot servers by them: a cap goes to the
+   --  index at which its server now has the endpoint id that the cap's
+   --  index named when the checkpoint was taken (ADR 0080). Success is
+   --  False, and nothing is kept, if they don't fit, or some are kept
+   --  already.
+
    procedure Release_Restore_Holds;
    --  Every process has been restored, and so every capability that names
    --  a record has counted it: drop the slot that Restore_Derivations

@@ -29,8 +29,10 @@ package Rose.Checkpoints is
    --  tags (Log_Reader.Find_Tables). Each table's header page counts its
    --  pages.
 
-   --  The kernel's part: a header page, then for each persistent process
-   --  a process record page followed by its capability pages.  The
+   --  The kernel's part: a header page, the pages of derivation records,
+   --  the pages of the boot servers' endpoints (ADR 0080), then for each
+   --  persistent process a process record page followed by its
+   --  capability pages.  The
    --  kernel writes a snapshot of these into the checkpoint server's
    --  buffer when the checkpoint starts, and the checkpoint server
    --  appends the pages to the log.  The header page also lists the
@@ -39,7 +41,7 @@ package Rose.Checkpoints is
    --  sends the interrupt to.
 
    Kernel_Table_Magic   : constant := 16#4B54_4142_4C45_5331#;
-   Kernel_Table_Version        : constant := 19;
+   Kernel_Table_Version        : constant := 20;
    Oldest_Kernel_Table_Version : constant := 16;
    --  Version 2 added the interrupts, version 3 the next object id,
    --  version 4 each process's FPU and SSE state, version 5 the packing
@@ -61,7 +63,9 @@ package Rose.Checkpoints is
    --  when the process does (#1951), and version 18 each process's open
    --  calls, in a page after its capability pages, and the call that
    --  each shared slot was lent for (#1068), and version 19 each
-   --  process's member sets, in a page after those (ADR 0075, #2021).
+   --  process's member sets, in a page after those (ADR 0075, #2021),
+   --  and version 20 the boot servers' endpoints, in pages after the
+   --  derivation records (ADR 0080, #2141).
 
    --  Restore reads versions Oldest_Kernel_Table_Version to
    --  Kernel_Table_Version: those of the bridge release, 0.5.N, and
@@ -113,7 +117,7 @@ package Rose.Checkpoints is
 
    Kernel_Header_Bytes : constant :=
                            40 + Max_Saved_Interrupts * 16 + 16 + 4
-                           + 4 + 8;
+                           + 4 + 8 + 4 + 4;
 
    type Kernel_Table_Header is
       record
@@ -154,6 +158,11 @@ package Rose.Checkpoints is
          --  record has the tick it was created at, in the same count, so
          --  its age at the checkpoint is Saved_Tick - Created_Tick.
          --  Version 16 has zero here.
+         Boot_Endpoint_Page_Count : Rose.Words.Word_32 := 0;
+         Boot_Endpoint_Count      : Rose.Words.Word_32 := 0;
+         --  The pages of the boot servers' endpoints that follow the
+         --  derivation records, and how many entries they hold, as
+         --  Saved_Boot_Endpoint (ADR 0080). Before version 20, zero.
          Reserved        : System.Storage_Elements.Storage_Array
                              (1 .. Rose.Limits.Page_Size
                                   - Kernel_Header_Bytes) :=
@@ -189,6 +198,33 @@ package Rose.Checkpoints is
 
    Records_Per_Page : constant := Rose.Limits.Page_Size / 4;
    Max_Record_Pages : constant := 4;
+
+   --  An endpoint of a boot server (ADR 0080): the server's object id,
+   --  which never changes (#372), the endpoint's index in the server's
+   --  table, and its id. A boot server isn't saved, and registers its
+   --  endpoints again at each boot, so a restore maps each restored cap
+   --  to one, which holds the index, to the endpoint with the same id.
+
+   type Saved_Boot_Endpoint is
+      record
+         Oid      : Rose.Words.Word_32 := 0;
+         Index    : Rose.Words.Word_32 := 0;
+         Endpoint : Rose.Words.Word_64 := 0;
+      end record
+     with Pack, Size => 128;
+
+   type Saved_Boot_Endpoint_Array is
+     array (Positive range <>) of Saved_Boot_Endpoint
+     with Pack;
+
+   Boot_Endpoints_Per_Page : constant := Rose.Limits.Page_Size / 16;
+   Max_Boot_Endpoint_Pages : constant := 4;
+   --  1,024 endpoints. The boot servers had 210 when this was written.
+
+   function Boot_Endpoint_Pages (Count : Rose.Words.Word_32)
+                                 return Rose.Words.Word_32
+   is ((Count + Boot_Endpoints_Per_Page - 1) / Boot_Endpoints_Per_Page);
+   --  The pages that Count boot endpoints take.
 
    Process_Record_Magic : constant := 16#5052_4F43_4553_5331#;
 

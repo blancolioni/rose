@@ -40,6 +40,49 @@ package body Rose.Kernel.Processes.Snapshot is
    --  The derivation records have been restored, and each has a slot that
    --  Release_Restore_Holds has not dropped.
 
+   Boot_Endpoint_Pages : array (1 .. Rose.Checkpoints.Max_Boot_Endpoint_Pages)
+     of Rose.Addresses.Physical_Page_Address;
+   Boot_Endpoint_Page_Count : Natural := 0;
+   Boot_Endpoint_Count      : Natural := 0;
+   Boot_Endpoints_Kept      : Boolean := False;
+   --  The boot servers' endpoints that Restore_Boot_Endpoints keeps in
+   --  heap pages, until the first restored process resumes (ADR 0080).
+
+   Boot_Caps_Restored : Natural := 0;
+   Boot_Caps_Moved    : Natural := 0;
+   Boot_Caps_Deleted  : Natural := 0;
+   --  The restored caps to boot servers, those that went to another
+   --  index, and those not restored, since the server no longer has
+   --  their endpoint.
+
+   function Saved_Boot_Endpoint
+     (Oid   : Rose.Objects.Object_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Rose.Objects.Endpoint_Id;
+   --  The endpoint id that the boot server Oid had at Index when the
+   --  checkpoint was taken, or the null id if it had none.
+
+   procedure Map_Boot_Endpoint
+     (Pid    : Process_Id;
+      Layout : in out Rose.Capabilities.Layout.Capability_Layout;
+      Keep   : out Boolean);
+   --  If Layout is an endpoint cap of the restored process Pid to a boot
+   --  server, and the boot servers' endpoints were kept, give it the
+   --  index at which the server has its endpoint now. Keep is False if
+   --  the server isn't running or no longer has the endpoint: the cap is
+   --  then not restored, so that a call through it fails instead of
+   --  reaching another endpoint.
+
+   procedure Release_Boot_Endpoints;
+   --  Every process has been restored: log the counts, and free the
+   --  pages of the boot servers' endpoints. It does nothing if none were
+   --  kept.
+
+   function Is_Boot_Server (P : Kernel_Process_Entry) return Boolean
+   is (P.State not in Available | Killed and then P.Flags (Boot_Module));
+   --  A boot module that is running, whose endpoints a checkpoint saves
+   --  (ADR 0080).
+
    function Is_Saved (P : Kernel_Process_Entry) return Boolean
    is (P.State not in Available | Starting | Killed
        and then P.Flags (Persistent));
@@ -340,6 +383,89 @@ package body Rose.Kernel.Processes.Snapshot is
       return False;
    end Is_Undelivered;
 
+   -----------------------
+   -- Map_Boot_Endpoint --
+   -----------------------
+
+   procedure Map_Boot_Endpoint
+     (Pid    : Process_Id;
+      Layout : in out Rose.Capabilities.Layout.Capability_Layout;
+      Keep   : out Boolean)
+   is
+      use Rose.Capabilities.Layout;
+      use type Rose.Objects.Endpoint_Id;
+      use type Rose.Objects.Endpoint_Index;
+      Oid : constant Rose.Objects.Object_Id := Object_Of (Layout);
+   begin
+      Keep := True;
+
+      if not Boot_Endpoints_Kept
+        or else Layout.Header.Cap_Type /= Endpoint_Cap
+        or else Oid not in Rose.Objects.Boot_Process_Object_Id
+      then
+         return;
+      end if;
+
+      Boot_Caps_Restored := Boot_Caps_Restored + 1;
+
+      declare
+         Endpoint : constant Rose.Objects.Endpoint_Id :=
+                      Saved_Boot_Endpoint (Oid, Layout.Header.Endpoint);
+         Server   : constant Process_Id := To_Process_Id (Oid);
+         Index    : constant Rose.Objects.Endpoint_Index :=
+                      (if Endpoint = Rose.Objects.Null_Endpoint_Id
+                       or else Server = Null_Process_Id
+                       then 0
+                       else Find_Endpoint (Server, Endpoint));
+      begin
+         if Index = 0 then
+            Keep := False;
+            Boot_Caps_Deleted := Boot_Caps_Deleted + 1;
+            Debug.Put (Pid);
+            Rose.Boot.Console.Put (": restore: deleted a cap to boot server ");
+            Rose.Boot.Console.Put (Natural (Oid));
+            if Endpoint = Rose.Objects.Null_Endpoint_Id then
+               Rose.Boot.Console.Put (", which had no endpoint at index ");
+               Rose.Boot.Console.Put (Natural (Layout.Header.Endpoint));
+            else
+               Rose.Boot.Console.Put (", which no longer has endpoint ");
+               Rose.Boot.Console.Put (Rose.Words.Word_64 (Endpoint));
+            end if;
+            Rose.Boot.Console.New_Line;
+         elsif Index /= Layout.Header.Endpoint then
+            Layout.Header.Endpoint := Index;
+            Boot_Caps_Moved := Boot_Caps_Moved + 1;
+         end if;
+      end;
+   end Map_Boot_Endpoint;
+
+   ----------------------------
+   -- Release_Boot_Endpoints --
+   ----------------------------
+
+   procedure Release_Boot_Endpoints is
+   begin
+      if not Boot_Endpoints_Kept then
+         return;
+      end if;
+
+      Boot_Endpoints_Kept := False;
+
+      for I in 1 .. Boot_Endpoint_Page_Count loop
+         Rose.Kernel.Heap.Free_Page (Boot_Endpoint_Pages (I));
+      end loop;
+      Boot_Endpoint_Page_Count := 0;
+      Boot_Endpoint_Count := 0;
+
+      Rose.Boot.Console.Put ("kernel: restored caps to boot servers: ");
+      Rose.Boot.Console.Put (Boot_Caps_Restored);
+      Rose.Boot.Console.Put ("; moved ");
+      Rose.Boot.Console.Put (Boot_Caps_Moved);
+      Rose.Boot.Console.Put ("; deleted ");
+      Rose.Boot.Console.Put (Boot_Caps_Deleted);
+      Rose.Boot.Console.New_Line;
+   end Release_Boot_Endpoints;
+
    ---------------------------
    -- Release_Restore_Holds --
    ---------------------------
@@ -381,6 +507,53 @@ package body Rose.Kernel.Processes.Snapshot is
       Rose.Boot.Console.Put (Used);
       Rose.Boot.Console.New_Line;
    end Release_Restore_Holds;
+
+   ----------------------------
+   -- Restore_Boot_Endpoints --
+   ----------------------------
+
+   procedure Restore_Boot_Endpoints
+     (Pages          : System.Storage_Elements.Storage_Array;
+      Endpoint_Count : Natural;
+      Success        : out Boolean)
+   is
+      Page_Count : constant Natural :=
+                     (Endpoint_Count
+                      + Rose.Checkpoints.Boot_Endpoints_Per_Page - 1)
+                     / Rose.Checkpoints.Boot_Endpoints_Per_Page;
+   begin
+      Success := False;
+
+      if Boot_Endpoints_Kept
+        or else Endpoint_Count = 0
+        or else Page_Count > Rose.Checkpoints.Max_Boot_Endpoint_Pages
+        or else Pages'Length < Storage_Count (Page_Count) * Page_Bytes
+      then
+         return;
+      end if;
+
+      for I in 1 .. Page_Count loop
+         Boot_Endpoint_Pages (I) := Rose.Kernel.Heap.Allocate_Page;
+         declare
+            Kept : Storage_Array (1 .. Page_Bytes)
+              with Import,
+              Address =>
+                Rose.Kernel.Heap.Page_Address (Boot_Endpoint_Pages (I));
+         begin
+            Kept :=
+              Pages (Pages'First + Storage_Offset (I - 1) * Page_Bytes
+                     .. Pages'First + Storage_Offset (I) * Page_Bytes - 1);
+         end;
+      end loop;
+
+      Boot_Endpoint_Page_Count := Page_Count;
+      Boot_Endpoint_Count := Endpoint_Count;
+      Boot_Caps_Restored := 0;
+      Boot_Caps_Moved := 0;
+      Boot_Caps_Deleted := 0;
+      Boot_Endpoints_Kept := True;
+      Success := True;
+   end Restore_Boot_Endpoints;
 
    -------------------------
    -- Restore_Derivations --
@@ -783,8 +956,17 @@ package body Rose.Kernel.Processes.Snapshot is
                end if;
 
                if Loaded then
-                  Cap_Tables.Activate (P.Caps, Cap);
-                  Set_Cap (Pid, Cap, Layout);
+                  declare
+                     Restored : Rose.Capabilities.Layout.Capability_Layout
+                       := Layout;
+                     Keep     : Boolean;
+                  begin
+                     Map_Boot_Endpoint (Pid, Restored, Keep);
+                     if Keep then
+                        Cap_Tables.Activate (P.Caps, Cap);
+                        Set_Cap (Pid, Cap, Restored);
+                     end if;
+                  end;
                end if;
             end;
          end loop;
@@ -1247,6 +1429,7 @@ package body Rose.Kernel.Processes.Snapshot is
    is
    begin
       Release_Restore_Holds;
+      Release_Boot_Endpoints;
 
       Success := Has_Entry (Pid)
         and then Entry_Of (Pid).State = Starting
@@ -1532,6 +1715,37 @@ package body Rose.Kernel.Processes.Snapshot is
       end loop;
    end Save_Process;
 
+   -------------------------
+   -- Saved_Boot_Endpoint --
+   -------------------------
+
+   function Saved_Boot_Endpoint
+     (Oid   : Rose.Objects.Object_Id;
+      Index : Rose.Objects.Endpoint_Index)
+      return Rose.Objects.Endpoint_Id
+   is
+      Per_Page : constant := Rose.Checkpoints.Boot_Endpoints_Per_Page;
+   begin
+      for I in 1 .. Boot_Endpoint_Count loop
+         declare
+            Page : Rose.Checkpoints.Saved_Boot_Endpoint_Array (1 .. Per_Page)
+              with Import,
+              Address =>
+                Rose.Kernel.Heap.Page_Address
+                  (Boot_Endpoint_Pages ((I - 1) / Per_Page + 1));
+            Item : Rose.Checkpoints.Saved_Boot_Endpoint renames
+                     Page ((I - 1) mod Per_Page + 1);
+         begin
+            if Item.Oid = Word_32 (Oid)
+              and then Item.Index = Word_32 (Index)
+            then
+               return Rose.Objects.Endpoint_Id (Item.Endpoint);
+            end if;
+         end;
+      end loop;
+      return Rose.Objects.Null_Endpoint_Id;
+   end Saved_Boot_Endpoint;
+
    ------------------
    -- Write_Tables --
    ------------------
@@ -1547,6 +1761,8 @@ package body Rose.Kernel.Processes.Snapshot is
       Next_Page     : Natural := 1;
       Record_Count  : Natural := 0;
       Record_Pages  : Natural;
+      Boot_Count    : Natural := 0;
+      Boot_Pages    : Natural;
 
       function Page_Address (Index : Positive) return System.Address
       is (Storage (Storage'First
@@ -1571,7 +1787,34 @@ package body Rose.Kernel.Processes.Snapshot is
         (Record_Count + Rose.Checkpoints.Records_Per_Page - 1)
         / Rose.Checkpoints.Records_Per_Page;
 
-      Page_Count := 1 + Record_Pages;
+      --  The boot servers' endpoints (ADR 0080).
+
+      for P_Pid in 1 .. Last_Pid loop
+         declare
+            use type Rose.Objects.Endpoint_Id;
+            P : Kernel_Process_Entry renames Entry_Of (P_Pid).all;
+         begin
+            if Is_Boot_Server (P) then
+               for Ep of P.Endpoints loop
+                  if Ep.Endpoint /= Rose.Objects.Null_Endpoint_Id then
+                     Boot_Count := Boot_Count + 1;
+                  end if;
+               end loop;
+            end if;
+         end;
+      end loop;
+
+      Boot_Pages :=
+        (Boot_Count + Rose.Checkpoints.Boot_Endpoints_Per_Page - 1)
+        / Rose.Checkpoints.Boot_Endpoints_Per_Page;
+
+      if Boot_Pages > Rose.Checkpoints.Max_Boot_Endpoint_Pages then
+         Success := False;
+         Page_Count := 0;
+         return;
+      end if;
+
+      Page_Count := 1 + Record_Pages + Boot_Pages;
       for P_Pid in 1 .. Last_Pid loop
          declare
             P : Kernel_Process_Entry renames
@@ -1642,6 +1885,8 @@ package body Rose.Kernel.Processes.Snapshot is
          Header.Next_Object_Id := Word_64 (Next_Object_Id);
          Header.Record_Page_Count := Word_32 (Record_Pages);
          Header.Record_Count := Word_32 (Record_Count);
+         Header.Boot_Endpoint_Page_Count := Word_32 (Boot_Pages);
+         Header.Boot_Endpoint_Count := Word_32 (Boot_Count);
          Header.Interface_Major := Rose.Interface_Level.Series_Major;
          Header.Interface_Minor := Rose.Interface_Level.Series_Minor;
          Header.Interface_Level := Rose.Interface_Level.Level;
@@ -1677,7 +1922,38 @@ package body Rose.Kernel.Processes.Snapshot is
          end;
       end if;
 
-      Next_Page := 1 + Record_Pages;
+      if Boot_Count > 0 then
+         declare
+            use type Rose.Objects.Endpoint_Id;
+            Saved : Rose.Checkpoints.Saved_Boot_Endpoint_Array
+                      (1 .. Boot_Count)
+              with Import, Address => Page_Address (2 + Record_Pages);
+            Next  : Natural := 0;
+         begin
+            for P_Pid in 1 .. Last_Pid loop
+               declare
+                  P : Kernel_Process_Entry renames Entry_Of (P_Pid).all;
+               begin
+                  if Is_Boot_Server (P) then
+                     for I in Registered_Endpoint_Index loop
+                        if P.Endpoints (I).Endpoint
+                          /= Rose.Objects.Null_Endpoint_Id
+                          and then Next < Boot_Count
+                        then
+                           Next := Next + 1;
+                           Saved (Next) :=
+                             (Oid      => Word_32 (P.Oid),
+                              Index    => Word_32 (I),
+                              Endpoint => Word_64 (P.Endpoints (I).Endpoint));
+                        end if;
+                     end loop;
+                  end if;
+               end;
+            end loop;
+         end;
+      end if;
+
+      Next_Page := 1 + Record_Pages + Boot_Pages;
 
       for P_Pid in 1 .. Last_Pid loop
          declare
