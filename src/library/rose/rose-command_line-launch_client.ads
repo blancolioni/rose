@@ -1,5 +1,6 @@
 with Rose.Capabilities;
 
+private with Ada.Finalization;
 private with Rose.Invocation;
 private with Rose.Launch_Manifests;
 private with Rose.Words;
@@ -20,9 +21,12 @@ package Rose.Command_Line.Launch_Client is
    --  ignores it, and one that the call doesn't send takes its default.
    --
    --  The results are read after Invoke. Out strings come back in the
-   --  buffer, which is the package's own, so they must be read before the
-   --  next call.
-
+   --  call's buffer, so they must be read before the call is started
+   --  again or ends.
+   --
+   --  Each call has a buffer of its own from Start until it ends, so that
+   --  tasks can make calls at once (#2150): the buffers are kept in a
+   --  pool, which grows to the most calls that have been made at once.
    type Launch_Call is limited private;
 
    procedure Start
@@ -112,8 +116,13 @@ private
      array (0 .. Rose.Invocation.Max_Parameter_Words - 1) of
        Rose.Words.Word;
 
-   type Launch_Call is limited
+   type Call_Slot;
+   type Slot_Access is access all Call_Slot;
+   --  A call's buffer, string items and manifest, from the pool.
+
+   type Launch_Call is new Ada.Finalization.Limited_Controlled with
       record
+         Slot       : Slot_Access := null;
          Endpoint   : Rose.Capabilities.Capability :=
            Rose.Capabilities.Null_Capability;
          Caps       : Cap_Array :=
@@ -123,7 +132,8 @@ private
          Word_Count : Natural := 0;
          Params     : aliased Rose.Invocation.Invocation_Record;
       end record;
-   --  The manifest and the string items are the package's own, as the
-   --  buffer is.
+
+   overriding procedure Finalize (Call : in out Launch_Call);
+   --  Give the call's slot back to the pool.
 
 end Rose.Command_Line.Launch_Client;

@@ -24,6 +24,7 @@ with Tests.Processes;
 with Tests.Records;
 with Tests.Zip;
 with Tests.Pipe;
+with Tests.Task_Calls;
 with Tests.Stage;
 with Tests.Render;
 with Tests.Regions;
@@ -143,6 +144,12 @@ package Tests.Suite is
                    Tests.Network.Connection_Test'Access,
                    Tests.Network.Resolver_Test'Access,
                    Tests.Network.Http_Test'Access,
-                   Tests.Signed.Signed_Test'Access);
+                   Tests.Signed.Signed_Test'Access,
+
+                   --  Last: once a second thread has run, every call is an
+                   --  open call (ADR 0043), which tests that make their own
+                   --  open calls, such as Open_Calls_Test, can't allow.
+
+                   Tests.Task_Calls.Task_Call_Test'Access);
 
 end Tests.Suite;

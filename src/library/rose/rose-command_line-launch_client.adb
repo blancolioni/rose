@@ -3,6 +3,7 @@ with System.Storage_Elements;
 with Rose.Command_Line.Items;
 with Rose.Interfaces.Objects;
 with Rose.System_Calls;
+with Rose.Threads;
 
 package body Rose.Command_Line.Launch_Client is
 
@@ -12,19 +13,42 @@ package body Rose.Command_Line.Launch_Client is
    Max_Buffer_Length : constant := 4096;
    --  As Rose.Command_Line.Launch.Max_Buffer_Length.
 
-   Buffer : Storage_Array (1 .. Max_Buffer_Length)
-     with Alignment => 4096;
-   --  The buffer of the launch call, which the kernel shares with the
-   --  command page by page. It is lent writable, so that the command can
-   --  write its string results, or its failure message, into it (#431).
+   Page_Size : constant := 4096;
 
-   Items      : Storage_Array (1 .. Max_Buffer_Length);
-   Items_Last : Storage_Count := 0;
-   --  The string items added since the last Start, which Invoke puts in
-   --  the buffer after the manifest.
+   type Call_Slot is
+      record
+         Buffer     : Storage_Array (1 .. Max_Buffer_Length);
+         --  The buffer of the launch call, which the kernel shares with
+         --  the command page by page. It is lent writable, so that the
+         --  command can write its string results, or its failure message,
+         --  into it (#431).
 
-   Manifest : Rose.Launch_Manifests.Writer;
-   --  The names of what has been added since the last Start.
+         Items      : Storage_Array (1 .. Max_Buffer_Length);
+         Items_Last : Storage_Count := 0;
+         --  The string items added since the last Start, which Invoke
+         --  puts in the buffer after the manifest.
+
+         Manifest   : Rose.Launch_Manifests.Writer;
+         --  The names of what has been added since the last Start.
+
+         In_Use     : Boolean := False;
+         Next       : Slot_Access := null;
+      end record
+     with Alignment => Page_Size;
+   --  The buffer comes first, so that it is page-aligned.
+
+   First_Slot : aliased Call_Slot;
+   --  The pool's first slot, so that a program that makes one call at a
+   --  time never allocates one.
+
+   Slots : constant Slot_Access := First_Slot'Access;
+   --  The pool, linked by Next, in which slots are never freed.
+
+   function Claim_Slot return Slot_Access;
+   --  A slot that no call is using, from the pool, or a new one.
+
+   procedure Release_Slot (Slot : Slot_Access);
+   --  Give Slot back to the pool.
 
    Max_Result_Caps : constant := 4;
    --  As Rose.Command_Line.Launch.Max_Result_Caps.
@@ -61,7 +85,7 @@ package body Rose.Command_Line.Launch_Client is
          raise Constraint_Error with "too many caps in a launch call";
       end if;
       Rose.Launch_Manifests.Add
-        (Manifest, Rose.Launch_Manifests.Cap_Entry, Name);
+        (Call.Slot.Manifest, Rose.Launch_Manifests.Cap_Entry, Name);
       Call.Caps (Call.Cap_Count) := Cap;
       Call.Cap_Count := Call.Cap_Count + 1;
    end Add_Cap;
@@ -111,7 +135,7 @@ package body Rose.Command_Line.Launch_Client is
       if Call.Word_Count > Call.Words'Last then
          raise Constraint_Error with "too many words in a launch call";
       end if;
-      Rose.Launch_Manifests.Add (Manifest, Kind, Name);
+      Rose.Launch_Manifests.Add (Call.Slot.Manifest, Kind, Name);
       Call.Words (Call.Word_Count) := Value;
       Call.Word_Count := Call.Word_Count + 1;
    end Add_Word;
@@ -170,22 +194,71 @@ package body Rose.Command_Line.Launch_Client is
       return Call.Params.Caps (Rose.Invocation.Capability_Index (Index));
    end Cap_Result;
 
+   ----------------
+   -- Claim_Slot --
+   ----------------
+
+   function Claim_Slot return Slot_Access is
+      Slot : Slot_Access := Slots;
+   begin
+      Rose.Threads.Hold_Switching;
+      while Slot /= null and then Slot.In_Use loop
+         Slot := Slot.Next;
+      end loop;
+      if Slot /= null then
+         Slot.In_Use := True;
+         Rose.Threads.Release_Switching;
+         return Slot;
+      end if;
+      Rose.Threads.Release_Switching;
+
+      --  Every slot is in use: allocate one, without the hold, since
+      --  growing the heap may make calls.
+
+      Slot := new Call_Slot;
+      if To_Integer (Slot.Buffer'Address) mod Page_Size /= 0 then
+         raise Program_Error with "launch buffer not page-aligned";
+      end if;
+      Slot.In_Use := True;
+
+      Rose.Threads.Hold_Switching;
+      Slot.Next := First_Slot.Next;
+      First_Slot.Next := Slot;
+      Rose.Threads.Release_Switching;
+      return Slot;
+   end Claim_Slot;
+
+   --------------
+   -- Finalize --
+   --------------
+
+   overriding procedure Finalize (Call : in out Launch_Call) is
+   begin
+      if Call.Slot /= null then
+         Release_Slot (Call.Slot);
+         Call.Slot := null;
+      end if;
+   end Finalize;
+
    ------------
    -- Invoke --
    ------------
 
    procedure Invoke (Call : in out Launch_Call) is
       Completed : constant Rose.Words.Word := 0;
+      Slot      : Call_Slot renames Call.Slot.all;
+      Buffer    : Storage_Array renames Slot.Buffer;
       Last      : Storage_Count := 0;
    begin
-      Rose.Launch_Manifests.Put_Item (Manifest, Buffer, Last);
-      if Rose.Launch_Manifests.Overflowed (Manifest)
+      Rose.Launch_Manifests.Put_Item (Slot.Manifest, Buffer, Last);
+      if Rose.Launch_Manifests.Overflowed (Slot.Manifest)
         or else Last = 0
-        or else Last + Items_Last > Buffer'Last
+        or else Last + Slot.Items_Last > Buffer'Last
       then
          raise Constraint_Error with "launch arguments too long";
       end if;
-      Buffer (Last + 1 .. Last + Items_Last) := Items (1 .. Items_Last);
+      Buffer (Last + 1 .. Last + Slot.Items_Last) :=
+        Slot.Items (1 .. Slot.Items_Last);
 
       Rose.System_Calls.Initialize_Send (Call.Params, Call.Endpoint);
       for Value of Call.Words (0 .. Call.Word_Count - 1) loop
@@ -292,6 +365,17 @@ package body Rose.Command_Line.Launch_Client is
       end if;
    end Optional_Cap_Argument;
 
+   ------------------
+   -- Release_Slot --
+   ------------------
+
+   procedure Release_Slot (Slot : Slot_Access) is
+   begin
+      Rose.Threads.Hold_Switching;
+      Slot.In_Use := False;
+      Rose.Threads.Release_Switching;
+   end Release_Slot;
+
    -----------
    -- Start --
    -----------
@@ -306,8 +390,11 @@ package body Rose.Command_Line.Launch_Client is
       Call.Cap_Count := 0;
       Call.Words := (others => 0);
       Call.Word_Count := 0;
-      Items_Last := 0;
-      Rose.Launch_Manifests.Clear (Manifest);
+      if Call.Slot = null then
+         Call.Slot := Claim_Slot;
+      end if;
+      Call.Slot.Items_Last := 0;
+      Rose.Launch_Manifests.Clear (Call.Slot.Manifest);
    end Start;
 
    ---------------------
@@ -319,11 +406,10 @@ package body Rose.Command_Line.Launch_Client is
       Name  : String;
       Value : String)
    is
-      pragma Unreferenced (Call);
    begin
       Rose.Launch_Manifests.Add
-        (Manifest, Rose.Launch_Manifests.String_Entry, Name);
-      Add_Item (Items, Items_Last, Value);
+        (Call.Slot.Manifest, Rose.Launch_Manifests.String_Entry, Name);
+      Add_Item (Call.Slot.Items, Call.Slot.Items_Last, Value);
    end String_Argument;
 
    --------------------------
@@ -340,7 +426,8 @@ package body Rose.Command_Line.Launch_Client is
         (Call, Rose.Launch_Manifests.List_Entry, Name,
          Rose.Words.Word (Length (Value)));
       for Index in 1 .. Length (Value) loop
-         Add_Item (Items, Items_Last, Element (Value, Index));
+         Add_Item
+           (Call.Slot.Items, Call.Slot.Items_Last, Element (Value, Index));
       end loop;
    end String_List_Argument;
 
@@ -353,10 +440,12 @@ package body Rose.Command_Line.Launch_Client is
       Item : Positive)
       return String
    is
-      pragma Unreferenced (Call);
    begin
+      if Call.Slot = null then
+         return "";
+      end if;
       return Rose.Command_Line.Items.Element
-        (Buffer, First_Item => 1, Count => Item, Index => Item);
+        (Call.Slot.Buffer, First_Item => 1, Count => Item, Index => Item);
    end String_Result;
 
 end Rose.Command_Line.Launch_Client;
