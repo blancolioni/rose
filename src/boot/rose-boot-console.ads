@@ -8,6 +8,11 @@ with Rose.Words;                       use Rose.Words;
 package Rose.Boot.Console is
 
    procedure Init_Boot_Console;
+
+   procedure Init_Serial_Ports;
+   --  Program COM1 and COM2 (8N1, 115200, FIFO on). Kernel_Main calls it
+   --  before anything is written, since a UART that the firmware left
+   --  alone sends garbage until it is programmed (#2107).
    procedure Disable_Display;
    procedure Enable_Display;
    procedure Detach;

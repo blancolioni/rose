@@ -22,6 +22,7 @@ package body Rose.Main is
    procedure Kernel_Main is
    begin
 
+      Rose.Boot.Console.Init_Serial_Ports;
       Rose.Boot.Console.Clear;
       Rose.Boot.Console.Put (Starting);
       Rose.Boot.Console.Put_Line (Rose.Build.Full_Name);

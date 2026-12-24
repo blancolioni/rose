@@ -225,10 +225,17 @@ package body Rose.Boot.Console is
 
       Status_Line ("starting ...", 0, 0, 0, 0, 0, 0, 0, 0);
 
+   end Init_Boot_Console;
+
+   -----------------------
+   -- Init_Serial_Ports --
+   -----------------------
+
+   procedure Init_Serial_Ports is
+   begin
       Enable_Serial_Port (COM1);
       Enable_Serial_Port (COM2);
-
-   end Init_Boot_Console;
+   end Init_Serial_Ports;
 
    -------------
    -- Move_To --
