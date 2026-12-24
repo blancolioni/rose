@@ -89,6 +89,23 @@ package body Restore.Checkpoints is
    --  More pages than any buffer the kernel maps into a server, so that
    --  a bad record can't ask for millions of them.
 
+   type Open_Buffer is
+      record
+         Process : Positive;
+         First   : Rose.Words.Word;
+         Count   : Natural;
+      end record;
+   --  The buffer of an open call that the process Restored (Process) was
+   --  making: its virtual pages First .. First + Count - 1 (#2120).
+
+   Max_Open_Buffers : constant := 256;
+   --  Few processes have an open call with a buffer at a checkpoint. A
+   --  buffer that doesn't fit isn't read, and its call ends with
+   --  Restarted, as it would without this table.
+
+   Open_Buffers      : array (1 .. Max_Open_Buffers) of Open_Buffer;
+   Open_Buffer_Count : Natural := 0;
+
    type Restored_Array is
      array (1 .. Rose.Checkpoints.Max_Saved_Processes) of Restored_Process;
 
@@ -645,6 +662,7 @@ package body Restore.Checkpoints is
    begin
       Success := False;
       Restored_Count := 0;
+      Open_Buffer_Count := 0;
       Shared_Slots := 0;
 
       Open (Reader, Reader_Cap);
@@ -986,6 +1004,51 @@ package body Restore.Checkpoints is
                   Buffer_First => First_Page,
                   Buffer_Count => Page_Count);
 
+               --  The buffers of its open calls, which the kernel maps
+               --  into their servers again when it resumes the process,
+               --  as it does the blocked call's (#2120).
+
+               if Open_Pages = 1 then
+                  declare
+                     Open_Page : Rose.Checkpoints.Open_Call_Page
+                       with Import,
+                            Address =>
+                              Process_Pages
+                                (Storage_Offset (Cap_Pages + 1) * Page_Size
+                                 + 1)'Address;
+                  begin
+                     if Open_Page.Magic = Rose.Checkpoints.Open_Call_Page_Magic
+                       and then Open_Page.Count
+                         <= Rose.Checkpoints.Max_Saved_Open_Calls
+                     then
+                        for I in 1 .. Natural (Open_Page.Count) loop
+                           if Open_Page.Calls (I).State
+                               = Rose.Checkpoints.Saved_Open
+                             and then Open_Page.Calls (I).Pinned_Pages
+                               in 1 .. Max_Buffer_Pages
+                           then
+                              if Open_Buffer_Count < Max_Open_Buffers then
+                                 Open_Buffer_Count := Open_Buffer_Count + 1;
+                                 Open_Buffers (Open_Buffer_Count) :=
+                                   (Process => Restored_Count,
+                                    First   =>
+                                      Rose.Words.Word
+                                        (Open_Page.Calls (I).Pinned_Page),
+                                    Count   =>
+                                      Natural
+                                        (Open_Page.Calls (I).Pinned_Pages));
+                              else
+                                 Put_Process (Process_Item.Name);
+                                 Rose.Console_IO.Put_Line
+                                   ("too many open calls with buffers:"
+                                    & " one ends with Restarted");
+                              end if;
+                           end if;
+                        end loop;
+                     end if;
+                  end;
+               end if;
+
                Index := Index + 1 + Cap_Pages + Extra_Pages;
             end;
          end loop;
@@ -1169,6 +1232,20 @@ package body Restore.Checkpoints is
                Load_Page
                  (Mem, Natural (Item.Mem_Pid),
                   Item.Buffer_First + Rose.Words.Word (I));
+               Buffer_Pages := Buffer_Pages + 1;
+            end loop;
+         end if;
+      end loop;
+
+      --  And of open calls (#2120). Mem does nothing for a page it has
+      --  read already.
+
+      for Buffer of Open_Buffers (1 .. Open_Buffer_Count) loop
+         if Restored (Buffer.Process).Mem_Pid /= 0 then
+            for I in 0 .. Buffer.Count - 1 loop
+               Load_Page
+                 (Mem, Natural (Restored (Buffer.Process).Mem_Pid),
+                  Buffer.First + Rose.Words.Word (I));
                Buffer_Pages := Buffer_Pages + 1;
             end loop;
          end if;

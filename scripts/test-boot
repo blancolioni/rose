@@ -21,9 +21,9 @@
 #      that hold_cap_set found its cap set intact (#825, #1310), that
 #      hold_caps found its 2,000 caps intact (#1924), and
 #      that hold_timer's timer fired after the restore (#1378), and
-#      that hold_open_calls's open call to a persistent server went on
-#      after the restore, and the one to a transient server ended with
-#      Restarted (#1068), that hold_threads's three threads carried
+#      that hold_open_calls's open calls to a persistent server went on
+#      after the restore, one with a buffer (#2120), and the one to a
+#      transient server ended with Restarted (#1068), that hold_threads's three threads carried
 #      on after the restore (#1069), and that hold_tasks's two Ada tasks
 #      carried on after it (#363);
 #      then logs in as the first user, and runs
@@ -132,7 +132,7 @@ grep -q "hold_transient: holding its marker" "$CONSOLE" \
 # Hold_open_calls makes an open call to a persistent server and to a
 # transient one, which both hold (#1068).
 grep "hold_open_calls:" "$CONSOLE" | tail -1
-grep -q "hold_open_calls: holding two open calls" "$CONSOLE" \
+grep -q "hold_open_calls: holding three open calls" "$CONSOLE" \
     || fail "hold_open_calls did not open its calls at the install"
 
 # It binds the persistent server's Open_Hold by endpoint id, which the
@@ -341,6 +341,11 @@ wait_for_console "hold_open_calls: .*restored" 60 \
 grep "hold_open_calls:" "$CONSOLE" | tail -1
 grep -q "hold_open_calls: restored: the open call to the restored server was answered" \
     "$CONSOLE" || fail "hold_open_calls's open calls were wrong after the restore"
+
+# The open call with a buffer goes on too: restore reads its buffer's
+# pages, and the server sums them after the restore (#2120).
+wait_for_console "hold_open_calls: restored: the open call with a buffer was answered with its sum" 60 \
+    || fail "hold_open_calls's open call with a buffer was wrong after the restore"
 
 # The server's member sets were saved and restored: Open_Hold binds after
 # the restore, and the bound Answer reaches the server (ADR 0075, #2021).

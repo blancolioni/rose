@@ -3,11 +3,15 @@
 --  that it doesn't freeze with them (ADR 0031).
 --
 --  Wait is deferred until Answer is called, and then returns Answer's
---  Value. Its reply is words only.
+--  Value. Its reply is words only. Wait_Sum is deferred as Wait is, and
+--  returns Answer's Value plus the sum of Data's bytes: Data is a buffer
+--  that the call keeps until it is answered, across a restore (#2120).
 
 interface Open_Hold is
 
    function Wait return Natural;
+
+   function Wait_Sum (Data : Storage_Array) return Natural;
 
    procedure Answer (Value : Natural);
 
