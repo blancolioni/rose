@@ -22,6 +22,7 @@ package Session_Run is
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
       Viewing  : Rose.Capabilities.Capability;
+      Zones    : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Startup  : String;
       Interactive : Boolean);

@@ -165,6 +165,7 @@ package Rose.Command_Signatures is
       System_Statistics_Service_Cap, Session_Observer_Service_Cap,
       User_Observer_Service_Cap,
       Window_Service_Cap, Surface_Service_Cap, Interpreter_Service_Cap,
+      Zone_Service_Cap, Zones_Service_Cap,
       Library_Role_Cap, Other_Role_Cap);
    --  A cap that one of the command's roles needs, other than a stream:
    --  a system cap, a bank for the Storage_Service role, which petal
@@ -194,7 +195,10 @@ package Rose.Command_Signatures is
    --  the Surface_Service role, or the null cap when there is no display
    --  server (#1330), petal's own interpreter, the object that runs only
    --  background lines, for the Interpreter_Service role (ADR 0063,
-   --  section 8; #1720), the shell's current directory, narrowed to the
+   --  section 8; #1720), the zone of the user's time zone setting for
+   --  the Zone_Service role, and the zones process's Time.Zones for the
+   --  Zones_Service role, or the null cap when there is none (ADR 0079,
+   --  section 5; #2158), the shell's current directory, narrowed to the
    --  role's view, for the three current-directory roles (ADR 0045,
    --  section 2), the session's names server's Directory_Names for the
    --  Named_Directories role (ADR 0045, section 3; #1396), the package's

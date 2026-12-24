@@ -27,6 +27,7 @@ with Rose.Interfaces.Screens.Session_Lock.Client;
 with Rose.Interfaces.Screens.Supervisor.Server;
 with Rose.Interfaces.Screens.Surface;
 with Rose.Interfaces.Screens.Terminal.Client;
+with Rose.Interfaces.Time.Zones.Client;
 with Rose.Interfaces.Screens.Window_Opener;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock.Client;
@@ -68,6 +69,7 @@ package body Supervisor_Loop is
    Stats_Interface_Cap  : Rose.Capabilities.Capability := 0;
    Observe_Interface_Cap : Rose.Capabilities.Capability := 0;
    Viewing_Interface_Cap : Rose.Capabilities.Capability := 0;
+   Zones_Interface_Cap  : Rose.Capabilities.Capability := 0;
    Auth_Interface_Cap   : Rose.Capabilities.Capability := 0;
    --  Passed on to login and the sessions.
 
@@ -164,6 +166,7 @@ package body Supervisor_Loop is
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
       Viewing  : Rose.Capabilities.Capability;
+      Zones    : Rose.Capabilities.Capability;
       Auth     : Rose.Capabilities.Capability;
       Sessions : Rose.Capabilities.Capability;
       Lock     : Rose.Capabilities.Capability;
@@ -188,6 +191,7 @@ package body Supervisor_Loop is
       Stats_Interface_Cap := Stats;
       Observe_Interface_Cap := Observe;
       Viewing_Interface_Cap := Viewing;
+      Zones_Interface_Cap := Zones;
       Auth_Interface_Cap := Auth;
 
       Rose.Interfaces.Processes.Restorable.Server.Attach
@@ -279,6 +283,20 @@ package body Supervisor_Loop is
                   (Viewing_Interface_Cap);
          begin
             Console.Set_Viewing (Viewing);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+
+         --  So does a console from before Set_Zones: its windows' petals
+         --  give their commands no zone, which is UTC (#2158).
+
+         declare
+            Zones : Rose.Interfaces.Time.Zones.Client.Zones_Client :=
+                      Rose.Interfaces.Time.Zones.Client.From_Cap
+                        (Zones_Interface_Cap);
+         begin
+            Console.Set_Zones (Zones);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                null;
@@ -550,6 +568,7 @@ package body Supervisor_Loop is
                System_Statistics_Service => Stats_Interface_Cap,
                Observing_Service => Observe_Interface_Cap,
                Viewing_Kinds        => Viewing_Interface_Cap,
+               Zones_Service        => Zones_Interface_Cap,
                Window_Service       => Opener_Cap,
                User                 => User_Cap,
                Interpreter          => Interpreter);

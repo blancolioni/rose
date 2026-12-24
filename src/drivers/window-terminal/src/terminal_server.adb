@@ -212,6 +212,7 @@ package body Terminal_Server is
       Stats    : Rose.Capabilities.Capability;
       Observe  : Rose.Capabilities.Capability;
       Viewing  : Rose.Capabilities.Capability;
+      Zones    : Rose.Capabilities.Capability;
       Windows  : Rose.Capabilities.Capability;
       Control  : out Rose.Capabilities.Capability)
    is
@@ -278,6 +279,7 @@ package body Terminal_Server is
                System_Statistics_Service => Stats,
                Observing_Service => Observe,
                Viewing_Kinds    => Viewing,
+               Zones_Service    => Zones,
                Window_Service   => Windows,
                User             => User,
                Window           => The_Window.Resource_Cap);

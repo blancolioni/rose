@@ -37,7 +37,8 @@ Its roles give it what it passes on to the commands it runs:
 \item the rights broker, for commands with privileged roles (see Section~\ref{sudo});
 \item the system directory (\adr{0035});
 \item the network's \code{Remote\_Hosts} and \code{Status}, \code{dns}'s \code{Resolver}, and \code{http}'s \code{Network.HTTP}, which are null when there is no network;
-\item the console's \code{Window\_Opener}, which is null when the console has no display server.
+\item the console's \code{Window\_Opener}, which is null when the console has no display server;
+\item \code{zones}'s \code{Time.Zones}, which gives the user's time zone.
 \end{itemize}
 
 When it starts, petal says
@@ -328,6 +329,8 @@ A library role, such as \code{Language.Raven\_Library} & The directory \code{//l
 \code{Session\_Observer\_Service} & A new observer of petal's own bank, from \code{observe}, which sees petal and its commands. Petal releases it when the command ends (see Section~\ref{observing}). \\
 \code{User\_Observer\_Service} & A new observer of the user's bank, which sees every session of the user's. Petal gets it from \code{observe}, for the token that the session's \code{User} gives, and releases it when the command ends (see Section~\ref{observing}). \\
 \code{System\_Statistics\_Service} & The whole system's totals, from \code{observe} (see Section~\ref{observing}). \\
+\code{Zone\_Service} & The zone that the user's setting names, the one-line file \code{//home/package-state/rose-core/settings/time-zone}, such as \code{Europe/Amsterdam}. Without the setting, or if it names no zone, the system's zone, and petal says once that the setting names no zone (\adr{0079}, sections 3 and 5; \issue{2158}). Petal reads the setting at each launch of a command with the role, so a change applies to the next one, and a command that is running keeps its zone. Null on a system without \code{zones}, which leaves the command's local time UTC. \\
+\code{Zones\_Service} & \code{zones}'s \code{Time.Zones}, from which a command gets any zone, or null on a system without \code{zones}. \\
 A role with a category & A grant from the rights broker, if the user may have it. For an optional role without a \code{sudo} that covers it, a null capability (see Section~\ref{sudo}). \\
 \bottomrule
 \end{longtable}

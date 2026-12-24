@@ -316,6 +316,12 @@ package body Rose.Command_Signatures is
                              and then Name = "Interpreter_Service"
                            then Interpreter_Service_Cap
                            elsif Key = "cap"
+                             and then Name = "Zone_Service"
+                           then Zone_Service_Cap
+                           elsif Key = "cap"
+                             and then Name = "Zones_Service"
+                           then Zones_Service_Cap
+                           elsif Key = "cap"
                              and then Name = "Package_State"
                            then Package_State_Cap
                            elsif Key = "cap"

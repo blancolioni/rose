@@ -418,6 +418,7 @@
 16#F7B3_074B_E562_45B9#  rose.interfaces.screens.session_console.set_viewing(in interface rose.interfaces.files.viewing_kind_table)
 16#A31D_902D_8161_19F0#  rose.interfaces.screens.session_console.set_commands(in interface rose.interfaces.commands.lookup)
 16#7853_68A7_304C_B079#  rose.interfaces.screens.session_console.set_cap_set_service(in interface rose.interfaces.caps.bank_constructor)
+16#8AA8_9C33_9A6C_678F#  rose.interfaces.screens.session_console.set_zones(in interface rose.interfaces.time.zones)
 16#1C31_9C1C_75BE_5C66#  interface rose.interfaces.screens.session_lock
 16#DC75_F535_8F7E_2080#  rose.interfaces.screens.session_lock.set_user(in string)
 16#BCF1_11BF_8384_C7C4#  rose.interfaces.screens.session_lock.clear_user

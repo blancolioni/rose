@@ -47,6 +47,7 @@ with Petal.Privileges;
 with Petal.Runners;
 with Petal.Serving;
 with Petal.Session;
+with Petal.Zones;
 with Rose.Command_Signatures.Help;
 with Petal.Stream_Types;
 with Petal.Views;
@@ -4135,6 +4136,14 @@ package body Petal.Command_Launch is
                      Fail ("petal has no http to give the command");
                   end if;
                   Caps (Role.Cap_Index + 1) := Http_Cap;
+               when Zone_Service_Cap =>
+
+                  --  Without a zone, the command's local time is UTC, so
+                  --  it is given the null cap, and not refused (#2158).
+
+                  Caps (Role.Cap_Index + 1) := Petal.Zones.Session_Zone;
+               when Zones_Service_Cap =>
+                  Caps (Role.Cap_Index + 1) := Petal.Zones.Zones;
                when System_Statistics_Service_Cap =>
                   if Stats_Cap = Rose.Capabilities.Null_Capability then
                      Fail ("petal has no statistics to give the command");

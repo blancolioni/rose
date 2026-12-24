@@ -3580,6 +3580,11 @@ package body Init.Self_Tests is
       function Refused (Name : String) return Boolean;
       --  Whether Get_Zone fails for Name.
 
+      procedure Release;
+      --  Delete the caps that Root got for its operations. Closing Root
+      --  would delete Zones too, which init keeps, and gives the
+      --  supervisor for petal (#2158).
+
       -----------
       -- Check --
       -----------
@@ -3644,6 +3649,17 @@ package body Init.Self_Tests is
          return not Open;
       end Refused;
 
+      -------------
+      -- Release --
+      -------------
+
+      procedure Release is
+      begin
+         Rose.System_Calls.Delete_Cap (Zones_Client.Get_Get_Zone_Cap (Root));
+         Rose.System_Calls.Delete_Cap
+           (Zones_Client.Get_System_Zone_Cap (Root));
+      end Release;
+
    begin
       Check ("zones is running",
              Zones /= Rose.Capabilities.Null_Capability);
@@ -3659,7 +3675,7 @@ package body Init.Self_Tests is
       begin
          Check ("Europe/Amsterdam is a zone", Is_Open (Zone));
          if not Passed then
-            Zones_Client.Close (Root);
+            Release;
             return False;
          end if;
 
@@ -3695,7 +3711,7 @@ package body Init.Self_Tests is
          end if;
       end;
 
-      Zones_Client.Close (Root);
+      Release;
       return Passed;
    end Zones_Test;
 

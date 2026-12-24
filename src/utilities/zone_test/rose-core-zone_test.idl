@@ -1,0 +1,11 @@
+command Rose.Core.Zone_Test : Streams.Standard_Output, Time.Zone_Service
+  with Summary     => "Write the name and offset of the zone petal gives.",
+       Description => """
+          Zone_Test writes the name of the zone of its Time.Zone_Service
+          role, which petal gives from the user's time zone setting
+          (ADR 0079, section 5; #2158), and its offset from UTC on
+          2026-07-01, in seconds, as zone: Europe/Amsterdam 7200. Without
+          a zone it writes zone: none. The boot test runs it.
+          """
+is
+end Rose.Core.Zone_Test;
