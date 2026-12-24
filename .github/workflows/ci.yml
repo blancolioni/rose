@@ -285,11 +285,13 @@ jobs:
       - name: Build
         run: ./clean-build.sh
 
-  # Rose built for x86_64, and no tests yet (#1771, #1762): the kernel,
-  # the boot modules and the userland run-time system first, each a step
-  # of its own so that a failure is easy to place, then make ARCH=x86_64,
+  # Rose built and boot-tested for x86_64 (#1771, #1762): the kernel, the
+  # boot modules and the userland run-time system first, each a step of
+  # its own so that a failure is easy to place, then make ARCH=x86_64,
   # which builds every program, the install tree and the boot disk, so the
-  # job installs the image tools that check-env asks for.
+  # job installs the image tools that check-env asks for. Then the boot
+  # test, as build-and-boot runs it for i686. It runs beside
+  # build-and-boot, so it adds little to the time CI takes.
   # The server run-time system is for check-invocation-offsets, which
   # checks mp.s's copy of the invocation record before it is assembled.
   # grub2-file checks that GRUB would load the image with Multiboot 2.
@@ -298,18 +300,21 @@ jobs:
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     container: fedora:44
-    timeout-minutes: 30
+    timeout-minutes: 90
     env:
       ALIRE_VERSION: 2.1.0
       SYN_REF: main
       IDLE_REF: main
+      # Where the boot test makes its directory, as in build-and-boot.
+      ROSE_TEST_DIR: /tmp
     steps:
       - name: Install the build requirements
         run: |
           dnf install -y --setopt=install_weak_deps=False \
               git-core make gcc gcc-gnat gprbuild binutils findutils gawk sed \
               python3 python3-pyyaml xorriso grub2-tools grub2-tools-extra \
-              grub2-pc-modules mtools qemu-img curl unzip diffutils
+              grub2-pc-modules mtools qemu-img qemu-system-x86-core \
+              curl unzip diffutils
 
       - uses: actions/checkout@v4
         with:
@@ -350,6 +355,21 @@ jobs:
 
       - name: Build Rose for x86_64
         run: make ARCH=x86_64
+
+      # The test scripts take ARCH from the environment, i686 by default.
+      - name: Boot test
+        run: ARCH=x86_64 sh ./scripts/test-boot
+
+      - name: Keep the logs of a failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-x86_64
+          path: |
+            /tmp/rose-test.*/serial
+            /tmp/rose-test.*/install-serial
+            /tmp/rose-test.*/qemu.log
+          if-no-files-found: ignore
 
   # The SPARK proofs (make prove, #1417), on Fedora 44 with gnatprove from
   # Alire.  make prove builds the userland run-time system, which needs idle,
