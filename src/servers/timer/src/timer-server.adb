@@ -42,6 +42,14 @@ package body Timer.Server is
    --  the queue would look empty, and no timer would fire again (#2093).
    subtype Timer_Index is Timer_Count range 1 .. Timer_Count'Last;
 
+   Reserved_Identifier : constant Rose.Objects.Capability_Identifier := 1;
+   --  The identifier of checkpoint's Set_Timer cap, which init copies
+   --  for it (boot.yaml). Only a call through it may take the queue's
+   --  last place. Checkpoint holds one timer at most, and destroys it
+   --  before it asks for the next, so that place is always free for it,
+   --  and a queue that other callers fill never stops checkpoints
+   --  (#2108).
+
    Queue       : array (Timer_Index) of Timeout_Entry;
    Queue_Front  : Timer_Count := 0;
    Server      : Rose.Server.Server_Context;
@@ -233,14 +241,19 @@ package body Timer.Server is
       Cap          : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability
    is
-      pragma Unreferenced (Id);
+      use type Rose.Objects.Capability_Identifier;
+      Limit : constant Timer_Count :=
+                (if Id = Reserved_Identifier
+                 then Max_Timer_Count
+                 else Max_Timer_Count - 1);
    begin
 
       --  A full queue refuses the timer: the caller's cap is deleted,
       --  and the call fails (#2093). This comes before the control cap
-      --  is made, so a refused call leaves nothing behind.
+      --  is made, so a refused call leaves nothing behind. The last
+      --  place is kept for checkpoint (#2108).
 
-      if Queue_Front = Max_Timer_Count then
+      if Queue_Front >= Limit then
          Rose.System_Calls.Delete_Cap (Cap);
          Rose.Server.Fail (Rose.Invocation.Out_Of_Capabilities);
          return Rose.Capabilities.Null_Capability;
