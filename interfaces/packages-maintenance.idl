@@ -1,0 +1,32 @@
+--  Installing and removing the packages of one layer (ADR 0077, sections
+--  5 and 6), as well as seeing them. The packages server serves one for
+--  the system and one for each user. A layer never trusts its caller with
+--  the checks: it verifies an archive itself before it changes anything.
+
+interface Packages.Maintenance : Packages.Installed is
+
+   procedure Install
+     (Archive : interface Files.File);
+   --  Verify the package Archive and install it in this layer: its
+   --  signature must be by a key that the layer trusts, it must be built
+   --  for the running series at a level that the system has, and each
+   --  package that it needs must be installed, in that major and at
+   --  least that version, in this layer or an earlier one. Its commands
+   --  and its library become visible together, once everything else is
+   --  done (ADR 0077, section 5). A later version of an installed major
+   --  replaces it, and the old version's running processes finish with
+   --  the old code (section 6). One archive is installed at a time, so a
+   --  package's dependencies are installed before it. It fails, and
+   --  changes nothing, if any check fails, or if the layer has that major
+   --  at the same version or a later one.
+
+   procedure Remove
+     (Name  : String;
+      Major : String);
+   --  Remove the package Name in Major from this layer: its commands are
+   --  retired, its library directory goes, and its archive is deleted
+   --  (ADR 0077, section 6). It fails if this layer doesn't have that
+   --  major, or if another package in this layer needs it. Users' state
+   --  directories are left as they are.
+
+end Packages.Maintenance;
