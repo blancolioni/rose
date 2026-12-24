@@ -218,7 +218,8 @@ package body Exec.Library is
    --  space in the store (#945).
 
    function Padded (Name : String) return Installed_Program_Name;
-   --  Name as a program record holds it: cut, or padded with spaces.
+   --  Name as a program record holds it, padded with spaces, or cut if
+   --  it is too long, which Write_Image and Retire refuse first.
 
    procedure Write_Image
      (ELF_Image : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class;
@@ -890,6 +891,15 @@ package body Exec.Library is
       end loop;
    end Invalidate_Cache;
 
+   ----------------
+   -- Is_Retired --
+   ----------------
+
+   function Is_Retired
+     (Id : Rose.Objects.Capability_Identifier)
+      return Boolean
+   is (Is_Installed (Id) and then Program (Id).Retired);
+
    ------------
    -- Newest --
    ------------
@@ -1129,6 +1139,34 @@ package body Exec.Library is
       end if;
       return 0;
    end Replaced;
+
+   ------------
+   -- Retire --
+   ------------
+
+   function Retire (Name : String) return Boolean is
+   begin
+      if Name'Length > Max_Name_Length then
+         return False;
+      end if;
+
+      --  The newest version that isn't retired is the installed one, as
+      --  for Update. It keeps no successor, so its launch caps launch
+      --  nothing (Newest), and a later Install or Update of Name doesn't
+      --  find it.
+
+      for Id in reverse 1 .. Installed_Programs.Last_Index loop
+         if not Installed_Programs (Id).Retired
+           and then Installed_Programs (Id).Name = Padded (Name)
+         then
+            Installed_Programs (Id).Retired := True;
+            Free_Unused;
+            return True;
+         end if;
+      end loop;
+
+      return False;
+   end Retire;
 
    --------------------
    -- Set_Region --
@@ -1410,6 +1448,17 @@ package body Exec.Library is
       end Put_Page;
 
    begin
+
+      --  A name that a record can't hold is refused, not cut: two
+      --  programs could then have the same name (#2075).
+
+      if Name'Length > Max_Name_Length then
+         Exec.Output.Put_Line ("exec: name too long: " & Name);
+         Same := False;
+         Success := False;
+         return;
+      end if;
+
       Item.Caps := (others => 0);
       Item.Caps (1 .. Caps'Length) := Caps;
       Item.Cap_Count := Caps'Length;

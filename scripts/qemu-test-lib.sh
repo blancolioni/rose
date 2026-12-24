@@ -755,6 +755,20 @@ check_install () {
     [ "$versions" -eq 3 ] \
         || { echo "FAIL: exec made $versions new versions of copy_test," \
                   "not 3"; exit 1; }
+
+    # Exec retires a program by name, with no new version (#2075). Init
+    # retires one, whose name is longer than 16 characters, while it
+    # runs; exec frees its image only once the run has ended.
+    grep "exec retire test" "$CONSOLE" | tail -3
+    grep -q "init: exec retire test: PASS" "$CONSOLE" \
+        || { echo "FAIL: init's exec retire test did not pass"; exit 1; }
+    retired=$(grep -n "init: exec retire test: retired while running" \
+                  "$CONSOLE" | head -1 | cut -d: -f1)
+    freed=$(grep -n "^exec: freed [0-9]* pages of retire_test_with_a_name" \
+                "$CONSOLE" | head -1 | cut -d: -f1)
+    [ -n "$retired" ] && [ -n "$freed" ] && [ "$freed" -gt "$retired" ] \
+        || { echo "FAIL: exec did not free the retired program once its" \
+                  "run ended"; exit 1; }
 }
 
 wait_for_install () {

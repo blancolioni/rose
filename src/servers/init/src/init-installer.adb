@@ -701,6 +701,23 @@ package body Init.Installer is
    end Reserve_Storage;
 
    -----------------------
+   -- Retire_Executable --
+   -----------------------
+
+   function Retire_Executable
+     (Retire_Cap : Rose.Capabilities.Capability;
+      Name       : String)
+      return Boolean
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Retire_Cap);
+      Add_Text (Params, Name);
+      Rose.System_Calls.Invoke_Capability (Params);
+      return not Params.Control.Flags (Rose.Invocation.Error);
+   end Retire_Executable;
+
+   -----------------------
    -- Update_Executable --
    -----------------------
 

@@ -82,6 +82,10 @@ package body Exec.Server is
       Install_Caps : Rose.Capabilities.Capability)
       return Launch_Class;
 
+   overriding procedure Retire
+     (Item : in out Exec_Object;
+      Name : String);
+
    overriding function Launch
      (Item : in out Exec_Object;
       Bank : Rose.Capabilities.Capability)
@@ -162,7 +166,9 @@ package body Exec.Server is
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Objects.Capability_Identifier;
    --  The newest version of program Id, which a launch through Id's caps
-   --  launches (#902). Fails the call if there is no program Id.
+   --  launches (#902). Fails the call if there is no program Id, or if
+   --  Retire retired it, with no version to replace it (#2075): it may
+   --  have been freed.
 
    procedure Send_Launch_Arguments
      (Params : in out Rose.Invocation.Invocation_Record;
@@ -588,6 +594,8 @@ package body Exec.Server is
    begin
       if Result = 0 then
          raise Constraint_Error with "exec: no such program";
+      elsif Exec.Library.Is_Retired (Result) then
+         raise Constraint_Error with "exec: the program has been retired";
       end if;
       return Result;
    end Newest;
@@ -658,6 +666,22 @@ package body Exec.Server is
    begin
       Exec.Library.Register_Again;
    end Restored;
+
+   ------------
+   -- Retire --
+   ------------
+
+   overriding procedure Retire
+     (Item : in out Exec_Object;
+      Name : String)
+   is
+      pragma Unreferenced (Item);
+   begin
+      if not Exec.Library.Retire (Name) then
+         raise Constraint_Error with "exec: no program " & Name;
+      end if;
+      Exec.Output.Put_Line ("exec: retired " & Name);
+   end Retire;
 
    ---------------------------
    -- Send_Launch_Arguments --

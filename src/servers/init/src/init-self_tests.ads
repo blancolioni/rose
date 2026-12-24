@@ -275,6 +275,27 @@ package Init.Self_Tests is
    --  interface, against a test bank, which is then destroyed. Passed
    --  if the launch through the retired version's cap works.
 
+   function Exec_Retire_Test
+     (Update_Cap      : Rose.Capabilities.Capability;
+      Retire_Cap      : Rose.Capabilities.Capability;
+      Binary_Stream   : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Install replaceable_test from Binary_Stream with Update_Cap, as a
+   --  program whose name is longer than 16 characters, and launch it as
+   --  a command against a test bank. Retire it by name with Retire_Cap,
+   --  exec's Retire, while it runs (#2075), after checking that a name
+   --  that differs only after its 16th character retires nothing. Then
+   --  check that a launch through its Launch interface fails, and that
+   --  retiring it again fails. Destroying the test bank ends the
+   --  command, and exec then frees the image, which test-boot checks.
+   --  It reports a failed check on Standard_Output, and is True if they
+   --  all passed.
+
+   Retire_Test_Name : constant String :=
+     "retire_test_with_a_name_longer_than_sixteen";
+   --  The name of the program that Exec_Retire_Test installs.
+
    function Hand_Over_Test
      (Find_Cap        : Rose.Capabilities.Capability;
       Standard_Output : Rose.Capabilities.Capability;

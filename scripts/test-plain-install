@@ -89,7 +89,7 @@ else
 fi
 
 for text in "init: a test install" "running self tests" "^hold_" \
-            "replace test" "exec forward test"; do
+            "replace test" "exec forward test" "exec retire test"; do
     if grep -q -- "$text" "$CONSOLE"; then
         grep -- "$text" "$CONSOLE" | head -3
         fail "the plain install ran the tests: $text"
