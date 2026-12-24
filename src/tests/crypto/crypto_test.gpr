@@ -1,14 +1,23 @@
 project Crypto_Test is
 
-   --  Rose.Crypto against published test vectors (#455), built and run
-   --  on the host: gprbuild -P crypto_test.gpr && obj/crypto_test
+   --  Rose.Crypto against published test vectors (#455, #1859), built and
+   --  run on the host: make test-crypto, or from this directory
+   --  gprbuild -P crypto_test.gpr && obj/crypto_test
 
    for Source_Dirs use ("src", "../../library/rose", "../../base");
    for Source_Files use
      ("crypto_test.adb",
+      "big_number_tests.ads",
+      "big_number_tests.adb",
+      "rsa_tests.ads",
+      "rsa_tests.adb",
       "rose.ads",
       "rose-crypto.ads",
       "rose-crypto.adb",
+      "rose-crypto-big_numbers.ads",
+      "rose-crypto-big_numbers.adb",
+      "rose-crypto-rsa.ads",
+      "rose-crypto-rsa.adb",
       "rose-crypto-sha_256.ads",
       "rose-crypto-sha_256.adb",
       "rose-crypto-hmac_sha_256.ads",
@@ -20,7 +29,7 @@ project Crypto_Test is
 
    package Compiler is
       for Switches ("ada") use
-        ("-g", "-gnata", "-gnato", "-gnatwae", "-gnatVa",
+        ("-g", "-O2", "-gnata", "-gnato", "-gnatwae", "-gnatVa",
          "-gnatyM79abcefhiklnoprst");
    end Compiler;
 

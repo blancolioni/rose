@@ -150,7 +150,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -394,6 +394,13 @@ test-host: host-commands host-hac host-raven host-dcf host-zip host-fat
 	python3 ./scripts/test-zip
 	python3 ./scripts/test-packages
 	python3 ./scripts/test-fat
+
+# The tests of Rose.Crypto (#455, #1859): published vectors for SHA-256,
+# HMAC and PBKDF2, and Wycheproof's for RSA, built and run on the host,
+# in a few seconds.  CI runs them.
+test-crypto:
+	cd src/tests/crypto && gprbuild -q -P crypto_test.gpr \
+	    && ./obj/crypto_test vectors/rsa.txt
 
 test-store:
 	cd src/servers/store/tests && gprbuild -q -P page_maps_tests.gpr \

@@ -143,6 +143,9 @@ jobs:
       - name: Test the QOI decoder
         run: make test-qoi
 
+      - name: Test Rose.Crypto against published vectors
+        run: make test-crypto
+
       - name: Test the store's block map and free map
         run: make test-store
 
