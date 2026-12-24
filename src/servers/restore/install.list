@@ -316,7 +316,6 @@ since              bin      save
 kind               bin      save
 retype             bin      save
 rows               bin      save
-render             bin      save
 pipe               bin      save
 
 # A session's named directories, the Files.Named_Directories role

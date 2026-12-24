@@ -110,7 +110,7 @@ Amended by #2158: petal reads the setting each time it launches a command with t
 
 ### 7. Where times are local
 
-- **The display form shows a moment in the reader's zone** (amends ADR 0049, section 6). `render` takes the `Time.Zone_Service` role. The short forms stay as they are (`08:13`, `11-29 08:13`, `2025-11-29`), in local time, and a table whose zone isn't UTC says which zone it is in its footer or heading, once. The text and JSON forms stay UTC, since they are read by programs.
+- **The display form shows a moment in the reader's zone** (amends ADR 0049, section 6). Petal, whose adapter renders the table since #1969, reads the zone through the `Time.Zone_Service` role. The short forms stay as they are (`08:13`, `11-29 08:13`, `2025-11-29`), in local time, and a table whose zone isn't UTC says which zone it is in its footer or heading, once. The text and JSON forms stay UTC, since they are read by programs.
 - **A time that a person types is local.** `since 2026-12-01` and every argument that parses a moment read it in the command's zone. A typed moment can end in `Z` or an offset (`+01:00`), as ISO 8601 allows, and is then read as given.
 - **A time that falls in a gap or an overlap,** such as 02:30 on the night clocks go forward or back, is read as the earlier of the two offsets, as most systems do. A command that can tell says so.
 - **FAT times are read in the system's zone** (amends ADR 0078, section 4). `media` has no user, and a stick is most likely written on a machine in the same place. A stick written elsewhere still shows its times off by the difference.
@@ -127,7 +127,7 @@ Amended by #2158: petal reads the setting each time it launches a command with t
 ## Consequences
 
 - People see times in their own zone at the console, with daylight saving right, now and in the past.
-- Stored times don't change, and neither does anything that programs read: the clock, file times, render's text and JSON forms, logs.
+- Stored times don't change, and neither does anything that programs read: the clock, file times, the text and JSON forms, logs.
 - Programs that use `Ada.Calendar`'s local time need only the role, not new code.
 - There is one more persistent process, `zones`, and one more interface package, `Time.Zone` with `Time.Zones`.
 - The library grows by about 450 KB, and the build fetches the tz database at a pinned release.
@@ -148,7 +148,7 @@ Amended by #2158: petal reads the setting each time it launches a command with t
 
 - **Updating the database between releases.** A package of the tz database alone (ADR 0077) would let a rule change reach users before the next release.
 - **Long-running programs.** A server that shows times to a user, such as the display's clock, may want to hear of a change of zone. That would be a signal on `Time.Zone`, which can be added without changing the operations above.
-- **Showing the zone in a table.** Whether render's footer or its heading names the zone is for the implementation to try.
+- **Showing the zone in a table.** Whether the table's footer or its heading names the zone is for the implementation to try.
 
 ## Follow-up work
 
@@ -156,5 +156,5 @@ Amended by #2158: petal reads the setting each time it launches a command with t
 - `zones`, `Time.Zone` and `Time.Zones` (section 4).
 - Petal's setting, observation and role (section 5).
 - The run-time system's zone and `__gnat_localtime_tzoff` (section 6).
-- render's display form, typed moments, and `media`'s FAT times (section 7).
+- the display form, typed moments, and `media`'s FAT times (section 7).
 - The installer's question and the `zone` command (section 8).

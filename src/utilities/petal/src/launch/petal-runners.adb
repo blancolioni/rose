@@ -4,6 +4,7 @@ package body Petal.Runners is
 
    use System.Storage_Elements;
 
+   use type Petal.Adapters.Adapter_Id;
    use type Rose.Objects.Capability_Identifier;
    use type Rose.Words.Word;
 
@@ -169,15 +170,19 @@ package body Petal.Runners is
 
       W.Closed := False;
       for Item of W.Releases (1 .. W.Release_Count) loop
-         declare
-            Params : aliased Rose.Invocation.Invocation_Record;
-         begin
-            Rose.System_Calls.Initialize_Send (Params, Item.Release);
-            Rose.System_Calls.Invoke_Capability (Params);
-            W.Closed := Params.Control.Flags (Rose.Invocation.Error);
-         end;
-         Rose.System_Calls.Delete_Cap (Item.Write);
-         Rose.System_Calls.Delete_Cap (Item.Release);
+         if Item.Adapter /= Petal.Adapters.No_Adapter then
+            Petal.Adapters.Finish (Item.Adapter, W.Closed);
+         else
+            declare
+               Params : aliased Rose.Invocation.Invocation_Record;
+            begin
+               Rose.System_Calls.Initialize_Send (Params, Item.Release);
+               Rose.System_Calls.Invoke_Capability (Params);
+               W.Closed := Params.Control.Flags (Rose.Invocation.Error);
+            end;
+            Rose.System_Calls.Delete_Cap (Item.Write);
+            Rose.System_Calls.Delete_Cap (Item.Release);
+         end if;
       end loop;
       W.Release_Count := 0;
 

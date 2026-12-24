@@ -26,7 +26,6 @@ with Tests.Zip;
 with Tests.Pipe;
 with Tests.Task_Calls;
 with Tests.Thread_Buffers;
-with Tests.Render;
 with Tests.Regions;
 with Tests.Network;
 with Tests.Replacement;
@@ -89,7 +88,6 @@ package Tests.Suite is
                    Tests.Zip.Retype_Test'Access,
                    Tests.Zip.View_Test'Access,
                    Tests.Contract.Contract_Test'Access,
-                   Tests.Render.Render_Test'Access,
                    Tests.Pipe.Pipe_Test'Access,
                    Tests.Direct.Direct_Test'Access,
                    Tests.Users.User_Test'Access,

@@ -31,6 +31,15 @@ package body Petal.Serving is
 
    After_Wake : Wake_Hook := null;
 
+   Adapter_Hook : Wake_Hook := null;
+
+   Release_Pending : Boolean := False
+     with Atomic;
+   Adapters_Pending : Boolean := False
+     with Atomic;
+   --  Why the server task is woken: Release ran, or Wake_Adapters did.
+   --  One signal can come for both.
+
    Max_Woken   : constant := 8;
    Woken       : array (1 .. Max_Woken) of Rose.Objects.Endpoint_Id;
    Woken_Count : Natural := 0;
@@ -131,7 +140,16 @@ package body Petal.Serving is
 
    procedure On_Wake is
    begin
-      Run_Deferred;
+      if Release_Pending then
+         Release_Pending := False;
+         Run_Deferred;
+      end if;
+      if Adapters_Pending then
+         Adapters_Pending := False;
+         if Adapter_Hook /= null then
+            Adapter_Hook.all;
+         end if;
+      end if;
    end On_Wake;
 
    -------------
@@ -143,6 +161,7 @@ package body Petal.Serving is
       Is_Working := False;
       if Deferred_Pending then
          Deferred_Pending := False;
+         Release_Pending := True;
          Wake;
       end if;
    end Release;
@@ -162,6 +181,15 @@ package body Petal.Serving is
          After_Wake.all;
       end if;
    end Run_Deferred;
+
+   ----------------------
+   -- Set_Adapter_Hook --
+   ----------------------
+
+   procedure Set_Adapter_Hook (Hook : Wake_Hook) is
+   begin
+      Adapter_Hook := Hook;
+   end Set_Adapter_Hook;
 
    --------------------
    -- Set_After_Wake --
@@ -245,6 +273,24 @@ package body Petal.Serving is
       Rose.System_Calls.Initialize_Send (Params, Wake_Cap);
       Rose.System_Calls.Invoke_Capability (Params);
    end Wake;
+
+   -------------------
+   -- Wake_Adapters --
+   -------------------
+
+   procedure Wake_Adapters is
+   begin
+      if Server_Thread /= Rose.Threads.Null_Thread
+        and then Rose.Threads.Current = Server_Thread
+      then
+         if Adapter_Hook /= null then
+            Adapter_Hook.all;
+         end if;
+      else
+         Adapters_Pending := True;
+         Wake;
+      end if;
+   end Wake_Adapters;
 
    -------------
    -- Wake_On --
