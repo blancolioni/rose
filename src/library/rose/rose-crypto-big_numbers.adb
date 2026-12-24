@@ -338,6 +338,24 @@ package body Rose.Crypto.Big_Numbers is
       return From_Montgomery (Result, M);
    end Power;
 
+   ------------
+   -- Reduce --
+   ------------
+
+   function Reduce
+     (Item : Number;
+      M    : Modulus)
+      return Number
+   is
+      Result : Number := Item;
+      Borrow : Unsigned_32;
+   begin
+      if Not_Less (Result.Limbs, M.N.Limbs) then
+         Subtract_In_Place (Result.Limbs, M.N.Limbs, Borrow);
+      end if;
+      return Result;
+   end Reduce;
+
    --------------
    -- Subtract --
    --------------
