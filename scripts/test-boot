@@ -1325,9 +1325,9 @@ in_section "^2 sent, 2 received" \
 in_section "no host '10.0.2'" \
     || { show_section; fail "petal found a host for '10.0.2'"; }
 
-# Background jobs (ADR 0002, section 8, as amended by #142). A last word
-# that starts with & runs the command under stage, in a bank of its own,
-# and petal goes on at once. jobs lists it; wait reports it when it ends,
+# Background jobs (ADR 0002, section 8, as amended by #142 and #1969). A
+# last word that starts with & runs the command in a bank of its own,
+# under one of petal's runners, and petal goes on at once. jobs lists it; wait reports it when it ends,
 # and so does a later line; cancel ends one at once. ping keeps the Host
 # that petal bound for its word until petal collects the job.
 echo "Running background jobs"

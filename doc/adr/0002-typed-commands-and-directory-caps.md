@@ -203,6 +203,14 @@ Amended by #142. A background job is a single command, named, run by `stage`, wh
 - **Follow-ups:** a job that outlives the session; piping from a job after it has started; asking a job to stop before it is cancelled (ADR 0006's `Terminate`); and hearing of a job's end while petal is blocked reading a line, which needs pausable calls (ADR 0006, section 5) and a signal to wake petal. The endpoint would still say which job ended.
 - **Restore.** Petal's jobs, their stages, and stages waiting in the endpoint's queue are all in the checkpoint, so after a restore the same petal still has its jobs. This answers the open question for the session's jobs. Jobs that outlive the session are still open.
 
+Amended by #1969. `stage` is gone. A job's launch call is made by a runner, a task in petal (ADR 0055, section 2, as amended), and only the job's command is launched in the job's sub-bank.
+
+- **The runner reports the end to petal itself.** It puts the command's reply, with the job's identifier, in a queue in petal that holds 32 ends, and wakes petal if it is waiting in `wait`. A runner whose report finds the queue full waits for room. Petal's endpoint for the ends of its jobs, and the caps for it, are gone.
+- **Petal collects from the queue** before each line it runs, and in `wait`, which waits until a runner reports. The reports are as before.
+- **`cancel NAME` destroys the job's bank,** which ends the command. Its runner's call fails, and its report, which no job has the identifier of any more, is dropped.
+- **Petal runs at most 16 jobs and stages at once,** since each has a runner. A job that needs another is refused with `too many stages and jobs running`.
+- **Restore.** The runners, and the reports in the queue, are in petal's checkpointed state.
+
 ### 9. One membrane per job
 
 Each command runs inside its own membrane (#118, #119). Its arguments, and every cap it obtains through them, such as a file looked up through a directory grant, cross that membrane. Ending or killing the job revokes the membrane, which takes away everything the job reached. This is the per-job revocation that ADR 0001 assigns to petal.
