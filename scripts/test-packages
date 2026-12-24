@@ -10,6 +10,7 @@ openssl's command where the machine has one (CI's container doesn't)."""
 import hashlib
 import importlib.util
 import os
+import random
 import shutil
 import subprocess
 import sys
@@ -179,11 +180,13 @@ GOOD = ("format 1\n"
 
 
 def bad(text, what):
+    MANIFESTS.append(text.encode())
     manifest, problems = pf.parse_manifest(text.encode())
     check(manifest is None and problems, "refused: " + what)
 
 
 def test_manifests():
+    MANIFESTS.append(GOOD.encode())
     manifest, problems = pf.parse_manifest(GOOD.encode())
     check(manifest is not None and not problems, "a good manifest parses")
     if manifest is not None:
@@ -427,6 +430,269 @@ def test_packages():
           "needs itself")
 
 
+# ----------------------------------------------------------------------
+# Rose.Packages (#2073): package_check is built from the sources that
+# Rose's packages server uses, and must agree with the rules above on
+# every manifest, version and archive here.
+
+CHECKER = os.path.join("build", "host", "packages", "package_check")
+MANIFESTS = []     # the manifests tried, as bytes
+
+
+def checker(*args):
+    # A manifest's bytes may not be UTF-8, and package_check prints what
+    # it accepts as it is.
+    return subprocess.run([CHECKER] + list(args), capture_output=True,
+                          encoding="utf-8", errors="surrogateescape")
+
+
+def details(manifest):
+    """What package_check prints for MANIFEST, a valid one."""
+    lines = ["header " + " ".join([manifest.package, manifest.version,
+                                   str(manifest.state), manifest.series,
+                                   str(manifest.level), manifest.target])]
+    for name in sorted(manifest.commands):
+        exe, caps = manifest.commands[name]
+        lines.append("entry bin/%s %s" % (name, exe))
+        if caps is not None:
+            lines.append("entry bin/%s.caps %s" % (name, caps))
+    for path in sorted(manifest.files):
+        lines.append("entry library/%s %s" % (path, manifest.files[path]))
+    for name in sorted(manifest.commands):
+        lines.append("command " + name)
+    for package, major in sorted(manifest.needs):
+        lines.append("needs %s %s %s"
+                     % (package, major, manifest.needs[(package, major)]))
+    return lines
+
+
+def random_manifest(rng):
+    """A valid manifest with entries chosen to try the sort orders."""
+    package = rng.choice(["A", "Rose.Test_Tools", "X1.Y_2.Z"])
+    manifest = pf.Manifest(
+        package, rng.choice(["0.1.0", "1.2.0-dev", "10.0.0-rc2", "2.3.4"]),
+        rng.choice([0, 7, 123456789012]), rng.choice(["0.6", "10.0"]),
+        rng.choice([0, 553, 99999999999]), rng.choice(pf.TARGETS))
+    for name in rng.sample(["a", "a-b", "a_b", "a0", "ab", "b", "z-9",
+                            "a-b-c", "x_"], rng.randrange(4)):
+        manifest.commands[name] = (
+            "%064x" % rng.getrandbits(256),
+            rng.choice([None, "%064x" % rng.getrandbits(256)]))
+    for path in rng.sample(["a", "a.b", "a/b", "a-b", "a+b", "_x/y.z",
+                            "A/B/C", "0", "a/b.c/d"], rng.randrange(4)):
+        manifest.files[path] = "%064x" % rng.getrandbits(256)
+    if not manifest.commands and not manifest.files:
+        manifest.files["only"] = "0" * 64
+    for package_name, major, version in rng.sample(
+            [("Language.Leander", "0.1", "0.1.2"),
+             ("Language.Leander", "1", "1.0.0"),
+             ("Language.Leander", "2", "2.0.0-rc1"),
+             ("Language", "1", "1.9.9"), ("Language.Leander_2", "0.0",
+                                          "0.0.1-dev"),
+             ("Z", "3", "3.0.0")], rng.randrange(4)):
+        manifest.needs[(package_name, major)] = version
+    return manifest.text().encode()
+
+
+def mutations(data, rng, count):
+    """COUNT changes of the manifest DATA: a byte or a line inserted,
+    removed, replaced or moved."""
+    alphabet = b" .-_/+019azAZ\nrcdev\xc3\xa9\xff"
+    for _ in range(count):
+        lines = data.split(b"\n")[:-1]
+        op = rng.randrange(7)
+        i = rng.randrange(len(data))
+        if op == 0:
+            yield data[:i] + data[i + 1:]
+        elif op == 1:
+            yield data[:i] + bytes([rng.choice(alphabet)]) + data[i:]
+        elif op == 2:
+            yield data[:i] + bytes([rng.choice(alphabet)]) + data[i + 1:]
+        else:
+            a = rng.randrange(len(lines))
+            b = rng.randrange(len(lines))
+            if op == 3:
+                lines[a], lines[b] = lines[b], lines[a]
+            elif op == 4:
+                lines.insert(a, lines[b])
+            elif op == 5:
+                del lines[a]
+            else:
+                fields = lines[a].split(b" ")
+                other = lines[b].split(b" ")
+                fields[rng.randrange(len(fields))] = rng.choice(other)
+                lines[a] = b" ".join(fields)
+            yield b"".join(line + b"\n" for line in lines)
+
+
+def test_checker_manifests():
+    rng = random.Random(2073)
+    cases = list(MANIFESTS)
+    valid = [random_manifest(rng) for _ in range(300)]
+    cases += valid
+    for data in [GOOD.encode()] + valid[:100]:
+        cases += list(mutations(data, rng, 40))
+    cases += [GOOD.encode()[:n] for n in range(0, len(GOOD), 7)]
+
+    folder = os.path.join(WORK, "manifests")
+    os.makedirs(folder)
+    paths = []
+    for index, data in enumerate(cases):
+        path = os.path.join(folder, "%05d" % index)
+        with open(path, "wb") as f:
+            f.write(data)
+        paths.append(path)
+    result = checker("manifest", *paths)
+    check(result.returncode == 0, "package_check reads %d manifests"
+          % len(paths))
+
+    said = {}
+    current = None
+    for line in result.stdout.split("\n"):
+        if line.startswith(folder):
+            current, _, verdict = line.partition(": ")
+            said[current] = [verdict]
+        elif line:
+            said[current].append(line)
+
+    disagree = []
+    accepted = 0
+    for path, data in zip(paths, cases):
+        manifest, problems = pf.parse_manifest(data)
+        got = said.get(path, ["nothing"])
+        if manifest is None:
+            if not got[0].startswith("problem "):
+                disagree.append(path + ": package-format.py refuses it: "
+                                + "; ".join(problems))
+        else:
+            accepted += 1
+            if got != ["ok"] + details(manifest):
+                disagree.append(path + ": package_check says "
+                                + " / ".join(got[:3]))
+    for line in disagree[:10]:
+        print("   " + line)
+    check(not disagree, "package_check agrees with package-format.py on "
+          "%d manifests, %d of them valid" % (len(cases), accepted))
+
+
+def test_checker_versions():
+    rng = random.Random(2073)
+    cases = ["0.0.0", "1.2.3", "10.20.30", "1.2.3-dev", "1.2.3-rc1",
+             "1.2.3-rc10", "1.2.3-rc2", "1.2.3-rc0", "1.2.3-rc01",
+             "01.2.3", "1.02.3", "1.2.03", "1.2", "1.2.3.4", "1.2.3-",
+             "1.2.3-rc", "1.2.3-beta", "1.2.3-dev1", "-dev", "", "1", "0",
+             "0.4", "0.0", "00.4", "0.04", "1.0", "12", "a.b.c", " 1.2.3",
+             "1.2.3 ", "1..3", ".1.2", "1.2.", "1.2.3-RC1",
+             "1.2.3-rc1-dev", "99999999999999999999.0.0",
+             "0.123456789012345678901.1", "9.0.0", "10.0.0", "1.10.0",
+             "1.9.0", "0.4.1", "0.4.10", "0.10.0"]
+    cases += ["".join(rng.choice("0123456789.-rcdev")
+                      for _ in range(rng.randrange(1, 13)))
+              for _ in range(1000)]
+    for _ in range(60):
+        cases.append("%d.%d.%d%s" % (
+            rng.choice([0, 1, 2, 9, 10]), rng.choice([0, 1, 9, 10]),
+            rng.choice([0, 1, 10]),
+            rng.choice(["", "-dev", "-rc1", "-rc2", "-rc10"])))
+    path = os.path.join(WORK, "versions")
+    with open(path, "w") as f:
+        f.write("".join(case + "\n" for case in cases))
+    result = checker("versions", path)
+    got = result.stdout.split("\n")[:-1]
+    wanted = []
+    for case in cases:
+        if pf.VERSION.match(case):
+            wanted.append("version " + pf.major_of(case)
+                          + (" dev" if case.endswith("-dev") else ""))
+        elif pf.MAJOR.match(case):
+            wanted.append("major")
+        else:
+            wanted.append("neither")
+    check(result.returncode == 0 and got == wanted,
+          "package_check reads %d versions and majors as "
+          "package-format.py does" % len(cases))
+
+    versions = sorted({c for c in cases if pf.VERSION.match(c)})
+    pairs = [(a, b) for a in versions for b in versions]
+    path = os.path.join(WORK, "order")
+    with open(path, "w") as f:
+        f.write("".join(a + " " + b + "\n" for a, b in pairs))
+    result = checker("order", path)
+    got = result.stdout.split("\n")[:-1]
+    wanted = ["earlier" if pf.parse_version(a) < pf.parse_version(b)
+              else "not" for a, b in pairs]
+    check(result.returncode == 0 and got == wanted,
+          "package_check orders %d pairs of versions as package-format.py "
+          "does" % len(pairs))
+
+
+def test_checker_archives():
+    keys = os.path.join(WORK, "keys")
+    out = os.path.join(WORK, "out")
+    if not os.path.isdir(out):
+        check(False, "test_packages left archives to check")
+        return
+    key_files = {name: os.path.join(keys, name + ".public")
+                 for name in ("test", "other", "release")}
+
+    # A -dev version signed by a release key, which make-package won't
+    # make.
+    release = pf.read_key(os.path.join(keys, "release.key"))
+
+    def resign(table):
+        r, s = pf.sign(release.private, table["manifest"])
+        table["signature"] = (release.id + r.to_bytes(32, "big")
+                              + s.to_bytes(32, "big"))
+
+    rewrite(os.path.join(out, "rose-test-tools-1.2.0-dev.zip"),
+            os.path.join(out, "j.zip"), resign)
+    rewrite(os.path.join(out, "a.zip"), os.path.join(out, "k.zip"),
+            lambda t: t.update(manifest=b"format 2\n"))
+
+    def verdict(path, names):
+        result = checker("check", path, *[key_files[n] for n in names])
+        return result.returncode, result.stdout.split("\n")[:-1]
+
+    disagree = []
+    archives = sorted(f for f in os.listdir(out) if f.endswith(".zip"))
+    for name in archives:
+        path = os.path.join(out, name)
+        for names in (["test"], ["other"], ["other", "test"], ["release"],
+                      ["test", "release"], []):
+            python_ok = problems_of(path, [pf.read_key(key_files[n])
+                                           for n in names]) == []
+            code, lines = verdict(path, names)
+            if python_ok != (code == 0 and lines == ["ok"]):
+                disagree.append("%s with %s: %s" % (name, names, lines))
+    for line in disagree[:10]:
+        print("   " + line)
+    check(not disagree, "package_check agrees with check-package on %d "
+          "archives, with six sets of keys" % len(archives))
+
+    for name, names, wanted in (
+            ("rose-test-tools-1.2.0-dev.zip", ["test"], ["ok"]),
+            ("rose-test-tools-1.2.0-dev.zip", ["other"],
+             ["signature UNTRUSTED_KEY"]),
+            ("a.zip", ["test"], ["hash library/docs/readme.txt"]),
+            ("b.zip", ["test"], ["hash bin/alpha"]),
+            ("c.zip", ["test"], ["signature NOT_VERIFIED"]),
+            ("d.zip", ["test"], ["signature NOT_VERIFIED"]),
+            ("e.zip", ["test"], ["signature WRONG_LENGTH"]),
+            ("f.zip", ["test"], ["no-signature"]),
+            ("g.zip", ["test"], ["not-in-manifest library/extra.txt"]),
+            ("h.zip", ["test"], ["missing bin/beta.caps"]),
+            ("h2.zip", ["test"], ["not-in-manifest bin/alpha.caps"]),
+            ("i.zip", ["test"], ["not-a-zip"]),
+            ("j.zip", ["release"],
+             ["signature DEVELOPMENT_BY_RELEASE_KEY"]),
+            ("k.zip", ["test"], ["manifest UNKNOWN_FORMAT 1",
+                                 "signature NOT_VERIFIED"])):
+        code, lines = verdict(os.path.join(out, name), names)
+        check(lines == wanted and code == (0 if wanted == ["ok"] else 1),
+              "package_check: %s with the %s key: %s"
+              % (name, " and ".join(names), ", ".join(wanted)))
+
+
 def main():
     if not os.path.isfile("scripts/package-format.py"):
         sys.exit("test-packages: run it from the top of the tree")
@@ -435,7 +701,14 @@ def main():
     test_rfc6979()
     test_openssl()
     test_manifests()
+    if not os.path.isfile(CHECKER):
+        check(False, "package_check is built (make host-packages)")
+    else:
+        test_checker_manifests()
+        test_checker_versions()
     test_packages()
+    if os.path.isfile(CHECKER):
+        test_checker_archives()
     if failures:
         print("test-packages: %d failed; the files are in %s"
               % (failures, WORK))

@@ -6,6 +6,8 @@ with Rose.Launch_Manifests;
 with Rose.Objects;
 with Rose.Words;
 
+with Petal.Adapters;
+
 package Petal.Runners is
 
    --  The runners of a pipeline's stages and of background jobs (ADR
@@ -37,9 +39,12 @@ package Petal.Runners is
                      Rose.Capabilities.Null_Capability;
          Release : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
+         Adapter : Petal.Adapters.Adapter_Id := Petal.Adapters.No_Adapter;
       end record;
    --  The caps of a stream's writer (Streams.Releasable_Writer), which
-   --  the runner releases and then deletes.
+   --  the runner releases and then deletes; or a text adapter of petal's
+   --  own, which the runner finishes (Petal.Adapters.Finish): it writes
+   --  the rest of its text, and releases the writer that it was given.
 
    type Release_Array is array (Positive range <>) of Release_Caps;
 

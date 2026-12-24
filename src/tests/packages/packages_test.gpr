@@ -1,0 +1,49 @@
+with "../../library/zip/zip_tests.gpr";
+
+--  Rose.Packages (#2073) built for the host, with the same sources that
+--  user_library.gpr builds for Rose, and Zip_Trees from zip_tests.gpr:
+--  package_check reads and checks manifests, versions and archives, so
+--  that scripts/test-packages can check it against package-format.py.
+--  "make host-packages" builds it, and test-host runs the tests.
+
+project Packages_Test is
+
+   for Languages use ("Ada");
+   for Source_Dirs use ("src", "../../library/rose", "../../base");
+   for Source_Files use
+     ("package_check.adb",
+      "rose.ads",
+      "rose-crypto.ads",
+      "rose-crypto.adb",
+      "rose-crypto-big_numbers.ads",
+      "rose-crypto-big_numbers.adb",
+      "rose-crypto-ecdsa.ads",
+      "rose-crypto-ecdsa.adb",
+      "rose-crypto-sha_256.ads",
+      "rose-crypto-sha_256.adb",
+      "rose-packages.ads",
+      "rose-packages-manifests.ads",
+      "rose-packages-manifests.adb",
+      "rose-packages-signatures.ads",
+      "rose-packages-signatures.adb",
+      "rose-packages-versions.ads",
+      "rose-packages-versions.adb");
+   for Object_Dir use "../../../build/host/packages/obj";
+   for Exec_Dir use "../../../build/host/packages";
+   for Main use ("package_check.adb");
+
+   package Builder is
+      for Default_Switches ("ada") use ("-s");
+   end Builder;
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-O2", "-gnata", "-gnato", "-gnatVa",
+         "-gnatwael", "-gnatyM79abcefhiklnoprst");
+   end Compiler;
+
+   package Binder is
+      for Default_Switches ("ada") use ("-Es");
+   end Binder;
+
+end Packages_Test;

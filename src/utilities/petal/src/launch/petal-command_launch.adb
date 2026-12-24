@@ -10,7 +10,6 @@ with Ada_Text_IO;
 with Rose.Core.Names_Client;
 with Rose.Core.Pipe_Client;
 with Rose.Core.Prompt_Client;
-with Rose.Core.Render_Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Scheme;
 with Rose.Interfaces.Network.Http.Client;
@@ -33,8 +32,10 @@ with Rose.Interfaces.Screens.Session_Opener.Client;
 with Rose.Interfaces.Screens.Toolbar_Opener.Client;
 with Rose.Interfaces.Screens.Terminal.Client;
 with Rose.Interfaces.Users.User.Client;
+with Rose.Clock;
 with Rose.Invocation;
 with Rose.Launch_Manifests;
+with Rose.Local_Zone;
 with Rose.Limits;
 with Rose.Objects;
 with Rose.System_Calls;
@@ -42,6 +43,7 @@ with Rose.Standard_Streams;
 with Rose.Trace;
 with Rose.Words;
 
+with Petal.Adapters;
 with Petal.Command_Lines;
 with Petal.Privileges;
 with Petal.Runners;
@@ -59,6 +61,7 @@ package body Petal.Command_Launch is
    use System.Storage_Elements;
    use type Rose.Capabilities.Capability;
    use type Rose.Objects.Capability_Identifier;
+   use type Petal.Adapters.Adapter_Id;
    use type Petal.Runners.Runner_Id;
    use type Rose.Words.Word;
 
@@ -246,12 +249,14 @@ package body Petal.Command_Launch is
          --  the writer and deletes them (Petal.Runners).
          Adapted : Boolean := False;
          --  The stage before the pipe writes records and the stage after
-         --  it reads text: render writes the records into the pipe as
-         --  text, in canonical form (ADR 0055, section 3).
-         Adapter : Rose.Interfaces.Streams.Releasable_Writer.Client
-           .Releasable_Writer_Client;
+         --  it reads text: a text adapter of petal's own writes the
+         --  records into the pipe as text, in canonical form (ADR 0055,
+         --  section 3; Petal.Adapters).
+         Adapter : Petal.Adapters.Adapter_Id := Petal.Adapters.No_Adapter;
          Adapter_Open : Boolean := False;
-         --  Render has started, and Adapter is its writer.
+         --  The adapter has started, and has the pipe's writer, which it
+         --  releases when it ends. Its stage's runner, once it has one,
+         --  ends it.
       end record;
 
    Pipes : array (1 .. Max_Stages) of Pipe_Ends;
@@ -1339,7 +1344,7 @@ package body Petal.Command_Launch is
       --  Check that what the stage before writes can reach this command,
       --  and note what this one writes to the next (ADR 0013, section 5).
       --  Records to a command that reads text mark the pipe as adapted:
-      --  the stage before starts render when it starts.
+      --  the stage before starts a text adapter when it starts.
 
       Values       : Bound_Value_Array;
       View_Text    : String (1 .. 400);
@@ -1401,15 +1406,10 @@ package body Petal.Command_Launch is
       --  file it is redirected to.
 
       Wants_Render : Boolean := False;
-      Have_Render  : Boolean := False;
-      Render_Open  : Boolean := False;
-      Render_Bank  : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
-      Render_Input : Rose.Interfaces.Streams.Releasable_Writer.Client
-        .Releasable_Writer_Client;
-      --  A command whose records reach the console writes them to render,
-      --  petal's text adapter, which shows them as a table (ADR 0049,
-      --  section 6; #1217). Render runs in Render_Bank, a sub-bank of
-      --  petal's own, and Render_Input is its writer.
+      Render       : Petal.Adapters.Adapter_Id := Petal.Adapters.No_Adapter;
+      --  A command whose records reach the console writes them to a text
+      --  adapter of petal's own, which shows them as a table (ADR 0049,
+      --  section 6; #1217, #1969).
 
       Target       : Redirection := Output;
       --  Where standard output goes: Output, or the file given for an
@@ -1488,17 +1488,17 @@ package body Petal.Command_Launch is
       --  Delete the caps that Bind_Network got for the command.
 
       procedure Start_Render;
+      --  Start the console's text adapter, and make Output_Cap its Write
+      --  cap, as a command's standard output is. Fail if it can't.
 
       function Table_Columns return String;
       --  The default columns of the records that reach the console, from
-      --  //system/views, or "" for every field (#1403). Render shows them
-      --  unless a pipeline's last word, columns, names others.
-      --  Launch render in Render_Bank, and make Output_Cap its writer's
-      --  Write cap, as a command's standard output is. Fail if it can't.
+      --  //system/views, or "" for every field (#1403). The table shows
+      --  them unless a pipeline's last word, columns, names others.
 
       procedure End_Render;
-      --  If render was started: release its writer, which writes the
-      --  table, and destroy Render_Bank, which ends render.
+      --  If the console's adapter was started: end it, which shows the
+      --  table.
 
       procedure Request_Role
         (Role : Role_Cap_Record;
@@ -1807,31 +1807,16 @@ package body Petal.Command_Launch is
       ----------------
 
       procedure End_Render is
+         Closed : Boolean;
       begin
-         if not Have_Render then
+         if Render = Petal.Adapters.No_Adapter then
             return;
          end if;
-
-         if Render_Open then
-            begin
-               Render_Input.Close;
-            exception
-               when Invocation_Error =>
-                  Error ("render failed to show the records");
-            end;
-            Render_Open := False;
+         Petal.Adapters.Finish (Render, Closed);
+         Render := Petal.Adapters.No_Adapter;
+         if Closed then
+            Error ("failed to show the records");
          end if;
-
-         --  The bank is gone already if the session's bank was destroyed.
-
-         begin
-            Render_Bank.Destroy;
-         exception
-            when Invocation_Error =>
-               null;
-         end;
-         Render_Bank.Close;
-         Have_Render := False;
       end End_Render;
 
       ----------
@@ -1909,7 +1894,7 @@ package body Petal.Command_Launch is
 
          elsif Before.Kind = Any_Record then
 
-            --  Render reads the record type from the list itself.
+            --  The adapter reads the record type from the list itself.
 
             if Pipe_Input.Kind = Text_Stream then
                Pipes (Stage - 1).Adapted := True;
@@ -2477,62 +2462,61 @@ package body Petal.Command_Launch is
       ------------------
 
       procedure Start_Render is
-         Taker : Rose.Capabilities.Capability;
+         Now       : Interfaces.Integer_64 := Petal.Adapters.No_Now;
+         Zone_Cap  : constant Rose.Capabilities.Capability :=
+           Petal.Zones.Session_Zone;
       begin
-         if Rose.System_Calls.Own_Bank.Cap = Rose.Capabilities.Null_Capability
-         then
-            Fail ("writes records, and petal has no bank for render");
+         --  A table's times are in the user's zone, the one a command
+         --  with the Time.Zone_Service role is given (ADR 0079, section
+         --  7; #2159). Petal's own local time follows it: the zone is
+         --  opened afresh for each table, since the setting may have
+         --  changed, and a new zone's cap can take an old one's place.
+
+         if Zone_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.Local_Zone.Open (Zone_Cap);
+         end if;
+
+         --  A table's times are as short as the clock allows: without a
+         --  clock, or with one that is a guess, each is shown with its
+         --  date (#1403).
+
+         if Clock_Cap /= Rose.Capabilities.Null_Capability then
+            begin
+               if not Rose.Clock.Is_Open then
+                  Rose.Clock.Open (Clock_Cap);
+               end if;
+               if Rose.Clock.Realtime_Is_Trusted then
+                  Now := Interfaces.Integer_64 (Rose.Clock.Realtime);
+               end if;
+            exception
+               when Program_Error | Invocation_Error =>
+                  null;
+            end;
+         end if;
+
+         Render :=
+           Petal.Adapters.Start
+             (Canonical => False,
+              Columns   =>
+                (if Stage > 0 and then Is_Last and then Has_Chosen
+                 then Chosen_Columns (1 .. Chosen_Length) else ""),
+              Defaults  => Table_Columns,
+              Now       => Now,
+              Output    => Rose.Standard_Streams.Standard_Output,
+              Release   => Rose.Capabilities.Null_Capability,
+              Owns_Caps => False,
+              Offset    =>
+                (if Rose.Local_Zone.Is_Open
+                 then Rose.Local_Zone.Offset'Access else null),
+              Zone      =>
+                (if Rose.Local_Zone.Is_Open
+                 then Rose.Local_Zone.Name else ""));
+         if Render = Petal.Adapters.No_Adapter then
+            Fail ("writes records, and petal has too many text adapters"
+                  & " running");
             return;
          end if;
-
-         if not Own_Bank_Open then
-            Own_Bank.Open (Rose.System_Calls.Own_Bank.Cap);
-            Own_Bank_Open := True;
-         end if;
-
-         declare
-            Sub : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
-                    Own_Bank.Create_Sub_Bank (0, 0);
-         begin
-            if Sub.Bank_Cap = Rose.Capabilities.Null_Capability then
-               Fail ("writes records, and petal has no bank for render");
-               return;
-            end if;
-            Render_Bank.Open (Sub.Bank_Cap);
-         end;
-         Have_Render := True;
-
-         declare
-            Found    : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-              Registry.Find ("render");
-            Endpoint : constant Rose.Capabilities.Capability :=
-              Found.Launch_Command (Render_Bank.Bank_Cap);
-         begin
-            if Endpoint = Rose.Capabilities.Null_Capability then
-               Fail ("writes records, and render can't be launched");
-               return;
-            end if;
-            Rose.Core.Render_Client.Call
-              (Endpoint        => Endpoint,
-               Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
-               Standard_Output => Rose.Standard_Streams.Standard_Output,
-               Clock_Service   => Clock_Cap,
-               Zone_Service    => Petal.Zones.Session_Zone,
-               Canonical       => False,
-               Columns         =>
-                 (if Stage > 0 and then Is_Last and then Has_Chosen
-                  then Chosen_Columns (1 .. Chosen_Length) else ""),
-               Default_Columns => Table_Columns,
-               Input           => Taker);
-            Rose.System_Calls.Delete_Cap (Endpoint);
-         end;
-
-         Render_Input.Open (Taker);
-         Render_Open := True;
-         Output_Cap := Render_Input.Get_Write_Cap;
-      exception
-         when Invocation_Error =>
-            Fail ("writes records, and render can't be started");
+         Output_Cap := Petal.Adapters.Write_Cap (Render);
       end Start_Render;
 
       -------------------
@@ -2968,8 +2952,8 @@ package body Petal.Command_Launch is
 
       --  A stream that carries records (#1216) goes to the console, which
       --  shows text, unless standard output is redirected, when the file
-      --  holds the list. Records to text go through render, the text
-      --  adapter (#1217), and text to records is refused (ADR 0013,
+      --  holds the list. Records to text go through a text adapter of
+      --  petal's own (#1217), and text to records is refused (ADR 0013,
       --  section 5), as an error here, before the command starts. In a
       --  pipeline, a stream to or from another stage is noted, and Join
       --  checks it.
@@ -3129,7 +3113,7 @@ package body Petal.Command_Launch is
       end if;
 
       --  The records of a generic command that reach the console are
-      --  those it reads, as for a pipe: render's default columns are
+      --  those it reads, as for a pipe: the table's default columns are
       --  theirs (#1403).
 
       if not Failed and then Console_Records.Kind = Any_Record then
@@ -3462,8 +3446,9 @@ package body Petal.Command_Launch is
          --  its runner. Ok is False if one of them couldn't be started.
 
          procedure Start_Adapter (Ok : out Boolean);
-         --  Start render, writing to this stage's pipe, and give the
-         --  command render's writer in place of the pipe's.
+         --  Start a text adapter that writes to this stage's pipe, and
+         --  give the command the adapter's Write cap in place of the
+         --  pipe's.
 
          procedure Keep_Stage;
          --  This stage of the background pipeline Job has started: give
@@ -3676,31 +3661,25 @@ package body Petal.Command_Launch is
                Identifier := Job.Stage_Ids (Stage);
             end if;
 
-            --  The writers that the runner releases when the command
+            --  The writer that the runner releases when the command
             --  ends, so that the next stage reads the end of the stream,
-            --  and whose caps it then deletes. Render's writer comes
-            --  first, so that render has written everything into the
-            --  pipe before the pipe's writer is released. The pipe's
-            --  writer is last: if it is already gone when the command
-            --  ends, the runner says the output was closed.
+            --  and whose caps it then deletes: the pipe's, or the text
+            --  adapter's, which writes the rest of its text into the pipe
+            --  and then releases the pipe's writer itself. If the pipe's
+            --  writer is already gone when the command ends, the runner
+            --  says the output was closed.
 
             if To_Pipe and then Pipes (Stage).Adapter_Open then
                Last := Last + 1;
-               Releases (Last) :=
-                 (Write   => Pipes (Stage).Adapter.Get_Write_Cap,
-                  Release => Pipes (Stage).Adapter.Get_Release_Cap);
-               if Pipes (Stage).Adapter.Get_Interface_Cap /= No_Cap then
-                  Rose.System_Calls.Delete_Cap
-                    (Pipes (Stage).Adapter.Get_Interface_Cap);
-               end if;
+               Releases (Last) := (Adapter => Pipes (Stage).Adapter,
+                                   others  => <>);
                Pipes (Stage).Adapter_Open := False;
-            end if;
-
-            if To_Pipe then
+            elsif To_Pipe then
                Last := Last + 1;
                Releases (Last) :=
                  (Write   => Pipes (Stage).Writer.Get_Write_Cap,
-                  Release => Pipes (Stage).Writer.Get_Release_Cap);
+                  Release => Pipes (Stage).Writer.Get_Release_Cap,
+                  others  => <>);
                if Pipes (Stage).Writer.Get_Interface_Cap /= No_Cap then
                   Rose.System_Calls.Delete_Cap
                     (Pipes (Stage).Writer.Get_Interface_Cap);
@@ -3731,42 +3710,36 @@ package body Petal.Command_Launch is
          -------------------
 
          procedure Start_Adapter (Ok : out Boolean) is
-            Taker : Rose.Capabilities.Capability :=
-              Rose.Capabilities.Null_Capability;
             Write : Rose.Capabilities.Capability;
          begin
             Ok := False;
 
-            --  Render is in the pipeline's bank, which ends it with the
-            --  pipeline, and writes canonical lines to the pipe.
+            --  The adapter writes canonical lines into the pipe, and has
+            --  the pipe's writer, which it releases when it ends.
 
-            declare
-               Found   : Rose.Interfaces.Processes.Launch.Launch_Object'Class
-                 := Registry.Find ("render");
-               Adapter : constant Rose.Capabilities.Capability :=
-                 Found.Launch_Command (Pipeline_Bank.Bank_Cap);
-            begin
-               if Adapter = Rose.Capabilities.Null_Capability then
-                  Fail ("cannot start its text adapter");
-                  return;
-               end if;
-               Rose.Core.Render_Client.Call
-                 (Endpoint        => Adapter,
-                  Create_Endpoint =>
-                    Rose.System_Calls.Create_Endpoint_Capability,
-                  Standard_Output => Output_Cap,
-                  Clock_Service   =>
-                    Rose.Capabilities.Null_Capability,
-                  Zone_Service    =>
-                    Rose.Capabilities.Null_Capability,
-                  Canonical       => True,
-                  Input           => Taker);
-               Rose.System_Calls.Delete_Cap (Adapter);
-            end;
-
-            Pipes (Stage).Adapter.Open (Taker);
+            Pipes (Stage).Adapter :=
+              Petal.Adapters.Start
+                (Canonical => True,
+                 Columns   => "",
+                 Defaults  => "",
+                 Now       => Petal.Adapters.No_Now,
+                 Output    => Pipes (Stage).Writer.Get_Write_Cap,
+                 Release   => Pipes (Stage).Writer.Get_Release_Cap,
+                 Owns_Caps => True);
+            if Pipes (Stage).Adapter = Petal.Adapters.No_Adapter then
+               Fail ("cannot start its text adapter: petal has too many"
+                     & " running");
+               return;
+            end if;
+            if Pipes (Stage).Writer.Get_Interface_Cap
+              /= Rose.Capabilities.Null_Capability
+            then
+               Rose.System_Calls.Delete_Cap
+                 (Pipes (Stage).Writer.Get_Interface_Cap);
+            end if;
+            Pipes (Stage).Writer_Moved := True;
             Pipes (Stage).Adapter_Open := True;
-            Write := Pipes (Stage).Adapter.Get_Write_Cap;
+            Write := Petal.Adapters.Write_Cap (Pipes (Stage).Adapter);
 
             --  Output_Cap is the pipe's writer, which the command was
             --  bound to: its standard output, and any output stream
@@ -3779,9 +3752,6 @@ package body Petal.Command_Launch is
             end loop;
             Output_Cap := Write;
             Ok := True;
-         exception
-            when Invocation_Error =>
-               Fail ("cannot start its text adapter");
          end Start_Adapter;
 
          ---------------
@@ -5594,7 +5564,7 @@ package body Petal.Command_Launch is
 
       --  columns, the last word of a pipeline, is petal's own: it names
       --  the columns of the table that the command before it shows at
-      --  the console, which petal passes to render (#1403). It isn't a
+      --  the console, which petal's text adapter shows (#1403). It isn't a
       --  stage.
 
       declare
@@ -5720,7 +5690,12 @@ package body Petal.Command_Launch is
                Pipes (Index).Reader.Forget;
             end if;
             if Pipes (Index).Adapter_Open then
-               Pipes (Index).Adapter.Forget;
+               declare
+                  Unused_Closed : Boolean;
+               begin
+                  Petal.Adapters.Finish
+                    (Pipes (Index).Adapter, Unused_Closed);
+               end;
                Pipes (Index).Adapter_Open := False;
             end if;
             Pipes (Index).Adapted := False;

@@ -62,4 +62,14 @@ package Petal.Serving is
    --  Run again the calls deferred on Endpoint: at once, in the server
    --  task, or else as Release does.
 
+   procedure Set_Adapter_Hook (Hook : Wake_Hook);
+   --  The server task calls Hook after Wake_Adapters, whether or not the
+   --  main task is working: petal's text adapters use none of petal's
+   --  state, and a write that waits for one can't wait for the line to
+   --  end (Petal.Adapters).
+
+   procedure Wake_Adapters;
+   --  From any task: have the server task call the adapter hook, at once
+   --  if this is the server task, or else when it next receives.
+
 end Petal.Serving;

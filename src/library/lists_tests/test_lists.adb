@@ -10,6 +10,7 @@ with System.Storage_Elements;
 with Rose.Lists.Any.Views;
 with Rose.Lists.Appends;
 with Rose.Lists.Display;
+with Rose.Lists.Renderers;
 with Rose.Lists.Schema;
 with Rose.Lists.Text;
 with Rose.Lists.Typed;
@@ -1797,6 +1798,138 @@ begin
                    & " differs");
          end;
       end;
+   end;
+
+   --  Renderers, as petal's text adapter writes a list (ADR 0049;
+   --  #1969): the canonical form, the display form and its columns, and
+   --  bytes that aren't a list, each written a few bytes at a time, as a
+   --  stream's writes come.
+
+   declare
+      use System.Storage_Elements;
+
+      LF : constant String := (1 => ASCII.LF);
+
+      First  : constant Files.File_Info :=
+        (Name   => To_Unbounded_String ("first"),
+         Kind   => Rose.Interfaces.Files.Directory.Directory,
+         Size   => 0,
+         others => <>);
+      Second : constant Files.File_Info :=
+        (Name   => To_Unbounded_String ("second"),
+         Kind   => Rose.Interfaces.Files.Directory.Ordinary_File,
+         Size   => 1234,
+         others => <>);
+
+      function List_Bytes return Storage_Array;
+      --  First and Second as a list.
+
+      function Rendered
+        (Bytes     : Storage_Array;
+         Canonical : Boolean;
+         Columns   : String := "";
+         Defaults  : String := "")
+         return String;
+      --  The text that a renderer makes of Bytes, given five at a time,
+      --  or, if it finds an error, "error: " and the error.
+
+      ----------------
+      -- List_Bytes --
+      ----------------
+
+      function List_Bytes return Storage_Array is
+         Channel : aliased Pipe;
+      begin
+         declare
+            Output : File_Lists.Writer (Channel'Access, 256);
+         begin
+            Output.Put (First);
+            Output.Put (Second);
+            Output.Flush;
+         end;
+         declare
+            Result : Storage_Array (1 .. Storage_Offset (Channel.Last));
+         begin
+            for I in Result'Range loop
+               Result (I) :=
+                 Storage_Element
+                   (Channel.Data (Ada.Streams.Stream_Element_Offset (I)));
+            end loop;
+            return Result;
+         end;
+      end List_Bytes;
+
+      --------------
+      -- Rendered --
+      --------------
+
+      function Rendered
+        (Bytes     : Storage_Array;
+         Canonical : Boolean;
+         Columns   : String := "";
+         Defaults  : String := "")
+         return String
+      is
+         Item   : Rose.Lists.Renderers.Renderer;
+         Result : Unbounded_String;
+         Next   : Storage_Offset := Bytes'First;
+      begin
+         Item.Start (Canonical, Columns, Defaults);
+         while Next <= Bytes'Last loop
+            Item.Write
+              (Bytes (Next .. Storage_Offset'Min (Next + 4, Bytes'Last)));
+            Append (Result, Item.Take_Output);
+            Next := Next + 5;
+         end loop;
+         Item.Finish;
+         Append (Result, Item.Take_Output);
+         if Item.Error /= "" then
+            return "error: " & Item.Error & To_String (Result);
+         end if;
+         return To_String (Result);
+      end Rendered;
+
+      List  : constant Storage_Array := List_Bytes;
+      Table : constant String :=
+        "name  " & "  " & "kind         " & "  " & "   size"
+        & "  " & "created" & "  " & "modified" & LF
+        & "first " & "  " & "directory    " & "  " & "    0 B"
+        & "  " & "unknown" & "  " & "unknown" & LF
+        & "second" & "  " & "ordinary_file" & "  " & "1.2 KiB"
+        & "  " & "unknown" & "  " & "unknown" & LF;
+      Not_List : constant String := "this is not a list of records";
+      Text     : Storage_Array (1 .. Not_List'Length);
+   begin
+      for I in Text'Range loop
+         Text (I) := Character'Pos (Not_List (Positive (I)));
+      end loop;
+
+      Check (Rendered (List, True)
+             = Files.Image (First) & LF & Files.Image (Second) & LF,
+             "render: the canonical form");
+      Check (Rendered (List, False) = Table,
+             "render: the display form");
+      Check (Rendered (List, False, Columns => "Size, name")
+             = "   size" & "  " & "name" & LF
+             & "    0 B" & "  " & "first" & LF
+             & "1.2 KiB" & "  " & "second" & LF,
+             "render: chosen columns, in their order");
+      Check (Rendered (List, False, Columns => "name,colour")
+             = "error: the records have no field 'colour'",
+             "render: an unknown column is an error, and no table");
+      Check (Rendered (List, False, Defaults => "name,colour,size")
+             = "name  " & "  " & "   size" & LF
+             & "first " & "  " & "    0 B" & LF
+             & "second" & "  " & "1.2 KiB" & LF,
+             "render: a default column the records lack is passed over");
+      Check (Rendered (List, False, Columns => "size", Defaults => "name")
+             = "   size" & LF & "    0 B" & LF & "1.2 KiB" & LF,
+             "render: columns over the defaults");
+      Check (Rendered (List, True, Columns => "name")
+             = Files.Image (First) & LF & Files.Image (Second) & LF,
+             "render: the canonical form has every field");
+      Check (Rendered (Text, False) = Not_List,
+             "render: bytes that aren't a list are text");
    end;
 
    --  Text as a list of Code_Point (#1724).
