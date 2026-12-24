@@ -27,6 +27,9 @@
 # The machine has MIN_MEMORY megabytes (scripts/arch.sh: 64 on i686,
 # 128 on x86_64).
 #
+# It refuses ARCH=x86_64: Bochs 3.1 raises a divide error on every 64-bit
+# signed divide (#2110), and exec does one during the install.
+#
 # It takes about half an hour, and needs bochs (with its term display),
 # python3 and truncate. It exits with 0 if everything passed, and keeps
 # the disk image and Bochs's files if anything failed.
@@ -40,6 +43,12 @@ command -v bochs > /dev/null || {
 }
 [ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
 ISO=$(cd "$(dirname "$ISO")" && pwd)/$(basename "$ISO")
+
+. "$HERE/arch.sh"
+if [ "$ARCH" = x86_64 ]; then
+    echo "test-bochs: Bochs 3.1 gets 64-bit idiv wrong (#2110), so x86_64 can't be tested under Bochs yet" >&2
+    exit 2
+fi
 
 # The QEMU tests' library gives WORK, DISK, CONSOLE, the first user, the
 # waits on the serial log and the console, and check_install. The
