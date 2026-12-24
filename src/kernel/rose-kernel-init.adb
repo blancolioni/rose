@@ -111,6 +111,9 @@ package body Rose.Kernel.Init is
       Poison_Invocations :=
         Rose.Kernel.Command_Line.Have_Argument ("poison-invocations");
 
+      Reverse_Boot_Endpoints :=
+        Rose.Kernel.Command_Line.Have_Argument ("reverse-boot-endpoints");
+
       if Rose.Kernel.Command_Line.Have_Argument ("trace-object-id") then
          Trace_Object_Id := Rose.Objects.Object_Id
            (Rose.Kernel.Command_Line.Integer_Argument

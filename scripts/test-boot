@@ -209,6 +209,23 @@ fi
 choose_last_entry
 log_in
 
+# The install's checkpoint was taken with the boot servers' endpoints at
+# the indices they registered them at, and this boot, from the menu's
+# serial-console entry, gives them the highest free indices instead
+# (reverse-boot-endpoints). So the kernel maps the restored caps to them
+# by endpoint id, and every cap has to reach its endpoint (ADR 0080,
+# section 6).
+counts=$(grep -a -o "kernel: restored caps to boot servers: [0-9]*; moved [0-9]*; deleted [0-9]*" \
+             "$WORK/serial" | head -n 1)
+[ -n "$counts" ] \
+    || fail "the kernel did not map the restored caps to the boot servers"
+moved=$(echo "$counts" | sed 's/.*moved \([0-9]*\);.*/\1/')
+deleted=$(echo "$counts" | sed 's/.*deleted \([0-9]*\)$/\1/')
+[ "$moved" -gt 0 ] || fail "no restored cap to a boot server moved: $counts"
+[ "$deleted" -eq 0 ] \
+    || fail "restored caps to boot servers were deleted: $counts"
+echo "${counts#kernel: }"
+
 # Init gives hold_derived, which is persistent, two derived capabilities,
 # so the install's checkpoint has two derivation records, which the kernel
 # puts back, and counts the capabilities of the restored processes that

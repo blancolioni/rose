@@ -125,11 +125,13 @@ MEM_PROCESS_MAGIC = 0x4D50524F43455331
 MAX_SAVED_SEGMENTS = 32
 
 KERNEL_TABLE_MAGIC = 0x4B5441424C455331
-KERNEL_TABLE_VERSION = 19
+KERNEL_TABLE_VERSION = 20
 MAX_SAVED_INTERRUPTS = 32
 RECORDS_PER_PAGE = PAGE_SIZE // 4
 MAX_RECORD_PAGES = 4
 MAX_RECORD_DEPTH = 8
+BOOT_ENDPOINTS_PER_PAGE = PAGE_SIZE // 16
+MAX_BOOT_ENDPOINT_PAGES = 4
 RECORD_USED = 1
 PROCESS_RECORD_MAGIC = 0x50524F4345535331
 MEMBER_PAGE_MAGIC = 0x4D454D4245525331   # Rose.Checkpoints.Member_Page_Magic
@@ -538,6 +540,20 @@ def check_kernel_tables(log, first, last, verbose):
         if problem:
             return False, "kernel tables: " + problem, 0, oids
 
+    # Version 20 has the boot servers' endpoints after the derivation
+    # records (ADR 0080): their page count and entry count follow
+    # Saved_Tick in the header.
+    boot_pages = 0
+    if version >= 20:
+        boot_pages = u32(page, 584)
+        boot_count = u32(page, 588)
+        if boot_pages > MAX_BOOT_ENDPOINT_PAGES \
+           or boot_pages != (boot_count + BOOT_ENDPOINTS_PER_PAGE - 1) \
+           // BOOT_ENDPOINTS_PER_PAGE:
+            return False, ("kernel tables: %d boot server endpoints do "
+                           "not fit %d pages" % (boot_count, boot_pages)), \
+                0, oids
+
     # Version 18 has a page of open calls after the cap pages of a process
     # that has any (#1068). Its count is the record field after
     # Ignored_Signals, whose offset depends on the architecture that wrote
@@ -550,7 +566,7 @@ def check_kernel_tables(log, first, last, verbose):
     # is the field after the open-call count.
     member_offset = open_offset + 4
 
-    location = first + 1 + record_pages
+    location = first + 1 + record_pages + boot_pages
     for i in range(process_count):
         record = log.page(location)
         if location > first + page_count - 1 \

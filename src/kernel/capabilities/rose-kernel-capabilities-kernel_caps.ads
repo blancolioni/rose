@@ -170,6 +170,14 @@ package Rose.Kernel.Capabilities.Kernel_Caps is
    --  or 0 if there are no more. The process isn't told. Only init has
    --  this cap, for the observe server (ADR 0054, section 3; #1266).
 
+   Restore_Boot_Endpoints_Endpoint : constant Rose.Objects.Endpoint_Index
+     := 33;
+   --  The boot servers' endpoints from a checkpoint, as
+   --  Rose.Checkpoints.Saved_Boot_Endpoint, in the buffer sent, and
+   --  their number in data word 0. Sent before the first Restore_Process,
+   --  which maps each restored cap to a boot server by them (ADR 0080).
+   --  Only restore has this cap.
+
    procedure Handle
      (Cap    : Rose.Capabilities.Layout.Capability_Layout;
       Params : Rose.Invocation.Invocation_Access);
