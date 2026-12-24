@@ -94,13 +94,16 @@ package Init.Users is
       Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
+      Media           : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability);
    --  Launch a directory for the system directory, with the table of
    --  kinds Kinds, or none if it is null, launch the null stream, and add
    --  it to the directory as null (ADR 0035, sections 1 and 4), with
    --  Clock, for the null directory's times (ADR 0053). Link in
    --  Library, the library's Writable_Directory, as library, unless it is
-   --  null (ADR 0050). System is the directory's Fixed_Directory
+   --  null (ADR 0050), and Media, media's root directory, as media,
+   --  read-only, unless it is null (ADR 0078, section 2). System is the
+   --  directory's Fixed_Directory
    --  interface (ADR 0036, section 3), or the null cap if anything fails.
 
    Max_Name_Length     : constant := 64;

@@ -21,6 +21,7 @@ with Rose.Interfaces.Users.User.Client;
 with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Files.Writable_File.Client;
 with Rose.Interfaces.Streams.Stream.Client;
+with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.Linking_Directory.Client;
 with Rose.Interfaces.Files.Protecting_Directory.Client;
 with Rose.Interfaces.Files.Viewing_Kind_Registry.Client;
@@ -316,6 +317,7 @@ package body Init.Users is
       Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
+      Media           : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability)
    is
       use type Rose.Words.Word;
@@ -505,6 +507,22 @@ package body Init.Users is
               (Library_Directory, Library);
             Rose.Interfaces.Files.Linking_Directory.Client.Add_Directory
               (Linker, "library", Library_Directory);
+         end;
+      end if;
+
+      --  The USB sticks' file systems, which petal names //media, and
+      --  which are read-only to everyone (ADR 0078, section 2). The root
+      --  is a Directory, which has no writable view to link.
+
+      if Media /= Rose.Capabilities.Null_Capability then
+         declare
+            Media_Directory : Rose.Interfaces.Files.Directory.Client
+              .Directory_Client;
+         begin
+            Rose.Interfaces.Files.Directory.Client.Open
+              (Media_Directory, Media);
+            Rose.Interfaces.Files.Linking_Directory.Client
+              .Add_Read_Only_Directory (Linker, "media", Media_Directory);
          end;
       end if;
 

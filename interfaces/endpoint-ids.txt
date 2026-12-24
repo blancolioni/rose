@@ -189,6 +189,7 @@
 16#1FCC_4A43_898E_860B#  rose.interfaces.files.kinded_writable_directory.create_file_of_kind(in string; in endpoint) return interface rose.interfaces.files.writable_file
 16#2B75_02EB_CB4F_1BB6#  interface rose.interfaces.files.linking_directory
 16#E5D4_3E03_A4F5_AA95#  rose.interfaces.files.linking_directory.add_directory(in string; in interface rose.interfaces.files.writable_directory)
+16#BD5F_45AB_E189_10DD#  rose.interfaces.files.linking_directory.add_read_only_directory(in string; in interface rose.interfaces.files.directory)
 16#687A_8143_394A_2B74#  interface rose.interfaces.files.protecting_directory
 16#BAB0_F89C_016E_E445#  rose.interfaces.files.protecting_directory.make_read_only(in string)
 16#6AC5_03BA_EB9E_3350#  interface rose.interfaces.files.rekinding_directory

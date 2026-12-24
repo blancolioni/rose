@@ -176,6 +176,10 @@ package body Init.Run is
       Network_Resolver_Cap     : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  dns's Network.Resolver, from the installer (#300).
+      Media_Cap                : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  media's root directory, from the installer, which the system
+      --  directory links as media (ADR 0078, section 2).
       Clock_Admin_Cap          : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock_Admin interface, which init gives to the rights
@@ -1032,6 +1036,12 @@ package body Init.Run is
                --  dns is running. Cap 0 is its Resolver (#300).
 
                Network_Resolver_Cap := Params.Caps (0);
+            elsif Params.Data (1) = 90 then
+
+               --  media is running. Cap 0 is its root directory (ADR
+               --  0078, section 2).
+
+               Media_Cap := Params.Caps (0);
             elsif Params.Data (1) = 97 then
 
                --  The clock is running. Its Clock_Admin interface is cap
@@ -1442,6 +1452,7 @@ package body Init.Run is
               Create_Endpoint => Create_Endpoint_Cap,
               Cap_Sets        => Cap_Sets_Cap,
               Console         => Console_Stream_Cap),
+         Media           => Media_Cap,
          System          => System_Directory_Cap);
       if System_Directory_Cap = Null_Capability then
          Init.Calls.Send_String

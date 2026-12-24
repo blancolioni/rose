@@ -346,6 +346,9 @@ package body Restore.Installer is
 
    procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability);
    --  Give init dns's Network.Resolver (#300).
+
+   procedure Send_Media (Media_Cap : Rose.Capabilities.Capability);
+   --  Give init media's root directory (ADR 0078, section 2).
    --  Give init the clock's Clock_Admin interface, and its Clock
    --  ancestor. Nothing is sent if there is no Clock_Admin, because a
    --  message with no caps is the restore server's last.
@@ -641,6 +644,8 @@ package body Restore.Installer is
                Matches := Word = "provides_block_devices";
             when Requires_Block_Devices =>
                Matches := Word = "requires_block_devices";
+            when Provides_Media =>
+               Matches := Word = "provides_media";
          end case;
 
          if Matches then
@@ -1486,6 +1491,10 @@ package body Restore.Installer is
                            Send_Resolver (Public);
                         end if;
 
+                        if Flags (Provides_Media) then
+                           Send_Media (Public);
+                        end if;
+
                         if Flags (Provides_Clock) then
                            Send_Clock (Public);
                         end if;
@@ -1968,6 +1977,26 @@ package body Restore.Installer is
 
       Release (Binary_Reader);
    end Send_Forward_Test;
+
+   ----------------
+   -- Send_Media --
+   ----------------
+
+   procedure Send_Media (Media_Cap : Rose.Capabilities.Capability) is
+      use type Rose.Capabilities.Capability;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Media_Cap = Rose.Capabilities.Null_Capability then
+         Rose.Console_IO.Put_Line ("restore: no media directory");
+         return;
+      end if;
+
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap (Params, Media_Cap);
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(90));
+      Rose.System_Calls.Invoke_Capability (Params);
+   end Send_Media;
 
    ------------------
    -- Send_Network --
