@@ -27,7 +27,7 @@ Those on the \emph{pager path}, which a page fault, a checkpoint or a restore pa
 They save the state that persistent processes depend on as data, and are given it back at a restore (\adr{0008}):
 
 \begin{itemize}
-\item the kernel saves its tables: the processes, the interrupts they handle, and the derivation records that their capabilities name (\adr{0001});
+\item the kernel saves its tables: the processes, the interrupts they handle, the derivation records that their capabilities name (\adr{0001}), and the boot servers' endpoints, by which a restore maps the capabilities to them (\adr{0080});
 \item \code{store} saves its regions, and where their pages are on the backing store;
 \item \code{mem} saves its record of each persistent process, with its segments.
 \end{itemize}

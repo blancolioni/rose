@@ -104,6 +104,12 @@ private
    --  into the kernel and when it goes out to a process, so that a
    --  reader that goes past what was sent gets garbage instead of an
    --  old value (#892). Set by poison-invocations on the command line.
+   Reverse_Boot_Endpoints   : Boolean := False;
+   --  Give each endpoint that a boot module registers the highest free
+   --  index instead of the lowest, so that a restore finds the boot
+   --  servers' endpoints moved, and maps the caps to them by endpoint id
+   --  (ADR 0080, section 6). Set by reverse-boot-endpoints on the
+   --  command line, which the menu entry that the tests boot passes.
 
    Trace_Object_Id : Rose.Objects.Object_Id := Rose.Objects.Null_Object_Id;
 

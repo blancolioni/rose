@@ -399,7 +399,8 @@ package body Restore.Checkpoint_Log is
       Process_Count := Natural (Kernel_Header.Process_Count);
       Kernel_Oid_Count := 0;
 
-      --  The processes' records come after the derivation records.
+      --  The processes' records come after the derivation records, and
+      --  the boot servers' endpoints.
 
       if Kernel_Header.Record_Page_Count > Rose.Checkpoints.Max_Record_Pages
         or else Kernel_Header.Record_Page_Count
@@ -412,7 +413,22 @@ package body Restore.Checkpoint_Log is
          return False;
       end if;
 
-      Index := First + 1 + Natural (Kernel_Header.Record_Page_Count);
+      --  Then the boot servers' endpoints (ADR 0080), which a checkpoint
+      --  before version 20 doesn't have: its header has zero for them.
+
+      if Kernel_Header.Boot_Endpoint_Page_Count
+        > Rose.Checkpoints.Max_Boot_Endpoint_Pages
+        or else Kernel_Header.Boot_Endpoint_Page_Count
+          /= Rose.Checkpoints.Boot_Endpoint_Pages
+               (Kernel_Header.Boot_Endpoint_Count)
+      then
+         Report_Bad_Entry (Location, "boot servers' endpoints do not fit "
+                           & "their pages");
+         return False;
+      end if;
+
+      Index := First + 1 + Natural (Kernel_Header.Record_Page_Count)
+        + Natural (Kernel_Header.Boot_Endpoint_Page_Count);
 
       if Kernel_Pages = 0 or else First + Kernel_Pages - 1 > Pages then
          Report_Bad_Entry (Location, "kernel tables run past the entry");

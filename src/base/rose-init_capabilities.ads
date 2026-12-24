@@ -132,7 +132,12 @@ package Rose.Init_Capabilities is
    --  0006, section 2; #1075). Init grants it to any program that asks
    --  for handle-signal, as it grants create-signal.
 
-   Last_Cap               : constant := 45;
+   Restore_Boot_Endpoints_Cap : constant := 46;
+   --  Sends the boot servers' endpoints from a checkpoint to the kernel,
+   --  before the restore server restores a process, so that the kernel
+   --  maps the processes' caps to them by endpoint id (ADR 0080).
+
+   Last_Cap               : constant := 46;
 
    Derive_Ports_Endpoint     : constant := 5;
    Derive_Interrupt_Endpoint : constant := 2;

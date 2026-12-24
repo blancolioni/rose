@@ -267,6 +267,16 @@ package body Petal.Session is
    --  A new client of the directory at Index in Directory, at the same
    --  rights, or null if Directory doesn't give it.
 
+   function Read_Only_Child
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Directory_Access;
+   --  A new client of the Directory interface of the directory at Index
+   --  in Directory, or null if it gives none. A directory in an archive
+   --  is reached this way, and so is one linked in read-only, such as
+   --  //system/media, which has no fixed or writable view (ADR 0078,
+   --  section 2).
+
    function Entry_File
      (Directory : Directory_Access;
       Index     : Positive;
@@ -426,6 +436,10 @@ package body Petal.Session is
    --  The library (ADR 0050): the entry of the system directory, and
    --  petal's name for it.
 
+   Media_Name : constant String := "media";
+   --  The USB sticks' file systems (ADR 0078, section 2): the entry of
+   --  the system directory, read-only, and petal's name for it.
+
    Null_Directory_Name : constant String := "null-directory";
    --  The null directory (ADR 0040, section 5), in the system directory.
 
@@ -508,13 +522,17 @@ package body Petal.Session is
       Opened : in out Level_Array;
       Keep   : out Natural;
       Target : out Directory_Access;
-      Valid  : out Boolean);
+      Valid  : out Boolean;
+      Fresh  : Boolean := False);
    --  Open the directories Names (1 .. Count) below Root. Keep is the
    --  number of them that the current directory's path has too, which
    --  aren't opened again: Opened (Keep + 1 .. Count) are the others, and
    --  Target is the last one, or Root itself. Valid is False, with
    --  Path_Error saying why and nothing left open, if one of them isn't
-   --  a directory that petal can open.
+   --  a directory that petal can open. With Fresh, a directory of the
+   --  current directory's path that has gone, as a USB stick's tree does
+   --  when it is pulled out (ADR 0078, section 7), is opened again, so
+   --  that cd to the same path works once the stick is back.
 
    procedure In_Directory
      (Path   : String;
@@ -806,7 +824,8 @@ package body Petal.Session is
    begin
       Parse_Path (Path, Root, Names, Count, Valid);
       if Valid then
-         Walk (Root, Names, Count, Opened, Keep, Target, Valid);
+         Walk (Root, Names, Count, Opened, Keep, Target, Valid,
+               Fresh => True);
       end if;
 
       if not Valid then
@@ -845,7 +864,7 @@ package body Petal.Session is
                if Child.Writable_Directory_Cap
                  = Rose.Capabilities.Null_Capability
                then
-                  return null;
+                  return Read_Only_Child (Directory, Index);
                end if;
                return Open_Directory
                  (Child.Writable_Directory_Cap, Writable_Mode);
@@ -859,25 +878,12 @@ package body Petal.Session is
                if Child.Fixed_Directory_Cap
                  = Rose.Capabilities.Null_Capability
                then
-                  return null;
+                  return Read_Only_Child (Directory, Index);
                end if;
                return Open_Directory (Child.Fixed_Directory_Cap, Fixed_Mode);
             end;
          when Read_Only_Mode =>
-
-            --  A directory in an archive gives Kinded_Directory as its
-            --  Directory interface (ADR 0074, section 3).
-
-            declare
-               Child : Rose.Interfaces.Files.Directory
-                 .Directory_Object'Class :=
-                   Directory.Read_Only_Client.Get_Directory (Index);
-            begin
-               if Child.Directory_Cap = Rose.Capabilities.Null_Capability then
-                  return null;
-               end if;
-               return Open_Directory (Child.Directory_Cap, Read_Only_Mode);
-            end;
+            return Read_Only_Child (Directory, Index);
       end case;
    end Child_Directory;
 
@@ -3071,6 +3077,55 @@ package body Petal.Session is
          Result := Not_Readable;
    end Read_List_Type;
 
+   ---------------------
+   -- Read_Only_Child --
+   ---------------------
+
+   --  A directory in an archive, and media's root, give Kinded_Directory
+   --  as their Directory interface (ADR 0074, section 3; ADR 0078).
+
+   function Read_Only_Child
+     (Directory : Directory_Access;
+      Index     : Positive)
+      return Directory_Access
+   is
+      function Opened
+        (Child : in out Rose.Interfaces.Files.Directory
+           .Directory_Object'Class)
+         return Directory_Access
+      is (if Child.Directory_Cap = Rose.Capabilities.Null_Capability
+          then null
+          else Open_Directory (Child.Directory_Cap, Read_Only_Mode));
+
+   begin
+      case Directory.Mode is
+         when Writable_Mode =>
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Directory.Writable_Client.Get_Directory (Index);
+            begin
+               return Opened (Child);
+            end;
+         when Fixed_Mode =>
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Directory.Fixed_Client.Get_Directory (Index);
+            begin
+               return Opened (Child);
+            end;
+         when Read_Only_Mode =>
+            declare
+               Child : Rose.Interfaces.Files.Directory
+                 .Directory_Object'Class :=
+                   Directory.Read_Only_Client.Get_Directory (Index);
+            begin
+               return Opened (Child);
+            end;
+      end case;
+   end Read_Only_Child;
+
    -------------------
    -- Recorded_Kind --
    -------------------
@@ -3572,6 +3627,29 @@ package body Petal.Session is
                end if;
             end;
          end if;
+
+         --  The USB sticks, read-only, if the system has them (ADR 0078,
+         --  section 2).
+
+         begin
+            Index := Entry_Index (System_Directory, Media_Name);
+            if Index /= 0
+              and then Entry_Kind (System_Directory, Index)
+                = Rose.Interfaces.Files.Directory.Directory
+            then
+               declare
+                  Media : constant Directory_Access :=
+                    Child_Directory (System_Directory, Index);
+               begin
+                  if Media /= null then
+                     Add_Entry (Media_Name, Media);
+                  end if;
+               end;
+            end if;
+         exception
+            when Invocation_Error =>
+               Ada_Text_IO.Put_Line ("petal: no media directory");
+         end;
       end;
    exception
       when Invocation_Error =>
@@ -3837,10 +3915,39 @@ package body Petal.Session is
       Opened : in out Level_Array;
       Keep   : out Natural;
       Target : out Directory_Access;
-      Valid  : out Boolean)
+      Valid  : out Boolean;
+      Fresh  : Boolean := False)
    is
       function Name (Level : Positive) return String
       is (Names (Level).Name (1 .. Names (Level).Last));
+
+      function Answers (Directory : Directory_Access) return Boolean;
+      --  Whether a call to Directory still works.
+
+      -------------
+      -- Answers --
+      -------------
+
+      function Answers (Directory : Directory_Access) return Boolean is
+      begin
+         declare
+            Entries : constant Natural :=
+              (case Directory.Mode is
+                  when Writable_Mode  =>
+                     Directory.Writable_Client.Entry_Count,
+                  when Fixed_Mode     =>
+                     Directory.Fixed_Client.Entry_Count,
+                  when Read_Only_Mode =>
+                     Directory.Read_Only_Client.Entry_Count);
+            pragma Unreferenced (Entries);
+         begin
+            return True;
+         end;
+      exception
+         when Invocation_Error =>
+            return False;
+      end Answers;
+
    begin
       Keep := 0;
       Valid := False;
@@ -3851,6 +3958,17 @@ package body Petal.Session is
                       = Name (Keep + 1)
          loop
             Keep := Keep + 1;
+         end loop;
+      end if;
+
+      --  A kept directory that has gone takes the ones below it with it.
+
+      if Fresh then
+         for Level in 1 .. Keep loop
+            if not Answers (Levels (Level).Directory) then
+               Keep := Level - 1;
+               exit;
+            end if;
          end loop;
       end if;
 

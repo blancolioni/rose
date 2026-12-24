@@ -63,7 +63,7 @@ The kernel then switches its log output to the serial port and starts the clock.
 \item capabilities for creating endpoints and signal caps, deriving, deleting and rescinding caps, and exiting;
 \item the memory map: reserving memory, counting and getting memory regions, and page-on;
 \item the clock: set-timeout and get-ticks;
-\item checkpoints and restore: enter and leave checkpoint, start-log, and restore-process, resume-process, restore-interrupt and restore-derivations;
+\item checkpoints and restore: enter and leave checkpoint, start-log, and restore-process, resume-process, restore-interrupt, restore-derivations and restore-boot-endpoints;
 \item replacing a running process: hold-calls, release-calls, swap-processes and process-state (\adr{0032}, \issue{862}), which init gives to \code{mem};
 \item restored-endpoint, which makes an endpoint cap to a restored process, so that the update boot can call the restored \code{exec} and command registry (\issue{829}); only \code{restore-install} gets it;
 \item restarting the machine, trace events, and writing the system image;

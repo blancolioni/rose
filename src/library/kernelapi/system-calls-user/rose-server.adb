@@ -169,14 +169,12 @@ package body Rose.Server is
       use type Rose.Objects.Endpoint_Id;
    begin
       --  Register the endpoint with the kernel now, even for an instanced
-      --  interface whose caps are made later.  The kernel gives each
-      --  endpoint the next free index, so this fixes the indices by the
-      --  order in which the server attaches its interfaces, and not by
-      --  the order its clients first use them.  Caps hold the index, and
-      --  the caps that persistent processes hold are saved in
-      --  checkpoints, so after a restore the server's endpoints have to
-      --  be where they were. An endpoint that another handler has
-      --  registered already has its index.
+      --  interface whose caps are made later, so that it is in the
+      --  endpoint table that a checkpoint saves and a handover passes on.
+      --  The index the kernel gives it doesn't matter: a restore puts
+      --  the table back as it was, and a handover keeps the old
+      --  version's indices (ADR 0032, section 6). An endpoint that
+      --  another handler has registered already has its index.
 
       if Rose.System_Calls.Create_Endpoint_Capability
         /= Rose.Capabilities.Null_Capability

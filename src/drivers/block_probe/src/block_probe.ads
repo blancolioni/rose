@@ -8,8 +8,10 @@ package Block_Probe is
    --  pattern that the test script wrote into the test stick's image,
    --  writes another pattern, flushes it and reads it back, and says on
    --  the console what it found. When usb-storage says that a stick has
-   --  gone, it checks that a call through the old block array fails. Only
-   --  a test install has it.
+   --  gone, it checks that a call through the old block array fails. A
+   --  stick without the first pattern isn't the test stick, and it lets
+   --  it go untouched, apart from that read (#2035). Only a test install
+   --  has it.
 
    pragma Pure (Block_Probe);
 
