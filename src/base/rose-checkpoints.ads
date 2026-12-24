@@ -69,9 +69,9 @@ package Rose.Checkpoints is
    --  process record as it loads it (Restore.Checkpoints). A record of
    --  version 16 or 17 has zero for its open-call pages and for the
    --  call of each shared slot, so it needs nothing more. A record
-   --  before version 19 has zero for its member page: its process can't
-   --  be bound until restore builds the page from the tree's table of
-   --  interfaces (#2023).
+   --  before version 19 has zero for its member page, and restore builds
+   --  the page from the tree's table of interfaces as it loads the record
+   --  (Rose.Interfaces.Member_Table; #2023).
 
    Architecture_I686   : constant := 3;
    Architecture_X86_64 : constant := 62;

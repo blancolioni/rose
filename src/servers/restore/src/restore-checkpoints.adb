@@ -9,6 +9,7 @@ with Rose.System_Calls;
 
 with Rose.Interfaces.Checkpoints.Log_Reader.Client;
 with Rose.Interfaces.Checkpoints.Memory_Restore.Client;
+with Rose.Interfaces.Member_Table;
 with Rose.Interfaces.Storage.Region.Client.Conversions;
 with Rose.Interfaces.Storage.Region_Access.Client;
 with Rose.Interfaces.Checkpoints.Storage_Checkpoint.Client;
@@ -162,6 +163,20 @@ package body Restore.Checkpoints is
    --  add the number of pages the entry saves to Saved instead, to size
    --  Shared_Sources.
 
+   procedure Build_Member_Page
+     (Offset   : Storage_Offset;
+      Declared : out Natural);
+   --  Build the member sets of the process in Process_Item, saved before
+   --  version 19 with none, in the page at Offset in Process_Pages, from
+   --  the tree's table of interfaces (Rose.Interfaces.Member_Table;
+   --  #2023). An endpoint the process registered that is an interface in
+   --  the table gets the members the table lists that the process also
+   --  registered, as Declare_Members would have given it: a member it
+   --  doesn't serve has no cap, and a client calling it is refused
+   --  instead of reaching another method by position. Declared is the
+   --  number of such interfaces; if it is zero, the page isn't a member
+   --  page, and the process has none, as before.
+
    procedure Fail (Message : String);
 
    procedure Fail_Process (Name : String; Message : String);
@@ -269,6 +284,116 @@ package body Restore.Checkpoints is
 
       Success := True;
    end Add_Shared_Pages;
+
+   -----------------------
+   -- Build_Member_Page --
+   -----------------------
+
+   procedure Build_Member_Page
+     (Offset   : Storage_Offset;
+      Declared : out Natural)
+   is
+      package Table renames Rose.Interfaces.Member_Table;
+      use type Rose.Objects.Endpoint_Id;
+
+      Endpoints   : Rose.Checkpoints.Saved_Endpoint_Array renames
+                      Process_Item.Endpoints;
+      Member_Page : Rose.Checkpoints.Member_Page
+        with Import, Address => Process_Pages'Address + Offset;
+
+      function Endpoint_Index (Id : Rose.Objects.Endpoint_Id) return Natural;
+      --  The index of Id in the process's endpoint table, or zero.
+
+      function Find_Interface (Id : Rose.Objects.Endpoint_Id) return Natural;
+      --  The index of Id in Table.Interfaces, which is sorted by id, or
+      --  zero.
+
+      --------------------
+      -- Endpoint_Index --
+      --------------------
+
+      function Endpoint_Index (Id : Rose.Objects.Endpoint_Id) return Natural
+      is
+      begin
+         for I in Endpoints'Range loop
+            if Rose.Objects.Endpoint_Id (Endpoints (I).Endpoint) = Id then
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end Endpoint_Index;
+
+      --------------------
+      -- Find_Interface --
+      --------------------
+
+      function Find_Interface (Id : Rose.Objects.Endpoint_Id) return Natural
+      is
+         Low  : Positive := Table.Interfaces'First;
+         High : Natural := Table.Interfaces'Last;
+      begin
+         while Low <= High loop
+            declare
+               Middle : constant Positive := Low + (High - Low) / 2;
+               Found  : constant Rose.Objects.Endpoint_Id :=
+                          Table.Interfaces (Middle).Interface_Id;
+            begin
+               if Found = Id then
+                  return Middle;
+               elsif Found < Id then
+                  Low := Middle + 1;
+               else
+                  High := Middle - 1;
+               end if;
+            end;
+         end loop;
+         return 0;
+      end Find_Interface;
+
+   begin
+      Declared := 0;
+
+      --  The page is all zeros, so every set is empty, as the kernel
+      --  starts one (Rose.Kernel.Processes.Declare_Members).
+
+      Process_Pages (Offset + 1 .. Offset + Page_Size) := (others => 0);
+      Member_Page.Magic := Rose.Checkpoints.Member_Page_Magic;
+
+      for I in Endpoints'Range loop
+         declare
+            Id : constant Rose.Objects.Endpoint_Id :=
+                   Rose.Objects.Endpoint_Id (Endpoints (I).Endpoint);
+            T  : constant Natural :=
+                   (if Id = Rose.Objects.Null_Endpoint_Id then 0
+                    else Find_Interface (Id));
+         begin
+            if T /= 0 then
+               declare
+                  Item : Table.Interface_Entry renames Table.Interfaces (T);
+                  Set  : Rose.Checkpoints.Member_Set := (others => False);
+               begin
+                  --  The interface's own element says it has declared
+                  --  members. The set is built in a copy: GNAT can't
+                  --  assign a component of a packed array in place in
+                  --  the packed page.
+
+                  Set (I) := True;
+                  for Member of Table.Members (Item.First .. Item.Last) loop
+                     declare
+                        J : constant Natural := Endpoint_Index (Member);
+                     begin
+                        if J /= 0 then
+                           Set (J) := True;
+                        end if;
+                     end;
+                  end loop;
+                  Member_Page.Sets (I) := Set;
+                  Declared := Declared + 1;
+               end;
+            end if;
+         end;
+      end loop;
+   end Build_Member_Page;
 
    ----------
    -- Fail --
@@ -513,6 +638,10 @@ package body Restore.Checkpoints is
       Saved_Tick      : Rose.Words.Word_64;
       Shared_Pages    : Natural := 0;
       Buffer_Pages    : Natural := 0;
+      Built_Sets      : Natural := 0;
+      Built_Processes : Natural := 0;
+      --  The member sets restore built for processes saved before
+      --  version 19, and the processes they are in (#2023).
    begin
       Success := False;
       Restored_Count := 0;
@@ -709,6 +838,8 @@ package body Restore.Checkpoints is
                  with Import, Address => Saved'Address;
                First_Page : Rose.Words.Word := 0;
                Page_Count : Natural := 0;
+               Built_Pages : Natural := 0;
+               --  1 if restore built the process's member page.
             begin
                --  The kernel's own copy of the call the process was
                --  making, to find the pages of a buffer it was sending.
@@ -784,6 +915,27 @@ package body Restore.Checkpoints is
                      .. Storage_Offset (O + 1) * Page_Size) := Page;
                end loop;
 
+               --  A process saved before version 19 has no member sets,
+               --  so restore builds them from the tree's table, and its
+               --  clients can bind it (ADR 0075, section 2; #2023).
+
+               if Table_Version < 19 and then Member_Pages = 0 then
+                  declare
+                     Declared : Natural;
+                  begin
+                     Build_Member_Page
+                       (Storage_Offset (1 + Cap_Pages + Open_Pages)
+                        * Page_Size,
+                        Declared);
+                     if Declared > 0 then
+                        Process_Item.Member_Page_Count := 1;
+                        Built_Pages := 1;
+                        Built_Sets := Built_Sets + Declared;
+                        Built_Processes := Built_Processes + 1;
+                     end if;
+                  end;
+               end if;
+
                --  The kernel takes the process's age at the checkpoint,
                --  as zero minus Created_Tick (Restore_Process). Version
                --  16, of 0.5, saved the age itself (#1951).
@@ -808,7 +960,8 @@ package body Restore.Checkpoints is
                   Rose.System_Calls.Send_Object_Id (Params, Next_Object_Id);
                   Rose.System_Calls.Send_Buffer
                     (Params,
-                     Storage_Count (1 + Cap_Pages + Extra_Pages) * Page_Size,
+                     Storage_Count (1 + Cap_Pages + Extra_Pages
+                                    + Built_Pages) * Page_Size,
                      Process_Pages'Address, False);
                   Rose.System_Calls.Receive_Caps (Params, 4);
                   Rose.System_Calls.Receive_Words (Params, 2);
@@ -837,6 +990,16 @@ package body Restore.Checkpoints is
             end;
          end loop;
       end;
+
+      if Built_Processes > 0 then
+         Rose.Console_IO.Put ("restore: built ");
+         Rose.Console_IO.Put (Built_Sets);
+         Rose.Console_IO.Put (" member sets for ");
+         Rose.Console_IO.Put (Built_Processes);
+         Rose.Console_IO.Put (" processes saved by kernel table version ");
+         Rose.Console_IO.Put (Natural (Table_Version));
+         Rose.Console_IO.New_Line;
+      end if;
 
       --  The memory server's processes and their segments.
 

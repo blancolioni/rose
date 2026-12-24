@@ -340,7 +340,9 @@ A method whose capability is null fails with \code{Invalid\_Operation} when it's
 The IDL marks no method as required: a client that can't work without one asks.
 \item \textbf{The members table.}
 \code{idle -{}-member-table} writes \code{Rose.Interfaces.Member\_Table}, every interface in \code{interfaces/} with its members' endpoint ids, ordered by interface id.
-The build generates it with the kernel target's packages, for \code{restore} to declare the members of servers built before members were declared (\issue{2023}).
+The build generates it with the kernel target's packages.
+When \code{restore} loads a checkpoint written before kernel table version 19, which has no member sets, it builds each process's sets from the table: an interface the process registered gets the members the table lists that the process also registered (\issue{2023}).
+So a server that an update doesn't replace can be bound like a new one; only interfaces outside the tree can't be.
 \end{itemize}
 
 \subsubsection{Invoking an interface capability}

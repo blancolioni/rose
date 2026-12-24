@@ -70,7 +70,8 @@ RESTORE_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-common-resource-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-region_access-client.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-storage_checkpoint.o \
-	$(BUILDDIR)/rose-interfaces-checkpoints-storage_checkpoint-client.o
+	$(BUILDDIR)/rose-interfaces-checkpoints-storage_checkpoint-client.o \
+	$(BUILDDIR)/rose-interfaces-member_table.o
 
 COMMON_OBJECTS= \
 	$(BUILDDIR)/ada_rts.o \
