@@ -25,6 +25,14 @@ package body Exec.Library is
 
    subtype Installed_Program_Name is String (1 .. Max_Name_Length);
 
+   type Bank_Access is
+     access Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+   type Dependent_Access is
+     access Rose.Interfaces.Storage.Dependent.Client.Dependent_Client;
+   type Region_Access is
+     access all Rose.Interfaces.Storage.Region.Client.Region_Client;
+   --  The clients are limited, so a vector holds them by reference.
+
    type Installed_Program_Record is
       record
          Caps            : Rose.Capabilities.Capability_Array
@@ -57,6 +65,21 @@ package body Exec.Library is
          Freed           : Boolean := False;
          --  It was retired, and no process runs it: its pages have been
          --  given back, and may hold another program's image (#875).
+         Banked          : Boolean := False;
+         --  Update_In_Bank installed it: its pages are in Own_Region,
+         --  which was reserved from a bank that its caller gave, and
+         --  ELF_Base and ELF_Bound are pages of that region (#2076).
+         Own_Region      : Region_Access;
+         --  That region, with Get, Put, Release and Create_Subregion.
+         Bank            : Bank_Access;
+         --  The bank, with Add_Dependent and Get_Usage, to register the
+         --  program again after a restore.
+         Registration    : Dependent_Access;
+         --  The program's registration with the bank, or null if there
+         --  is none.
+         Bank_Gone       : Boolean := False;
+         --  The bank has been destroyed, which released Own_Region even
+         --  while processes mapped it, so the program was retired.
       end record;
 
    package Program_Vectors is
@@ -79,7 +102,8 @@ package body Exec.Library is
    is (Installed_Programs.Reference (Positive (Id)));
    --  Program Id, which Is_Installed.
 
-   Region         : Rose.Interfaces.Storage.Region.Client.Region_Client;
+   Region         : aliased Rose.Interfaces.Storage.Region.Client
+                      .Region_Client;
    --  Where the images are kept.
    Page_Base,
    Page_Bound         : Rose.Objects.Object_Id := 0;
@@ -98,12 +122,9 @@ package body Exec.Library is
    --  The ranges below Next_Page that freed images held (#875), in
    --  order, none empty, and none touching another or Next_Page.
 
-   type Bank_Access is
-     access Rose.Interfaces.Storage.Bank.Client.Bank_Client;
-   type Dependent_Access is
-     access Rose.Interfaces.Storage.Dependent.Client.Dependent_Client;
-   --  The clients are limited, so a vector holds them by reference.
-
+   procedure Free_Region is
+     new Ada.Unchecked_Deallocation
+       (Rose.Interfaces.Storage.Region.Client.Region_Client, Region_Access);
    procedure Free_Bank is
      new Ada.Unchecked_Deallocation
        (Rose.Interfaces.Storage.Bank.Client.Bank_Client, Bank_Access);
@@ -133,6 +154,58 @@ package body Exec.Library is
    function Register (Process : in out Process_Record) return Boolean;
    --  Register Process with its bank. False if the store refuses,
    --  because the bank has been destroyed, or it has no room.
+
+   function Add_Registration
+     (Bank         : in out Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+      Registration : out Dependent_Access)
+      return Boolean;
+   --  Register an object with Bank, and make Registration a client of
+   --  the registration with Release and Destroyed. False, with a null
+   --  Registration, if the store refuses.
+
+   procedure Forget_Registration (Registration : in out Dependent_Access);
+   --  Delete the caps of Registration, without ending it.
+
+   procedure End_Registration (Registration : in out Dependent_Access);
+   --  End Registration, if the store still knows it, and delete its
+   --  caps.
+
+   function Bank_In_Use
+     (Bank : in out Rose.Interfaces.Storage.Bank.Client.Bank_Client)
+      return Boolean;
+   --  True if Bank still has something reserved from it.
+
+   procedure Close_Program_Bank
+     (Item : in out Installed_Program_Record);
+   --  End Item's registration with its bank, and delete the caps of the
+   --  bank.
+
+   procedure Bank_Destroyed (Id : Rose.Objects.Capability_Identifier);
+   --  The bank that program Id's pages were reserved from has been
+   --  destroyed: retire the program, and forget its region, which the
+   --  store has released.
+
+   function Pages_Of
+     (Item : Installed_Program_Record)
+      return Region_Access;
+   --  The region that holds Item's pages: its own, or exec's.
+
+   function Reserve_From_Bank
+     (Reserve : Rose.Capabilities.Capability;
+      Pages   : Rose.Objects.Object_Id)
+      return Rose.Capabilities.Capability;
+   --  A region of Pages pages, reserved with Reserve, a bank's
+   --  Reserve_Storage, or the null cap if the bank won't give them.
+
+   procedure Move_To_Bank
+     (Item    : in out Installed_Program_Record;
+      Bank    : Rose.Capabilities.Capability;
+      Success : out Boolean);
+   --  Item's pages have been written to exec's region: copy them to a
+   --  region reserved from Bank, give back exec's pages, and register
+   --  Item with Bank. Success is False, and exec's pages are given back
+   --  all the same, if Bank won't give the pages or take the
+   --  registration.
 
    function Bank_In_Use (Process : in out Process_Record) return Boolean;
    --  True if Process's bank still has something reserved from it. A
@@ -192,6 +265,11 @@ package body Exec.Library is
      (Id : Rose.Objects.Capability_Identifier)
       return String;
    --  The name program Id was installed with.
+
+   function Program_Name_Of
+     (Item : Installed_Program_Record)
+      return String;
+   --  The name Item was installed with.
 
    subtype Page_Buffer is Storage_Array (1 .. Rose.Limits.Page_Size);
 
@@ -350,11 +428,83 @@ package body Exec.Library is
       end if;
    end Add_Process;
 
+   ----------------------
+   -- Add_Registration --
+   ----------------------
+
+   function Add_Registration
+     (Bank         : in out Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+      Registration : out Dependent_Access)
+      return Boolean
+   is
+      use type Rose.Capabilities.Capability;
+   begin
+      Registration := null;
+      declare
+         Dependent : Rose.Interfaces.Storage.Dependent.Dependent_Object'Class
+           := Bank.Add_Dependent (Signal_Cap);
+         Cap       : constant Rose.Capabilities.Capability :=
+           Dependent.Dependent_Cap;
+         use Rose.Interfaces.Storage.Dependent;
+         Release   : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         Destroyed : Rose.Capabilities.Capability;
+      begin
+         if Cap = Rose.Capabilities.Null_Capability then
+            return False;
+         end if;
+         begin
+            Release := Operation_Cap (Cap, Release_Index);
+            Destroyed := Operation_Cap (Cap, Destroyed_Index);
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               Rose.System_Calls.Delete_Cap (Release);
+               Rose.System_Calls.Delete_Cap (Cap);
+               return False;
+         end;
+         Rose.System_Calls.Delete_Cap (Cap);
+         Registration := new Client.Dependent_Client;
+         Client.Open_Cap_Set (Registration.all, Release, Destroyed);
+      end;
+      return True;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return False;
+   end Add_Registration;
+
+   --------------------
+   -- Bank_Destroyed --
+   --------------------
+
+   procedure Bank_Destroyed (Id : Rose.Objects.Capability_Identifier) is
+      Item : Installed_Program_Record renames Program (Id);
+   begin
+      Item.Bank_Gone := True;
+      Item.Retired := True;
+      Rose.Interfaces.Storage.Region.Client.Forget (Item.Own_Region.all);
+      Free_Region (Item.Own_Region);
+      Close_Program_Bank (Item);
+      Invalidate_Cache;
+      Exec.Output.Put_Line
+        ("exec: the bank of " & Program_Name (Id)
+         & " was destroyed, so it is retired");
+   end Bank_Destroyed;
+
    -----------------
    -- Bank_In_Use --
    -----------------
 
    function Bank_In_Use (Process : in out Process_Record) return Boolean is
+     (Bank_In_Use (Process.Bank.all));
+
+   -----------------
+   -- Bank_In_Use --
+   -----------------
+
+   function Bank_In_Use
+     (Bank : in out Rose.Interfaces.Storage.Bank.Client.Bank_Client)
+      return Boolean
+   is
       use type Rose.Words.Word;
       use type Rose.Words.Word_64;
       Pages        : Rose.Words.Word_64;
@@ -362,7 +512,7 @@ package body Exec.Library is
       Page_Limit   : Rose.Words.Word_64;
       Region_Limit : Rose.Words.Word;
    begin
-      Process.Bank.Get_Usage (Pages, Regions, Page_Limit, Region_Limit);
+      Bank.Get_Usage (Pages, Regions, Page_Limit, Region_Limit);
       return Pages /= 0 or else Regions /= 0;
    exception
       when Rose.Interfaces.Objects.Invocation_Error =>
@@ -404,6 +554,33 @@ package body Exec.Library is
       end return;
    end Bank_Operations;
 
+   ----------------
+   -- Check_Bank --
+   ----------------
+
+   procedure Check_Bank (Id : Rose.Objects.Capability_Identifier) is
+      Gone : Boolean := False;
+   begin
+      if not Is_Installed (Id)
+        or else not Program (Id).Banked
+        or else Program (Id).Bank_Gone
+        or else Program (Id).Freed
+        or else Program (Id).Registration = null
+      then
+         return;
+      end if;
+
+      begin
+         Gone := Program (Id).Registration.Destroyed;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Gone := not Bank_In_Use (Program (Id).Bank.all);
+      end;
+      if Gone then
+         Bank_Destroyed (Id);
+      end if;
+   end Check_Bank;
+
    ---------------------------
    -- Check_Metadata_Length --
    ---------------------------
@@ -440,6 +617,14 @@ package body Exec.Library is
             Forget (Index);
          end if;
       end loop;
+
+      --  A program in a bank that has gone is retired, whatever runs it:
+      --  its pages went with the bank (ADR 0014, section 3).
+
+      for Index in 1 .. Installed_Programs.Last_Index loop
+         Check_Bank (Rose.Objects.Capability_Identifier (Index));
+      end loop;
+
       Free_Unused;
    end Check_Processes;
 
@@ -455,6 +640,21 @@ package body Exec.Library is
       end if;
    end Close_Bank;
 
+   ------------------------
+   -- Close_Program_Bank --
+   ------------------------
+
+   procedure Close_Program_Bank
+     (Item : in out Installed_Program_Record)
+   is
+   begin
+      End_Registration (Item.Registration);
+      if Item.Bank /= null then
+         Rose.Interfaces.Storage.Bank.Client.Close (Item.Bank.all);
+         Free_Bank (Item.Bank);
+      end if;
+   end Close_Program_Bank;
+
    -----------------
    -- Delete_Caps --
    -----------------
@@ -468,6 +668,26 @@ package body Exec.Library is
          end if;
       end loop;
    end Delete_Caps;
+
+   ----------------------
+   -- End_Registration --
+   ----------------------
+
+   --  Release ends the registration, which the store keeps until then;
+   --  it fails if the store no longer knows it.
+
+   procedure End_Registration (Registration : in out Dependent_Access) is
+   begin
+      if Registration /= null then
+         begin
+            Registration.Release;
+         exception
+            when Rose.Interfaces.Objects.Invocation_Error =>
+               null;
+         end;
+      end if;
+      Forget_Registration (Registration);
+   end End_Registration;
 
    -------------------
    -- Find_Metadata --
@@ -607,19 +827,7 @@ package body Exec.Library is
       declare
          Process : Process_Record renames Processes (Index);
       begin
-
-         --  Release ends the registration, which the store keeps until
-         --  then; it fails if the store no longer knows it.
-
-         if Process.Dependent /= null then
-            begin
-               Process.Dependent.Release;
-            exception
-               when Rose.Interfaces.Objects.Invocation_Error =>
-                  null;
-            end;
-         end if;
-         Forget_Registration (Process);
+         End_Registration (Process.Dependent);
          Close_Bank (Process);
       end;
       Processes.Delete (Index);
@@ -631,10 +839,18 @@ package body Exec.Library is
 
    procedure Forget_Registration (Process : in out Process_Record) is
    begin
-      if Process.Dependent /= null then
-         Rose.Interfaces.Storage.Dependent.Client.Forget
-           (Process.Dependent.all);
-         Free_Dependent (Process.Dependent);
+      Forget_Registration (Process.Dependent);
+   end Forget_Registration;
+
+   -------------------------
+   -- Forget_Registration --
+   -------------------------
+
+   procedure Forget_Registration (Registration : in out Dependent_Access) is
+   begin
+      if Registration /= null then
+         Rose.Interfaces.Storage.Dependent.Client.Forget (Registration.all);
+         Free_Dependent (Registration);
       end if;
    end Forget_Registration;
 
@@ -674,10 +890,28 @@ package body Exec.Library is
       Delete_Caps (Item.Caps);
       Item.Caps := (others => Rose.Capabilities.Null_Capability);
       Item.Cap_Count := 0;
+      Item.Freed := True;
+
+      --  A program in a bank gives its region back to the bank, unless
+      --  the bank has gone, and taken the region with it (#2076).
+
+      if Item.Banked then
+         if not Item.Bank_Gone then
+            Rose.Interfaces.Storage.Region.Client.Close
+              (Item.Own_Region.all);
+            Free_Region (Item.Own_Region);
+            Close_Program_Bank (Item);
+         end if;
+         Invalidate_Cache;
+         Exec.Output.Put_Line
+           ("exec: freed "
+            & Image (Natural (Item.ELF_Bound - Item.ELF_Base))
+            & " pages of " & Program_Name (Id) & " from its bank");
+         return;
+      end if;
 
       Zero_Pages (Item.ELF_Base, Item.ELF_Bound);
       Add_Free_Range (Item.ELF_Base, Item.ELF_Bound);
-      Item.Freed := True;
 
       --  The pages in use, for the update test (#875): the range up to
       --  Next_Page, less the free ranges below it.
@@ -826,8 +1060,9 @@ package body Exec.Library is
    begin
       if Item.Image = Rose.Capabilities.Null_Capability then
          declare
+            Pages : constant Region_Access := Pages_Of (Item);
             Image : Rose.Interfaces.Storage.Region.Region_Object'Class :=
-              Region.Create_Subregion (Item.ELF_Base, Item.ELF_Bound, 5);
+              Pages.Create_Subregion (Item.ELF_Base, Item.ELF_Bound, 5);
          begin
             Item.Image := Image.Region_Cap;
             Item.Image_Access := Image.Region_Access_Cap;
@@ -900,6 +1135,114 @@ package body Exec.Library is
       return Boolean
    is (Is_Installed (Id) and then Program (Id).Retired);
 
+   ------------------
+   -- Move_To_Bank --
+   ------------------
+
+   procedure Move_To_Bank
+     (Item    : in out Installed_Program_Record;
+      Bank    : Rose.Capabilities.Capability;
+      Success : out Boolean)
+   is
+      use type Rose.Capabilities.Capability;
+      use type Rose.Objects.Object_Id;
+      use Rose.Interfaces.Storage.Region.Client;
+      Count       : constant Rose.Objects.Object_Id :=
+        Item.ELF_Bound - Item.ELF_Base;
+      Reserve     : Rose.Capabilities.Capability :=
+        Rose.Capabilities.Null_Capability;
+      Region_Cap  : Rose.Capabilities.Capability;
+      Full        : Region_Client;
+      Base, Bound : Rose.Objects.Object_Id;
+      Page        : Page_Buffer;
+      Copied      : Boolean := True;
+   begin
+      Success := False;
+
+      begin
+         Reserve :=
+           Operation_Cap
+             (Bank, Rose.Interfaces.Storage.Bank.Reserve_Storage_Index);
+         Item.Bank :=
+           new Rose.Interfaces.Storage.Bank.Client.Bank_Client'
+             (Bank_Operations (Bank));
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end;
+
+      Region_Cap :=
+        (if Reserve = Rose.Capabilities.Null_Capability
+         then Rose.Capabilities.Null_Capability
+         else Reserve_From_Bank (Reserve, Count));
+      if Reserve /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Reserve);
+      end if;
+
+      if Region_Cap /= Rose.Capabilities.Null_Capability then
+         Open (Full, Region_Cap);
+         Full.Get_Range (Base, Bound);
+
+         --  Exec keeps the operations it uses: restore reads a limited
+         --  number of a process's caps (#1573).
+
+         Item.Own_Region := new Region_Client;
+         Open_Cap_Set
+           (Client           => Item.Own_Region.all,
+            Get_Range        => Rose.Capabilities.Null_Capability,
+            Get              => Get_Get_Cap (Full),
+            Put              => Get_Put_Cap (Full),
+            Read             => Rose.Capabilities.Null_Capability,
+            Release          => Get_Release_Cap (Full),
+            Create_Subregion => Get_Create_Subregion_Cap (Full));
+         Rose.System_Calls.Delete_Cap (Get_Get_Range_Cap (Full));
+         Rose.System_Calls.Delete_Cap (Get_Read_Cap (Full));
+         Rose.System_Calls.Delete_Cap (Region_Cap);
+
+         if Bound - Base < Count then
+            Copied := False;
+         else
+            for Index in 0 .. Count - 1 loop
+               Region.Get (Item.ELF_Base + Index, Page);
+               begin
+                  Item.Own_Region.Put (Base + Index, Page);
+               exception
+                  when Rose.Interfaces.Objects.Invocation_Error =>
+                     Copied := False;
+               end;
+               exit when not Copied;
+            end loop;
+         end if;
+
+         Success := Copied
+           and then Item.Bank /= null
+           and then Add_Registration (Item.Bank.all, Item.Registration);
+         if not Success then
+            Close (Item.Own_Region.all);
+            Free_Region (Item.Own_Region);
+         end if;
+      end if;
+
+      --  The pages in exec's region are given back either way.
+
+      Zero_Pages (Item.ELF_Base, Item.ELF_Bound);
+      Add_Free_Range (Item.ELF_Base, Item.ELF_Bound);
+      Invalidate_Cache;
+
+      if Success then
+         Item.Banked := True;
+         Item.ELF_Base := Base;
+         Item.ELF_Bound := Base + Count;
+      else
+         if Item.Bank /= null then
+            Rose.Interfaces.Storage.Bank.Client.Close (Item.Bank.all);
+            Free_Bank (Item.Bank);
+         end if;
+         Exec.Output.Put_Line
+           ("exec: no space in the bank for " & Program_Name_Of (Item));
+      end if;
+   end Move_To_Bank;
+
    ------------
    -- Newest --
    ------------
@@ -961,6 +1304,15 @@ package body Exec.Library is
       return Result;
    end Padded;
 
+   --------------
+   -- Pages_Of --
+   --------------
+
+   function Pages_Of
+     (Item : Installed_Program_Record)
+      return Region_Access
+   is (if Item.Banked then Item.Own_Region else Region'Access);
+
    ---------
    -- Pin --
    ---------
@@ -990,6 +1342,23 @@ package body Exec.Library is
       return Name (1 .. Last);
    end Program_Name;
 
+   ---------------------
+   -- Program_Name_Of --
+   ---------------------
+
+   function Program_Name_Of
+     (Item : Installed_Program_Record)
+      return String
+   is
+      Last : Natural := 0;
+   begin
+      for Index in Item.Name'Range loop
+         exit when Item.Name (Index) = ' ';
+         Last := Index;
+      end loop;
+      return Item.Name (Item.Name'First .. Last);
+   end Program_Name_Of;
+
    ----------------
    -- Read_Image --
    ----------------
@@ -1006,6 +1375,7 @@ package body Exec.Library is
         Storage_Count (Program.ELF_Bound - Program.ELF_Base) * Page_Size;
    begin
       Valid := not Program.Freed
+        and then not Program.Bank_Gone
         and then Offset <= Image_Size
         and then Data'Length <= Image_Size - Offset;
       if not Valid then
@@ -1030,7 +1400,7 @@ package body Exec.Library is
                Cached := Next_Entry;
                Next_Entry := (if Next_Entry = Cache'Last then Cache'First
                               else Next_Entry + 1);
-               Region.Get (Page, Cache (Cached).Data);
+               Pages_Of (Program).Get (Page, Cache (Cached).Data);
                Cache (Cached).Valid := True;
                Cache (Cached).Page := Page;
             end if;
@@ -1045,39 +1415,7 @@ package body Exec.Library is
    --------------
 
    function Register (Process : in out Process_Record) return Boolean is
-      use type Rose.Capabilities.Capability;
-   begin
-      declare
-         Dependent : Rose.Interfaces.Storage.Dependent.Dependent_Object'Class
-           := Process.Bank.Add_Dependent (Signal_Cap);
-         Cap       : constant Rose.Capabilities.Capability :=
-           Dependent.Dependent_Cap;
-         use Rose.Interfaces.Storage.Dependent;
-         Release   : Rose.Capabilities.Capability :=
-           Rose.Capabilities.Null_Capability;
-         Destroyed : Rose.Capabilities.Capability;
-      begin
-         if Cap = Rose.Capabilities.Null_Capability then
-            return False;
-         end if;
-         begin
-            Release := Operation_Cap (Cap, Release_Index);
-            Destroyed := Operation_Cap (Cap, Destroyed_Index);
-         exception
-            when Rose.Interfaces.Objects.Invocation_Error =>
-               Rose.System_Calls.Delete_Cap (Release);
-               Rose.System_Calls.Delete_Cap (Cap);
-               return False;
-         end;
-         Rose.System_Calls.Delete_Cap (Cap);
-         Process.Dependent := new Client.Dependent_Client;
-         Client.Open_Cap_Set (Process.Dependent.all, Release, Destroyed);
-      end;
-      return True;
-   exception
-      when Rose.Interfaces.Objects.Invocation_Error =>
-         return False;
-   end Register;
+     (Add_Registration (Process.Bank.all, Process.Dependent));
 
    --------------------
    -- Register_Again --
@@ -1117,6 +1455,37 @@ package body Exec.Library is
             end if;
          end;
       end loop;
+
+      --  A program in a bank that is still in use, but can't be
+      --  registered with, is in a full store: it stays, though exec
+      --  can't tell if its bank goes. One with nothing in its bank has
+      --  lost its pages with the bank (#2076).
+
+      for Index in 1 .. Installed_Programs.Last_Index loop
+         declare
+            Id : constant Rose.Objects.Capability_Identifier :=
+              Rose.Objects.Capability_Identifier (Index);
+         begin
+            if Program (Id).Banked
+              and then not Program (Id).Bank_Gone
+              and then not Program (Id).Freed
+            then
+               Forget_Registration (Program (Id).Registration);
+               if not Add_Registration
+                 (Program (Id).Bank.all, Program (Id).Registration)
+               then
+                  if Bank_In_Use (Program (Id).Bank.all) then
+                     Exec.Output.Put_Line
+                       ("exec: can't follow the bank of "
+                        & Program_Name (Id));
+                  else
+                     Bank_Destroyed (Id);
+                  end if;
+               end if;
+            end if;
+         end;
+      end loop;
+
       Free_Unused;
    end Register_Again;
 
@@ -1139,6 +1508,31 @@ package body Exec.Library is
       end if;
       return 0;
    end Replaced;
+
+   -----------------------
+   -- Reserve_From_Bank --
+   -----------------------
+
+   function Reserve_From_Bank
+     (Reserve : Rose.Capabilities.Capability;
+      Pages   : Rose.Objects.Object_Id)
+      return Rose.Capabilities.Capability
+   is
+      use type Rose.Words.Word_64;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Reserve);
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word_64 (Pages) * Rose.Limits.Page_Size);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Rose.Invocation.Sent_Cap (Params, 0);
+   end Reserve_From_Bank;
 
    ------------
    -- Retire --
@@ -1217,7 +1611,22 @@ package body Exec.Library is
       Caps      : Rose.Capabilities.Capability_Array;
       Changed   : out Boolean)
       return Rose.Objects.Capability_Identifier
+   is (Update_In_Bank
+         (ELF_Image, Name, Caps, Rose.Capabilities.Null_Capability, Changed));
+
+   --------------------
+   -- Update_In_Bank --
+   --------------------
+
+   function Update_In_Bank
+     (ELF_Image : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class;
+      Name      : String;
+      Caps      : Rose.Capabilities.Capability_Array;
+      Bank      : Rose.Capabilities.Capability;
+      Changed   : out Boolean)
+      return Rose.Objects.Capability_Identifier
    is
+      use type Rose.Capabilities.Capability;
       Old     : Natural := 0;
       Item    : Installed_Program_Record;
       Same    : Boolean;
@@ -1253,6 +1662,17 @@ package body Exec.Library is
          return Rose.Objects.Capability_Identifier (Old);
       end if;
 
+      --  A program for a bank was written to exec's region, since its
+      --  size wasn't known until then, and now moves (#2076).
+
+      if Bank /= Rose.Capabilities.Null_Capability then
+         Move_To_Bank (Item, Bank, Success);
+         if not Success then
+            Delete_Caps (Caps);
+            return 0;
+         end if;
+      end if;
+
       --  Given no install caps, the new version takes the installed
       --  version's, such as a driver's device caps, which the update boot
       --  can't grant again (#1094, #1742). They move: the retired version's
@@ -1284,7 +1704,7 @@ package body Exec.Library is
 
       return Rose.Objects.Capability_Identifier
         (Installed_Programs.Last_Index);
-   end Update;
+   end Update_In_Bank;
 
    -----------------
    -- Write_Image --
@@ -1311,6 +1731,10 @@ package body Exec.Library is
       Old_Bound  : Rose.Objects.Object_Id := 0;
       Page_Index : Rose.Objects.Object_Id := 0;
       --  The number of the image's pages read so far.
+      Old_Pages  : constant Region_Access :=
+        (if Old = 0 then Region'Access
+         else Pages_Of (Installed_Programs (Old)));
+      --  The region that holds Old's pages.
       Matching   : Boolean;
       --  Every page read so far is the same as Old's page at that index,
       --  and none has been written: the new image's first Page_Index
@@ -1352,7 +1776,7 @@ package body Exec.Library is
       is
       begin
          for Index in 1 .. Count loop
-            Region.Get (Old_Base + Index - 1, Old_Page);
+            Old_Pages.Get (Old_Base + Index - 1, Old_Page);
             if not Put_Page (Old_Page) then
                return False;
             end if;
@@ -1507,7 +1931,7 @@ package body Exec.Library is
 
          if Matching then
             if Old_Base + Page_Index < Old_Bound then
-               Region.Get (Old_Base + Page_Index, Old_Page);
+               Old_Pages.Get (Old_Base + Page_Index, Old_Page);
                Matching := Old_Page = Buffer;
             else
                Matching := False;

@@ -2,6 +2,7 @@ with Ada.Streams;
 with Ada.Text_IO;
 with System.Storage_Elements;
 
+with Rose.Words;
 with Rose.Capabilities;
 with Rose.Invocation;
 with Rose.Limits;
@@ -1891,6 +1892,10 @@ package body Tests.Replacement is
             Before      : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
               User.New_Session;
             --  A session that is open across the handover.
+            Packages    : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+              User.Packages_Bank;
+            --  The user's packages bank, which the new version is handed
+            --  (#2076).
             Replacement : Rose.Interfaces.Processes.Replacement
               .Replacement_Object'Class :=
                 Replacer.Replace_Process (Control);
@@ -1975,6 +1980,15 @@ package body Tests.Replacement is
                          Inner.Bank_Cap /= Null_Cap);
                   Inner.Destroy;
                   After.Destroy;
+               end;
+
+               declare
+                  use type Rose.Words.Word;
+                  Packages_After : Rose.Interfaces.Storage.Bank
+                    .Bank_Object'Class := User.Packages_Bank;
+               begin
+                  Check ("the packages bank is not the old version's",
+                         Packages_After.Index = Packages.Index);
                end;
 
                Before.Destroy;

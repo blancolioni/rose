@@ -6,7 +6,6 @@ with Rose.Invocation;
 with Rose.Launch_Calls;
 with Rose.Launch_Manifests;
 with Rose.System_Calls;
-with Rose.Words;
 
 with Rose.Init_Capabilities;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
@@ -652,6 +651,160 @@ package body Init.Self_Tests is
 
       return Passed;
    end DMA_Test;
+
+   --------------------
+   -- Exec_Bank_Test --
+   --------------------
+
+   function Exec_Bank_Test
+     (Update_In_Bank_Cap : Rose.Capabilities.Capability;
+      Binary_Stream      : Rose.Capabilities.Capability;
+      Binary_Length      : Rose.Words.Word;
+      Step               : Rose.Words.Word;
+      Standard_Output    : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      use type Rose.Words.Word_64;
+      use Rose.Interfaces.Storage.Bank.Client;
+      Name           : String renames Bank_Test_Name;
+      Image_Pages    : constant Rose.Words.Word_64 :=
+        Rose.Words.Word_64
+          ((Binary_Length + Rose.Limits.Page_Size - 1)
+           / Rose.Limits.Page_Size);
+      Packages       : Bank_Client;
+      Packages_Cap   : Rose.Capabilities.Capability;
+      Process_Bank   : Bank_Client;
+      Process_Cap    : Rose.Capabilities.Capability;
+      Launch         : Rose.Capabilities.Capability;
+      Launcher       : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint       : Rose.Capabilities.Capability;
+      Before_Pages   : Rose.Words.Word_64;
+      Pages          : Rose.Words.Word_64;
+      Before_Regions : Rose.Words.Word;
+      Regions        : Rose.Words.Word;
+      Page_Limit     : Rose.Words.Word_64;
+      Region_Limit   : Rose.Words.Word;
+      Passed         : Boolean := True;
+
+      procedure Fail (Message : String);
+      --  Report that the check Message failed.
+
+      ----------
+      -- Fail --
+      ----------
+
+      procedure Fail (Message : String) is
+      begin
+         Init.Calls.Send_String
+           (Standard_Output,
+            "init: exec bank test: FAIL: " & Message & NL);
+         Passed := False;
+      end Fail;
+
+   begin
+      if Update_In_Bank_Cap = Rose.Capabilities.Null_Capability then
+         Fail ("no Update_In_Bank cap");
+         return False;
+      elsif Binary_Stream = Rose.Capabilities.Null_Capability then
+         Fail ("nothing from restore");
+         return False;
+      end if;
+
+      --  A bank that won't give the pages gets no program.
+
+      if Step = 1 then
+         Packages_Cap := Init.Grants.Bank (Pages => 1, Regions => 16);
+         if Packages_Cap = Rose.Capabilities.Null_Capability then
+            Fail ("no small test bank");
+            return False;
+         end if;
+         Open (Packages, Packages_Cap);
+         Launch :=
+           Init.Installer.Update_Executable_In_Bank
+             (Update_In_Bank_Cap, Binary_Stream, Name, Packages_Cap);
+         if Launch /= Rose.Capabilities.Null_Capability then
+            Fail ("a bank of one page took the program");
+         end if;
+         Destroy (Packages);
+         return Passed;
+      end if;
+
+      Packages_Cap := Init.Grants.Bank (Pages => 4096, Regions => 16);
+      Process_Cap := Init.Grants.Bank (Pages => 4096, Regions => 64);
+      if Packages_Cap = Rose.Capabilities.Null_Capability
+        or else Process_Cap = Rose.Capabilities.Null_Capability
+      then
+         Fail ("no test bank");
+         return False;
+      end if;
+      Open (Packages, Packages_Cap);
+      Open (Process_Bank, Process_Cap);
+
+      Get_Usage
+        (Packages, Before_Pages, Before_Regions, Page_Limit, Region_Limit);
+
+      Launch :=
+        Init.Installer.Update_Executable_In_Bank
+          (Update_In_Bank_Cap, Binary_Stream, Name, Packages_Cap);
+      if Launch = Rose.Capabilities.Null_Capability then
+         Fail ("the install failed");
+         Destroy (Packages);
+         Destroy (Process_Bank);
+         return False;
+      end if;
+
+      Get_Usage (Packages, Pages, Regions, Page_Limit, Region_Limit);
+      --  The store charges a bank for each page that holds data, and a
+      --  page of zeroes takes no space (ADR 0038, section 2), so an
+      --  image with pages of zeroes is charged less than its size.
+
+      if Regions /= Before_Regions + 1 then
+         Fail ("the bank was not charged one region");
+      elsif Pages = Before_Pages then
+         Fail ("the bank was charged no pages");
+      elsif Pages > Before_Pages + Image_Pages then
+         Fail ("the bank was charged more pages than the image has");
+      else
+         Init.Calls.Send_String
+           (Standard_Output,
+            "init: exec bank test: the image is charged to the bank"
+            & NL);
+      end if;
+
+      --  The command waits for its launch call, which never comes, so it
+      --  runs until its own bank is destroyed.
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Process_Cap);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Fail ("the launch failed");
+      end if;
+
+      --  The bank goes while the command runs: exec retires the program.
+
+      Destroy (Packages);
+      Init.Calls.Send_String
+        (Standard_Output,
+         "init: exec bank test: bank destroyed while running" & NL);
+
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Process_Cap);
+      if Endpoint /= Rose.Capabilities.Null_Capability
+        and then not Rose.Interfaces.Processes.Launch.Client.Has_Error
+      then
+         Fail ("a launch after the bank went worked");
+      end if;
+
+      --  Ending the command leaves nothing running the program, so exec
+      --  frees it.
+
+      Destroy (Process_Bank);
+      return Passed;
+   end Exec_Bank_Test;
 
    --------------------
    -- Exec_Copy_Test --

@@ -20,9 +20,13 @@ package body User_Server is
    --
    --  The caps it holds, Home, Bank, First_Process and Cap_Set_Service,
    --  are its
-   --  command's arguments, which Rose.Replacement hands over (#901), so
-   --  it names none of its own. An old version without First_Process
-   --  (#525) hands over none, and the new one has the null cap.
+   --  command's arguments, which Rose.Replacement hands over (#901). An
+   --  old version without First_Process (#525) hands over none, and the
+   --  new one has the null cap. The one cap that it names is the user's
+   --  packages bank, "Packages_Bank", once Packages_Bank has made it
+   --  (#2076). An old version without it hands over none, and the new
+   --  one makes it when it is first asked for, so the format is the
+   --  same.
 
    --  One object serves User, and Named as its ancestor. Its state is the
    --  package's, so that a checkpoint holds it with the process's memory.
@@ -64,6 +68,13 @@ package body User_Server is
      (Item : in out User_Object)
       return Rose.Words.Word_64;
 
+   overriding function Packages_Bank
+     (Item : in out User_Object)
+      return Bank_Class;
+
+   Packages_Bank_Name : constant String := "Packages_Bank";
+   --  The name the packages bank is handed over under.
+
    Context    : aliased Rose.Server.Server_Context;
    The_User   : aliased User_Object;
    User_Name  : String (1 .. Max_Name_Length);
@@ -74,6 +85,10 @@ package body User_Server is
      Rose.Capabilities.Null_Capability;
    First_Cap  : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
+   Packages_Cap : Rose.Capabilities.Capability :=
+     Rose.Capabilities.Null_Capability;
+   --  The user's packages bank, a sub-bank of Bank_Cap, or null until
+   --  Packages_Bank first makes it (#2076).
    User_Id    : Rose.Objects.Capability_Identifier := 0;
    --  The identifier that the User object had in the version that this
    --  one took over from, or 0.
@@ -203,6 +218,38 @@ package body User_Server is
       return User_Bank.Observer_Token;
    end Observer_Token;
 
+   -------------------
+   -- Packages_Bank --
+   -------------------
+
+   --  The bank goes only with the user's bank, which also ends the
+   --  user's sessions (ADR 0077, section 3), so it is made once and kept.
+
+   overriding function Packages_Bank
+     (Item : in out User_Object)
+      return Bank_Class
+   is
+      pragma Unreferenced (Item);
+      use type Rose.Capabilities.Capability;
+   begin
+      if Packages_Cap = Rose.Capabilities.Null_Capability then
+         declare
+            User_Bank : Rose.Interfaces.Storage.Bank.Client.Bank_Client :=
+                          Rose.Interfaces.Storage.Bank.Client.From_Cap
+                            (Bank_Cap);
+            Sub_Bank  : constant Bank_Class :=
+                          User_Bank.Create_Sub_Bank (0, 0);
+         begin
+            Packages_Cap := Sub_Bank.Bank_Cap;
+         end;
+         if Packages_Cap = Rose.Capabilities.Null_Capability then
+            raise Rose.Interfaces.Objects.Invocation_Error
+              with "no packages bank";
+         end if;
+      end if;
+      return Rose.Interfaces.Storage.Bank.Client.From_Cap (Packages_Cap);
+   end Packages_Bank;
+
    ----------------
    -- Read_State --
    ----------------
@@ -211,7 +258,6 @@ package body User_Server is
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
       Named  : Rose.Replacement.Named_Caps)
    is
-      pragma Unreferenced (Named);
       Version : Rose.Words.Word_32;
       Length  : Natural;
    begin
@@ -230,6 +276,7 @@ package body User_Server is
          Character'Read (Stream, User_Name (I));
       end loop;
       Name_Last := Length;
+      Packages_Cap := Named.Cap (Packages_Bank_Name);
       Was_Read := True;
    end Read_State;
 
@@ -265,7 +312,7 @@ package body User_Server is
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
       Named  : in out Rose.Replacement.Named_Caps)
    is
-      pragma Unreferenced (Named);
+      use type Rose.Capabilities.Capability;
    begin
       Rose.Words.Word_32'Write (Stream, Format);
       Rose.Objects.Capability_Identifier'Write
@@ -275,6 +322,9 @@ package body User_Server is
       for I in 1 .. Name_Last loop
          Character'Write (Stream, User_Name (I));
       end loop;
+      if Packages_Cap /= Rose.Capabilities.Null_Capability then
+         Named.Add (Packages_Bank_Name, Packages_Cap);
+      end if;
    end Write_State;
 
 end User_Server;

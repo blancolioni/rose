@@ -49,6 +49,17 @@ package Init.Installer is
    --  Retire the program Name with Retire_Cap, exec's Retire (#2075).
    --  True if exec retired it.
 
+   function Update_Executable_In_Bank
+     (Update_In_Bank_Cap : Rose.Capabilities.Capability;
+      Binary_Stream      : Rose.Capabilities.Capability;
+      Name               : String;
+      Bank               : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  Install the program in Binary_Stream as Name, with no install
+   --  caps, with Update_In_Bank_Cap, exec's Update_In_Bank, so that its
+   --  pages are charged to Bank (#2076). The result is its Launch, or
+   --  null if exec refused.
+
    function Update_Executable
      (Update_Cap    : Rose.Capabilities.Capability;
       Binary_Stream : Rose.Capabilities.Capability;

@@ -3,11 +3,12 @@ command Rose.Core.User : Caps.Create_Endpoint, Caps.Cap_Set_Service
        Description => """
           User serves the User interface of one user (ADR 0003): the
           user's name, the user's home directory, a bank for each of
-          the user's sessions, and the program the user starts with
-          (#525). It returns the interface, and then keeps serving it.
+          the user's sessions, a bank for the user's own packages
+          (#2076), and the program the user starts with (#525). It returns the interface, and then keeps serving it.
 
           A new version of the program can take over from a running one
-          (ADR 0032, #831). Its state is the user's name. The caps it
+          (ADR 0032, #831). Its state is the user's name, and the
+          packages bank, once it has made it. The other caps it
           holds are its arguments, Home, Bank and First_Process, and
           Cap_Set_Service,
           the cap set server's Constructor, which the handover passes to

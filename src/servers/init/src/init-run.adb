@@ -197,12 +197,19 @@ package body Init.Run is
                                    Null_Capability;
       --  Exec's Retire, for the test of retiring a program by name
       --  (#2075).
+      Exec_Update_In_Bank_Cap  : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  Exec's Update_In_Bank, for the test of installing a program
+      --  into a bank (#2076).
       Forward_Launch_Cap       : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  For that test, the Launch interface of replaceable_test's first
       --  version, from its install.
       Copy_Test_Failed         : Boolean := False;
       --  Set if a step of the exec copy test failed (#1110).
+      Bank_Test_Failed         : Boolean := False;
+      --  Set if a step of the test of exec's Update_In_Bank failed
+      --  (#2076).
 
       Restored           : Boolean := False;
       --  Set if the restore server restored a checkpoint, in which case
@@ -839,6 +846,9 @@ package body Init.Run is
                        Caps (Rose.Interfaces.Processes.Exec.Update_Index + 1);
                      Exec_Retire_Cap :=
                        Caps (Rose.Interfaces.Processes.Exec.Retire_Index + 1);
+                     Exec_Update_In_Bank_Cap :=
+                       Caps (Rose.Interfaces.Processes.Exec
+                             .Update_In_Bank_Index + 1);
                   end if;
                end;
 
@@ -972,6 +982,27 @@ package body Init.Run is
                   Init.Calls.Send_String
                     (Console_Stream_Cap,
                      "init: exec retire test: PASS" & NL);
+               end if;
+            elsif Params.Data (1) = 89 then
+
+               --  Replaceable_test's image again, for step Data (2), 1
+               --  or 2, of the test of exec's Update_In_Bank (#2076).
+               --  Restore-install releases the reader once this replies.
+
+               if Init.Self_Tests.Exec_Bank_Test
+                 (Update_In_Bank_Cap => Exec_Update_In_Bank_Cap,
+                  Binary_Stream      => Params.Caps (0),
+                  Binary_Length      => Params.Data (0),
+                  Step               => Params.Data (2),
+                  Standard_Output    => Console_Stream_Cap)
+               then
+                  if Params.Data (2) = 2 and then not Bank_Test_Failed then
+                     Init.Calls.Send_String
+                       (Console_Stream_Cap,
+                        "init: exec bank test: PASS" & NL);
+                  end if;
+               else
+                  Bank_Test_Failed := True;
                end if;
             elsif Params.Data (1) = 93 then
 

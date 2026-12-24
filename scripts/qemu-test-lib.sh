@@ -769,6 +769,24 @@ check_install () {
     [ -n "$retired" ] && [ -n "$freed" ] && [ "$freed" -gt "$retired" ] \
         || { echo "FAIL: exec did not free the retired program once its" \
                   "run ended"; exit 1; }
+
+    # Exec installs a program into a bank that its caller gives (#2076).
+    # Init installs one into a bank of one page, which exec refuses, and
+    # one into a bank with room, which it destroys while the program
+    # runs: exec retires the program, and frees it once the run has
+    # ended.
+    grep "exec bank test" "$CONSOLE" | tail -3
+    grep -q "init: exec bank test: PASS" "$CONSOLE" \
+        || { echo "FAIL: init's exec bank test did not pass"; exit 1; }
+    grep -q "^exec: no space in the bank for exec_bank_test" "$CONSOLE" \
+        || { echo "FAIL: exec did not refuse a bank of one page"; exit 1; }
+    gone=$(grep -n "^exec: the bank of exec_bank_test was destroyed" \
+               "$CONSOLE" | head -1 | cut -d: -f1)
+    freed=$(grep -n "^exec: freed [0-9]* pages of exec_bank_test from its" \
+                "$CONSOLE" | head -1 | cut -d: -f1)
+    [ -n "$gone" ] && [ -n "$freed" ] && [ "$freed" -gt "$gone" ] \
+        || { echo "FAIL: exec did not retire the program whose bank went," \
+                  "and free it once its run ended"; exit 1; }
 }
 
 wait_for_install () {

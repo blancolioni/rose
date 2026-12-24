@@ -11,6 +11,7 @@ with Ada.Streams;
 
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Storage.Bank.Client;
+with Rose.Interfaces.Storage.Region;
 with Rose.Interfaces.Processes.Launch;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Users.User.Client;
@@ -161,6 +162,34 @@ package body Tests.Users is
                & Rose.Words.Word'Image (Regions));
             return Fail ("the session's storage was not released");
          end if;
+
+         --  The user's packages bank is one bank, made once, and a
+         --  region reserved from it is charged to the user's bank
+         --  (#2076).
+
+         declare
+            Packages : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                         User.Packages_Bank;
+            Again    : Rose.Interfaces.Storage.Bank.Bank_Object'Class :=
+                         User.Packages_Bank;
+         begin
+            if Packages.Index /= Again.Index then
+               return Fail ("the packages bank is not the same bank");
+            end if;
+
+            declare
+               Region : Rose.Interfaces.Storage.Region.Region_Object'Class :=
+                          Packages.Reserve_Storage (4096);
+            begin
+               User_Bank.Get_Usage
+                 (Pages, Regions, Page_Limit, Region_Limit);
+               if Regions <= Before_Regions then
+                  return Fail
+                    ("the packages bank is not charged to the user's");
+               end if;
+               Region.Release;
+            end;
+         end;
 
          return True;
       end Check;

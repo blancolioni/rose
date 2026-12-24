@@ -34,6 +34,21 @@ package Exec.Library is
    --  True. 0 if there is no room for it. The retired version is freed
    --  at once if no process runs it.
 
+   function Update_In_Bank
+     (ELF_Image  : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class;
+      Name       : String;
+      Caps       : Rose.Capabilities.Capability_Array;
+      Bank       : Rose.Capabilities.Capability;
+      Changed    : out Boolean)
+     return Rose.Objects.Capability_Identifier;
+   --  As Update, with the new version's pages in a region reserved from
+   --  Bank, the cap of a Storage.Bank interface, rather than in exec's
+   --  own region, so that they are charged to Bank (#2076). Exec keeps
+   --  the caps of the operations it needs, and the caller keeps Bank.
+   --  The program is registered with Bank, and retired if Bank is
+   --  destroyed (Check_Processes). 0, and nothing is installed, if Bank
+   --  won't give the pages, or the program can't be registered with it.
+
    function Retire (Name : String) return Boolean;
    --  Retire the program installed as Name, with no version to replace
    --  it (#2075): its launch caps launch nothing from then on, and it is
@@ -116,13 +131,22 @@ package Exec.Library is
    --  A process of program Id is about to start, whose own bank is Bank,
    --  or null if it has none. Register it, and keep Bank.
 
+   procedure Check_Bank (Id : Rose.Objects.Capability_Identifier);
+   --  If program Id's pages are in a bank that has been destroyed,
+   --  retire it now, as Check_Processes would: a launch can reach exec
+   --  before the bank's signal does (#2076).
+
    procedure Check_Processes;
    --  The signal: forget the processes whose banks have been destroyed,
-   --  and free each retired version that no process runs.
+   --  retire each program whose pages were reserved from a bank that
+   --  has been destroyed (#2076), and free each retired version that no
+   --  process runs.
 
    procedure Register_Again;
    --  Exec has been restored. Registrations aren't saved in a
-   --  checkpoint, so register each process again, forget the ones whose
-   --  banks have gone, and free what no process runs.
+   --  checkpoint, so register each process, and each program whose
+   --  pages are in a bank, again, forget the processes whose banks have
+   --  gone, retire the programs whose banks have gone, and free what no
+   --  process runs.
 
 end Exec.Library;
