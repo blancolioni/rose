@@ -373,6 +373,14 @@ package body Restore.Installer is
    --  then launches it through the first version's Launch interface,
    --  which a retired version's launch caps do: they launch the newest
    --  version.
+
+   procedure Send_Retire_Test
+     (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Exec_Index : Positive);
+   --  Send init replaceable_test's image again, from Directory, for its
+   --  test of exec's Retire (#2075). Init installs it under another
+   --  name, launches it, and retires it while it runs.
+
    --  Give init the Constructor of the userland cap set server (#825).
    --  Nothing is sent if there is none, as for the clock.
 
@@ -1557,6 +1565,7 @@ package body Restore.Installer is
                         if Name = "replaceable_test" then
                            Send_Forward_Test (Directory, Exec_Index);
                            Send_Copy_Test (Directory);
+                           Send_Retire_Test (Directory, Exec_Index);
                         end if;
 
                      when Copy =>
@@ -2038,6 +2047,37 @@ package body Restore.Installer is
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(91));
       Rose.System_Calls.Invoke_Capability (Params);
    end Send_Resolver;
+
+   ----------------------
+   -- Send_Retire_Test --
+   ----------------------
+
+   procedure Send_Retire_Test
+     (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Exec_Index : Positive)
+   is
+      use Rose.Interfaces.Files.Directory.Client;
+      use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      Binary_Reader : constant Releasable_Reader_Client :=
+        Rose.Interfaces.Files.File.Client.Open_Reader
+          (Get_Ordinary_File (Directory, Exec_Index));
+      Params        : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap
+        (Params,
+         Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
+           (Conversions.To_Reader (Binary_Reader)));
+      Rose.System_Calls.Send_Word
+        (Params, Natural (Entry_Size (Directory, Exec_Index)));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(90));
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      --  Init has installed the program from the reader, and run its
+      --  test, by the time it replies.
+
+      Release (Binary_Reader);
+   end Send_Retire_Test;
 
    -----------------
    -- Send_Screen --

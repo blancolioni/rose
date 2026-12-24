@@ -190,6 +190,10 @@ package body Init.Run is
                                    Null_Capability;
       --  Exec's Update, for the test of a retired version's launch caps
       --  (#902).
+      Exec_Retire_Cap          : Rose.Capabilities.Capability :=
+                                   Null_Capability;
+      --  Exec's Retire, for the test of retiring a program by name
+      --  (#2075).
       Forward_Launch_Cap       : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  For that test, the Launch interface of replaceable_test's first
@@ -820,6 +824,8 @@ package body Init.Run is
                            .Set_Standard_Output_Index + 1);
                      Exec_Update_Cap :=
                        Caps (Rose.Interfaces.Processes.Exec.Update_Index + 1);
+                     Exec_Retire_Cap :=
+                       Caps (Rose.Interfaces.Processes.Exec.Retire_Index + 1);
                   end if;
                end;
 
@@ -938,6 +944,22 @@ package body Init.Run is
                         "init: exec forward test: FAIL: the launch through"
                         & " the old cap failed" & NL);
                end case;
+            elsif Params.Data (1) = 90 then
+
+               --  Replaceable_test's image again, for the test of exec's
+               --  Retire (#2075). Restore-install releases the reader once
+               --  this replies.
+
+               if Init.Self_Tests.Exec_Retire_Test
+                 (Update_Cap      => Exec_Update_Cap,
+                  Retire_Cap      => Exec_Retire_Cap,
+                  Binary_Stream   => Params.Caps (0),
+                  Standard_Output => Console_Stream_Cap)
+               then
+                  Init.Calls.Send_String
+                    (Console_Stream_Cap,
+                     "init: exec retire test: PASS" & NL);
+               end if;
             elsif Params.Data (1) = 93 then
 
                --  Step Data (2), from 1 to 5, of the test of exec's

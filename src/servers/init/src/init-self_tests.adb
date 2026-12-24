@@ -737,6 +737,115 @@ package body Init.Self_Tests is
               then Launch_Failed else Passed);
    end Exec_Forward_Test;
 
+   ----------------------
+   -- Exec_Retire_Test --
+   ----------------------
+
+   function Exec_Retire_Test
+     (Update_Cap      : Rose.Capabilities.Capability;
+      Retire_Cap      : Rose.Capabilities.Capability;
+      Binary_Stream   : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      Name      : String renames Retire_Test_Name;
+      Other     : constant String :=
+                    Name (Name'First .. Name'Last - 1) & "x";
+      --  The same name, but for its last character: exec kept 16
+      --  characters of a name before #2075, and found both as one.
+      Launch    : Rose.Capabilities.Capability;
+      Launcher  : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Bank      : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+      Bank_Cap  : Rose.Capabilities.Capability;
+      Endpoint  : Rose.Capabilities.Capability;
+      Passed    : Boolean := True;
+
+      procedure Fail (Message : String);
+      --  Report that the check Message failed.
+
+      ----------
+      -- Fail --
+      ----------
+
+      procedure Fail (Message : String) is
+      begin
+         Init.Calls.Send_String
+           (Standard_Output,
+            "init: exec retire test: FAIL: " & Message & NL);
+         Passed := False;
+      end Fail;
+
+   begin
+      if Update_Cap = Rose.Capabilities.Null_Capability
+        or else Retire_Cap = Rose.Capabilities.Null_Capability
+      then
+         Fail ("no Update or Retire cap");
+         return False;
+      elsif Binary_Stream = Rose.Capabilities.Null_Capability then
+         Fail ("nothing from restore");
+         return False;
+      end if;
+
+      --  With no program of that name, Update installs it.
+
+      Launch :=
+        Init.Installer.Update_Executable
+          (Update_Cap, Binary_Stream, Name, (1 .. 0 => 0));
+      if Launch = Rose.Capabilities.Null_Capability then
+         Fail ("the install failed");
+         return False;
+      end if;
+
+      Bank_Cap := Init.Grants.Bank (Pages => 1024, Regions => 16);
+      if Bank_Cap = Rose.Capabilities.Null_Capability then
+         Fail ("no test bank");
+         return False;
+      end if;
+      Rose.Interfaces.Storage.Bank.Client.Open (Bank, Bank_Cap);
+
+      --  The command waits for its launch call, which never comes, so it
+      --  runs until its bank is destroyed.
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Bank_Cap);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Fail ("the first launch failed");
+      end if;
+
+      if Init.Installer.Retire_Executable (Retire_Cap, Other) then
+         Fail ("a name that differs after 16 characters was retired");
+      end if;
+
+      if not Init.Installer.Retire_Executable (Retire_Cap, Name) then
+         Fail ("Retire failed");
+      else
+         Init.Calls.Send_String
+           (Standard_Output,
+            "init: exec retire test: retired while running" & NL);
+      end if;
+
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Bank_Cap);
+      if Endpoint /= Rose.Capabilities.Null_Capability
+        and then not Rose.Interfaces.Processes.Launch.Client.Has_Error
+      then
+         Fail ("a launch after Retire worked");
+      end if;
+
+      if Init.Installer.Retire_Executable (Retire_Cap, Name) then
+         Fail ("Retire worked twice");
+      end if;
+
+      --  Ending the command leaves nothing running the retired image, so
+      --  exec frees it.
+
+      Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+      return Passed;
+   end Exec_Retire_Test;
+
    --------------------
    -- Hand_Over_Test --
    --------------------

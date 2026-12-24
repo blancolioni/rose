@@ -34,6 +34,13 @@ package Exec.Library is
    --  True. 0 if there is no room for it. The retired version is freed
    --  at once if no process runs it.
 
+   function Retire (Name : String) return Boolean;
+   --  Retire the program installed as Name, with no version to replace
+   --  it (#2075): its launch caps launch nothing from then on, and it is
+   --  freed at once if no process runs it. False if no program is
+   --  installed as Name. A later Install or Update of Name is a new
+   --  program.
+
    function Newest
      (Id : Rose.Objects.Capability_Identifier)
       return Rose.Objects.Capability_Identifier;
@@ -41,6 +48,13 @@ package Exec.Library is
    --  it, the version that replaced it, and so on (#902). A retired
    --  version's pages are kept while its processes run, and its launch
    --  caps launch the newest version. 0 if there is no program Id.
+
+   function Is_Retired
+     (Id : Rose.Objects.Capability_Identifier)
+      return Boolean;
+   --  Program Id is installed and retired. The newest version of a
+   --  program is retired only if Retire retired it: then its launch caps
+   --  launch nothing.
 
    function Replaced
      (Id : Rose.Objects.Capability_Identifier)
@@ -56,8 +70,11 @@ package Exec.Library is
    --  made the first time, and kept: the store has room for a limited
    --  number of regions.
 
-   Max_Name_Length : constant := 16;
-   --  A program's name is kept to this many characters.
+   Max_Name_Length : constant := 64;
+   --  The longest name a program can have. Install and Update refuse a
+   --  longer one, rather than cut it, since programs are found by name
+   --  (#2075). Packages names a program with its layer, its package, its
+   --  major and its version (ADR 0077, section 2).
 
    procedure Get_Program_Name
      (Id   : Rose.Objects.Capability_Identifier;

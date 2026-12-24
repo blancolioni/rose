@@ -34,4 +34,15 @@ interface Processes.Exec : Processes.Launch is
       Install_Caps : Capability)
      return interface Processes.Launch;
 
+   --  Retire the program installed as Name, with no new version to
+   --  replace it, as removing a package does, and as packages does on
+   --  Restored for an install that never finished (ADR 0077, sections 5
+   --  and 6). Its running processes carry on, and its pages are freed
+   --  when the last one ends (#875). Its launch caps fail from then on,
+   --  since there is no newest version for them to launch (#902). A
+   --  later Install or Update of Name is a new program, which those caps
+   --  don't launch. Fails if no program is installed as Name.
+
+   procedure Retire (Name : String);
+
 end Processes.Exec;

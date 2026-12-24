@@ -42,6 +42,13 @@ package Init.Installer is
    --  directory, which allows it more caps (Grant_Caps). Cap_Stream is
    --  null for a program with no caps file, which asks for none (#2117).
 
+   function Retire_Executable
+     (Retire_Cap : Rose.Capabilities.Capability;
+      Name       : String)
+      return Boolean;
+   --  Retire the program Name with Retire_Cap, exec's Retire (#2075).
+   --  True if exec retired it.
+
    function Update_Executable
      (Update_Cap    : Rose.Capabilities.Capability;
       Binary_Stream : Rose.Capabilities.Capability;
