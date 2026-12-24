@@ -34,6 +34,12 @@ package body Init.Run is
    --  The action of an install message for a file of the library, the
    --  position of Restore.Installer.Copy (ADR 0050).
 
+   --  Restore's other messages are told apart by their second word, as
+   --  Copy_Action is, and each needs a number of its own: 0, 1 and 2 are
+   --  install actions, and 88 (media) and 90 to 99 are taken. Two
+   --  messages that share one reach the first handler for it, and the
+   --  second never runs, as media and the exec retire test did.
+
    Requires_Framebuffer_Flag : constant := 128;
    Requires_No_Framebuffer_Flag : constant := 512;
    --  Set for a program that is installed only if the boot loader gave a
@@ -1058,7 +1064,7 @@ package body Init.Run is
                --  dns is running. Cap 0 is its Resolver (#300).
 
                Network_Resolver_Cap := Params.Caps (0);
-            elsif Params.Data (1) = 90 then
+            elsif Params.Data (1) = 88 then
 
                --  media is running. Cap 0 is its root directory (ADR
                --  0078, section 2).
