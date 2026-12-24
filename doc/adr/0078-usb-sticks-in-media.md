@@ -4,6 +4,7 @@
 - **Date:** 2026-12-23
 - **Amends:** [ADR 0050](0050-the-library-directory.md), section 4 (`library` is no longer the only named directory that the system provides)
 - **Related:** #2035 (this decision), #1780 (`usb-storage` and `Storage.Block_Devices`), #1785 (USB), #2029 and #2030 (exact names, petal suggests), [ADR 0035](0035-system-directory-and-special-files.md) (the system directory), [ADR 0036](0036-directory-views.md) (directory views), [ADR 0044](0044-petal-paths-as-uri-references.md) (petal's paths), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files and directories), [ADR 0070](0070-usb-devices.md) (USB), [ADR 0074](0074-zip-archives-as-a-file-kind.md) (zip archives, whose tree this shares), [ADR 0077](0077-installing-packages.md) (the base system and packages)
+- **Amended by:** [ADR 0079](0079-time-zones.md), where a stick's times are read in the system's zone (section 4)
 
 ## Context
 
