@@ -3258,7 +3258,10 @@ package body Init.Self_Tests is
       package Named renames Rose.Interfaces.Common.Named.Client;
       package Init_Caps renames Rose.Init_Capabilities;
 
-      Calling : constant Rose.Words.Word := 2;
+      Receiving : constant Rose.Words.Word := 1;
+      --  Process_State's word for a process that waits to receive.
+
+      Calling   : constant Rose.Words.Word := 2;
       --  Process_State's word for a process in a call of its own.
 
       Launch_Cap : constant Rose.Capabilities.Capability :=
@@ -3284,6 +3287,9 @@ package body Init.Self_Tests is
          return Boolean;
       --  Client's Name is Expected.
 
+      function Both_Receiving return Boolean;
+      --  Probes 1 and 2 both wait to receive.
+
       procedure Check (Name : String; Ok : Boolean);
       --  Report the check Name, and fail the test if it did not hold.
 
@@ -3307,6 +3313,22 @@ package body Init.Self_Tests is
            and then Last in Text'Range
            and then Text (1 .. Last) = Expected;
       end Answers;
+
+      --------------------
+      -- Both_Receiving --
+      --------------------
+
+      function Both_Receiving return Boolean is
+         Ok_1, Ok_2       : Boolean;
+         State_1, State_2 : Rose.Words.Word;
+      begin
+         Kernel_Call (Init_Caps.Process_State_Cap, Probe_1,
+                      Rose.Capabilities.Null_Capability, Ok_1, State_1);
+         Kernel_Call (Init_Caps.Process_State_Cap, Probe_2,
+                      Rose.Capabilities.Null_Capability, Ok_2, State_2);
+         return Ok_1 and then State_1 = Receiving
+           and then Ok_2 and then State_2 = Receiving;
+      end Both_Receiving;
 
       -----------
       -- Check --
@@ -3387,6 +3409,28 @@ package body Init.Self_Tests is
                 Ok and then State = Calling);
       end if;
 
+      --  Mem knows the probes by their object ids, which the swap
+      --  exchanges, and this test doesn't tell mem of the swap, as a
+      --  replacement does (Mem.Server.Commit_Replacement). A probe that
+      --  waits for mem to resume it after a page fault when they are
+      --  swapped would wait for ever: mem would resume the other one,
+      --  which has its object id by then (#2116). So the swap waits
+      --  until both are back in their receives, as a replacement waits
+      --  for its old version to be between calls (ADR 0032, section 4),
+      --  for up to five seconds, which a fault on a loaded host can take.
+
+      for Attempt in 1 .. 500 loop
+         Ok := Both_Receiving;
+         exit when Ok;
+         Init.Boot_Steps.Wait (10);
+      end loop;
+      Check ("probes 1 and 2 wait to receive", Ok);
+
+      if not Ok then
+         Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+         return False;
+      end if;
+
       Kernel_Call (Init_Caps.Swap_Processes_Cap, Probe_1, Probe_2, Ok, State);
       Check ("swap probes 1 and 2", Ok);
 
@@ -3395,6 +3439,27 @@ package body Init.Self_Tests is
       Kernel_Call (Init_Caps.Release_Calls_Cap, Probe_1,
                    Rose.Capabilities.Null_Capability, Ok, State);
       Check ("release the calls", Ok);
+
+      --  Probe 3's call is the first that probe 2 takes. If it is never
+      --  answered, probe 2 would not answer init's calls either, and the
+      --  test would wait for ever, so after five seconds it fails
+      --  instead, and ending the bank ends the probes (#2116).
+
+      if Probe_3 /= Rose.Capabilities.Null_Capability then
+         for Attempt in 1 .. 500 loop
+            Kernel_Call (Init_Caps.Process_State_Cap, Probe_3,
+                         Rose.Capabilities.Null_Capability, Ok, State);
+            exit when not Ok or else State /= Calling;
+            Init.Boot_Steps.Wait (10);
+         end loop;
+         Check ("probe 2 takes probe 3's call",
+                Ok and then State /= Calling);
+
+         if not Ok or else State = Calling then
+            Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+            return False;
+         end if;
+      end if;
 
       Check ("a cap to probe 1 reaches probe 2", Answers (Client_1, "2"));
       Check ("a cap derived from one reaches probe 2",
