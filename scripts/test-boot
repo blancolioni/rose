@@ -554,14 +554,10 @@ cat hello.txt
     wait_for_console "^hello, world" 60 "$mark" \
         || { console_since "$mark" | tail; fail "cat in the FAT stick's tree failed"; }
 
-    # tree_contract leaves enough pages written that a checkpoint often
-    # comes as the stick is unplugged, and usb-uhci can then take as long
-    # as 30 seconds or more to see the port change (#2066), so the waits
-    # for it are long.
     echo "Unplugging the FAT stick"
     mark=$(console_mark)
     monitor "device_del mediausb"
-    wait_for_console "usb-uhci: controller 1 port 2: device unplugged" 120 \
+    wait_for_console "usb-uhci: controller 1 port 2: device unplugged" 30 \
         "$mark" || fail "usb-uhci did not see the FAT stick unplugged"
     wait_for_console "media: stick [0-9]*: gone: rose-test: its caps fail from now on: ok" \
         30 "$mark" || fail "media did not drop the unplugged FAT stick"
