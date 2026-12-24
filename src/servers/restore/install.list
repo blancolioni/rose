@@ -324,7 +324,6 @@ http_reader        bin      save
 # listens, so it runs under "sudo network".
 
 serve              bin      save
-stage              bin      save
 head               bin      save
 tail               bin      save
 delve_map          bin      save

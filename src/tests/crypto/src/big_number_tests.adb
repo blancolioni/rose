@@ -82,6 +82,11 @@ procedure Big_Number_Tests (Failures : in out Natural) is
              Same (From_Montgomery (To_Montgomery (A, M), M), A));
       Check (Name & "-power-zero", Same (Power (A, Zero (1), M),
                                          One (Length)));
+      Check (Name & "-reduce",
+             Same (Reduce (P, M), Zero (Length))
+             and then Same (Reduce (P_Less_1, M), P_Less_1)
+             and then Same (Reduce (Add (P_Less_1, P_Less_1, M), M),
+                            P_Less_2));
       Check (Name & "-bytes",
              Equal (To_Bytes (P, Prime'Length), Prime));
    end Check_Prime;

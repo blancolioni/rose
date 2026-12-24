@@ -13,8 +13,11 @@ package Tests.Task_Calls is
    --  input from a pipe, while the main task calls echo itself, and then
    --  releases the pipe's writer, which ends cat. Last, three tasks call
    --  cat at once, each on a pipe of its own, two of them created with
-   --  their work waiting, while the main task calls echo. Everything is
-   --  in a bank of the test's own, which it destroys at the end.
+   --  their work waiting, while the main task calls echo. Then runners
+   --  make their calls as petal's do, built by hand with a dozen caps,
+   --  while the main task waits in an entry until each is sending
+   --  (#2166). Everything is in a bank of the test's own, which it
+   --  destroys at the end.
    --  Throughout, another task waits in Rose.Server.Receive_Message, as
    --  petal's server task does.
 

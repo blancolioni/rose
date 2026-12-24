@@ -22,7 +22,7 @@ Most software worth porting to Rose is written in C for Unix: GCC, binutils and 
 What Rose has that helps:
 
 - **A command can return results** in its reply: data words, strings and caps (`Rose.Command_Line.Launch`).
-- **A runner that waits in a launcher's place.** ADR 0055's `stage` makes a command's call for petal and holds the result until `Wait` asks for it, because a process can wait for only one reply at a time.
+- **A runner that waits in a launcher's place.** ADR 0055's `stage` makes a command's call for petal and holds the result until `Wait` asks for it, because a process can wait for only one reply at a time. (Since #1969 the runner is a task in petal, which makes the call as an open call, ADR 0043.)
 - **Transient processes** (#524), which no checkpoint saves: a large heap costs nothing at a checkpoint, and the 32 MB limit on dirty pages between checkpoints doesn't fill up.
 - **Installed caps** (ADR 0029): a program's own files and the other programs it runs, which the installer binds once.
 - **Room for caps.** A process can hold up to 16,127 caps (ADR 0023, amended by #1465). The limit of 128 in #1199 is on the endpoints that a process serves, which for a C program is one: its command endpoint.

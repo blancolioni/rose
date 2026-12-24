@@ -552,15 +552,15 @@ petal> list //library | cat
 
 A pipe is a process, \code{pipe}, with a bounded buffer: a write to a full pipe waits until there is room, and a read from an empty one waits until something is written.
 
-Petal calls a command and waits for its reply, and a process can wait in only one call at a time (\adr{0006}), so petal can't call every command of a pipeline itself.
-For each command but the last, petal starts a \code{stage}, a small process that makes the command's call, and waits in it, in petal's place.
+Petal calls a command and waits for its reply, so it can't call every command of a pipeline itself and wait for them all.
+For each command but the last, one of petal's tasks, a runner, makes the command's call and waits in it, in petal's place, while petal goes on (\adr{0055}, section 2, as amended by \issue{1969}).
 Petal calls the last command itself, as it calls any command.
 
 \begin{itemize}
-\item \textbf{Starting:} petal starts the pipes, the adapters and the stages, from left to right, in a bank of the pipeline's own, and then calls the last command.
-\item \textbf{Ending:} when the last command ends, petal closes the pipe before it, and waits for that stage, then the one before, from right to left.
-When a command ends, its stage releases its end of the pipe, and the command after it reads the end of the stream.
-\item \textbf{Cleaning up:} when the pipeline has ended, petal destroys its bank, which ends the pipes, the adapters and the stages, and anything else that was left in it.
+\item \textbf{Starting:} petal starts the pipes, the adapters and the commands before the last, each under a runner, from left to right, in a bank of the pipeline's own, and then calls the last command.
+\item \textbf{Ending:} when the last command ends, petal closes the pipe before it, and waits for the runner of the command before it, then the one before that, from right to left.
+When a command ends, its runner releases its end of the pipe, and the command after it reads the end of the stream.
+\item \textbf{Cleaning up:} when the pipeline has ended, petal destroys its bank, which ends the pipes and the adapters, and anything else that was left in it.
 \end{itemize}
 
 \subsection{Results}
@@ -582,8 +582,10 @@ Only the last command can redirect its output, and the file changes only if ever
 \label{_limits}
 
 \begin{itemize}
-\item A pipeline costs processes: each command, a pipe and a stage for each \code{|}, and a \code{render} for each \code{|} from records to text.
-Without adapters, a pipeline of \emph{n} commands uses 3\emph{n} $-$ 2 processes, and every process counts towards the system's limit.
+\item A pipeline costs processes: each command, a pipe for each \code{|}, and a \code{render} for each \code{|} from records to text.
+Without adapters, a pipeline of \emph{n} commands uses 2\emph{n} $-$ 1 processes, and every process counts towards the system's limit.
+\item Petal has 16 runners, for the commands of pipelines and the jobs that are running at once.
+A line that needs more fails with \code{too many stages and jobs running}.
 \item Each write goes through the pipe, so it is copied twice.
 \item The first command reads the console, so \code{cat | sort} reads what is typed, until Ctrl+D.
 \item A command that never ends holds the prompt, as a single command does, until Ctrl-C, unless the pipeline runs in the background (see Section~\ref{_background_jobs}).
@@ -621,19 +623,17 @@ A job that ends while the user is typing a line, or while petal is waiting for a
 \subsection{How a Job Runs}
 \label{_how_a_job_runs}
 
-A job runs under \code{stage}, as a pipeline's commands do, and both are in a bank of the job's own, below petal's.
-Stage makes the launch call in petal's place, which is why petal can go back to the prompt.
+A job's command runs in a bank of the job's own, below petal's, and a runner makes its launch call in petal's place, as for a pipeline's commands, which is why petal can go back to the prompt.
 
-Petal has one endpoint for the ends of its jobs, and gives each job's stage a cap for it whose identifier is the job's.
-When the command ends, stage calls that cap with the command's reply, and waits in the call until petal receives it.
-The kernel tells petal which cap was called, so petal knows which job ended, and a job can't speak for another.
-The kernel's queue of callers waiting on that endpoint is the list of jobs that have ended: petal needs no signal, and no query, to find them.
+When the command ends, its runner puts the command's reply, with the job's identifier, in a queue in petal, and wakes petal if it is waiting in \code{wait}.
+Petal collects the jobs in the queue before each line, and the runner is free for another command.
 
 What petal got for the command stays with the job until petal collects it or cancels it: its window (for a command with the \code{Surface\_Service} role, such as \code{dial}), its grants, its network hosts and its bank.
-Cancelling destroys the job's bank, which ends the command, its stage, and everything the command started.
+Cancelling destroys the job's bank, which ends the command and everything it started.
+Its runner's report then has the identifier of no job, and is dropped.
 
-A pipeline in the background runs as it does in the foreground, with a stage for every command, the last one included, and all of them in the pipeline's bank, which is the job's.
-Each stage has a cap of its own for petal's endpoint, so petal hears of each command's end:
+A pipeline in the background runs as it does in the foreground, with a runner for every command, the last one included, and all the commands in the pipeline's bank, which is the job's.
+Each runner reports with an identifier of its own, so petal hears of each command's end:
 
 \begin{itemize}
 \item what petal got for that command goes, such as \code{label}'s window;
@@ -655,7 +655,7 @@ Petal refuses each of these when the line is run, before it launches anything:
 \end{itemize}
 
 Text that a job writes goes to the console, mixed with whatever runs in the foreground.
-Petal has no limit of its own on jobs.
+Petal's limit on jobs is its runners': 16, for the jobs and the pipelines' commands that are running at once.
 Each is two processes, or a pipeline's (see Section~\ref{_limits}), and the kernel's limit on processes comes first.
 Jobs belong to the session, and end with it.
 

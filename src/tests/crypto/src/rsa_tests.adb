@@ -4,6 +4,8 @@ with System.Storage_Elements;
 
 with Rose.Crypto.RSA;
 
+with Vector_Files;
+
 procedure RSA_Tests
   (Path     : String;
    Failures : in out Natural)
@@ -11,21 +13,9 @@ is
 
    use System.Storage_Elements;
    use Rose.Crypto.RSA;
-
-   Max_Fields : constant := 8;
-
-   type Field is
-      record
-         First : Positive;
-         Last  : Natural;
-      end record;
-
-   type Field_Array is array (1 .. Max_Fields) of Field;
+   use Vector_Files;
 
    type Bytes_Access is access Storage_Array;
-
-   function From_Hex (Text : String) return Storage_Array;
-   --  The bytes that Text spells in hex, or none if Text is "-".
 
    procedure Check_Key_Rules
      (Modulus   : Storage_Array;
@@ -37,12 +27,6 @@ is
    --  all have the exponent 65537.
 
    function Hash_Of (Text : String) return Hash_Algorithm;
-
-   procedure Split
-     (Line   : String;
-      Fields : out Field_Array;
-      Count  : out Natural);
-   --  The fields of Line, separated by spaces.
 
    ---------------------
    -- Check_Key_Rules --
@@ -131,38 +115,6 @@ is
       end;
    end Check_Key_Rules;
 
-   --------------
-   -- From_Hex --
-   --------------
-
-   function From_Hex (Text : String) return Storage_Array is
-
-      function Digit (Item : Character) return Storage_Element
-      is (case Item is
-             when '0' .. '9' => Character'Pos (Item) - Character'Pos ('0'),
-             when 'a' .. 'f' =>
-                Character'Pos (Item) - Character'Pos ('a') + 10,
-             when 'A' .. 'F' =>
-                Character'Pos (Item) - Character'Pos ('A') + 10,
-             when others     => raise Constraint_Error with
-                                  "not hex: " & Item);
-
-      Result : Storage_Array (1 .. Text'Length / 2);
-   begin
-      if Text = "-" then
-         return (1 .. 0 => 0);
-      end if;
-      for I in Result'Range loop
-         declare
-            Next : constant Positive :=
-                     Text'First + 2 * Natural (I - 1);
-         begin
-            Result (I) := 16 * Digit (Text (Next)) + Digit (Text (Next + 1));
-         end;
-      end loop;
-      return Result;
-   end From_Hex;
-
    -------------
    -- Hash_Of --
    -------------
@@ -179,31 +131,6 @@ is
          raise Constraint_Error with "unknown hash: " & Text;
       end if;
    end Hash_Of;
-
-   -----------
-   -- Split --
-   -----------
-
-   procedure Split
-     (Line   : String;
-      Fields : out Field_Array;
-      Count  : out Natural)
-   is
-      Start : Natural := 0;
-   begin
-      Count := 0;
-      for I in Line'First .. Line'Last + 1 loop
-         if I > Line'Last or else Line (I) = ' ' then
-            if Start > 0 then
-               Count := Count + 1;
-               Fields (Count) := (Start, I - 1);
-               Start := 0;
-            end if;
-         elsif Start = 0 then
-            Start := I;
-         end if;
-      end loop;
-   end Split;
 
    File     : Ada.Text_IO.File_Type;
    Modulus  : Bytes_Access;

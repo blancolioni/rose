@@ -1,17 +1,24 @@
 #!/usr/bin/env python3
-"""Turn Wycheproof's RSA signature vectors into vectors/rsa.txt (#1859).
+"""Turn Wycheproof's signature vectors into the files in vectors/.
 
-    python3 wycheproof.py WYCHEPROOF_DIR > vectors/rsa.txt
+    python3 wycheproof.py rsa WYCHEPROOF_DIR > vectors/rsa.txt
+    python3 wycheproof.py ecdsa WYCHEPROOF_DIR > vectors/ecdsa.txt
 
 WYCHEPROOF_DIR holds the JSON files of
 https://github.com/C2SP/wycheproof/tree/main/testvectors_v1 named below.
 crypto_test verifies a digest, not a message, so this computes each
 message's digest with hashlib. The output has one line for each key and
-for each test:
+for each test. For RSA (#1859):
 
     key MODULUS EXPONENT
     pkcs1 HASH NAME DIGEST SIGNATURE RESULT
     pss HASH SALT NAME DIGEST SIGNATURE RESULT
+
+and for ECDSA (#1860), with the key an uncompressed point and FORMAT der
+or p1363:
+
+    eckey CURVE POINT
+    ecdsa FORMAT NAME DIGEST SIGNATURE RESULT
 
 in hex, with "-" for an empty signature. RESULT is valid, invalid or
 acceptable; Rose.Crypto.RSA must reject an acceptable one, because it
@@ -26,6 +33,16 @@ import sys
 SIZES = (2048, 3072, 4096)
 PKCS1_HASHES = ("sha256", "sha384", "sha512")
 PSS_HASHES = ("sha256",)
+ECDSA_FILES = (
+    ("secp256r1", "sha256", "der"),
+    ("secp256r1", "sha512", "der"),
+    ("secp384r1", "sha384", "der"),
+    ("secp384r1", "sha256", "der"),
+    ("secp384r1", "sha512", "der"),
+    ("secp256r1", "sha256", "p1363"),
+    ("secp384r1", "sha384", "p1363"),
+)
+CURVES = {"secp256r1": "p256", "secp384r1": "p384"}
 
 
 def emit(out, kind, prefix, path):
@@ -48,13 +65,38 @@ def emit(out, kind, prefix, path):
                 test["sig"] or "-", test["result"]))
 
 
+def emit_ecdsa(out, curve, hash_name, form, path):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    prefix = "%s-%s-%s" % (CURVES[curve], hash_name, form)
+    for group in data["testGroups"]:
+        key = group["publicKey"]
+        if key["curve"] != curve:
+            raise ValueError("%s: curve %s" % (path, key["curve"]))
+        if group["sha"].replace("-", "").lower() != hash_name:
+            raise ValueError("%s: hash %s" % (path, group["sha"]))
+        out.write("eckey %s %s\n" % (CURVES[curve], key["uncompressed"]))
+        for test in group["tests"]:
+            digest = hashlib.new(hash_name, bytes.fromhex(test["msg"]))
+            out.write("ecdsa %s %s-%d %s %s %s\n" % (
+                form, prefix, test["tcId"], digest.hexdigest(),
+                test["sig"] or "-", test["result"]))
+
+
 def main():
-    if len(sys.argv) != 2:
-        sys.exit("usage: wycheproof.py WYCHEPROOF_DIR")
-    source = sys.argv[1]
+    if len(sys.argv) != 3 or sys.argv[1] not in ("rsa", "ecdsa"):
+        sys.exit("usage: wycheproof.py rsa|ecdsa WYCHEPROOF_DIR")
+    kind, source = sys.argv[1], sys.argv[2]
     out = sys.stdout
     out.write("# Converted by wycheproof.py from Wycheproof's test vectors"
               " (Apache 2.0); see README.\n")
+    if kind == "ecdsa":
+        for curve, hash_name, form in ECDSA_FILES:
+            name = "ecdsa_%s_%s%s_test.json" % (
+                curve, hash_name, "_p1363" if form == "p1363" else "")
+            emit_ecdsa(out, curve, hash_name, form,
+                       os.path.join(source, name))
+        return
     for size in SIZES:
         for hash_name in PKCS1_HASHES:
             name = "rsa_signature_%d_%s_test.json" % (size, hash_name)
