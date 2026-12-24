@@ -89,7 +89,7 @@ Measured on 2026-12-23 (`origin/main` at `05b2ca02`).
 - **serve** runs the live site and shares `Http.Messages` with `http_reader` by source directory. It changes with init, restore and rights.
 - **notes, button, label and dial** depend on `Rose.UI` and `Rose.Drawing`, which aren't settled while the display work (project 54) goes on. label and dial also use system calls directly.
 
-**Stay in the core:** petal, login, session, supervisor, auth, lock, user, rights, the file and text commands (`cat`, `list`, `copy`, `mkdir`, `remove`, `rename`, `rmdir`, `touch`, `head`, `tail`, `sort`, `rows`, `kind`, `retype` and others), `ps`, `inspect`, `names`, `pipe`, `terminal`, `prompt`, `script`, `ping`, and every `hold_*`, `*_test` and `*_probe` program and `run_self_tests`. These are the base system and its tests. `stage` and `render` are going away (#1969).
+**Stay in the core:** petal, login, session, supervisor, auth, lock, user, rights, the file and text commands (`cat`, `list`, `copy`, `mkdir`, `remove`, `rename`, `rmdir`, `touch`, `head`, `tail`, `sort`, `rows`, `kind`, `retype` and others), `ps`, `inspect`, `names`, `pipe`, `terminal`, `prompt`, `script`, `ping`, and every `hold_*`, `*_test` and `*_probe` program and `run_self_tests`. These are the base system and its tests. `stage` is gone, and `render` is going (#1969).
 
 ## Consequences
 

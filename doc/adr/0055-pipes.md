@@ -34,15 +34,16 @@ end Rose.Core.Pipe;
 
 ### 2. A runner holds each call that petal can't
 
-`stage` is a small server command. Petal gives it the command's endpoint, and the launch call exactly as petal would make it (words, caps and argument buffer). Petal also gives it the caps to release when the command ends: its pipe's `Input`, and a `render`'s if there is one.
+Amended by #1969. The runner is a task in petal (`Petal.Runners`), now that a process can have several calls open at once (ADR 0043, section 3). Until then it was `stage`, a small server command whose first call returned at once, and whose last, `Wait`, returned the result.
 
-- **Its call returns at once.** Then the runner makes the command's call, and waits for it in petal's place.
-- **When the command ends,** the runner releases the caps it was given, in order, which ends the next stage's input, and keeps the command's result.
-- **`Wait` returns the result,** once there is one. Petal calls it after the stages to its right have ended.
+Petal gives a runner the command's endpoint, and the launch call exactly as petal would make it (words, caps and a copy of the argument buffer). Petal also gives it the writers to release when the command ends: its pipe's `Input`, and a `render`'s if there is one.
+
+- **Petal goes on once the runner has made the call.** The runner makes the command's call as an open call, and waits for it in petal's place.
+- **When the command ends,** the runner releases the writers it was given, in order, which ends the next stage's input, and keeps the command's result.
+- **Petal waits for the result,** once there is one, after the stages to its right have ended.
 - **Petal calls the last stage itself,** as it calls any command, so a pipeline of n commands has n − 1 runners. A command with no pipe has none, and runs as it does now.
+- **Petal has at most 16 runners,** for the stages and the jobs that are running (ADR 0002, section 8). Each holds an open call for as long as its command runs, and a process has 24 (`Rose.Limits.Max_Open_Calls`), which leaves room for petal's own. A line that needs another runner fails with `too many stages and jobs running`.
 - **Commands don't change.** A command in a pipeline is launched and called exactly as at the prompt. Only its stream caps differ.
-
-If processes can later wait for several replies (#1066), petal can make the calls itself and the runner goes, with no change to any command.
 
 ### 3. How petal runs a pipeline
 
@@ -65,7 +66,7 @@ If processes can later wait for several replies (#1066), petal can make the call
 ## Consequences
 
 - **Pipelines work with every command,** text and typed, with no change to commands or to idle.
-- **A pipeline costs processes:** each stage, plus a pipe and a runner for each `|`, plus a `render` for each records-to-text join. A pipeline of n commands uses up to 3n − 2. The process limit is 80, so pipelines are a few stages long until #1066.
+- **A pipeline costs processes:** each stage, plus a pipe for each `|`, plus a `render` for each records-to-text join. A pipeline of n commands uses 2n − 1 without adapters, and up to 3n − 2 with them. The runners were processes too until #1969. The process limit is 80, so pipelines are a few stages long until #1066.
 - **Each write through a pipe is copied twice,** into the pipe and out of it.
 - **The first stage reads the console,** so `cat | sort` works interactively, and Ctrl-D ends `cat`'s input as usual (ADR 0011).
 - **A stage that never ends,** whose consumer never stops reading, holds the prompt, as a single command does. Ending a job from the console is separate work.
@@ -74,7 +75,7 @@ If processes can later wait for several replies (#1066), petal can make the call
 
 - **One stage after another,** each writing all of its output into an unbounded buffer before the next starts, as MS-DOS did. It needs no runner and no waiting, but a producer that never ends, or one that reads the console, would never let the next stage start.
 - **Commands that reply at once** and report their end through a separate cap. Every command's generated main would change (ADR 0002), and the call would no longer be the command's run.
-- **Several waiting calls in petal,** with call numbers in the reply caps. This is the kernel change that #1066 plans for user-mode processes. It's the right end state, and the runner is built to be removed when it comes.
+- **Several waiting calls in petal,** with call numbers in the reply caps. This is the kernel change that #1066 plans for user-mode processes. It's the right end state, and the runner is built to be removed when it comes. (Open calls, ADR 0043, made it a task in petal instead, #1969.)
 - **The pipe makes the producer's call.** The pipe would be waiting for the call while the producer waits for the pipe to take its writes.
 - **Unbounded pipes.** A fast producer and a slow consumer would fill the heap. A bounded pipe makes the producer wait, which is what the consumer needs.
 

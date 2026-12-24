@@ -273,7 +273,7 @@ The observer reads each field when \code{ps} asks for it, from the kernel, \code
 A process that ends while \code{ps} reads it is left out.
 At the console the records are a table, through \code{render} (see Section~\ref{_typed_streams}).
 Through \code{cat} they are in canonical form, one JSON object each, with times in nanoseconds and sizes in bytes.
-This also shows the pipeline's own processes, \code{pipe} and \code{stage}:
+This also shows the pipeline's own process, \code{pipe}:
 
 \begin{lstlisting}
 petal> ps | cat
