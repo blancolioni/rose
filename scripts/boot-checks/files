@@ -45,6 +45,9 @@ cd
 retype tree.zip Text.Lines
 cd tree.zip
 remove tree.zip
+echo == time-zones
+cat //library/time-zones.zip;archives.zip_archive/version
+list //library/time-zones.zip;archives.zip_archive/Europe
 echo == zip-view
 list //library/rose-core-tests/sample.zip;archives.zip_archive
 cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt

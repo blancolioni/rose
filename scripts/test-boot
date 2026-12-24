@@ -1077,6 +1077,15 @@ in_section "'//home/tree.zip' is read-only" \
 in_section "'tree.zip' is not a directory" \
     || { show_section; fail "a zip archive retyped as text was still a directory"; }
 
+# The time zones are in the library (ADR 0079, section 2; #2155): one zip
+# archive, read here through a view, with the tz database's release and
+# its zones by area.
+check_section time-zones 60
+in_section "^20[0-9][0-9][a-z]$" \
+    || { show_section; fail "the time zones have no version"; }
+in_section "^Amsterdam " && in_section "^Berlin " \
+    || { show_section; fail "the time zones have no Europe/Amsterdam or Europe/Berlin"; }
+
 # zip-view (ADR 0074, section 9): NAME;KIND views a file as an archive
 # kind, whatever its directory records, and whether or not the directory
 # can be written. The kind is read without regard to case, and pwd
