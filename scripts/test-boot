@@ -1057,6 +1057,14 @@ in_section "no directory named 'no-such'" \
     || { show_section; fail "cd to a missing directory in the zip archive was not refused"; }
 in_section "no file named 'tree.zip/no-such.txt'" \
     || { show_section; fail "cat of a missing file in the zip archive was not refused"; }
+# A name in the wrong case is still missing, since names match exactly
+# (ADR 0042, section 1), but petal says which names it might be (#2030).
+in_section "no file named 'tree.zip/HELLO.TXT'; did you mean 'tree.zip/hello.txt'?" \
+    || { show_section; fail "a file name in the wrong case got no hint"; }
+in_section "no directory named 'DOCS'; did you mean 'docs'?" \
+    || { show_section; fail "a directory name in the wrong case got no hint"; }
+in_section "no directory named '//HOME'; did you mean '//home'?" \
+    || { show_section; fail "a named directory in the wrong case got no hint"; }
 in_section "'new.txt' is read-only" \
     || { show_section; fail "writing a file in the zip archive was not refused"; }
 in_section "'//home/tree.zip' is read-only" \

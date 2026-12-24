@@ -304,6 +304,12 @@ package Petal.Session is
    --  Call Process with the name of each named directory, such as home,
    --  for completion (#791).
 
+   function Case_Hint (Path : String) return String;
+   --  What goes after an error saying that there is nothing at Path: ""
+   --  or "; did you mean 'P'?", with up to three paths P that differ
+   --  from Path only in the case of its last name (#2030). Names match
+   --  exactly (ADR 0042, section 1), so petal only suggests them.
+
    Home_Name : constant String := "home";
    --  The user's home directory, the first entry in the table, and the
    --  first current directory.

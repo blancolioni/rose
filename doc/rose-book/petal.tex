@@ -167,6 +167,7 @@ Prompt asks petal's interpreter what could go there, and petal answers by what t
 
 One match replaces the word, followed by a space, or by \code{/} for a directory, or by \code{=} for an option that takes a value.
 Several matches are completed as far as they agree, and a second Tab lists them.
+Names match exactly, case included (\adr{0042}), but a path or a named directory completes without regard to case when nothing matches the case typed: \code{rea} becomes \code{README} if no entry starts with \code{rea}, and the word is written as the name is (\issue{2030}).
 A word in double quotes, a job's name after \code{\&}, a short option, the categories after \code{sudo}, and the end and width after \code{toolbar} don't complete: there is no list of categories to complete them from.
 A \code{no-} option is offered for a Boolean option only once \code{-{}-no-} is typed.
 
@@ -232,6 +233,13 @@ Errors name the command:
 
 \begin{lstlisting}
 petal: list: no file named 'notes'
+\end{lstlisting}
+
+When a name isn't there but some differ from it only in case, the error names up to three of them.
+Petal doesn't open one of them instead, since the name typed is a different name (\issue{2030}):
+
+\begin{lstlisting}
+petal: cat: no file named 'readme'; did you mean 'README'?
 \end{lstlisting}
 
 \subsection{Values}

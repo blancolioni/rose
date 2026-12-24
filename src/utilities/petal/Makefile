@@ -42,6 +42,9 @@ test:
 	    -I../../../../library/rose -I../../../../base \
 	    ../../test/completion_words_test.adb && ./completion_words_test
 	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
+	    -I../../src -I../../src/launch ../../test/name_case_test.adb \
+	    && ./name_case_test
+	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
 	    -gnat2022 -I../../../../library/rose -I../../../../base \
 	    ../../test/content_signatures_test.adb && ./content_signatures_test
 	cd build/test && gnatmake -gnata -gnatwa -gnatyabcefhiklmnoprst -gnatyM79 \
