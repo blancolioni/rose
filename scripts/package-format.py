@@ -6,7 +6,7 @@ A package is a zip archive (ADR 0074) of
 
     manifest              what the package is and what it installs
     bin/<command>         each command's executable
-    bin/<command>.caps    and its caps file, which the installer reads
+    bin/<command>.caps    its caps file, if it asks for caps (#2117)
     library/...           the package's files
     signature             a signature of the manifest
 
@@ -22,9 +22,12 @@ package has exactly one manifest:
     series 0.6
     level 1427
     target i686
-    command <name> <SHA-256 of bin/<name>> <SHA-256 of bin/<name>.caps>
+    command <name> <SHA-256 of bin/<name>> [<SHA-256 of bin/<name>.caps>]
     file library/<path> <SHA-256>
     needs <package> <major> <lowest version>
+
+A command's line gives its caps file's hash only if the package has one:
+a command with no caps file asks for no caps.
 
 The signature is 96 bytes: the SHA-256 of the signing key's public point
 (its key id), then r and s, each 32 bytes, big-endian, of an ECDSA P-256
@@ -317,7 +320,8 @@ class Manifest:
         self.series = series
         self.level = level
         self.target = target
-        self.commands = {}    # name -> (executable's hash, caps' hash)
+        self.commands = {}    # name -> (executable's hash, caps' hash
+        #                               or None, with no caps file)
         self.files = {}       # path below library/ -> hash
         self.needs = {}       # (package, major) -> lowest version
 
@@ -331,7 +335,8 @@ class Manifest:
                  "target " + self.target]
         for name in sorted(self.commands):
             exe, caps = self.commands[name]
-            lines.append("command " + name + " " + exe + " " + caps)
+            lines.append("command " + name + " " + exe
+                         + ("" if caps is None else " " + caps))
         for path in sorted(self.files):
             lines.append("file library/" + path + " " + self.files[path])
         for package, major in sorted(self.needs):
@@ -345,7 +350,8 @@ class Manifest:
         result = {}
         for name, (exe, caps) in self.commands.items():
             result["bin/" + name] = exe
-            result["bin/" + name + ".caps"] = caps
+            if caps is not None:
+                result["bin/" + name + ".caps"] = caps
         for path, digest in self.files.items():
             result["library/" + path] = digest
         return result
@@ -422,14 +428,14 @@ def parse_manifest(data):
             last_key = None
 
         if kind == "command":
-            if (len(fields) != 4 or not COMMAND_NAME.match(fields[1])
-                    or not SHA256.match(fields[2])
-                    or not SHA256.match(fields[3])):
+            if (len(fields) not in (3, 4)
+                    or not COMMAND_NAME.match(fields[1])
+                    or not all(SHA256.match(f) for f in fields[2:])):
                 problems.append("manifest: line %d: wanted 'command <name> "
-                                "<sha256> <sha256>'" % number)
+                                "<sha256> [<sha256>]'" % number)
                 continue
             key = fields[1]
-            value = (fields[2], fields[3])
+            value = (fields[2], fields[3] if len(fields) == 4 else None)
             table = manifest.commands
         elif kind == "file":
             if (len(fields) != 3 or not fields[1].startswith("library/")
@@ -506,9 +512,10 @@ def write_package(output, manifest, contents, key, store=()):
         if path.startswith("library/"):
             manifest.files[path[len("library/"):]] = sha256(data)
     for name in list(manifest.commands):
+        caps = contents.get("bin/" + name + ".caps")
         manifest.commands[name] = (
             sha256(contents["bin/" + name]),
-            sha256(contents["bin/" + name + ".caps"]))
+            None if caps is None else sha256(caps))
     text = manifest.text().encode("utf-8")
     checked, problems = parse_manifest(text)
     if problems:

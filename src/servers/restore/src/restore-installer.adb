@@ -1291,16 +1291,15 @@ package body Restore.Installer is
           (Directory,
            Cap_Path (Cap_Path_Last - Name'Length - 4 .. Cap_Path_Last));
 
-      if Caps_Index = 0 then
-         Rose.Console_IO.Put ("install: cannot find ");
-         Rose.Console_IO.Put (Cap_Path (1 .. Cap_Path_Last));
-         Rose.Console_IO.New_Line;
-         return;
+      --  A program with no caps file asks for no caps (#2117), and init
+      --  is sent a null in the place of its reader.
+
+      if Caps_Index /= 0 then
+         Caps_Reader :=
+           Rose.Interfaces.Files.File.Client.Open_Reader
+             (Get_Ordinary_File (Directory, Caps_Index));
       end if;
 
-      Caps_Reader :=
-        Rose.Interfaces.Files.File.Client.Open_Reader
-          (Get_Ordinary_File (Directory, Caps_Index));
       Binary_Reader :=
         Rose.Interfaces.Files.File.Client.Open_Reader
           (Get_Ordinary_File (Directory, Exec_Index));
@@ -1325,8 +1324,10 @@ package body Restore.Installer is
          Rose.System_Calls.Initialize_Send (Params, Init_Cap);
          Rose.System_Calls.Send_Cap
            (Params,
-            Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
-              (Conversions.To_Reader (Caps_Reader)));
+            (if Caps_Index = 0
+             then Rose.Capabilities.Null_Capability
+             else Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
+               (Conversions.To_Reader (Caps_Reader))));
          Rose.System_Calls.Send_Cap
            (Params,
             Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
@@ -1570,7 +1571,9 @@ package body Restore.Installer is
          end if;
       end;
 
-      Release (Caps_Reader);
+      if Caps_Index /= 0 then
+         Release (Caps_Reader);
+      end if;
       Release (Binary_Reader);
    end Install_Executable;
 

@@ -170,7 +170,7 @@ GOOD = ("format 1\n"
         "series 0.6\n"
         "level 1400\n"
         "target i686\n"
-        "command alpha " + "a" * 64 + " " + "b" * 64 + "\n"
+        "command alpha " + "a" * 64 + "\n"
         "command beta " + "c" * 64 + " " + "d" * 64 + "\n"
         "file library/docs/readme.txt " + "e" * 64 + "\n"
         "file library/images/x.skix " + "f" * 64 + "\n"
@@ -190,6 +190,9 @@ def test_manifests():
         check(manifest.text() == GOOD, "and gives the same text back")
         check(manifest.needs[("Language.Leander", "0.1")] == "0.1.2",
               "a major below 1.0.0 is 0.MINOR")
+        check(manifest.commands["alpha"] == ("a" * 64, None)
+              and manifest.commands["beta"] == ("c" * 64, "d" * 64),
+              "a command's caps file is optional")
     header = GOOD.split("\n")[:7]
     rest = GOOD.split("\n")[7:]
     bad(GOOD[:-1], "no line feed at the end")
@@ -212,6 +215,15 @@ def test_manifests():
         "a command twice")
     bad(GOOD.replace("command alpha ", "command alpha  "),
         "two spaces")
+    bad(GOOD.replace("command alpha " + "a" * 64,
+                     "command alpha " + "a" * 64 + " " + "b" * 64
+                     + " " + "b" * 64),
+        "a command with three hashes")
+    bad(GOOD.replace("command alpha " + "a" * 64, "command alpha"),
+        "a command with no hash")
+    bad(GOOD.replace("command alpha " + "a" * 64,
+                     "command alpha " + "a" * 64 + " caps"),
+        "a command whose caps hash isn't one")
     bad(GOOD.replace("library/docs/readme.txt", "library/../readme.txt"),
         "a path with ..")
     bad(GOOD.replace("library/docs/readme.txt", "bin/readme.txt"),
@@ -317,7 +329,7 @@ def test_packages():
 
     with zipfile.ZipFile(package) as archive:
         names = archive.namelist()
-        check(names == ["manifest", "bin/alpha", "bin/alpha.caps",
+        check(names == ["manifest", "bin/alpha",
                         "bin/beta", "bin/beta.caps",
                         "library/docs/readme.txt", "library/image.skix",
                         "signature"],
@@ -333,7 +345,11 @@ def test_packages():
               and "level 1400\n" in manifest,
               "the manifest has what make-package was given")
         check(hashlib.sha256(archive.read("bin/beta.caps")).hexdigest()
-              in manifest, "and the caps files' hashes")
+              in manifest, "and the caps file's hash")
+        alpha = [line for line in manifest.split("\n")
+                 if line.startswith("command alpha ")]
+        check(len(alpha) == 1 and len(alpha[0].split(" ")) == 3,
+              "an empty caps file is left out, and so is its hash")
 
     check(problems_of(package, [test_public]) == [],
           "check-package passes it")
@@ -378,6 +394,9 @@ def test_packages():
     check(has_problem(tampered("h.zip", lambda t: t.pop("bin/beta.caps")),
                       "doesn't have"),
           "refused: an entry that the manifest lists is missing")
+    check(has_problem(tampered("h2.zip", lambda t: t.update(
+        {"bin/alpha.caps": b"create-endpoint\n"})), "isn't in the manifest"),
+        "refused: a caps file that the manifest doesn't list")
     with open(os.path.join(out, "i.zip"), "wb") as f:
         f.write(b"not a zip archive")
     check(has_problem(problems_of(os.path.join(out, "i.zip"),

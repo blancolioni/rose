@@ -3,9 +3,10 @@
 make the package OUTPUT (ADR 0077, section 1), signed by the private key
 in the file KEY, which make-package-key makes.
 
-    --command NAME=PATH     the command NAME, from the executable PATH and
-                            its caps file PATH.caps, as bin/NAME and
-                            bin/NAME.caps
+    --command NAME=PATH     the command NAME, from the executable PATH, as
+                            bin/NAME, with its caps file PATH.caps as
+                            bin/NAME.caps if that file isn't missing or
+                            empty (#2117)
     --file PATH=HOST_PATH   the file HOST_PATH, as library/PATH
     --needs PACKAGE:MAJOR:VERSION
                             a package that this one needs, in MAJOR, at
@@ -128,7 +129,10 @@ def main():
             fail("the command %s is given twice" % command)
         manifest.commands[command] = None
         contents["bin/" + command] = read(path)
-        contents["bin/" + command + ".caps"] = read(path + ".caps")
+        if os.path.isfile(path + ".caps"):
+            caps = read(path + ".caps")
+            if caps:
+                contents["bin/" + command + ".caps"] = caps
     for text in args.file:
         path, host_path = pair(text, "--file")
         entry = "library/" + path

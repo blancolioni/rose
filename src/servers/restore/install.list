@@ -8,7 +8,7 @@
 #   NAME  CATEGORY  ACTION  FLAG...
 #
 # CATEGORY is the directory of /rose/install that the program and its
-# .caps are in: bin or drivers. ACTION is launch, to start the program
+# .caps, if it has one (#2117), are in: bin or drivers. ACTION is launch, to start the program
 # once at install as a persistent process, or save, to install it in exec
 # and add it to the command registry under NAME. The flags are the names
 # of Restore.Installer.Install_Flag in lower case, apart from is_driver,

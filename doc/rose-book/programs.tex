@@ -26,7 +26,6 @@ It is in \code{src/utilities/touch}:
 \code{Makefile} & Runs idle, which generates the procedure's spec and the program's main from the declaration, then \code{gprbuild}. \\
 \code{touch.gpr} & The project: the userland run-time system, the compiler's switches, and which shared linker script it uses. \\
 \code{touch-pragmas.config} & The configuration pragmas for the whole program. \\
-\code{touch.caps} & The caps that the program asks for when it is installed. A command's is usually empty. \\
 \bottomrule
 \end{longtable}
 
@@ -120,11 +119,12 @@ The top-level build builds it before the programs, and the linker takes only the
 \item \textbf{\code{touch-pragmas.config}} has no pragmas, only the reason it has no \code{pragma Restrictions (No\_Tasking)} (\issue{363}).
 The run-time system and the userland library are compiled without it, and every unit of a program must agree with them: a function that returns a limited class-wide object, as an interface's function that returns an interface does, takes extra parameters for tasks unless its unit has the restriction, and the binder doesn't check that a caller and the function agree.
 \item \textbf{\code{projects/linker/command.ld}}, the linker script, keeps the \code{.rose\_command} section, which nothing in the program refers to. It names no output format: \code{-m32} chooses it.
-\item \textbf{\code{touch.caps}} is empty.
-It lists the caps that the program is given when it is installed, one per line, which \code{init} grants or refuses (see Section~\ref{first-boot}).
+\item \textbf{\code{touch.caps}} isn't there, because \code{touch} asks for no caps when it is installed.
+A program that does ask for some lists them in \code{NAME.caps}, one per line, and \code{init} grants or refuses each (see Section~\ref{first-boot}).
 A command may ask for \code{create-endpoint} and \code{create-signal}.
 A program in \code{src/drivers} may also ask for hardware and system caps, such as \code{register-interrupt 33} or \code{port-in-8 96}, in a \code{.driver} file (see Section~\ref{_drivers}).
 A command usually needs none of them: what it needs comes through its roles and arguments when it is run.
+With no \code{.caps} file, a program is installed with none (\issue{2117}).
 \end{itemize}
 
 \section{A Server: \code{null\_stream}}
@@ -221,10 +221,10 @@ A program is persistent like everything else: if it is still running at a checkp
 To add a program to Rose's own build:
 
 \begin{enumerate}
-\item Put it in \code{src/utilities/NAME}, with the files above, or in \code{src/drivers/NAME} with a \code{.driver} file in place of the \code{.caps}, if it needs hardware caps or is launched once at install.
+\item Put it in \code{src/utilities/NAME}, with the files above, or in \code{src/drivers/NAME} with a \code{.driver} file, if it needs hardware caps or is launched once at install.
 \item For a driver, add \code{NAME} to \code{DRIVERS} in the top-level \code{Makefile}.
 A utility needs no such line: every directory in \code{src/utilities} with a \code{Makefile} is in \code{UTILITIES}.
-A utility's executable is stripped into \code{build/install/bin}, with its \code{.caps}.
+A utility's executable is stripped into \code{build/install/bin}, with its \code{.caps} if it has one.
 \item Add a line for it to the install list, \code{src/servers/restore/install.list}:
 
 \begin{lstlisting}
@@ -247,7 +247,7 @@ It refuses a line it can't read, says why on the console, and goes on with the n
 \label{_a_program_from_outside_rose}
 
 A program doesn't have to be in Rose's source to be on the install media.
-After building Rose, put the program's stripped executable and its \code{.caps} in \code{build/install/bin}, add its line to \code{build/install/list}, and build the ISO again with \code{make iso}.
+After building Rose, put the program's stripped executable, and its \code{.caps} if it has one, in \code{build/install/bin}, add its line to \code{build/install/list}, and build the ISO again with \code{make iso}.
 An install, or an update, then installs it like the others.
 The build copies \code{install.list} over \code{build/install/list} again only when the list, its check or the \code{Makefile} changes, so add the line again after that.
 
