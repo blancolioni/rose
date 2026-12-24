@@ -39,7 +39,8 @@ package Init.Installer is
       Extra_Caps    : Init.Calls.Array_Of_Capabilities)
       return Rose.Capabilities.Capability;
    --  Is_Driver is True if the program is installed from the drivers
-   --  directory, which allows it more caps (Grant_Caps).
+   --  directory, which allows it more caps (Grant_Caps). Cap_Stream is
+   --  null for a program with no caps file, which asks for none (#2117).
 
    function Update_Executable
      (Update_Cap    : Rose.Capabilities.Capability;

@@ -596,7 +596,11 @@ $(UTILITIES): %:
 	mkdir -p build/install/bin/
 	$(MAKE) -C src/utilities/$@
 	strip -o build/install/bin/$@ src/utilities/$@/build/bin/$@-driver
-	cp src/utilities/$@/$@.caps build/install/bin/$@.caps
+	if [ -f src/utilities/$@/$@.caps ]; then \
+	  cp src/utilities/$@/$@.caps build/install/bin/$@.caps; \
+	else \
+	  rm -f build/install/bin/$@.caps; \
+	fi
 
 # The images of init's test of exec's Update copying an installed image's
 # matching pages (#1110), made from replaceable_test's. They are not in the

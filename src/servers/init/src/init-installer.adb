@@ -593,13 +593,20 @@ package body Init.Installer is
    is
       pragma Unreferenced (Binary_Length);
       use Rose.Interfaces.Streams.Reader.Client;
+      use type Rose.Capabilities.Capability;
       Client  : Reader_Client;
       Caps    : Granted_Caps;
       Params  : aliased Rose.Invocation.Invocation_Record;
       Cap_Set : Rose.Capabilities.Capability;
    begin
-      Open (Client, Cap_Stream);
-      Grant_Caps (Client, Caps, Is_Driver);
+      --  A null Cap_Stream is a program with no caps file, which asks
+      --  for no caps (#2117).
+
+      if Cap_Stream /= Rose.Capabilities.Null_Capability then
+         Open (Client, Cap_Stream);
+         Grant_Caps (Client, Caps, Is_Driver);
+      end if;
+
       for Cap of Extra_Caps loop
          Add (Caps, Cap);
       end loop;

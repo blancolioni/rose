@@ -39,7 +39,7 @@ A package is one file, a zip archive (ADR 0074), with this tree:
 ```
 manifest              what the package is and what it installs
 bin/<command>         each command's executable
-bin/<command>.caps    and its caps file, which the installer reads
+bin/<command>.caps    its caps file, if it asks for caps (#2117)
 library/...           the package's files, which become library/<package>
 signature             a signature of the manifest
 ```
@@ -67,13 +67,13 @@ target i686
 `format` is the manifest's own format, which is 1. `version` is MAJOR.MINOR.PATCH, with `-rcN` for a release candidate or `-dev` for a build that isn't a release (section 9). `state` is the state version, `series` and `level` the Rose series and its interface level (ADR 0031, section 2), and `target` is `i686` or `x86_64`. The entries follow, the commands first, then the files, then what the package needs, each kind sorted, so that one package has exactly one manifest:
 
 ```
-command <name> <SHA-256 of bin/<name>> <SHA-256 of bin/<name>.caps>
+command <name> <SHA-256 of bin/<name>> [<SHA-256 of bin/<name>.caps>]
 file library/<path> <SHA-256>
 needs <package> <major> <lowest version>
 ```
 
 - **Hashes** are SHA-256, as 64 lower-case hexadecimal digits.
-- **A command** is a lower-case name with dashes, and its executable and caps file are always `bin/<name>` and `bin/<name>.caps`.
+- **A command** is a lower-case name with dashes, and its executable and caps file are always `bin/<name>` and `bin/<name>.caps`. Most commands ask for no caps, and a command with no caps file has none in the package, and no caps hash on its line (#2117).
 - **A file's path** is below `library/`, in parts of letters, digits and `._+-`, none of them `.` or `..`.
 - **A dependency** gives a major (`1`, or `0.4` below 1.0.0) and the lowest version that the package needs, which must be in that major. A package doesn't need itself.
 - **Nothing else is in the archive.** Every entry but `manifest` and `signature` has its line, and every line has its entry.
