@@ -24,6 +24,8 @@
 # graphics modes, so Bochs's VBE extension is off, and GRUB and Rose keep
 # the VGA text mode. With "clock: sync=none", Bochs runs as fast as it
 # can, and its clock follows the instructions it runs, not the host's.
+# The machine has MIN_MEMORY megabytes (scripts/arch.sh: 64 on i686,
+# 128 on x86_64).
 #
 # It takes about half an hour, and needs bochs (with its term display),
 # python3 and truncate. It exits with 0 if everything passed, and keeps
@@ -53,7 +55,7 @@ start_bochs () {
     # start_bochs BOOT: start Bochs, booting from BOOT, cdrom or disk,
     # with ISO in the CD drive
     cat > "$WORK/bochsrc" << EOF
-memory: guest=64, host=64
+memory: guest=$MIN_MEMORY, host=$MIN_MEMORY
 romimage: file=\$BXSHARE/BIOS-bochs-latest
 vgaromimage: file=\$BXSHARE/VGABIOS-lgpl-latest.bin
 vga: extension=none
@@ -76,7 +78,13 @@ EOF
     ROSE_SERIAL=$WORK/serial-new python3 "$HERE/bochs-run.py" serve \
         "$SOCKET" "$WORK/bochsrc" "$WORK/screen" > "$WORK/bochs-run.log" 2>&1 &
     echo $! > "$WORK/pid"
-    sleep 2
+    # Until bochs-run.py takes keys, and no longer: GRUB's menu can come
+    # and go within two seconds (choose_last_entry).
+    i=0
+    while [ ! -S "$SOCKET" ] && [ $i -lt 50 ]; do
+        sleep 0.1
+        i=$((i + 1))
+    done
 }
 
 # The waits read the serial log and the console while the machine runs,
@@ -122,17 +130,22 @@ press () {
 }
 
 choose_last_entry () {
-    # As the QEMU tests do, End for fifteen seconds, then Return. But
-    # Bochs's keyboard keeps only sixteen bytes that the machine hasn't
+    # As the QEMU tests do, End for fifteen seconds, then Return. End is
+    # pressed ten times a second from the moment Bochs takes keys: Bochs's
+    # clock follows the instructions it runs, and skips over hlt, so on a
+    # fast host GRUB's menu and its five-second countdown, which waits in
+    # hlt, are over within two or three seconds of Bochs starting
+    # (#1769). A key pressed before GRUB reads the keyboard waits for
+    # it. Bochs's keyboard keeps only sixteen bytes that the machine hasn't
     # read, and drops the rest, and while GRUB loads it reads none: the
     # Return can be dropped, and then GRUB waits with its countdown
     # stopped. So Return is pressed again until the kernel starts, and
     # writes its command line and its modules to the serial log. The last
     # entry is the serial console's, on the install media and the disk.
     i=0
-    while [ $i -lt 15 ]; do
+    while [ $i -lt 150 ]; do
         press end
-        sleep 1
+        sleep 0.1
         i=$((i + 1))
     done
     tries=0
