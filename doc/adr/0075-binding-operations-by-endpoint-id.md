@@ -3,8 +3,8 @@
 - **Status:** Accepted
 - **Date:** 2026-12-22
 - **Amends:** [ADR 0031](0031-updating-an-installation.md), sections 2 and 7 (what a release may add, and the bridge)
-- **Amended by:** #2021, where `Declare_Members` is the `Create_Endpoint` cap invoked without `Recv_Caps`, not a cap of its own (section 2); 2026-12-24, where extending an interface moves the positions of another parent's operations in a child that inherits both, and clients built from 0.6.0 on are not affected (Context and section 5)
-- **Related:** #1982 (this decision), #1984 (`Get_Pages` folds into `Get`, and positions are checked), #1953 (the bridge from 0.5.N), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
+- **Amended by:** #2021, where `Declare_Members` is the `Create_Endpoint` cap invoked without `Recv_Caps`, not a cap of its own (section 2); 2026-12-24, where extending an interface moves the positions of another parent's operations in a child that inherits both, and clients built from 0.6.0 on are not affected (Context and section 5); and 2026-12-24, where 0.6 updates from no earlier series (ADR 0031, section 7), so no program built before 0.6 runs on it, its positions need not be kept, and the positional request can go (sections 5, 6 and 7, and the steps)
+- **Related:** #1982 (this decision), #1984 (`Get_Pages` folds into `Get`, and positions are checked), #1953 (the bridge from 0.5.N, dropped), [ADR 0001](0001-capability-revocation.md) (derivation records), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process), [ADR 0034](0034-interface-packages.md) (interface packages), idle#101 (the interface cap's request)
 
 ## Context
 
@@ -91,6 +91,8 @@ This is fixed from 0.6.0. A client built from 0.6.0 on binds every operation by 
 
 A release may add an operation only to an interface with no children, or in a new interface that descends from the one it extends, which the client binds instead, as ADR 0032 section 6 describes. Adding to a parent with children waits until no client that can still be running opens it by position (section 6). #1984 put `Storage.Region` back at 0.5's positions. A new interface for `Get_Pages` would not have been enough, since mem is handed plain `Region_Access` caps by elf, restore and `Rose.Shared_Regions`, so `Get_Pages` became a `Get` of more than a page instead. `scripts/check-interface-positions` fails the build when an operation of the release that the series updates from has moved.
 
+Amended 2026-12-24: 0.6.0 is a fresh install from 0.5 (ADR 0031, section 7), so no program built before 0.6 runs on a 0.6 system, and 0.6 keeps none of 0.5's positions. `check-interface-positions` checks nothing in a 0.6 tree, as in a 0.5 one, and a 0.6 release may add an operation to any interface. From 0.7 on the rule applies again, against 0.6's frozen release, unless the positional request has gone by then (section 6).
+
 ### 6. Taking out the positional request
 
 The positional request can go only when no program that sends it can still be running, and that is later than the next series:
@@ -104,9 +106,13 @@ So:
 - **Servers keep answering positional requests,** and section 5 keeps applying, until no process built before 0.6 can be running: once `exec` and the registry are replaceable, which ADR 0031 section 7 already allows a release to make them, or once a series updates only from installs that started on 0.6 or later. That is decided then, in an amendment.
 - **Clients stop falling back** at the same point, for the interfaces in the tree. A program with its own IDL keeps the fallback while one built before this ADR can be running.
 
+Amended 2026-12-24: that point is 0.6. 0.6 updates from no earlier series, so every process on a 0.6 system was built by 0.6 or later, and binds. The servers' answer to the positional request and the clients' fallback can go, for the interfaces in the tree, as a change of its own; a program with its own IDL keeps the fallback while one built before this ADR can be running. Until then, the positional request is still answered, and nothing needs it.
+
 ### 7. Old programs run against new servers on every build
 
 `test-restore-fixture` and `test-update-fixture` run on every build against the bridge release's fixture, as well as against the series' own once it exists, rather than passing with a note until the series' first release candidate. That is the only test in which programs built by an earlier release call this build's servers, and it is the one that found #1982. Until 0.5.N is chosen it uses 0.5.0's fixture, once 0.5.0 is released (#1953).
+
+Amended 2026-12-24: 0.6 has no bridge release, so in 0.6 these tests run against 0.6's own fixture, from 0.6.0-rc1, as within any series. From 0.7 on they run against the bridge release's fixture as well.
 
 ## Consequences
 
@@ -142,5 +148,5 @@ So:
 2. #2021, kernel: member pages, `Declare_Members` on the `Create_Endpoint` cap, `Bind` as the fourth value of the cap-operation field, binding for the interfaces the kernel serves, and kernel table version 19 with the member page in checkpoints. `restore` reads versions 16 to 18 as before, with no member pages.
 3. #2022, idle: generated servers declare each interface's members when they register its endpoints; generated clients bind, with the positional fallback, and a function to ask whether an operation is there. The table of every interface's members for `restore`.
 4. #2023, `restore`: builds member pages for records before version 19 from that table (section 2).
-5. The fixture tests run against the bridge release's fixture on every build (section 7), with #1953.
+5. The fixture tests run against the bridge release's fixture on every build (section 7), with #1953. Dropped for 0.6, which has no bridge release (section 7, as amended 2026-12-24).
 6. ADR 0031 sections 2 and 7 amended, as this ADR says, and the book's chapter on interfaces.
