@@ -1,0 +1,14 @@
+--  The zones of the tz database, by name (ADR 0079, section 4). zones
+--  serves it from //library/time-zones.zip.
+
+interface Time.Zones is
+
+   function Get_Zone (Name : String) return interface Time.Zone;
+   --  The zone Name, such as Europe/Amsterdam or UTC. Names match exactly.
+   --  Raises if there's no such zone.
+
+   function System_Zone return interface Time.Zone;
+   --  The system's zone, which //library/rose-core/settings/time-zone
+   --  names, or UTC if the setting is missing or isn't a zone.
+
+end Time.Zones;

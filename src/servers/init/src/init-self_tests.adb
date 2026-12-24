@@ -1,3 +1,4 @@
+with Interfaces;
 with System;
 
 with Rose.Cap_Readings;
@@ -13,6 +14,9 @@ with Rose.Interfaces.Processes.Record_Swapper.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
+with Rose.Interfaces.Core.Units;
+with Rose.Interfaces.Time.Zone.Client;
+with Rose.Interfaces.Time.Zones.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
 with Rose.Interfaces.Storage.Store.Client;
@@ -3522,5 +3526,177 @@ package body Init.Self_Tests is
       return Init.Calls.Find_In_Map (Cap, "run_self_tests")
         /= Rose.Capabilities.Null_Capability;
    end Works;
+
+   ----------------
+   -- Zones_Test --
+   ----------------
+
+   function Zones_Test
+     (Standard_Output : Rose.Capabilities.Capability;
+      Zones           : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Interfaces.Core.Units.Time;
+      use type Standard.Interfaces.Integer_32;
+      package Zone_Client renames Rose.Interfaces.Time.Zone.Client;
+      package Zones_Client renames Rose.Interfaces.Time.Zones.Client;
+
+      Second : constant := 1_000_000_000;
+
+      January_15 : constant Rose.Interfaces.Core.Units.Time :=
+        1_768_435_200 * Second;
+      July_1     : constant Rose.Interfaces.Core.Units.Time :=
+        1_782_864_000 * Second;
+      DST_Starts : constant Rose.Interfaces.Core.Units.Time :=
+        1_774_746_000 * Second;
+      --  2026-01-15 and 2026-07-01 at 00:00 UTC, and 2026-03-29 at 01:00
+      --  UTC, when daylight saving starts in the European Union.
+
+      Passed : Boolean := True;
+      Root   : Zones_Client.Zones_Client;
+
+      procedure Check (Name : String; Ok : Boolean);
+      --  Report the check Name, and fail the test if it did not hold.
+
+      function Is_Open (Zone : Zone_Client.Zone_Client) return Boolean
+      is (not Zones_Client.Has_Error
+          and then Zone_Client.Get_Interface_Cap (Zone)
+                   /= Rose.Capabilities.Null_Capability);
+      --  Whether Zone was given, by the call just made.
+
+      function Has_Name
+        (Zone     : Zone_Client.Zone_Client;
+         Expected : String)
+         return Boolean;
+      --  Whether Zone's name is Expected.
+
+      function Has_Abbreviation
+        (Zone     : Zone_Client.Zone_Client;
+         At_Time  : Rose.Interfaces.Core.Units.Time;
+         Expected : String)
+         return Boolean;
+      --  Whether Zone's abbreviation at At_Time is Expected.
+
+      function Refused (Name : String) return Boolean;
+      --  Whether Get_Zone fails for Name.
+
+      -----------
+      -- Check --
+      -----------
+
+      procedure Check (Name : String; Ok : Boolean) is
+      begin
+         Init.Calls.Send_String (Standard_Output, "zones test: ");
+         Init.Calls.Send_String (Standard_Output, Name);
+         Init.Calls.Send_String
+           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
+         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Passed := Passed and then Ok;
+      end Check;
+
+      ----------------------
+      -- Has_Abbreviation --
+      ----------------------
+
+      function Has_Abbreviation
+        (Zone     : Zone_Client.Zone_Client;
+         At_Time  : Rose.Interfaces.Core.Units.Time;
+         Expected : String)
+         return Boolean
+      is
+         Text : String (1 .. 16);
+         Last : Natural;
+      begin
+         Zone_Client.Abbreviation (Zone, At_Time, Text, Last);
+         return not Zone_Client.Has_Error
+           and then Text (1 .. Last) = Expected;
+      end Has_Abbreviation;
+
+      --------------
+      -- Has_Name --
+      --------------
+
+      function Has_Name
+        (Zone     : Zone_Client.Zone_Client;
+         Expected : String)
+         return Boolean
+      is
+         Text : String (1 .. 64);
+         Last : Natural;
+      begin
+         Zone_Client.Name (Zone, Text, Last);
+         return not Zone_Client.Has_Error
+           and then Text (1 .. Last) = Expected;
+      end Has_Name;
+
+      -------------
+      -- Refused --
+      -------------
+
+      function Refused (Name : String) return Boolean is
+         Zone : Zone_Client.Zone_Client :=
+           Zones_Client.Get_Zone (Root, Name);
+         Open : constant Boolean := Is_Open (Zone);
+      begin
+         if Open then
+            Zone_Client.Close (Zone);
+         end if;
+         return not Open;
+      end Refused;
+
+   begin
+      Check ("zones is running",
+             Zones /= Rose.Capabilities.Null_Capability);
+      if not Passed then
+         return False;
+      end if;
+
+      Zones_Client.Open (Root, Zones);
+
+      declare
+         Zone : Zone_Client.Zone_Client :=
+           Zones_Client.Get_Zone (Root, "Europe/Amsterdam");
+      begin
+         Check ("Europe/Amsterdam is a zone", Is_Open (Zone));
+         if not Passed then
+            Zones_Client.Close (Root);
+            return False;
+         end if;
+
+         Check ("its name", Has_Name (Zone, "Europe/Amsterdam"));
+         Check ("an hour ahead in winter",
+                Zone_Client.Utc_Offset (Zone, January_15) = 3600);
+         Check ("CET in winter", Has_Abbreviation (Zone, January_15, "CET"));
+         Check ("two hours ahead in summer",
+                Zone_Client.Utc_Offset (Zone, July_1) = 7200);
+         Check ("CEST in summer", Has_Abbreviation (Zone, July_1, "CEST"));
+         Check ("the offset changes when daylight saving starts",
+                Zone_Client.Offset_Until (Zone, January_15) = DST_Starts);
+         Zone_Client.Close (Zone);
+      end;
+
+      Check ("an unknown name is refused", Refused ("Europe/Atlantis"));
+      Check ("names match exactly", Refused ("europe/amsterdam"));
+      Check ("a directory isn't a zone", Refused ("Europe"));
+      Check ("the version file isn't a zone", Refused ("version"));
+
+      declare
+         Zone : Zone_Client.Zone_Client := Zones_Client.System_Zone (Root);
+      begin
+         Check ("the system has a zone", Is_Open (Zone));
+         if Is_Open (Zone) then
+            Check ("it is UTC, with no setting", Has_Name (Zone, "UTC"));
+            Check ("UTC has no offset",
+                   Zone_Client.Utc_Offset (Zone, July_1) = 0);
+            Check ("UTC never changes",
+                   Zone_Client.Offset_Until (Zone, July_1)
+                   = Rose.Interfaces.Core.Units.Time'Last);
+            Zone_Client.Close (Zone);
+         end if;
+      end;
+
+      Zones_Client.Close (Root);
+      return Passed;
+   end Zones_Test;
 
 end Init.Self_Tests;

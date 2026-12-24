@@ -4,7 +4,7 @@
 - **Date:** 2026-12-24
 - **Amends:** [ADR 0020](0020-clock.md), sections 1 and 6 (the zone is no longer always UTC); [ADR 0049](0049-text-renderings.md), section 6 (the display form shows a moment in the reader's zone); [ADR 0078](0078-usb-sticks-in-media.md), section 4 (a stick's times are read in the system's zone)
 - **Related:** #2127 (this decision), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (settings, section 7), [ADR 0050](0050-the-library-directory.md) (the library), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files)
-- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2)
+- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2); #2156, where `UTC_Offset` gives an `Integer_32`, `Time.Zone` has `Abbreviation`, and every zone is given out through a public role, `Time.Zones_Service` (section 4)
 
 ## Context
 
@@ -83,6 +83,14 @@ role Time.Zone_Service : Time.Zone;
 - **`Offset_Until` lets a client cache.** A client keeps an offset until the moment that `Offset_Until` gave, and asks again only after it, so converting a table of times costs a call or two, not one call per time.
 - **`zones` reads only the library.** It doesn't read anyone's home directory. Which zone a session uses is the session's business (section 5), and `zones` only answers for a name.
 - **A restore keeps `zones`'s state,** as any persistent process's. An update that changes the zone files replaces `zones` with the rest of the base system, and the new `zones` reads the new files.
+
+Amended by #2156:
+
+- **`UTC_Offset` gives an `Integer_32`.** The interface language has no `Integer`.
+- **`Time.Zone` has `Abbreviation (At_Time)`,** such as `CET` or `CEST`, or the offset, such as `+0530`, where the database has none. `zone` shows it (section 8), and a table's heading or footer can (section 7).
+- **`Time.Zones` is given out through a public role, `Time.Zones_Service`.** Petal needs it for the session's zone (section 5), and `zone` to check a name and to list the zones (section 8). It gives only what every user can read from the library.
+- **A zone that a new version of `zones` can't find,** because the new database dropped it, is `UTC` from then on, since its holders' caps can't be taken back.
+- **`System_Zone` never fails.** If the setting is missing or isn't a zone, it is `UTC`, and `UTC` is served even when the archive can't be read.
 
 ### 5. Petal gives the session's zone to its commands
 

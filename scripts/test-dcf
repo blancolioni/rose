@@ -20,6 +20,10 @@ The archives:
   streamed    written to a stream that can't seek, so every entry has a
               data descriptor after its data (general purpose flag bit 3)
 
+The stored, deflated and streamed archives are also read from memory,
+through DCF-Ada's Array_Zipstream (dcf_extract --memory, #2173), and the
+truncated archive must be refused that way too.
+
 Two that DCF-Ada lists in full but can't extract every entry of, where
 each such entry must fail with Unsupported_Entry, naming why, and the
 rest must unpack as above:
@@ -181,11 +185,12 @@ def pack_streamed(target, files, directories):
                     entry.write(data)
 
 
-def extract(archive, directory):
+def extract(archive, directory, memory=False):
     """Exit status, the UNSUPPORTED messages, and standard error."""
     os.makedirs(directory)
     try:
-        run = subprocess.run([EXTRACT, archive, directory],
+        run = subprocess.run([EXTRACT] + (["--memory"] if memory else [])
+                             + [archive, directory],
                              capture_output=True, text=True,
                              timeout=TIMEOUT)
     except subprocess.TimeoutExpired:
@@ -245,10 +250,10 @@ def compare(tree, directory, files, directories):
 
 
 def check_good(work, tree, name, archive, files, directories,
-               unsupported=()):
+               unsupported=(), memory=False):
     """Unpacks, with exactly the entries in unsupported refused."""
     directory = os.path.join(work, name)
-    status, refused, message = extract(archive, directory)
+    status, refused, message = extract(archive, directory, memory)
     if status != 0:
         report(False, name, message or "exit status %s" % status)
         return
@@ -267,9 +272,9 @@ def check_good(work, tree, name, archive, files, directories,
         report(False, name, problem)
 
 
-def check_bad(work, name, archive, expected):
+def check_bad(work, name, archive, expected, memory=False):
     directory = os.path.join(work, name)
-    status, _, message = extract(archive, directory)
+    status, _, message = extract(archive, directory, memory)
     if status is None:
         report(False, name, message)
     elif status == 0:
@@ -500,6 +505,13 @@ def main():
     for name in ("stored", "deflated", "levels", "streamed"):
         check_good(work, tree, name, archive(name), files, directories)
 
+    # The same archives read from memory, through DCF-Ada's
+    # Array_Zipstream (#2173), whose index has to reach one past the end,
+    # as a file's does.
+    for name in ("stored", "deflated", "streamed"):
+        check_good(work, tree, name + "-memory", archive(name), files,
+                   directories, memory=True)
+
     methods = {"readme.txt": zipfile.ZIP_BZIP2,
                "src/main.adb": zipfile.ZIP_LZMA}
     with zipfile.ZipFile(archive("methods"), "w") as z:
@@ -536,6 +548,8 @@ def main():
     with open(archive("truncated"), "wb") as f:
         f.write(data[:len(data) // 2])
     check_bad(work, "truncated", archive("truncated"), None)
+    check_bad(work, "truncated-memory", archive("truncated"), None,
+              memory=True)
 
     with zipfile.ZipFile(archive("duplicate"), "w") as z:
         z.writestr("twice.txt", b"first\n")

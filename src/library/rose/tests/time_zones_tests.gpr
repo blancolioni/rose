@@ -1,0 +1,30 @@
+project Time_Zones_Tests is
+
+   --  The tests of Rose.Time_Zones, the reader of the tz database's zone
+   --  files (ADR 0079, section 4; #2156), built and run on the host with
+   --  its own GNAT and run-time system:
+   --
+   --     gprbuild -P time_zones_tests.gpr
+   --     ./build/test_time_zones DIRECTORY
+   --
+   --  where DIRECTORY holds the zone files, or "make test-time-zones" at
+   --  the top, which unpacks the build's //library/time-zones.zip there.
+   --  The package needs only the root package Rose.
+
+   for Source_Dirs use (".", "..", "../..");
+   for Source_Files use
+     ("test_time_zones.adb",
+      "rose.ads",
+      "rose-time_zones.ads",
+      "rose-time_zones.adb");
+   for Object_Dir use "build";
+   for Exec_Dir use "build";
+   for Main use ("test_time_zones.adb");
+
+   package Compiler is
+      for Default_Switches ("ada") use
+        ("-g", "-gnat12", "-gnata", "-gnatwa", "-gnatVa",
+         "-gnatyabcefhiklmnoprst", "-gnatyM79");
+   end Compiler;
+
+end Time_Zones_Tests;

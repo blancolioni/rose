@@ -111,6 +111,15 @@ fi
 grep -q "bind test: the interface cap itself still binds: ok" "$CONSOLE" \
     || fail "init's bind test did not finish"
 
+# Init asks zones for zones by name during the install (ADR 0079, #2156).
+grep "zones test:" "$CONSOLE" | tail -1
+if grep -q "zones test: .*: FAIL" "$CONSOLE"; then
+    grep "zones test: .*: FAIL" "$CONSOLE"
+    fail "init's zones test failed"
+fi
+grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
+    || fail "init's zones test did not finish"
+
 # Hold_pages fills 96 MiB, more than the machine has, during the install
 # (#975).
 grep "hold_pages:" "$CONSOLE" | tail -1

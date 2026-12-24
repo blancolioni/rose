@@ -1,0 +1,24 @@
+--  A time zone from the tz database, such as Europe/Amsterdam (ADR 0079,
+--  sections 1 and 4). Every moment is UTC: a zone only says how far the
+--  local time is from it. zones serves zones, and keeps each for as long
+--  as it runs.
+
+interface Time.Zone is
+
+   function Name return String;
+   --  The zone's name, as the tz database spells it.
+
+   function UTC_Offset (At_Time : Core.Units.Time) return Integer_32;
+   --  Seconds to add to UTC for the local time at At_Time.
+
+   function Offset_Until
+     (At_Time : Core.Units.Time)
+     return Core.Units.Time;
+   --  When the offset at At_Time next changes, or the last Time if the
+   --  zone has no change after it. A client can keep an offset until then.
+
+   function Abbreviation (At_Time : Core.Units.Time) return String;
+   --  The abbreviation of the local time at At_Time, such as CET or CEST,
+   --  or the offset, such as +0530, where the database has none (#2156).
+
+end Time.Zone;

@@ -80,6 +80,14 @@ package Rose.Threads is
    --  to a kernel cap, which answers at once, returns at once. While
    --  switching is held, the call is made as it would be without the
    --  library, and the whole process waits for the reply.
+   --
+   --  An open call that lends the process's invocation buffer (Rose.
+   --  System_Calls.Use_Buffer) lends a buffer of the library's instead,
+   --  with the same bytes in it, so that the other threads can use the
+   --  process's buffer while the call is open. When the reply comes, the
+   --  bytes that the server could write are copied back into the
+   --  process's buffer before Call returns, and the thread reads them
+   --  there before it blocks again (#2115).
 
    --  Time (ADR 0043, section 4). The library sets one timer at a time,
    --  for the earliest deadline of its waiting threads, which signals
