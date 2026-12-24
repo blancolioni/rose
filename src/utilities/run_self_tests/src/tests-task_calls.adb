@@ -1,6 +1,8 @@
 with Ada.Exceptions;
 with Ada.Text_IO;
 
+with System.Storage_Elements;
+
 with Rose.Capabilities;
 with Rose.Command_Line.Launch_Client;
 with Rose.Core.Cat_Client;
@@ -12,9 +14,11 @@ with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Streams.Releasable_Writer.Client;
 with Rose.Invocation;
+with Rose.Launch_Manifests;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.Threads;
+with Rose.Words;
 
 with Tests.Registry;
 
@@ -128,6 +132,107 @@ package body Tests.Task_Calls is
       return Rose.Capabilities.Capability;
    --  Launch the command Name against Bank: its command endpoint.
 
+   --  Runners, which make their calls as Petal.Runners does (#1969, step
+   --  5 of #2121): a protected object with entry families gives each
+   --  runner's task its work; the task is created the first time its
+   --  runner is started, once its work is assigned; and it builds the
+   --  call itself, lending a page buffer of its own, writable. The main
+   --  task waits in an entry until the runner is making its call: a call
+   --  with more caps than a message carries sends the others in parts,
+   --  which are calls too, and a main task that yielded instead would
+   --  keep their replies from being received (#2166).
+
+   Max_Runners : constant := 3;
+
+   subtype Runner_Index is Positive range 1 .. Max_Runners;
+
+   Runner_Buffer_Size : constant := 4096;
+
+   type Page_Buffer is
+      record
+         Bytes : System.Storage_Elements.Storage_Array
+           (1 .. Runner_Buffer_Size);
+      end record
+     with Alignment => 4096;
+
+   type Word_List is array (Positive range <>) of Rose.Words.Word;
+
+   type Runner_Work is
+      record
+         Endpoint   : Rose.Capabilities.Capability :=
+           Rose.Capabilities.Null_Capability;
+         Words      : Word_List (1 .. 2) := (others => 0);
+         Word_Count : Natural := 0;
+         Caps       : Rose.Capabilities.Capability_Array
+           (1 .. Spare_Caps + 2) :=
+           (others => Rose.Capabilities.Null_Capability);
+         Cap_Count  : Natural := 0;
+      end record;
+   --  What a runner is to call, or a null endpoint to end its task.
+
+   Runner_Works   : array (Runner_Index) of Runner_Work;
+   Runner_Buffers : array (Runner_Index) of Page_Buffer;
+
+   type Runner_State is (Free, Assigned, Running, Done);
+
+   type Runner_State_Array is array (Runner_Index) of Runner_State;
+   type Runner_Flag_Array is array (Runner_Index) of Boolean;
+
+   protected Runner_Slots is
+
+      procedure Assign (Runner : Runner_Index);
+      --  The runner's work is ready.
+
+      entry Next (Runner_Index);
+      --  For a runner's task: wait until its work is assigned.
+
+      procedure Mark_Sent (Runner : Runner_Index);
+      --  For a runner's task: it is making its call, or has none to make.
+
+      entry Wait_Sent (Runner_Index);
+      --  Wait until the runner is making its call.
+
+      procedure Finish (Runner : Runner_Index);
+      --  For a runner's task: its call has ended.
+
+      entry Wait_Done (Runner_Index);
+      --  Wait until the runner's call has ended.
+
+   private
+      State : Runner_State_Array := (others => Free);
+      Sent  : Runner_Flag_Array := (others => False);
+   end Runner_Slots;
+
+   task type Runner_Task (Index : Runner_Index)
+     with Storage_Size => 32 * 1024;
+
+   type Runner_Task_Access is access Runner_Task;
+
+   Runner_Tasks : array (Runner_Index) of Runner_Task_Access :=
+     (others => null);
+   --  Each runner's task, made the first time the runner is started.
+
+   procedure Make_Call (Runner : Runner_Index);
+   --  For a runner's task: make the call that it was given.
+
+   function Start_Runner
+     (Runner   : Runner_Index;
+      Name     : String;
+      Endpoint : Rose.Capabilities.Capability;
+      Words    : Word_List;
+      Caps     : Rose.Capabilities.Capability_Array;
+      Manifest : Rose.Launch_Manifests.Writer)
+      return Boolean;
+   --  Start Runner on a call to Endpoint, as round Name, with Words, Caps
+   --  and Manifest, which names them, in the buffer; or end its task if
+   --  Endpoint is null. False if the runner made no call.
+
+   function Wait_Runner
+     (Runner : Runner_Index;
+      Name   : String)
+      return Boolean;
+   --  Wait for Runner's call to end, in time.
+
    procedure Open_Pipe
      (Bank   : Rose.Capabilities.Capability;
       Writer : in out Writers.Releasable_Writer_Client;
@@ -214,6 +319,28 @@ package body Tests.Task_Calls is
    begin
       return Program.Launch_Command (Bank);
    end Launch;
+
+   ---------------
+   -- Make_Call --
+   ---------------
+
+   procedure Make_Call (Runner : Runner_Index) is
+      W    : Runner_Work renames Runner_Works (Runner);
+      Call : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Call, W.Endpoint);
+      for Word of W.Words (1 .. W.Word_Count) loop
+         Rose.System_Calls.Send_Word (Call, Word);
+      end loop;
+      Rose.System_Calls.Send_Caps (Call, W.Caps (1 .. W.Cap_Count));
+      Rose.System_Calls.Send_Buffer
+        (Call, Runner_Buffer_Size, Runner_Buffers (Runner).Bytes'Address,
+         True);
+      Rose.System_Calls.Receive_Words (Call, 2);
+      Runner_Slots.Mark_Sent (Runner);
+      Rose.System_Calls.Invoke_Capability (Call);
+      Rose.System_Calls.Delete_Cap (W.Endpoint);
+   end Make_Call;
 
    -------------
    -- On_Quit --
@@ -413,6 +540,75 @@ package body Tests.Task_Calls is
          end loop;
       end;
 
+      --  Runners, as petal's (step 5): the first runner's task is
+      --  created when it is first started, the way petal's first
+      --  pipeline starts its first runner, and then woken. Then a
+      --  runner's cat call stays open on a pipe while a new runner calls
+      --  echo and the main task calls echo itself.
+
+      declare
+         Echo_Names : Rose.Launch_Manifests.Writer;
+         Cat_Names  : Rose.Launch_Manifests.Writer;
+         Spares     : Rose.Capabilities.Capability_Array (1 .. Spare_Caps);
+         Writer     : Writers.Releasable_Writer_Client;
+         Reader     : Readers.Releasable_Reader_Client;
+      begin
+         Rose.Launch_Manifests.Add
+           (Echo_Names, Rose.Launch_Manifests.Word_Entry, "New_Line");
+         for Index in Spares'Range loop
+            Rose.Launch_Manifests.Add
+              (Echo_Names, Rose.Launch_Manifests.Cap_Entry,
+               "Spare" & Index'Image);
+            Spares (Index) := Tests.Registry.Create_Endpoint;
+         end loop;
+         Rose.Launch_Manifests.Add
+           (Cat_Names, Rose.Launch_Manifests.Cap_Entry,
+            "Streams.Standard_Output");
+         Rose.Launch_Manifests.Add
+           (Cat_Names, Rose.Launch_Manifests.Cap_Entry, "File");
+
+         for Round_Index in 1 .. 2 loop
+            if not Start_Runner
+              (1, "runner" & Round_Index'Image, Launch ("echo", Bank),
+               (1 => 0), Spares, Echo_Names)
+              or else not Wait_Runner (1, "runner" & Round_Index'Image)
+            then
+               return False;
+            end if;
+         end loop;
+
+         Open_Pipe (Bank, Writer, Reader);
+         if not Start_Runner
+           (2, "runner cat", Launch ("cat", Bank), (1 .. 0 => 0),
+            (Rose.Capabilities.Null_Capability, Reader.Get_Read_Cap),
+            Cat_Names)
+           or else not Start_Runner
+             (3, "runner echo", Launch ("echo", Bank),
+              (1 => 0), Spares, Echo_Names)
+         then
+            return False;
+         end if;
+         Call_Echo (0, Launch ("echo", Bank));
+         if not Wait_Runner (3, "runner echo") then
+            return False;
+         end if;
+         Writer.Close;
+         if not Wait_Runner (2, "runner cat") then
+            return False;
+         end if;
+         Reader.Forget;
+
+         for Index in Runner_Index loop
+            if not Start_Runner
+              (Index, "runner end", Rose.Capabilities.Null_Capability,
+               (1 .. 0 => 0), (1 .. 0 => Rose.Capabilities.Null_Capability),
+               Echo_Names)
+            then
+               return False;
+            end if;
+         end loop;
+      end;
+
       for Index in Caller_Index loop
          Work (Index).Give (Rose.Capabilities.Null_Capability);
       end loop;
@@ -431,6 +627,96 @@ package body Tests.Task_Calls is
          return False;
    end Run;
 
+   ------------------
+   -- Runner_Slots --
+   ------------------
+
+   protected body Runner_Slots is
+
+      ------------
+      -- Assign --
+      ------------
+
+      procedure Assign (Runner : Runner_Index) is
+      begin
+         State (Runner) := Assigned;
+         Sent (Runner) := False;
+      end Assign;
+
+      ------------
+      -- Finish --
+      ------------
+
+      procedure Finish (Runner : Runner_Index) is
+      begin
+         State (Runner) := Done;
+      end Finish;
+
+      ---------------
+      -- Mark_Sent --
+      ---------------
+
+      procedure Mark_Sent (Runner : Runner_Index) is
+      begin
+         Sent (Runner) := True;
+      end Mark_Sent;
+
+      ----------
+      -- Next --
+      ----------
+
+      entry Next (for Runner in Runner_Index)
+        when State (Runner) = Assigned
+      is
+      begin
+         State (Runner) := Running;
+      end Next;
+
+      ---------------
+      -- Wait_Done --
+      ---------------
+
+      entry Wait_Done (for Runner in Runner_Index)
+        when State (Runner) = Done
+      is
+      begin
+         State (Runner) := Free;
+      end Wait_Done;
+
+      ---------------
+      -- Wait_Sent --
+      ---------------
+
+      entry Wait_Sent (for Runner in Runner_Index)
+        when Sent (Runner)
+      is
+      begin
+         null;
+      end Wait_Sent;
+
+   end Runner_Slots;
+
+   -----------------
+   -- Runner_Task --
+   -----------------
+
+   task body Runner_Task is
+   begin
+      loop
+         Runner_Slots.Next (Index);
+         exit when Runner_Works (Index).Endpoint =
+           Rose.Capabilities.Null_Capability;
+         begin
+            Make_Call (Index);
+         exception
+            when others =>
+               Runner_Slots.Mark_Sent (Index);
+         end;
+         Runner_Slots.Finish (Index);
+      end loop;
+      Runner_Slots.Mark_Sent (Index);
+   end Runner_Task;
+
    -----------------
    -- Server_Task --
    -----------------
@@ -446,6 +732,46 @@ package body Tests.Task_Calls is
          end;
       end loop;
    end Server_Task;
+
+   ------------------
+   -- Start_Runner --
+   ------------------
+
+   function Start_Runner
+     (Runner   : Runner_Index;
+      Name     : String;
+      Endpoint : Rose.Capabilities.Capability;
+      Words    : Word_List;
+      Caps     : Rose.Capabilities.Capability_Array;
+      Manifest : Rose.Launch_Manifests.Writer)
+      return Boolean
+   is
+      W    : Runner_Work renames Runner_Works (Runner);
+      Last : System.Storage_Elements.Storage_Offset := 0;
+   begin
+      W.Endpoint := Endpoint;
+      W.Word_Count := Words'Length;
+      W.Words (1 .. Words'Length) := Words;
+      W.Cap_Count := Caps'Length;
+      W.Caps (1 .. Caps'Length) := Caps;
+      Runner_Buffers (Runner).Bytes := (others => 0);
+      Rose.Launch_Manifests.Put_Item
+        (Manifest, Runner_Buffers (Runner).Bytes, Last);
+
+      Runner_Slots.Assign (Runner);
+      if Runner_Tasks (Runner) = null then
+         Runner_Tasks (Runner) := new Runner_Task (Runner);
+      end if;
+
+      select
+         Runner_Slots.Wait_Sent (Runner);
+      or
+         delay Time_Limit;
+         Ada.Text_IO.Put (": " & Name & ": the runner made no call");
+         return False;
+      end select;
+      return True;
+   end Start_Runner;
 
    --------------------
    -- Task_Call_Test --
@@ -463,6 +789,26 @@ package body Tests.Task_Calls is
       Test_Bank.Destroy;
       return Result;
    end Task_Call_Test;
+
+   -----------------
+   -- Wait_Runner --
+   -----------------
+
+   function Wait_Runner
+     (Runner : Runner_Index;
+      Name   : String)
+      return Boolean
+   is
+   begin
+      select
+         Runner_Slots.Wait_Done (Runner);
+      or
+         delay Time_Limit;
+         Ada.Text_IO.Put (": " & Name & ": the runner's call didn't end");
+         return False;
+      end select;
+      return True;
+   end Wait_Runner;
 
    ---------------
    -- Work_Slot --
