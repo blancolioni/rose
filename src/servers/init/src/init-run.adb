@@ -1082,10 +1082,11 @@ package body Init.Run is
                --  dns is running. Cap 0 is its Resolver (#300).
 
                Network_Resolver_Cap := Params.Caps (0);
-            elsif Params.Data (1) = 90 then
+            elsif Params.Data (1) = 100 then
 
                --  media is running. Cap 0 is its root directory (ADR
-               --  0078, section 2).
+               --  0078, section 2). 90, which it had first, is the retire
+               --  test's (#2198).
 
                Media_Cap := Params.Caps (0);
             elsif Params.Data (1) = 97 then

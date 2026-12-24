@@ -2013,7 +2013,7 @@ package body Restore.Installer is
       Rose.System_Calls.Initialize_Send (Params, Init_Cap);
       Rose.System_Calls.Send_Cap (Params, Media_Cap);
       Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
-      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(90));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(100));
       Rose.System_Calls.Invoke_Capability (Params);
    end Send_Media;
 
