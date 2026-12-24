@@ -1,4 +1,5 @@
 with Ada.Text_IO;
+with System.Storage_Elements;
 
 with Rose.Invocation;
 with Rose.Objects;
@@ -22,6 +23,15 @@ package body Open_Call_Holder is
    --  endpoint id before and after the restore (ADR 0075, #2021).
    Kept_Number : Rose.Objects.Call_Number := 0;
    Lost_Number : Rose.Objects.Call_Number := 0;
+   Sum_Number  : Rose.Objects.Call_Number := 0;
+
+   Sum_Data     : aliased System.Storage_Elements.Storage_Array (1 .. 6000);
+   Sum_Expected : Natural := 0;
+   --  The buffer of the open call to Kept's Wait_Sum, which is more than
+   --  a page, so it crosses one, and the sum of its bytes (#2120). The
+   --  call sends it where it is, not through the invoke buffer, which is
+   --  smaller, and which later calls would overwrite while the call is
+   --  open.
    Receive_Cap : Rose.Capabilities.Capability :=
                    Rose.Capabilities.Null_Capability;
    --  The servers' calls, and the cap that receives on every endpoint,
@@ -32,6 +42,12 @@ package body Open_Call_Holder is
       Number : out Rose.Objects.Call_Number;
       Ok     : out Boolean);
    --  Make an open call to Cap, a Wait cap.
+
+   procedure Open_Sum_Call
+     (Cap    : Rose.Capabilities.Capability;
+      Number : out Rose.Objects.Call_Number;
+      Ok     : out Boolean);
+   --  Make an open call to Cap, a Wait_Sum cap, with Sum_Data.
 
    procedure Receive
      (Is_Reply : out Boolean;
@@ -96,7 +112,14 @@ package body Open_Call_Holder is
         Rose.Interfaces.Open_Hold.Client.From_Cap (Lost);
       Kept_Ok     : Boolean;
       Lost_Ok     : Boolean;
+      Sum_Ok      : Boolean;
    begin
+      for I in Sum_Data'Range loop
+         Sum_Data (I) :=
+           System.Storage_Elements.Storage_Element (Natural (I) mod 251);
+         Sum_Expected := Sum_Expected + Natural (Sum_Data (I));
+      end loop;
+
       Rose.Interfaces.Open_Hold.Client.Open (Kept_Client, Kept);
       Kept_Cap := Kept;
       Receive_Cap :=
@@ -109,9 +132,12 @@ package body Open_Call_Holder is
       Open_Call
         (Rose.Interfaces.Open_Hold.Client.Get_Wait_Cap (Lost_Client),
          Lost_Number, Lost_Ok);
+      Open_Sum_Call
+        (Rose.Interfaces.Open_Hold.Client.Get_Wait_Sum_Cap (Kept_Client),
+         Sum_Number, Sum_Ok);
 
-      if Kept_Ok and then Lost_Ok then
-         Put ("holding two open calls");
+      if Kept_Ok and then Lost_Ok and then Sum_Ok then
+         Put ("holding three open calls");
       else
          Put ("FAIL: an open call failed");
       end if;
@@ -144,6 +170,26 @@ package body Open_Call_Holder is
       Number := Rose.System_Calls.Call_Number (Params);
       Ok := not Params.Control.Flags (Rose.Invocation.Error);
    end Open_Call;
+
+   -------------------
+   -- Open_Sum_Call --
+   -------------------
+
+   procedure Open_Sum_Call
+     (Cap    : Rose.Capabilities.Capability;
+      Number : out Rose.Objects.Call_Number;
+      Ok     : out Boolean)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Open_Call (Params, Cap);
+      Rose.System_Calls.Send_Buffer
+        (Params, Sum_Data'Length, Sum_Data'Address, False);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      Number := Rose.System_Calls.Call_Number (Params);
+      Ok := not Params.Control.Flags (Rose.Invocation.Error);
+   end Open_Sum_Call;
 
    ---------
    -- Put --
@@ -257,6 +303,24 @@ package body Open_Call_Holder is
                Put ("restored: the open call to the restored server was"
                     & " answered, and the one to the transient server"
                     & " ended with Restarted");
+            end if;
+
+         elsif Number = Sum_Number then
+            if not Lost_Ended then
+               Put ("FAIL: restored: the open call with a buffer was"
+                    & " answered before the restore");
+            elsif Error /= Rose.Invocation.OK then
+               Put ("FAIL: restored: the open call with a buffer ended"
+                    & " with error"
+                    & Natural'Image
+                      (Rose.Invocation.Invocation_Error'Pos (Error)));
+            elsif Value /= Answer_Value + Sum_Expected then
+               Put ("FAIL: restored: the open call with a buffer was"
+                    & " answered with" & Natural'Image (Value)
+                    & ", not" & Natural'Image (Answer_Value + Sum_Expected));
+            else
+               Put ("restored: the open call with a buffer was answered"
+                    & " with its sum");
             end if;
          end if;
       end loop;

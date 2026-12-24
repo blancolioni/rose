@@ -1,3 +1,5 @@
+with System.Storage_Elements;
+
 with Rose.Objects;
 with Rose.Server;
 
@@ -18,6 +20,11 @@ package body Open_Hold_Server is
 
    overriding function Wait (Item : in out Hold_Object) return Natural;
 
+   overriding function Wait_Sum
+     (Item : in out Hold_Object;
+      Data : System.Storage_Elements.Storage_Array)
+      return Natural;
+
    overriding procedure Answer
      (Item  : in out Hold_Object;
       Value : Natural);
@@ -26,7 +33,8 @@ package body Open_Hold_Server is
 
    Answering    : Boolean := False;
    Answer_Value : Natural := 0;
-   --  Answer is unblocking the deferred calls of Wait, with Answer_Value.
+   --  Answer is unblocking the deferred calls of Wait and Wait_Sum, with
+   --  Answer_Value.
 
    ------------
    -- Answer --
@@ -45,6 +53,8 @@ package body Open_Hold_Server is
       Answer_Value := Value;
       Rose.Server.Unblock
         (Context, Rose.Interfaces.Open_Hold.Wait_Endpoint, Identifier);
+      Rose.Server.Unblock
+        (Context, Rose.Interfaces.Open_Hold.Wait_Sum_Endpoint, Identifier);
       Answering := False;
    end Answer;
 
@@ -81,5 +91,28 @@ package body Open_Hold_Server is
       Rose.Server.Block_Current_Request (Context);
       return 0;
    end Wait;
+
+   --------------
+   -- Wait_Sum --
+   --------------
+
+   overriding function Wait_Sum
+     (Item : in out Hold_Object;
+      Data : System.Storage_Elements.Storage_Array)
+      return Natural
+   is
+      pragma Unreferenced (Item);
+      Sum : Natural := Answer_Value;
+   begin
+      if Answering then
+         for X of Data loop
+            Sum := Sum + Natural (X);
+         end loop;
+         return Sum;
+      end if;
+
+      Rose.Server.Block_Current_Request (Context);
+      return 0;
+   end Wait_Sum;
 
 end Open_Hold_Server;
