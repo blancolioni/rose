@@ -130,6 +130,7 @@ package body Tests.Render is
          Create_Endpoint => Tests.Registry.Create_Endpoint,
          Standard_Output => Writes.Get_Write_Cap,
          Clock_Service   => Tests.Registry.Clock,
+         Zone_Service    => Rose.Capabilities.Null_Capability,
          Canonical       => Canonical,
          Columns         => Columns,
          Default_Columns => Defaults,

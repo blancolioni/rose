@@ -140,7 +140,7 @@ type Time     is new Word_64    with Unit => "ns", Epoch => "1970-01-01T00:00:00
   - Strings are shown without quotes.
   - Enumeration literals are shown as they are written.
   - A unit type is scaled to three significant figures with its prefix and symbol: `4.0 KiB`, `15 KiB`, `1.5 s`, `250 ms`.
-  - A moment is shown in UTC, as short as the console's clock allows (#1403): `08:13` today, `11-29 08:13` earlier in the year, `2025-11-29` in another year, and `2026-11-29 08:13` when the program showing it has no clock, or one that can't be trusted. A moment of 0, the epoch itself, is `unknown`, since a server without a clock records 0 (ADR 0053, section 4, #1401); the text and JSON forms keep 0.
+  - A moment is shown in the reader's zone, which render takes as its `Time.Zone_Service` role, and a table whose zone isn't UTC ends with one line that names it, `times in America/New_York` (ADR 0079, section 6, #2159). It is as short as the console's clock allows (#1403), in that zone: `08:13` today, `11-29 08:13` earlier in the year, `2025-11-29` in another year, and `2026-11-29 08:13` when the program showing it has no clock, or one that can't be trusted. A moment of 0, the epoch itself, is `unknown`, since a server without a clock records 0 (ADR 0053, section 4, #1401); the text and JSON forms keep 0.
 - **It is lossy and isn't parsed.** It is petal's presentation, and can change without an ADR. It still has to be computable from the field table alone.
 - **A list that reaches the console unrendered,** such as `cat` of a list file, is rendered canonically by whatever program prints it, unless it is petal.
 

@@ -1,5 +1,6 @@
 command Rose.Core.Render
-  : Caps.Create_Endpoint, Streams.Standard_Output, Time.Clock_Service
+  : Caps.Create_Endpoint, Streams.Standard_Output, Time.Clock_Service,
+    Time.Zone_Service
   with Summary     => "Write a list of records as text.",
        Description => """
           Render takes a list of records (ADR 0048, section 7) through
@@ -20,6 +21,10 @@ command Rose.Core.Render
           the time alone for today. Petal gives it the clock, or the null
           cap for a pipeline's canonical stage, and without a clock, or
           with one that can't be trusted, a time is shown with its date.
+          A table shows its times in the zone that petal gives it, the
+          user's (ADR 0079, section 7; #2159), and if that isn't UTC,
+          ends with a line that names it, as times in Europe/Amsterdam.
+          The canonical form's times are always UTC.
 
           Columns chooses a table's columns (#1403): the names of the
           records' fields, separated by commas, as name,size,modified,

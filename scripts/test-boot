@@ -1108,6 +1108,35 @@ check_section zone-role 90
 [ "$(show_section | grep -c "names no zone")" -eq 1 ] \
     || { show_section; fail "petal didn't say once that the setting names no zone"; }
 
+# zone-display (ADR 0079, section 7; #2159): a table shows its moments
+# in the user's zone, and then names the zone. The zone archive's entries
+# are dated 2026-01-01 00:00 UTC, which is 2025-12-31 in New York, a date
+# in another year from now's whatever the year, so the table shows it.
+check_section zone-display 90
+[ "$(show_section | grep -c "^version ")" -eq 2 ] \
+    || { show_section; fail "list of the zone archive didn't show version twice"; }
+in_section "^version  *\(01-01 00:00\|2026-01-01\)$" \
+    || { show_section; fail "a table without a zone setting didn't show UTC"; }
+in_section "^version  *2025-12-31$" \
+    || { show_section; fail "a table didn't show its moments in America/New_York"; }
+[ "$(show_section | grep -c "^times in America/New_York$")" -eq 1 ] \
+    || { show_section; fail "a table in America/New_York didn't name its zone once"; }
+
+# since reads a local time in the user's zone, and a moment that ends in
+# Z or an offset as given, so the same moment typed three ways keeps the
+# same rows: one second before the entries' moment keeps them, and one
+# second after keeps none.
+for name in zone-since zone-since-utc zone-since-offset; do
+    check_section $name 60
+    in_section "^version$" \
+        || { show_section; fail "$name dropped the entries it should keep"; }
+done
+for name in zone-since-after zone-since-after-utc; do
+    check_section $name 60
+    in_section "^version$" \
+        && { show_section; fail "$name kept the entries it should drop"; }
+done
+
 # zip-view (ADR 0074, section 9): NAME;KIND views a file as an archive
 # kind, whatever its directory records, and whether or not the directory
 # can be written. The kind is read without regard to case, and pwd

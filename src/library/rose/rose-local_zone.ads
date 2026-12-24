@@ -1,3 +1,5 @@
+with Interfaces;
+
 with Rose.Capabilities;
 
 package Rose.Local_Zone is
@@ -13,5 +15,19 @@ package Rose.Local_Zone is
    --  local time, through Rose.Zone_Source.
 
    function Is_Open return Boolean;
+
+   function Name return String
+     with Pre => Is_Open;
+   --  The zone's name, such as Europe/Amsterdam, or "" if it can't be
+   --  reached.
+
+   function Offset
+     (At_Time : Standard.Interfaces.Integer_64)
+      return Integer;
+   --  The offset from UTC, in seconds east of UTC, of the program's local
+   --  time at At_Time, in nanoseconds since 1970-01-01 00:00:00 UTC, as
+   --  Ada.Calendar has it (Rose.Zone_Source): 0 without a zone. A moment
+   --  before 1970 has the offset of 1970. It is a Rose.Moments
+   --  Offset_Function, for reading and showing moments (#2159).
 
 end Rose.Local_Zone;

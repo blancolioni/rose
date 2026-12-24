@@ -1,10 +1,9 @@
-with Ada.Strings.Unbounded;
-
 with Rose.Lists.Values;
 
 package body Rose.Lists.Display is
 
    use Interfaces;
+   use type Rose.Moments.Offset_Function;
 
    Micro    : constant String :=
      Character'Val (16#C2#) & Character'Val (16#B5#);
@@ -59,7 +58,7 @@ package body Rose.Lists.Display is
    is (1 .. Count => ' ');
 
    function Fallback
-     (Count : Integer_64;
+     (Count  : Integer_64;
       Unit  : String)
       return String
    is (Rose.Lists.Values.Signed_Image (Count)
@@ -67,7 +66,7 @@ package body Rose.Lists.Display is
    --  A moment that isn't one, as a number with no prefixes.
 
    procedure Seconds_Of
-     (Count : Integer_64;
+     (Count  : Integer_64;
       Unit  : String;
       Epoch : String;
       Total : out Integer_64;
@@ -89,6 +88,19 @@ package body Rose.Lists.Display is
    function Padded (Value : Integer_64; Size : Positive) return String;
    --  Value in decimal, with leading zeros to Size digits.
 
+   function Has_Zone_Line (Item : Table) return Boolean
+   is (Item.Offset /= null and then Item.Moments and then Item.Rows > 0
+       and then Ada.Strings.Unbounded.Length (Item.Zone) > 0
+       and then Ada.Strings.Unbounded.To_String (Item.Zone) /= "UTC");
+   --  Whether the table ends with a line that names its zone.
+
+   function Local
+     (Seconds : Integer_64;
+      Offset  : Rose.Moments.Offset_Function)
+      return Integer_64;
+   --  Seconds since 1970-01-01 00:00:00 UTC moved by Offset's offset at
+   --  that moment, so that Civil gives the zone's date and time.
+
    function Clock_Time (Rest : Integer_64) return String
    is (Padded (Rest / 3_600, 2) & ":" & Padded (Rest / 60 mod 60, 2));
    --  "HH:MM" of Rest seconds into a day.
@@ -106,7 +118,7 @@ package body Rose.Lists.Display is
          declare
             Text : constant String :=
               Cut (Cell (Item.Schema, Item.Values (Column), Bytes,
-                         Item.Now));
+                         Item.Now, Item.Offset));
          begin
             Item.Cells.Append (Text);
             Item.Widths (Column) :=
@@ -121,10 +133,11 @@ package body Rose.Lists.Display is
    ----------
 
    function Cell
-     (Item  : Rose.Lists.Schema.Schema;
-      Value : Positive;
-      Bytes : Storage_Array;
-      Now   : Integer_64 := No_Now)
+     (Item   : Rose.Lists.Schema.Schema;
+      Value  : Positive;
+      Bytes  : Storage_Array;
+      Now    : Integer_64 := No_Now;
+      Offset : Rose.Moments.Offset_Function := null)
       return String
    is
       Unit  : constant String := Item.Value_Unit (Value);
@@ -140,7 +153,7 @@ package body Rose.Lists.Display is
                  and then Count <= Unsigned_64 (Integer_64'Last)
                then
                   return Short_Moment
-                    (Integer_64 (Count), Unit, Epoch, Now);
+                    (Integer_64 (Count), Unit, Epoch, Now, Offset);
                else
                   return Scaled (Count, Unit, Item.Value_Prefixes (Value));
                end if;
@@ -155,7 +168,8 @@ package body Rose.Lists.Display is
                   else Unsigned_64 (Count));
             begin
                if Epoch /= "" then
-                  return Short_Moment (Count, Unit, Epoch, Now);
+                  return Short_Moment
+                    (Count, Unit, Epoch, Now, Offset);
                else
                   return (if Count < 0 then "-" else "")
                     & Scaled (Magnitude, Unit, Item.Value_Prefixes (Value));
@@ -248,6 +262,10 @@ package body Rose.Lists.Display is
       use Ada.Strings.Unbounded;
       Result : Unbounded_String;
    begin
+      if Index = 2 + Item.Rows then
+         return "times in " & To_String (Item.Zone);
+      end if;
+
       for Value in 1 .. Item.Columns loop
          declare
             Text : constant String :=
@@ -281,14 +299,38 @@ package body Rose.Lists.Display is
    ----------------
 
    function Line_Count (Item : Table) return Natural
-   is (if Item.Is_Started then 1 + Item.Rows else 0);
+   is (if Item.Is_Started
+       then 1 + Item.Rows + (if Has_Zone_Line (Item) then 1 else 0)
+       else 0);
+
+   -----------
+   -- Local --
+   -----------
+
+   function Local
+     (Seconds : Integer_64;
+      Offset  : Rose.Moments.Offset_Function)
+      return Integer_64
+   is
+      Last : constant Integer_64 := Integer_64'Last / 1_000_000_000;
+   begin
+      if Offset = null then
+         return Seconds;
+      elsif Seconds <= 0 then
+         return Seconds + Integer_64 (Offset (0));
+      elsif Seconds >= Last then
+         return Seconds + Integer_64 (Offset (Integer_64'Last));
+      else
+         return Seconds + Integer_64 (Offset (Seconds * 1_000_000_000));
+      end if;
+   end Local;
 
    ------------
    -- Moment --
    ------------
 
    function Moment
-     (Count : Integer_64;
+     (Count  : Integer_64;
       Unit  : String;
       Epoch : String)
       return String
@@ -422,7 +464,7 @@ package body Rose.Lists.Display is
    ----------------
 
    procedure Seconds_Of
-     (Count : Integer_64;
+     (Count  : Integer_64;
       Unit  : String;
       Epoch : String;
       Total : out Integer_64;
@@ -541,15 +583,30 @@ package body Rose.Lists.Display is
       Item.Now := Now;
    end Set_Now;
 
+   --------------
+   -- Set_Zone --
+   --------------
+
+   procedure Set_Zone
+     (Item   : in out Table;
+      Offset : Rose.Moments.Offset_Function;
+      Name   : String)
+   is
+   begin
+      Item.Offset := Offset;
+      Item.Zone := Ada.Strings.Unbounded.To_Unbounded_String (Name);
+   end Set_Zone;
+
    ------------------
    -- Short_Moment --
    ------------------
 
    function Short_Moment
-     (Count : Integer_64;
-      Unit  : String;
-      Epoch : String;
-      Now   : Integer_64 := No_Now)
+     (Count  : Integer_64;
+      Unit   : String;
+      Epoch  : String;
+      Now    : Integer_64 := No_Now;
+      Offset : Rose.Moments.Offset_Function := null)
       return String
    is
       Total, Year, Month, Day, Rest : Integer_64;
@@ -562,7 +619,7 @@ package body Rose.Lists.Display is
          return "unknown";
       end if;
 
-      Civil (Total, Year, Month, Day, Rest);
+      Civil (Local (Total, Offset), Year, Month, Day, Rest);
 
       declare
          Date : constant String :=
@@ -580,7 +637,9 @@ package body Rose.Lists.Display is
                  else 0);
             Now_Year, Now_Month, Now_Day, Now_Rest : Integer_64;
          begin
-            Civil (Seconds, Now_Year, Now_Month, Now_Day, Now_Rest);
+            Civil
+              (Local (Seconds, Offset), Now_Year, Now_Month, Now_Day,
+               Now_Rest);
             if Year /= Now_Year then
                return Date;
             elsif Month = Now_Month and then Day = Now_Day then
@@ -753,6 +812,15 @@ package body Rose.Lists.Display is
               (Item.Schema.Value_Kind (Value) in Unsigned_Field | Signed_Field
                and then Item.Schema.Value_Epoch (Value) = "");
          end;
+      end loop;
+
+      Item.Moments := False;
+      for Value of Item.Values loop
+         if Item.Schema.Value_Kind (Value) in Unsigned_Field | Signed_Field
+           and then Item.Schema.Value_Epoch (Value) /= ""
+         then
+            Item.Moments := True;
+         end if;
       end loop;
       Item.Is_Started := True;
    end Start;

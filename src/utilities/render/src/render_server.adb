@@ -7,6 +7,7 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Clock;
+with Rose.Local_Zone;
 with Rose.Lists.Display;
 with Rose.Lists.Schema;
 with Rose.Lists.Text;
@@ -206,6 +207,14 @@ package body Render_Server is
             when Program_Error =>
                null;
          end;
+      end if;
+
+      --  A table's times are in the zone of the Time.Zone_Service role,
+      --  which petal gives as the user's, and the canonical form's are
+      --  UTC (ADR 0079, section 7; #2159).
+
+      if not Canonical and then Rose.Local_Zone.Is_Open then
+         Rows.Set_Zone (Rose.Local_Zone.Offset'Access, Rose.Local_Zone.Name);
       end if;
 
       Writer_Server.Attach (Context, The_Writer'Access);

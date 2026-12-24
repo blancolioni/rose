@@ -2517,6 +2517,7 @@ package body Petal.Command_Launch is
                Create_Endpoint => Rose.System_Calls.Create_Endpoint_Capability,
                Standard_Output => Rose.Standard_Streams.Standard_Output,
                Clock_Service   => Clock_Cap,
+               Zone_Service    => Petal.Zones.Session_Zone,
                Canonical       => False,
                Columns         =>
                  (if Stage > 0 and then Is_Last and then Has_Chosen
@@ -3755,6 +3756,8 @@ package body Petal.Command_Launch is
                     Rose.System_Calls.Create_Endpoint_Capability,
                   Standard_Output => Output_Cap,
                   Clock_Service   =>
+                    Rose.Capabilities.Null_Capability,
+                  Zone_Service    =>
                     Rose.Capabilities.Null_Capability,
                   Canonical       => True,
                   Input           => Taker);
