@@ -46,6 +46,14 @@ package body ATA.Server is
       Block_Size    : out Rose.Devices.Block.Block_Size_Type;
       Block_Count   : out Rose.Devices.Block.Block_Address_Type);
 
+   function Refused
+     (Endpoint   : Rose.Objects.Endpoint_Id;
+      Identifier : Rose.Objects.Capability_Identifier)
+      return Boolean;
+   --  True if a call to Endpoint through a cap with Identifier is
+   --  refused: a call to a drive that wasn't found, or a write to a CD
+   --  drive.
+
    procedure Get_Interface
      (Interface_Id       : Rose.Words.Word;
       Get_Parameters_Cap : out Rose.Capabilities.Capability;
@@ -241,6 +249,41 @@ package body ATA.Server is
       Block_Count := ATA.Drives.Block_Count (Drive);
    end Get_Parameters;
 
+   -------------
+   -- Refused --
+   -------------
+
+   function Refused
+     (Endpoint   : Rose.Objects.Endpoint_Id;
+      Identifier : Rose.Objects.Capability_Identifier)
+      return Boolean
+   is
+      use Rose.Interfaces.Storage.Block_Array;
+      use type Rose.Objects.Endpoint_Id;
+      use type Rose.Objects.Capability_Identifier;
+   begin
+      if Endpoint /= Get_Parameters_Endpoint
+        and then Endpoint /= Read_Blocks_Endpoint
+        and then Endpoint /= Write_Blocks_Endpoint
+        and then Endpoint /= Flush_Endpoint
+      then
+         return False;
+      elsif Identifier > Rose.Objects.Capability_Identifier
+                           (ATA.Drives.ATA_Drive_Index'Last)
+      then
+         return True;
+      end if;
+
+      declare
+         Drive : constant ATA.Drives.ATA_Drive :=
+                   ATA.Drives.Get (ATA.Drives.ATA_Drive_Index (Identifier));
+      begin
+         return not ATA.Drives.Is_Listening (Drive)
+           or else (Endpoint = Write_Blocks_Endpoint
+                    and then ATA.Drives.Is_Atapi (Drive));
+      end;
+   end Refused;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -290,6 +333,45 @@ package body ATA.Server is
         (Create_Endpoint_Cap,
          Rose.Interfaces.Storage.Block_Array.Flush_Endpoint);
 
+      --  Init gives clients each drive's Block_Array on the generic
+      --  Get_Interface endpoint (boot.yaml), so that endpoint's members
+      --  are declared, and clients bind the drive instead of asking for
+      --  its caps by position (ADR 0075; #2125). One call names at most
+      --  Max_Declared_Members of them.
+
+      declare
+         use type Rose.Invocation.Invocation_Error;
+         use Rose.Interfaces.Storage.Block_Array;
+         Members : constant Rose.System_Calls.Endpoint_Id_Array :=
+                     (Get_Parameters_Endpoint, Read_Blocks_Endpoint,
+                      Write_Blocks_Endpoint, Flush_Endpoint);
+         First   : Positive := Members'First;
+         Error   : Rose.Invocation.Invocation_Error := Rose.Invocation.OK;
+      begin
+         while First <= Members'Last
+           and then Error = Rose.Invocation.OK
+         loop
+            declare
+               Last : constant Positive :=
+                        Positive'Min
+                          (Members'Last,
+                           First + Rose.System_Calls.Max_Declared_Members
+                           - 1);
+            begin
+               Rose.System_Calls.Declare_Members
+                 (Rose.Interfaces.Get_Interface_Endpoint,
+                  Members (First .. Last), Error);
+               First := Last + 1;
+            end;
+         end loop;
+
+         if Error /= Rose.Invocation.OK then
+            Rose.Console_IO.Put_Line
+              ("ata: cannot declare the drives' members;"
+               & " clients ask for their caps by position");
+         end if;
+      end;
+
       loop
          Send_Reply := True;
          Params := (others => <>);
@@ -305,194 +387,207 @@ package body ATA.Server is
 
          Rose.System_Calls.Initialize_Reply (Reply, Params.Reply_Cap);
 
-         case Params.Endpoint is
-            when Primary_Endpoint =>
-               declare
-                  use ATA.Drives;
-                  Drive : constant ATA_Drive :=
-                            Get (ATA.Commands.Current_Selected_Drive);
-                  Status : constant ATA_Status :=
-                             ATA_Status
-                               (Rose.Devices.Port_IO.Port_In_8
-                                  (Data_8_Port (Drive), 7));
-               begin
-                  if (Status and Status_Error) /= 0 then
-                     Rose.Console_IO.Put ("IRQ: primary: status=");
-                     Rose.Console_IO.Put (Rose.Words.Word_8 (Status));
-                     Rose.Console_IO.Put ("; error = ");
-                     Rose.Console_IO.Put
-                       (Rose.Devices.Port_IO.Port_In_8
-                          (Data_8_Port (Drive), 1));
-                     Rose.Console_IO.New_Line;
-                     Log (Drive, "error detected after interrupt");
-                  end if;
-               end;
+         --  A bound cap is made by the kernel, not by the drive, so it
+         --  can name a drive that Identify didn't find, whose caps were
+         --  null, or ask a CD drive, which is read-only and had no write
+         --  cap, to write (#2125). Those calls are refused.
 
-               Send_Reply := False;
-
-            when Secondary_Endpoint =>
-               Rose.Console_IO.Put_Line ("secondary interrupt");
-               Send_Reply := False;
-            when Rose.Interfaces.Get_Interface_Endpoint =>
-               declare
-                  Get_Parameters_Cap : Rose.Capabilities.Capability;
-                  Read_Block_Cap     : Rose.Capabilities.Capability;
-                  Write_Block_Cap    : Rose.Capabilities.Capability;
-                  Flush_Cap          : Rose.Capabilities.Capability;
-               begin
-                  Get_Interface (Rose.Words.Word (Params.Identifier),
-                                 Get_Parameters_Cap,
-                                 Read_Block_Cap,
-                                 Write_Block_Cap,
-                                 Flush_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Get_Parameters_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Read_Block_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Write_Block_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Flush_Cap);
-               end;
-
-            when Rose.Interfaces.Storage.Block_Array.Get_Parameters_Endpoint =>
-               declare
-                  Block_Size    : Rose.Devices.Block.Block_Size_Type;
-                  Block_Count   : Rose.Devices.Block.Block_Address_Type;
-               begin
-                  Get_Parameters (Params.Identifier, Block_Size, Block_Count);
-
-                  Rose.System_Calls.Send_Word
-                    (Reply, Rose.Words.Word_64 (Block_Count));
-                  Rose.System_Calls.Send_Word
-                    (Reply, Rose.Words.Word_32 (Block_Size));
-
-               end;
-
-            when Rose.Interfaces.Storage.Block_Array.Read_Blocks_Endpoint =>
-               declare
-                  use Rose.Interfaces.Storage.Block_Array;
-                  use System.Storage_Elements;
-                  Buffer : Storage_Array (1 .. Params.Buffer_Length);
-                  pragma Import (Ada, Buffer);
-                  for Buffer'Address use Params.Buffer_Address;
-                  Block_Address : constant Block_Address_Type :=
-                                    Block_Address_Type
-                                      (Rose.System_Calls.Get_Word_64
-                                         (Params, 0));
-                  Block_Count   : constant Natural :=
-                                    Natural
-                                      (Rose.System_Calls.Get_Word
-                                         (Params,
-                                          Rose.Invocation.Word_64_Words));
-                  Drive         : constant ATA.Drives.ATA_Drive :=
-                                    ATA.Drives.Get
-                                      (ATA.Drives.ATA_Drive_Index
-                                         (Params.Identifier));
-                  Success       : Boolean;
-               begin
-                  for I in 1 .. 3 loop
-                     ATA.Commands.Read_Sectors
-                       (Drive         => Drive,
-                        Address       => Block_Address,
-                        Count         => Block_Count,
-                        Sectors       => Buffer,
-                        Success       => Success);
-                     exit when Success;
-                     if I = 1 then
-                        Rose.Console_IO.Put_Line
-                          ("ata: read failed: retrying");
-                     elsif I = 2 then
-                        Rose.Console_IO.Put_Line
-                          ("ata: read failed: resetting");
-                        ATA.Drives.Reset (Drive);
-                     else
-                        Rose.Console_IO.Put_Line
-                          ("ata: read failed: giving up");
+         if Refused (Params.Endpoint, Params.Identifier) then
+            Rose.System_Calls.Send_Error
+              (Reply, Rose.Invocation.Invalid_Operation);
+         else
+            case Params.Endpoint is
+               when Primary_Endpoint =>
+                  declare
+                     use ATA.Drives;
+                     Drive : constant ATA_Drive :=
+                               Get (ATA.Commands.Current_Selected_Drive);
+                     Status : constant ATA_Status :=
+                                ATA_Status
+                                  (Rose.Devices.Port_IO.Port_In_8
+                                     (Data_8_Port (Drive), 7));
+                  begin
+                     if (Status and Status_Error) /= 0 then
+                        Rose.Console_IO.Put ("IRQ: primary: status=");
+                        Rose.Console_IO.Put (Rose.Words.Word_8 (Status));
+                        Rose.Console_IO.Put ("; error = ");
+                        Rose.Console_IO.Put
+                          (Rose.Devices.Port_IO.Port_In_8
+                             (Data_8_Port (Drive), 1));
+                        Rose.Console_IO.New_Line;
+                        Log (Drive, "error detected after interrupt");
                      end if;
-                  end loop;
-               end;
+                  end;
 
-            when Rose.Interfaces.Storage.Block_Array.Write_Blocks_Endpoint =>
-               declare
-                  use Rose.Interfaces.Storage.Block_Array;
-                  use System.Storage_Elements;
-                  Buffer        : Storage_Array (1 .. Params.Buffer_Length);
-                  pragma Import (Ada, Buffer);
-                  for Buffer'Address use Params.Buffer_Address;
-                  Block_Address : constant Block_Address_Type :=
-                                    Block_Address_Type
-                                      (Rose.System_Calls.Get_Word_64
-                                         (Params, 0));
-                  Block_Count   : constant Natural :=
-                                    Natural
-                                      (Rose.System_Calls.Get_Word
-                                         (Params,
-                                          Rose.Invocation.Word_64_Words));
-                  Drive         : constant ATA.Drives.ATA_Drive :=
-                                    ATA.Drives.Get
-                                      (ATA.Drives.ATA_Drive_Index
-                                         (Params.Identifier));
-                  Success       : Boolean;
-               begin
-                  for I in 1 .. 3 loop
-                     ATA.Commands.Write_Sectors
-                       (Drive         => Drive,
-                        Address       => Block_Address,
-                        Count         => Block_Count,
-                        Sectors       => Buffer,
-                        Success       => Success);
-                     exit when Success;
-                     if I = 1 then
-                        Rose.Console_IO.Put_Line
-                          ("ata: write failed: retrying");
-                     elsif I = 2 then
-                        Rose.Console_IO.Put_Line
-                          ("ata: write failed: resetting");
-                        ATA.Drives.Reset (Drive);
-                     else
-                        Rose.Console_IO.Put_Line
-                          ("ata: write failed: giving up");
+                  Send_Reply := False;
+
+               when Secondary_Endpoint =>
+                  Rose.Console_IO.Put_Line ("secondary interrupt");
+                  Send_Reply := False;
+               when Rose.Interfaces.Get_Interface_Endpoint =>
+                  declare
+                     Get_Parameters_Cap : Rose.Capabilities.Capability;
+                     Read_Block_Cap     : Rose.Capabilities.Capability;
+                     Write_Block_Cap    : Rose.Capabilities.Capability;
+                     Flush_Cap          : Rose.Capabilities.Capability;
+                  begin
+                     Get_Interface (Rose.Words.Word (Params.Identifier),
+                                    Get_Parameters_Cap,
+                                    Read_Block_Cap,
+                                    Write_Block_Cap,
+                                    Flush_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Get_Parameters_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Read_Block_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Write_Block_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Flush_Cap);
+                  end;
+
+               when Rose.Interfaces.Storage.Block_Array
+                      .Get_Parameters_Endpoint =>
+                  declare
+                     Block_Size    : Rose.Devices.Block.Block_Size_Type;
+                     Block_Count   : Rose.Devices.Block.Block_Address_Type;
+                  begin
+                     Get_Parameters
+                       (Params.Identifier, Block_Size, Block_Count);
+
+                     Rose.System_Calls.Send_Word
+                       (Reply, Rose.Words.Word_64 (Block_Count));
+                     Rose.System_Calls.Send_Word
+                       (Reply, Rose.Words.Word_32 (Block_Size));
+
+                  end;
+
+               when Rose.Interfaces.Storage.Block_Array.Read_Blocks_Endpoint =>
+                  declare
+                     use Rose.Interfaces.Storage.Block_Array;
+                     use System.Storage_Elements;
+                     Buffer : Storage_Array (1 .. Params.Buffer_Length);
+                     pragma Import (Ada, Buffer);
+                     for Buffer'Address use Params.Buffer_Address;
+                     Block_Address : constant Block_Address_Type :=
+                                       Block_Address_Type
+                                         (Rose.System_Calls.Get_Word_64
+                                            (Params, 0));
+                     Block_Count   : constant Natural :=
+                                       Natural
+                                         (Rose.System_Calls.Get_Word
+                                            (Params,
+                                             Rose.Invocation.Word_64_Words));
+                     Drive         : constant ATA.Drives.ATA_Drive :=
+                                       ATA.Drives.Get
+                                         (ATA.Drives.ATA_Drive_Index
+                                            (Params.Identifier));
+                     Success       : Boolean;
+                  begin
+                     for I in 1 .. 3 loop
+                        ATA.Commands.Read_Sectors
+                          (Drive         => Drive,
+                           Address       => Block_Address,
+                           Count         => Block_Count,
+                           Sectors       => Buffer,
+                           Success       => Success);
+                        exit when Success;
+                        if I = 1 then
+                           Rose.Console_IO.Put_Line
+                             ("ata: read failed: retrying");
+                        elsif I = 2 then
+                           Rose.Console_IO.Put_Line
+                             ("ata: read failed: resetting");
+                           ATA.Drives.Reset (Drive);
+                        else
+                           Rose.Console_IO.Put_Line
+                             ("ata: read failed: giving up");
+                        end if;
+                     end loop;
+                  end;
+
+               when Rose.Interfaces.Storage.Block_Array
+                      .Write_Blocks_Endpoint =>
+                  declare
+                     use Rose.Interfaces.Storage.Block_Array;
+                     use System.Storage_Elements;
+                     Buffer        : Storage_Array (1 .. Params.Buffer_Length);
+                     pragma Import (Ada, Buffer);
+                     for Buffer'Address use Params.Buffer_Address;
+                     Block_Address : constant Block_Address_Type :=
+                                       Block_Address_Type
+                                         (Rose.System_Calls.Get_Word_64
+                                            (Params, 0));
+                     Block_Count   : constant Natural :=
+                                       Natural
+                                         (Rose.System_Calls.Get_Word
+                                            (Params,
+                                             Rose.Invocation.Word_64_Words));
+                     Drive         : constant ATA.Drives.ATA_Drive :=
+                                       ATA.Drives.Get
+                                         (ATA.Drives.ATA_Drive_Index
+                                            (Params.Identifier));
+                     Success       : Boolean;
+                  begin
+                     for I in 1 .. 3 loop
+                        ATA.Commands.Write_Sectors
+                          (Drive         => Drive,
+                           Address       => Block_Address,
+                           Count         => Block_Count,
+                           Sectors       => Buffer,
+                           Success       => Success);
+                        exit when Success;
+                        if I = 1 then
+                           Rose.Console_IO.Put_Line
+                             ("ata: write failed: retrying");
+                        elsif I = 2 then
+                           Rose.Console_IO.Put_Line
+                             ("ata: write failed: resetting");
+                           ATA.Drives.Reset (Drive);
+                        else
+                           Rose.Console_IO.Put_Line
+                             ("ata: write failed: giving up");
+                        end if;
+                     end loop;
+                  end;
+
+               when Rose.Interfaces.Storage.Block_Array.Flush_Endpoint =>
+                  declare
+                     Success : Boolean;
+                  begin
+                     ATA.Commands.Flush
+                       (Drive   =>
+                          ATA.Drives.Get
+                            (ATA.Drives.ATA_Drive_Index (Params.Identifier)),
+                        Success => Success);
+                     if not Success then
+                        Rose.Console_IO.Put_Line ("ata: flush failed");
                      end if;
-                  end loop;
-               end;
+                  end;
 
-            when Rose.Interfaces.Storage.Block_Array.Flush_Endpoint =>
-               declare
-                  Success : Boolean;
-               begin
-                  ATA.Commands.Flush
-                    (Drive   =>
-                       ATA.Drives.Get
-                         (ATA.Drives.ATA_Drive_Index (Params.Identifier)),
-                     Success => Success);
-                  if not Success then
-                     Rose.Console_IO.Put_Line ("ata: flush failed");
-                  end if;
-               end;
+               when Rose.Interfaces.Devices.Ata.Get_Device_Endpoint =>
+                  declare
+                     Get_Parameters_Cap : Rose.Capabilities.Capability;
+                     Read_Block_Cap     : Rose.Capabilities.Capability;
+                     Write_Block_Cap    : Rose.Capabilities.Capability;
+                     Flush_Cap          : Rose.Capabilities.Capability;
+                  begin
+                     Get_Interface (Params.Data (0),
+                                    Get_Parameters_Cap,
+                                    Read_Block_Cap,
+                                    Write_Block_Cap,
+                                    Flush_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Get_Parameters_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Read_Block_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Write_Block_Cap);
+                     Rose.System_Calls.Send_Cap (Reply, Flush_Cap);
+                  end;
 
-            when Rose.Interfaces.Devices.Ata.Get_Device_Endpoint =>
-               declare
-                  Get_Parameters_Cap : Rose.Capabilities.Capability;
-                  Read_Block_Cap     : Rose.Capabilities.Capability;
-                  Write_Block_Cap    : Rose.Capabilities.Capability;
-                  Flush_Cap          : Rose.Capabilities.Capability;
-               begin
-                  Get_Interface (Params.Data (0),
-                                 Get_Parameters_Cap,
-                                 Read_Block_Cap,
-                                 Write_Block_Cap,
-                                 Flush_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Get_Parameters_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Read_Block_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Write_Block_Cap);
-                  Rose.System_Calls.Send_Cap (Reply, Flush_Cap);
-               end;
+               when others =>
+                  Rose.Console_IO.Put
+                    ("ata: unknown endpoint: ");
+                  Rose.Console_IO.Put (Rose.Words.Word_64 (Params.Endpoint));
+                  Rose.Console_IO.New_Line;
+                  Rose.System_Calls.Initialize_Reply (Reply, Params.Reply_Cap);
 
-            when others =>
-               Rose.Console_IO.Put
-                 ("ata: unknown endpoint: ");
-               Rose.Console_IO.Put (Rose.Words.Word_64 (Params.Endpoint));
-               Rose.Console_IO.New_Line;
-               Rose.System_Calls.Initialize_Reply (Reply, Params.Reply_Cap);
-
-         end case;
+            end case;
+         end if;
 
          if Send_Reply then
             Rose.System_Calls.Invoke_Capability (Reply);
