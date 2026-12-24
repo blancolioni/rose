@@ -52,7 +52,8 @@ COMMANDS=rose-core streams-standard_input streams-standard_output \
     caps-cap_set_service \
     processes-replace_process files-system_directory files-package_state \
     files-package_library core-tests_library language-raven_library \
-    language-leander_library
+    language-leander_library files-previous_package_state \
+    packages-system_packages_service packages-user_packages
 
 SOURCES=$(IDL:%=../../../../interfaces/%.idl)
 COMMAND_SOURCES=$(COMMANDS:%=../../../../interfaces/%.idl)

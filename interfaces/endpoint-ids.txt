@@ -253,6 +253,12 @@
 16#CFAF_A439_61F5_4BF8#  rose.interfaces.network.status.gateway return string
 16#2B69_DC53_0E9F_23A8#  rose.interfaces.network.status.name_server_count return natural
 16#6AA4_E8D5_3D9A_48B3#  rose.interfaces.network.status.name_server(in positive) return string
+16#30F1_43C5_5115_4D50#  interface rose.interfaces.packages.installed
+16#06E5_BB8C_CD2A_5FEA#  rose.interfaces.packages.installed.installed_at(in positive) return string
+16#CE90_71AE_1169_8111#  rose.interfaces.packages.installed.library(in string; in string) return interface rose.interfaces.files.directory
+16#1D1B_BD59_BBE6_3D70#  interface rose.interfaces.packages.maintenance
+16#CE62_97D6_C467_7339#  rose.interfaces.packages.maintenance.install(in interface rose.interfaces.files.file)
+16#4C30_9832_868B_5D7A#  rose.interfaces.packages.maintenance.remove(in string; in string)
 16#8CEF_3574_F911_CB64#  interface rose.interfaces.processes.exec
 16#F977_7D4E_8999_11F6#  rose.interfaces.processes.exec.install(in interface rose.interfaces.streams.reader; in string; in capability) return interface rose.interfaces.processes.launch
 16#E01C_44C1_0774_98B2#  rose.interfaces.processes.exec.set_standard_output(in interface rose.interfaces.streams.writer)

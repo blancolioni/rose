@@ -1,0 +1,5 @@
+--  The user's own packages (ADR 0077, section 3), which only that user
+--  sees. It is public: all that it changes is what its user can run, and
+--  what is installed is charged to the user's bank.
+
+role Packages.User_Packages : Packages.Maintenance;

@@ -93,10 +93,10 @@ A new persistent process, `packages`, holds what installing needs, and nothing e
 
 It serves two kinds of object:
 
-- **The system's packages** (`Packages.System_Packages`): install, update and remove a package for every user. This is a categorised role, `Category => "packages"`, so it is reached only through the rights broker and `sudo` (ADR 0021). Like every privileged role, it is served by the broker as a proxy, which is revoked when the command ends.
+- **The system's packages** (`Packages.System_Packages_Service`): install, update and remove a package for every user. This is a categorised role, `Category => "packages"`, so it is reached only through the rights broker and `sudo` (ADR 0021). Like every privileged role, it is served by the broker as a proxy, which is revoked when the command ends.
 - **A user's packages** (`Packages.User_Packages`): install, update and remove a package for one user. Each user has one, created by `packages` the first time the user signs in, and login gives it to the user's petal, as it gives `Rights`. It is a public role, since all it can change is what that user sees.
 
-Both answer `Commands.Lookup`, and each user's object looks a name up in three places, in this order:
+Both roles are `Packages.Maintenance`, which adds installing and removing to `Packages.Installed` (#2074). `Packages.Installed` is the reading side of a layer: it lists the layer's packages, gives a major's library directory, and inherits `Commands.Lookup`. A program that only looks, such as the console finding `trellis` (section 8), can be given `Packages.Installed` alone, and can't change the layer. Each user's object looks a name up in three places, in this order:
 
 1. the base system's registry, which init and the update boot fill, as now;
 2. the system's packages;
@@ -122,7 +122,7 @@ Both answer `Commands.Lookup`, and each user's object looks a name up in three p
 
 `sudo packages florist install leander` installs Leander for every user.
 
-- **`florist` takes `Packages.System_Packages` as an optional role** (ADR 0021, section 1). Plain `florist` gets the null cap for it and works on the user's own packages. Under `sudo packages`, it gets the system's packages and works on those.
+- **`florist` takes `Packages.System_Packages_Service` as an optional role** (ADR 0021, section 1). Plain `florist` gets the null cap for it and works on the user's own packages. Under `sudo packages`, it gets the system's packages and works on those.
 - **The archive goes in `system/packages`,** and `packages` links its `library` tree into `library` as `library/<package>-<major>` (section 9), so it is in `//library` for every user.
 - **It is charged to `packages`'s own bank,** which init creates under the root bank with a limit set at install.
 
@@ -132,10 +132,10 @@ Both answer `Commands.Lookup`, and each user's object looks a name up in three p
 
 1. **Verify.** The signature must be made by a key that the layer trusts (section 7), and every entry's hash must match the manifest. An unsigned package, or one signed by a key that isn't trusted, is refused for the system. For the user's own packages it is a question, which `florist` asks, and the answer is recorded with the package.
 2. **Check the series.** Within a series, interfaces only grow (ADR 0031, section 2), so a package built for 0.6.0 runs on any 0.6.N where N is at least the release whose interface level the manifest gives. A package built for another series is refused.
-3. **Check what it needs.** Each package in its manifest must be installed, in the major that it names and at least the lowest version, in the same layer or an earlier one. `florist` offers to install what is missing, in the same step, with the newest version of that major (section 9). A version that the sources don't have is refused (section 10).
+3. **Check what it needs.** Each package in its manifest must be installed, in the major that it names and at least the lowest version, in the same layer or an earlier one. `florist` offers to install what is missing, before the package, with the newest version of that major (section 9). A version that the sources don't have is refused (section 10).
 4. **Show the signatures.** `florist` lists each command with the roles and arguments in its signature, and the categories of any categorised roles, before installing: a command's signature is what it can reach (ADR 0002). Installed arguments (ADR 0029) are shown with what they will be bound to. The user confirms, as every install asks first.
 5. **Install the executables** with `Exec.Install`, and resolve each installed argument from the package's own tree or another package's exports (ADR 0029, section 5). Nothing can find them yet.
-6. **Make it visible in one step.** `packages` adds the package's record to the layer's table, which is when lookups first find its commands and its library. For the system, it then links `library/<package>-<major>`. When an install brings its dependencies with it, they are all added in the same step.
+6. **Make it visible in one step.** `packages` adds the package's record to the layer's table, which is when lookups first find its commands and its library. For the system, it then links `library/<package>-<major>`. `Install` takes one archive, so when an install brings its dependencies with it, `florist` installs them first, each in its own step (amended by #2074). A restore between two of them leaves the dependencies installed, and each is a package in its own right; an install of them all in one step would need `packages` to keep a list of archives for its caller between calls.
 
 A restore in the middle of an install comes back to a `packages` whose table either has the package or doesn't. The executables of an install that never finished are retired on `Restored`.
 

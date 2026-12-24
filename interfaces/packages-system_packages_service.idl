@@ -1,0 +1,7 @@
+--  The packages installed for every user (ADR 0077, section 4). A command
+--  reaches it only through the rights broker, under sudo packages (ADR
+--  0021): florist has it as an optional role, and works on the user's own
+--  packages without it.
+
+role Packages.System_Packages_Service : Packages.Maintenance
+  with Category => "packages";

@@ -1,0 +1,9 @@
+--  The state of the previous major of the command's package, read-only,
+--  for a new major's first run to convert (ADR 0077, section 9). Two
+--  majors never share state: each has home/package-state/<package>-<major>.
+--  Petal binds this role to the state directory of the newest older major
+--  that the user has, or to the null directory if there is none, never a
+--  null cap. The old state is left as it is, for the old major and for
+--  going back.
+
+role Files.Previous_Package_State : Files.Directory;

@@ -1,0 +1,33 @@
+--  The packages installed in one layer: the system's, or a user's own
+--  (ADR 0077, section 2). It finds commands as the registry does, and
+--  looks a name up in the base system's registry first, then in the
+--  system's packages, and then, for a user's layer, in the user's own,
+--  so that no later layer hides an earlier layer's command. A holder can
+--  see what is installed, and can't change it: Packages.Maintenance adds
+--  installing and removing.
+--
+--  A package is named as in its IDL package declaration, Language.Leander,
+--  and a major is its first number, "1", or "0.MINOR" below 1.0.0, "0.4"
+--  (ADR 0077, section 9). Each major is installed as a package of its own.
+
+interface Packages.Installed : Commands.Lookup is
+
+   function Installed_At
+     (Position : Positive)
+     return String;
+   --  The package at Position, counted from 1, in order of name and then
+   --  major, as "<name> <major> <version>", such as
+   --  "Language.Leander 1 1.2.0", or "" if this layer has fewer. The
+   --  layer keeps nothing for its client, as Commands.Lookup doesn't, so
+   --  a package installed or removed meanwhile moves the ones after it.
+
+   function Library
+     (Name  : String;
+      Major : String)
+     return interface Files.Directory;
+   --  The library directory of the package Name in Major, read-only: the
+   --  library tree of its archive. A user's layer answers from the user's
+   --  own packages, then from the system's. It fails if no layer that
+   --  this one reaches has that major.
+
+end Packages.Installed;
