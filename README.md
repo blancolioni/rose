@@ -38,6 +38,10 @@ the build fails with them.  Elsewhere, build in a container (see
 [Building in a container](#building-in-a-container)).
 `make check-env` checks that everything the build needs is installed, and
 `clean-build.sh` runs it first.
+The build fetches the tz database from IANA, at the release that the
+Makefile pins, for the time zones in the library (ADR 0079); `zic`, from
+glibc, compiles it. To build without the network, put that release at the
+path that `TZDATA_TARBALL` names, `build/tzdata/tzdata<release>.tar.gz`.
 
 The build scripts assume Fedora's file layout.  Install these packages,
 which include Fedora's GNAT and gprbuild, and QEMU to boot the result:

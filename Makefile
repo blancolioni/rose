@@ -100,8 +100,17 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose-core-demos/notes.html \
     rose-core-demos/notes.css \
     rose-core/login.html \
-    rose-core/login.css
+    rose-core/login.css \
+    time-zones.zip
 GENERATED_LIBRARY_DIR=build/library-generated
+# The tz database (ADR 0079, section 2; #2155): the source release that
+# the build fetches from IANA, checked against its SHA-512, which was
+# taken from the release whose PGP signature by the tz maintainer
+# checked. To move to a new release, change both. TZDATA_TARBALL can
+# name a copy of the release that is already on the build machine.
+TZDATA_VERSION=2026f
+TZDATA_SHA512=26189803c8b3e903dcc467404e2feefb7d190cb1870249a23577ce31e9dcbf187e4704e0b45c8d1366d1c501bb5b53a2e80f8e2828b2163be15e532f6acab52d
+TZDATA_TARBALL=build/tzdata/tzdata$(TZDATA_VERSION).tar.gz
 # Leander's package (ADR 0077, section 1; #2071): the leander command and
 # Leander's own modules with their images, which are stored rather than
 # deflated, since they are read often. Trellis's modules are trellis's
@@ -656,6 +665,22 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
     scripts/make-contract-zip
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-contract-zip $@
+
+# The time zones (ADR 0079, section 2): the tz database's zones,
+# compiled by zic, in one archive. It is an ordinary file for now, read
+# with the zip library, until the library can hold a file of the zip
+# kind; each zone as a file of its own would be a process of its own.
+$(TZDATA_TARBALL):
+	mkdir -p $(dir $@)
+	curl -sSfL -o $@.part \
+	    https://data.iana.org/time-zones/releases/tzdata$(TZDATA_VERSION).tar.gz
+	echo "$(TZDATA_SHA512)  $@.part" | sha512sum --quiet -c -
+	mv $@.part $@
+
+$(GENERATED_LIBRARY_DIR)/time-zones.zip: $(TZDATA_TARBALL) \
+    scripts/make-time-zones
+	mkdir -p $(dir $@)
+	python3 ./scripts/make-time-zones $< $@
 
 $(GENERATED_LIBRARY_DIR)/rose-core-tests/boot-checks/%: scripts/boot-checks/%
 	mkdir -p $(dir $@)

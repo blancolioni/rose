@@ -1,0 +1,102 @@
+#!/usr/bin/env python3
+"""make-time-zones TARBALL OUTPUT: write //library/time-zones.zip (ADR
+0079, section 2; #2155) from the tz database's source release TARBALL.
+
+The zone sources are compiled with zic -b slim, one TZif file to a zone,
+as the database lays them out (Europe/Amsterdam). Aliases from backward
+are files of their own, since the library has no links. The right/ zones
+aren't made: Rose counts no leap seconds (ADR 0020). The archive also
+holds "version", the release, such as 2026f.
+
+Entries are deflated, in order of name, with fixed times, so that the
+same release makes the same archive on every build. The archive is
+checked before it is written: it must hold UTC, Europe/Amsterdam and an
+alias, and every zone must be TZif version 2 or later.
+
+The archive is an ordinary file in the library for now. zones reads it
+with the zip library, and people browse it as a view:
+//library/time-zones.zip;archives.zip_archive/Europe."""
+
+import io
+import os
+import subprocess
+import sys
+import tarfile
+import tempfile
+import zipfile
+
+SOURCES = ["africa", "antarctica", "asia", "australasia", "europe",
+           "northamerica", "southamerica", "etcetera", "backward"]
+
+REQUIRED = ["UTC", "Europe/Amsterdam", "US/Eastern", "version"]
+
+DATE = (2026, 1, 1, 0, 0, 0)
+
+
+def fail(message):
+    sys.exit("make-time-zones: " + message)
+
+
+def compile_zones(tarball, work):
+    with tarfile.open(tarball, "r:gz") as tar:
+        names = set(tar.getnames())
+        for name in SOURCES + ["version"]:
+            if name not in names:
+                fail(f"{tarball} has no {name}")
+            member = tar.getmember(name)
+            if not member.isfile():
+                fail(f"{tarball}: {name} is not a file")
+            with open(os.path.join(work, name), "wb") as out:
+                out.write(tar.extractfile(member).read())
+    with open(os.path.join(work, "version"), encoding="ascii") as f:
+        version = f.read().strip()
+    zones = os.path.join(work, "zones")
+    subprocess.run(["zic", "-b", "slim", "-d", zones]
+                   + [os.path.join(work, s) for s in SOURCES], check=True)
+    return version, zones
+
+
+def zone_files(zones):
+    found = {}
+    for top, _, files in os.walk(zones):
+        for name in files:
+            path = os.path.join(top, name)
+            relative = os.path.relpath(path, zones).replace(os.sep, "/")
+            with open(path, "rb") as f:
+                data = f.read()
+            if data[:4] != b"TZif" or data[4:5] not in (b"2", b"3", b"4"):
+                fail(f"{relative} is not TZif version 2 or later")
+            found[relative] = data
+    return found
+
+
+def main():
+    if len(sys.argv) != 3:
+        sys.exit("usage: make-time-zones TARBALL OUTPUT")
+    tarball, output = sys.argv[1], sys.argv[2]
+    with tempfile.TemporaryDirectory() as work:
+        version, zones = compile_zones(tarball, work)
+        entries = zone_files(zones)
+    entries["version"] = (version + "\n").encode("ascii")
+
+    for name in REQUIRED:
+        if name not in entries:
+            fail(f"no {name} in the zones that zic made")
+    if any(name.startswith("right/") for name in entries):
+        fail("zic made right/ zones")
+
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for name in sorted(entries):
+            info = zipfile.ZipInfo(name, date_time=DATE)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.external_attr = 0o644 << 16
+            archive.writestr(info, entries[name])
+
+    with open(output, "wb") as out:
+        out.write(buffer.getvalue())
+    print(f"make-time-zones: {version}: {len(entries) - 1} zones, "
+          f"{len(buffer.getvalue())} bytes")
+
+
+main()

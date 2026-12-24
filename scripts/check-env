@@ -31,6 +31,9 @@ need mformat mtools
 need mmd mtools
 need mcopy mtools
 need xorriso xorriso
+need zic glibc-common
+need curl curl
+need sha512sum coreutils
 need "$IDLE" "idle; see the README, or set IDLE"
 need "$GRUB_MKRESCUE" "grub2-tools-extra; or set GRUB_MKRESCUE"
 need "$GRUB_MKIMAGE" "grub2-tools; or set GRUB_MKIMAGE"

@@ -4,6 +4,7 @@
 - **Date:** 2026-12-24
 - **Amends:** [ADR 0020](0020-clock.md), sections 1 and 6 (the zone is no longer always UTC); [ADR 0049](0049-text-renderings.md), section 6 (the display form shows a moment in the reader's zone); [ADR 0078](0078-usb-sticks-in-media.md), section 4 (a stick's times are read in the system's zone)
 - **Related:** #2127 (this decision), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (settings, section 7), [ADR 0050](0050-the-library-directory.md) (the library), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files)
+- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2)
 
 ## Context
 
@@ -35,6 +36,12 @@ Rose keeps no time zone. Every time is shown and read in UTC, which is right for
 - **`//library/time-zones/version`** holds the database's release, such as `2026c`.
 - **The build makes the files** from the tz database's source, which the build fetches at a pinned release and checks against its published hash. Slim files for every zone are about 450 KB. Aliases (`US/Eastern`, `GB`) are files of their own, not links, since the library has no links.
 - **A release ships the database that was current when it was built.** Rules change a few times a year. An update replaces the library's copy (ADR 0031), and nothing else needs to change, since no process keeps a zone file open (section 4).
+
+Amended by #2155. Each file is a process (ADR 0047), so a file for each zone would be about 600 processes, and would bring the install list near its limit. The zones are one zip archive instead, as the tz database lays them out, with `version` beside them: about 250 KB, deflated, made the same on every build.
+
+- **Until the library can hold a file of the zip kind (#2162), the archive is an ordinary file,** `//library/time-zones.zip`. `zones` reads it with the zip library, and a person browses it as a view: `list //library/time-zones.zip;archives.zip_archive/Europe` (ADR 0074, section 9).
+- **Once it can, the archive becomes `//library/time-zones`, of the zip kind,** and the paths above hold as written.
+- **The build fetches the release from IANA** and checks it against its SHA-512, which the Makefile pins with the release. The pinned hash was taken from a release whose PGP signature by the tz maintainer checked.
 
 ### 3. A user's zone is a setting
 
@@ -105,7 +112,7 @@ role Time.Zone_Service : Time.Zone;
 - **`zone` with no argument** shows the session's zone, its current offset and abbreviation, and where the setting came from: the user, the system, or the default.
 - **`zone NAME`** checks that NAME is a zone, writes the user's setting, and commits it (ADR 0026). Petal sees the change (section 5).
 - **`zone --system NAME`** sets the system's zone. It writes the library's settings, so it needs elevation (`sudo`).
-- **`zone --list [AREA]`** lists the zones, as `list //library/time-zones/AREA` would.
+- **`zone --list [AREA]`** lists the zones, as `list //library/time-zones/AREA` would (through the archive's view, until #2162).
 
 ## Consequences
 
