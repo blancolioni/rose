@@ -9,6 +9,7 @@ with Rose.Words;
 
 with Rose.Init_Capabilities;
 with Rose.Interfaces.Processes.Memory_Observer.Client;
+with Rose.Interfaces.Processes.Record_Swapper.Client;
 with Rose.Interfaces.Storage.Store_Observer.Client;
 with Rose.Interfaces.Checkpoints.Log_Observer.Client;
 with Rose.Interfaces.Processes.System_Statistics.Client;
@@ -3251,14 +3252,18 @@ package body Init.Self_Tests is
      (Find_Cap        : Rose.Capabilities.Capability;
       Standard_Output : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
-      Derive_Cap      : Rose.Capabilities.Capability)
+      Derive_Cap      : Rose.Capabilities.Capability;
+      Record_Swapper  : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Words.Word;
       package Named renames Rose.Interfaces.Common.Named.Client;
       package Init_Caps renames Rose.Init_Capabilities;
 
-      Calling : constant Rose.Words.Word := 2;
+      Receiving : constant Rose.Words.Word := 1;
+      --  Process_State's word for a process that waits to receive.
+
+      Calling   : constant Rose.Words.Word := 2;
       --  Process_State's word for a process in a call of its own.
 
       Launch_Cap : constant Rose.Capabilities.Capability :=
@@ -3266,6 +3271,8 @@ package body Init.Self_Tests is
       Bank_Cap   : constant Rose.Capabilities.Capability :=
                      Init.Grants.Bank (Probe_Page_Limit, Probe_Region_Limit);
       Bank       : Rose.Interfaces.Storage.Bank.Client.Bank_Client;
+      Swapper    : Rose.Interfaces.Processes.Record_Swapper.Client
+        .Record_Swapper_Client;
 
       Passed     : Boolean := True;
       Probe_1    : Rose.Capabilities.Capability;
@@ -3283,6 +3290,9 @@ package body Init.Self_Tests is
          Expected : String)
          return Boolean;
       --  Client's Name is Expected.
+
+      function Both_Receiving return Boolean;
+      --  Probes 1 and 2 both wait to receive.
 
       procedure Check (Name : String; Ok : Boolean);
       --  Report the check Name, and fail the test if it did not hold.
@@ -3307,6 +3317,22 @@ package body Init.Self_Tests is
            and then Last in Text'Range
            and then Text (1 .. Last) = Expected;
       end Answers;
+
+      --------------------
+      -- Both_Receiving --
+      --------------------
+
+      function Both_Receiving return Boolean is
+         Ok_1, Ok_2       : Boolean;
+         State_1, State_2 : Rose.Words.Word;
+      begin
+         Kernel_Call (Init_Caps.Process_State_Cap, Probe_1,
+                      Rose.Capabilities.Null_Capability, Ok_1, State_1);
+         Kernel_Call (Init_Caps.Process_State_Cap, Probe_2,
+                      Rose.Capabilities.Null_Capability, Ok_2, State_2);
+         return Ok_1 and then State_1 = Receiving
+           and then Ok_2 and then State_2 = Receiving;
+      end Both_Receiving;
 
       -----------
       -- Check --
@@ -3337,11 +3363,14 @@ package body Init.Self_Tests is
    begin
       if Launch_Cap = Rose.Capabilities.Null_Capability
         or else Bank_Cap = Rose.Capabilities.Null_Capability
+        or else Record_Swapper = Rose.Capabilities.Null_Capability
       then
          return False;
       end if;
 
       Rose.Interfaces.Storage.Bank.Client.Open (Bank, Bank_Cap);
+      Rose.Interfaces.Processes.Record_Swapper.Client.Open
+        (Swapper, Record_Swapper);
 
       Probe_1 := Launch_Probe (Launch_Cap, Bank_Cap, Create_Endpoint, 1,
                                Rose.Capabilities.Null_Capability);
@@ -3387,14 +3416,73 @@ package body Init.Self_Tests is
                 Ok and then State = Calling);
       end if;
 
-      Kernel_Call (Init_Caps.Swap_Processes_Cap, Probe_1, Probe_2, Ok, State);
-      Check ("swap probes 1 and 2", Ok);
+      --  The kernel refuses the swap while a probe waits for mem to
+      --  answer a fault, since mem knows the probes by their object ids,
+      --  which the swap exchanges (#2116). So the swap waits until both
+      --  are back in their receives, as a replacement waits for its old
+      --  version to be between calls (ADR 0032, section 4), and is tried
+      --  again if a probe faults before it is made, for up to five
+      --  seconds, which a fault on a loaded host can take.
+
+      Ok := False;
+      for Attempt in 1 .. 500 loop
+         if Both_Receiving then
+            Kernel_Call (Init_Caps.Swap_Processes_Cap, Probe_1, Probe_2,
+                         Ok, State);
+            exit when Ok;
+         end if;
+         Init.Boot_Steps.Wait (10);
+      end loop;
+      Check ("swap probes 1 and 2 once both wait to receive", Ok);
+
+      --  A refused swap changed nothing, and the calls to probe 1 are
+      --  still held, so the probes can't be checked; ending the bank
+      --  ends them.
+
+      if not Ok then
+         Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+         return False;
+      end if;
+
+      --  Mem's records of the probes follow their object ids, as a
+      --  replacement's Commit has them follow, so that a fault of probe
+      --  2's is served from its own record, not probe 1's (#2116).
+
+      Ok := Rose.Interfaces.Processes.Record_Swapper.Client.Swap_Records
+        (Swapper, Probe_1, Probe_2);
+      Check ("mem swaps its records of probes 1 and 2", Ok);
+
+      if not Ok then
+         Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+         return False;
+      end if;
 
       --  Probe_1 now names probe 2's process, which has the calls held.
 
       Kernel_Call (Init_Caps.Release_Calls_Cap, Probe_1,
                    Rose.Capabilities.Null_Capability, Ok, State);
       Check ("release the calls", Ok);
+
+      --  Probe 3's call is the first that probe 2 takes. If it is never
+      --  answered, probe 2 would not answer init's calls either, and the
+      --  test would wait for ever, so after five seconds it fails
+      --  instead, and ending the bank ends the probes (#2116).
+
+      if Probe_3 /= Rose.Capabilities.Null_Capability then
+         for Attempt in 1 .. 500 loop
+            Kernel_Call (Init_Caps.Process_State_Cap, Probe_3,
+                         Rose.Capabilities.Null_Capability, Ok, State);
+            exit when not Ok or else State /= Calling;
+            Init.Boot_Steps.Wait (10);
+         end loop;
+         Check ("probe 2 takes probe 3's call",
+                Ok and then State /= Calling);
+
+         if not Ok or else State = Calling then
+            Rose.Interfaces.Storage.Bank.Client.Destroy (Bank);
+            return False;
+         end if;
+      end if;
 
       Check ("a cap to probe 1 reaches probe 2", Answers (Client_1, "2"));
       Check ("a cap derived from one reaches probe 2",

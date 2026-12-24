@@ -1,0 +1,27 @@
+--  Swapping mem's records of two processes that the kernel has swapped
+--  (#2116). Mem serves it, and only init has it, for its swap test, which
+--  swaps two probes with the kernel's Swap_Processes and no replacement
+--  (ADR 0032, #862).
+--
+--  Mem knows a process by its object id, which the kernel's swap
+--  exchanges, so after the swap mem's record of each process describes
+--  the other: a page fault would be served with the other process's
+--  frames. A replacement swaps the records in its Commit; this does the
+--  same for a swap that init made.
+
+interface Processes.Record_Swapper is
+
+   function Swap_Records
+     (First  : Capability;
+      Second : Capability)
+     return Boolean;
+   --  Swap mem's records of the processes that First and Second name,
+   --  any caps to their objects, as Replacement.Commit does: their
+   --  object ids, kernel process caps and mem's own caps for them. False,
+   --  and nothing changed, if either names no process that mem launched,
+   --  they name the same one, either is not waiting to receive, so that
+   --  it may wait for mem to answer a fault, or a replacement is in
+   --  progress. Mem is a boot module, whose operations can't fail by
+   --  raising, so it says whether it swapped them.
+
+end Processes.Record_Swapper;

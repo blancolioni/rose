@@ -45,6 +45,8 @@ COMMON_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-storage-process_banks-client.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory_observer.o \
 	$(BUILDDIR)/rose-interfaces-processes-memory_observer-client.o \
+	$(BUILDDIR)/rose-interfaces-processes-record_swapper.o \
+	$(BUILDDIR)/rose-interfaces-processes-record_swapper-client.o \
 	$(BUILDDIR)/rose-interfaces-storage-store_observer.o \
 	$(BUILDDIR)/rose-interfaces-storage-store_observer-client.o \
 	$(BUILDDIR)/rose-interfaces-checkpoints-log_observer.o \

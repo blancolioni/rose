@@ -922,10 +922,11 @@ package Rose.Kernel.Processes is
    --  0032, #878). The interrupts that Old_Pid handles are sent to copies
    --  of its handler caps in New_Pid (#1094). Success is False, and
    --  nothing changes, if Old_Pid's
-   --  calls are not held, New_Pid lacks one of Old_Pid's endpoints, a
-   --  message is queued for Old_Pid, one of the shared slots that
-   --  Old_Pid's buffers would move to is in use, or New_Pid has no
-   --  room for the endpoints or the caps.
+   --  calls are not held, either process is in a call or waits for mem
+   --  to answer a fault (#2116), New_Pid lacks one of Old_Pid's
+   --  endpoints, a message is queued for Old_Pid, one of the shared
+   --  slots that Old_Pid's buffers would move to is in use, or New_Pid
+   --  has no room for the endpoints or the caps.
 
    function Handover_In_Progress return Boolean;
    --  True if any process has its calls held or is retired. A hold on

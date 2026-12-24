@@ -160,6 +160,9 @@ stages:
         mem_replace_process: Processes.Replacer.Replacer_Interface
         # For the observe server (ADR 0054).
         mem_observer: Processes.Memory_Observer.Memory_Observer_Interface
+        # For init's swap test, which swaps two probes in the kernel
+        # without a replacement (#2116).
+        mem_record_swapper: Processes.Record_Swapper.Record_Swapper_Interface
         # A boot module's heap (#1511): mem's Heap interface, with the
         # module's object id as the identifier, which is how mem knows
         # whose heap it is (Rose.Objects.Process_Identifier). The

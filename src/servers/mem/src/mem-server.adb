@@ -21,6 +21,7 @@ with Rose.Interfaces.Processes.Process_Control.Server;
 with Rose.Interfaces.Caps.Receiver.Server;
 with Rose.Interfaces.Processes.Replacement.Server;
 with Rose.Interfaces.Processes.Replacer.Server;
+with Rose.Interfaces.Processes.Record_Swapper.Server;
 with Rose.Interfaces.Processes.Segment;
 
 
@@ -180,6 +181,15 @@ package body Mem.Server is
    --  While mem writes a checkpoint, take the page faults that wait for
    --  it, and serve or hold each one (#1336).
 
+   procedure Serve_Waiting_Faults (In_Checkpoint : Boolean);
+   --  Take the page faults that wait for mem, and serve or hold each one:
+   --  while mem writes a checkpoint, or before a replacement swaps its
+   --  two processes (#2116).
+
+   procedure Retry_Held_Fault (Pid : Process_Id);
+   --  Handle Pid's held fault again, if it has one, holding it again if
+   --  it still finds no page.
+
    procedure Replay_Held_Faults;
    --  Handle the held faults again, after mem's part of a checkpoint.
 
@@ -253,6 +263,13 @@ package body Mem.Server is
 
    procedure Release_Replacement
      (Id : Rose.Objects.Capability_Identifier);
+
+   function Swap_Records
+     (Id     : Rose.Objects.Capability_Identifier;
+      First  : Rose.Capabilities.Capability;
+      Second : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Record_Swapper.Swap_Records, for init's swap test (#2116).
 
    function New_Process
      (Id          : Rose.Objects.Capability_Identifier;
@@ -698,6 +715,20 @@ package body Mem.Server is
 
       Old_Oid := Mem.Processes.Process_Object_Id (R.Old_Pid);
 
+      --  The kernel refuses the swap while either process waits for mem
+      --  to answer a fault, since mem's answer, by object id, would reach
+      --  the other one (#2116). The old version is receiving, so it has
+      --  none. The new version may: one that the kernel hasn't sent yet,
+      --  because mem is in this call, is served now, and one that mem
+      --  holds for the next checkpoint is tried again. A fault that still
+      --  waits would wait for ever, since no checkpoint runs during a
+      --  handover (section 5), so the swap is refused, and the caller's
+      --  Release fails the replacement, as for any refused swap: it ends
+      --  the new version and gives the old one back its calls.
+
+      Serve_Waiting_Faults (In_Checkpoint => False);
+      Retry_Held_Fault (New_Pid);
+
       if not Kernel_Handover (Swap_Processes_Cap, R.Old_Cap, R.New_Cap) then
          return False;
       end if;
@@ -901,6 +932,13 @@ package body Mem.Server is
       Rose.Interfaces.Processes.Signalled.Server.Attach_Interface
         (Server_Context => Server,
          Signal         => On_Signal'Access);
+
+      --  Attached last, for the same reason (#2116). Only init has it,
+      --  for its swap test.
+
+      Rose.Interfaces.Processes.Record_Swapper.Server.Attach_Interface
+        (Server_Context => Server,
+         Swap_Records   => Swap_Records'Access);
    end Create_Server;
 
    ----------------------
@@ -2093,11 +2131,41 @@ package body Mem.Server is
            Rose.Addresses.Virtual_Page_Address (New_Bound));
    end Request_New_Bound;
 
+   ----------------------
+   -- Retry_Held_Fault --
+   ----------------------
+
+   procedure Retry_Held_Fault (Pid : Process_Id) is
+      Found    : Boolean;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+   begin
+      Mem.Processes.Take_Held_Fault
+        (Pid, Found, Object, Virtual, Physical, Action);
+      if Found then
+         if Held_Count > 0 then
+            Held_Count := Held_Count - 1;
+         end if;
+         Handle_Fault (Object, Virtual, Physical, Action, May_Wait => True);
+      end if;
+   end Retry_Held_Fault;
+
    --------------------------
    -- Serve_Pending_Faults --
    --------------------------
 
    procedure Serve_Pending_Faults is
+   begin
+      Serve_Waiting_Faults (In_Checkpoint => True);
+   end Serve_Pending_Faults;
+
+   --------------------------
+   -- Serve_Waiting_Faults --
+   --------------------------
+
+   procedure Serve_Waiting_Faults (In_Checkpoint : Boolean) is
       use Rose.Interfaces.Processes.Memory;
       use type Rose.Words.Word;
    begin
@@ -2125,10 +2193,10 @@ package body Mem.Server is
                   elsif Action = 2 then Execute
                   else Read),
                May_Wait      => True,
-               In_Checkpoint => True);
+               In_Checkpoint => In_Checkpoint);
          end;
       end loop;
-   end Serve_Pending_Faults;
+   end Serve_Waiting_Faults;
 
    -------------------
    -- Set_Page_Log --
@@ -2345,6 +2413,55 @@ package body Mem.Server is
       Rose.System_Calls.Invoke_Capability (Params);
       Rose.Server.Start_Server (Server);
    end Start_Server;
+
+   ------------------
+   -- Swap_Records --
+   ------------------
+
+   function Swap_Records
+     (Id     : Rose.Objects.Capability_Identifier;
+      First  : Rose.Capabilities.Capability;
+      Second : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      pragma Unreferenced (Id);
+      use type Rose.Objects.Object_Id;
+      use type Rose.Words.Word;
+      First_Activity  : Rose.Words.Word;
+      Second_Activity : Rose.Words.Word;
+      First_Oid       : Rose.Objects.Object_Id;
+      Second_Oid      : Rose.Objects.Object_Id;
+      First_Pid       : Process_Id;
+      Second_Pid      : Process_Id;
+   begin
+      Kernel_Activity (First, First_Activity, First_Oid);
+      Kernel_Activity (Second, Second_Activity, Second_Oid);
+      Rose.System_Calls.Delete_Cap (First);
+      Rose.System_Calls.Delete_Cap (Second);
+
+      First_Pid := Mem.Processes.Get_Process_Id (First_Oid);
+      Second_Pid := Mem.Processes.Get_Process_Id (Second_Oid);
+
+      --  Both processes wait to receive, so neither waits for mem to
+      --  answer a fault, which mem would answer from the other's record
+      --  once they are swapped, and neither has a fault held for the
+      --  next checkpoint. A replacement swaps its own records.
+
+      if First_Oid = 0
+        or else Second_Oid = 0
+        or else First_Oid = Second_Oid
+        or else not Mem.Processes.Is_Launched (First_Pid)
+        or else not Mem.Processes.Is_Launched (Second_Pid)
+        or else First_Activity /= 1
+        or else Second_Activity /= 1
+        or else Current_Replacement.Active
+      then
+         return False;
+      end if;
+
+      Mem.Processes.Swap_Records (First_Pid, Second_Pid);
+      return True;
+   end Swap_Records;
 
    --------------------------
    -- Take_Physical_Memory --

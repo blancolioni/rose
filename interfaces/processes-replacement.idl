@@ -21,8 +21,10 @@
 --     version takes the old one's identity and bank tree, the held calls
 --     reach it, and mem ends the old version. It is False, and nothing
 --     changed, if the switch couldn't be made: the new version lacks an
---     endpoint of the old one's, the old version is in a call, or a call
---     is queued for it. Mem is a boot module, whose operations can't
+--     endpoint of the old one's, the old version is in a call, a call
+--     is queued for it, or the new version waits for a page fault that
+--     mem holds for the next checkpoint, which can't run during the
+--     handover (#2116). Mem is a boot module, whose operations can't
 --     fail by raising, so Commit says whether it committed.
 --
 --  Releasing a replacement that didn't commit fails the handover: mem
