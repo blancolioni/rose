@@ -92,6 +92,15 @@ package Rose.Crypto.Big_Numbers is
                  and then Less_Than (Right, Value (M));
    --  (Left - Right) mod N, in either form.
 
+   function Reduce
+     (Item : Number;
+      M    : Modulus)
+      return Number
+     with Pre => Item.Length = M.Length
+                 and then Bit_Length (Item) <= Bit_Length (Value (M));
+   --  Item mod N, for an Item with no more bits than N, which is less than
+   --  2 * N: an ECDSA digest, for instance (#1860).
+
    function To_Montgomery
      (Item : Number;
       M    : Modulus)

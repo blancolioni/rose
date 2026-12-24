@@ -1,6 +1,6 @@
 project Crypto_Test is
 
-   --  Rose.Crypto against published test vectors (#455, #1859), built and
+   --  Rose.Crypto against published test vectors (#455, #1859, #1860), built and
    --  run on the host: make test-crypto, or from this directory
    --  gprbuild -P crypto_test.gpr && obj/crypto_test
 
@@ -9,13 +9,19 @@ project Crypto_Test is
      ("crypto_test.adb",
       "big_number_tests.ads",
       "big_number_tests.adb",
+      "ecdsa_tests.ads",
+      "ecdsa_tests.adb",
       "rsa_tests.ads",
       "rsa_tests.adb",
+      "vector_files.ads",
+      "vector_files.adb",
       "rose.ads",
       "rose-crypto.ads",
       "rose-crypto.adb",
       "rose-crypto-big_numbers.ads",
       "rose-crypto-big_numbers.adb",
+      "rose-crypto-ecdsa.ads",
+      "rose-crypto-ecdsa.adb",
       "rose-crypto-rsa.ads",
       "rose-crypto-rsa.adb",
       "rose-crypto-sha_256.ads",
