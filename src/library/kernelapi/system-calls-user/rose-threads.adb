@@ -39,6 +39,8 @@ package body Rose.Threads is
       Mask          : Rose.Words.Word_32;
       Signals       : Rose.Words.Word_32;
       Data          : System.Address;
+      Buffer        : System.Address;
+      Buffer_Length : System.Storage_Elements.Storage_Count;
       Timed         : Boolean;
       Resumed       : Boolean;
       Woken         : Boolean;
@@ -46,7 +48,9 @@ package body Rose.Threads is
    --  Stack_Pointer is where the thread's state is, while it isn't
    --  running. Next is the next thread in its ready queue. Params is the
    --  invocation record of the call, or the message, that it waits for,
-   --  in its own stack. Data is Set_Data's. Timed: it waits in
+   --  in its own stack. Data is Set_Data's. Buffer and Buffer_Length are
+   --  its invocation buffer, which Switch_Away installs when the thread
+   --  runs, and saves when it stops (#2115). Timed: it waits in
    --  Suspend_Until, for Deadline. Resumed: a Resume came while it
    --  wasn't suspended. Woken: a Resume ended its wait.
 
@@ -66,6 +70,8 @@ package body Rose.Threads is
                     Mask          => 0,
                     Signals       => 0,
                     Data          => No_Address,
+                    Buffer        => No_Address,
+                    Buffer_Length => 0,
                     Timed         => False,
                     Resumed       => False,
                     Woken         => False);
@@ -400,6 +406,7 @@ package body Rose.Threads is
       Argument   : System.Address;
       Stack      : System.Address;
       Stack_Size : System.Storage_Elements.Storage_Count;
+      Buffer     : System.Address;
       Priority   : Thread_Priority := Default_Priority)
       return Thread_Id
    is
@@ -419,6 +426,10 @@ package body Rose.Threads is
             Threads (Id).Priority := Priority;
             Threads (Id).Code := Code;
             Threads (Id).Argument := Argument;
+            if Buffer /= System.Null_Address then
+               Threads (Id).Buffer := Buffer;
+               Threads (Id).Buffer_Length := Buffer_Size;
+            end if;
             Make_Ready (Id);
 
             --  From now on, a call waits only in the thread that makes it.
@@ -838,6 +849,7 @@ package body Rose.Threads is
       Argument   : System.Address;
       Stack      : System.Address;
       Stack_Size : Integer;
+      Buffer     : System.Address;
       Priority   : Integer)
       return Integer
    is
@@ -859,6 +871,7 @@ package body Rose.Threads is
             Stack      => Stack,
             Stack_Size =>
               System.Storage_Elements.Storage_Count (Stack_Size),
+            Buffer     => Buffer,
             Priority   => Mapped));
    end RTS_Create;
 
@@ -1084,6 +1097,18 @@ package body Rose.Threads is
       Threads (Next).State := Running;
 
       if Next /= From then
+
+         --  Each thread has its own invocation buffer: a reply's data
+         --  stays in the buffer of the thread that made the call until it
+         --  copies it out, whatever the other threads call meanwhile
+         --  (#2115). The buffer is saved here, rather than set once, so
+         --  that a thread's own Use_Buffer lasts.
+
+         Threads (From).Buffer := Rose.System_Calls.Buffer_Address;
+         Threads (From).Buffer_Length := Rose.System_Calls.Buffer_Length;
+         Rose.System_Calls.Use_Buffer
+           (Threads (Next).Buffer, Threads (Next).Buffer_Length);
+
          Running_Thread := Next;
          Switch (Threads (From).Stack_Pointer'Address,
                  Threads (Next).Stack_Pointer);

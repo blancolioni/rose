@@ -22,6 +22,14 @@ package Rose.Threads is
    --  library receives on every endpoint, and the next reply, message,
    --  signal or restore notice makes the thread that waits for it ready.
    --
+   --  Each thread has its own invocation buffer (Rose.System_Calls.Use_
+   --  Buffer), which the library installs whenever it switches to the
+   --  thread. A call that a thread makes lends its buffer, and the reply's
+   --  data stays in it until the thread copies it out, which another
+   --  thread's call can't then clear or overwrite (#2115). The main thread
+   --  keeps the buffer that the process set, and a thread that calls Use_
+   --  Buffer changes only its own.
+   --
    --  Nothing here is specific to Ada: the tasking run-time (#363) and a
    --  process scheduler (#1066) are built on it. A switch happens only
    --  when a thread blocks or yields; preemption comes with the kernel's
@@ -45,19 +53,28 @@ package Rose.Threads is
 
    Min_Stack_Size : constant := 4096;
 
+   Buffer_Size : constant := 4096;
+   --  The size of a thread's invocation buffer, which is page-aligned, as
+   --  the kernel lends it to a call page by page.
+
    function Create
      (Code       : not null Thread_Code;
       Argument   : System.Address;
       Stack      : System.Address;
       Stack_Size : System.Storage_Elements.Storage_Count;
+      Buffer     : System.Address;
       Priority   : Thread_Priority := Default_Priority)
       return Thread_Id;
    --  A new thread, ready, that runs Code (Argument) on the Stack_Size
-   --  bytes at Stack, which the caller keeps for as long as the thread
-   --  runs. The thread ends when Code returns, or raises an exception,
-   --  which is dropped. Null_Thread if Max_Threads threads are running,
-   --  or Stack_Size is less than Min_Stack_Size. Nothing guards the end
-   --  of the stack, so Stack_Size has to be enough for Code.
+   --  bytes at Stack, with the Buffer_Size bytes at Buffer, which are
+   --  page-aligned, as its invocation buffer. The caller keeps both for
+   --  as long as the thread runs. If Buffer is null, the thread has no
+   --  buffer, and a call that needs one fails with No_Invoke_Buffer,
+   --  unless the thread gives one to Rose.System_Calls.Use_Buffer. The
+   --  thread ends when Code returns, or raises an exception, which is
+   --  dropped. Null_Thread if Max_Threads threads are running, or
+   --  Stack_Size is less than Min_Stack_Size. Nothing guards the end of
+   --  the stack, so Stack_Size has to be enough for Code.
 
    function Current return Thread_Id;
    --  The thread that is running.
@@ -192,6 +209,7 @@ package Rose.Threads is
       Argument   : System.Address;
       Stack      : System.Address;
       Stack_Size : Integer;
+      Buffer     : System.Address;
       Priority   : Integer)
       return Integer
      with Export, Convention => C,

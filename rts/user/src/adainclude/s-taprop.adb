@@ -52,6 +52,7 @@ with Ada.Unchecked_Deallocation;
 with Interfaces.C;
 
 with System.OS_Primitives;
+with System.Storage_Elements;
 
 with Rose.Clock_Source;
 with Rose.Words;
@@ -75,10 +76,15 @@ package body System.Task_Primitives.Operations is
       Argument   : System.Address;
       Stack      : System.Address;
       Stack_Size : Integer;
+      Buffer     : System.Address;
       Priority   : Integer)
       return Integer
      with Import, Convention => C,
           External_Name => "__rose_threads_create";
+
+   Buffer_Size : constant := 4096;
+   --  Rose.Threads.Buffer_Size: each task's invocation buffer, which is
+   --  page-aligned (#2115).
 
    function Thread_Current return Integer
      with Import, Convention => C,
@@ -279,14 +285,30 @@ package body System.Task_Primitives.Operations is
       Priority   : System.Any_Priority;
       Succeeded  : out Boolean)
    is
-      Stack  : constant System.Address :=
-                 Malloc (Interfaces.C.size_t (Stack_Size));
+      use System.Storage_Elements;
+
+      --  One block holds the task's invocation buffer, page-aligned, and
+      --  then its stack (#2115). The extra page leaves room to align the
+      --  buffer, and what isn't needed for that goes to the stack.
+
+      Total  : constant Storage_Count :=
+                 Storage_Count (Stack_Size) + 2 * Buffer_Size;
+      Block  : constant System.Address :=
+                 Malloc (Interfaces.C.size_t (Total));
+      Buffer : System.Address;
+      Stack  : System.Address;
       Thread : Integer;
    begin
-      if Stack = System.Null_Address then
+      if Block = System.Null_Address then
          Succeeded := False;
          return;
       end if;
+
+      Buffer :=
+        System.Storage_Elements.To_Address
+          ((To_Integer (Block) + Buffer_Size - 1)
+           / Buffer_Size * Buffer_Size);
+      Stack := Buffer + Storage_Offset'(Buffer_Size);
 
       --  The thread runs Wrapper (T): Task_Wrapper's Self_ID is an
       --  address, as Rose.Threads' argument is.
@@ -296,17 +318,20 @@ package body System.Task_Primitives.Operations is
           (Code       => Wrapper,
            Argument   => To_Address (T),
            Stack      => Stack,
-           Stack_Size => Integer (Stack_Size),
+           Stack_Size =>
+             Integer (To_Integer (Block) + Integer_Address (Total)
+                      - To_Integer (Stack)),
+           Buffer     => Buffer,
            Priority   => Integer (Priority));
 
       if Thread = 0 then
-         Free (Stack);
+         Free (Block);
          Succeeded := False;
          return;
       end if;
 
       T.Common.LL.Thread := Thread;
-      T.Common.LL.Stack := Stack;
+      T.Common.LL.Stack := Block;
       Succeeded := True;
    end Create_Task;
 

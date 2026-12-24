@@ -28,6 +28,17 @@ package body Thread_Holder is
    Sharer_Stack   : System.Storage_Elements.Storage_Array (1 .. Stack_Size)
      with Alignment => 16;
 
+   Caller_Buffer   : System.Storage_Elements.Storage_Array
+     (1 .. Rose.Threads.Buffer_Size)
+     with Alignment => Rose.Threads.Buffer_Size;
+   Answerer_Buffer : System.Storage_Elements.Storage_Array
+     (1 .. Rose.Threads.Buffer_Size)
+     with Alignment => Rose.Threads.Buffer_Size;
+   Sharer_Buffer   : System.Storage_Elements.Storage_Array
+     (1 .. Rose.Threads.Buffer_Size)
+     with Alignment => Rose.Threads.Buffer_Size;
+   --  Each thread's invocation buffer (#2115).
+
    Held : Rose.Interfaces.Open_Hold.Client.Open_Hold_Client;
 
    Replies    : Natural := 0;
@@ -199,16 +210,16 @@ package body Thread_Holder is
 
       Created := Rose.Threads.Create
         (Caller'Access, System.Null_Address,
-         Caller_Stack'Address, Stack_Size);
+         Caller_Stack'Address, Stack_Size, Caller_Buffer'Address);
       if Created /= Rose.Threads.Null_Thread then
          Created := Rose.Threads.Create
            (Answerer'Access, System.Null_Address,
-            Answerer_Stack'Address, Stack_Size);
+            Answerer_Stack'Address, Stack_Size, Answerer_Buffer'Address);
       end if;
       if Created /= Rose.Threads.Null_Thread then
          Created := Rose.Threads.Create
            (Sharer'Access, System.Null_Address,
-            Sharer_Stack'Address, Stack_Size);
+            Sharer_Stack'Address, Stack_Size, Sharer_Buffer'Address);
       end if;
 
       if Created = Rose.Threads.Null_Thread then
