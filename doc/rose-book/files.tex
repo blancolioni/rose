@@ -574,6 +574,50 @@ A program that wants overrides points the library elsewhere, through the library
 \item \textbf{A program can replace the name} with \code{Rose.Paths.Add\_Name ("library", ...)}, which hides the library roles as well.
 \end{itemize}
 
+\section{USB Sticks in //media}
+\label{_usb_sticks_in_media}
+
+The files on a USB stick are in \code{//media}, named by the stick's volume label in lower case (\adr{0078}, \issue{2035}).
+A stick labelled \code{BACKUP} is \code{//media/backup}:
+
+\begin{lstlisting}
+list //media
+cd //media/backup
+cat notes/todo.txt
+copy photos/beach.qoi //home
+\end{lstlisting}
+
+The persistent process \code{media} reads every stick that \code{usb-storage} serves, through \code{Storage.Block\_Devices}, and the install links its root into \code{system} as \code{media}, as it links \code{library}.
+Petal names it \code{//media} when \code{system} has it, so \code{//media/backup} and \code{//system/media/backup} are the same directory, in every session.
+
+\begin{itemize}
+\item \textbf{A stick is read-only.}
+Its tree is the read-only tree that the zip command serves (see Section~\ref{_rights_are_types}), with the same contract and the same tests: each directory is a \code{Files.Kinded\_Directory} with \code{Timestamped}, and each file is text, with \code{Files.File}, \code{Open\_Seekable\_Reader} and \code{Timestamped}.
+Nothing on it can be changed, and \code{//media} itself is a \code{Directory} through every view of \code{system}: petal gives it no fixed or writable view.
+\item \textbf{FAT12, FAT16 and FAT32 are read,} on a stick with no partition table, or in each FAT partition of an MBR.
+A stick with several gives an entry for each, in partition order.
+\item \textbf{A stick with no label, or whose name is taken, is \code{stick-N},} with the lowest N that is free.
+\code{NO NAME}, which \code{mkfs} and many cameras leave, counts as no label, and a character that a name can't hold, such as \code{/}, becomes \code{-}.
+\item \textbf{A stick that can't be read is still listed,} as \code{stick-N}, so that the user sees that it was found.
+Every call on its tree fails, and says why, such as ``no FAT file system: \ldots''.
+\item \textbf{Names are exact.}
+\code{readme.txt} does not find \code{README.TXT}, as in every other directory (\issue{2029}); petal completes without regard to case, and suggests the near name (\issue{2030}).
+Each entry has its long name when it has a valid one, and otherwise its 8.3 name, with the case that Windows NT records.
+\item \textbf{Times are read as UTC.}
+FAT keeps local time with no zone, and Rose keeps no zone, so a stick written in another zone shows its times off by the zone's offset.
+The time of a stick's entry in \code{//media} is when it was plugged in, and that of \code{//media} when it was last changed.
+\item \textbf{A stick that is pulled out takes its tree with it.}
+Every call through a cap to its tree fails from then on, with ``the stick has gone'', in every process that holds one, and so does a current directory on it.
+Plugged in again, the stick is a new tree, which the old caps still don't reach: \code{cd} to it again.
+\item \textbf{A restore makes every stick go,} since a stick may have been changed while the machine was off.
+\code{//media} is the same directory after it, and lists each stick again as \code{usb-storage} serves it again.
+\item \textbf{\code{media} never writes to a stick, and never ejects one.}
+A stick is pulled out when the user is done with it.
+\end{itemize}
+
+Watching \code{//media} for sticks coming and going, as \adr{0061} would let a file browser do, is \issue{2154}.
+Writing to a stick, ejecting one, exFAT, and GPT and extended partitions are left for later.
+
 \section{Reading Settings}
 \label{_reading_settings}
 
