@@ -1,0 +1,17 @@
+command Rose.Core.Tree_Contract : Streams.Standard_Output
+  with Summary     => "Check that a directory holds the contract tree.",
+       Description => """
+          Tree_Contract checks that the directory holds the tree of
+          //library/rose-core-tests/contract.zip and is a directory in
+          full (ADR 0074, implementation step 5), with the checks that
+          run_self_tests' contract test makes of the tree in a directory,
+          in a zip file and in a view: its entries, their kinds, sizes and
+          times, the bytes and lines of its files, seeks, and the calls
+          that must fail. The boot test runs it on a USB stick in //media
+          (ADR 0078, #2035). It writes "tree contract: passed" if every
+          check passed, and otherwise says which failed, and fails.
+          """
+is
+   Directory : in Files.Directory
+     with Help => "the directory to check";
+end Rose.Core.Tree_Contract;

@@ -110,7 +110,11 @@ start_qemu () {
     # mouse and the stick, and plug them in again. The stick's image is a
     # -blockdev, which outlives its device, where a -drive would be
     # deleted with it. It starts with the pattern that block_probe reads
-    # (scripts/usb-stick-pattern, #1780).
+    # (scripts/usb-stick-pattern, #1780). A second stick's image, with a
+    # FAT file system that holds the contract tree, is a -blockdev with no
+    # device, which test-boot plugs in, in the second controller's second
+    # port, to check it in //media (scripts/make-media-stick, ADR 0078,
+    # #2035).
     #
     # An OHCI controller in slot 6, with nothing plugged in, for
     # mmio_probe, which reads its registers through its memory BAR
@@ -120,6 +124,11 @@ start_qemu () {
     if [ ! -f "$WORK/usb-stick" ]; then
         qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
         python3 "$HERE/usb-stick-pattern" write "$WORK/usb-stick"
+    fi
+    if [ ! -f "$WORK/media-stick" ]; then
+        sh "$HERE/make-media-stick" \
+            "$HERE/../build/library-generated/rose-core-tests/contract.zip" \
+            "$WORK/media-stick"
     fi
     if [ -n "${PS2_TRACE:-}" ]; then
         [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
@@ -137,6 +146,7 @@ start_qemu () {
         -device usb-mouse,bus=uhci0.0,port=2,id=usbmouse \
         -blockdev driver=raw,node-name=stick,file.driver=file,file.filename="$WORK/usb-stick" \
         -device usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick \
+        -blockdev driver=raw,node-name=mediastick,file.driver=file,file.filename="$WORK/media-stick" \
         -monitor unix:"$MONITOR",server,nowait \
         -qmp unix:"$QMP",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \

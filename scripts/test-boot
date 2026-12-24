@@ -427,6 +427,36 @@ if [ "$NETWORK_CARD" != none ]; then
     grep -q "usb-storage: stick 46f4:0001: served again after the restore: block array [0-9]*: ok" "$CONSOLE" \
         || fail "usb-storage did not serve the stick as one it had at the checkpoint"
 
+    # media drops the trees it had when it is restored, so that the caps
+    # of their roots fail, and lists the sticks that usb-storage serves
+    # again as new (ADR 0078, section 5; #2035). The pattern stick, which
+    # has no FAT file system, is listed in //media as stick-1, and every
+    # call on its tree fails. media says why on the console: a failed
+    # call carries no message.
+    grep -q "media: restored: trees dropped: 1" "$CONSOLE" \
+        || fail "media did not drop the trees it had when it was restored"
+    wait_for_console "media: stick [0-9]*: stick-1: no FAT file system" 30 \
+        || fail "media did not list the pattern stick after the restore"
+    grep "media:" "$CONSOLE"
+    echo "Listing //media after the restore"
+    mark=$(console_mark)
+    type_text "list //media
+echo media listed
+"
+    wait_for_console "^media listed" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "list //media did not end"; }
+    console_since "$mark" | grep -q "stick-1" \
+        || { console_since "$mark" | tail; fail "//media did not list stick-1 after the restore"; }
+    mark=$(console_mark)
+    type_text "list //media/stick-1
+echo stick listed
+"
+    wait_for_console "^stick listed" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "list //media/stick-1 did not end"; }
+    console_since "$mark" | tail
+    console_since "$mark" | grep -q "INVOCATION_ERROR" \
+        || fail "the pattern stick's tree in //media did not fail"
+
     # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
     # which rescinds the cap, and tells usb, which signals usb-hid, which
     # releases the mouse's source in input. Plugged in again, it is set
@@ -463,6 +493,87 @@ if [ "$NETWORK_CARD" != none ]; then
     wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" \
         60 "$mark" || fail "the USB stick was not served again once plugged in"
     console_since "$mark" | grep "usb-storage:\|block_probe:"
+
+    # A stick with a FAT file system (scripts/make-media-stick), in the
+    # second controller's second port: media serves it in //media,
+    # named by its label, rose-test, and its tree is a directory in full,
+    # with the checks of run_self_tests' contract test (tree_contract).
+    # block_probe leaves it alone: it isn't the test stick. Unplugged,
+    # the caps of its tree fail, the current directory's too; plugged in
+    # again, it is a new tree, which the old caps still don't reach, and
+    # a new cd does (ADR 0078, sections 3 and 5; #2035).
+    echo "Plugging in a stick with a FAT file system"
+    mark=$(console_mark)
+    monitor "device_add usb-storage,bus=uhci1.0,port=2,drive=mediastick,id=mediausb"
+    wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \
+        || { console_since "$mark" | grep "usb-storage:\|block_probe:\|media:"
+             fail "media did not serve the FAT stick"; }
+    wait_for_console "block_probe: .*: not the test stick" 30 "$mark" \
+        || fail "block_probe did not leave the FAT stick alone"
+    console_since "$mark" | grep "usb-storage:\|block_probe:\|media:"
+    mark=$(console_mark)
+    type_text "tree_contract //media/rose-test
+"
+    wait_for_console "^tree contract" 600 "$mark" \
+        || { console_since "$mark" | tail; fail "tree_contract did not end"; }
+    sleep 1
+    console_since "$mark" | grep "^tree contract"
+    console_since "$mark" | grep -q "^tree contract: passed" \
+        || fail "the FAT stick's tree in //media is not a directory in full"
+    mark=$(console_mark)
+    type_text "cd //media/rose-test
+cat hello.txt
+"
+    wait_for_console "^hello, world" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "cat in the FAT stick's tree failed"; }
+
+    # tree_contract leaves enough pages written that a checkpoint often
+    # comes as the stick is unplugged, and usb-uhci can then take as long
+    # as 30 seconds or more to see the port change (#2066), so the waits
+    # for it are long.
+    echo "Unplugging the FAT stick"
+    mark=$(console_mark)
+    monitor "device_del mediausb"
+    wait_for_console "usb-uhci: controller 1 port 2: device unplugged" 120 \
+        "$mark" || fail "usb-uhci did not see the FAT stick unplugged"
+    wait_for_console "media: stick [0-9]*: gone: rose-test: its caps fail from now on: ok" \
+        30 "$mark" || fail "media did not drop the unplugged FAT stick"
+    mark=$(console_mark)
+    type_text "cat hello.txt
+echo after the stick went
+"
+    wait_for_console "^after the stick went" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "no prompt after the FAT stick went"; }
+    console_since "$mark" | tail -4
+    console_since "$mark" | grep -q "^hello, world" \
+        && fail "the current directory still worked after the FAT stick went"
+    mark=$(console_mark)
+    monitor "device_add usb-storage,bus=uhci1.0,port=2,drive=mediastick,id=mediausb"
+    wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \
+        || fail "media did not serve the FAT stick plugged in again"
+    mark=$(console_mark)
+    type_text "cat hello.txt
+echo old directory tried
+"
+    wait_for_console "^old directory tried" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "no prompt after the FAT stick came back"; }
+    console_since "$mark" | grep -q "^hello, world" \
+        && fail "the old current directory worked once the FAT stick was back"
+    mark=$(console_mark)
+    type_text "cd //media/rose-test
+cat hello.txt
+"
+    wait_for_console "^hello, world" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "the FAT stick plugged in again did not work"; }
+
+    # Unplugged at the end, so that later restores see only the pattern
+    # stick.
+    mark=$(console_mark)
+    type_text "cd //home
+"
+    monitor "device_del mediausb"
+    wait_for_console "media: stick [0-9]*: gone: rose-test" 120 "$mark" \
+        || fail "media did not drop the FAT stick at the end"
 
     # The USB mouse, through QMP: QEMU gives the mouse's events to the
     # USB mouse once usb-hid polls it. With self-tests, usb-hid says what

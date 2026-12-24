@@ -176,6 +176,10 @@ package body Restore.Installer is
    Block_Devices_Cap      : Rose.Capabilities.Capability :=
                               Rose.Capabilities.Null_Capability;
    --  usb-storage's Block_Devices, for Requires_Block_Devices (#1780).
+   Clock_Service_Cap      : Rose.Capabilities.Capability :=
+                              Rose.Capabilities.Null_Capability;
+   --  The clock's Clock, which each command that the install launches
+   --  is given as its role Time.Clock_Service (ADR 0078, #2035).
 
    Invoke_Buffer : System.Storage_Elements.Storage_Array
      (1 .. Rose.Limits.Page_Size)
@@ -344,11 +348,11 @@ package body Restore.Installer is
    --  broker, for the Local_Ports_Service role (ADR 0007, section 3;
    --  #1441).
 
-   procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability);
-   --  Give init dns's Network.Resolver (#300).
-
    procedure Send_Media (Media_Cap : Rose.Capabilities.Capability);
    --  Give init media's root directory (ADR 0078, section 2).
+
+   procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability);
+   --  Give init dns's Network.Resolver (#300).
    --  Give init the clock's Clock_Admin interface, and its Clock
    --  ancestor. Nothing is sent if there is no Clock_Admin, because a
    --  message with no caps is the restore server's last.
@@ -1647,6 +1651,10 @@ package body Restore.Installer is
       Rose.Launch_Calls.Start;
       Rose.Launch_Calls.Send_Cap
         (Params, "Caps.Cap_Set_Service", Cap_Set_Service_Cap);
+      if Clock_Service_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.Launch_Calls.Send_Cap
+           (Params, "Time.Clock_Service", Clock_Service_Cap);
+      end if;
       if Flags (Requires_Input_Sources) then
          Rose.Launch_Calls.Send_Cap
            (Params, "Devices.Input_Sources_Service", Input_Sources_Cap);
@@ -1873,6 +1881,8 @@ package body Restore.Installer is
          Rose.Console_IO.Put_Line ("restore: no clock interface");
          return;
       end if;
+
+      Clock_Service_Cap := Clock_Cap;
 
       Rose.System_Calls.Initialize_Send (Params, Init_Cap);
       Rose.System_Calls.Send_Cap (Params, Admin_Cap);

@@ -145,6 +145,10 @@ package Restore.Installer is
    --  is its root directory, the USB sticks' file systems, which init
    --  links into the system directory as media, read-only (ADR 0078,
    --  section 2). It comes after init's bits, so they don't move.
+   --
+   --  A command launched by the install is given the clock as its role
+   --  Time.Clock_Service, if the clock is installed before it, as media
+   --  is, for the times of its directories.
 
    type Install_Flag_Array is array (Install_Flag) of Boolean;
 

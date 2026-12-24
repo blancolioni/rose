@@ -228,6 +228,11 @@ package body Block_Probe.Server is
       --  The first byte of Buffer that isn't Pattern's, from 1, or 0 if
       --  every one is
 
+      procedure Not_The_Test_Stick;
+      --  Say so, and delete the caps to the stick's block array, without
+      --  releasing it, which would eject it: block_probe neither writes
+      --  to it nor checks it when it goes.
+
       ---------------
       -- First_Bad --
       ---------------
@@ -245,6 +250,17 @@ package body Block_Probe.Server is
          end loop;
          return 0;
       end First_Bad;
+
+      ------------------------
+      -- Not_The_Test_Stick --
+      ------------------------
+
+      procedure Not_The_Test_Stick is
+      begin
+         Put_Line (Where & ": not the test stick");
+         Array_Client.Forget (Clients (Slot));
+         Held (Slot) := (others => <>);
+      end Not_The_Test_Stick;
 
    begin
       for I in Held'Range loop
@@ -276,12 +292,14 @@ package body Block_Probe.Server is
       if Size /= 512
         or else Count < Write_Block + Pattern_Bytes / 512
       then
-         Put_Line (Where & ": not the test stick");
+         Not_The_Test_Stick;
          return;
       end if;
 
       --  The test script's pattern, in one call of 64 KiB: one SCSI
-      --  READ (10), which usb-storage reads in 32 bulk transfers.
+      --  READ (10), which usb-storage reads in 32 bulk transfers. A stick
+      --  without it is another test's, such as media's FAT stick
+      --  (#2035), which block_probe never writes to.
 
       Buffer := (others => 0);
       Clients (Slot).Read_Blocks (Read_Block, Pattern_Bytes / 512, Buffer);
@@ -289,8 +307,8 @@ package body Block_Probe.Server is
       if Bad = 0 then
          Put_Line (Where & ": read the test pattern: ok");
       else
-         Put_Line (Where & ": the test pattern is wrong at byte "
-                   & Image (Rose.Words.Word_64 (Bad - 1)));
+         Not_The_Test_Stick;
+         return;
       end if;
 
       --  A read past the last block fails.

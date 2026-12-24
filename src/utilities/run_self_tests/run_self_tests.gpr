@@ -10,10 +10,12 @@ project Run_Self_Tests is
    --  kernelapi/generated, must not be on the path: the two targets have
    --  units with the same names. The interface packages and Rose's userland
    --  packages (src/library/rose) come from user_library.gpr (#1067), and
-   --  the RTS's own units from rose_rts.gpr (#1080).
+   --  the RTS's own units from rose_rts.gpr (#1080). The contract checks
+   --  of a tree are in shared, which tree_contract uses too (#2035).
 
    for Source_Dirs use
       ("src",
+       "shared",
        "build/generated");
    for Object_Dir use "./build/obj";
    for Exec_Dir use "./build/bin";

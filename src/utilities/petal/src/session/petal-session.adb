@@ -522,13 +522,17 @@ package body Petal.Session is
       Opened : in out Level_Array;
       Keep   : out Natural;
       Target : out Directory_Access;
-      Valid  : out Boolean);
+      Valid  : out Boolean;
+      Fresh  : Boolean := False);
    --  Open the directories Names (1 .. Count) below Root. Keep is the
    --  number of them that the current directory's path has too, which
    --  aren't opened again: Opened (Keep + 1 .. Count) are the others, and
    --  Target is the last one, or Root itself. Valid is False, with
    --  Path_Error saying why and nothing left open, if one of them isn't
-   --  a directory that petal can open.
+   --  a directory that petal can open. With Fresh, a directory of the
+   --  current directory's path that has gone, as a USB stick's tree does
+   --  when it is pulled out (ADR 0078, section 7), is opened again, so
+   --  that cd to the same path works once the stick is back.
 
    procedure In_Directory
      (Path   : String;
@@ -820,7 +824,8 @@ package body Petal.Session is
    begin
       Parse_Path (Path, Root, Names, Count, Valid);
       if Valid then
-         Walk (Root, Names, Count, Opened, Keep, Target, Valid);
+         Walk (Root, Names, Count, Opened, Keep, Target, Valid,
+               Fresh => True);
       end if;
 
       if not Valid then
@@ -3894,10 +3899,39 @@ package body Petal.Session is
       Opened : in out Level_Array;
       Keep   : out Natural;
       Target : out Directory_Access;
-      Valid  : out Boolean)
+      Valid  : out Boolean;
+      Fresh  : Boolean := False)
    is
       function Name (Level : Positive) return String
       is (Names (Level).Name (1 .. Names (Level).Last));
+
+      function Answers (Directory : Directory_Access) return Boolean;
+      --  Whether a call to Directory still works.
+
+      -------------
+      -- Answers --
+      -------------
+
+      function Answers (Directory : Directory_Access) return Boolean is
+      begin
+         declare
+            Entries : constant Natural :=
+              (case Directory.Mode is
+                  when Writable_Mode  =>
+                     Directory.Writable_Client.Entry_Count,
+                  when Fixed_Mode     =>
+                     Directory.Fixed_Client.Entry_Count,
+                  when Read_Only_Mode =>
+                     Directory.Read_Only_Client.Entry_Count);
+            pragma Unreferenced (Entries);
+         begin
+            return True;
+         end;
+      exception
+         when Invocation_Error =>
+            return False;
+      end Answers;
+
    begin
       Keep := 0;
       Valid := False;
@@ -3908,6 +3942,17 @@ package body Petal.Session is
                       = Name (Keep + 1)
          loop
             Keep := Keep + 1;
+         end loop;
+      end if;
+
+      --  A kept directory that has gone takes the ones below it with it.
+
+      if Fresh then
+         for Level in 1 .. Keep loop
+            if not Answers (Levels (Level).Directory) then
+               Keep := Level - 1;
+               exit;
+            end if;
          end loop;
       end if;
 

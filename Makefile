@@ -18,7 +18,7 @@ RELOC=$(BUILDDIR)/rose.reloc.o
 PROJECT=projects/kernel_$(ARCH).gpr
 PROJDRIVERS=projects/drivers_$(ARCH).gpr
 
-DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net e1000 net dns http zones observe usb usb-hid usb-storage block_probe usb-uhci mmio_probe
+DRIVERS=command ps2 input exec file records zip zip_view directory null_stream kinds vga-console clock caps screen surface-console process_probe memory_surface trellis window-terminal virtio_net e1000 net dns http zones observe usb usb-hid usb-storage media block_probe usb-uhci mmio_probe
 # The files that the installer copies to //library (ADR 0050), each by
 # its path from the top of the tree, which is its path in the library.
 LIBRARY=stories/zork1.z3 samples/files.list display/README \
@@ -880,6 +880,7 @@ scheme: raven-library
 zip: zip-library trees-library
 zip_view: zip-library trees-library
 zones: zip-library
+media: fat-library trees-library
 notes: ui-library
 login: ui-library
 button: ui-library
