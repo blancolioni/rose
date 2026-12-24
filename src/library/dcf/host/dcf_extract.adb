@@ -1,7 +1,9 @@
---  dcf_extract ARCHIVE DIRECTORY
+--  dcf_extract [--memory] ARCHIVE DIRECTORY
 --
 --  Unpack every entry of the zip file ARCHIVE into DIRECTORY with DCF-Ada,
---  checking each entry's CRC-32, for scripts/test-dcf (#1932). An entry
+--  checking each entry's CRC-32, for scripts/test-dcf (#1932). With
+--  --memory, the archive is read into memory first, and DCF-Ada reads it
+--  through an Array_Zipstream (#2173), not a File_Zipstream. An entry
 --  whose name ends in / is made as a directory. An entry that DCF-Ada
 --  lists but can't extract, such as one compressed with bzip2, isn't
 --  written: extracting it must raise Unsupported_Entry, and its message is
@@ -37,7 +39,16 @@ procedure DCF_Extract is
      (Stream : in out Discard_Stream;
       Item   :        Ada.Streams.Stream_Element_Array) is null;
 
-   procedure Extract_Archive (Archive_Name, Directory : String);
+   procedure Extract_Archive
+     (Archive : in out DCF.Streams.Root_Zipstream_Type'Class;
+      Directory : String);
+   --  Unpack every entry of Archive into Directory.
+
+   procedure Extract_File (Archive_Name, Directory : String);
+   --  Unpack the archive in the file Archive_Name, read as a file.
+
+   procedure Extract_In_Memory (Archive_Name, Directory : String);
+   --  Unpack the archive in the file Archive_Name, read into memory.
 
    ----------
    -- Read --
@@ -58,11 +69,11 @@ procedure DCF_Extract is
    -- Extract_Archive --
    ---------------------
 
-   procedure Extract_Archive (Archive_Name, Directory : String) is
-
-      Archive : aliased DCF.Streams.File_Zipstream :=
-                  DCF.Streams.Open (Archive_Name);
-      Info    : DCF.Zip.Zip_Info;
+   procedure Extract_Archive
+     (Archive : in out DCF.Streams.Root_Zipstream_Type'Class;
+      Directory : String)
+   is
+      Info : DCF.Zip.Zip_Info;
 
       procedure Extract_Entry (File : DCF.Zip.Archived_File);
 
@@ -122,16 +133,56 @@ procedure DCF_Extract is
       Extract_All (Info);
    end Extract_Archive;
 
+   ------------------
+   -- Extract_File --
+   ------------------
+
+   procedure Extract_File (Archive_Name, Directory : String) is
+      Archive : DCF.Streams.File_Zipstream := DCF.Streams.Open (Archive_Name);
+   begin
+      Extract_Archive (Archive, Directory);
+   end Extract_File;
+
+   -----------------------
+   -- Extract_In_Memory --
+   -----------------------
+
+   procedure Extract_In_Memory (Archive_Name, Directory : String) is
+      use type Ada.Streams.Stream_Element_Offset;
+      Size  : constant Ada.Streams.Stream_Element_Offset :=
+        Ada.Streams.Stream_Element_Offset
+          (Ada.Directories.Size (Archive_Name));
+      Bytes : constant not null access Ada.Streams.Stream_Element_Array :=
+        new Ada.Streams.Stream_Element_Array (1 .. Size);
+      File  : Ada.Streams.Stream_IO.File_Type;
+      Last  : Ada.Streams.Stream_Element_Offset;
+   begin
+      Ada.Streams.Stream_IO.Open
+        (File, Ada.Streams.Stream_IO.In_File, Archive_Name);
+      Ada.Streams.Stream_IO.Read (File, Bytes.all, Last);
+      Ada.Streams.Stream_IO.Close (File);
+      if Last /= Size then
+         raise Program_Error with Archive_Name & " ends early";
+      end if;
+
+      declare
+         Archive : DCF.Streams.Array_Zipstream (Bytes);
+      begin
+         Extract_Archive (Archive, Directory);
+      end;
+   end Extract_In_Memory;
+
 begin
-   if Argument_Count /= 2 then
+   if Argument_Count = 3 and then Argument (1) = "--memory" then
+      Extract_In_Memory (Argument (2), Argument (3));
+   elsif Argument_Count = 2 then
+      Extract_File (Argument (1), Argument (2));
+   else
       Ada.Text_IO.Put_Line
         (Ada.Text_IO.Standard_Error,
-         "usage: dcf_extract ARCHIVE DIRECTORY");
+         "usage: dcf_extract [--memory] ARCHIVE DIRECTORY");
       Set_Exit_Status (2);
-      return;
    end if;
-
-   Extract_Archive (Argument (1), Argument (2));
 
 exception
    when E : others =>

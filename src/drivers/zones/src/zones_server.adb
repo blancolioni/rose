@@ -5,8 +5,6 @@ with Interfaces;
 with DCF.Streams;
 with Zip_Trees;
 
-with Byte_Streams;
-
 with Rose.Configuration;
 with Rose.Objects;
 with Rose.Server;
@@ -71,7 +69,9 @@ package body Zones_Server is
 
    --  The archive, read into memory the first time a zone is asked for.
 
-   Archive_Bytes  : Byte_Streams.Bytes_Access;
+   type Bytes_Access is access Ada.Streams.Stream_Element_Array;
+
+   Archive_Bytes  : Bytes_Access;
    Archive_Stream : DCF.Streams.Zipstream_Class_Access;
    Archive        : Zip_Trees.Zip_Tree;
 
@@ -339,7 +339,7 @@ package body Zones_Server is
            Directory.Get_Ordinary_File (Index);
          Size   : constant Ada.Streams.Stream_Element_Offset :=
            Ada.Streams.Stream_Element_Offset (File.Size);
-         Bytes  : constant Byte_Streams.Bytes_Access :=
+         Bytes  : constant Bytes_Access :=
            new Ada.Streams.Stream_Element_Array (1 .. Size);
          Reader : Rose.Interfaces.Streams.Releasable_Reader
            .Releasable_Reader_Object'Class := File.Open_Reader;
@@ -368,11 +368,7 @@ package body Zones_Server is
          end if;
 
          Archive_Bytes := Bytes;
-         Archive_Stream :=
-           new Byte_Streams.Byte_Stream'
-             (DCF.Streams.Root_Zipstream_Type with
-              Bytes => Archive_Bytes,
-              Next  => 1);
+         Archive_Stream := new DCF.Streams.Array_Zipstream (Archive_Bytes);
          Archive.Load (Archive_Stream);
       end;
    end Open_Archive;
