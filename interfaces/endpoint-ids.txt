@@ -545,6 +545,14 @@
 16#172E_BA9D_3563_F105#  rose.interfaces.time.timeout.on_timeout
 16#E56F_1E36_CFE6_9515#  interface rose.interfaces.time.timer
 16#50BE_B4FB_A331_35C9#  rose.interfaces.time.timer.set_timer(in word; in capability) return interface rose.interfaces.caps.cap
+16#EAC9_62A5_1418_BC7B#  interface rose.interfaces.time.zone
+16#8D7C_8FBA_8B9E_16D1#  rose.interfaces.time.zone.name return string
+16#03C0_32B1_6743_47FE#  rose.interfaces.time.zone.utc_offset(in rose.interfaces.core.units.time) return integer_32
+16#6B65_E84B_EE9B_F8BD#  rose.interfaces.time.zone.offset_until(in rose.interfaces.core.units.time) return rose.interfaces.core.units.time
+16#8470_677A_AD21_0750#  rose.interfaces.time.zone.abbreviation(in rose.interfaces.core.units.time) return string
+16#0767_00E7_DFD6_7E67#  interface rose.interfaces.time.zones
+16#6116_C913_F240_6EB3#  rose.interfaces.time.zones.get_zone(in string) return interface rose.interfaces.time.zone
+16#7768_3544_4B98_481C#  rose.interfaces.time.zones.system_zone return interface rose.interfaces.time.zone
 16#A76F_ABB4_E6C1_99E6#  interface rose.interfaces.users.auth
 16#F85B_562B_511A_B391#  rose.interfaces.users.auth.login(in string; in string) return interface rose.interfaces.users.user
 16#37B1_80EE_3D04_1363#  interface rose.interfaces.users.auth_admin

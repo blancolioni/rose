@@ -1,0 +1,31 @@
+command Rose.Core.Zones : Caps.Create_Endpoint, Caps.Cap_Set_Service
+  with Summary     => "Serve the time zones.",
+       Description => """
+          Zones serves the zones of the tz database by name (ADR 0079,
+          section 4). Init launches it, with the library, read-only, and
+          gives its Time.Zones to the programs that have the public
+          Time.Zones_Service role. A zone's file is read from
+          //library/time-zones.zip the first time that the zone is asked
+          for, and kept for as long as zones runs, so a zone costs one
+          read. The archive is read when the first zone is asked for.
+          System_Zone reads //library/rose-core/settings/time-zone each
+          time, and gives UTC if the setting is missing or isn't a zone.
+
+          A new version of the program can take over from a running one
+          (ADR 0032). Its state is the name of every zone that it has
+          given out, with the identifier that holders' caps name. The new
+          version reads their files again from the library that it is
+          given, which an update has replaced, so a zone follows the
+          database's new rules. A zone that the new database doesn't have
+          is UTC from then on.
+          """,
+       Server      => Zones_Server.Start_Server,
+       Replaceable => Zones_Server
+is
+   Library : in Files.Directory
+     with Help => "the library, read-only";
+   Zones : out Time.Zones
+     with Help => "the zones, by name";
+   Control : out Processes.Replaceable
+     with Help => "its Replaceable interface";
+end Rose.Core.Zones;

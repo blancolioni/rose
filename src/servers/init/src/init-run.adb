@@ -73,6 +73,9 @@ package body Init.Run is
    --  Both are here, with Start_Console_Lock, rather than in Run_Init,
    --  whose stack is at init's limit (-Wstack-usage).
 
+   Zones_Cap        : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  zones's Time.Zones (ADR 0079, section 4; #2156).
    Http_Cap         : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
@@ -641,6 +644,16 @@ package body Init.Run is
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: statistics test failed" & NL);
+         end if;
+
+         --  The time zones, by name (ADR 0079, section 4; #2156).
+
+         if not Init.Self_Tests.Zones_Test
+           (Standard_Output => Console_Stream_Cap,
+            Zones           => Zones_Cap)
+         then
+            Init.Calls.Send_String
+              (Console_Stream_Cap, "init: zones test failed" & NL);
          end if;
 
          --  An observer sees only its bank's scope (ADR 0054, section 1).
@@ -1304,6 +1317,20 @@ package body Init.Run is
       if Http_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start http" & NL);
+      end if;
+
+      --  The time zones (ADR 0079, section 4), before the self tests,
+      --  which test them. zones reads the library, which the install has
+      --  copied.
+
+      Init.Users.Start_Zones
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint_Cap,
+         Cap_Sets        => Cap_Sets_Cap,
+         Zones           => Zones_Cap);
+      if Zones_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start zones" & NL);
       end if;
 
       --  The observe server (ADR 0054, section 6), which alone gets the
