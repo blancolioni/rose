@@ -1,13 +1,6 @@
-/* The time zone that Ada.Calendar asks for (#497). Rose has no notion of
-   time zones yet, so every time is UTC and the offset is 0. */
-
-void
-__gnat_localtime_tzoff (const void *timer, const int *is_historic, long *off)
-{
-  (void) timer;
-  (void) is_historic;
-  *off = 0;
-}
+/* The time zone that Ada.Calendar asks for, __gnat_localtime_tzoff, is
+   Rose.Zone_Source (rose-zone_source.adb): the zone of the program's
+   Time.Zone_Service role, or UTC without one (#2157). */
 
 /* The value that Ada.Calendar.Time_Zones.Local_Time_Offset checks for, to
    tell that the offset couldn't be found (adaint.c). It never is here. */
