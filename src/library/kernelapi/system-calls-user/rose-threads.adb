@@ -244,6 +244,18 @@ package body Rose.Threads is
    --  Give Params to a thread that waits for a message, or keep it for
    --  the next one that does.
 
+   procedure Poll_Events;
+   --  If a thread waits for an event, wake the threads whose deadlines
+   --  have passed, and dispatch the events that have come, without
+   --  waiting for one, until none is left or a thread of the running
+   --  thread's priority or higher is ready (#2166).
+
+   procedure Receive_Event
+     (Block    : Boolean;
+      Received : out Boolean);
+   --  Receive the next event and dispatch it. Unless Block, set Received
+   --  to False, and return at once, if none has come.
+
    procedure Register_Notices;
    --  Register the endpoints of the restore notice and of signals, if
    --  that isn't done yet. The kernel sends them only to a process that
@@ -281,6 +293,19 @@ package body Rose.Threads is
    is (Thread.State = Delaying
        or else (Thread.State = Suspended and then Thread.Timed));
    --  True if Thread waits until its Deadline.
+
+   function Waits_For_Event (Thread : Thread_Record) return Boolean
+   is (Thread.State in Calling | Waiting_Slot | Waiting_Message
+                     | Waiting_Signals
+       or else Waits_For_Deadline (Thread));
+   --  True if only an event, or time passing, can make Thread ready.
+
+   function Others_Ready return Boolean
+   is (for some Priority in Thread_Priority =>
+         Priority >= Threads (Running_Thread).Priority
+         and then Queue_First (Priority) /= Null_Thread);
+   --  True if a thread of the running thread's priority or higher is
+   --  ready.
 
    procedure Wake_Expired;
    --  Make ready each thread whose deadline has passed.
@@ -905,6 +930,77 @@ package body Rose.Threads is
       end if;
    end Pass_Message;
 
+   -----------------
+   -- Poll_Events --
+   -----------------
+
+   procedure Poll_Events is
+      Received : Boolean := True;
+   begin
+      if not (for some Thread of Threads => Waits_For_Event (Thread)) then
+         return;
+      end if;
+
+      In_Scheduler := True;
+
+      if Has_Time then
+         Wake_Expired;
+      end if;
+
+      while Received and then not Others_Ready loop
+         Receive_Event (Block => False, Received => Received);
+      end loop;
+
+      In_Scheduler := False;
+   exception
+      when others =>
+         In_Scheduler := False;
+         raise;
+   end Poll_Events;
+
+   -------------------
+   -- Receive_Event --
+   -------------------
+
+   procedure Receive_Event
+     (Block    : Boolean;
+      Received : out Boolean)
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+
+      --  A message comes with its sender's buffer, which the kernel maps
+      --  into one of the process's shared slots (#1910): the receive only
+      --  says that it expects one. The process's own buffer isn't lent to
+      --  the receive, and isn't cleared, since a thread's open call may
+      --  have lent it, and the reply's data is in it until that thread
+      --  copies it out (#1969).
+
+      Open_Receive_Cap;
+      Rose.System_Calls.Initialize_Receive (Params, Receive_Cap);
+      Params.Control.Flags (Rose.Invocation.Block) := Block;
+      Rose.System_Calls.Receive_Words
+        (Params, Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
+      Rose.System_Calls.Receive_Caps
+        (Params, Natural (Rose.Invocation.Capability_Index'Last) + 1);
+      Rose.System_Calls.Expect_Buffer (Params);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      --  Without Block, the kernel fails the receive at once when no
+      --  event has come.
+
+      if not Block
+        and then Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Error = Rose.Invocation.Request_Would_Block
+      then
+         Received := False;
+         return;
+      end if;
+
+      Dispatch (Params);
+      Received := True;
+   end Receive_Event;
+
    ----------------------
    -- Register_Notices --
    ----------------------
@@ -1289,7 +1385,7 @@ package body Rose.Threads is
    --------------------
 
    procedure Wait_For_Event is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      Received : Boolean;
    begin
       In_Scheduler := True;
 
@@ -1302,22 +1398,7 @@ package body Rose.Threads is
          Arm_Timer;
       end if;
 
-      --  A message comes with its sender's buffer, which the kernel maps
-      --  into one of the process's shared slots (#1910): the receive only
-      --  says that it expects one. The process's own buffer isn't lent to
-      --  the receive, and isn't cleared, since a thread's open call may
-      --  have lent it, and the reply's data is in it until that thread
-      --  copies it out (#1969).
-
-      Open_Receive_Cap;
-      Rose.System_Calls.Initialize_Receive (Params, Receive_Cap);
-      Rose.System_Calls.Receive_Words
-        (Params, Natural (Rose.Invocation.Parameter_Word_Index'Last) + 1);
-      Rose.System_Calls.Receive_Caps
-        (Params, Natural (Rose.Invocation.Capability_Index'Last) + 1);
-      Rose.System_Calls.Expect_Buffer (Params);
-      Rose.System_Calls.Invoke_Capability (Params);
-      Dispatch (Params);
+      Receive_Event (Block => True, Received => Received);
 
       In_Scheduler := False;
    exception
@@ -1398,20 +1479,19 @@ package body Rose.Threads is
    -----------
 
    procedure Yield is
-      Others_Ready : Boolean := False;
    begin
       Start;
       if Hold_Count > 0 then
          return;
       end if;
 
-      for Priority in Thread_Priority loop
-         if Priority >= Threads (Running_Thread).Priority
-           and then Queue_First (Priority) /= Null_Thread
-         then
-            Others_Ready := True;
-         end if;
-      end loop;
+      --  Events are otherwise received only when no thread is ready, so
+      --  a thread that spun on Yield would keep the reply that another
+      --  thread waits for from ever being received (#2166).
+
+      if not Others_Ready then
+         Poll_Events;
+      end if;
 
       if Others_Ready then
          Make_Ready (Running_Thread);
