@@ -5737,6 +5737,19 @@ package body Rose.Kernel.Processes is
          return;
       end if;
 
+      if Old_Entry.State = Interrupted
+        or else New_Entry.State = Interrupted
+      then
+
+         --  The process waits for mem to resume it after a fault. Mem
+         --  knows a process by its object id, so its resume would reach
+         --  the other process, which has that object id by then, and
+         --  this one would wait for ever (#2116).
+
+         Fail ("a process waits for mem to answer a fault");
+         return;
+      end if;
+
       if Old_Entry.Flags (Message_Queued) then
          Fail ("a message is queued");
          return;

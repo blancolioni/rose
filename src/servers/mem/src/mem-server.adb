@@ -180,6 +180,15 @@ package body Mem.Server is
    --  While mem writes a checkpoint, take the page faults that wait for
    --  it, and serve or hold each one (#1336).
 
+   procedure Serve_Waiting_Faults (In_Checkpoint : Boolean);
+   --  Take the page faults that wait for mem, and serve or hold each one:
+   --  while mem writes a checkpoint, or before a replacement swaps its
+   --  two processes (#2116).
+
+   procedure Retry_Held_Fault (Pid : Process_Id);
+   --  Handle Pid's held fault again, if it has one, holding it again if
+   --  it still finds no page.
+
    procedure Replay_Held_Faults;
    --  Handle the held faults again, after mem's part of a checkpoint.
 
@@ -697,6 +706,20 @@ package body Mem.Server is
       end if;
 
       Old_Oid := Mem.Processes.Process_Object_Id (R.Old_Pid);
+
+      --  The kernel refuses the swap while either process waits for mem
+      --  to answer a fault, since mem's answer, by object id, would reach
+      --  the other one (#2116). The old version is receiving, so it has
+      --  none. The new version may: one that the kernel hasn't sent yet,
+      --  because mem is in this call, is served now, and one that mem
+      --  holds for the next checkpoint is tried again. A fault that still
+      --  waits would wait for ever, since no checkpoint runs during a
+      --  handover (section 5), so the swap is refused, and the caller's
+      --  Release fails the replacement, as for any refused swap: it ends
+      --  the new version and gives the old one back its calls.
+
+      Serve_Waiting_Faults (In_Checkpoint => False);
+      Retry_Held_Fault (New_Pid);
 
       if not Kernel_Handover (Swap_Processes_Cap, R.Old_Cap, R.New_Cap) then
          return False;
@@ -2093,11 +2116,41 @@ package body Mem.Server is
            Rose.Addresses.Virtual_Page_Address (New_Bound));
    end Request_New_Bound;
 
+   ----------------------
+   -- Retry_Held_Fault --
+   ----------------------
+
+   procedure Retry_Held_Fault (Pid : Process_Id) is
+      Found    : Boolean;
+      Object   : Rose.Objects.Object_Id;
+      Virtual  : Rose.Words.Word;
+      Physical : Rose.Words.Word;
+      Action   : Rose.Interfaces.Processes.Memory.Page_Access_Type;
+   begin
+      Mem.Processes.Take_Held_Fault
+        (Pid, Found, Object, Virtual, Physical, Action);
+      if Found then
+         if Held_Count > 0 then
+            Held_Count := Held_Count - 1;
+         end if;
+         Handle_Fault (Object, Virtual, Physical, Action, May_Wait => True);
+      end if;
+   end Retry_Held_Fault;
+
    --------------------------
    -- Serve_Pending_Faults --
    --------------------------
 
    procedure Serve_Pending_Faults is
+   begin
+      Serve_Waiting_Faults (In_Checkpoint => True);
+   end Serve_Pending_Faults;
+
+   --------------------------
+   -- Serve_Waiting_Faults --
+   --------------------------
+
+   procedure Serve_Waiting_Faults (In_Checkpoint : Boolean) is
       use Rose.Interfaces.Processes.Memory;
       use type Rose.Words.Word;
    begin
@@ -2125,10 +2178,10 @@ package body Mem.Server is
                   elsif Action = 2 then Execute
                   else Read),
                May_Wait      => True,
-               In_Checkpoint => True);
+               In_Checkpoint => In_Checkpoint);
          end;
       end loop;
-   end Serve_Pending_Faults;
+   end Serve_Waiting_Faults;
 
    -------------------
    -- Set_Page_Log --
