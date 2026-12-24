@@ -114,15 +114,6 @@ package body Mem.Virtual_Map is
         and then Mem.Change_Table.Count < Mem.Change_Table.Capacity / 2;
    end Can_Copy;
 
-   ---------------------
-   -- Changes_Stopped --
-   ---------------------
-
-   function Changes_Stopped return Boolean is
-   begin
-      return not Has_Room;
-   end Changes_Stopped;
-
    ------------------
    -- Copy_Forward --
    ------------------

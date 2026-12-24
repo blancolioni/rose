@@ -597,11 +597,16 @@ package body Mem.Server is
       use type Rose.Invocation.Invocation_Error;
       Params : aliased Rose.Invocation.Invocation_Record;
    begin
+      --  Changes that can't be paged out don't ask by themselves: a fault
+      --  that needs a page or passes the dirty limit is held, and asks
+      --  then. Asking whenever they were stopped ran checkpoints back to
+      --  back while the log was below its reserve, each writing its
+      --  tables and freeing nothing (#2142).
+
       if Checkpoint_Requested
         or else Request_Checkpoint_Cap = 0
         or else not (Held_Count > 0
-                     or else Mem.Change_Table.Wants_Checkpoint
-                     or else Mem.Virtual_Map.Changes_Stopped)
+                     or else Mem.Change_Table.Wants_Checkpoint)
       then
          return;
       end if;

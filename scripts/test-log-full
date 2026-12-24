@@ -27,6 +27,8 @@
 # isn't its first (#953), and to have used a freed segment again: one
 # segment has to have held two entries, as check-log.py -v lists them.
 #
+# Each boot reports how many checkpoints it took (#2142).
+#
 # It takes about an hour, and needs $QEMU_SYSTEM, qemu-img and python3.
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
@@ -144,6 +146,8 @@ while [ $round -le $ROUNDS ] && ! done_yet; do
     cat "$WORK/boot.txt" >> "$WORK/all-boots.txt"
     grep -E "log: .*(full|not committed|reserve|room again)" \
          "$WORK/boot.txt" | head -4
+    checkpoints=$(grep -a -c "Entering checkpoint" "$WORK/serial")
+    echo "Checkpoints in boot $round: $checkpoints"
     stop_qemu
     ! grep -q "log: log is full" "$WORK/boot.txt" \
         || fail "boot $round: the log filled up (#1029)"
