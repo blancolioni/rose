@@ -108,7 +108,11 @@ package body Checkpoint.Server is
 
    procedure Set_Timer;
    --  Ask the timer for a timeout in 30 seconds, after every checkpoint
-   --  however it was started. The timeout set before is destroyed. The
+   --  however it was started. The timeout set before is destroyed. If
+   --  the timer refuses, a console line says so, and there is no
+   --  timeout until a checkpoint is requested (#2108). The timer keeps a
+   --  place in its queue for this server's cap, so it should never
+   --  refuse. The
    --  timer signals Timer_Signal_Bit, so a timeout that comes while the
    --  server is in a call arrives at its next receive (#1073). One that
    --  came during a checkpoint, before this destroyed it, still
@@ -523,12 +527,24 @@ package body Checkpoint.Server is
          Rose.Interfaces.Caps.Cap.Client.Close (Timeout_Cap);
       end if;
 
+      Has_Timeout := False;
+
       Timeout_Cap :=
         Rose.Interfaces.Time.Timer.Client.Set_Timer
           (Item         => Timer,
            Milliseconds => 30_000,
            Cap          => Timer_Signal_Cap);
-      Has_Timeout := True;
+
+      --  A boot client doesn't raise when its call fails, and the cap
+      --  it returns is then not a timer's.
+
+      if Rose.Interfaces.Time.Timer.Client.Has_Error then
+         Rose.Console_IO.Put_Line
+           ("checkpoint: the timer refused the next checkpoint's timeout;"
+            & " no more checkpoints until one is requested");
+      else
+         Has_Timeout := True;
+      end if;
    end Set_Timer;
 
    ------------------

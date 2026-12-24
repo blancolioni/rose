@@ -187,6 +187,10 @@ stages:
       exports:
         timer: Time.Timer.Set_Timer_Endpoint
         timer_interface: Time.Timer.Timer_Interface
+        # Checkpoint's own cap: identifier 1 may take the timer queue's
+        # last place, so a full queue never stops checkpoints (#2108).
+        checkpoint_timer: {endpoint: Time.Timer.Set_Timer_Endpoint,
+                           identifier: 1}
 
     - endpoint: Time.Timeout.On_Timeout_Endpoint
       receiver: receive_timeout
@@ -370,7 +374,8 @@ stages:
     - launch: checkpoint
       oid: 15
       priority: checkpoint
-      caps: [console_interface, timer, enter_checkpoint, leave_checkpoint,
+      caps: [console_interface, checkpoint_timer, enter_checkpoint,
+             leave_checkpoint,
              memory_checkpoint, append_to_log, store_checkpoint,
              checkpoint_hold, log_last_entry, create_signal,
              checkpoint_heap, checkpoint_heap_growth]
