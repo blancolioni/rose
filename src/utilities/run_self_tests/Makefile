@@ -30,7 +30,6 @@ run_self_tests:
 	$(USER_IDLE) --command-client \
 	    ../user/rose-core-user.idl \
 	    ../auth/rose-core-auth.idl \
-	    ../render/rose-core-render.idl \
 	    ../cat/rose-core-cat.idl \
 	    ../pipe/rose-core-pipe.idl
 	$(USER_IDLE) --command-client -I ../replaceable_test \

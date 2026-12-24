@@ -7,7 +7,7 @@
 # ignored. scripts/make-views-table adds each line to //system/views,
 # after the record's type id, and fails the build on a record or a field
 # that the interfaces don't have. A record without a line shows every
-# field. Petal passes the columns to render, unless a pipeline's last word
+# field. Petal's text adapter uses them, unless a pipeline's last word
 # is columns, which names its own.
 
 Core.Files.File_Info name, kind, size, modified

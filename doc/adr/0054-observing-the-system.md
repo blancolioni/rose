@@ -74,7 +74,7 @@ role Processes.Observing_Service : Processes.Observing;
 | `Started` | `Core.Units.Time` | kernel: the tick count when it was created, which `observe` turns into a time with the clock |
 | `Persistent` | `Boolean`, false for a transient process (#524) | mem |
 
-- **A list, not a table of text.** `ps` writes the records to its standard output, and petal shows them through `render` (#1217), as `list` does for files. `ps | sort CPU_Time` and `ps | filter …` work with no code in `ps` for them.
+- **A list, not a table of text.** `ps` writes the records to its standard output, and petal shows them through its text adapter (#1217), as `list` does for files. `ps | sort CPU_Time` and `ps | filter …` work with no code in `ps` for them.
 - **The record only gains fields,** at its end, each with a default (ADR 0048, section 4).
 - **Counters cover the process's whole life,** across restores, because a process outlives a boot. They are saved with the process in a checkpoint.
 - **A process's caps** (amended, #1266). The observer walks them with `Next_Cap`, as it walks processes, and gives each slot in use with `Get_Cap` (its kind, its access flags, whether it is still valid, its endpoint index and, for an endpoint or receive cap, its endpoint id, which names its interface and operation) and `Get_Cap_Server` (its server's object id and identifier, if the server is in scope, section 1). The process being looked at learns nothing from it.

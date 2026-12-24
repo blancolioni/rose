@@ -448,8 +448,8 @@ Standard output can only be redirected once, and a command with no standard outp
 A command's standard streams can carry records, as well as text (\adr{0013}, \issue{1216}).
 \code{list} writes a \code{Core.Files.File\_Info} record for each entry in a directory, and \code{sort} reads a list of any record and writes it in order.
 
-The console shows text, so a list of records sent to the console goes through \code{render}, the text adapter (\issue{1217}).
-Render writes the list as a table, in its display form (\adr{0049}):
+The console shows text, so a list of records sent to the console goes through petal's text adapter (\issue{1217}, \issue{1969}).
+Petal writes the list as a table, in its display form (\adr{0049}):
 
 \begin{lstlisting}
 petal> list //library
@@ -472,10 +472,10 @@ samples  09:12
 \end{lstlisting}
 
 \code{columns} is petal's own, not a command, and names the fields separated by commas, without spaces between them, or in double quotes; a nested record's name shows each of its fields.
-Render refuses a field named with \code{columns} that the records don't have, and shows no table; a default column that a list lacks, as one written before its record gained the field, is passed over.
+Petal refuses a field named with \code{columns} that the records don't have, and shows no table; a default column that a list lacks, as one written before its record gained the field, is passed over.
 Petal refuses \code{columns} anywhere but at the end of a pipeline, and after a command that doesn't write records to the console, as one that writes text, or is redirected to a file.
 Only the display changes: a file, or a command after a \code{|}, still gets every field.
-Render needs every row before it knows the widths of the columns, so the table appears when the command ends.
+Petal needs every row before it knows the widths of the columns, so the table appears when the command ends.
 
 Text can't become records, so a command that reads records from the console is refused before it starts:
 
@@ -513,7 +513,7 @@ It checks each \code{|} too, from what the commands' metadata says they write an
 \midrule
 \endhead
 Text $\rightarrow$ text, or the same record $\rightarrow$ the same record & Puts a pipe between them. \\
-Records $\rightarrow$ text & Puts a pipe between them, with \code{render -{}-canonical} writing into it, so the command after reads one JSON object to a line (\adr{0049}). \\
+Records $\rightarrow$ text & Puts a pipe between them, and writes the records into it in canonical form, so the command after reads one JSON object to a line (\adr{0049}). \\
 Text $\rightarrow$ records & Refuses the line. \\
 One record $\rightarrow$ another & Refuses the line, for now (\issue{1343}). \\
 \bottomrule
@@ -582,8 +582,10 @@ Only the last command can redirect its output, and the file changes only if ever
 \label{_limits}
 
 \begin{itemize}
-\item A pipeline costs processes: each command, a pipe for each \code{|}, and a \code{render} for each \code{|} from records to text.
-Without adapters, a pipeline of \emph{n} commands uses 2\emph{n} $-$ 1 processes, and every process counts towards the system's limit.
+\item A pipeline costs processes: each command, and a pipe for each \code{|}.
+A pipeline of \emph{n} commands uses 2\emph{n} $-$ 1 processes, and every process counts towards the system's limit.
+\item Petal has 4 text adapters, for the \code{|}s from records to text and a table at the console.
+A line that needs more fails with \code{petal has too many text adapters running}.
 \item Petal has 16 runners, for the commands of pipelines and the jobs that are running at once.
 A line that needs more fails with \code{too many stages and jobs running}.
 \item Each write goes through the pipe, so it is copied twice.

@@ -1,7 +1,7 @@
 # 49. Text renderings: JSON lines, with a display form for the console
 
 - **Status:** Accepted
-- **Amended by:** #1403, where the display form shows a moment as short as the clock allows (section 6); #1401, where it shows a moment of 0 as unknown (section 6); [ADR 0079](0079-time-zones.md), where the display form shows a moment in the reader's zone (section 6)
+- **Amended by:** #1403, where the display form shows a moment as short as the clock allows (section 6); #1401, where it shows a moment of 0 as unknown (section 6); [ADR 0079](0079-time-zones.md), where the display form shows a moment in the reader's zone (section 6); #1969, where petal renders, and `render` is gone (sections 6 and 7)
 - **Date:** 2026-11-29
 - **Related:** [ADR 0002](0002-typed-commands-and-directory-caps.md) (text fallback, section 6, and the open question on text rendering), [ADR 0013](0013-typed-streams.md) (the text adapter, section 5), [ADR 0042](0042-configuration-as-a-tree.md) (one spelling for each value, section 3), [ADR 0047](0047-structured-files.md) (value kinds, section 3), [ADR 0048](0048-records-and-views.md) (records, appended fields and the list header, sections 1, 4, 5 and 7), #140 (core stream interfaces and unit types), #1217 (the text adapter), idle#115 (shared types), idle#116 (error types), idle#118 (text renderings)
 
@@ -136,7 +136,7 @@ type Time     is new Word_64    with Unit => "ns", Epoch => "1970-01-01T00:00:00
 
 - **The console gets the display form, and commands get the canonical form.** Petal knows which, since it builds the pipeline: a list whose output reaches the console is displayed, and one that reaches a command, a file or the text adapter is rendered canonically.
 - **The display form is a table:** a header row of field names, then one row for each element, in columns.
-  - **A table shows the columns it is given** (#1403): render's `Columns`, the fields separated by commas, in their order. Petal gives it the record's default columns, which `interfaces/columns.txt` lists and `//system/views` carries, so that `list` fits an 80-column console, or those that `columns`, a pipeline's last word, names. A record without default columns shows every field. A default column that a list lacks, as one written before its record gained the field, is passed over, since records only gain fields (ADR 0048, section 4), and if none is left the table shows every field; a field that `columns` names and the records don't have is an error, which render reports in place of the table. The canonical form always has every field.
+  - **A table shows the columns it is given** (#1403): render's `Columns`, the fields separated by commas, in their order. Petal gives it the record's default columns, which `interfaces/columns.txt` lists and `//system/views` carries, so that `list` fits an 80-column console, or those that `columns`, a pipeline's last word, names. (Amended by #1969: these are petal's adapter's columns now, as `render`'s were.) A record without default columns shows every field. A default column that a list lacks, as one written before its record gained the field, is passed over, since records only gain fields (ADR 0048, section 4), and if none is left the table shows every field; a field that `columns` names and the records don't have is an error, which petal reports in place of the table. The canonical form always has every field.
   - Strings are shown without quotes.
   - Enumeration literals are shown as they are written.
   - A unit type is scaled to three significant figures with its prefix and symbol: `4.0 KiB`, `15 KiB`, `1.5 s`, `250 ms`.
@@ -149,7 +149,8 @@ type Time     is new Word_64    with Unit => "ns", Epoch => "1970-01-01T00:00:00
 - **`Rose.Lists.Text`** (beside `Rose.Lists`, #1226) holds the writer and the parser. Both work from a field table and a record's encoding. Each is built for the user target and the host target.
 - **idle generates `Image (Item) return String` and `Value (Text : String) return T`** for each record, enumeration and unit type on the user and host targets. They are thin wrappers over `Rose.Lists.Text`, so `Image` and the text adapter run the same code and can't disagree. Both names join idle's generated-name checks.
 - **The text adapter (#1217)** reads a list's header, then writes each element through `Rose.Lists.Text`, as JSON lines of `Code_Point`.
-- **The display form** is in petal, also from the field table.
+- **The display form** is `Rose.Lists.Display`, also from the field table.
+- **`Rose.Lists.Renderers`** turns the bytes of a list into either form as they arrive, and passes bytes that aren't a list through as they are (#1969). Petal runs it in a task for each adapter: a command's records go to petal, which writes the table to the console, or the canonical lines into a pipe. Until #1969 the adapter was `render`, a server command in a process of its own.
 
 ## Consequences
 

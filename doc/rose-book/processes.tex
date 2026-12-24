@@ -217,7 +217,6 @@ Petal doesn't hold the user's bank, which the \code{user} server keeps, so it as
 petal> ps
 process  name    state    priority  cpu_time  invocations  received  faults  resident  reserved     bank  parent_bank  started  persistent
     576  petal   calling        15     50 ms          885         5     324   732 KiB    36 KiB   655444       786515  12:05    true
-    966  render  blocked        15     20 ms           20         2     173   600 KiB    12 KiB  1376341      1376309  12:07    true
     967  ps      calling        15     10 ms           30         1     126   412 KiB    12 KiB  1179734       655444  12:07    true
 \end{lstlisting}
 
@@ -271,7 +270,7 @@ The observer reads each field when \code{ps} asks for it, from the kernel, \code
 \end{longtable}
 
 A process that ends while \code{ps} reads it is left out.
-At the console the records are a table, through \code{render} (see Section~\ref{_typed_streams}).
+At the console the records are a table, through petal's text adapter (see Section~\ref{_typed_streams}).
 Through \code{cat} they are in canonical form, one JSON object each, with times in nanoseconds and sizes in bytes.
 This also shows the pipeline's own process, \code{pipe}:
 

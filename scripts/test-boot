@@ -608,11 +608,11 @@ in_section "Wide_Wide text test $lambda" \
     || fail "Wide_Wide_Text_IO did not write UTF-8"
 
 # A command whose records reach the console shows them as a table,
-# through render, petal's text adapter (ADR 0049, section 6; #1217). The
+# through petal's text adapter (ADR 0049, section 6; #1217, #1969). The
 # test install's library has a list of Core.Files.File_Info to sort: the
 # rows come out by size, sizes scaled, and a long name cut. The sample's
 # times are 0, which the display shows as unknown (ADR 0053, #1401),
-# whether or not render's clock is trusted (#1403). The table has
+# whether or not petal's clock is trusted (#1403). The table has
 # File_Info's default columns, from interfaces/columns.txt (#1403):
 # sort reads the list file, whose header says its records.
 echo "Showing records at the console"
@@ -684,9 +684,9 @@ in_section "^stories$" \
 # Pipelines (ADR 0055; #341): each command's standard output is the next
 # one's standard input, through a pipe, and petal waits for all of them.
 # cat reads the text that the first cat writes; sort reads the records
-# that list writes, and they reach the console through render, as a
-# table. Descending, stories comes before samples, which list doesn't
-# do by itself.
+# that list writes, and they reach the console through petal's text
+# adapter, as a table. Descending, stories comes before samples, which
+# list doesn't do by itself.
 echo "Running pipelines"
 check_section pipe-text 30
 in_section "^Rose Version " \
@@ -762,7 +762,7 @@ in_section "'//system/version' is not a list of records" \
     || { show_section; fail "since on a text file was not refused"; }
 
 # columns, a pipeline's last word, chooses the columns of the table at
-# the console (#1403), in its order. Render refuses a field that the
+# the console (#1403), in its order. Petal refuses a field that the
 # records don't have, and petal refuses columns that has no table to
 # choose from, or isn't last.
 check_section pipe-columns 60
@@ -771,7 +771,7 @@ in_section '^name  *size$' \
 in_section '^stories  *0 B$' \
     || { show_section; fail "list //library | columns name,size lost stories"; }
 check_section pipe-columns-unknown 60
-in_section "^render: the records have no field 'colour'" \
+in_section "^petal: the records have no field 'colour'" \
     || { show_section; fail "an unknown column was not refused"; }
 in_section '^stories ' \
     && { show_section; fail "a table was shown with an unknown column"; }
@@ -781,9 +781,10 @@ in_section "doesn't write a table to the console, so columns" \
 in_section "columns can only end a pipeline" \
     || { show_section; fail "columns before the end of a pipeline was not refused"; }
 
-# Records to a command that reads text go through render, in canonical
-# form: one JSON object to a line (ADR 0055, section 3). Text to a
-# command that reads records is refused before anything starts. A stage
+# Records to a command that reads text go through petal's text adapter,
+# in canonical form: one JSON object to a line (ADR 0055, section 3).
+# Text to a command that reads records is refused before anything
+# starts. A stage
 # whose output is closed under it, because the stage after it ended
 # first, fails quietly (ADR 0055, section 4): echo doesn't read its
 # input, and zork1.z3 is bigger than a pipe holds.
@@ -948,7 +949,7 @@ fi
 
 # The system directory and its null (ADR 0035), which petal names
 # //system (ADR 0044): list shows null as a special file, in the table
-# that render makes of its records (#1218); writing to it succeeds and
+# that petal makes of its records (#1218); writing to it succeeds and
 # keeps nothing, and reading it gives nothing.
 echo "Using //system/null"
 check_section null 20
