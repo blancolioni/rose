@@ -1,0 +1,50 @@
+#!/bin/sh
+# make-media-stick ZIP IMAGE: write IMAGE, a 16 MiB stick with no
+# partition table and one FAT file system, labelled ROSE-TEST, that holds
+# the tree of ZIP, run_self_tests' contract tree
+# (//library/rose-core-tests/contract.zip, scripts/make-contract-zip).
+# test-boot plugs it in, and checks the tree in //media/rose-test with
+# tree_contract (ADR 0078, #2035).
+#
+# Each entry is copied on its own, in the order of the bytes of its
+# name, as the contract lists them, since a FAT directory lists its
+# entries in the order they were made. Each file keeps the time of its
+# zip entry (mcopy -m), which a FAT entry holds without a time zone, so
+# the times are taken as UTC throughout. mtools would refuse an image
+# with no geometry it knows, which MTOOLS_SKIP_CHECK allows.
+set -eu
+zip=$1
+image=$2
+tree=$image.tree
+rm -rf "$tree" "$image"
+mkdir -p "$tree"
+python3 - "$zip" "$tree" <<'PY'
+import calendar
+import os
+import sys
+import zipfile
+
+archive, top = sys.argv[1], sys.argv[2]
+with zipfile.ZipFile(archive) as z:
+    for info in z.infolist():
+        path = os.path.join(top, info.filename)
+        if info.filename.endswith("/"):
+            os.makedirs(path, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as out:
+            out.write(z.read(info))
+        when = calendar.timegm(info.date_time + (0, 0, -1))
+        os.utime(path, (when, when))
+PY
+export MTOOLS_SKIP_CHECK=1 TZ=UTC
+truncate -s 16M "$image"
+mformat -i "$image" -v ROSE-TEST ::
+mmd -i "$image" ::docs
+mmd -i "$image" ::docs/notes
+mcopy -i "$image" -m "$tree/docs/notes/deep.txt" ::docs/notes/deep.txt
+mcopy -i "$image" -m "$tree/docs/readme.txt" ::docs/readme.txt
+for name in hello.txt lines.txt noise.bin pattern.bin; do
+    mcopy -i "$image" -m "$tree/$name" "::$name"
+done
+rm -rf "$tree"

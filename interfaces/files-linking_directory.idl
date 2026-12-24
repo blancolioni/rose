@@ -17,4 +17,12 @@ interface Files.Linking_Directory : Files.Writable_Directory is
    --  launch. It fails if Name is already an entry, or is empty or too
    --  long.
 
+   procedure Add_Read_Only_Directory
+     (Name      : String;
+      Directory : interface Files.Directory);
+   --  As Add_Directory, for a directory that is read-only to everyone,
+   --  such as media's //media (ADR 0078, section 2): the directory hands
+   --  it out as a Directory through every view, and gives no Fixed or
+   --  Writable view of it. It fails as Add_Directory does.
+
 end Files.Linking_Directory;

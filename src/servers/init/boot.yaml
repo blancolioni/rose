@@ -348,6 +348,7 @@ stages:
         - store_restore
         - memory_restore
         - restore_derivations
+        - restore_boot_endpoints
         - exit
         - mem_processes_ended
         - restore_heap

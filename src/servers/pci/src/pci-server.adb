@@ -448,37 +448,7 @@ package body PCI.Server is
    ------------------
 
    procedure Start_Server is
-      package Bus renames Rose.Interfaces.Devices.Pci_Bus;
-      package Device renames Rose.Interfaces.Devices.Pci_Device;
-
-      Release_0_5_Endpoints : constant array (Positive range <>)
-        of Rose.Objects.Endpoint_Id :=
-          (Bus.Pci_Bus_Interface,
-           Bus.Find_Device_Endpoint,
-           Device.Pci_Device_Interface,
-           Device.Vendor_Id_Endpoint,
-           Device.Device_Id_Endpoint,
-           Device.Read_Config_Endpoint,
-           Device.Set_Command_Endpoint,
-           Device.Get_Bar_Endpoint,
-           Device.Interrupt_Line_Endpoint);
-      --  The endpoints of 0.5's pci, in the order it registered them.
    begin
-
-      --  A cap holds its endpoint's index, which is its place in the order
-      --  the server registers its endpoints, and the drivers that an
-      --  update restores from 0.5 hold caps to the pci of 0.5. Find_Class
-      --  (#1976) comes before Devices.PCI_Device in the generated attach,
-      --  which would move the device interface and its operations along
-      --  by one (#2141). So 0.5's endpoints are registered first: the
-      --  kernel gives an endpoint that is registered again the index it
-      --  has, and the attach adds Find_Class, Location and Write_Config
-      --  after them.
-
-      for Endpoint of Release_0_5_Endpoints loop
-         Rose.Server.Create_Anonymous_Endpoint (Endpoint);
-      end loop;
-
       Rose.Interfaces.Devices.Pci_Bus.Server.Create_Server
         (Server, Find_Device'Access, Find_Class'Access);
       Rose.Interfaces.Devices.Pci_Device.Server.Attach_Interface

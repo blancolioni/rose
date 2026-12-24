@@ -71,7 +71,7 @@ package body Directory_Server is
    subtype Fixed_Directory_Class is
      Rose.Interfaces.Files.Fixed_Directory.Fixed_Directory_Object'Class;
 
-   Format : constant Rose.Words.Word_32 := 6;
+   Format : constant Rose.Words.Word_32 := 7;
    --  The version of this server's part of the state (#831):
    --
    --    the directory's identifier
@@ -100,6 +100,11 @@ package body Directory_Server is
    --  Format 6 has the directory's times (ADR 0053) after its identifier,
    --  when it was created and when it last changed, and each entry's
    --  Added time after its kind. An older format's times are 0.
+   --
+   --  Format 7 has a Boolean after the Added time, which is True for a
+   --  directory that was linked in with Add_Read_Only_Directory (ADR
+   --  0078, section 2): its Entry.I.Served is its Directory. An older
+   --  format's links are all writable.
    --
    --  The launch caps, Cap_Set_Service and the clock are its command's
    --  arguments, which Rose.Replacement hands over (#901).
@@ -144,6 +149,12 @@ package body Directory_Server is
          --  A directory that this one didn't launch, but was given with
          --  Add_Directory (#1045): like a special file, it has no process,
          --  bank or Control of this directory's.
+         Read_Only_Link : Boolean := False;
+         Viewed    : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+         --  A linked directory that was given with Add_Read_Only_Directory
+         --  (ADR 0078, section 2), whose cap, Served, is its Directory,
+         --  and Viewed its client, in place of Child. It is handed out
+         --  only as a Directory, through every view.
          Special   : Rose.Interfaces.Streams.Stream.Client.Stream_Client;
          --  A special file's Stream, whose cap is Served. A special file
          --  has no process, bank or Control of the directory's: it holds
@@ -389,6 +400,38 @@ package body Directory_Server is
    --  launch (#1045). Raises if Name is already an entry, or is empty or
    --  too long.
 
+   overriding procedure Add_Read_Only_Directory
+     (Item      : in out Directory_Object;
+      Name      : String;
+      Directory : in out Rose.Interfaces.Files.Directory
+        .Directory_Object'Class);
+   --  As Add_Directory, for a directory that is handed out only as a
+   --  Directory (ADR 0078, section 2).
+
+   procedure Link
+     (Name      : String;
+      Cap       : Rose.Capabilities.Capability;
+      Read_Only : Boolean);
+   --  Add Name as a linked directory whose cap is Cap: its Directory if
+   --  Read_Only, and otherwise its Writable_Directory. Raises if Name is
+   --  already an entry, or is empty or too long, or Cap is null.
+
+   function Child_Count (Item : in out Entry_Record) return Natural;
+   function Child_Created
+     (Item : in out Entry_Record)
+      return Rose.Interfaces.Core.Units.Time;
+   function Child_Modified
+     (Item : in out Entry_Record)
+      return Rose.Interfaces.Core.Units.Time;
+   function Child_Tree_Cap
+     (Item : in out Entry_Record)
+      return Rose.Capabilities.Capability;
+   function Child_Directory_Cap
+     (Item : in out Entry_Record)
+      return Rose.Capabilities.Capability;
+   --  Of the directory entry Item, through Viewed for a read-only link,
+   --  and through Child for every other directory.
+
    Invoke_Buffer : System.Storage_Elements.Storage_Array (1 .. 4096)
      with Alignment => 4096;
    --  Storage arrays, and strings in requests, go through the invoke
@@ -521,37 +564,8 @@ package body Directory_Server is
       Directory : in out Writable_Directory_Class)
    is
       pragma Unreferenced (Item);
-      Cap        : constant Rose.Capabilities.Capability :=
-        Directory.Writable_Directory_Cap;
-      Saved_Name : String (1 .. Max_Name_Length);
-      Saved_Last : Natural;
    begin
-      if Name'Length = 0 or else Name'Length > Max_Name_Length then
-         raise Constraint_Error with "add directory: bad name";
-      elsif Find (Name) > 0 then
-         raise Constraint_Error with "add directory: already an entry";
-      elsif Cap = Rose.Capabilities.Null_Capability then
-         raise Constraint_Error with "add directory: no directory";
-      end if;
-
-      --  Name is in the invoke buffer, which opening the client below
-      --  can overwrite.
-
-      Saved_Name (1 .. Name'Length) := Name;
-      Saved_Last := Name'Length;
-
-      declare
-         Added : constant Entry_Access := new Entry_Record;
-      begin
-         Added.Name (1 .. Saved_Last) := Saved_Name (1 .. Saved_Last);
-         Added.Name_Last := Saved_Last;
-         Added.Kind := Rose.Interfaces.Files.Directory.Directory;
-         Added.Linked := True;
-         Added.Served := Cap;
-         Added.Child.Open (Cap);
-         Entries.Append (Added);
-      end;
-      Changed;
+      Link (Name, Directory.Writable_Directory_Cap, Read_Only => False);
    end Add_Directory;
 
    ---------------
@@ -598,6 +612,21 @@ package body Directory_Server is
 
       return Entries.Last_Element.Served;
    end Add_Entry;
+
+   -----------------------------
+   -- Add_Read_Only_Directory --
+   -----------------------------
+
+   overriding procedure Add_Read_Only_Directory
+     (Item      : in out Directory_Object;
+      Name      : String;
+      Directory : in out Rose.Interfaces.Files.Directory
+        .Directory_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Link (Name, Directory.Directory_Cap, Read_Only => True);
+   end Add_Read_Only_Directory;
 
    ----------------------
    -- Add_Special_File --
@@ -773,6 +802,83 @@ package body Directory_Server is
        & Ada.Strings.Fixed.Trim (Positive'Image (Index), Ada.Strings.Left)
        & "." & Part);
 
+   -----------------
+   -- Child_Count --
+   -----------------
+
+   function Child_Count (Item : in out Entry_Record) return Natural is
+   begin
+      if Item.Read_Only_Link then
+         return Item.Viewed.Entry_Count;
+      else
+         return Item.Child.Entry_Count;
+      end if;
+   end Child_Count;
+
+   -------------------
+   -- Child_Created --
+   -------------------
+
+   function Child_Created
+     (Item : in out Entry_Record)
+      return Rose.Interfaces.Core.Units.Time
+   is
+   begin
+      if Item.Read_Only_Link then
+         return Item.Viewed.Created;
+      else
+         return Item.Child.Created;
+      end if;
+   end Child_Created;
+
+   -------------------------
+   -- Child_Directory_Cap --
+   -------------------------
+
+   function Child_Directory_Cap
+     (Item : in out Entry_Record)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Item.Read_Only_Link then
+         return Item.Viewed.Directory_Cap;
+      else
+         return Item.Child.Directory_Cap;
+      end if;
+   end Child_Directory_Cap;
+
+   --------------------
+   -- Child_Modified --
+   --------------------
+
+   function Child_Modified
+     (Item : in out Entry_Record)
+      return Rose.Interfaces.Core.Units.Time
+   is
+   begin
+      if Item.Read_Only_Link then
+         return Item.Viewed.Modified;
+      else
+         return Item.Child.Modified;
+      end if;
+   end Child_Modified;
+
+   --------------------
+   -- Child_Tree_Cap --
+   --------------------
+
+   function Child_Tree_Cap
+     (Item : in out Entry_Record)
+      return Rose.Capabilities.Capability
+   is
+   begin
+      if Item.Read_Only_Link then
+         return Item.Viewed.Tree_Cap;
+      else
+         return Item.Child.Tree_Cap;
+      end if;
+   end Child_Tree_Cap;
+
    ----------------------
    -- Create_Directory --
    ----------------------
@@ -905,7 +1011,11 @@ package body Directory_Server is
                if not Item.Linked then
                   Item.Bank.Open (Item.Bank_Ref);
                end if;
-               Item.Child.Open (Item.Served);
+               if Item.Read_Only_Link then
+                  Item.Viewed.Open (Item.Served);
+               else
+                  Item.Child.Open (Item.Served);
+               end if;
          end case;
       end loop;
 
@@ -935,7 +1045,7 @@ package body Directory_Server is
         /= Rose.Interfaces.Files.Directory.Directory
       then
          raise Constraint_Error with "delete: not a directory";
-      elsif Entries (Index).Child.Entry_Count > 0 then
+      elsif Child_Count (Entries (Index).all) > 0 then
          raise Constraint_Error with "delete: the directory has entries";
       end if;
 
@@ -1044,7 +1154,7 @@ package body Directory_Server is
             when Rose.Interfaces.Files.Directory.Ordinary_File =>
                return Listed.File.Created;
             when Rose.Interfaces.Files.Directory.Directory =>
-               return Listed.Child.Created;
+               return Child_Created (Listed);
             when Rose.Interfaces.Files.Directory.Special_File =>
                return Listed.Added;
          end case;
@@ -1137,7 +1247,7 @@ package body Directory_Server is
             when Rose.Interfaces.Files.Directory.Ordinary_File =>
                return Listed.File.Modified;
             when Rose.Interfaces.Files.Directory.Directory =>
-               return Listed.Child.Modified;
+               return Child_Modified (Listed);
             when Rose.Interfaces.Files.Directory.Special_File =>
                return Listed.Added;
          end case;
@@ -1252,7 +1362,7 @@ package body Directory_Server is
       end if;
 
       return Rose.Interfaces.Common.Tree.Client.From_Cap
-        (Entries (Index).Child.Tree_Cap);
+        (Child_Tree_Cap (Entries (Index).all));
    end Get_Branch;
 
    -------------------
@@ -1275,7 +1385,7 @@ package body Directory_Server is
          Listed : Entry_Record renames Entries (Index).all;
       begin
          if Listed.Read_Only = Rose.Capabilities.Null_Capability then
-            Listed.Read_Only := Listed.Child.Directory_Cap;
+            Listed.Read_Only := Child_Directory_Cap (Listed);
          end if;
          return Rose.Interfaces.Files.Directory.Client.From_Cap (Listed
            .Read_Only);
@@ -1295,6 +1405,13 @@ package body Directory_Server is
    begin
       if not Is_Kind (Index, Rose.Interfaces.Files.Directory.Directory) then
          raise Constraint_Error with "get fixed directory: not a directory";
+      elsif Entries (Index).Read_Only_Link then
+
+         --  A read-only directory has no fixed view: its holder asks for
+         --  its Directory (ADR 0078, section 2).
+
+         return Rose.Interfaces.Files.Fixed_Directory.Client.From_Cap
+           (Rose.Capabilities.Null_Capability);
       end if;
 
       return Rose.Interfaces.Files.Fixed_Directory.Client.From_Cap
@@ -1401,7 +1518,9 @@ package body Directory_Server is
    is
       pragma Unreferenced (Item);
    begin
-      if Is_Kind (Index, Rose.Interfaces.Files.Directory.Directory) then
+      if Is_Kind (Index, Rose.Interfaces.Files.Directory.Directory)
+        and then not Entries (Index).Read_Only_Link
+      then
          return Directory_Clients.From_Cap (Entries (Index).Served);
       else
          return Directory_Clients.From_Cap
@@ -1569,6 +1688,51 @@ package body Directory_Server is
       end;
    end Launch_Entry;
 
+   ----------
+   -- Link --
+   ----------
+
+   procedure Link
+     (Name      : String;
+      Cap       : Rose.Capabilities.Capability;
+      Read_Only : Boolean)
+   is
+      Saved_Name : String (1 .. Max_Name_Length);
+      Saved_Last : Natural;
+   begin
+      if Name'Length = 0 or else Name'Length > Max_Name_Length then
+         raise Constraint_Error with "add directory: bad name";
+      elsif Find (Name) > 0 then
+         raise Constraint_Error with "add directory: already an entry";
+      elsif Cap = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error with "add directory: no directory";
+      end if;
+
+      --  Name is in the invoke buffer, which opening the client below
+      --  can overwrite.
+
+      Saved_Name (1 .. Name'Length) := Name;
+      Saved_Last := Name'Length;
+
+      declare
+         Added : constant Entry_Access := new Entry_Record;
+      begin
+         Added.Name (1 .. Saved_Last) := Saved_Name (1 .. Saved_Last);
+         Added.Name_Last := Saved_Last;
+         Added.Kind := Rose.Interfaces.Files.Directory.Directory;
+         Added.Linked := True;
+         Added.Read_Only_Link := Read_Only;
+         Added.Served := Cap;
+         if Read_Only then
+            Added.Viewed.Open (Cap);
+         else
+            Added.Child.Open (Cap);
+         end if;
+         Entries.Append (Added);
+      end;
+      Changed;
+   end Link;
+
    ---------------------------
    -- Linking_Directory_Cap --
    ---------------------------
@@ -1689,6 +1853,9 @@ package body Directory_Server is
             if Version >= 6 then
                Rose.Interfaces.Core.Units.Time'Read (Stream, Item.Added);
             end if;
+            if Version >= 7 then
+               Boolean'Read (Stream, Item.Read_Only_Link);
+            end if;
 
             Item.Served := Named.Cap (Cap_Name (Index, "Served"));
             Item.Control := Named.Cap (Cap_Name (Index, "Control"));
@@ -1740,7 +1907,12 @@ package body Directory_Server is
          --  stream or the linked directory, Served among them (ADR 0035,
          --  section 3; #1045).
 
-         if Item.Linked then
+         if Item.Read_Only_Link then
+            Item.Viewed.Close;
+            if Item.Kept then
+               Rose.System_Calls.Delete_Cap (Item.Read_Only);
+            end if;
+         elsif Item.Linked then
             Item.Child.Close;
             if Item.Kept then
                Rose.System_Calls.Delete_Cap (Item.Read_Only);
@@ -1863,6 +2035,7 @@ package body Directory_Server is
             Boolean'Write (Stream, Item.Made_Read_Only);
             Rose.Objects.Endpoint_Id'Write (Stream, Item.Of_Kind);
             Rose.Interfaces.Core.Units.Time'Write (Stream, Item.Added);
+            Boolean'Write (Stream, Item.Read_Only_Link);
 
             Named.Add (Cap_Name (Index, "Served"), Item.Served);
             if Item.Kind /= Rose.Interfaces.Files.Directory.Special_File

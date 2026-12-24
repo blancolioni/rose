@@ -76,6 +76,7 @@ Petal holds a small table of named directories, which are the roots of every pat
 \item[{\code{home}}] The user's home directory (\adr{0003}). It is the first current directory.
 \item[{\code{system}}] The system directory (\adr{0035}), read-only. Nothing in it can be added, renamed or deleted, and a command is given it, or a directory in it, only as a read-only \code{Directory}.
 \item[{\code{library}}] The \code{library} directory of \code{system}, which holds what comes with Rose, such as \code{//library/stories/zork1.z3} (\adr{0050}). It is read-only in the same way. A system installed before the library has no \code{//library}.
+\item[{\code{media}}] The \code{media} directory of \code{system}, which lists the file systems on the USB sticks that are plugged in, such as \code{//media/backup} (\adr{0078}; see Section~\ref{_usb_sticks_in_media}). It is read-only to everyone: petal holds it as a \code{Directory}, with no fixed view. A system installed before \code{media} has no \code{//media}.
 \end{description}
 
 There is no global namespace: a path names something only through one of these directories, and a command sees none of them unless petal gives it one.

@@ -1010,6 +1010,16 @@ package body Rose.Kernel.Processes is
       use type Rose.Objects.Endpoint_Id;
       P : Kernel_Process_Entry renames Entry_Of (Pid).all;
    begin
+      if Reverse_Boot_Endpoints and then P.Flags (Boot_Module) then
+         for I in reverse P.Endpoints'Range loop
+            if P.Endpoints (I).Endpoint = Rose.Objects.Null_Endpoint_Id then
+               P.Endpoints (I).Endpoint := Endpoint;
+               return I;
+            end if;
+         end loop;
+         return 0;
+      end if;
+
       for I in P.Endpoints'Range loop
          if P.Endpoints (I).Endpoint = Rose.Objects.Null_Endpoint_Id then
             P.Endpoints (I).Endpoint := Endpoint;
