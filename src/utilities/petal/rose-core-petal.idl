@@ -5,7 +5,7 @@ command Rose.Core.Petal
     Network.Remote_Hosts_Service, Network.Status_Service,
     Network.Resolver_Service, Network.HTTP_Service,
     Processes.System_Statistics_Service, Processes.Observing_Service,
-    Files.Viewing_Kinds, Screens.Window_Service
+    Files.Viewing_Kinds, Time.Zones_Service, Screens.Window_Service
   with Summary     => "Run the shell for a user.",
        Description => """
           Petal is the shell. It runs the user's .petalrc, and then

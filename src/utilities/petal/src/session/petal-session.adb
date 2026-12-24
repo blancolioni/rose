@@ -1745,6 +1745,22 @@ package body Petal.Session is
          return False;
    end Holds_Signature;
 
+   ---------------
+   -- Home_Tree --
+   ---------------
+
+   function Home_Tree return Rose.Capabilities.Capability is
+      Home : constant Directory_Access := Find_Directory (Home_Name);
+   begin
+      if Home = null or else Home.Mode /= Writable_Mode then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Home.Writable_Client.Tree_Cap;
+   exception
+      when Invocation_Error =>
+         return Rose.Capabilities.Null_Capability;
+   end Home_Tree;
+
    ------------------
    -- In_Directory --
    ------------------

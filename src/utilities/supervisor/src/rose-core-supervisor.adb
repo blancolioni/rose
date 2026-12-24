@@ -29,6 +29,7 @@ procedure Rose.Core.Supervisor
      Rose.Interfaces.Processes.Observing.Observing_Object'Class;
    Viewing_Kinds    : in out Rose.Interfaces.Files.Viewing_Kind_Table
      .Viewing_Kind_Table_Object'Class;
+   Zones_Service    : in out Rose.Interfaces.Time.Zones.Zones_Object'Class;
    Auth             : in out Rose.Interfaces.Users.Auth.Auth_Object'Class;
    Sessions         : in out Rose.Interfaces.Screens.Session_Console
      .Session_Console_Object'Class;
@@ -58,6 +59,7 @@ begin
       Stats    => System_Statistics_Service.System_Statistics_Cap,
       Observe  => Observing_Service.Observing_Cap,
       Viewing  => Viewing_Kinds.Viewing_Kind_Table_Cap,
+      Zones    => Zones_Service.Zones_Cap,
       Auth     => Auth.Auth_Cap,
       Sessions => Sessions.Session_Console_Cap,
       Lock     => Lock.Session_Lock_Cap,

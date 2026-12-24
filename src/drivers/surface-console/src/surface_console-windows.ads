@@ -56,6 +56,10 @@ package Surface_Console.Windows is
    --  kinds's Viewing_Kind_Table, which a window's petal launches a
    --  kind's viewer from (ADR 0074, section 9), or the null cap.
 
+   procedure Set_Zones (Zones : Rose.Capabilities.Capability);
+   --  zones's Time.Zones, which a window's petal gets the user's zone
+   --  from (ADR 0079, section 5; #2158), or the null cap.
+
    procedure Set_Opener (Opener : Rose.Capabilities.Capability);
    --  The session's Window_Opener, which the console serves, for the
    --  windows' sessions (#1270). End_Session forgets it.

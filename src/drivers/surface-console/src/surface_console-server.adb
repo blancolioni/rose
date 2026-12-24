@@ -38,6 +38,7 @@ with Rose.Interfaces.Screens.Window_Opener.Client;
 with Rose.Interfaces.Storage.Bank;
 with Rose.Interfaces.Time.Clock;
 with Rose.Interfaces.Time.Timer;
+with Rose.Interfaces.Time.Zones;
 with Rose.Interfaces.Users.Rights;
 with Rose.Interfaces.Users.User;
 with Rose.Keys;
@@ -236,6 +237,10 @@ package body Surface_Console.Server is
      (Item    : in out Console;
       Viewing : in out Rose.Interfaces.Files.Viewing_Kind_Table
         .Viewing_Kind_Table_Object'Class);
+
+   overriding procedure Set_Zones
+     (Item  : in out Console;
+      Zones : in out Rose.Interfaces.Time.Zones.Zones_Object'Class);
 
    overriding function Session_Console_Cap
      (Item : in out Console)
@@ -1411,6 +1416,19 @@ package body Surface_Console.Server is
    begin
       Surface_Console.Windows.Set_Viewing (Viewing.Viewing_Kind_Table_Cap);
    end Set_Viewing;
+
+   ---------------
+   -- Set_Zones --
+   ---------------
+
+   overriding procedure Set_Zones
+     (Item  : in out Console;
+      Zones : in out Rose.Interfaces.Time.Zones.Zones_Object'Class)
+   is
+      pragma Unreferenced (Item);
+   begin
+      Surface_Console.Windows.Set_Zones (Zones.Zones_Cap);
+   end Set_Zones;
 
    ---------------------
    -- Sign_In_Surface --

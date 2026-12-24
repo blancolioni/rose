@@ -98,6 +98,11 @@ package Petal.Session is
    --  compared without regard to case (RFC 3986, section 3.1). The table
    --  keeps the cap. If the table is full, the cap is deleted.
 
+   function Home_Tree return Rose.Capabilities.Capability;
+   --  The Common.Tree interface of the user's home, which its client
+   --  keeps, or the null cap if there is no home. The caller doesn't
+   --  delete it.
+
    function Package_State
      (Package_Name : String)
       return Rose.Capabilities.Capability;

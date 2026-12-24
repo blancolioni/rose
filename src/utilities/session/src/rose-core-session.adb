@@ -28,6 +28,7 @@ procedure Rose.Core.Session
      Rose.Interfaces.Processes.Observing.Observing_Object'Class;
    Viewing_Kinds    : in out
      Rose.Interfaces.Files.Viewing_Kind_Table.Viewing_Kind_Table_Object'Class;
+   Zones_Service    : in out Rose.Interfaces.Time.Zones.Zones_Object'Class;
    Window_Service   : in out
      Rose.Interfaces.Screens.Window_Opener.Window_Opener_Object'Class;
    User             : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -55,6 +56,7 @@ begin
       Stats    => System_Statistics_Service.System_Statistics_Cap,
       Observe  => Observing_Service.Observing_Cap,
       Viewing  => Viewing_Kinds.Viewing_Kind_Table_Cap,
+      Zones    => Zones_Service.Zones_Cap,
       Windows  => Window_Service.Window_Opener_Cap,
       Startup  => Startup,
       Interactive => Interactive);

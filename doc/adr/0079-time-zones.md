@@ -4,7 +4,7 @@
 - **Date:** 2026-12-24
 - **Amends:** [ADR 0020](0020-clock.md), sections 1 and 6 (the zone is no longer always UTC); [ADR 0049](0049-text-renderings.md), section 6 (the display form shows a moment in the reader's zone); [ADR 0078](0078-usb-sticks-in-media.md), section 4 (a stick's times are read in the system's zone)
 - **Related:** #2127 (this decision), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0040](0040-package-state.md) (package state), [ADR 0042](0042-configuration-as-a-tree.md) (settings, section 7), [ADR 0050](0050-the-library-directory.md) (the library), [ADR 0053](0053-file-and-directory-times.md) (file times), [ADR 0061](0061-observing-files-and-directories.md) (observing files)
-- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2); #2156, where `UTC_Offset` gives an `Integer_32`, `Time.Zone` has `Abbreviation`, and every zone is given out through a public role, `Time.Zones_Service` (section 4)
+- **Amended by:** #2155, where the zones are one zip archive, `//library/time-zones.zip`, an ordinary file until the library can hold a file of the zip kind (#2162) (section 2); #2156, where `UTC_Offset` gives an `Integer_32`, `Time.Zone` has `Abbreviation`, and every zone is given out through a public role, `Time.Zones_Service` (section 4); #2158, where petal reads the setting at each launch of a command with the role, instead of observing it (section 5)
 
 ## Context
 
@@ -93,6 +93,8 @@ Amended by #2156:
 - **`System_Zone` never fails.** If the setting is missing or isn't a zone, it is `UTC`, and `UTC` is served even when the archive can't be read.
 
 ### 5. Petal gives the session's zone to its commands
+
+Amended by #2158: petal reads the setting each time it launches a command with the `Time.Zone_Service` role, and keeps the zone while the setting names the same one, instead of observing the setting. Few commands have the role, a read is one lookup in home, and the result is the same: the next command gets the new zone, and a running one keeps its own. Petal gets `zones`'s `Time.Zones` from its own `Time.Zones_Service` role, which the supervisor passes on, and gives it to a command with that role.
 
 - **Petal reads the user's setting when the session starts,** and observes it (ADR 0061), so a change applies to the commands that petal launches from then on.
 - **Petal holds the session's zone,** from `Time.Zones.Get_Zone`, or the system's zone if the setting is missing or isn't a zone.

@@ -289,6 +289,11 @@ count_file         bin      save    test_only
 # of its own, which test-boot types at (#1554).
 
 line_editor_test   bin      save    test_only
+
+# The probe of the zone that petal gives the Time.Zone_Service role, which
+# test-boot runs (#2158).
+
+zone_test          bin      save    test_only
 argv               bin      save
 keytest            bin      save
 kilo               bin      save

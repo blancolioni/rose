@@ -7,6 +7,7 @@ with Petal.Command_Launch;
 with Petal_Interpreter;
 with Petal.Session;
 with Petal.Version;
+with Petal.Zones;
 
 procedure Rose.Core.Petal
   (Create_Signal  : in out Rose.Interfaces.Caps.Cap.Cap_Object'Class;
@@ -33,6 +34,7 @@ procedure Rose.Core.Petal
      Rose.Interfaces.Processes.Observing.Observing_Object'Class;
    Viewing_Kinds    : in out
      Rose.Interfaces.Files.Viewing_Kind_Table.Viewing_Kind_Table_Object'Class;
+   Zones_Service  : in out Rose.Interfaces.Time.Zones.Zones_Object'Class;
    Window_Service : in out Rose.Interfaces.Screens.Window_Opener
      .Window_Opener_Object'Class;
    User           : in out Rose.Interfaces.Users.User.User_Object'Class;
@@ -56,6 +58,9 @@ begin
    --  It launches a kind's viewer from kinds's Viewing_Kind_Table for a
    --  path segment name;KIND (ADR 0074, section 9); the table is null on
    --  a system whose supervisor came before it, which has no views.
+   --  It gives the zone of the user's time zone setting to the commands
+   --  with the Time.Zone_Service role, and zones's Time.Zones to those
+   --  with the Time.Zones_Service role (ADR 0079, section 5; #2158).
 
    Rose.System_Calls.Use_Capabilities
      (Create_Signal => Create_Signal.Cap_Cap);
@@ -84,6 +89,7 @@ begin
      (System_Directory.Fixed_Directory_Cap);
    Standard.Petal.Session.Set_Viewing
      (Viewing_Kinds.Viewing_Kind_Table_Cap);
+   Standard.Petal.Zones.Set_Zones (Zones_Service.Zones_Cap);
    Standard.Petal.Session.Run_Startup_File (Startup);
 
    --  Not interactive, petal runs only the startup file, such as the

@@ -1642,6 +1642,7 @@ package body Init.Run is
          Http            => Http_Cap,
          Statistics      => Statistics_Cap,
          Observing       => Observing_Cap,
+         Zones           => Zones_Cap,
          Auth            => Auth_Cap,
          Sessions        => Session_Console_Cap,
          Lock            => Lock_Control,

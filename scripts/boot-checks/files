@@ -48,6 +48,25 @@ remove tree.zip
 echo == time-zones
 cat //library/time-zones.zip;archives.zip_archive/version
 list //library/time-zones.zip;archives.zip_archive/Europe
+echo == zone-role
+zone_test
+cd
+mkdir package-state
+cd package-state
+mkdir rose-core
+cd rose-core
+mkdir settings
+cd settings
+echo Europe/Amsterdam > time-zone
+zone_test
+zone_test &zoned
+wait zoned
+echo Not/A_Zone > time-zone
+zone_test
+zone_test
+remove time-zone
+zone_test
+cd
 echo == zip-view
 list //library/rose-core-tests/sample.zip;archives.zip_archive
 cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt
