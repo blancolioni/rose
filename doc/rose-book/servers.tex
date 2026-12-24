@@ -615,6 +615,27 @@ It reloads itself every 10 seconds, and its only link is relative, so that it wo
 Its HTTP code, \code{Http.Requests} and \code{Http.Responses} in \code{src/utilities/serve/src}, needs nothing from Rose, and \code{make test-http} tests it on the host.
 The boot test serves \code{//library/rose-core-tests/serve} on 127.0.0.1, and reads a file, a directory's index, a file one directory down and \code{/status} back with \code{copy}.
 
+\subsection{\code{zones}}
+\label{_zones}
+
+The time zones of the tz database, by name (\adr{0079}, section 4, \issue{2156}).
+
+\begin{description}
+\item[{Provides}] \code{Time.Zones}, the result of its command, \code{Rose.Core.Zones}, and a \code{Time.Zone} for each zone that it is asked for.
+\item[{Requests}] \code{Create\_Endpoint} and \code{Cap\_Set\_Service}, as roles of its command declaration, and \code{Library}, the library's root, read-only, as its argument.
+\item[{Used by}] \code{init}, which launches it at install, before the self tests, and tests it there. Petal (\issue{2158}) and \code{media} (\issue{2160}) are to have it through the public \code{Time.Zones\_Service} role.
+\end{description}
+
+\begin{itemize}
+\item \textbf{The zones are read from \code{//library/time-zones.zip}} (\issue{2155}), which \code{zones} reads into memory, about 250K, the first time a zone is asked for, and reads with the zip library. A zone's name is its path in the archive, such as \code{Europe/Amsterdam}, matched exactly.
+\item \textbf{A zone's file is read once.} \code{Rose.Time\_Zones} reads its changes of offset and its rule for the years after them, and \code{zones} keeps the zone for as long as it runs. The same name gives the same zone.
+\item \textbf{\code{Offset\_Until} lets a client cache} an offset until the next change, which is a change of offset, not of abbreviation alone. It is the last \code{Time} for a zone with no change to come, such as \code{UTC}.
+\item \textbf{\code{System\_Zone} reads \code{//library/rose-core/settings/time-zone}} each time it is asked, and gives \code{UTC} if the setting is missing or isn't a zone.
+\item \textbf{It is replaceable.} A new version takes over the name and identifier of every zone given out, and reads their files again, from the library that an update has replaced.
+\end{itemize}
+
+\code{Rose.Time\_Zones} needs nothing from Rose, and \code{make test-time-zones} tests it on the host, on the build's own zones.
+
 \subsection{\code{observe}}
 \label{observe}
 

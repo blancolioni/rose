@@ -1308,6 +1308,76 @@ package body Init.Users is
       return True;
    end Start_Supervisor;
 
+   -----------------
+   -- Start_Zones --
+   -----------------
+
+   procedure Start_Zones
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Zones           : out Rose.Capabilities.Capability)
+   is
+      use type Rose.Words.Word;
+      Zones_Launch : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "zones");
+      Library      : constant Rose.Capabilities.Capability :=
+        Init.Library.Package_Directory ("");
+      Launcher     : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint     : Rose.Capabilities.Capability;
+      Params       : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Zones := Rose.Capabilities.Null_Capability;
+
+      if Zones_Launch = Rose.Capabilities.Null_Capability
+        or else Library = Rose.Capabilities.Null_Capability
+      then
+         return;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Zones_Launch);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Library);
+         return;
+      end if;
+
+      --  Its roles' caps, as src/drivers/zones/rose-core-zones.idl
+      --  declares them, each named (ADR 0052): Create_Endpoint, and
+      --  Cap_Set_Service, for its handover to a new version; its argument
+      --  Library, the library's root, read-only, which zones keeps; and
+      --  its results Zones and Control. Control is its Replaceable
+      --  interface, which an update finds for itself, so init doesn't
+      --  keep it.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Send_Cap
+        (Params, "Caps.Create_Endpoint", Create_Endpoint);
+      Rose.Launch_Calls.Send_Cap (Params, "Caps.Cap_Set_Service", Cap_Sets);
+      Rose.Launch_Calls.Send_Cap (Params, "Library", Library);
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Receive_Caps (Params, 2);
+      Rose.System_Calls.Invoke_Capability (Params);
+      Rose.System_Calls.Delete_Cap (Library);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Words)
+        or else Params.Data (0) /= Completed
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return;
+      end if;
+
+      Zones := Params.Caps (0);
+      if Params.Caps (1) /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Params.Caps (1));
+      end if;
+   end Start_Zones;
+
    --------------------
    -- Wait_For_Enter --
    --------------------

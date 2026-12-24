@@ -1,0 +1,5 @@
+--  Every zone, by name (ADR 0079, section 4, as amended by #2156). It is
+--  public: the zones are the library's, which every user can read. Petal
+--  asks it for the session's zone, and zone for the zone it sets.
+
+role Time.Zones_Service : Time.Zones;

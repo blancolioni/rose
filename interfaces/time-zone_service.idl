@@ -1,0 +1,5 @@
+--  The zone that a command shows and reads times in (ADR 0079, sections 5
+--  and 6): petal gives the session's zone. A command without the role
+--  keeps times in UTC.
+
+role Time.Zone_Service : Time.Zone;
