@@ -1761,10 +1761,12 @@ package body Init.Self_Tests is
      (Standard_Output : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
-      Tests           : Rose.Capabilities.Capability)
+      Tests           : Rose.Capabilities.Capability;
+      Observer        : Rose.Capabilities.Capability)
       return Boolean
    is
       package Layers renames Rose.Interfaces.Packages.Maintenance.Client;
+      package Observers renames Rose.Interfaces.Processes.Observer.Client;
       package Registries renames Rose.Interfaces.Commands.Lookup.Client;
       package Launches renames Rose.Interfaces.Processes.Launch.Client;
       package Directories renames Rose.Interfaces.Files.Directory.Client;
@@ -1783,6 +1785,18 @@ package body Init.Self_Tests is
       Layer    : Layers.Maintenance_Client;
       Registry : Registries.Lookup_Client;
       Library  : Directories.Directory_Client;
+      View     : Observers.Observer_Client;
+
+      function Cap_Count return Natural;
+      --  The caps that the packages process holds, as View sees them, or
+      --  0 if it can't be found.
+
+      procedure Send_Decimal (Value : Natural);
+      --  Send Value, in decimal, to Standard_Output.
+
+      function Round return Boolean;
+      --  Whether each broken copy is refused, and the test package is
+      --  installed and then removed, leaving nothing installed.
 
       procedure Check (Name : String; Ok : Boolean);
       --  Report the check Name, and fail the test if it did not hold.
@@ -1807,6 +1821,38 @@ package body Init.Self_Tests is
       function Finds (Name : String) return Boolean;
       --  Whether the layer finds the command Name, and gives its launch
       --  cap, which is then deleted.
+
+      ---------------
+      -- Cap_Count --
+      ---------------
+
+      function Cap_Count return Natural is
+         use type Rose.Objects.Object_Id;
+         use type Rose.Words.Word;
+         Process : Rose.Objects.Object_Id := 0;
+         Name    : String (1 .. 32);
+         Last    : Natural;
+         Slot    : Rose.Words.Word;
+         Count   : Natural := 0;
+      begin
+         loop
+            Process := Observers.Next_Process (View, Process);
+            exit when Observers.Has_Error or else Process = 0;
+            Observers.Process_Name (View, Process, Name, Last);
+            exit when not Observers.Has_Error
+              and then Name (1 .. Last) = "packages";
+         end loop;
+         if Observers.Has_Error or else Process = 0 then
+            return 0;
+         end if;
+
+         Slot := Observers.Next_Cap (View, Process, 0);
+         while not Observers.Has_Error and then Slot /= 0 loop
+            Count := Count + 1;
+            Slot := Observers.Next_Cap (View, Process, Slot);
+         end loop;
+         return (if Observers.Has_Error then 0 else Count);
+      end Cap_Count;
 
       -----------
       -- Check --
@@ -1935,6 +1981,21 @@ package body Init.Self_Tests is
          return Ok;
       end Reads_Hello;
 
+      -----------
+      -- Round --
+      -----------
+
+      function Round return Boolean is
+         Ok : Boolean;
+      begin
+         Ok := not Installs ("package-test-changed.zip")
+           and then not Installs ("package-test-other-key.zip")
+           and then not Installs ("package-test-other-target.zip")
+           and then Installs (Test_Archive);
+         Layers.Remove (Layer, Test_Package, "1");
+         return Ok and then not Layers.Has_Error and then Nothing_Installed;
+      end Round;
+
       ----------------
       -- Same_Names --
       ----------------
@@ -1980,6 +2041,24 @@ package body Init.Self_Tests is
             return not Registries.Has_Error and then Mine = Theirs;
          end;
       end Same_Positions;
+
+      ------------------
+      -- Send_Decimal --
+      ------------------
+
+      procedure Send_Decimal (Value : Natural) is
+         Text  : String (1 .. 10);
+         First : Positive := Text'Last + 1;
+         Rest  : Natural := Value;
+      begin
+         loop
+            First := First - 1;
+            Text (First) := Character'Val (Character'Pos ('0') + Rest mod 10);
+            Rest := Rest / 10;
+            exit when Rest = 0;
+         end loop;
+         Init.Calls.Send_String (Standard_Output, Text (First .. Text'Last));
+      end Send_Decimal;
 
    begin
       if Packages = Rose.Capabilities.Null_Capability
@@ -2035,6 +2114,37 @@ package body Init.Self_Tests is
          Check ("refuses the other target",
                 not Installs ("package-test-other-target.zip"));
          Check ("still has nothing installed", Nothing_Installed);
+
+         --  An install and a remove, and the refusals, again: the first
+         --  time, the server's clients make the caps for their operations,
+         --  which they keep, so the caps are counted from the second.
+
+         Check ("installs and removes it", Round);
+         if Observer = Rose.Capabilities.Null_Capability then
+            Check ("can count packages' caps", False);
+         else
+            Observers.Open (View, Observer);
+            declare
+               Before : constant Natural := Cap_Count;
+               Again  : constant Boolean := Round;
+               After  : constant Natural := Cap_Count;
+            begin
+               Check ("installs and removes it again", Again);
+               Check ("can count packages' caps", Before > 0);
+               if Before /= After then
+                  Init.Calls.Send_String
+                    (Standard_Output, "packages test: caps before ");
+                  Send_Decimal (Before);
+                  Init.Calls.Send_String (Standard_Output, ", after ");
+                  Send_Decimal (After);
+                  Init.Calls.Send_String (Standard_Output, (1 => NL));
+               end if;
+               Check ("keeps no cap for an install, a refusal or a remove",
+                      Before = After);
+            end;
+            Observers.Release (View);
+            Observers.Close (View);
+         end if;
 
          Check ("installs the test package", Installs (Test_Archive));
          declare
