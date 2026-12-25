@@ -1,0 +1,25 @@
+command Rose.Core.Hold_Packages
+  : Caps.Create_Endpoint, Streams.Standard_Output
+  with Summary     => "Hold an installed package across a restore.",
+       Description => """
+          Hold_Packages is a test of the packages server across a restore
+          (ADR 0077, section 2; #2193). Init launches it on a new install,
+          after its packages test has installed the test package,
+          Rose.Core.Package_Test. The first time it is restored, it
+          checks that the package is still installed: listed, its
+          command found by both its names, its library linked into the
+          library and its archive in system/packages. Then it removes the
+          package, and checks that it is gone: not listed, its command
+          and its library not found, and its link and its archive gone,
+          with no other archive left. It writes the result to standard
+          output. It never completes.
+          """,
+       Server      => Package_Holder.Start_Server
+is
+   Layer : in Packages.Maintenance
+     with Help => "the system's layer of packages";
+   Archives : in Files.Writable_Directory
+     with Help => "the packages server's archives, system/packages";
+   Library : in Files.Directory
+     with Help => "the library, into which a package's library is linked";
+end Rose.Core.Hold_Packages;

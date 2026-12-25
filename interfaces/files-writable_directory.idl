@@ -27,7 +27,10 @@ is
 
    procedure Delete_Directory (Name : String);
    --  Remove the directory Name, and end its process. It fails if Name is
-   --  not a directory, or if the directory has entries.
+   --  not a directory, or if the directory has entries. A directory that
+   --  was linked in (Files.Linking_Directory) goes whatever it holds: the
+   --  entry and the directory's caps for it are removed, and the linked
+   --  directory, which this one didn't launch, goes on (#2193).
 
    procedure Add_Special_File
      (Name : String;

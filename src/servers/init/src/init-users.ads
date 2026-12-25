@@ -56,13 +56,19 @@ package Init.Users is
       Cap_Sets        : Rose.Capabilities.Capability;
       Exec            : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability;
       Archives        : out Rose.Capabilities.Capability;
       Packages        : out Rose.Capabilities.Capability);
-   --  Launch a directory for the packages server's archives, and the
-   --  packages command, against a bank of its own below the system bank,
-   --  with a limit (ADR 0077, section 2; #2192). It is given Exec, exec's
-   --  Processes.Exec, Commands, the registry's Commands.Lookup, and the
-   --  directory. Return the directory's Writable_Directory, Archives,
+   --  Launch a directory for the packages server's archives, with Kinds,
+   --  the table of kinds, since each archive is a file of the zip kind,
+   --  and the packages command, against a bank of its own below the
+   --  system bank, with a limit (ADR 0077, section 2; #2192, #2193). It
+   --  is given Exec, exec's Processes.Exec, Commands, the registry's
+   --  Commands.Lookup, the directory, and Library, the library's
+   --  Linking_Directory, into which it links each package's library.
+   --  Library stays init's. Return the directory's Writable_Directory,
+   --  Archives,
    --  which Create_System_Directory links in as packages, and the
    --  system's Packages.Maintenance, Packages, which init gives the
    --  rights broker. Both are null if anything fails. Cap_Sets is the cap

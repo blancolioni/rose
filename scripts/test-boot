@@ -121,7 +121,8 @@ grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
     || fail "init's zones test did not finish"
 
 # Init checks the system's packages against the registry during the
-# install (ADR 0077, section 2; #2192).
+# install (ADR 0077, section 2; #2192), and installs the test package, and
+# refuses broken copies of it (#2193).
 grep "packages test:" "$CONSOLE" | tail -1
 if grep -q "packages test: .*: FAIL" "$CONSOLE"; then
     grep "packages test: .*: FAIL" "$CONSOLE"
@@ -288,6 +289,15 @@ wait_for_console "hold_file: restored" 120 \
 grep "hold_file:" "$CONSOLE" | tail -1
 grep -q "hold_file: restored: the replaced file has its contents" "$CONSOLE" \
     || fail "hold_file did not find its replaced file intact after the restore"
+
+# Hold_packages checks the test package that init installed the first
+# time it is restored, and then removes it (#2193).
+wait_for_console "hold_packages: restored" 120 \
+    || fail "hold_packages did not report the restore"
+grep "hold_packages:" "$CONSOLE" | tail -1
+grep -q "hold_packages: restored: the package was still installed" \
+    "$CONSOLE" \
+    || fail "hold_packages did not find the test package installed, and then removed"
 
 # Hold_home holds a user server and a home directory that init replaced
 # with new versions during the install, with a session open, and checks
@@ -1141,6 +1151,10 @@ in_section "^library  *directory " \
     || fail "list //system does not show the library"
 in_section "^packages  *directory " \
     || fail "list //system does not show the packages server's archives"
+if in_section "^rose-core-package-test"; then
+    show_section
+    fail "the test package's archive or library is left after its removal"
+fi
 in_section "^stories  *directory " \
     || fail "list //library does not show stories"
 in_section "^zork1.z3  *ordinary_file " \

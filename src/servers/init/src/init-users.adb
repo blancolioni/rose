@@ -1101,6 +1101,8 @@ package body Init.Users is
       Cap_Sets        : Rose.Capabilities.Capability;
       Exec            : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability;
       Archives        : out Rose.Capabilities.Capability;
       Packages        : out Rose.Capabilities.Capability)
    is
@@ -1127,6 +1129,8 @@ package body Init.Users is
       if Packages_Launch = Rose.Capabilities.Null_Capability
         or else Exec = Rose.Capabilities.Null_Capability
         or else Commands = Rose.Capabilities.Null_Capability
+        or else Kinds = Rose.Capabilities.Null_Capability
+        or else Library = Rose.Capabilities.Null_Capability
       then
          return;
       end if;
@@ -1137,11 +1141,12 @@ package body Init.Users is
       end if;
 
       --  system/packages. Nothing links into it, and nothing holds its
-      --  Control, so it isn't replaced by an update.
+      --  Control, so it isn't replaced by an update. It has the kinds,
+      --  so that the packages server can create its archives as files of
+      --  the zip kind (#2193).
 
       Init.Library.Launch_Directory
-        (Find_Cap, Create_Endpoint, Cap_Sets,
-         Rose.Capabilities.Null_Capability, Directory, Linking);
+        (Find_Cap, Create_Endpoint, Cap_Sets, Kinds, Directory, Linking);
       if Directory = Rose.Capabilities.Null_Capability then
          Rose.System_Calls.Delete_Cap (Bank);
          return;
@@ -1162,9 +1167,10 @@ package body Init.Users is
       --  Its roles' caps, as src/drivers/packages/rose-core-packages.idl
       --  declares them, each named (ADR 0052): Create_Endpoint, and
       --  Cap_Set_Service, for its handover to a new version; its
-      --  arguments Exec, Commands and Archives; and its results System
-      --  and Control. Five caps are more than an invocation carries, so
-      --  they are named first and sent with Send_Caps (#234). Control is
+      --  arguments Exec, Commands, Archives and Library; and its results
+      --  System and Control. Six caps are more than an invocation
+      --  carries, so they are named first and sent with Send_Caps (#234).
+      --  Control is
       --  its Replaceable interface, which an update finds for itself, so
       --  init doesn't keep it.
 
@@ -1179,8 +1185,11 @@ package body Init.Users is
         (Rose.Launch_Manifests.Cap_Entry, "Commands");
       Rose.Launch_Calls.Add_Name
         (Rose.Launch_Manifests.Cap_Entry, "Archives");
+      Rose.Launch_Calls.Add_Name
+        (Rose.Launch_Manifests.Cap_Entry, "Library");
       Rose.System_Calls.Send_Caps
-        (Params, (Create_Endpoint, Cap_Sets, Exec, Commands, Directory));
+        (Params,
+         (Create_Endpoint, Cap_Sets, Exec, Commands, Directory, Library));
       Rose.Launch_Calls.Send_Names (Params);
       Rose.System_Calls.Receive_Words (Params, 1);
       Rose.System_Calls.Receive_Caps (Params, 2);

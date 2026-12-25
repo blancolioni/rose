@@ -88,6 +88,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     $(addprefix rose-core-tests/boot-checks/,$(BOOT_CHECKS)) \
     rose-core-tests/sample.zip \
     rose-core-tests/contract.zip \
+    $(addprefix rose-core-tests/,$(PACKAGE_TESTS)) \
     $(addprefix rose-core-tests/serve/,$(SERVE_TEST_SITE)) \
     $(addprefix language-raven/,$(RAVEN_LIBRARY)) \
     rose-core-tests/raven/test-suite.scm \
@@ -121,6 +122,12 @@ LEANDER_VERSION := $(shell sed -n 's/^version = "\(.*\)"$$/\1/p' \
     src/library/leander/leander/alire.toml)
 LEANDER_PACKAGE=build/packages/$(ARCH)/language-leander-$(LEANDER_VERSION).zip
 PACKAGE_TEST_KEY=build/package-keys/test
+# The packages that init's packages test installs, the first, and refuses,
+# the others (#2193), and the key that the packages server doesn't trust,
+# which signs one of them.
+PACKAGE_TESTS=rose-core-package-test-1.0.0.zip package-test-changed.zip \
+    package-test-other-key.zip package-test-other-target.zip
+PACKAGE_OTHER_KEY=build/package-keys/other
 # Every directory in src/utilities with a Makefile is a utility (#1295).
 # check-install-list makes sure install.list names each one.
 UTILITIES := $(sort $(patsubst src/utilities/%/Makefile,%,\
@@ -633,6 +640,10 @@ $(DRIVERS): %:
 	$(MAKE) -C src/drivers/$@
 	cp src/drivers/$@/$@.driver build/install/drivers/$@.caps
 
+# The packages server trusts the build's test key (#2193), which is made
+# first.
+packages: $(PACKAGE_TEST_KEY).key
+
 # The installed copy is stripped, so that every program fits in exec's
 # storage region; the build directory keeps the one with debug info.
 
@@ -802,6 +813,17 @@ leander-package: leander library $(PACKAGE_TEST_KEY).key
 
 $(PACKAGE_TEST_KEY).key:
 	python3 ./scripts/make-package-key --test $(PACKAGE_TEST_KEY)
+
+# The packages that init's packages test installs and refuses (#2193):
+# Rose.Core.Package_Test, whose command is a copy of echo, and copies of it
+# that are changed, signed by another key, and for the other target.
+$(addprefix $(GENERATED_LIBRARY_DIR)/rose-core-tests/,$(PACKAGE_TESTS)) &: \
+    echo $(PACKAGE_TEST_KEY).key scripts/make-test-packages \
+    scripts/make-package scripts/package-format.py
+	python3 ./scripts/make-test-packages \
+	    $(GENERATED_LIBRARY_DIR)/rose-core-tests \
+	    --command build/install/bin/echo --target $(ARCH) \
+	    --key $(PACKAGE_TEST_KEY).key --other-key $(PACKAGE_OTHER_KEY).key
 
 # The binding of Trellis.Host (ADR 0065, section 2), from the copy of
 # it beside its image. Nobody edits it: a change to the boundary is a

@@ -10,6 +10,7 @@ echo == aragain
 aragain //system/version
 echo == library
 list //system
+list //system/packages
 list //library
 list //library/stories
 echo changed > //library/stories/zork1.z3

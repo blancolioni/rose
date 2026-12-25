@@ -370,6 +370,9 @@ package body Directory_Server is
    overriding procedure Delete_Directory
      (Item : in out Directory_Object;
       Name : String);
+   --  Remove the directory Name. One that this directory launched must be
+   --  empty; one that was linked in can hold anything, since removing it
+   --  only deletes this directory's caps for it (#2193).
 
    overriding procedure Add_Special_File
      (Item : in out Directory_Object;
@@ -1045,7 +1048,9 @@ package body Directory_Server is
         /= Rose.Interfaces.Files.Directory.Directory
       then
          raise Constraint_Error with "delete: not a directory";
-      elsif Child_Count (Entries (Index).all) > 0 then
+      elsif not Entries (Index).Linked
+        and then Child_Count (Entries (Index).all) > 0
+      then
          raise Constraint_Error with "delete: the directory has entries";
       end if;
 

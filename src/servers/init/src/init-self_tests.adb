@@ -1,5 +1,6 @@
 with Interfaces;
 with System;
+with System.Storage_Elements;
 
 with Rose.Cap_Readings;
 with Rose.Invocation;
@@ -18,6 +19,8 @@ with Rose.Interfaces.Time.Zone.Client;
 with Rose.Interfaces.Time.Zones.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Files.File.Client;
+with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Packages.Maintenance.Client;
 with Rose.Interfaces.Processes.Observer.Client;
 with Rose.Interfaces.Processes.Observing.Client;
@@ -1756,23 +1759,41 @@ package body Init.Self_Tests is
    function Packages_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
-      Commands        : Rose.Capabilities.Capability)
+      Commands        : Rose.Capabilities.Capability;
+      Tests           : Rose.Capabilities.Capability)
       return Boolean
    is
       package Layers renames Rose.Interfaces.Packages.Maintenance.Client;
       package Registries renames Rose.Interfaces.Commands.Lookup.Client;
       package Launches renames Rose.Interfaces.Processes.Launch.Client;
+      package Directories renames Rose.Interfaces.Files.Directory.Client;
 
       Most_Names : constant := 1000;
       --  More commands than the registry has: the listing stops here if
       --  the layer never gives an empty name.
 
+      Test_Package : constant String := "Rose.Core.Package_Test";
+      Test_Archive : constant String := "rose-core-package-test-1.0.0.zip";
+      Test_Command : constant String := "package-echo";
+      Hello_Text   : constant String := "hello from a package" & NL;
+      --  The test package, as scripts/make-test-packages makes it.
+
       Passed   : Boolean := True;
       Layer    : Layers.Maintenance_Client;
       Registry : Registries.Lookup_Client;
+      Library  : Directories.Directory_Client;
 
       procedure Check (Name : String; Ok : Boolean);
       --  Report the check Name, and fail the test if it did not hold.
+
+      function Installs (Name : String) return Boolean;
+      --  Whether the layer installs the archive Name, from Tests.
+
+      function Nothing_Installed return Boolean;
+      --  Whether the layer lists no package and has no test command.
+
+      function Reads_Hello return Boolean;
+      --  Whether Library has hello.txt, with Hello_Text in it.
 
       function Same_Names return Boolean;
       --  Whether the layer and the registry give the same name at each
@@ -1822,6 +1843,96 @@ package body Init.Self_Tests is
             return True;
          end;
       end Finds;
+
+      --------------
+      -- Installs --
+      --------------
+
+      function Installs (Name : String) return Boolean is
+         Directory : Directories.Directory_Client;
+         Index     : Natural;
+         Archive   : Rose.Interfaces.Files.File.Client.File_Client;
+         Ok        : Boolean;
+      begin
+         Directories.Open (Directory, Tests);
+         Index := Directories.Find_Entry (Directory, Name);
+         if Directories.Has_Error or else Index = 0 then
+            return False;
+         end if;
+         Archive := Directories.Get_Ordinary_File (Directory, Index);
+         if Directories.Has_Error then
+            return False;
+         end if;
+         Layers.Install (Layer, Archive);
+         Ok := not Layers.Has_Error;
+         Rose.Interfaces.Files.File.Client.Close (Archive);
+
+         --  Tests stays init's, so only the caps for the operations go.
+
+         for Cap of Rose.Capabilities.Capability_Array'
+           (Directories.Get_Find_Entry_Cap (Directory),
+            Directories.Get_Get_Ordinary_File_Cap (Directory))
+         loop
+            if Cap /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Cap);
+            end if;
+         end loop;
+         return Ok;
+      end Installs;
+
+      -----------------------
+      -- Nothing_Installed --
+      -----------------------
+
+      function Nothing_Installed return Boolean is
+         Text : String (1 .. 64);
+         Last : Natural;
+      begin
+         Layers.Installed_At (Layer, 1, Text, Last);
+         return not Layers.Has_Error and then Last = 0
+           and then not Finds (Test_Command);
+      end Nothing_Installed;
+
+      -----------------
+      -- Reads_Hello --
+      -----------------
+
+      function Reads_Hello return Boolean is
+         package Readers renames
+           Rose.Interfaces.Streams.Releasable_Reader.Client;
+         Index  : constant Natural :=
+           Directories.Find_Entry (Library, "hello.txt");
+         File   : Rose.Interfaces.Files.File.Client.File_Client;
+         Reader : Readers.Releasable_Reader_Client;
+         Buffer : System.Storage_Elements.Storage_Array (1 .. 64);
+         Last   : System.Storage_Elements.Storage_Offset;
+         Ok     : Boolean := False;
+      begin
+         if Directories.Has_Error or else Index = 0 then
+            return False;
+         end if;
+         File := Directories.Get_Ordinary_File (Library, Index);
+         if Directories.Has_Error then
+            return False;
+         end if;
+         Reader := Rose.Interfaces.Files.File.Client.Open_Reader (File);
+         if not Rose.Interfaces.Files.File.Client.Has_Error then
+            Readers.Read (Reader, Buffer, Last);
+            if not Readers.Has_Error
+              and then Natural (Last) = Hello_Text'Length
+            then
+               Ok := True;
+               for I in Hello_Text'Range loop
+                  Ok := Ok and then Character'Val
+                    (Buffer (System.Storage_Elements.Storage_Offset
+                       (I - Hello_Text'First + 1))) = Hello_Text (I);
+               end loop;
+            end if;
+            Readers.Close (Reader);
+         end if;
+         Rose.Interfaces.Files.File.Client.Close (File);
+         return Ok;
+      end Reads_Hello;
 
       ----------------
       -- Same_Names --
@@ -1910,6 +2021,53 @@ package body Init.Self_Tests is
 
       Layers.Remove (Layer, "Language.Leander", "1");
       Check ("refuses to remove a package", Layers.Has_Error);
+
+      --  Installs, from the library's rose-core-tests (#2193).
+
+      if Tests = Rose.Capabilities.Null_Capability then
+         Check ("has the test packages", False);
+      else
+         Check ("refuses a changed entry",
+                not Installs ("package-test-changed.zip"));
+         Check ("refuses an untrusted key",
+                not Installs ("package-test-other-key.zip"));
+         Check ("refuses the other target",
+                not Installs ("package-test-other-target.zip"));
+         Check ("still has nothing installed", Nothing_Installed);
+
+         Check ("installs the test package", Installs (Test_Archive));
+         declare
+            Text : String (1 .. 64);
+            Last : Natural;
+         begin
+            Layers.Installed_At (Layer, 1, Text, Last);
+            Check ("lists the test package",
+                   not Layers.Has_Error
+                   and then Text (1 .. Last) = Test_Package & " 1 1.0.0");
+            Layers.Installed_At (Layer, 2, Text, Last);
+            Check ("lists one package",
+                   not Layers.Has_Error and then Last = 0);
+            Layers.Name_At
+              (Layer, Layers.First_Position (Layer, Test_Command),
+               Text, Last);
+            Check ("lists its command",
+                   not Layers.Has_Error
+                   and then Text (1 .. Last) = Test_Command);
+         end;
+         Check ("finds its command", Finds (Test_Command));
+         Check ("finds its qualified command",
+                Finds ("rose.core.package_test." & Test_Command));
+
+         Library := Layers.Library (Layer, Test_Package, "1");
+         if Layers.Has_Error then
+            Check ("gives its library", False);
+         else
+            Check ("gives its library", Reads_Hello);
+            Directories.Close (Library);
+         end if;
+
+         Check ("refuses a second install", not Installs (Test_Archive));
+      end if;
 
       --  The caps that the clients got for their operations. Closing
       --  either would delete the caps that init was given, too.
@@ -3271,6 +3429,66 @@ package body Init.Self_Tests is
         and then Params.Control.Flags (Rose.Invocation.Send_Words)
         and then Params.Data (0) = Completed;
    end Start_Open_Call_Holder;
+
+   --------------------------
+   -- Start_Package_Holder --
+   --------------------------
+
+   function Start_Package_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
+      Archives        : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability)
+      return Boolean
+   is
+      use type Rose.Words.Word;
+      Launch_Cap : constant Rose.Capabilities.Capability :=
+        Init.Calls.Find_In_Map (Find_Cap, "hold_packages");
+      Launcher   : Rose.Interfaces.Processes.Launch.Client.Launch_Client;
+      Endpoint   : Rose.Capabilities.Capability;
+      Params     : aliased Rose.Invocation.Invocation_Record;
+   begin
+      if Launch_Cap = Rose.Capabilities.Null_Capability
+        or else Packages = Rose.Capabilities.Null_Capability
+        or else Archives = Rose.Capabilities.Null_Capability
+        or else Library = Rose.Capabilities.Null_Capability
+      then
+         return False;
+      end if;
+
+      Rose.Interfaces.Processes.Launch.Client.Open (Launcher, Launch_Cap);
+      Endpoint :=
+        Rose.Interfaces.Processes.Launch.Client.Launch_Command
+          (Launcher, Rose.Capabilities.Null_Capability);
+      if Endpoint = Rose.Capabilities.Null_Capability then
+         return False;
+      end if;
+
+      --  Its roles' caps, as src/utilities/hold_packages/
+      --  rose-core-hold_packages.idl declares them: Create_Endpoint and
+      --  Standard_Output, then its arguments, Layer, Archives and
+      --  Library. The command replies once it holds them.
+
+      Rose.System_Calls.Initialize_Send (Params, Endpoint);
+      Rose.Launch_Calls.Start;
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Caps.Create_Endpoint");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Streams.Standard_Output");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Layer");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Archives");
+      Rose.Launch_Calls.Add_Name (Cap_Entry, "Library");
+      Rose.System_Calls.Send_Caps
+        (Params,
+         (Create_Endpoint, Standard_Output, Packages, Archives, Library));
+      Rose.Launch_Calls.Send_Names (Params);
+      Rose.System_Calls.Receive_Words (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      return not Params.Control.Flags (Rose.Invocation.Error)
+        and then Params.Control.Flags (Rose.Invocation.Send_Words)
+        and then Params.Data (0) = Completed;
+   end Start_Package_Holder;
 
    -----------------------
    -- Start_Page_Holder --
