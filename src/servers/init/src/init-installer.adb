@@ -749,4 +749,34 @@ package body Init.Installer is
       end if;
    end Update_Executable;
 
+   -------------------------------
+   -- Update_Executable_In_Bank --
+   -------------------------------
+
+   function Update_Executable_In_Bank
+     (Update_In_Bank_Cap : Rose.Capabilities.Capability;
+      Binary_Stream      : Rose.Capabilities.Capability;
+      Name               : String;
+      Bank               : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Update_In_Bank_Cap);
+      Rose.System_Calls.Send_Cap (Params, Binary_Stream);
+      Add_Text (Params, Name);
+      Rose.System_Calls.Send_Cap (Params, Rose.Capabilities.Null_Capability);
+      Rose.System_Calls.Send_Cap (Params, Bank);
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return Rose.Capabilities.Null_Capability;
+      else
+         return Params.Caps (0);
+      end if;
+   end Update_Executable_In_Bank;
+
 end Init.Installer;

@@ -348,9 +348,6 @@ package body Restore.Installer is
    --  broker, for the Local_Ports_Service role (ADR 0007, section 3;
    --  #1441).
 
-   procedure Send_Media (Media_Cap : Rose.Capabilities.Capability);
-   --  Give init media's root directory (ADR 0078, section 2).
-
    procedure Send_Resolver (Resolver_Cap : Rose.Capabilities.Capability);
    --  Give init dns's Network.Resolver (#300).
    --  Give init the clock's Clock_Admin interface, and its Clock
@@ -384,6 +381,14 @@ package body Restore.Installer is
    procedure Send_Retire_Test
      (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
       Exec_Index : Positive);
+
+   procedure Send_Bank_Test
+     (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Exec_Index : Positive;
+      Step       : Positive);
+   --  Send init replaceable_test's image again, from Directory, for step
+   --  Step, 1 or 2, of its test of exec's Update_In_Bank (#2076). Init
+   --  installs it into a test bank.
    --  Send init replaceable_test's image again, from Directory, for its
    --  test of exec's Retire (#2075). Init installs it under another
    --  name, launches it, and retires it while it runs.
@@ -656,8 +661,6 @@ package body Restore.Installer is
                Matches := Word = "provides_block_devices";
             when Requires_Block_Devices =>
                Matches := Word = "requires_block_devices";
-            when Provides_Media =>
-               Matches := Word = "provides_media";
          end case;
 
          if Matches then
@@ -1503,10 +1506,6 @@ package body Restore.Installer is
                            Send_Resolver (Public);
                         end if;
 
-                        if Flags (Provides_Media) then
-                           Send_Media (Public);
-                        end if;
-
                         if Flags (Provides_Clock) then
                            Send_Clock (Public);
                         end if;
@@ -1579,6 +1578,8 @@ package body Restore.Installer is
                            Send_Forward_Test (Directory, Exec_Index);
                            Send_Copy_Test (Directory);
                            Send_Retire_Test (Directory, Exec_Index);
+                           Send_Bank_Test (Directory, Exec_Index, 1);
+                           Send_Bank_Test (Directory, Exec_Index, 2);
                         end if;
 
                      when Copy =>
@@ -1852,6 +1853,39 @@ package body Restore.Installer is
       Rose.Interfaces.Screens.Terminal.Client.Close (Terminal);
    end Report_Not_Updated;
 
+   --------------------
+   -- Send_Bank_Test --
+   --------------------
+
+   procedure Send_Bank_Test
+     (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Exec_Index : Positive;
+      Step       : Positive)
+   is
+      use Rose.Interfaces.Files.Directory.Client;
+      use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      Binary_Reader : constant Releasable_Reader_Client :=
+        Rose.Interfaces.Files.File.Client.Open_Reader
+          (Get_Ordinary_File (Directory, Exec_Index));
+      Params        : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap
+        (Params,
+         Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
+           (Conversions.To_Reader (Binary_Reader)));
+      Rose.System_Calls.Send_Word
+        (Params, Natural (Entry_Size (Directory, Exec_Index)));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(89));
+      Rose.System_Calls.Send_Word (Params, Step);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      --  Init has installed the program from the reader, and run that
+      --  step, by the time it replies.
+
+      Release (Binary_Reader);
+   end Send_Bank_Test;
+
    -------------------
    -- Send_Cap_Sets --
    -------------------
@@ -1996,26 +2030,6 @@ package body Restore.Installer is
 
       Release (Binary_Reader);
    end Send_Forward_Test;
-
-   ----------------
-   -- Send_Media --
-   ----------------
-
-   procedure Send_Media (Media_Cap : Rose.Capabilities.Capability) is
-      use type Rose.Capabilities.Capability;
-      Params : aliased Rose.Invocation.Invocation_Record;
-   begin
-      if Media_Cap = Rose.Capabilities.Null_Capability then
-         Rose.Console_IO.Put_Line ("restore: no media directory");
-         return;
-      end if;
-
-      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
-      Rose.System_Calls.Send_Cap (Params, Media_Cap);
-      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(0));
-      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(100));
-      Rose.System_Calls.Invoke_Capability (Params);
-   end Send_Media;
 
    ------------------
    -- Send_Network --

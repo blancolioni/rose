@@ -1,4 +1,4 @@
-command Rose.Core.Media : Time.Clock_Service
+command Rose.Core.Media : Time.Clock_Service, Time.Zones_Service
   with Summary     => "Serves the USB sticks' file systems.",
        Description => """
           Media serves the FAT file systems on the USB sticks that are
@@ -8,17 +8,24 @@ command Rose.Core.Media : Time.Clock_Service
           system on it, named by its volume label in lower case, or
           stick-N with the lowest N that is free. A stick with no FAT
           file system is listed too, as stick-N, and every operation on
-          it fails, saying why. The install launches it once, as a
-          persistent process, and init links its root directory into the
-          system directory as media.
+          it fails, saying why. The install saves it, and init launches
+          it once, as a persistent process, after zones, and links its
+          root directory into the system directory as media.
 
           When a stick goes, and after a restore, which makes every stick
           go, the caps given out to the stick's trees fail from then on:
           a stick that comes back is served as a new one. It never
-          writes to a stick, nor releases its block array. Its times are
-          the clock's, which its Clock_Service role gives it: the root's
-          are when media started and when a stick last came or went, and
-          each stick's root's are when the stick came.
+          writes to a stick, nor releases its block array. Its own times
+          are the clock's, which its Clock_Service role gives it: the
+          root's are when media started and when a stick last came or
+          went, and each stick's root's are when the stick came.
+
+          FAT stores a file's times as the local time of whoever wrote
+          the stick, with no zone. Media reads them in the system's zone,
+          which it asks zones for, through its Zones_Service role, each
+          time that a stick comes, so a change to the system's zone holds
+          from the next stick. Without zones, the times are read as UTC
+          (ADR 0079, section 7).
 
           Its install caps are in fixed slots (src/drivers/media/src/
           media.ads): the caps of media.driver, then the console and

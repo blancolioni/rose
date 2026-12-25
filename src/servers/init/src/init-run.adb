@@ -87,6 +87,12 @@ package body Init.Run is
    --  rights broker, and the Writable_Directory of its archives, which it
    --  links into the system directory, and then deletes (ADR 0077,
    --  section 2; #2192).
+   Exec_Update_In_Bank_Cap : Rose.Capabilities.Capability :=
+                               Rose.Capabilities.Null_Capability;
+   Bank_Test_Failed        : Boolean := False;
+   --  Exec's Update_In_Bank, for the test of installing a program into
+   --  a bank, and whether a step of that test failed (#2076). Here for
+   --  the same reason.
    Http_Cap         : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  http's Network.HTTP, for the HTTP_Service role (#1382), or null.
@@ -120,6 +126,45 @@ package body Init.Run is
    --  took the console's lock, and set Lock_Control (ADR 0018, #507).
    --  System is the system directory, whose library the lock binds
    --  login's library roles from (ADR 0067).
+
+   procedure Exec_Bank_Step
+     (Binary_Stream   : Rose.Capabilities.Capability;
+      Binary_Length   : Rose.Words.Word;
+      Step            : Rose.Words.Word;
+      Standard_Output : Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Step Step, 1 or 2, of the test of exec's Update_In_Bank (#2076),
+   --  with replaceable_test's image from restore-install's message 89.
+   --  Not in Run_Init, whose frame is at init's -Wstack-usage limit
+   --  under GCC 15: the call and its strings would take it over (#2204).
+
+   --------------------
+   -- Exec_Bank_Step --
+   --------------------
+
+   procedure Exec_Bank_Step
+     (Binary_Stream   : Rose.Capabilities.Capability;
+      Binary_Length   : Rose.Words.Word;
+      Step            : Rose.Words.Word;
+      Standard_Output : Rose.Capabilities.Capability)
+   is
+      use type Rose.Words.Word;
+   begin
+      if Init.Self_Tests.Exec_Bank_Test
+        (Update_In_Bank_Cap => Exec_Update_In_Bank_Cap,
+         Binary_Stream      => Binary_Stream,
+         Binary_Length      => Binary_Length,
+         Step               => Step,
+         Standard_Output    => Standard_Output)
+      then
+         if Step = 2 and then not Bank_Test_Failed then
+            Init.Calls.Send_String
+              (Standard_Output, "init: exec bank test: PASS" & NL);
+         end if;
+      else
+         Bank_Test_Failed := True;
+      end if;
+   end Exec_Bank_Step;
 
    procedure Run_Init (Install : Boolean) is
       use Rose.Capabilities, Rose.Words;
@@ -189,8 +234,8 @@ package body Init.Run is
       --  dns's Network.Resolver, from the installer (#300).
       Media_Cap                : Rose.Capabilities.Capability :=
                                    Null_Capability;
-      --  media's root directory, from the installer, which the system
-      --  directory links as media (ADR 0078, section 2).
+      --  media's root directory, from Init.Users.Start_Media, which the
+      --  system directory links as media (ADR 0078, section 2).
       Clock_Admin_Cap          : Rose.Capabilities.Capability :=
                                    Null_Capability;
       --  The clock's Clock_Admin interface, which init gives to the rights
@@ -867,6 +912,9 @@ package body Init.Run is
                        Caps (Rose.Interfaces.Processes.Exec.Update_Index + 1);
                      Exec_Retire_Cap :=
                        Caps (Rose.Interfaces.Processes.Exec.Retire_Index + 1);
+                     Exec_Update_In_Bank_Cap :=
+                       Caps (Rose.Interfaces.Processes.Exec
+                             .Update_In_Bank_Index + 1);
                   end if;
                end;
 
@@ -1001,6 +1049,17 @@ package body Init.Run is
                     (Console_Stream_Cap,
                      "init: exec retire test: PASS" & NL);
                end if;
+            elsif Params.Data (1) = 89 then
+
+               --  Replaceable_test's image again, for step Data (2), 1
+               --  or 2, of the test of exec's Update_In_Bank (#2076).
+               --  Restore-install releases the reader once this replies.
+
+               Exec_Bank_Step
+                 (Binary_Stream   => Params.Caps (0),
+                  Binary_Length   => Params.Data (0),
+                  Step            => Params.Data (2),
+                  Standard_Output => Console_Stream_Cap);
             elsif Params.Data (1) = 93 then
 
                --  Step Data (2), from 1 to 5, of the test of exec's
@@ -1082,13 +1141,6 @@ package body Init.Run is
                --  dns is running. Cap 0 is its Resolver (#300).
 
                Network_Resolver_Cap := Params.Caps (0);
-            elsif Params.Data (1) = 100 then
-
-               --  media is running. Cap 0 is its root directory (ADR
-               --  0078, section 2). 90, which it had first, is the retire
-               --  test's (#2198).
-
-               Media_Cap := Params.Caps (0);
             elsif Params.Data (1) = 97 then
 
                --  The clock is running. Its Clock_Admin interface is cap
@@ -1388,6 +1440,20 @@ package body Init.Run is
       if Zones_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start zones" & NL);
+      end if;
+
+      --  The USB sticks' file systems (ADR 0078), after zones, which
+      --  gives it the system's zone, in which it reads the sticks' times
+      --  (ADR 0079, section 7; #2160).
+
+      Init.Users.Start_Media
+        (Find_Cap => Find_Cap,
+         Clock    => Clock_Cap,
+         Zones    => Zones_Cap,
+         Root     => Media_Cap);
+      if Media_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console_Stream_Cap, "init: unable to start media" & NL);
       end if;
 
       --  The packages server (ADR 0077, section 2), before the self

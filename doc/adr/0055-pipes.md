@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-02
+- **Amended by:** #1969, where the runners and the text adapters are tasks in petal (sections 2 and 3); #2054, where petal serves the pipes (section 1)
 - **Related:** #341 (this decision), #1343 (views in a pipeline), #1066 (several processes in one kernel process), #1216 (typed roles), #1217 (the text adapter), [ADR 0002](0002-typed-commands-and-directory-caps.md) (typed commands), [ADR 0006](0006-signals.md) (signals), [ADR 0010](0010-resources.md) (resources), [ADR 0011](0011-end-of-file-at-the-console.md) (end of file), [ADR 0013](0013-typed-streams.md) (typed streams), [ADR 0015](0015-process-ownership.md) (process ownership), [ADR 0026](0026-commands-commit-their-own-versions.md) (commands commit their own versions), [ADR 0049](0049-text-renderings.md) (text renderings)
 
 ## Context
@@ -31,6 +32,8 @@ end Rose.Core.Pipe;
 - **Releasing `Input` ends the stream** (ADR 0010). Once the reader has had everything, each `Read` returns nothing, which is end of file (ADR 0011). Unlike the console's end of file, it stays: every later `Read` returns nothing too.
 - **Releasing `Output` closes the pipe.** A waiting `Write` fails with `Closed`, and every later one fails, since the writer is gone, so a producer whose consumer has stopped reading stops too, and doesn't wait for ever.
 - **Petal launches each pipe in a sub-bank of its own,** and destroys the bank when the pipeline ends. Anything left in it goes with the bank.
+
+Amended by #2054: petal serves its pipelines' pipes itself, with the same buffer and the same behaviour (`Rose.Pipe_Buffers`, which `pipe` uses too), so a pipe costs no process. Petal's server task answers both ends, and never waits: a read or a write that can't go on is deferred. Commands use a pipe through its caps, but petal's own tasks, its runners and adapters, don't: a call to one of petal's own endpoints is never taken, so they write to a pipe and end its input by calls in petal. A pipe lasts as long as its line, or its background job, and petal has 16. The `pipe` command stays, for a program that wants a pipe of its own, such as the self tests.
 
 ### 2. A runner holds each call that petal can't
 
@@ -66,7 +69,7 @@ Petal gives a runner the command's endpoint, and the launch call exactly as peta
 ## Consequences
 
 - **Pipelines work with every command,** text and typed, with no change to commands or to idle.
-- **A pipeline costs processes:** each stage, plus a pipe for each `|`. A pipeline of n commands uses 2n − 1. The runners and the adapters were processes too until #1969, when a records-to-text join also cost a `render`, up to 3n − 2 in all. Petal has 4 adapters, for the joins and a table at the console. The process limit is 80, so pipelines are a few stages long until #1066.
+- **A pipeline costs a process for each stage:** a pipeline of n commands uses n. The runners and the adapters were processes until #1969, when a records-to-text join also cost a `render`, up to 3n − 2 in all, and the pipes were until #2054, which left 2n − 1. Petal has 4 adapters, for the joins and a table at the console, and 16 pipes. The process limit is 80, so pipelines are a few stages long until #1066.
 - **Each write through a pipe is copied twice,** into the pipe and out of it.
 - **The first stage reads the console,** so `cat | sort` works interactively, and Ctrl-D ends `cat`'s input as usual (ADR 0011).
 - **A stage that never ends,** whose consumer never stops reading, holds the prompt, as a single command does. Ending a job from the console is separate work.
