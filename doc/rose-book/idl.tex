@@ -485,7 +485,11 @@ Phase 1 needs only tagged types and the secondary stack.
 Objects are \code{limited}, so copying one cannot duplicate a capability, and closing one is explicit.
 \item \textbf{Errors are exceptions.}
 A failed call raises \code{Rose.Interfaces.Objects.Invocation\_Error}, where the kernel target sets \code{Has\_Error}.
-A method that raises an exception in the server fails its call this way: the generated server replies with the error \code{Rose.Invocation.Exception\_Raised} instead of the results, with no name or message for the exception, and the client raises \code{Invocation\_Error}.
+A method that raises an exception in the server fails its call this way: the generated server replies with the error \code{Rose.Invocation.Exception\_Raised} instead of the results, and the client raises \code{Invocation\_Error}.
+The reply carries the exception's message as the call's reason, but not its name (\issue{2184}).
+\code{Rose.System\_Calls.Reasons.Send\_Reason} puts its bytes in the reply's data words, the low byte of each word first, padded with NULs and cut to what eight words hold: 32 bytes on i686 and 64 on x86\_64.
+The client's exception message is the operation's name, then a colon and the reason if there is one, as in \code{Files.Directory.Entry\_Count: the stick has gone}, and a command that ends with it reports that message as its failure, which petal prints.
+The kernel's own errors use the data words for other things, so only an \code{Exception\_Raised} reply is read for a reason.
 An operation can then fail by raising on both sides of the call.
 A call that an \code{Interrupt} cancels or refuses, in a program that handles \code{Interrupt}, raises \code{Rose.Interfaces.Objects.Interrupted} instead (Section~\ref{named-signals}), so that a handler for \code{Invocation\_Error} does not swallow Ctrl-C.
 \end{itemize}
