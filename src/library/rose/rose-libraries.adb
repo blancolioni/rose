@@ -1,4 +1,4 @@
-with Rose.Invocation;
+with Rose.Objects;
 with Rose.System_Calls;
 
 with Rose.Interfaces.Files.Directory.Client;
@@ -51,9 +51,10 @@ package body Rose.Libraries is
 
    function Operation_Cap
      (Interface_Cap : Rose.Capabilities.Capability;
-      Index         : Natural)
+      Id            : Rose.Objects.Endpoint_Id)
       return Rose.Capabilities.Capability;
-   --  The cap for one operation of the object Interface_Cap names.
+   --  The cap for the operation Id of the object Interface_Cap names,
+   --  bound by its endpoint id; Invocation_Error if it has none.
 
    -----------------------
    -- Library_Directory --
@@ -109,9 +110,10 @@ package body Rose.Libraries is
       Entry_File_Kind : Rose.Capabilities.Capability := Null_Cap;
       Get_Directory   : Rose.Capabilities.Capability := Null_Cap;
    begin
-      Find_Entry := Operation_Cap (System, Fixed.Find_Entry_Index);
-      Entry_File_Kind := Operation_Cap (System, Fixed.Entry_File_Kind_Index);
-      Get_Directory := Operation_Cap (System, Fixed.Get_Directory_Index);
+      Find_Entry := Operation_Cap (System, Fixed.Find_Entry_Endpoint);
+      Entry_File_Kind :=
+        Operation_Cap (System, Fixed.Entry_File_Kind_Endpoint);
+      Get_Directory := Operation_Cap (System, Fixed.Get_Directory_Endpoint);
       Fixed_Clients.Open_Cap_Set
         (Client              => Client,
          Entry_Count         => Null_Cap,
@@ -145,21 +147,16 @@ package body Rose.Libraries is
 
    function Operation_Cap
      (Interface_Cap : Rose.Capabilities.Capability;
-      Index         : Natural)
+      Id            : Rose.Objects.Endpoint_Id)
       return Rose.Capabilities.Capability
    is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      Cap : constant Rose.Capabilities.Capability :=
+        Rose.System_Calls.Bound_Cap (Interface_Cap, Id);
    begin
-      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
-      Rose.System_Calls.Send_Word (Params, Natural (0));
-      Rose.System_Calls.Send_Word (Params, Index);
-      Rose.System_Calls.Send_Word (Params, Natural (1));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if Params.Control.Flags (Rose.Invocation.Error) then
+      if Cap = Rose.Capabilities.Null_Capability then
          raise Invocation_Error with "Rose.Libraries: operation cap";
       end if;
-      return Rose.Invocation.Sent_Cap (Params, 0);
+      return Cap;
    end Operation_Cap;
 
    -----------------------

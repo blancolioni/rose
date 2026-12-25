@@ -29,15 +29,6 @@ package body Rose.System_Calls is
      (Params : in out Rose.Invocation.Invocation_Record;
       Value  : Rose.Words.Word);
 
-   procedure Get_Page
-     (Interface_Cap : Rose.Capabilities.Capability;
-      First         : Natural;
-      Caps          : out Rose.Capabilities.Capability_Array);
-   --  Ask the interface whose cap is Interface_Cap for the caps of the
-   --  Caps'Length subprograms from the one whose index is First, which
-   --  must fit in one invocation, and put them in Caps; null caps for
-   --  those that do not arrive.
-
    function Create_Endpoint_Capability return Rose.Capabilities.Capability
    is (Local_Cap (Create_Endpoint));
 
@@ -66,6 +57,29 @@ package body Rose.System_Calls is
    --  Fail the invocation in Params, which already holds as many words
    --  as an invocation carries: the next one would wrap around and
    --  replace the first (#985).
+
+   ------------------
+   -- Ancestor_Cap --
+   ------------------
+
+   function Ancestor_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Ancestor      : Rose.Objects.Endpoint_Id)
+      return Rose.Capabilities.Capability
+   is
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Initialize_Send (Params, Interface_Cap);
+      Send_Endpoint (Params, Ancestor);
+      Receive_Caps (Params, 1);
+      Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error)
+        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
+      then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Params.Caps (0);
+   end Ancestor_Cap;
 
    ----------
    -- Bind --
@@ -112,6 +126,55 @@ package body Rose.System_Calls is
               Rose.Invocation.Capability_Index (I - Caps'First));
       end loop;
    end Bind;
+
+   ---------------
+   -- Bind_Caps --
+   ---------------
+
+   procedure Bind_Caps
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Ids           : Endpoint_Id_Array;
+      Caps          : out Rose.Capabilities.Capability_Array)
+   is
+      use type Rose.Invocation.Invocation_Error;
+      Count : constant Natural := Natural'Min (Ids'Length, Caps'Length);
+      First : Natural := 0;
+      Error : Rose.Invocation.Invocation_Error := Rose.Invocation.OK;
+   begin
+      Caps := (others => Rose.Capabilities.Null_Capability);
+      while First < Count loop
+         declare
+            Last : constant Natural :=
+                     Natural'Min (Count, First + Rose.Invocation.Max_Bind_Ids)
+                     - 1;
+         begin
+            Bind (Interface_Cap,
+                  Ids (Ids'First + First .. Ids'First + Last),
+                  Caps (Caps'First + First .. Caps'First + Last),
+                  Error);
+            if Error /= Rose.Invocation.OK then
+               Caps := (others => Rose.Capabilities.Null_Capability);
+               return;
+            end if;
+            First := Last + 1;
+         end;
+      end loop;
+   end Bind_Caps;
+
+   ---------------
+   -- Bound_Cap --
+   ---------------
+
+   function Bound_Cap
+     (Interface_Cap : Rose.Capabilities.Capability;
+      Id            : Rose.Objects.Endpoint_Id)
+      return Rose.Capabilities.Capability
+   is
+      Caps : Rose.Capabilities.Capability_Array (1 .. 1);
+   begin
+      Bind_Caps (Interface_Cap, (1 => Id), Caps);
+      return Caps (1);
+   end Bound_Cap;
 
    --------------------
    -- Buffer_Address --
@@ -450,76 +513,6 @@ package body Rose.System_Calls is
          return -Standard.Interfaces.Integer_64 (-Word - 1) - 1;
       end if;
    end Get_Integer_64;
-
-   -----------------------
-   -- Get_Interface_Cap --
-   -----------------------
-
-   function Get_Interface_Cap
-     (Interface_Cap : Rose.Capabilities.Capability;
-      Index         : Natural)
-      return Rose.Capabilities.Capability
-   is
-      Caps : Rose.Capabilities.Capability_Array (1 .. 1);
-   begin
-      Get_Page (Interface_Cap, Index, Caps);
-      return Caps (1);
-   end Get_Interface_Cap;
-
-   ------------------------
-   -- Get_Interface_Caps --
-   ------------------------
-
-   procedure Get_Interface_Caps
-     (Interface_Cap : Rose.Capabilities.Capability;
-      Caps          : out Rose.Capabilities.Capability_Array)
-   is
-      First : Natural := 0;
-   begin
-      Caps := (others => Rose.Capabilities.Null_Capability);
-      while First < Caps'Length loop
-         declare
-            Count : constant Natural :=
-                      Natural'Min (Rose.Invocation.Max_Capabilities,
-                                   Caps'Length - First);
-         begin
-            Get_Page
-              (Interface_Cap, First,
-               Caps (Caps'First + First .. Caps'First + First + Count - 1));
-            First := First + Count;
-         end;
-      end loop;
-   end Get_Interface_Caps;
-
-   --------------
-   -- Get_Page --
-   --------------
-
-   procedure Get_Page
-     (Interface_Cap : Rose.Capabilities.Capability;
-      First         : Natural;
-      Caps          : out Rose.Capabilities.Capability_Array)
-   is
-      use Rose.Invocation;
-      Params : aliased Invocation_Record;
-   begin
-      Caps := (others => Rose.Capabilities.Null_Capability);
-      Initialize_Send (Params, Interface_Cap);
-      Send_Word (Params, Natural'(0));
-      Send_Word (Params, First);
-      Send_Word (Params, Natural'(Caps'Length));
-      Receive_Caps (Params, Caps'Length);
-      Invoke_Capability (Params);
-
-      if Params.Control.Flags (Error) then
-         return;
-      end if;
-
-      for I in 0 .. Natural'Min (Caps'Length, Sent_Cap_Count (Params)) - 1
-      loop
-         Caps (Caps'First + I) := Params.Caps (Capability_Index (I));
-      end loop;
-   end Get_Page;
 
    -----------------
    -- Get_Word_32 --

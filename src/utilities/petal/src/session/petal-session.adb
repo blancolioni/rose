@@ -560,13 +560,13 @@ package body Petal.Session is
 
    procedure Open_Kinded
      (Directory : Directory_Access;
-      Method    : Natural;
+      Method    : Rose.Objects.Endpoint_Id;
       Client    : out Kinded_Clients.Kinded_Writable_Directory_Client;
       Opened    : out Boolean);
    --  A client of Directory as a Kinded_Writable_Directory (ADR 0047)
-   --  that has only the cap of the subprogram whose index constant is
-   --  Method, Entry_Kind_Index or Create_File_Of_Kind_Index, which petal
-   --  asks Directory's writable interface for. Petal holds a
+   --  that has only the cap of the subprogram whose endpoint id is
+   --  Method, Entry_Kind_Endpoint or Create_File_Of_Kind_Endpoint, which
+   --  petal binds from Directory's writable interface. Petal holds a
    --  Writable_Directory client, and a client opened on its interface
    --  cap would delete that cap when it was closed. Opened is False, and
    --  Client isn't opened, if Directory is fixed or doesn't send the cap.
@@ -966,7 +966,7 @@ package body Petal.Session is
       Opened : Boolean;
    begin
       Open_Kinded
-        (Directory, Kinded_Directory.Create_File_Of_Kind_Index,
+        (Directory, Kinded_Directory.Create_File_Of_Kind_Endpoint,
          Kinded, Opened);
       if not Opened then
          raise Invocation_Error;
@@ -1856,7 +1856,7 @@ package body Petal.Session is
       Result : Boolean := False;
    begin
       Open_Kinded
-        (Directory, Kinded_Directory.Entry_Kind_Index, Kinded, Opened);
+        (Directory, Kinded_Directory.Entry_Kind_Endpoint, Kinded, Opened);
       if Opened then
          begin
             Result := Kinded.Entry_Kind (Index)
@@ -2234,7 +2234,7 @@ package body Petal.Session is
 
    procedure Open_Kinded
      (Directory : Directory_Access;
-      Method    : Natural;
+      Method    : Rose.Objects.Endpoint_Id;
       Client    : out Kinded_Clients.Kinded_Writable_Directory_Client;
       Opened    : out Boolean)
    is
@@ -2242,13 +2242,14 @@ package body Petal.Session is
         Rose.Capabilities.Null_Capability;
       Cap    : Rose.Capabilities.Capability := No_Cap;
 
-      function Only (Index : Natural) return Rose.Capabilities.Capability
-      is (if Index = Method then Cap else No_Cap);
+      function Only (Id : Rose.Objects.Endpoint_Id)
+        return Rose.Capabilities.Capability
+      is (if Id = Method then Cap else No_Cap);
 
    begin
       Opened := False;
       if Directory.Mode = Writable_Mode then
-         Cap := Rose.System_Calls.Get_Interface_Cap
+         Cap := Rose.System_Calls.Bound_Cap
            (Directory.Writable_Client.Get_Interface_Cap, Method);
       end if;
       if Cap = No_Cap then
@@ -2283,9 +2284,9 @@ package body Petal.Session is
          Delete_Directory       => No_Cap,
          Add_Special_File       => No_Cap,
          Entry_Kind             =>
-           Only (Kinded_Directory.Entry_Kind_Index),
+           Only (Kinded_Directory.Entry_Kind_Endpoint),
          Create_File_Of_Kind    =>
-           Only (Kinded_Directory.Create_File_Of_Kind_Index));
+           Only (Kinded_Directory.Create_File_Of_Kind_Endpoint));
       Opened := True;
    end Open_Kinded;
 
@@ -3149,12 +3150,12 @@ package body Petal.Session is
       end if;
 
       --  A directory gives Kinded_Directory as its Directory interface,
-      --  whose cap the client keeps. Petal asks it for the cap of
-      --  Entry_Kind alone, which closing the client deletes.
+      --  whose cap the client keeps. Petal binds the cap of Entry_Kind
+      --  alone, which closing the client deletes.
 
-      Cap := Rose.System_Calls.Get_Interface_Cap
+      Cap := Rose.System_Calls.Bound_Cap
         (Grant_Of (Directory, Read_Only_View),
-         Rose.Interfaces.Files.Kinded_Directory.Entry_Kind_Index);
+         Rose.Interfaces.Files.Kinded_Directory.Entry_Kind_Endpoint);
       if Cap = No_Cap then
          return 0;
       end if;

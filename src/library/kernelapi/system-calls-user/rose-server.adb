@@ -598,10 +598,10 @@ package body Rose.Server is
    begin
       declare
          Publish_Cap : constant Rose.Capabilities.Capability :=
-                         Rose.System_Calls.Get_Interface_Cap
+                         Rose.System_Calls.Bound_Cap
                            (Rose.Capabilities.Standard.Process_Interface_Cap,
                             Rose.Interfaces.Processes.Process
-                              .Publish_Interface_Index);
+                              .Publish_Interface_Endpoint);
       begin
          Rose.System_Calls.Initialize_Send (Params, Publish_Cap);
          Rose.System_Calls.Send_Cap (Params, Interface_Cap);
