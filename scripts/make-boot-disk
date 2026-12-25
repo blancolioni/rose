@@ -26,8 +26,8 @@ set -e
 
 . ./scripts/build-env.sh
 
-OUT=build/${ARCH:-i686}/install/boot
-TMP=images/${ARCH:-i686}/tmp
+OUT=build/${ARCH:-x86_64}/install/boot
+TMP=images/${ARCH:-x86_64}/tmp
 
 BIOS_BOOT_START=2048
 BIOS_BOOT_BLOCKS=2048
