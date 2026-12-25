@@ -2,7 +2,7 @@
 
 - **Status:** Accepted. Implemented in #1160; see [Implementation](#implementation) for where it differs from the text below.
 - **Date:** 2026-11-09
-- **Amended by:** #1336, where `mem` serves faults while it writes a checkpoint (sections 7 and 9)
+- **Amended by:** #1336, where `mem` serves faults while it writes a checkpoint (sections 7 and 9); #2055, where the reserve grows to 512 frames (section 6)
 - **Related:** #795 (this decision), #807 (its duplicate), #543 and #714 (replies held during a checkpoint), #314 (buffers of calls in progress), [ADR 0005](0005-persistent-console.md) (device pages), [ADR 0007](0007-networking.md) (networking), [ADR 0008](0008-install-boot-and-pager-path.md) (the pager path), [ADR 0025](0025-shared-regions.md) (shared regions), [ADR 0028](0028-paging-to-the-log.md) (paging to the log, which this amends)
 
 ## Context
@@ -102,6 +102,8 @@ The kernel copies into frames that `mem` gives it beforehand, and never allocate
 
 So a checkpoint under heavy writing is no worse than today, and the usual case doesn't stop anything.
 
+Amended by #2055. **The reserve is 512 frames, 2 MiB** (`Rose.Limits.Checkpoint_Copy_Frames`). 64 frames weren't enough for the first checkpoint after a restore: `test-screen`'s traces showed them gone about 100 ms into it, while the screen driver, `surface-console` and the processes they wake wrote their stacks, buffers and reply pages for the first time since the restore. The screen driver then waited for the end of the checkpoint, 1.5 to 2.2 s, with `ps2` and `input` waiting in calls to it, and QEMU's PS/2 queue, 16 bytes, dropped keys. 2 MiB is about 3% of the 64 MiB that Rose needs (`Rose.Limits.Min_Memory_MB`). `mem` still gives it once, at start-up, and the kernel's table of copies grows to 512 entries of two words.
+
 ### 7. What still waits
 
 - **A fault that needs `mem`**: a page that isn't mapped, or one that ADR 0028 has paged out, waits until `mem` has finished its step.
@@ -155,7 +157,7 @@ Under ADR 0028, the pages of a driver that must keep up must still not be paged 
   - 4 KiB for each saved page, into `mem`'s buffer.
 
   Both are bounded by the pages a checkpoint saves.
-- **Physical memory for the reserve** is taken from `mem`: 256 KiB to start with.
+- **Physical memory for the reserve** is taken from `mem`: 256 KiB to start with, 2 MiB since #2055.
 - **The kernel gains a table of copies and a table of written pages,** both bounded, and both empty outside a checkpoint.
 - **Replies are no longer held,** which removes a special case from the kernel's reply path (#543, #714).
 - **The book's *Persistence* chapter changes:** *Checkpoint Mode* and *The Sequence* describe copying instead of waiting.
@@ -180,7 +182,7 @@ Under ADR 0028, the pages of a driver that must keep up must still not be paged 
 
 Built in #1160 (`Rose.Kernel.Checkpoint_Copies`, `Mem.Checkpoints`). It differs from the decision above in these ways:
 
-- **The reserve stays in the kernel** (section 6). Every copy goes back to the reserve when `mem` saves its page, or at `End_Page_Copies`, so no frame is lost. `mem` gives the kernel `Rose.Limits.Checkpoint_Copy_Frames` frames once, at start-up, and doesn't refill it. `End_Page_Copies` returns only the written pages.
+- **The reserve stays in the kernel** (section 6). Every copy goes back to the reserve when `mem` saves its page, or at `End_Page_Copies`, so no frame is lost. `mem` gives the kernel `Rose.Limits.Checkpoint_Copy_Frames` frames once, at start-up, and doesn't refill it: 64 until #2055, and 512 since. `End_Page_Copies` returns only the written pages.
 - **Which frames are copied** (sections 1 and 2). The kernel keeps two bits for each frame during a checkpoint:
   - _changed_, set by `Disable_Page_Writes` for the frame of each page it makes checkpoint-read-only;
   - _marked_, set when `mem` saves the frame (`Copy_Saved_Page`), or fills it with new contents (`Load_Page` with a fill flag, bit 27 of its page word).

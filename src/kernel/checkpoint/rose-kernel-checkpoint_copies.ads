@@ -1,5 +1,6 @@
 with System;
 
+with Rose.Limits;
 with Rose.Objects;
 
 package Rose.Kernel.Checkpoint_Copies is
@@ -21,8 +22,9 @@ package Rose.Kernel.Checkpoint_Copies is
    --  no copy, but a frame of a shared segment can be clean in one
    --  process and changed in another.
 
-   Max_Reserve : constant := 256;
-   --  The most frames the reserve holds.
+   Max_Reserve : constant := Rose.Limits.Checkpoint_Copy_Frames;
+   --  The most frames the reserve holds: as many as the memory server
+   --  gives (#2055).
 
    function Copying return Boolean;
    --  A checkpoint has started, and the memory server hasn't yet ended
