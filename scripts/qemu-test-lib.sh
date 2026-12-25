@@ -460,8 +460,9 @@ answered=
 answer_install () {
     # answer_install SCREEN: answer the install's questions (#456), each
     # once, when it is on the last line of SCREEN, a file of the screen's
-    # text: the first user's name and password, the password again, and
-    # the enter that reboots the machine.
+    # text: the first user's name and password, the password again, the
+    # time zone, which is left as UTC, so that the tests' times are the
+    # same as before (#2161), and the enter that reboots the machine.
     # A line of only "?" is the cursor, which fb-text.py can't read, on
     # the line after the question. The kernel's "checkpoint: kernel
     # tables now have N pages" can come after the last question, and is
@@ -481,7 +482,11 @@ answer_install () {
             type_text "$first_password
 "
             answered=again ;;
-        again:*"Press enter to reboot."*)
+        again:*"Time zone [UTC]:"*)
+            type_text "
+"
+            answered=zone ;;
+        again:*"Press enter to reboot."*|zone:*"Press enter to reboot."*)
             type_text "
 "
             answered=reboot ;;

@@ -6,12 +6,15 @@ with Rose.Replacement;
 package Packages_Server is
 
    --  The server of Rose.Core.Packages: the packages installed for
-   --  everyone, served as Packages.Maintenance (ADR 0077, section 2). A
-   --  lookup finds a command in the base system's registry first, then
-   --  in the system's packages, so that no package hides a base command.
-   --  Until installing is done (#2193), the table is empty. A new version
-   --  of the program can take over from a running one (ADR 0032), with
-   --  the table.
+   --  everyone, served as Packages.Maintenance (ADR 0077, sections 2, 5
+   --  and 6; #2192, #2193). A lookup finds a command in the base system's
+   --  registry first, then in the system's packages, so that no package
+   --  hides a base command. Install verifies a package's archive, a copy
+   --  of which it keeps as a file of the zip kind in its archives
+   --  directory, installs its commands in exec, adds it to the table, and
+   --  links its library tree into the library. Remove takes it out again.
+   --  A new version of the program can take over from a running one (ADR
+   --  0032), with the table.
 
    procedure Write_State
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
@@ -29,13 +32,15 @@ package Packages_Server is
       Exec            : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Archives        : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
    --  Keep Exec, exec's Processes.Exec, Commands, the registry's
-   --  Commands.Lookup, and Archives, the Writable_Directory of
-   --  system/packages, and attach the system's Packages.Maintenance, with
-   --  the identifier that the state had, if this version took over.
-   --  Return its cap, System, and the Replaceable cap, Control.
+   --  Commands.Lookup, Archives, the Kinded_Writable_Directory of
+   --  system/packages, and Library, the library's Linking_Directory, and
+   --  attach the system's Packages.Maintenance, with the identifier that
+   --  the state had, if this version took over, and Restorable. Return
+   --  the Maintenance cap, System, and the Replaceable cap, Control.
    --  Cap_Set_Service is the cap set server's Constructor, for the
    --  handover.
 

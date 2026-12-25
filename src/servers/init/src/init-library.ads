@@ -63,6 +63,19 @@ package Init.Library is
    --  no file has been copied, or null, which Console says, if it can't be
    --  launched.
 
+   function Library_Linking
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  A new cap on the library's Linking_Directory, narrowed from the
+   --  Protecting_Directory that init keeps, for the packages server,
+   --  which links each package's library into it (ADR 0077, section 2;
+   --  #2193). It can't make a file read-only, but it can delete any entry
+   --  of the library. The library is launched now, as Library_Directory
+   --  does, if it isn't yet. Null if it can't be launched or narrowed.
+
    Display_Settings_Path : constant String := "display/settings";
    --  The display's default settings in the library (ADR 0051, section
    --  4).
@@ -86,6 +99,19 @@ package Init.Library is
    --  library is read-only all the way down to whoever gets the cap (ADR
    --  0050, section 3), as the Directory interface has no way to change
    --  it.
+
+   function Writable_Package_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String)
+      return Rose.Capabilities.Capability;
+   --  The Writable_Directory of the library's directory Path, which is
+   --  launched, empty, with the directories above it, if it isn't there,
+   --  or the null cap if it can't be. The cap stays init's: a caller
+   --  sends it and doesn't delete it. Init gives zones rose-core/settings
+   --  this way, for the system's zone (ADR 0079, section 8; #2161), and
+   --  nothing else that it launches gets a writable library directory.
 
    procedure Give_System_Directory
      (Surface_Console : Rose.Capabilities.Capability;

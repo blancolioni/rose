@@ -175,7 +175,8 @@ package Init.Self_Tests is
 
    function Zones_Test
      (Standard_Output : Rose.Capabilities.Capability;
-      Zones           : Rose.Capabilities.Capability)
+      Zones           : Rose.Capabilities.Capability;
+      Admin           : Rose.Capabilities.Capability)
       return Boolean;
    --  Ask Zones, zones's Time.Zones (ADR 0079, section 4; #2156), for
    --  Europe/Amsterdam, and check its name, its offset and abbreviation in
@@ -183,8 +184,12 @@ package Init.Self_Tests is
    --  of daylight saving. Check that a name that isn't a zone, a name in
    --  the wrong case, a directory and the archive's version file are
    --  refused, and that System_Zone is UTC, since a test install has no
-   --  setting. It reports each check on Standard_Output, and is True if
-   --  they all passed.
+   --  setting. Check that the list of zones is in order, and has
+   --  Europe/Amsterdam but not the version file, and that Admin, its
+   --  Time.Zones_Admin (section 8; #2161), refuses to set a name that
+   --  isn't a zone, and sets UTC, which leaves the system's zone as it
+   --  was. Zones and Admin stay init's. It reports each check on
+   --  Standard_Output, and is True if they all passed.
 
    function Swap_Test
      (Find_Cap        : Rose.Capabilities.Capability;
@@ -222,15 +227,24 @@ package Init.Self_Tests is
    function Packages_Test
      (Standard_Output : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
-      Commands        : Rose.Capabilities.Capability)
+      Commands        : Rose.Capabilities.Capability;
+      Tests           : Rose.Capabilities.Capability)
       return Boolean;
    --  Check the system's layer of packages, Packages, which the packages
    --  server serves as Packages.Maintenance (ADR 0077, section 2; #2192),
    --  against Commands, the registry's Commands.Lookup: its command names
    --  are the registry's, in the same order, from the same positions; it
    --  finds a base command and refuses a name that the registry doesn't
-   --  have; and, while nothing is installed (#2193), it lists no package,
-   --  has no package's library, and refuses to remove one. It reports
+   --  have; and, while nothing is installed, it lists no package, has no
+   --  package's library, and refuses to remove one. Then, from Tests, the
+   --  Directory of the library's rose-core-tests (#2193): it refuses a
+   --  package with a changed entry, one signed by a key it doesn't trust
+   --  and one for the other target, and still has nothing installed;
+   --  it installs the test package, Rose.Core.Package_Test, lists it,
+   --  finds its command by its own name and by its qualified name, lists
+   --  the command among the registry's, gives its library, with its
+   --  hello.txt, and refuses to install it again. The package stays
+   --  installed, for hold_packages to check after a restore. It reports
    --  each check on Standard_Output, and is True if they all passed.
 
    function Page_Out_Test
@@ -379,6 +393,23 @@ package Init.Self_Tests is
    --  Hold_cap_set and the cap set server are persistent, so the
    --  checkpoint saves the set, and each time hold_cap_set is restored,
    --  it checks the set. True if it was launched and made its set.
+
+   function Start_Package_Holder
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Standard_Output : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
+      Archives        : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Launch the hold_packages command, found through Find_Cap, with
+   --  Create_Endpoint and Standard_Output for its roles, and Packages,
+   --  the system's Packages.Maintenance, Archives, the Writable_Directory
+   --  of the packages server's archives, and Library, the library's
+   --  Directory, as its arguments (#2193). It is persistent, and the
+   --  first time it is restored it checks that the test package that
+   --  Packages_Test installed is still there, and then removes it. The
+   --  caps stay init's. True if it was launched.
 
    function Start_Page_Holder
      (Find_Cap        : Rose.Capabilities.Capability;

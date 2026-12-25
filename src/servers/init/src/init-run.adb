@@ -76,6 +76,11 @@ package body Init.Run is
    Zones_Cap        : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  zones's Time.Zones (ADR 0079, section 4; #2156).
+   Zones_Admin_Cap  : Rose.Capabilities.Capability :=
+                        Rose.Capabilities.Null_Capability;
+   --  zones's Time.Zones_Admin (ADR 0079, section 8; #2161), which init
+   --  gives to the rights broker, keeps until the install has asked for
+   --  the system's zone, and then deletes.
    Random_Cap       : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    --  The random driver's Entropy.Random, which init gives the
@@ -169,6 +174,31 @@ package body Init.Run is
          Bank_Test_Failed := True;
       end if;
    end Exec_Bank_Step;
+
+   procedure Run_Packages_Tests
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Test the packages server, with Packages_Cap, and installs from the
+   --  library's rose-core-tests, and launch hold_packages, which checks
+   --  the installed package after a restore and removes it (#2193). Out
+   --  of Run_Init, whose stack is bounded.
+
+   procedure Start_Packages_Step
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability)
+     with No_Inline;
+   --  Start the packages server, with Exec_Interface_Cap, Commands,
+   --  Kinds and the library's Linking_Directory, and set Archives_Cap and
+   --  Packages_Cap, or say on Console that it didn't start (#2193). Out
+   --  of Run_Init, whose stack is bounded: the call takes it over the
+   --  limit under GCC 15 (#2204).
 
    procedure Run_Init (Install : Boolean) is
       use Rose.Capabilities, Rose.Words;
@@ -718,25 +748,19 @@ package body Init.Run is
 
          if not Init.Self_Tests.Zones_Test
            (Standard_Output => Console_Stream_Cap,
-            Zones           => Zones_Cap)
+            Zones           => Zones_Cap,
+            Admin           => Zones_Admin_Cap)
          then
             Init.Calls.Send_String
               (Console_Stream_Cap, "init: zones test failed" & NL);
          end if;
 
+         --  The system's packages (ADR 0077, section 2; #2192, #2193).
+
+         Run_Packages_Tests
+           (Find_Cap, Create_Endpoint_Cap, Console_Stream_Cap, Commands_Cap);
+
          --  An observer sees only its bank's scope (ADR 0054, section 1).
-
-         --  The system's packages, which are the registry's commands
-         --  while nothing is installed (ADR 0077, section 2; #2192).
-
-         if not Init.Self_Tests.Packages_Test
-           (Standard_Output => Console_Stream_Cap,
-            Packages        => Packages_Cap,
-            Commands        => Commands_Cap)
-         then
-            Init.Calls.Send_String
-              (Console_Stream_Cap, "init: packages test failed" & NL);
-         end if;
 
          if not Init.Self_Tests.Observer_Test
            (Find_Cap        => Find_Cap,
@@ -1440,13 +1464,21 @@ package body Init.Run is
 
       --  The time zones (ADR 0079, section 4), before the self tests,
       --  which test them. zones reads the library, which the install has
-      --  copied.
+      --  copied, and writes the system's zone in its rose-core/settings
+      --  (section 8).
 
       Init.Users.Start_Zones
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
-         Zones           => Zones_Cap);
+         Settings        =>
+           Init.Library.Writable_Package_Directory
+             (Find_Cap        => Find_Cap,
+              Create_Endpoint => Create_Endpoint_Cap,
+              Cap_Sets        => Cap_Sets_Cap,
+              Path            => "rose-core/settings"),
+         Zones           => Zones_Cap,
+         Admin           => Zones_Admin_Cap);
       if Zones_Cap = Rose.Capabilities.Null_Capability then
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: unable to start zones" & NL);
@@ -1466,22 +1498,28 @@ package body Init.Run is
            (Console_Stream_Cap, "init: unable to start media" & NL);
       end if;
 
-      --  The packages server (ADR 0077, section 2), before the self
-      --  tests, which test it, and the rights broker, which holds its
-      --  Packages.Maintenance.
+      --  The table of the kinds of file, which the packages server's
+      --  archives, the system directory and every home directory are
+      --  given, so that they can create record files (ADR 0047, #1157)
+      --  and archives (#2193).
 
-      Init.Users.Start_Packages
+      Init.Users.Start_Kinds
         (Find_Cap        => Find_Cap,
          Create_Endpoint => Create_Endpoint_Cap,
          Cap_Sets        => Cap_Sets_Cap,
-         Exec            => Exec_Interface_Cap,
-         Commands        => Commands_Cap,
-         Archives        => Archives_Cap,
-         Packages        => Packages_Cap);
-      if Packages_Cap = Rose.Capabilities.Null_Capability then
+         Table           => Kinds_Cap);
+      if Kinds_Cap = Null_Capability then
          Init.Calls.Send_String
-           (Console_Stream_Cap, "init: unable to start packages" & NL);
+           (Console_Stream_Cap, "init: unable to start kinds" & NL);
       end if;
+
+      --  The packages server (ADR 0077, section 2), before the self
+      --  tests, which test it, and the rights broker, which holds its
+      --  Packages.Maintenance, with the library's Linking_Directory.
+
+      Start_Packages_Step
+        (Find_Cap, Create_Endpoint_Cap, Cap_Sets_Cap, Console_Stream_Cap,
+         Commands_Cap, Kinds_Cap);
 
       --  The observe server (ADR 0054, section 6), which alone gets the
       --  kernel's Process_Readings and Process_Caps caps and the observer
@@ -1513,20 +1551,6 @@ package body Init.Run is
          Run_Install_Tests;
       end if;
 
-      --  The table of the kinds of file, which the system directory and
-      --  every home directory are given, so that they can create record
-      --  files (ADR 0047, #1157).
-
-      Init.Users.Start_Kinds
-        (Find_Cap        => Find_Cap,
-         Create_Endpoint => Create_Endpoint_Cap,
-         Cap_Sets        => Cap_Sets_Cap,
-         Table           => Kinds_Cap);
-      if Kinds_Cap = Null_Capability then
-         Init.Calls.Send_String
-           (Console_Stream_Cap, "init: unable to start kinds" & NL);
-      end if;
-
       --  The auth server, which keeps the users and their passwords
       --  (#455), and gives each home directory the table of kinds.
 
@@ -1549,9 +1573,10 @@ package body Init.Run is
 
       --  The rights broker, which holds the clock's Clock_Admin
       --  interface, an observer of every process, net's Local_Ports and
-      --  the system's packages, and decides who may have them (ADR 0021,
-      --  ADR 0054, #1441, ADR 0077). Init hands them over, and keeps no
-      --  copy.
+      --  the system's packages and zones's Zones_Admin, and decides who
+      --  may have them (ADR 0021, ADR 0054, #1441, ADR 0077, ADR 0079).
+      --  Init hands them over, and keeps no copy, but for Zones_Admin,
+      --  which it keeps until it has asked for the system's zone.
 
       Init.Users.Start_Rights
         (Find_Cap        => Find_Cap,
@@ -1562,6 +1587,7 @@ package body Init.Run is
          Observing       => Observing_Cap,
          Local_Ports     => Network_Ports_Cap,
          Packages        => Packages_Cap,
+         Zones_Admin     => Zones_Admin_Cap,
          Rights          => Rights_Cap,
          Admin           => Rights_Admin_Cap);
       if Rights_Cap = Null_Capability
@@ -1680,6 +1706,16 @@ package body Init.Run is
          Init.Calls.Send_String
            (Console_Stream_Cap, "init: login check failed" & NL);
       end if;
+
+      --  The system's zone, which the person installing names, as they
+      --  named the first user (ADR 0079, section 8; #2161).
+
+      Init.Users.Ask_Zone
+        (Console => Console_Terminal_Cap,
+         Output  => Console_Stream_Cap,
+         Zones   => Zones_Cap,
+         Admin   => Zones_Admin_Cap);
+      Zones_Admin_Cap := Null_Capability;
 
       --  Replace auth with a new version, as an update does (ADR 0031,
       --  #831). The new version has the first user, and the caps that
@@ -1829,6 +1865,53 @@ package body Init.Run is
    end Run_Init;
 
    ------------------------
+   -- Run_Packages_Tests --
+   ------------------------
+
+   procedure Run_Packages_Tests
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+      Tests   : constant Rose.Capabilities.Capability :=
+        Init.Library.Package_Directory ("rose-core-tests");
+      Library : constant Rose.Capabilities.Capability :=
+        Init.Library.Package_Directory ("");
+   begin
+      if not Init.Self_Tests.Packages_Test
+        (Standard_Output => Console,
+         Packages        => Packages_Cap,
+         Commands        => Commands,
+         Tests           => Tests)
+      then
+         Init.Calls.Send_String (Console, "init: packages test failed" & NL);
+      end if;
+
+      --  A persistent holder of the test package, which checks it after
+      --  a restore, and then removes it.
+
+      if not Init.Self_Tests.Start_Package_Holder
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint,
+         Standard_Output => Console,
+         Packages        => Packages_Cap,
+         Archives        => Archives_Cap,
+         Library         => Library)
+      then
+         Init.Calls.Send_String
+           (Console, "init: hold_packages did not start" & NL);
+      end if;
+
+      for Cap of Rose.Capabilities.Capability_Array'(Tests, Library) loop
+         if Cap /= Rose.Capabilities.Null_Capability then
+            Rose.System_Calls.Delete_Cap (Cap);
+         end if;
+      end loop;
+   end Run_Packages_Tests;
+
+   ------------------------
    -- Start_Console_Lock --
    ------------------------
 
@@ -1862,5 +1945,41 @@ package body Init.Run is
             "init: unable to launch the console lock" & NL);
       end if;
    end Start_Console_Lock;
+
+   -------------------------
+   -- Start_Packages_Step --
+   -------------------------
+
+   procedure Start_Packages_Step
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Kinds           : Rose.Capabilities.Capability)
+   is
+      use type Rose.Capabilities.Capability;
+      Library : constant Rose.Capabilities.Capability :=
+        Init.Library.Library_Linking
+          (Find_Cap, Create_Endpoint, Cap_Sets, Console);
+   begin
+      Init.Users.Start_Packages
+        (Find_Cap        => Find_Cap,
+         Create_Endpoint => Create_Endpoint,
+         Cap_Sets        => Cap_Sets,
+         Exec            => Exec_Interface_Cap,
+         Commands        => Commands,
+         Kinds           => Kinds,
+         Library         => Library,
+         Archives        => Archives_Cap,
+         Packages        => Packages_Cap);
+      if Library /= Rose.Capabilities.Null_Capability then
+         Rose.System_Calls.Delete_Cap (Library);
+      end if;
+      if Packages_Cap = Rose.Capabilities.Null_Capability then
+         Init.Calls.Send_String
+           (Console, "init: unable to start packages" & NL);
+      end if;
+   end Start_Packages_Step;
 
 end Init.Run;

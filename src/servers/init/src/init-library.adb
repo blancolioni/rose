@@ -85,11 +85,12 @@ package body Init.Library is
 
    Max_Directories : constant := 32;
    --  The library and the directories below it. Each is a process. A
-   --  test install has 20: the library, stories, three for the display's
+   --  test install has 22: the library, stories, three for the display's
    --  settings, three for trellis's scripts (#1475), two for the
    --  samples, three for the state test's package (ADR 0060), three for
-   --  Raven's Scheme libraries (#1524) and four for Leander's modules
-   --  (#1483). #1504 removes the limit.
+   --  Raven's Scheme libraries (#1524), four for Leander's modules
+   --  (#1483) and two for the system's zone setting (#2161). #1504
+   --  removes the limit.
 
    type Directory_Entry is
       record
@@ -688,6 +689,45 @@ package body Init.Library is
       return Directories (Index).Served;
    end Library_Directory;
 
+   ---------------------
+   -- Library_Linking --
+   ---------------------
+
+   function Library_Linking
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      Linking_Ancestor : constant := 6;
+      --  Asked for its sixth ancestor, a Protecting_Directory interface
+      --  cap gives Linking_Directory.
+
+      Index  : Natural;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Find_Directory (Find_Cap, Create_Endpoint, Cap_Sets, "", Index);
+      if Index = 0 then
+         Init.Calls.Send_String
+           (Console,
+            "init: unable to create the library directory"
+            & Character'Val (10));
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Rose.System_Calls.Initialize_Send
+        (Params, Directories (Index).Protecting);
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word'(Linking_Ancestor));
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Params.Caps (0);
+   end Library_Linking;
+
    -----------------------
    -- Package_Directory --
    -----------------------
@@ -726,5 +766,25 @@ package body Init.Library is
    begin
       Clock_Cap := Clock;
    end Set_Clock;
+
+   --------------------------------
+   -- Writable_Package_Directory --
+   --------------------------------
+
+   function Writable_Package_Directory
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Path            : String)
+      return Rose.Capabilities.Capability
+   is
+      Index : Natural;
+   begin
+      Find_Directory (Find_Cap, Create_Endpoint, Cap_Sets, Path, Index);
+      if Index = 0 then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Directories (Index).Served;
+   end Writable_Package_Directory;
 
 end Init.Library;

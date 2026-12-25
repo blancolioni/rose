@@ -1,5 +1,7 @@
+with Ada.Containers.Indefinite_Vectors;
 with Ada.Containers.Vectors;
 with Ada.Strings.Unbounded;
+with Ada.Text_IO;
 with Interfaces;
 
 with DCF.Streams;
@@ -7,6 +9,7 @@ with Zip_Trees;
 
 with Rose.Configuration;
 with Rose.Objects;
+with Rose.Paths;
 with Rose.Server;
 with Rose.Time_Zones;
 with Rose.Words;
@@ -15,11 +18,13 @@ with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Files.File;
 with Rose.Interfaces.Files.File.Client;
+with Rose.Interfaces.Files.Writable_Directory.Client;
 with Rose.Interfaces.Streams.Releasable_Reader;
 with Rose.Interfaces.Streams.Releasable_Reader.Client;
 with Rose.Interfaces.Time.Zone.Client;
 with Rose.Interfaces.Time.Zone.Server;
 with Rose.Interfaces.Time.Zones.Server;
+with Rose.Interfaces.Time.Zones_Admin.Server;
 
 package body Zones_Server is
 
@@ -35,6 +40,7 @@ package body Zones_Server is
    package Units renames Rose.Interfaces.Core.Units;
    package Zone_Server renames Rose.Interfaces.Time.Zone.Server;
    package Zones_Root_Server renames Rose.Interfaces.Time.Zones.Server;
+   package Admin_Server renames Rose.Interfaces.Time.Zones_Admin.Server;
 
    Archive_Name : constant String := "time-zones.zip";
    --  The tz database in the library (ADR 0079, section 2, as amended by
@@ -50,15 +56,17 @@ package body Zones_Server is
    Read_Size : constant := 8192;
    --  The most bytes asked of the archive's reader at once.
 
-   Format : constant Rose.Words.Word_32 := 1;
+   Format : constant Rose.Words.Word_32 := 2;
    --  The version of this server's part of the state:
    --
    --    the Time.Zones object's identifier
+   --    the Time.Zones_Admin object's identifier (from format 2, #2161)
    --    the number of zones, then each zone's identifier and name, in the
    --    order they were given out
    --
-   --  Cap_Set_Service and Library are the command's arguments, which
-   --  Rose.Replacement hands over (#901).
+   --  Cap_Set_Service, Library and Settings are the command's arguments,
+   --  which Rose.Replacement hands over (#901). Read_State reads format 1
+   --  too, from a version without Time.Zones_Admin.
 
    Context     : aliased Rose.Server.Server_Context;
    Library_Cap : Rose.Capabilities.Capability :=
@@ -66,6 +74,34 @@ package body Zones_Server is
    Tree_Cap    : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
    --  The library, and its Common.Tree, for its settings.
+
+   Settings_Name      : constant String := "zone-settings";
+   Settings_Directory : Rose.Interfaces.Files.Writable_Directory.Client
+     .Writable_Directory_Client;
+   Has_Settings       : Boolean := False;
+   --  The library's rose-core/settings, writable, which Rose.Paths names
+   --  //zone-settings, so that Set_System_Zone writes the setting with
+   --  Ada.Text_IO, which commits it when it closes the file.
+
+   Setting_Name : constant String := "time-zone";
+   --  The setting's name in that directory, the last of Setting_Path.
+
+   package Name_Vectors is
+     new Ada.Containers.Indefinite_Vectors (Positive, String);
+
+   package Name_Sorting is new Name_Vectors.Generic_Sorting;
+
+   Zone_Names : Name_Vectors.Vector;
+   Listed     : Boolean := False;
+   --  Every zone's name, in the order of their bytes, once Zone_Count or
+   --  Zone_Name has asked for them.
+
+   procedure List_Zones;
+   --  Fill Zone_Names from the archive, unless it has been. Raises if the
+   --  archive can't be read.
+
+   Version_Name : constant String := "version";
+   --  The tz database's version, a file of the archive that isn't a zone.
 
    --  The archive, read into memory the first time a zone is asked for.
 
@@ -139,10 +175,13 @@ package body Zones_Server is
 
    Taken_Over : Boolean := False;
    Zones_Id   : Rose.Objects.Capability_Identifier := 0;
+   Admin_Id   : Rose.Objects.Capability_Identifier := 0;
+   Has_Admin  : Boolean := False;
    Zone_Ids   : Identifier_Vectors.Vector;
    --  Whether Read_State has read the state of the version that this one
-   --  takes over from, and the identifiers of Time.Zones and of each zone
-   --  there, in the order of Zones_Given.
+   --  takes over from, and the identifiers of Time.Zones, of
+   --  Time.Zones_Admin if that version had one, and of each zone there,
+   --  in the order of Zones_Given.
 
    function Find_Zone (Name : String) return Zone_Access;
    --  The zone Name, made if it hasn't been. Raises Constraint_Error if
@@ -168,7 +207,30 @@ package body Zones_Server is
      (Item : in out Zones_Object)
       return Rose.Interfaces.Time.Zone.Zone_Object'Class;
 
+   overriding function Zone_Count
+     (Item : in out Zones_Object)
+      return Natural;
+
+   overriding function Zone_Name
+     (Item  : in out Zones_Object;
+      Index : Positive)
+      return String;
+
    The_Zones : aliased Zones_Object;
+
+   type Admin_Object is
+     limited new Admin_Server.Zones_Admin_Interface with null record;
+
+   overriding function Zones_Admin_Cap
+     (Item : in out Admin_Object)
+      return Rose.Capabilities.Capability
+   is (Admin_Server.Cap_Of (Context, Item));
+
+   overriding procedure Set_System_Zone
+     (Item : in out Admin_Object;
+      Name : String);
+
+   The_Admin : aliased Admin_Object;
 
    function Client_Of
      (Zone : not null Zone_Access)
@@ -200,7 +262,9 @@ package body Zones_Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
+      Settings        : Rose.Capabilities.Capability;
       Zones           : out Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
       Directory : Rose.Interfaces.Files.Directory.Client.Directory_Client;
@@ -211,20 +275,34 @@ package body Zones_Server is
          Tree_Cap := Directory.Tree_Cap;
       end if;
 
+      if Settings /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Files.Writable_Directory.Client.Open
+           (Settings_Directory, Settings);
+         Rose.Paths.Add_Name (Settings_Name, Settings_Directory);
+         Has_Settings := True;
+      end if;
+
       if Taken_Over then
          Zones_Root_Server.Attach (Context, The_Zones'Access, Zones_Id);
+         if Has_Admin then
+            Admin_Server.Attach (Context, The_Admin'Access, Admin_Id);
+         else
+            Admin_Server.Attach (Context, The_Admin'Access);
+         end if;
          for Index in 1 .. Zones_Given.Last_Index loop
             Zone_Server.Attach
               (Context, Zones_Given (Index), Zone_Ids (Index));
          end loop;
       else
          Zones_Root_Server.Attach (Context, The_Zones'Access);
+         Admin_Server.Attach (Context, The_Admin'Access);
       end if;
 
       Rose.Replacement.Attach
         (Context'Access, Write_State'Access, Cap_Set_Service);
 
       Zones := The_Zones.Zones_Cap;
+      Admin := The_Admin.Zones_Admin_Cap;
       Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
@@ -284,6 +362,28 @@ package body Zones_Server is
    begin
       return Client_Of (Find_Zone (Name));
    end Get_Zone;
+
+   ----------------
+   -- List_Zones --
+   ----------------
+
+   procedure List_Zones is
+   begin
+      if Listed then
+         return;
+      end if;
+
+      Open_Archive;
+      for Node in Zip_Trees.Root .. Archive.Last_Node loop
+         if not Archive.Is_Directory (Node)
+           and then Archive.Path (Node) /= Version_Name
+         then
+            Zone_Names.Append (Archive.Path (Node));
+         end if;
+      end loop;
+      Name_Sorting.Sort (Zone_Names);
+      Listed := True;
+   end List_Zones;
 
    ------------------
    -- Offset_Until --
@@ -386,11 +486,15 @@ package body Zones_Server is
       Count   : Natural;
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version not in 1 | Format then
          raise Rose.Replacement.Bad_State with "zones: unknown format";
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, Zones_Id);
+      if Version >= 2 then
+         Rose.Objects.Capability_Identifier'Read (Stream, Admin_Id);
+         Has_Admin := True;
+      end if;
       Natural'Read (Stream, Count);
       for Index in 1 .. Count loop
          declare
@@ -463,6 +567,32 @@ package body Zones_Server is
             raise Constraint_Error with "zones: " & Name & " isn't a zone";
       end;
    end Read_Zone;
+
+   ---------------------
+   -- Set_System_Zone --
+   ---------------------
+
+   overriding procedure Set_System_Zone
+     (Item : in out Admin_Object;
+      Name : String)
+   is
+      pragma Unreferenced (Item);
+      Zone : constant Zone_Access := Find_Zone (Name);
+      pragma Unreferenced (Zone);
+      File : Ada.Text_IO.File_Type;
+   begin
+      --  Find_Zone raised if Name isn't a zone. The setting is written as
+      --  a new version, which Close commits (ADR 0026).
+
+      if not Has_Settings then
+         raise Constraint_Error with "zones: the settings can't be written";
+      end if;
+      Ada.Text_IO.Create
+        (File, Ada.Text_IO.Out_File,
+         "//" & Settings_Name & "/" & Setting_Name);
+      Ada.Text_IO.Put_Line (File, Name);
+      Ada.Text_IO.Close (File);
+   end Set_System_Zone;
 
    ------------------
    -- Start_Server --
@@ -574,6 +704,8 @@ package body Zones_Server is
       Rose.Words.Word_32'Write (Stream, Format);
       Rose.Objects.Capability_Identifier'Write
         (Stream, Zones_Root_Server.Identifier_Of (Context, The_Zones'Access));
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Admin_Server.Identifier_Of (Context, The_Admin'Access));
       Natural'Write (Stream, Natural (Zones_Given.Length));
       for Zone of Zones_Given loop
          Rose.Objects.Capability_Identifier'Write
@@ -581,5 +713,37 @@ package body Zones_Server is
          String'Output (Stream, To_String (Zone.Name));
       end loop;
    end Write_State;
+
+   ----------------
+   -- Zone_Count --
+   ----------------
+
+   overriding function Zone_Count
+     (Item : in out Zones_Object)
+      return Natural
+   is
+      pragma Unreferenced (Item);
+   begin
+      List_Zones;
+      return Natural (Zone_Names.Length);
+   end Zone_Count;
+
+   ---------------
+   -- Zone_Name --
+   ---------------
+
+   overriding function Zone_Name
+     (Item  : in out Zones_Object;
+      Index : Positive)
+      return String
+   is
+      pragma Unreferenced (Item);
+   begin
+      List_Zones;
+      if Index > Zone_Names.Last_Index then
+         raise Constraint_Error with "zones: no zone" & Index'Image;
+      end if;
+      return Zone_Names (Index);
+   end Zone_Name;
 
 end Zones_Server;

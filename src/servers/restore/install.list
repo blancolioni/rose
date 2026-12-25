@@ -261,6 +261,7 @@ copy               bin      save
 clear              bin      save
 date               bin      save
 set_date           bin      save
+zone               bin      save
 uptime             bin      save
 stats              bin      save
 ps                 bin      save
@@ -298,6 +299,7 @@ hold_tasks         bin      save    test_only
 swap_probe         bin      save    test_only
 page_probe         bin      save    test_only
 hold_pages         bin      save    test_only
+hold_packages      bin      save    test_only
 hold_transient     bin      save    test_only
 text_file_test     bin      save    test_only
 tree_contract      bin      save    test_only
@@ -457,6 +459,14 @@ rose-core-tests/sample.zip               library  copy  test_only
 # zip file and a view (ADR 0074, implementation step 5).
 
 rose-core-tests/contract.zip             library  copy  test_only
+
+# The packages that init's packages test installs, the first, and refuses,
+# the others (#2193). They are archives, not package directories.
+
+rose-core-tests/rose-core-package-test-1.0.0.zip  library  copy  test_only
+rose-core-tests/package-test-changed.zip          library  copy  test_only
+rose-core-tests/package-test-other-key.zip        library  copy  test_only
+rose-core-tests/package-test-other-target.zip     library  copy  test_only
 
 # The site that the boot test serves with serve, and reads back with
 # copy (#1441).
