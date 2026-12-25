@@ -4,6 +4,8 @@
     python3 wycheproof.py rsa WYCHEPROOF_DIR > vectors/rsa.txt
     python3 wycheproof.py ecdsa WYCHEPROOF_DIR > vectors/ecdsa.txt
     python3 wycheproof.py hkdf WYCHEPROOF_DIR > vectors/hkdf.txt
+    python3 wycheproof.py chacha20_poly1305 WYCHEPROOF_DIR \
+        > vectors/chacha20_poly1305.txt
 
 WYCHEPROOF_DIR holds the JSON files of
 https://github.com/C2SP/wycheproof/tree/main/testvectors_v1 named below.
@@ -31,6 +33,14 @@ For HKDF (#1855), with "-" for empty bytes:
 
 where OKM is "-" when SIZE is more than HKDF can make, which is what
 Wycheproof's invalid HKDF tests are.
+
+For ChaCha20-Poly1305 (#1856), with "-" for empty bytes:
+
+    aead NAME KEY NONCE AAD PLAINTEXT CIPHERTEXT TAG
+    aead-invalid NAME KEY NONCE AAD PLAINTEXT CIPHERTEXT TAG
+
+where an invalid one must not open. Tests with a nonce that isn't 12
+bytes are left out: Rose.Crypto.ChaCha20_Poly1305 takes no other.
 """
 
 import hashlib
@@ -113,9 +123,28 @@ def emit_hkdf(out, hash_name, length, path):
                 "-" if too_long else test["okm"]))
 
 
+def emit_aead(out, path):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    for group in data["testGroups"]:
+        if group["ivSize"] != 96:
+            continue
+        if group["keySize"] != 256 or group["tagSize"] != 128:
+            raise ValueError("%s: key or tag size" % path)
+        for test in group["tests"]:
+            if test["result"] not in ("valid", "invalid"):
+                raise ValueError("%s: test %d" % (path, test["tcId"]))
+            out.write("%s chacha20-poly1305-%d %s %s %s %s %s %s\n" % (
+                "aead" if test["result"] == "valid" else "aead-invalid",
+                test["tcId"], test["key"], test["iv"], test["aad"] or "-",
+                test["msg"] or "-", test["ct"] or "-", test["tag"]))
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("rsa", "ecdsa", "hkdf"):
-        sys.exit("usage: wycheproof.py rsa|ecdsa|hkdf WYCHEPROOF_DIR")
+    kinds = ("rsa", "ecdsa", "hkdf", "chacha20_poly1305")
+    if len(sys.argv) != 3 or sys.argv[1] not in kinds:
+        sys.exit("usage: wycheproof.py rsa|ecdsa|hkdf|chacha20_poly1305"
+                 " WYCHEPROOF_DIR")
     kind, source = sys.argv[1], sys.argv[2]
     out = sys.stdout
     out.write("# Converted by wycheproof.py from Wycheproof's test vectors"
@@ -131,6 +160,9 @@ def main():
         for hash_name, length in HKDF_HASHES:
             emit_hkdf(out, hash_name, length, os.path.join(
                 source, "hkdf_%s_test.json" % hash_name))
+        return
+    if kind == "chacha20_poly1305":
+        emit_aead(out, os.path.join(source, "chacha20_poly1305_test.json"))
         return
     for size in SIZES:
         for hash_name in PKCS1_HASHES:

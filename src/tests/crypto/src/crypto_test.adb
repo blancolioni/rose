@@ -4,6 +4,7 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Big_Number_Tests;
+with ChaCha20_Poly1305_Tests;
 with ChaCha20_Tests;
 with ECDSA_Tests;
 with HKDF_Tests;
@@ -21,9 +22,11 @@ with Rose.Crypto.SHA_512;
 --  for SHA-256, SHA-384 and SHA-512 (#1855), RFC 4231's for HMAC-SHA-256
 --  and HMAC-SHA-384, RFC 5869's for HKDF, and the usual ones for
 --  PBKDF2-HMAC-SHA-256; Wycheproof's for RSA (#1859) and ECDSA (#1860)
---  and HKDF, and RFC 8439's for ChaCha20 (#1871), from rsa.txt,
---  ecdsa.txt, hkdf.txt and chacha20.txt in the directory that the
---  argument names, vectors by default. It runs on the host.
+--  and HKDF, RFC 8439's for ChaCha20 (#1871), and RFC 8439's and
+--  Wycheproof's for Poly1305 and ChaCha20-Poly1305 (#1856), from
+--  rsa.txt, ecdsa.txt, hkdf.txt, chacha20.txt, poly1305.txt and
+--  chacha20_poly1305.txt in the directory that the argument names,
+--  vectors by default. It runs on the host.
 
 procedure Crypto_Test is
 
@@ -354,6 +357,9 @@ begin
       ECDSA_Tests (Directory & "/ecdsa.txt", Failures);
       HKDF_Tests (Directory & "/hkdf.txt", Failures);
       ChaCha20_Tests (Directory & "/chacha20.txt", Failures);
+      ChaCha20_Poly1305_Tests (Directory & "/poly1305.txt", Failures);
+      ChaCha20_Poly1305_Tests
+        (Directory & "/chacha20_poly1305.txt", Failures);
    end;
 
    if Failures > 0 then

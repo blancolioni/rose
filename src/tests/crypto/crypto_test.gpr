@@ -1,7 +1,7 @@
 project Crypto_Test is
 
    --  Rose.Crypto against published test vectors (#455, #1859, #1860,
-   --  #1871, #1855), built and run on the host: make test-crypto, or from this directory
+   --  #1871, #1855, #1856), built and run on the host: make test-crypto, or from this directory
    --  gprbuild -P crypto_test.gpr && obj/crypto_test
 
    for Source_Dirs use ("src", "../../library/rose", "../../base");
@@ -11,6 +11,8 @@ project Crypto_Test is
       "big_number_tests.adb",
       "chacha20_tests.ads",
       "chacha20_tests.adb",
+      "chacha20_poly1305_tests.ads",
+      "chacha20_poly1305_tests.adb",
       "ecdsa_tests.ads",
       "ecdsa_tests.adb",
       "hkdf_tests.ads",
@@ -26,6 +28,10 @@ project Crypto_Test is
       "rose-crypto-big_numbers.adb",
       "rose-crypto-chacha20.ads",
       "rose-crypto-chacha20.adb",
+      "rose-crypto-chacha20_poly1305.ads",
+      "rose-crypto-chacha20_poly1305.adb",
+      "rose-crypto-poly1305.ads",
+      "rose-crypto-poly1305.adb",
       "rose-crypto-ecdsa.ads",
       "rose-crypto-ecdsa.adb",
       "rose-crypto-hkdf.ads",
