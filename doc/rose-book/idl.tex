@@ -449,7 +449,7 @@ A boot server keeps those capabilities only until its reply has gone, and makes 
 The client's copies don't depend on the server's, and a boot server starts afresh after a restore, so it has no table of them to fill.
 A userland server keeps them, in a map in its heap, until the resource is removed (\code{Rose.Server.Remove\_Instance}), since it is restored with its capabilities.
 
-The ATA server follows the same pattern for its drives, using the drive index as the identifier, but creates each drive's capabilities by hand, with endpoint ids from \code{Rose.Devices.Block} instead of the generated \code{Storage.Block\_Array} server package.
+The ATA server attaches the generated \code{Storage.Block\_Array} server package in the same way, with the drive index as the identifier, and \code{Devices.Interrupt\_Handler} with one identifier for each IDE channel (\issue{2126}).
 
 \subsection{User-mode target}
 \label{user-mode-target}
@@ -1361,7 +1361,6 @@ package_name ::= Name { '.' Name }
 These are differences between this chapter and the current compiler, or problems in it.
 
 \begin{itemize}
-\item The ATA server does not use the generated \code{Storage.Block\_Array} server package; it builds its capabilities by hand with endpoint ids from \code{Rose.Devices.Block}.
 \item \code{data\_source.idl}, \code{named.idl} and \code{rose\_interface.idl} are not compiled by the build, and \code{idle -{}-check} warns about them.
 \code{Named} is still used through \code{Kernel\_Process}, which inherits it.
 \end{itemize}

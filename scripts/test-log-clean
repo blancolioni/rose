@@ -4,7 +4,7 @@
 #
 #   scripts/test-log-clean [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The memory server
+# ISO is the install image, images/ARCH/rose.iso by default. The memory server
 # cleans the checkpoint log when fewer than Rose.Limits.Clean_Free_Segments
 # of its segments are free. It chooses the segments that give back the
 # most space for the least copying, by (1 - u) x age / (1 + u), where u is
@@ -47,7 +47,7 @@
 # It exits with 0 if everything passed, and keeps the disk image and QEMU's
 # files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 MIN_ROUNDS=${MIN_ROUNDS:-3}
 ROUNDS=${ROUNDS:-10}

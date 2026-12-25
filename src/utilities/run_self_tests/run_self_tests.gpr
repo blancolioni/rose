@@ -17,8 +17,8 @@ project Run_Self_Tests is
       ("src",
        "shared",
        "build/generated");
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("rose-core-run_self_tests_main.adb");
 
    package Builder is
@@ -38,7 +38,7 @@ project Run_Self_Tests is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "program.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is

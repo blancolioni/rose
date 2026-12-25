@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build what the installer writes to hd0 so that Rose boots from it
-# (#322), in build/install/boot:
+# (#322), in build/ARCH/install/boot:
 #
 #   boot.img  GRUB's MBR code, for the first 440 bytes of block 0
 #   core.img  GRUB's core image, for the BIOS boot partition
@@ -20,14 +20,14 @@
 # The disk layout is scan's (#321): the BIOS boot partition starts at
 # block 2048 and is 1 MiB, and the boot partition follows it and is
 # 16 MiB.  Run after prepare-boot-executables, which leaves the stripped
-# kernel and modules in images/tmp.
+# kernel and modules in images/ARCH/tmp.
 
 set -e
 
 . ./scripts/build-env.sh
 
-OUT=build/install/boot
-TMP=images/tmp
+OUT=build/${ARCH:-i686}/install/boot
+TMP=images/${ARCH:-i686}/tmp
 
 BIOS_BOOT_START=2048
 BIOS_BOOT_BLOCKS=2048

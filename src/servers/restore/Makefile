@@ -1,7 +1,7 @@
 ROOT=../../..
 include $(ROOT)/mk/common.mk
 
-BUILDDIR=./build/obj
+BUILDDIR=./build/$(ARCH)/obj
 RELOC=$(BUILDDIR)/restore.reloc.o
 READER_OBJECTS= \
 	$(BUILDDIR)/rose-interfaces-streams-reader.o \
@@ -133,8 +133,8 @@ all: restore $(RELOC)
 	$(GCC) -Wl,-T$(ROOT)/projects/linker/boot-module.ld  $(GCC_OPTS) -nostdlib -o ../../../build/$(ARCH)/modules/restore-install $(INSTALL_OBJECTS) ../../../build/$(ARCH)/kernel/obj/util.o -g
 
 restore:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	gprbuild --RTS=$(KERNEL_RTS) $(GPRBUILD_CARGS)
 
 $(RELOC): $(OBJECTS)

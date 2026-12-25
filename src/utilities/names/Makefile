@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: names
-	cp ./build/bin/names-driver ../../../build/$(ARCH)/drivers/names
+	cp ./build/$(ARCH)/bin/names-driver ../../../build/$(ARCH)/drivers/names
 
 # names serves a session's named directories, the Files.Named_Directories
 # role (ADR 0045, section 3; #1396). The spec of Rose.Core.Names, its main
@@ -12,8 +12,8 @@ all: names
 # (projects/user_library.gpr, #1067).
 
 names:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-names.idl
 	gprbuild $(GPRBUILD_CARGS)

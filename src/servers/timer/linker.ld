@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__timer-driver.o)
 ENTRY (main)
 
 SECTIONS

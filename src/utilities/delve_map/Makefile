@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: delve_map
-	cp ./build/bin/delve_map-driver ../../../build/$(ARCH)/drivers/delve_map
+	cp ./build/$(ARCH)/bin/delve_map-driver ../../../build/$(ARCH)/drivers/delve_map
 
 # Delve_map writes a level of delve, the roguelike (#1040), as text
 # (#1271). Its src also has the packages of delve that don't draw on the
@@ -15,8 +15,8 @@ all: delve_map
 # #1067).
 
 delve_map:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-games-delve_map.idl
 	gprbuild $(GPRBUILD_CARGS)

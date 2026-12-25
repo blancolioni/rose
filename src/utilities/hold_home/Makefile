@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: hold_home
-	cp ./build/bin/hold_home-driver ../../../build/$(ARCH)/drivers/hold_home
+	cp ./build/$(ARCH)/bin/hold_home-driver ../../../build/$(ARCH)/drivers/hold_home
 
 # The spec of Rose.Core.Hold_Home, its main and its metadata are generated
 # from IDL (ADR 0002) for the user target, with the clients of the user
@@ -11,8 +11,8 @@ all: hold_home
 # (projects/user_library.gpr, #1067).
 
 hold_home:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-hold_home.idl
 	$(USER_IDLE) --command-client \
