@@ -138,7 +138,7 @@ endif
 # It checks the tools first: a stale idle builds a system that fails at
 # random (#1172).
 
-rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code install-list programs copy-test-images library leander-package stripped bootdisk iso finished
+rose: check-env config interfaces $(ROSE) check-targets check-endpoint-ids check-interface-positions check-machine-code check-arch-dirs install-list programs copy-test-images library leander-package stripped bootdisk iso finished
 
 programs: $(BOOT_MODULES) $(DRIVERS) $(UTILITIES) leander-library \
     raven-library ui-library dcf-library zip-library trees-library \
@@ -159,7 +159,7 @@ all:
 # are also directory names, so without this make thinks they are up to date
 # and skips their recipes.
 
-.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
+.PHONY: all rose programs copy-test-images library check-env check-targets check-endpoint-ids check-interface-positions check-machine-code check-arch-dirs check-install-list install-list user-library leander-library leander-package raven-library ui-library dcf-library zip-library trees-library fat-library hac-library host-commands host-hac host-leander host-raven host-dcf host-zip host-fat host-packages test-host test test-screen test-lists test-restore restore-fixture test-drawing test-text-console test-ui test-launch-manifests test-command-help test-configuration test-qoi test-time-zones test-crypto test-store test-ps2 test-net test-dns test-http test-aragain test-scheme-forms test-line-editor test-usb test-usb-matching test-heap-blocks test-elf test-surfaces test-trellis-host trellis-host-binding prove rts interfaces idl config kernel boot exports stripped \
     bootdisk hdd iso finished doc clean publish-iso version boot-modules \
     $(BOOT_MODULES) $(DRIVERS) $(UTILITIES)
 
@@ -192,6 +192,12 @@ check-interface-positions:
 # lists as the same on every architecture.
 check-machine-code:
 	sh ./scripts/check-machine-code
+
+# Check that every project built for Rose builds below its architecture,
+# as build/$(ARCH)/obj and build/$(ARCH)/bin beside its sources (#2205), so
+# that a tree holds both architectures' builds.
+check-arch-dirs:
+	sh ./scripts/check-arch-dirs
 
 # The install list (#1100): the programs an install puts on a system, in
 # order, which restore-install reads from /rose/install/list. It is checked
@@ -639,7 +645,7 @@ $(DRIVERS): %:
 $(UTILITIES): %:
 	mkdir -p build/install/bin/
 	$(MAKE) -C src/utilities/$@
-	strip -o build/install/bin/$@ src/utilities/$@/build/bin/$@-driver
+	strip -o build/install/bin/$@ src/utilities/$@/build/$(ARCH)/bin/$@-driver
 	if [ -f src/utilities/$@/$@.caps ]; then \
 	  cp src/utilities/$@/$@.caps build/install/bin/$@.caps; \
 	else \
@@ -935,7 +941,7 @@ idl:
 # any of them.
 
 USER_LIBRARY=build/$(ARCH)/user/library
-USER_RTS_UNITS=rts/user/build/rose-units.lst
+USER_RTS_UNITS=rts/user/build/$(ARCH)-rose/rose-units.lst
 
 user-library:
 	IDLE=$(IDLE) sh ./scripts/generate-user-interfaces
@@ -1052,16 +1058,20 @@ version:
 	sh ./scripts/make-interface-level
 	sh ./scripts/make-views-table
 
-# What the build makes, and nothing else: the generated interfaces, the run-time
-# systems (which clean themselves), the programs' build directories, the
-# images, and the logs.  What is in git stays, such as logs/rose-log-files.txt,
-# and so does a disk image (rose-hd0.img): that is data.
+# What the build makes, and nothing else, for both architectures: the
+# generated interfaces, the run-time systems (with what they built outside
+# their build directories before #2205), the programs' build directories,
+# the images, and the logs.  What is in git stays, such as
+# logs/rose-log-files.txt, and so does a disk image (rose-hd0.img): that
+# is data.
+
 clean:
 	$(MAKE) -C src/library/kernelapi/generated clean
-	$(MAKE) -C rts/kernel clean
-	$(MAKE) -C rts/user clean
 	$(MAKE) -C doc clean
 	rm -rf build/*
+	rm -rf rts/kernel/build rts/kernel/gnat-src rts/user/build
+	rm -f rts/user/start/start.o rts/user/support/*.o \
+	    rts/user/support/librose-util.a
 	rm -rf src/servers/*/build src/drivers/*/build src/utilities/*/build
 	rm -rf src/library/host/build
 	rm -rf images/tmp images/drivers images/rose.iso

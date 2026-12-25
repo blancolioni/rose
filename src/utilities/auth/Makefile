@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: auth
-	cp ./build/bin/auth-driver ../../../build/$(ARCH)/drivers/auth
+	cp ./build/$(ARCH)/bin/auth-driver ../../../build/$(ARCH)/drivers/auth
 
 # The spec of Rose.Core.Auth, its main and its metadata are generated from
 # IDL (ADR 0002) for the user target, with the clients of the user and
@@ -11,8 +11,8 @@ all: auth
 # (projects/user_library.gpr, #1067).
 
 auth:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-auth.idl
 	$(USER_IDLE) --command-client \

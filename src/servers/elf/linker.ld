@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__elf-driver.o)
 ENTRY (main)
 
 SECTIONS

@@ -51,8 +51,8 @@ project vga_console is
        "rose-devices.ads",
        "rose-devices-port_io.ads",
        "rose-devices-port_io.adb");
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("rose-core-vga_console_main.adb");
 
    package Builder is
@@ -71,7 +71,7 @@ project vga_console is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T../../linker.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Project'Project_Dir & "linker.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is

@@ -1,4 +1,3 @@
-STARTUP(./build/obj/b__partition-driver.o)
 ENTRY (main)
 
 SECTIONS

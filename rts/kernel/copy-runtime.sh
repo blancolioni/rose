@@ -7,11 +7,11 @@ for f in "ada.ads" "a-unccon.ads" "a-uncdea.ads" "gnat.ads" "g-souinf.ads" \
    s-stoele.ads i-c.ads s-addima.ads s-addope.ads s-imgint.ads \
    s-unstyp.ads
 do
-    mkdir -p ./gnat-src
-    rm -f ./gnat-src/$f
-    cp $GNAT_INCLUDE/$f ./gnat-src
+    mkdir -p ./build/$ARCH/gnat-src
+    rm -f ./build/$ARCH/gnat-src/$f
+    cp $GNAT_INCLUDE/$f ./build/$ARCH/gnat-src
     rm -f ./build/$ARCH/adainclude/$f
-    ln -s `pwd`/gnat-src/$f `pwd`/build/$ARCH/adainclude/$f
+    ln -s `pwd`/build/$ARCH/gnat-src/$f `pwd`/build/$ARCH/adainclude/$f
 done
 # One system.ads for every architecture: its sizes come from Standard
 # (#1764).  It goes in adainclude, where --RTS looks for it.

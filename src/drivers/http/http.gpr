@@ -29,8 +29,8 @@ project Http is
       "rose-core-http_reader_client.ads",
       "rose-core-http_reader_client.adb",
       "rose-replacement.ads", "rose-replacement.adb");
-   for Object_Dir use "./build/obj";
-   for Exec_Dir use "./build/bin";
+   for Object_Dir use "build/" & Arch.Name & "/obj";
+   for Exec_Dir use "build/" & Arch.Name & "/bin";
    for Main use ("rose-core-http_main.adb");
 
    package Builder is
@@ -49,7 +49,7 @@ project Http is
    end Binder;
 
    package Linker is
-      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/start/start.o");
+      for Default_Switches ("ada") use Arch.Target_Switches & ("-Wl,-T" & Arch.Linker_Dir & "command.ld", "-ffreestanding", "-nostdlib", "../../../rts/user/build/" & Arch.Name & "-rose/start.o");
    end Linker;
 
    package Pretty_Printer is

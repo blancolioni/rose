@@ -2,7 +2,7 @@ ROOT=../../..
 include $(ROOT)/mk/common.mk
 
 all: directory
-	cp ./build/bin/directory ../../../build/$(ARCH)/drivers/directory
+	cp ./build/$(ARCH)/bin/directory ../../../build/$(ARCH)/drivers/directory
 
 # directory is built with the userland run-time system (#490), and serves
 # Writable_Directory through the user-mode IDL target (#528). It is a
@@ -14,8 +14,8 @@ all: directory
 # (projects/user_library.gpr, #1067).
 
 directory:
-	mkdir -p build/obj
-	mkdir -p build/bin
+	mkdir -p build/$(ARCH)/obj
+	mkdir -p build/$(ARCH)/bin
 	mkdir -p build/generated
 	$(USER_IDLE) rose-core-directory.idl
 	$(USER_IDLE) --command-client \
