@@ -1,0 +1,27 @@
+command Rose.Core.Zone
+  : Streams.Standard_Output, Time.Clock_Service, Time.Zone_Service,
+    Time.Zones_Service, Files.Package_State, Files.Package_Library,
+    optional Time.Zones_Admin_Service
+  with Summary     => "Show, set or list the time zones.",
+       Description => """
+          Zone writes the session's time zone, which petal gives from the
+          user's setting or else the system's (ADR 0079, section 5), with
+          its abbreviation and offset from UTC now, as
+          Europe/Amsterdam CET +01:00. With NAME, it sets the user's
+          zone, in //state/settings/time-zone, which the next command
+          that petal runs has. NAME is a zone's name exactly, as
+          Europe/Amsterdam. With --system, it writes the system's zone,
+          or with NAME sets it, through the zones server's
+          Time.Zones_Admin, which needs the authority of the time
+          category (ADR 0021), so run it as sudo time zone --system NAME.
+          With --list, it writes the name of every zone, or with NAME,
+          an area such as Europe, of every zone in that area.
+          """
+is
+   Name : String := ""
+     with Help => "the zone to set, as Europe/Amsterdam, or the area to list";
+   System : Boolean := False
+     with Help => "the system's zone, not the user's";
+   List : Boolean := False
+     with Help => "list the zones, or those in the area NAME";
+end Rose.Core.Zone;

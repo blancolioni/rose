@@ -175,7 +175,8 @@ package Init.Self_Tests is
 
    function Zones_Test
      (Standard_Output : Rose.Capabilities.Capability;
-      Zones           : Rose.Capabilities.Capability)
+      Zones           : Rose.Capabilities.Capability;
+      Admin           : Rose.Capabilities.Capability)
       return Boolean;
    --  Ask Zones, zones's Time.Zones (ADR 0079, section 4; #2156), for
    --  Europe/Amsterdam, and check its name, its offset and abbreviation in
@@ -183,8 +184,12 @@ package Init.Self_Tests is
    --  of daylight saving. Check that a name that isn't a zone, a name in
    --  the wrong case, a directory and the archive's version file are
    --  refused, and that System_Zone is UTC, since a test install has no
-   --  setting. It reports each check on Standard_Output, and is True if
-   --  they all passed.
+   --  setting. Check that the list of zones is in order, and has
+   --  Europe/Amsterdam but not the version file, and that Admin, its
+   --  Time.Zones_Admin (section 8; #2161), refuses to set a name that
+   --  isn't a zone, and sets UTC, which leaves the system's zone as it
+   --  was. Zones and Admin stay init's. It reports each check on
+   --  Standard_Output, and is True if they all passed.
 
    function Swap_Test
      (Find_Cap        : Rose.Capabilities.Capability;

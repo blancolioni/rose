@@ -17,12 +17,15 @@ package Petal.Zones is
    --  The Time.Zones that Set_Zones gave, or null.
 
    function Session_Zone return Rose.Capabilities.Capability;
-   --  The Time.Zone that the user's setting names now, which petal keeps.
+   --  The Time.Zone that the user's setting names now, which petal keeps
+   --  until the setting changes.
    --  The setting is read at each call, so a command launched after it
    --  changes gets the new zone, and one that is already running keeps
    --  the zone it was given. If the setting is missing, it is the
-   --  system's zone (Time.Zones.System_Zone). If it names no zone, it is
-   --  the system's zone too, and petal says so once for each name. It is
+   --  system's zone (Time.Zones.System_Zone), asked for at each call, so
+   --  that a change to the system's zone reaches the session too (#2161).
+   --  If the setting names no zone, it is the system's zone too, and
+   --  petal says so once for each name. It is
    --  the null cap if there is no Time.Zones, or it can't be reached.
 
 end Petal.Zones;

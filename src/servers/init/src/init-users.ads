@@ -42,13 +42,19 @@ package Init.Users is
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
       Cap_Sets        : Rose.Capabilities.Capability;
-      Zones           : out Rose.Capabilities.Capability);
-   --  Launch the zones command, with the library, read-only, and return
-   --  its Time.Zones (ADR 0079, section 4; #2156), or the null cap if it
-   --  can't be launched. Init gives it to the self tests, and later to
-   --  the programs that have the public Time.Zones_Service role (#2158).
-   --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service
-   --  role, with which an update can replace it.
+      Settings        : Rose.Capabilities.Capability;
+      Zones           : out Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability);
+   --  Launch the zones command, with the library, read-only, and
+   --  Settings, the Writable_Directory of the library's
+   --  rose-core/settings, and return its Time.Zones (ADR 0079, section 4;
+   --  #2156) and its Time.Zones_Admin, which sets the system's zone
+   --  (section 8; #2161), or null caps if it can't be launched. Init
+   --  gives Zones to the self tests, and later to the programs that have
+   --  the public Time.Zones_Service role (#2158), and Admin to the rights
+   --  broker and to Ask_Zone. Cap_Sets is the cap set server's
+   --  Constructor, its Cap_Set_Service role, with which an update can
+   --  replace it. Settings stays init's.
 
    procedure Start_Media
      (Find_Cap : Rose.Capabilities.Capability;
@@ -163,6 +169,19 @@ package Init.Users is
    --  password is read with echo off, and then again, until the two are
    --  the same and not empty.
 
+   procedure Ask_Zone
+     (Console : Rose.Capabilities.Capability;
+      Output  : Rose.Capabilities.Capability;
+      Zones   : Rose.Capabilities.Capability;
+      Admin   : Rose.Capabilities.Capability);
+   --  Ask the person installing for the system's zone (ADR 0079, section
+   --  8; #2161), on Console, the console's Terminal interface, writing
+   --  the question to Output, its stream. A name that Zones, zones's
+   --  Time.Zones, doesn't have is asked for again, and the zone is set
+   --  with Admin, its Time.Zones_Admin. An empty line sets nothing, and
+   --  the system's zone stays UTC. Admin is deleted, and Zones stays
+   --  init's. Nothing is asked if Console, Zones or Admin is null.
+
    procedure Wait_For_Enter
      (Console : Rose.Capabilities.Capability;
       Output  : Rose.Capabilities.Capability;
@@ -260,6 +279,7 @@ package Init.Users is
       Observing       : Rose.Capabilities.Capability;
       Local_Ports     : Rose.Capabilities.Capability;
       Packages        : Rose.Capabilities.Capability;
+      Zones_Admin     : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability);
    --  Launch rights, the rights broker (ADR 0021), as a command, and
@@ -273,8 +293,10 @@ package Init.Users is
    --  holds as its Local_Ports_Service role (#1441), or the null cap if
    --  net isn't running. Packages is the system's Packages.Maintenance,
    --  which it holds as its System_Packages_Service role (ADR 0077,
-   --  section 2; #2192), or the null cap if packages isn't running. They
-   --  are the caps of its roles, as
+   --  section 2; #2192), or the null cap if packages isn't running.
+   --  Zones_Admin is zones's, which it holds as its Zones_Admin_Service
+   --  role (ADR 0079, section 8; #2161), or the null cap if zones isn't
+   --  running. They are the caps of its roles, as
    --  src/utilities/rights/rose-core-rights.idl declares them.
 
    function Allow

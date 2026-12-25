@@ -414,6 +414,32 @@ The command doesn't run if:
 
 A line such as \code{toolbar right 48 dial \&clock} in the display's start script (see Section~\ref{_the_start_script}) puts the command in the toolbar at each sign-in.
 
+\subsection{\code{zone}: The Time Zone}
+\label{_zone}
+
+A session has a time zone, the one that petal gives a command with the \code{Time.Zone\_Service} role: the user's, if the user has set one, and otherwise the system's, which the person installing names after the first user (\adr{0079}, section 8; \issue{2161}).
+\code{zone} writes it, with its abbreviation and its offset from UTC now:
+
+\begin{lstlisting}
+petal> zone
+Europe/Amsterdam CET +01:00
+\end{lstlisting}
+
+\begin{itemize}
+\item \code{zone NAME} sets the user's zone, in \code{//state/settings/time-zone}, the package state of \code{rose-core}, which petal reads at the next launch (see Section~\ref{roles}). A command that is running keeps its zone.
+\item NAME is a zone's name, matched exactly, as \code{Europe/Amsterdam}. A name that isn't a zone is refused: \code{zone: there is no zone called Europe/Atlantis: zone --list writes their names}.
+\item \code{zone --list} writes the name of every zone, one to a line, in the order of their names' bytes, and \code{zone --list AREA} those in an area, as \code{zone --list Europe}.
+\item \code{zone --system} writes the system's zone, which a session without a setting of its user's has, and \code{zone --system NAME} sets it. That writes the library's \code{rose-core/settings/time-zone}, through the \code{Time.Zones\_Admin} interface of \code{zones} (see Section~\ref{_zones}), which the rights broker grants as \code{Zones\_Admin\_Service} in the category \code{time}. The role is optional, so \code{zone} runs without \code{sudo}, and only setting the system's zone needs it:
+\end{itemize}
+
+\begin{lstlisting}
+petal> zone --system Europe/Amsterdam
+petal: zone: setting the system's zone needs sudo time
+petal> sudo time zone --system Europe/Amsterdam
+\end{lstlisting}
+
+There is no way yet to remove the user's setting but to remove the file, \code{package-state/rose-core/settings/time-zone} in the home directory.
+
 \section{Running a Command}
 \label{_running_a_command}
 

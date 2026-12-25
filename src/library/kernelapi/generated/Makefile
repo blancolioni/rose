@@ -37,7 +37,8 @@ IDL=caps-cap storage-block_array files-file_system files-directory common-tree f
     archives-zip_archive processes-memory_observer storage-store_observer \
     checkpoints-log_observer \
     processes-system_statistics processes-observer processes-observing \
-    processes-record_swapper time-zone time-zones packages-installed \
+    processes-record_swapper time-zone time-zones time-zones_admin \
+    packages-installed \
     packages-maintenance
 
 # Declarations for commands (ADR 0002): the roles they inherit, and the
@@ -56,7 +57,7 @@ COMMANDS=rose-core streams-standard_input streams-standard_output \
     files-package_library core-tests_library language-raven_library \
     language-leander_library files-previous_package_state \
     packages-system_packages_service packages-user_packages \
-    time-zone_service time-zones_service
+    time-zone_service time-zones_service time-zones_admin_service
 
 SOURCES=$(IDL:%=../../../../interfaces/%.idl)
 COMMAND_SOURCES=$(COMMANDS:%=../../../../interfaces/%.idl)

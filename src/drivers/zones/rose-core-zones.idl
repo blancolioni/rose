@@ -10,10 +10,19 @@ command Rose.Core.Zones : Caps.Create_Endpoint, Caps.Cap_Set_Service
           read. The archive is read when the first zone is asked for.
           System_Zone reads //library/rose-core/settings/time-zone each
           time, and gives UTC if the setting is missing or isn't a zone.
+          Zone_Count and Zone_Name list the zones, in the order of their
+          names' bytes.
+
+          Its Time.Zones_Admin sets the system's zone, by writing that
+          setting through Settings, the library's rose-core/settings,
+          which no one else can write (ADR 0079, section 8). Init uses it
+          for the zone that the person installing gives, and then gives
+          it to the rights broker, which grants it under sudo time.
 
           A new version of the program can take over from a running one
           (ADR 0032). Its state is the name of every zone that it has
-          given out, with the identifier that holders' caps name. The new
+          given out, with the identifier that holders' caps name, and the
+          identifier of its Time.Zones_Admin. The new
           version reads their files again from the library that it is
           given, which an update has replaced, so a zone follows the
           database's new rules. A zone that the new database doesn't have
@@ -24,8 +33,12 @@ command Rose.Core.Zones : Caps.Create_Endpoint, Caps.Cap_Set_Service
 is
    Library : in Files.Directory
      with Help => "the library, read-only";
+   Settings : in Files.Writable_Directory
+     with Help => "the library's rose-core/settings, for the system's zone";
    Zones : out Time.Zones
      with Help => "the zones, by name";
+   Admin : out Time.Zones_Admin
+     with Help => "its Time.Zones_Admin, which sets the system's zone";
    Control : out Processes.Replaceable
      with Help => "its Replaceable interface";
 end Rose.Core.Zones;

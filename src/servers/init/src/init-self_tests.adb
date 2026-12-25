@@ -16,6 +16,7 @@ with Rose.Interfaces.Processes.System_Statistics.Client;
 with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Time.Zone.Client;
 with Rose.Interfaces.Time.Zones.Client;
+with Rose.Interfaces.Time.Zones_Admin.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
 with Rose.Interfaces.Files.Directory.Client;
 with Rose.Interfaces.Packages.Maintenance.Client;
@@ -3980,7 +3981,8 @@ package body Init.Self_Tests is
 
    function Zones_Test
      (Standard_Output : Rose.Capabilities.Capability;
-      Zones           : Rose.Capabilities.Capability)
+      Zones           : Rose.Capabilities.Capability;
+      Admin           : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Interfaces.Core.Units.Time;
@@ -4105,7 +4107,60 @@ package body Init.Self_Tests is
          Rose.System_Calls.Delete_Cap (Zones_Client.Get_Get_Zone_Cap (Root));
          Rose.System_Calls.Delete_Cap
            (Zones_Client.Get_System_Zone_Cap (Root));
+         Rose.System_Calls.Delete_Cap
+           (Zones_Client.Get_Zone_Count_Cap (Root));
+         Rose.System_Calls.Delete_Cap
+           (Zones_Client.Get_Zone_Name_Cap (Root));
       end Release;
+
+      ----------------
+      -- Zone_Names --
+      ----------------
+
+      procedure Zone_Names;
+      --  Check the list of zones (ADR 0079, section 8; #2161): it has
+      --  many, in the order of their names' bytes, with Europe/Amsterdam
+      --  and not the version file, and nothing past its end.
+
+      procedure Zone_Names is
+         Count    : constant Natural := Zones_Client.Zone_Count (Root);
+         Previous : String (1 .. 64) := (others => ' ');
+         Prev_Last : Natural := 0;
+         Text     : String (1 .. 64);
+         Last     : Natural;
+         Ordered  : Boolean := not Zones_Client.Has_Error;
+         Found    : Boolean := False;
+         Version  : Boolean := False;
+      begin
+         Check ("there are many zones", Ordered and then Count > 300);
+         if not Passed then
+            return;
+         end if;
+
+         for Index in 1 .. Count loop
+            Zones_Client.Zone_Name (Root, Index, Text, Last);
+            if Zones_Client.Has_Error then
+               Ordered := False;
+               exit;
+            end if;
+            if Index > 1
+              and then Previous (1 .. Prev_Last) >= Text (1 .. Last)
+            then
+               Ordered := False;
+            end if;
+            Found := Found or else Text (1 .. Last) = "Europe/Amsterdam";
+            Version := Version or else Text (1 .. Last) = "version";
+            Previous (1 .. Last) := Text (1 .. Last);
+            Prev_Last := Last;
+         end loop;
+
+         Check ("the zones are listed in order", Ordered);
+         Check ("Europe/Amsterdam is listed", Found);
+         Check ("the version file isn't listed", not Version);
+         Zones_Client.Zone_Name (Root, Count + 1, Text, Last);
+         Check ("there is no zone past the last",
+                Zones_Client.Has_Error);
+      end Zone_Names;
 
    begin
       Check ("zones is running",
@@ -4157,6 +4212,42 @@ package body Init.Self_Tests is
             Zone_Client.Close (Zone);
          end if;
       end;
+
+      Zone_Names;
+
+      --  The system's zone is set through Admin. UTC is set, so that
+      --  the install's zone, which the person installing names after the
+      --  self tests, is the one that the system has.
+
+      Check ("zones has its admin interface",
+             Admin /= Rose.Capabilities.Null_Capability);
+      if Admin /= Rose.Capabilities.Null_Capability then
+         declare
+            package Admin_Client renames
+              Rose.Interfaces.Time.Zones_Admin.Client;
+            Setter : Admin_Client.Zones_Admin_Client;
+         begin
+            Admin_Client.Open (Setter, Admin);
+            Admin_Client.Set_System_Zone (Setter, "Europe/Atlantis");
+            Check ("a name that isn't a zone can't be set",
+                   Admin_Client.Has_Error);
+            Admin_Client.Set_System_Zone (Setter, "UTC");
+            Check ("the system's zone can be set", not Admin_Client.Has_Error);
+            Rose.System_Calls.Delete_Cap
+              (Admin_Client.Get_Set_System_Zone_Cap (Setter));
+         end;
+
+         declare
+            Zone : Zone_Client.Zone_Client :=
+              Zones_Client.System_Zone (Root);
+         begin
+            Check ("the system's zone is the one set",
+                   Is_Open (Zone) and then Has_Name (Zone, "UTC"));
+            if Is_Open (Zone) then
+               Zone_Client.Close (Zone);
+            end if;
+         end;
+      end if;
 
       Release;
       return Passed;

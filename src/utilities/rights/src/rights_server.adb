@@ -21,6 +21,8 @@ with Rose.Interfaces.Processes.Observer.Server;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Time.Clock_Admin.Client;
 with Rose.Interfaces.Time.Clock_Admin.Server;
+with Rose.Interfaces.Time.Zones_Admin.Client;
+with Rose.Interfaces.Time.Zones_Admin.Server;
 with Rose.Interfaces.Users.Rights.Server;
 with Rose.Interfaces.Users.Rights_Admin.Server;
 with Rose.Interfaces.Users.User;
@@ -39,6 +41,8 @@ package body Rights_Server is
    package Ports_Server renames Rose.Interfaces.Network.Local_Ports.Server;
    package Maintenance renames Rose.Interfaces.Packages.Maintenance;
    package Packages_Server renames Maintenance.Server;
+   package Zones_Admin renames Rose.Interfaces.Time.Zones_Admin;
+   package Zones_Admin_Server renames Zones_Admin.Server;
 
    --  The roles that the broker holds are the ones that it declares
    --  (rose-core-rights.idl), each with the proxy that a grant of it is,
@@ -46,19 +50,22 @@ package body Rights_Server is
    --  role's declaration (interfaces/time-clock_admin_service.idl,
    --  interfaces/processes-system_observer_service.idl,
    --  interfaces/network-local_ports_service.idl and
-   --  interfaces/packages-system_packages_service.idl), where petal
+   --  interfaces/packages-system_packages_service.idl and
+   --  interfaces/time-zones_admin_service.idl), where petal
    --  reads it from the command's metadata. That metadata is a section of
    --  the executable that isn't loaded into the process, so the broker
    --  has its own copy, here. The broker's copy is the one that decides.
 
    type Role_Kind is
-     (No_Role, Clock_Role, Observer_Role, Ports_Role, Packages_Role);
+     (No_Role, Clock_Role, Observer_Role, Ports_Role, Packages_Role,
+      Zones_Role);
 
    function Role_Of (Name : String) return Role_Kind
    is (if Name = "Clock_Admin_Service" then Clock_Role
        elsif Name = "System_Observer_Service" then Observer_Role
        elsif Name = "Local_Ports_Service" then Ports_Role
        elsif Name = "System_Packages_Service" then Packages_Role
+       elsif Name = "Zones_Admin_Service" then Zones_Role
        else No_Role);
 
    function Category_Of (Role : Role_Kind) return String
@@ -67,7 +74,8 @@ package body Rights_Server is
           when Clock_Role    => "time",
           when Observer_Role => "observe",
           when Ports_Role    => "network",
-          when Packages_Role => "packages");
+          when Packages_Role => "packages",
+          when Zones_Role    => "time");
 
    --  The broker serves Rights, and takes the restore notice, through one
    --  object, and Rights_Admin through another.
@@ -345,6 +353,25 @@ package body Rights_Server is
 
    type Packages_Grant_Access is access all Packages_Grant;
 
+   --  A grant of Zones_Admin_Service (ADR 0079, section 8; #2161): the
+   --  system's zone, under sudo time, as the clock is.
+
+   type Zones_Grant is
+     new Zones_Admin_Server.Zones_Admin_Interface with
+      record
+         Number : Rose.Words.Word := 0;
+      end record;
+
+   overriding function Zones_Admin_Cap
+     (Item : in out Zones_Grant)
+      return Rose.Capabilities.Capability;
+
+   overriding procedure Set_System_Zone
+     (Item : in out Zones_Grant;
+      Name : String);
+
+   type Zones_Grant_Access is access all Zones_Grant;
+
    Context       : Rose.Server.Server_Context;
    The_Broker    : aliased Broker_Object;
    The_Admin     : aliased Admin_Object;
@@ -367,6 +394,10 @@ package body Rights_Server is
    Have_Packages : Boolean := False;
    --  The system's packages, which init gives the broker, or none if
    --  packages isn't running.
+   Real_Zones    : Zones_Admin.Client.Zones_Admin_Client;
+   Have_Zones    : Boolean := False;
+   --  zones's Zones_Admin, which init gives the broker, or none if zones
+   --  isn't running.
    Last_Found    : Rose.Capabilities.Capability :=
                      Rose.Capabilities.Null_Capability;
    Last_Library  : Rose.Capabilities.Capability :=
@@ -482,7 +513,8 @@ package body Rights_Server is
      (Clock_Admin : Rose.Capabilities.Capability;
       Observer    : Rose.Capabilities.Capability;
       Local_Ports : Rose.Capabilities.Capability;
-      Packages    : Rose.Capabilities.Capability)
+      Packages    : Rose.Capabilities.Capability;
+      Zones       : Rose.Capabilities.Capability)
    is
    begin
       Rose.Interfaces.Time.Clock_Admin.Client.Open (Real_Clock, Clock_Admin);
@@ -499,6 +531,10 @@ package body Rights_Server is
       if Packages /= Rose.Capabilities.Null_Capability then
          Maintenance.Client.Open (Real_Packages, Packages);
          Have_Packages := True;
+      end if;
+      if Zones /= Rose.Capabilities.Null_Capability then
+         Zones_Admin.Client.Open (Real_Zones, Zones);
+         Have_Zones := True;
       end if;
       Rose.Interfaces.Users.Rights.Server.Publish (Context, The_Broker'Access);
       Rose.Interfaces.Users.Rights_Admin.Server
@@ -1010,10 +1046,11 @@ package body Rights_Server is
                    Kind = Clock_Role
                    or else (Kind = Observer_Role and then Have_Observer)
                    or else (Kind = Ports_Role and then Have_Ports)
-                   or else (Kind = Packages_Role and then Have_Packages);
+                   or else (Kind = Packages_Role and then Have_Packages)
+                   or else (Kind = Zones_Role and then Have_Zones);
       --  The broker holds the role's cap: the observer only if observe
-      --  is running, the ports only if net is, and the system's packages
-      --  only if packages is.
+      --  is running, the ports only if net is, the system's packages
+      --  only if packages is, and the system's zone only if zones is.
       Allowed  : Boolean := False;
       Slot     : Natural := 0;
 
@@ -1118,6 +1155,14 @@ package body Rights_Server is
                Packages_Server.Attach (Context, Proxy);
                Granted := Packages_Server.Cap_Of (Context, Proxy.all);
             end;
+         when Zones_Role =>
+            declare
+               Proxy : constant Zones_Grant_Access :=
+                         new Zones_Grant'(Number => Next_Number);
+            begin
+               Zones_Admin_Server.Attach (Context, Proxy);
+               Granted := Zones_Admin_Server.Cap_Of (Context, Proxy.all);
+            end;
          when No_Role =>
             null;
       end case;
@@ -1215,6 +1260,23 @@ package body Rights_Server is
       Real_Clock.Set_Realtime (Nanoseconds);
    end Set_Realtime;
 
+   ---------------------
+   -- Set_System_Zone --
+   ---------------------
+
+   overriding procedure Set_System_Zone
+     (Item : in out Zones_Grant;
+      Name : String)
+   is
+      --  Name is the request's buffer, so copy it before the call to
+      --  zones.
+
+      Zone : constant String (1 .. Name'Length) := Name;
+   begin
+      Check (Item.Number);
+      Real_Zones.Set_System_Zone (Zone);
+   end Set_System_Zone;
+
    ------------------
    -- Start_Server --
    ------------------
@@ -1223,5 +1285,14 @@ package body Rights_Server is
    begin
       Rose.Server.Start_Server (Context);
    end Start_Server;
+
+   ---------------------
+   -- Zones_Admin_Cap --
+   ---------------------
+
+   overriding function Zones_Admin_Cap
+     (Item : in out Zones_Grant)
+      return Rose.Capabilities.Capability
+   is (Zones_Admin_Server.Cap_Of (Context, Item));
 
 end Rights_Server;

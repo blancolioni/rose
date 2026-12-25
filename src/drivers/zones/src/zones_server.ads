@@ -26,13 +26,17 @@ package Zones_Server is
    procedure Create_Server
      (Cap_Set_Service : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
+      Settings        : Rose.Capabilities.Capability;
       Zones           : out Rose.Capabilities.Capability;
+      Admin           : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability);
-   --  Keep Library, the library's Files.Directory, read-only, and attach
-   --  Time.Zones and any zones taken over, with the identifiers that the
-   --  state had. Return the Time.Zones cap, and the Replaceable cap,
-   --  Control. Cap_Set_Service is the cap set server's Constructor, for
-   --  the handover.
+   --  Keep Library, the library's Files.Directory, read-only, and
+   --  Settings, the Writable_Directory of its rose-core/settings, and
+   --  attach Time.Zones, Time.Zones_Admin and any zones taken over, with
+   --  the identifiers that the state had. Return the Time.Zones cap, the
+   --  Time.Zones_Admin cap, Admin, and the Replaceable cap, Control.
+   --  Cap_Set_Service is the cap set server's Constructor, for the
+   --  handover. Without Settings, Set_System_Zone fails.
 
    procedure Start_Server;
    --  Serve, and never return.
