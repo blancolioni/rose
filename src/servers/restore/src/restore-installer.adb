@@ -384,6 +384,14 @@ package body Restore.Installer is
    procedure Send_Retire_Test
      (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
       Exec_Index : Positive);
+
+   procedure Send_Bank_Test
+     (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Exec_Index : Positive;
+      Step       : Positive);
+   --  Send init replaceable_test's image again, from Directory, for step
+   --  Step, 1 or 2, of its test of exec's Update_In_Bank (#2076). Init
+   --  installs it into a test bank.
    --  Send init replaceable_test's image again, from Directory, for its
    --  test of exec's Retire (#2075). Init installs it under another
    --  name, launches it, and retires it while it runs.
@@ -1579,6 +1587,8 @@ package body Restore.Installer is
                            Send_Forward_Test (Directory, Exec_Index);
                            Send_Copy_Test (Directory);
                            Send_Retire_Test (Directory, Exec_Index);
+                           Send_Bank_Test (Directory, Exec_Index, 1);
+                           Send_Bank_Test (Directory, Exec_Index, 2);
                         end if;
 
                      when Copy =>
@@ -1851,6 +1861,39 @@ package body Restore.Installer is
         (Terminal, Data (1 .. Storage_Offset (Last)));
       Rose.Interfaces.Screens.Terminal.Client.Close (Terminal);
    end Report_Not_Updated;
+
+   --------------------
+   -- Send_Bank_Test --
+   --------------------
+
+   procedure Send_Bank_Test
+     (Directory  : Rose.Interfaces.Files.Directory.Client.Directory_Client;
+      Exec_Index : Positive;
+      Step       : Positive)
+   is
+      use Rose.Interfaces.Files.Directory.Client;
+      use Rose.Interfaces.Streams.Releasable_Reader.Client;
+      Binary_Reader : constant Releasable_Reader_Client :=
+        Rose.Interfaces.Files.File.Client.Open_Reader
+          (Get_Ordinary_File (Directory, Exec_Index));
+      Params        : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Rose.System_Calls.Initialize_Send (Params, Init_Cap);
+      Rose.System_Calls.Send_Cap
+        (Params,
+         Rose.Interfaces.Streams.Reader.Client.Get_Interface_Cap
+           (Conversions.To_Reader (Binary_Reader)));
+      Rose.System_Calls.Send_Word
+        (Params, Natural (Entry_Size (Directory, Exec_Index)));
+      Rose.System_Calls.Send_Word (Params, Rose.Words.Word'(89));
+      Rose.System_Calls.Send_Word (Params, Step);
+      Rose.System_Calls.Invoke_Capability (Params);
+
+      --  Init has installed the program from the reader, and run that
+      --  step, by the time it replies.
+
+      Release (Binary_Reader);
+   end Send_Bank_Test;
 
    -------------------
    -- Send_Cap_Sets --

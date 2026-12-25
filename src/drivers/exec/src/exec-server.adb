@@ -18,7 +18,7 @@ with Rose.Interfaces.Processes.Launch.Server;
 with Rose.Interfaces.Processes.Process_Control.Client;
 with Rose.Interfaces.Processes.Restorable.Server;
 with Rose.Interfaces.Processes.Starting_Process.Client;
-with Rose.Interfaces.Storage.Bank;
+with Rose.Interfaces.Storage.Bank.Client;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Streams.Writer;
 
@@ -85,6 +85,14 @@ package body Exec.Server is
    overriding procedure Retire
      (Item : in out Exec_Object;
       Name : String);
+
+   overriding function Update_In_Bank
+     (Item         : in out Exec_Object;
+      Executable   : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class;
+      Name         : String;
+      Install_Caps : Rose.Capabilities.Capability;
+      Bank         : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class)
+      return Launch_Class;
 
    overriding function Launch
      (Item : in out Exec_Object;
@@ -168,7 +176,7 @@ package body Exec.Server is
    --  The newest version of program Id, which a launch through Id's caps
    --  launches (#902). Fails the call if there is no program Id, or if
    --  Retire retired it, with no version to replace it (#2075): it may
-   --  have been freed.
+   --  have been freed. So does a program whose bank has gone (#2076).
 
    procedure Send_Launch_Arguments
      (Params : in out Rose.Invocation.Invocation_Record;
@@ -594,7 +602,10 @@ package body Exec.Server is
    begin
       if Result = 0 then
          raise Constraint_Error with "exec: no such program";
-      elsif Exec.Library.Is_Retired (Result) then
+      end if;
+
+      Exec.Library.Check_Bank (Result);
+      if Exec.Library.Is_Retired (Result) then
          raise Constraint_Error with "exec: the program has been retired";
       end if;
       return Result;
@@ -839,5 +850,39 @@ package body Exec.Server is
       end if;
       return Launch_Of (Id);
    end Update;
+
+   --------------------
+   -- Update_In_Bank --
+   --------------------
+
+   overriding function Update_In_Bank
+     (Item         : in out Exec_Object;
+      Executable   : in out Rose.Interfaces.Streams.Reader.Reader_Object'Class;
+      Name         : String;
+      Install_Caps : Rose.Capabilities.Capability;
+      Bank         : in out Rose.Interfaces.Storage.Bank.Bank_Object'Class)
+      return Launch_Class
+   is
+      pragma Unreferenced (Item);
+      use Rose.Interfaces.Storage.Bank.Client;
+      Changed : Boolean;
+      Id      : constant Rose.Objects.Capability_Identifier :=
+        Exec.Library.Update_In_Bank
+          (Executable, Name, Read_Cap_Set (Install_Caps), Bank.Bank_Cap,
+           Changed);
+   begin
+      Close_Executable (Executable);
+
+      --  The library took the caps of the operations it keeps, so the
+      --  caller's cap goes.
+
+      if Bank in Bank_Client then
+         Close (Bank_Client (Bank));
+      end if;
+      if Changed then
+         Exec.Output.Put_Line ("exec: new version of " & Name & " in a bank");
+      end if;
+      return Launch_Of (Id);
+   end Update_In_Bank;
 
 end Exec.Server;

@@ -1,4 +1,5 @@
 with Rose.Capabilities;
+with Rose.Words;
 
 package Init.Self_Tests is
 
@@ -288,6 +289,28 @@ package Init.Self_Tests is
    --  as a command through Old_Launch, the first version's Launch
    --  interface, against a test bank, which is then destroyed. Passed
    --  if the launch through the retired version's cap works.
+
+   function Exec_Bank_Test
+     (Update_In_Bank_Cap : Rose.Capabilities.Capability;
+      Binary_Stream      : Rose.Capabilities.Capability;
+      Binary_Length      : Rose.Words.Word;
+      Step               : Rose.Words.Word;
+      Standard_Output    : Rose.Capabilities.Capability)
+      return Boolean;
+   --  Step 1 or 2 of the test of exec's Update_In_Bank (#2076), with
+   --  replaceable_test's image, Binary_Length bytes, from Binary_Stream.
+   --  Step 1 installs it into a test bank with a limit of one page,
+   --  which exec must refuse. Step 2 installs it into a test bank with
+   --  room, checks that the bank is charged a region, and pages, but no
+   --  more than the image has, launches it as a command against another
+   --  test bank, destroys the first bank while it runs, and checks that
+   --  a launch through its Launch interface then fails. Destroying the
+   --  other bank ends the command, and exec then frees the program,
+   --  which test-boot checks. It reports a failed check on
+   --  Standard_Output, and is True if they all passed.
+
+   Bank_Test_Name : constant String := "exec_bank_test";
+   --  The name of the program that Exec_Bank_Test installs.
 
    function Exec_Retire_Test
      (Update_Cap      : Rose.Capabilities.Capability;

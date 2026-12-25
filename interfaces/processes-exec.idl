@@ -45,4 +45,23 @@ interface Processes.Exec : Processes.Launch is
 
    procedure Retire (Name : String);
 
+   --  Update, with the new version's pages reserved from Bank, and so
+   --  charged to it and to every bank above it: a user's own packages
+   --  are installed into the user's packages bank, so that a limit on
+   --  the user's bank limits them too (ADR 0077, section 3; #2076). It
+   --  fails, and installs nothing, if Bank won't give the pages. Exec
+   --  registers the program with Bank (ADR 0014, section 3): if Bank is
+   --  destroyed, which releases the pages even while processes map
+   --  them, the program is retired, as Retire does, and its launch caps
+   --  fail. Exec registers it again after a restore. A version that is
+   --  the same as the installed one, with null Install_Caps, is not
+   --  installed, as for Update, and stays where it was charged.
+
+   function Update_In_Bank
+     (Executable   : interface Streams.Reader;
+      Name         : String;
+      Install_Caps : Capability;
+      Bank         : interface Storage.Bank)
+     return interface Processes.Launch;
+
 end Processes.Exec;

@@ -21,4 +21,13 @@ interface Users.User : Common.Named is
    --  nothing that its holder couldn't end. A restore makes the token
    --  name nothing, and a new call gives the one that names it then.
 
+   function Packages_Bank return interface Storage.Bank;
+   --  The bank that the user's own packages are installed into: a
+   --  sub-bank of the user's bank, with no limits, made the first time
+   --  that it is asked for, and the same bank from then on (ADR 0077,
+   --  section 3; #2076). Exec charges each program of a user's package
+   --  to it, and retires the program if it is destroyed, so only the
+   --  user's packages object should hold it, and that never destroys
+   --  it. It goes with the user's bank.
+
 end Users.User;

@@ -265,6 +265,7 @@
 16#E01C_44C1_0774_98B2#  rose.interfaces.processes.exec.set_standard_output(in interface rose.interfaces.streams.writer)
 16#AEF8_354C_CACE_4387#  rose.interfaces.processes.exec.update(in interface rose.interfaces.streams.reader; in string; in capability) return interface rose.interfaces.processes.launch
 16#8BF8_2DC2_A8E2_99CB#  rose.interfaces.processes.exec.retire(in string)
+16#6356_E850_6849_80F8#  rose.interfaces.processes.exec.update_in_bank(in interface rose.interfaces.streams.reader; in string; in capability; in interface rose.interfaces.storage.bank) return interface rose.interfaces.processes.launch
 16#6C9E_B934_8DF2_AEF4#  interface rose.interfaces.processes.executable
 16#10C1_D0D4_8A4B_6FEE#  rose.interfaces.processes.executable.launch(in string; in interface rose.interfaces.storage.region_access; in interface rose.interfaces.storage.bank; in boolean) return interface rose.interfaces.processes.starting_process
 16#994F_9CAF_E1EC_2FEE#  rose.interfaces.processes.executable.launch_command(in string; in interface rose.interfaces.storage.region_access; in interface rose.interfaces.storage.bank; in boolean) return interface rose.interfaces.processes.starting_process
@@ -570,3 +571,4 @@
 16#A3C5_53FF_F18C_1429#  rose.interfaces.users.user.new_session return interface rose.interfaces.storage.bank
 16#5C70_BE3F_24A4_FCC9#  rose.interfaces.users.user.first_process return interface rose.interfaces.processes.launch
 16#C84E_87EC_F5E2_FB06#  rose.interfaces.users.user.observer_token return word_64
+16#177C_63A4_AC2F_5CAD#  rose.interfaces.users.user.packages_bank return interface rose.interfaces.storage.bank
