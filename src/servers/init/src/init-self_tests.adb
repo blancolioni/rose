@@ -145,6 +145,15 @@ package body Init.Self_Tests is
    --  takes from the old version (#901, ADR 0052), and expects Results
    --  caps back. True if it committed.
 
+   procedure Report_Check
+     (Output : Rose.Capabilities.Capability;
+      Test   : String;
+      Name   : String;
+      Ok     : Boolean);
+   --  Write "Test test: Name: ok", or ": FAIL", to Output in one
+   --  call, so that another process's output can't land inside the line,
+   --  where the boot tests' patterns would miss it.
+
    function Test_Bank return Rose.Capabilities.Capability;
    --  A new sub-bank of the system bank, or the null cap if there is no
    --  system bank.
@@ -194,11 +203,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "bind test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "bind", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -415,11 +420,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "derive test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "derive", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -602,11 +603,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "dma test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "dma", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -1088,11 +1085,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "hand over test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "hand over", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -1379,11 +1372,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "observer sources test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "observer sources", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -1534,11 +1523,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "observer test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "observer", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -1860,11 +1845,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "packages test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "packages", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -2254,11 +2235,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "page test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "page", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -2440,11 +2417,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "pci test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "pci", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -2649,11 +2622,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "process caps test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "process caps", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -2804,11 +2773,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "process readings test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "process readings", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -3186,6 +3151,49 @@ package body Init.Self_Tests is
            Program         => Home_Cap,
            Results         => 2);
    end Replace_Held_User;
+
+   ------------------
+   -- Report_Check --
+   ------------------
+
+   procedure Report_Check
+     (Output : Rose.Capabilities.Capability;
+      Test   : String;
+      Name   : String;
+      Ok     : Boolean)
+   is
+      Line : String (1 .. 200);
+      Last : Natural := 0;
+      --  A fixed buffer, since init is built with a bound on its stack
+      --  use. A line too long for it is cut short.
+
+      procedure Add (Text : String);
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Text : String) is
+      begin
+         for Ch of Text loop
+            exit when Last = Line'Last;
+            Last := Last + 1;
+            Line (Last) := Ch;
+         end loop;
+      end Add;
+
+   begin
+      Add (Test);
+      Add (" test: ");
+      Add (Name);
+      Add ((if Ok then ": ok" else ": FAIL"));
+      if Last = Line'Last then
+         Line (Last) := NL;
+      else
+         Add ((1 => NL));
+      end if;
+      Init.Calls.Send_String (Output, Line (1 .. Last));
+   end Report_Check;
 
    ---------
    -- Run --
@@ -3941,11 +3949,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "statistics test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "statistics", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -4120,11 +4124,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "swap test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "swap", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
@@ -4368,11 +4368,7 @@ package body Init.Self_Tests is
 
       procedure Check (Name : String; Ok : Boolean) is
       begin
-         Init.Calls.Send_String (Standard_Output, "zones test: ");
-         Init.Calls.Send_String (Standard_Output, Name);
-         Init.Calls.Send_String
-           (Standard_Output, (if Ok then ": ok" else ": FAIL"));
-         Init.Calls.Send_String (Standard_Output, (1 => NL));
+         Report_Check (Standard_Output, "zones", Name, Ok);
          Passed := Passed and then Ok;
       end Check;
 
