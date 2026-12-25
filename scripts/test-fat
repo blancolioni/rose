@@ -54,6 +54,7 @@ Names and times, from directory entries that Python writes:
                left out; hidden and system entries listed
   times        created with its hundredths of a second, modified to 2 s,
                and a date of 0 and an impossible date, each giving 0
+  times-offset the same, read in a zone two hours east of UTC (--offset)
 
 Labels:
 
@@ -591,6 +592,19 @@ def check_names(work, rng):
     report(len(times) == 3 and all(
         n[3:5] == [str(want[n[1]][1]), str(want[n[1]][2])] for n in times),
         "times", "" if len(times) == 3 else repr(times))
+
+    # Read in a zone two hours east of UTC (#2160): local noon is 10:00
+    # UTC, and a time of 0 stays 0.
+    status, lines = run("--offset", 7200, image, 1, "list")
+    _, nodes = parse_listing(lines)
+    shift = ns(7200)
+    zoned = {n[1]: n[3:5] for n in nodes
+             if n[1] in (unicode_name, "ZERO.TXT", "BADDATE.TXT")}
+    report(status == 0 and zoned == {
+        unicode_name: [str(created_ns - shift), str(modified_ns - shift)],
+        "ZERO.TXT": ["0", "0"],
+        "BADDATE.TXT": ["0", "0"]},
+        "times-offset", repr(zoned) if status == 0 else repr(lines))
 
 
 def check_labels(work):

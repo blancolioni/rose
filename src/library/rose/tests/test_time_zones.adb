@@ -81,6 +81,12 @@ procedure Test_Time_Zones is
    procedure Check_Moment (Text : String; Expected : Seconds);
    --  Rose.Moments.Value reads Text, in Current, as Expected.
 
+   procedure Check_Local
+     (Label    : String;
+      Local    : Seconds;
+      Expected : Seconds);
+   --  Rose.Moments.Local_To_UTC reads Local, in Current, as Expected.
+
    procedure Check_Refused (Text : String);
    --  Rose.Moments.Value raises Moment_Error for Text.
 
@@ -143,6 +149,27 @@ procedure Test_Time_Zones is
       when Format_Error =>
          null;
    end Check_Bad;
+
+   -----------------
+   -- Check_Local --
+   -----------------
+
+   procedure Check_Local
+     (Label    : String;
+      Local    : Seconds;
+      Expected : Seconds)
+   is
+      Offset : constant Rose.Moments.Offset_Function :=
+                 (if Current = null then null
+                  else Current_Offset'Unrestricted_Access);
+   begin
+      Check
+        (Label,
+         Seconds
+           (Rose.Moments.Local_To_UTC
+              (Interfaces.Integer_64 (Local), Offset)),
+         Expected);
+   end Check_Local;
 
    ------------------
    -- Check_Moment --
@@ -398,6 +425,20 @@ begin
    Check_Moment ("2026-10-25T02:30", 1_792_888_200);
    Check_Moment ("2026-10-25T03:30", 1_792_895_400);
    Check_Refused ("1970-01-01");
+
+   --  A FAT stick's times, which media reads in the system's zone
+   --  (#2160): in Amsterdam, noon in July is 10:00 UTC and noon in
+   --  January 11:00 UTC, and 02:30 on the day that daylight saving starts
+   --  is read with the offset before. Without a zone, a local time is
+   --  UTC.
+
+   Check_Local ("FAT noon in July", Jul_1_2026 + 43_200, Jul_1_2026 + 36_000);
+   Check_Local
+     ("FAT noon in January", Jan_15_2026 + 43_200, Jan_15_2026 + 39_600);
+   Check_Local ("FAT in the gap", 1_774_751_400, 1_774_747_800);
+   Current := null;
+   Check_Local
+     ("FAT without a zone", Jul_1_2026 + 43_200, Jul_1_2026 + 43_200);
 
    --  In New York, the moment that the boot test types.
 

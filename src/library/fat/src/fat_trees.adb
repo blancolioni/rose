@@ -30,8 +30,17 @@ package body Fat_Trees is
       Clock      : Byte_Count;
       Hundredths : Byte_Count)
       return Read_Only_Trees.Time;
-   --  A FAT date and time, with hundredths of a second, as UTC; 0 for a
-   --  date of 0 or a date or time that can't be
+   --  A FAT date and time, with hundredths of a second, as though it were
+   --  UTC; 0 for a date of 0 or a date or time that can't be
+
+   function In_UTC
+     (Tree  : Fat_Tree'Class;
+      Local : Read_Only_Trees.Time)
+      return Read_Only_Trees.Time
+   is (if Local = 0 or else Tree.Local_Time = null then Local
+       else Tree.Local_Time (Local));
+   --  The moment that the FAT time Local, from Time_Of, is, in the zone
+   --  of the tree's Local_Time, or as UTC without one; 0 stays 0
 
    function Long_Name
      (Units : Wide_String)
@@ -303,12 +312,14 @@ package body Fat_Trees is
       Source     : not null Source_Access;
       First      : Block_Address;
       Count      : Block_Address;
-      Node_Limit : Positive := Default_Node_Limit)
+      Node_Limit : Positive := Default_Node_Limit;
+      Local_Time : Local_Time_Function := null)
    is
       Map  : Map_Access;
       Node : Node_Id := Root_Node;
    begin
       Clear (Tree);
+      Tree.Local_Time := Local_Time;
       Open_Volume (Tree.Volume, Source, First, Count);
 
       declare
@@ -693,8 +704,12 @@ package body Fat_Trees is
          Node.Directory := (Attributes and 16#10#) /= 0;
          Node.Cluster := Cluster;
          Node.Created :=
-           Time_Of (Get_16 (Item, 16), Get_16 (Item, 14), Get_8 (Item, 13));
-         Node.Modified := Time_Of (Get_16 (Item, 24), Get_16 (Item, 22), 0);
+           In_UTC
+             (Tree,
+              Time_Of
+                (Get_16 (Item, 16), Get_16 (Item, 14), Get_8 (Item, 13)));
+         Node.Modified :=
+           In_UTC (Tree, Time_Of (Get_16 (Item, 24), Get_16 (Item, 22), 0));
          Node.Size :=
            (if Node.Directory then 0 else Size_Type (Get_32 (Item, 28)));
 

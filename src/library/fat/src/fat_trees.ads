@@ -49,10 +49,11 @@
 --  system entries are listed.
 --
 --  Times are nanoseconds since 1970-01-01 UTC, as Core.Units.Time is (ADR
---  0053). FAT stores local time without a zone, so it is read as UTC (ADR
---  0078, section 4): created to 10 ms, modified to 2 s. A date of 0, or a
---  date or time that can't be, gives 0. The root has no entry, so its
---  times are 0.
+--  0053). FAT stores local time without a zone, so it is read in the zone
+--  that Load is given, or as UTC without one (ADR 0079, section 7, which
+--  amends ADR 0078, section 4): created to 10 ms, modified to 2 s. A date
+--  of 0, or a date or time that can't be, gives 0. The root has no entry,
+--  so its times are 0.
 --
 --  A reader reads one file. When it is opened, it walks the file's chain
 --  once, into a list of runs of contiguous clusters, so a seek is a
@@ -132,16 +133,26 @@ package Fat_Trees is
 
    type Fat_Tree is new Read_Only_Trees.Tree with private;
 
+   type Local_Time_Function is access function
+     (Local : Read_Only_Trees.Time)
+      return Read_Only_Trees.Time;
+   --  The moment, in nanoseconds since 1970-01-01 UTC, that is the local
+   --  time Local, which counts the nanoseconds since 1970-01-01 00:00:00
+   --  of the zone's clock
+
    procedure Load
      (Tree       : in out Fat_Tree;
       Source     : not null Source_Access;
       First      : Block_Address;
       Count      : Block_Address;
-      Node_Limit : Positive := Default_Node_Limit);
+      Node_Limit : Positive := Default_Node_Limit;
+      Local_Time : Local_Time_Function := null);
    --  Read the FAT file system in Count blocks of Source from First as a
    --  tree, in place of any tree already loaded, refusing it if it has
    --  more than Node_Limit nodes. Source must outlive the tree. On
    --  Not_A_Tree, or on an exception from Source, Tree is left empty.
+   --  Each time on the volume is read as a local time with Local_Time,
+   --  when it is given, and as UTC otherwise (ADR 0079, section 7).
 
    procedure Clear (Tree : in out Fat_Tree)
      with Post => not Tree.Is_Loaded;
@@ -389,6 +400,7 @@ private
       Label        : String (1 .. Most_Label) := [others => ' '];
       Label_Length : Natural := 0;
       Nodes        : Node_Vectors.Vector;
+      Local_Time   : Local_Time_Function;   --  Load's, while it reads
       Names      : Name_Vectors.Vector;   --  Each node's name
       Reasons    : Name_Vectors.Vector;   --  Unreadable_Reason, or ""
    end record;

@@ -1,6 +1,6 @@
 create-endpoint
 create-signal                  # usb-storage's events
 # The installer gives the console and usb-storage's Block_Devices after
-# these caps (requires_block_devices), and the launch call the clock
-# (Time.Clock_Service). media is a command, so they come after its
-# Process cap and its own endpoint.
+# these caps (requires_block_devices), and init's launch call the clock
+# (Time.Clock_Service) and zones's Time.Zones (Time.Zones_Service). media
+# is a command, so they come after its Process cap and its own endpoint.

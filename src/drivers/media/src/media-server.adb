@@ -2,10 +2,13 @@ with Ada.Exceptions;
 with Ada.Streams;
 with Ada.Text_IO;
 with Ada.Unchecked_Deallocation;
+with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Clock;
 with Rose.Invocation;
+with Rose.Local_Zone;
+with Rose.Moments;
 with Rose.Objects;
 with Rose.Server;
 with Rose.Standard_Streams;
@@ -23,6 +26,8 @@ with Rose.Interfaces.Storage.Block_Array;
 with Rose.Interfaces.Storage.Block_Device_Events.Client;
 with Rose.Interfaces.Storage.Block_Devices.Client;
 with Rose.Interfaces.Storage.Removable_Block_Array.Client;
+with Rose.Interfaces.Time.Zone;
+with Rose.Interfaces.Time.Zones.Client;
 
 with Read_Only_Trees.Services;
 
@@ -467,6 +472,16 @@ package body Media.Server is
    Has_Events  : Boolean := False;
    Has_Console : Boolean := False;
 
+   Zones     : Rose.Interfaces.Time.Zones.Client.Zones_Client;
+   Has_Zones : Boolean := False;
+   Zone_Cap  : Rose.Capabilities.Capability :=
+                 Rose.Capabilities.Null_Capability;
+   Zoned     : Boolean := False;
+   --  zones's Time.Zones, from the Time.Zones_Service role, and the
+   --  system's zone that it gave for the stick that came last, which
+   --  Rose.Local_Zone has open. Zoned is set while a stick's times are
+   --  read in it (ADR 0079, section 7; #2160).
+
    Events_Bit : constant := 8;
    --  usb-storage has events to take
 
@@ -503,6 +518,12 @@ package body Media.Server is
      with Pre => Index <= Natural (Listed_Count);
    --  The volume of //media's entry Index.
 
+   function Local_To_UTC
+     (Local : Read_Only_Trees.Time)
+      return Read_Only_Trees.Time;
+   --  The moment that the FAT time Local is in the system's zone, as a
+   --  Fat_Trees.Local_Time_Function.
+
    function Name_For (Label : String) return String;
    --  The name in //media of a volume labelled Label (ADR 0078, section
    --  3): the label in lower case, with "-" for each character that a
@@ -518,6 +539,12 @@ package body Media.Server is
 
    function Open_Console return Boolean;
    --  Make the console standard output. False if there is no console.
+
+   procedure Open_System_Zone;
+   --  Ask zones for the system's zone, in which the stick that has come
+   --  is read, so that a change to the setting holds from the next stick
+   --  (ADR 0079, section 7). Without zones, or if it can't be reached,
+   --  the stick's times are read as UTC.
 
    procedure Put_Line (Text : String);
    --  Write Text and a new line to the console, and flush it
@@ -583,6 +610,8 @@ package body Media.Server is
            (1 .. Storage_Offset (Cache_Chunks * Stick.Per_Chunk * Stick.Size));
          Stick.Valid := [others => False];
          Stick.Next := 1;
+
+         Open_System_Zone;
 
          declare
             List   : Fat_Trees.Volumes.Volume_List;
@@ -682,9 +711,11 @@ package body Media.Server is
          else
             begin
                Trees (Slot).Load
-                 (Source => Sticks (Stick)'Access,
-                  First  => First,
-                  Count  => Count);
+                 (Source     => Sticks (Stick)'Access,
+                  First      => First,
+                  Count      => Count,
+                  Local_Time =>
+                    (if Zoned then Local_To_UTC'Access else null));
             exception
                when E : Fat_Trees.Not_A_Tree =>
                   Fail (Ada.Exceptions.Exception_Message (E));
@@ -760,8 +791,9 @@ package body Media.Server is
    -------------------
 
    procedure Create_Server
-     (Clock : Rose.Capabilities.Capability;
-      Root  : out Rose.Capabilities.Capability)
+     (Clock     : Rose.Capabilities.Capability;
+      Zones_Cap : Rose.Capabilities.Capability;
+      Root      : out Rose.Capabilities.Capability)
    is
       Signal : Rose.Capabilities.Capability;
    begin
@@ -775,6 +807,10 @@ package body Media.Server is
 
       if Clock /= Rose.Capabilities.Null_Capability then
          Rose.Clock.Open (Clock);
+      end if;
+      if Zones_Cap /= Rose.Capabilities.Null_Capability then
+         Rose.Interfaces.Time.Zones.Client.Open (Zones, Zones_Cap);
+         Has_Zones := True;
       end if;
       Started_Time := Now;
       Changed_Time := Started_Time;
@@ -1122,6 +1158,24 @@ package body Media.Server is
       return Order (Volume_Index (Index));
    end Listed;
 
+   ------------------
+   -- Local_To_UTC --
+   ------------------
+
+   function Local_To_UTC
+     (Local : Read_Only_Trees.Time)
+      return Read_Only_Trees.Time
+   is
+      use type Read_Only_Trees.Time;
+      Second : constant := 1_000_000_000;
+      UTC    : constant Interfaces.Integer_64 :=
+                 Rose.Moments.Local_To_UTC
+                   (Interfaces.Integer_64 (Local / Second),
+                    Rose.Local_Zone.Offset'Access);
+   begin
+      return Read_Only_Trees.Time (UTC) * Second + Local mod Second;
+   end Local_To_UTC;
+
    --------------
    -- Modified --
    --------------
@@ -1244,6 +1298,46 @@ package body Media.Server is
          return False;
       end if;
    end Open_Console;
+
+   ----------------------
+   -- Open_System_Zone --
+   ----------------------
+
+   procedure Open_System_Zone is
+      Zone : Rose.Capabilities.Capability :=
+               Rose.Capabilities.Null_Capability;
+   begin
+      Zoned := False;
+      if not Has_Zones then
+         return;
+      end if;
+
+      begin
+         declare
+            System : Rose.Interfaces.Time.Zone.Zone_Object'Class :=
+                       Zones.System_Zone;
+         begin
+            Zone := System.Zone_Cap;
+         end;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            Put_Line ("media: zones can't be reached: times are UTC");
+            return;
+      end;
+
+      if Zone = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      Rose.Local_Zone.Open (Zone);
+      if Zone_Cap /= Rose.Capabilities.Null_Capability
+        and then Zone_Cap /= Zone
+      then
+         Rose.System_Calls.Delete_Cap (Zone_Cap);
+      end if;
+      Zone_Cap := Zone;
+      Zoned := True;
+   end Open_System_Zone;
 
    --------------
    -- Put_Line --

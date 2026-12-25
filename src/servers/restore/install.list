@@ -123,13 +123,14 @@ usb-storage        drivers  launch  requires_usb provides_block_devices
 # The USB sticks' file systems (ADR 0078, #2035): media registers with
 # usb-storage's Block_Devices, which the installer gives it with the
 # console (requires_block_devices), and serves each FAT file system on a
-# stick, read-only. It is a command, whose launch call gives it the
-# clock, and whose first result is its root directory, which init links
-# into the system directory as media (provides_media). It says on the
-# console which sticks it serves, and which have gone. Every install
-# launches it.
+# stick, read-only. It is a command, saved, not launched: init launches
+# it once, after zones, with the clock and zones's Time.Zones, in whose
+# system zone it reads a stick's times (ADR 0079, section 7; #2160), and
+# links its first result, its root directory, into the system directory
+# as media. It says on the console which sticks it serves, and which
+# have gone. Every install has it.
 
-media              drivers  launch  requires_block_devices is_command provides_media
+media              drivers  save    requires_block_devices
 
 # The USB tests' user of the sticks' block arrays (#1780): it registers
 # with usb-storage's Block_Devices, which the installer gives it with the

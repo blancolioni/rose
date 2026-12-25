@@ -43,4 +43,15 @@ package Rose.Moments is
    --  or is before 1970-01-01 00:00:00 UTC, or after 2554-07-21, which a
    --  count of nanoseconds in 64 bits can't reach.
 
+   function Local_To_UTC
+     (Local  : Interfaces.Integer_64;
+      Offset : Offset_Function)
+      return Interfaces.Integer_64;
+   --  The moment, in seconds since 1970-01-01 00:00:00 UTC, that is the
+   --  local time Local in Offset's zone, where Local counts the seconds
+   --  since 1970-01-01 00:00:00 of that zone's clock; Local itself if
+   --  Offset is null. A local time that the zone skips, or has twice, is
+   --  read with the offset before the change, as Value reads it. media
+   --  reads a FAT stick's times with it (ADR 0079, section 7; #2160).
+
 end Rose.Moments;
