@@ -4,7 +4,7 @@
 #
 #   scripts/test-restore-input [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The test:
+# ISO is the install image, images/ARCH/rose.iso by default. The test:
 #
 #   1. installs Rose on a new disk;
 #   2. boots from the disk, types a few letters at the login prompt,
@@ -25,7 +25,7 @@
 # with 0 if everything passed, and keeps the disk image and QEMU's files
 # if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 TYPED=xyz
 

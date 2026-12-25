@@ -4,7 +4,7 @@
 #
 #   scripts/make-restore-fixture [ISO] [OUT]
 #
-# ISO is the install image, images/rose.iso by default. OUT is
+# ISO is the install image, images/ARCH/rose.iso by default. OUT is
 # images/fixtures/rose-VERSION-hd0.qcow2 by default, where VERSION is
 # Rose.Version's Version_String. The script:
 #
@@ -23,13 +23,13 @@
 # release's ISO is uploaded to the release on GitHub, as
 # rose-VERSION-hd0.qcow2, where test-restore-fixture finds it:
 #
-#   scripts/make-restore-fixture images/rose.iso
+#   scripts/make-restore-fixture images/i686/rose.iso
 #   gh release upload vX.Y.0-rc1 images/fixtures/rose-X.Y.0-rc1-hd0.qcow2
 #
 # It takes about ten minutes, and needs $QEMU_SYSTEM, qemu-img and
 # python3.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 VERSION=$(sed -n 's/.*Version_String *: constant String := "\(.*\)";/\1/p' \
     "$HERE/../src/base/rose-version.ads")

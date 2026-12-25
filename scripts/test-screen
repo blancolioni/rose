@@ -4,7 +4,7 @@
 #
 #   scripts/test-screen [ISO]
 #
-# ISO is the install image, images/rose.iso by default. The test:
+# ISO is the install image, images/ARCH/rose.iso by default. The test:
 #
 #   1. installs Rose on a new disk from the install menu's framebuffer
 #      test install, the third entry with no Rose on the disk (#1088), so
@@ -74,7 +74,7 @@
 # python3. It exits with 0 if everything passed, and keeps the disk image
 # and QEMU's files if anything failed.
 
-ISO=${1:-images/rose.iso}
+ISO=${1:-images/${ARCH:-i686}/rose.iso}
 HERE=$(cd "$(dirname "$0")" && pwd)
 
 . "$HERE/arch.sh"

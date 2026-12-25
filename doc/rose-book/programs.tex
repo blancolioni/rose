@@ -225,7 +225,7 @@ To add a program to Rose's own build:
 \item Put it in \code{src/utilities/NAME}, with the files above, or in \code{src/drivers/NAME} with a \code{.driver} file, if it needs hardware caps or is launched once at install.
 \item For a driver, add \code{NAME} to \code{DRIVERS} in the top-level \code{Makefile}.
 A utility needs no such line: every directory in \code{src/utilities} with a \code{Makefile} is in \code{UTILITIES}.
-A utility's executable is stripped into \code{build/install/bin}, with its \code{.caps} if it has one.
+A utility's executable is stripped into \code{build/i686/install/bin} (\code{build/x86\_64/install/bin} for x86\_64), with its \code{.caps} if it has one.
 \item Add a line for it to the install list, \code{src/servers/restore/install.list}:
 
 \begin{lstlisting}
@@ -248,9 +248,9 @@ It refuses a line it can't read, says why on the console, and goes on with the n
 \label{_a_program_from_outside_rose}
 
 A program doesn't have to be in Rose's source to be on the install media.
-After building Rose, put the program's stripped executable, and its \code{.caps} if it has one, in \code{build/install/bin}, add its line to \code{build/install/list}, and build the ISO again with \code{make iso}.
+After building Rose, put the program's stripped executable, and its \code{.caps} if it has one, in \code{build/i686/install/bin}, add its line to \code{build/i686/install/list}, and build the ISO again with \code{make iso}.
 An install, or an update, then installs it like the others.
-The build copies \code{install.list} over \code{build/install/list} again only when the list, its check or the \code{Makefile} changes, so add the line again after that.
+The build copies \code{install.list} over \code{build/i686/install/list} again only when the list, its check or the \code{Makefile} changes, so add the line again after that.
 
 \section{Running It on Rose}
 \label{_running_it_on_rose}
@@ -258,7 +258,7 @@ The build copies \code{install.list} over \code{build/install/list} again only w
 There is no network yet, and nothing in a running system installs a program, so a program reaches a Rose system on install media:
 
 \begin{itemize}
-\item \textbf{A new system:} build the ISO (\code{images/rose.iso}) and install from it. The program is installed with the others.
+\item \textbf{A new system:} build the ISO (\code{images/i686/rose.iso}) and install from it. The program is installed with the others.
 \item \textbf{An existing system:} boot the ISO and choose \code{Update Rose on hd0} (see Section~\ref{updating}).
 The update keeps the checkpoint, and installs the commands again: \code{exec} keeps a command whose image hasn't changed, retires one that has (\code{exec: new version of NAME}), and installs one it didn't have.
 So an update also adds a new command.

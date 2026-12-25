@@ -54,7 +54,7 @@ sudo dnf install git-core make gcc gcc-gnat gprbuild binutils findutils gawk \
 
 Install [Alire](https://alire.ada.dev) as well, to build idle (see below).
 To test under Bochs too, install bochs and run `sh bochs/run-bochs.sh`, or
-`scripts/test-bochs`, which installs Rose from `images/rose.iso` under Bochs
+`scripts/test-bochs`, which installs Rose from `images/i686/rose.iso` under Bochs
 with no display, logs in and runs the self tests (about half an hour).
 
 `clean-build.sh --book` also builds the book, as PDF with pdflatex and as
@@ -97,7 +97,7 @@ under QEMU, runs the self tests, and checks the checkpoint log; it needs
 `qemu-system-x86`.  `make hdd` creates a blank hard disk image there too, and
 `make all` builds everything, including the book.
 
-The scripts in `qemu` and `bochs` use the disk `images/rose-hd0.img`, which
+The scripts in `qemu` and `bochs` use the disk `images/ARCH/rose-hd0.img`, which
 `make hdd` makes (`qemu/init-qemu.sh` makes it if it isn't there), and write
 their serial output to `logs`.  The QEMU scripts give the guest a virtio
 network card on QEMU's user-mode network, which needs no setup on the host.
@@ -112,10 +112,11 @@ overflow checks, and assertions.  `ROSE_CHECKS=unchecked make` builds them
 without any, as they were built before, which makes them 1% to 6% smaller.
 
 `make ARCH=x86_64` builds Rose for x86_64 instead of i686, and
-`ARCH=x86_64 make test` tests it.  A tree builds one architecture at a time:
-`build/arch` records the one it last built, `make` with another ARCH clears the
-program builds the two share and rebuilds them, and the tests refuse a tree
-built for another architecture.  To keep both built, use a worktree for each.
+`ARCH=x86_64 make test` tests it.  A tree holds both architectures' builds at
+once (#2205): everything a build makes is below the architecture, in
+`build/ARCH`, `images/ARCH` (the ISO is `images/ARCH/rose.iso`), and each
+program's `build/ARCH`, so building one leaves the other's alone, and the two
+architectures' tests can run at the same time.
 
 ### Building in a container
 
