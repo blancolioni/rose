@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""make-test-packages DIRECTORY --command PATH --key KEY --other-key KEY
+--target TARGET: make, in DIRECTORY, the packages that init's packages
+test installs (ADR 0077, section 2; #2193):
+
+    rose-core-package-test-1.0.0.zip
+        Rose.Core.Package_Test 1.0.0, for TARGET, signed by the key KEY,
+        with the command package-echo, from the executable PATH, and the
+        file library/hello.txt
+    package-test-changed.zip
+        the same, with library/hello.txt changed after it was signed
+    package-test-other-key.zip
+        the same package, signed by the other key, which the packages
+        server doesn't trust
+    package-test-other-target.zip
+        the same package, for the other target
+
+The other key is made, as a test key, if it isn't there. KEY and the
+other key are private keys, as make-package-key makes them. Run it from
+the top of the tree, as make-package is."""
+
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import zipfile
+
+PACKAGE = "Rose.Core.Package_Test"
+VERSION = "1.0.0"
+ARCHIVE = "rose-core-package-test-1.0.0.zip"
+HELLO = b"hello from a package\n"
+WORK = "build/package-test"
+TARGETS = ("i686", "x86_64")
+
+
+def fail(message):
+    sys.exit("make-test-packages: " + message)
+
+
+def make_package(output, command, key, target, hello):
+    subprocess.run(
+        [sys.executable, "./scripts/make-package", output,
+         "--package", PACKAGE, "--version", VERSION,
+         "--key", key, "--target", target,
+         "--command", "package-echo=" + command,
+         "--file", "hello.txt=" + hello],
+        check=True)
+
+
+def change_entry(source, target):
+    """Copy the archive source to target, with library/hello.txt
+    changed, and everything else, the manifest and its signature too, as
+    it was."""
+    with zipfile.ZipFile(source) as old, \
+            zipfile.ZipFile(target, "w") as new:
+        changed = False
+        for info in old.infolist():
+            data = old.read(info)
+            if info.filename == "library/hello.txt":
+                data = data.replace(b"hello", b"jello")
+                changed = True
+            new.writestr(info, data)
+        if not changed:
+            fail("%s has no library/hello.txt" % source)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory")
+    parser.add_argument("--command", required=True)
+    parser.add_argument("--key", required=True)
+    parser.add_argument("--other-key", required=True)
+    parser.add_argument("--target", required=True, choices=TARGETS)
+    args = parser.parse_args()
+
+    if not args.other_key.endswith(".key"):
+        fail("the other key must be a .key file: %s" % args.other_key)
+    if not os.path.exists(args.other_key):
+        subprocess.run(
+            [sys.executable, "./scripts/make-package-key", "--test",
+             args.other_key[:-len(".key")]],
+            check=True)
+
+    os.makedirs(args.directory, exist_ok=True)
+    shutil.rmtree(WORK, ignore_errors=True)
+    os.makedirs(WORK)
+    hello = os.path.join(WORK, "hello.txt")
+    with open(hello, "wb") as f:
+        f.write(HELLO)
+
+    other_target = [t for t in TARGETS if t != args.target][0]
+    variants = (
+        ("good", args.key, args.target, ARCHIVE),
+        ("other-key", args.other_key, args.target,
+         "package-test-other-key.zip"),
+        ("other-target", args.key, other_target,
+         "package-test-other-target.zip"))
+
+    for name, key, target, result in variants:
+        os.makedirs(os.path.join(WORK, name))
+        made = os.path.join(WORK, name, ARCHIVE)
+        make_package(made, args.command, key, target, hello)
+        shutil.copyfile(made, os.path.join(args.directory, result))
+
+    change_entry(os.path.join(WORK, "good", ARCHIVE),
+                 os.path.join(args.directory, "package-test-changed.zip"))
+
+
+if __name__ == "__main__":
+    main()

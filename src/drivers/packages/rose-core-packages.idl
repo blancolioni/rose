@@ -4,19 +4,38 @@ command Rose.Core.Packages : Caps.Create_Endpoint, Caps.Cap_Set_Service
           Packages holds what installing a package needs, and serves the
           system's layer of packages, which every user sees (ADR 0077,
           section 2). Init launches it, against a bank of its own with a
-          limit, and gives it exec, the base system's commands, and the
+          limit, and gives it exec, the base system's commands, the
           directory system/packages, where it keeps the archives of the
           packages that it installs, and which everyone can read as
-          //system/packages. Its Packages.Maintenance goes to the rights
-          broker, which gives it out as the categorised role
-          Packages.System_Packages_Service, under sudo packages (ADR
-          0021).
+          //system/packages, and the library's Linking_Directory. Its
+          Packages.Maintenance goes to the rights broker, which gives it
+          out as the categorised role Packages.System_Packages_Service,
+          under sudo packages (ADR 0021).
+
+          Install copies a package's archive into system/packages, as a
+          file of the zip kind, and checks the copy (section 5): its
+          signature, by a key that the build of packages trusts, every
+          entry against the manifest's hashes, the series, the interface
+          level and the target, and that what it needs is installed. It
+          then installs each command in exec, adds the package to the
+          table, which is when lookups first find it, and links the
+          archive's library tree into the library as
+          <package>-<major>, read-only. A command that asks for caps, a
+          major that is installed already, and a package of the same name
+          from another key are refused for now. Remove takes a package
+          out again, unless another package needs it: its commands are
+          retired, its library directory is unlinked, and its archive is
+          deleted (section 6). An install that a restore interrupts
+          before the package reached the table is undone.
 
           A lookup finds a command in the base system's registry first,
           and then in the system's packages, so that no package hides a
-          base command. Until installing is done (#2193), the system's
-          layer is empty, so a lookup finds what the registry has, and
-          Install and Remove fail.
+          base command. A package's command is also found by its
+          qualified name, such as language.leander.leander.
+
+          The library's Linking_Directory lets packages delete any entry
+          of the library, not only the directories that it linked in; it
+          deletes only those.
 
           A new version of the program can take over from a running one
           (ADR 0032). Its state is the system's table of packages, with
@@ -29,8 +48,10 @@ is
      with Help => "exec, to install and retire programs";
    Commands : in Commands.Lookup
      with Help => "the base system's commands";
-   Archives : in Files.Writable_Directory
+   Archives : in Files.Kinded_Writable_Directory
      with Help => "system/packages, where the archives are kept";
+   Library : in Files.Linking_Directory
+     with Help => "the library, into which packages' libraries are linked";
    System : out Packages.Maintenance
      with Help => "the packages installed for everyone";
    Control : out Processes.Replaceable

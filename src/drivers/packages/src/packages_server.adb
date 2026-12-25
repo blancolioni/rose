@@ -1,46 +1,192 @@
+with Ada.Characters.Handling;
+with Ada.Containers.Vectors;
+with Ada.Strings.Unbounded;
+with System.Storage_Elements;
+
+with Rose.Crypto.SHA_256;
+with Rose.Interface_Level;
 with Rose.Objects;
+with Rose.Packages.Manifests;
+with Rose.Packages.Signatures;
+with Rose.Packages.Versions;
 with Rose.Server;
 with Rose.System_Calls;
 with Rose.Words;
 
+with Rose.Interfaces.Archives.Zip_Archive.Client;
 with Rose.Interfaces.Commands.Lookup.Client;
-with Rose.Interfaces.Files.Directory;
-with Rose.Interfaces.Files.File;
+with Rose.Interfaces.Files.Directory.Client;
+with Rose.Interfaces.Files.File.Client;
+with Rose.Interfaces.Files.Kinded_Writable_Directory.Client;
+with Rose.Interfaces.Files.Linking_Directory.Client;
+with Rose.Interfaces.Files.Writable_File.Client;
+with Rose.Interfaces.Objects;
 with Rose.Interfaces.Packages.Maintenance.Server;
+with Rose.Interfaces.Processes.Exec.Client;
 with Rose.Interfaces.Processes.Launch.Client;
+with Rose.Interfaces.Processes.Restorable.Server;
+with Rose.Interfaces.Streams.Releasable_Reader.Client;
+with Rose.Interfaces.Streams.Releasable_Writer.Client;
+
+with Packages_Build;
 
 package body Packages_Server is
 
+   use Ada.Strings.Unbounded;
+   use type Ada.Streams.Stream_Element_Offset;
    use type Rose.Capabilities.Capability;
+   use type Rose.Objects.Capability_Identifier;
    use type Rose.Words.Word_32;
+   use type System.Storage_Elements.Storage_Array;
+   use type System.Storage_Elements.Storage_Offset;
 
    package Maintenance renames Rose.Interfaces.Packages.Maintenance;
    package Maintenance_Server renames Maintenance.Server;
+   package Manifests renames Rose.Packages.Manifests;
+   package Signatures renames Rose.Packages.Signatures;
+   package Versions renames Rose.Packages.Versions;
 
-   Format : constant Rose.Words.Word_32 := 1;
+   package Directories renames Rose.Interfaces.Files.Directory;
+   use type Directories.File_Kind;
+   package Directory_Clients renames Rose.Interfaces.Files.Directory.Client;
+   package File_Clients renames Rose.Interfaces.Files.File.Client;
+   package Launches renames Rose.Interfaces.Processes.Launch;
+   package Readers renames Rose.Interfaces.Streams.Releasable_Reader;
+   package Reader_Clients renames Readers.Client;
+   package Writers renames Rose.Interfaces.Streams.Releasable_Writer;
+   package Writer_Clients renames Writers.Client;
+   package Restorables renames Rose.Interfaces.Processes.Restorable.Server;
+
+   Format : constant Rose.Words.Word_32 := 2;
    --  The version of this server's part of the state:
    --
    --    the system's Packages.Maintenance object's identifier
-   --    the number of packages in the system's table, which is 0 until
-   --    installing is done (#2193)
+   --    the Restorable object's identifier
+   --    the number of packages in the system's table, and each package:
+   --      its name, major and version, the id of the key that signed it,
+   --      whether it has a library tree, the number of its commands and
+   --      each command's name, and the number of packages that it needs
+   --      and each one's name and major
+   --    whether an install is pending, and if it is, the package's name
+   --    and major, the name of its archive, and the number of exec names
+   --    that it has used, and each one
    --
-   --  Cap_Set_Service, Exec, Commands and Archives are the command's
-   --  arguments, which Rose.Replacement hands over (#901).
+   --  Each package's caps are named: its archive, "<n>.archive", its
+   --  library tree, "<n>.library", if it has one, and its commands'
+   --  launch caps, "<n>.command.<m>". Format 1 had the first identifier
+   --  and a count of 0, and reads as an empty table. Cap_Set_Service,
+   --  Exec, Commands, Archives and Library are the command's arguments,
+   --  which Rose.Replacement hands over (#901).
 
-   Context      : aliased Rose.Server.Server_Context;
-   Commands     : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client;
+   Installing_Name : constant String := "installing.zip";
+   --  The name of the copy of an archive while it is checked, before it
+   --  is given its own name.
+
+   Most_Text_Bytes : constant := 1_048_576;
+   --  The longest manifest that Install reads.
+
+   Most_Signature_Bytes : constant := 256;
+   --  More than a signature has: one longer than this is refused.
+
+   Exec_Name_Length : constant := 64;
+   --  The longest name that exec gives a program (#2075).
+
+   Context  : aliased Rose.Server.Server_Context;
+   Commands : Rose.Interfaces.Commands.Lookup.Client.Lookup_Client;
    --  The base system's registry, which a lookup asks first.
+
+   Exec     : Rose.Interfaces.Processes.Exec.Client.Exec_Client;
+   Archives : Rose.Interfaces.Files.Kinded_Writable_Directory.Client
+     .Kinded_Writable_Directory_Client;
+   Library_Link : Rose.Interfaces.Files.Linking_Directory.Client
+     .Linking_Directory_Client;
+   --  Exec, to install and retire programs; system/packages, where the
+   --  archives are kept, as files of the zip kind; and the library,
+   --  into which each package's library tree is linked.
 
    Last_Found   : Rose.Capabilities.Capability :=
      Rose.Capabilities.Null_Capability;
-   --  The Launch that the last Find returned. The reply took a copy, and
-   --  the next Find deletes this one, so that the server keeps one
-   --  command's cap at most, and not one for each lookup.
+   --  The Launch that the last Find returned from the registry. The reply
+   --  took a copy, and the next Find deletes this one, so that the server
+   --  keeps one registry command's cap at most, and not one for each
+   --  lookup. A package's command's Launch is the table's own.
 
-   Taken_Over   : Boolean := False;
-   System_Id    : Rose.Objects.Capability_Identifier := 0;
-   --  Set by Read_State: the identifier of the system's object, which
-   --  holders' caps name.
+   Taken_Over    : Boolean := False;
+   System_Id     : Rose.Objects.Capability_Identifier := 0;
+   Restorable_Id : Rose.Objects.Capability_Identifier := 0;
+   --  Set by Read_State: the identifiers of the system's object, which
+   --  holders' caps name, and of the Restorable object, which the kernel
+   --  calls after a restore, or 0 if the old version had none.
+
+   Buffer : Ada.Streams.Stream_Element_Array (1 .. 4096);
+   --  For copying and reading the bytes of files.
+
+   --  The table of the system's packages (ADR 0077, section 2).
+
+   package String_Vectors is
+     new Ada.Containers.Vectors (Positive, Unbounded_String);
+
+   package String_Sorting is new String_Vectors.Generic_Sorting;
+
+   type Command_Record is
+      record
+         Name   : Unbounded_String;
+         Launch : Rose.Capabilities.Capability :=
+                    Rose.Capabilities.Null_Capability;
+      end record;
+
+   package Command_Vectors is
+     new Ada.Containers.Vectors (Positive, Command_Record);
+
+   type Need_Record is
+      record
+         Name  : Unbounded_String;
+         Major : Unbounded_String;
+      end record;
+
+   package Need_Vectors is
+     new Ada.Containers.Vectors (Positive, Need_Record);
+
+   type Package_Record is
+      record
+         Name     : Unbounded_String;
+         Major    : Unbounded_String;
+         Version  : Unbounded_String;
+         Key_Id   : Rose.Crypto.SHA_256.Digest := (others => 0);
+         Archive  : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+         Library  : Rose.Capabilities.Capability :=
+                      Rose.Capabilities.Null_Capability;
+         Commands : Command_Vectors.Vector;
+         Needs    : Need_Vectors.Vector;
+      end record;
+   --  A package that the table has: Archive is the Writable_File of its
+   --  archive, a file of the zip kind in system/packages, Library the
+   --  Directory of its archive's library tree, or null if it has none,
+   --  and each command's Launch is exec's for its program.
+
+   package Package_Vectors is
+     new Ada.Containers.Vectors (Positive, Package_Record);
+
+   Table : Package_Vectors.Vector;
+   --  The packages, in the order in which they were installed.
+
+   type Pending_Record is
+      record
+         Active  : Boolean := False;
+         Name    : Unbounded_String;
+         Major   : Unbounded_String;
+         Archive : Unbounded_String;
+         Names   : String_Vectors.Vector;
+      end record;
+
+   Pending : Pending_Record;
+   --  The install that has begun to change things, if Active: the
+   --  package's name and major, the name of its archive in
+   --  system/packages, and the names it has given exec. It is cleared
+   --  once the package is in the table and its library is linked, and
+   --  undone if the install fails or the system is restored before the
+   --  package reached the table (ADR 0077, section 5).
 
    --  The system's layer (ADR 0077, section 2).
 
@@ -67,7 +213,7 @@ package body Packages_Server is
    overriding function Find
      (Item : in out Layer_Object;
       Name : String)
-      return Rose.Interfaces.Processes.Launch.Launch_Object'Class;
+      return Launches.Launch_Object'Class;
 
    overriding function First_Position
      (Item : in out Layer_Object;
@@ -88,7 +234,7 @@ package body Packages_Server is
      (Item  : in out Layer_Object;
       Name  : String;
       Major : String)
-      return Rose.Interfaces.Files.Directory.Directory_Object'Class;
+      return Directories.Directory_Object'Class;
 
    overriding procedure Install
      (Item    : in out Layer_Object;
@@ -101,6 +247,258 @@ package body Packages_Server is
 
    The_System : aliased Layer_Object;
 
+   --  The kernel's call after a restore.
+
+   type Restorable_Object is
+     limited new Restorables.Restorable_Interface with null record;
+
+   overriding function Restorable_Cap
+     (Item : in out Restorable_Object)
+      return Rose.Capabilities.Capability
+   is (Restorables.Cap_Of (Context, Item));
+
+   overriding procedure Restored (Item : in out Restorable_Object);
+
+   The_Restorable : aliased Restorable_Object;
+
+   type Seen_Array is array (Positive range <>) of Boolean;
+   --  For each entry of a manifest, whether the archive has it.
+
+   procedure Abandon;
+   --  Undo the pending install: retire the names it gave exec, delete its
+   --  archive, and clear it. Nothing that fails here is reported, since
+   --  it may not have got that far.
+
+   function Archive_Name (Name, Major, Version : String) return String;
+   --  The name of a package's archive in system/packages:
+   --  "<name>-<major>-<version>.zip", in Lower_Dashed form.
+
+   procedure Check_Tree
+     (Directory : in out Directory_Clients.Directory_Client;
+      Path      : String;
+      Manifest  : Manifests.Manifest;
+      Seen      : in out Seen_Array);
+   --  Check each file in Directory, whose path in the archive is Path,
+   --  and in each directory below it: every one but the manifest and the
+   --  signature must be an entry of Manifest, once, with its hash. Mark
+   --  each in Seen. Raise Constraint_Error if one isn't.
+
+   procedure Copy_Bytes
+     (Archive : in out File_Clients.File_Client;
+      Target  : in out Rose.Interfaces.Files.Writable_File.Client
+        .Writable_File_Client);
+   --  Write the bytes of Archive to Target.
+
+   procedure Delete_Archive (Name : String);
+   --  Delete the file Name in system/packages, if there is one.
+
+   function Exec_Name (Name, Major, Version, Command : String) return String;
+   --  The name that exec has the program of Command, of the package Name
+   --  at Version, in Major, by: "s:<name>-<major>:<version>:<command>"
+   --  (ADR 0077, section 2), "s" for the system's layer.
+
+   procedure Find_In_Table
+     (Name          : String;
+      Package_Index : out Natural;
+      Command_Index : out Natural);
+   --  The package and the command that Name finds in the table, or 0 for
+   --  both: a qualified name, "<package>.<command>" in lower case, finds
+   --  the command of the newest version that has it; a command's own name
+   --  finds the first package installed that has it.
+
+   function Find_Package (Name, Major : String) return Natural;
+   --  The index in Table of the package Name in Major, or 0.
+
+   function Hash_Of
+     (File : in out File_Clients.File_Client)
+      return Rose.Crypto.SHA_256.Digest;
+   --  The SHA-256 of the bytes of File.
+
+   function Image (Value : Natural) return String;
+   --  Value in decimal, without a space.
+
+   procedure Install_Commands
+     (Root      : in out Directory_Clients.Directory_Client;
+      Manifest  : Manifests.Manifest;
+      Installed : in out Package_Record);
+   --  Install each command of Manifest in exec, from bin/<command> in
+   --  Root, under its exec name, which is first added to Pending, and add
+   --  it to Installed with its Launch.
+
+   function Lower_Dashed (Name : String) return String;
+   --  Name in lower case, with a dash for each dot and underscore, as an
+   --  archive's file name has it (scripts/package-format.py).
+
+   function Link_Name (Name, Major : String) return String;
+   --  The name of a package's library directory in the library:
+   --  "<name>-<major>", in Lower_Dashed form.
+
+   procedure Link_Library (Index : Positive);
+   --  Link the library tree of package Index into the library, if it has
+   --  one. A failure isn't reported: the package is in the table, and
+   --  Library still gives its tree.
+
+   function Major_Less (Left, Right : String) return Boolean;
+   --  Left comes before Right, as majors: "0.4" < "1" < "2" < "10".
+
+   procedure Read_Bytes
+     (File   : in out File_Clients.File_Client;
+      Result : out System.Storage_Elements.Storage_Array;
+      Last   : out System.Storage_Elements.Storage_Offset);
+   --  Read File into Result, which is filled from its start; Last is the
+   --  index of the last byte. Raise Constraint_Error if File doesn't fit.
+
+   function Read_Text
+     (Root : in out Directory_Clients.Directory_Client;
+      Name : String)
+      return String;
+   --  The bytes of the file Name in Root, as a string. Raise
+   --  Constraint_Error if it isn't an ordinary file or is too long.
+
+   function Registry_Has (Name : String) return Boolean;
+   --  The base system's registry has a command called Name.
+
+   procedure Retire (Name : String);
+   --  Retire exec's program Name, if exec has one.
+
+   function Same_Text
+     (Left  : Unbounded_String;
+      Right : String)
+      return Boolean;
+   --  Left is Right.
+
+   function Table_Names return String_Vectors.Vector;
+   --  The names that the table's commands are found by, in alphabetical
+   --  order, each once: every command's qualified name, and each
+   --  command's own name that the registry doesn't have.
+
+   -------------
+   -- Abandon --
+   -------------
+
+   procedure Abandon is
+   begin
+      if not Pending.Active then
+         return;
+      end if;
+
+      for Name of Pending.Names loop
+         Retire (To_String (Name));
+      end loop;
+
+      if Length (Pending.Archive) > 0 then
+         Delete_Archive (To_String (Pending.Archive));
+      end if;
+
+      Pending := (others => <>);
+   end Abandon;
+
+   ------------------
+   -- Archive_Name --
+   ------------------
+
+   function Archive_Name (Name, Major, Version : String) return String is
+   begin
+      return Link_Name (Name, Major) & "-" & Version & ".zip";
+   end Archive_Name;
+
+   ----------------
+   -- Check_Tree --
+   ----------------
+
+   procedure Check_Tree
+     (Directory : in out Directory_Clients.Directory_Client;
+      Path      : String;
+      Manifest  : Manifests.Manifest;
+      Seen      : in out Seen_Array)
+   is
+   begin
+      for Index in 1 .. Directory.Entry_Count loop
+         declare
+            Name : constant String := Directory.Entry_Name (Index);
+            Full : constant String :=
+              (if Path = "" then Name else Path & "/" & Name);
+         begin
+            case Directory.Entry_File_Kind (Index) is
+               when Directories.Directory =>
+                  declare
+                     Found : Directories.Directory_Object'Class :=
+                       Directory.Get_Directory (Index);
+                     Child : Directory_Clients.Directory_Client;
+                  begin
+                     Child.Open (Found.Directory_Cap);
+                     Check_Tree (Child, Full, Manifest, Seen);
+                     Child.Close;
+                  end;
+
+               when Directories.Ordinary_File =>
+                  if Full /= "manifest" and then Full /= "signature" then
+                     declare
+                        Entry_Index : constant Natural :=
+                          Manifests.Find_Entry (Manifest, Full);
+                        Found       : Rose.Interfaces.Files.File
+                          .File_Object'Class :=
+                            Directory.Get_Ordinary_File (Index);
+                        File        : File_Clients.File_Client;
+                     begin
+                        if Entry_Index = 0 then
+                           raise Constraint_Error
+                             with "packages: " & Full
+                             & " isn't in the manifest";
+                        elsif Seen (Entry_Index) then
+                           raise Constraint_Error
+                             with "packages: " & Full & " is there twice";
+                        end if;
+
+                        File.Open (Found.File_Cap);
+                        if Hash_Of (File)
+                          /= Manifests.Entry_Hash (Manifest, Entry_Index)
+                        then
+                           File.Close;
+                           raise Constraint_Error
+                             with "packages: " & Full
+                             & " isn't what the manifest says";
+                        end if;
+                        File.Close;
+                        Seen (Entry_Index) := True;
+                     end;
+                  end if;
+
+               when Directories.Special_File =>
+                  raise Constraint_Error
+                    with "packages: " & Full & " is a special file";
+            end case;
+         end;
+      end loop;
+   end Check_Tree;
+
+   ----------------
+   -- Copy_Bytes --
+   ----------------
+
+   procedure Copy_Bytes
+     (Archive : in out File_Clients.File_Client;
+      Target  : in out Rose.Interfaces.Files.Writable_File.Client
+        .Writable_File_Client)
+   is
+      Opened  : Readers.Releasable_Reader_Object'Class :=
+        Archive.Open_Reader;
+      Started : Writers.Releasable_Writer_Object'Class := Target.Rewrite;
+      Source  : Reader_Clients.Releasable_Reader_Client;
+      Writer  : Writer_Clients.Releasable_Writer_Client;
+      Last    : Ada.Streams.Stream_Element_Offset;
+   begin
+      Source.Open (Opened.Releasable_Reader_Cap);
+      Writer.Open (Started.Releasable_Writer_Cap);
+      loop
+         Source.Read (Buffer, Last);
+         exit when Last < Buffer'First;
+         Writer.Write (Buffer (Buffer'First .. Last));
+      end loop;
+      Writer.Close;
+      Source.Close;
+   end Copy_Bytes;
+
    -------------------
    -- Create_Server --
    -------------------
@@ -110,20 +508,26 @@ package body Packages_Server is
       Exec            : Rose.Capabilities.Capability;
       Commands        : Rose.Capabilities.Capability;
       Archives        : Rose.Capabilities.Capability;
+      Library         : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability;
       Control         : out Rose.Capabilities.Capability)
    is
-      pragma Unreferenced (Exec, Archives);
-      --  Their caps stay in the process's table, for installing, which
-      --  #2193 adds.
    begin
-      Rose.Interfaces.Commands.Lookup.Client.Open
-        (Packages_Server.Commands, Commands);
+      Packages_Server.Commands.Open (Commands);
+      Packages_Server.Exec.Open (Exec);
+      Packages_Server.Archives.Open (Archives);
+      Library_Link.Open (Library);
 
       if Taken_Over then
          Maintenance_Server.Attach (Context, The_System'Access, System_Id);
       else
          Maintenance_Server.Attach (Context, The_System'Access);
+      end if;
+
+      if Restorable_Id /= 0 then
+         Restorables.Attach (Context, The_Restorable'Access, Restorable_Id);
+      else
+         Restorables.Attach (Context, The_Restorable'Access);
       end if;
 
       Rose.Replacement.Attach
@@ -133,39 +537,142 @@ package body Packages_Server is
       Control := Rose.Replacement.Replaceable_Cap;
    end Create_Server;
 
+   --------------------
+   -- Delete_Archive --
+   --------------------
+
+   procedure Delete_Archive (Name : String) is
+   begin
+      Archives.Delete_File (Name);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         null;
+   end Delete_Archive;
+
+   ---------------
+   -- Exec_Name --
+   ---------------
+
+   function Exec_Name (Name, Major, Version, Command : String) return String
+   is
+   begin
+      return "s:" & Link_Name (Name, Major) & ":" & Version & ":" & Command;
+   end Exec_Name;
+
    ----------
    -- Find --
    ----------
 
-   --  The base system's registry has every name that it knows, and the
-   --  system's packages have none yet (#2193), so the registry's answer
-   --  is the layer's.
-
    overriding function Find
      (Item : in out Layer_Object;
       Name : String)
-      return Rose.Interfaces.Processes.Launch.Launch_Object'Class
+      return Launches.Launch_Object'Class
    is
       pragma Unreferenced (Item);
+      Package_Index : Natural;
+      Command_Index : Natural;
    begin
       if Last_Found /= Rose.Capabilities.Null_Capability then
          Rose.System_Calls.Delete_Cap (Last_Found);
          Last_Found := Rose.Capabilities.Null_Capability;
       end if;
 
-      declare
-         Found : Rose.Interfaces.Processes.Launch.Launch_Object'Class :=
-           Commands.Find (Name);
+      --  The base system's registry first, so that no package hides one
+      --  of its commands. The registry gives the null cap for a name that
+      --  it doesn't have.
+
       begin
-         Last_Found := Found.Launch_Cap;
+         declare
+            Found : Launches.Launch_Object'Class := Commands.Find (Name);
+         begin
+            Last_Found := Found.Launch_Cap;
+         end;
+         if Last_Found /= Rose.Capabilities.Null_Capability then
+            return Launches.Client.From_Cap (Last_Found);
+         end if;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
       end;
 
-      return Rose.Interfaces.Processes.Launch.Client.From_Cap (Last_Found);
+      --  Then the packages. A name that neither has gives the null cap,
+      --  as the registry's Find does.
+
+      Find_In_Table (Name, Package_Index, Command_Index);
+      if Package_Index = 0 then
+         return Launches.Client.From_Cap (Rose.Capabilities.Null_Capability);
+      end if;
+
+      return Launches.Client.From_Cap
+        (Table (Package_Index).Commands (Command_Index).Launch);
    end Find;
+
+   -------------------
+   -- Find_In_Table --
+   -------------------
+
+   procedure Find_In_Table
+     (Name          : String;
+      Package_Index : out Natural;
+      Command_Index : out Natural)
+   is
+   begin
+      Package_Index := 0;
+      Command_Index := 0;
+
+      for P in 1 .. Table.Last_Index loop
+         for C in 1 .. Table (P).Commands.Last_Index loop
+            declare
+               Command : constant String :=
+                 To_String (Table (P).Commands (C).Name);
+               Full    : constant String :=
+                 Ada.Characters.Handling.To_Lower
+                   (To_String (Table (P).Name))
+                 & "." & Command;
+            begin
+               if Full = Name then
+                  if Package_Index = 0
+                    or else Versions.Earlier
+                      (To_String (Table (Package_Index).Version),
+                       To_String (Table (P).Version))
+                  then
+                     Package_Index := P;
+                     Command_Index := C;
+                  end if;
+               elsif Command = Name and then Package_Index = 0 then
+                  Package_Index := P;
+                  Command_Index := C;
+                  return;
+               end if;
+            end;
+         end loop;
+      end loop;
+   end Find_In_Table;
+
+   ------------------
+   -- Find_Package --
+   ------------------
+
+   function Find_Package (Name, Major : String) return Natural is
+   begin
+      for P in 1 .. Table.Last_Index loop
+         if Same_Text (Table (P).Name, Name)
+           and then Same_Text (Table (P).Major, Major)
+         then
+            return P;
+         end if;
+      end loop;
+      return 0;
+   end Find_Package;
 
    --------------------
    -- First_Position --
    --------------------
+
+   --  The registry's names and the table's are listed together, in
+   --  alphabetical order: none is in both, since the table lists a
+   --  command's own name only if the registry doesn't have it, and the
+   --  registry has no qualified names.
 
    overriding function First_Position
      (Item : in out Layer_Object;
@@ -173,22 +680,449 @@ package body Packages_Server is
       return Natural
    is
       pragma Unreferenced (Item);
+      Before : Natural := 0;
    begin
-      return Commands.First_Position (From);
+      for Name of Table_Names loop
+         if To_String (Name) < From then
+            Before := Before + 1;
+         end if;
+      end loop;
+      return Commands.First_Position (From) + Before;
    end First_Position;
+
+   -------------
+   -- Hash_Of --
+   -------------
+
+   function Hash_Of
+     (File : in out File_Clients.File_Client)
+      return Rose.Crypto.SHA_256.Digest
+   is
+      Opened  : Readers.Releasable_Reader_Object'Class := File.Open_Reader;
+      Reader  : Reader_Clients.Releasable_Reader_Client;
+      State   : Rose.Crypto.SHA_256.Context;
+      Last    : Ada.Streams.Stream_Element_Offset;
+      Result  : Rose.Crypto.SHA_256.Digest;
+   begin
+      Reader.Open (Opened.Releasable_Reader_Cap);
+      Rose.Crypto.SHA_256.Initialize (State);
+      loop
+         Reader.Read (Buffer, Last);
+         exit when Last < Buffer'First;
+         declare
+            Bytes : System.Storage_Elements.Storage_Array
+              (1 .. System.Storage_Elements.Storage_Offset (Last));
+         begin
+            for I in Bytes'Range loop
+               Bytes (I) := System.Storage_Elements.Storage_Element
+                 (Buffer (Ada.Streams.Stream_Element_Offset (I)));
+            end loop;
+            Rose.Crypto.SHA_256.Update (State, Bytes);
+         end;
+      end loop;
+      Reader.Close;
+      Rose.Crypto.SHA_256.Finish (State, Result);
+      return Result;
+   end Hash_Of;
+
+   -----------
+   -- Image --
+   -----------
+
+   function Image (Value : Natural) return String is
+      Text : constant String := Natural'Image (Value);
+   begin
+      return Text (Text'First + 1 .. Text'Last);
+   end Image;
 
    -------------
    -- Install --
    -------------
 
+   --  The steps of ADR 0077, section 5, for the system's layer: copy the
+   --  archive, check the copy, install its commands, add it to the table,
+   --  and link its library. Pending records what has changed before the
+   --  table has the package, and Abandon undoes it if a step fails.
+
    overriding procedure Install
      (Item    : in out Layer_Object;
       Archive : in out Rose.Interfaces.Files.File.File_Object'Class)
    is
-      pragma Unreferenced (Item, Archive);
+      pragma Unreferenced (Item);
+      Source    : File_Clients.File_Client;
+      Copy      : Rose.Interfaces.Files.Writable_File.Client
+        .Writable_File_Client;
+      Root      : Directory_Clients.Directory_Client;
+      Installed : Package_Record;
+      Committed : Boolean := False;
    begin
-      raise Program_Error with "packages: installing is not done (#2193)";
+      if Pending.Active then
+         raise Constraint_Error with "packages: an install is pending";
+      end if;
+
+      --  The copy, which is what is checked, so that the bytes can't
+      --  change after they are. A file of that name is left over from an
+      --  install that failed before it could delete it.
+
+      Delete_Archive (Installing_Name);
+      declare
+         Created : Rose.Interfaces.Files.Writable_File
+           .Writable_File_Object'Class :=
+             Archives.Create_File_Of_Kind
+               (Installing_Name,
+                Rose.Interfaces.Archives.Zip_Archive.Zip_Archive_Interface);
+      begin
+         Copy.Open (Created.Writable_File_Cap);
+      end;
+
+      Pending :=
+        (Active  => True,
+         Archive => To_Unbounded_String (Installing_Name),
+         others  => <>);
+
+      Source.Open (Archive.File_Cap);
+      Copy_Bytes (Source, Copy);
+
+      --  The copy's tree. The client of the copy as an archive asks for
+      --  its Kinded_Directory, the root of the tree, which Root then
+      --  holds, and is never closed, so that the cap isn't deleted twice:
+      --  its File cap, which Copy asked for, stays with Copy.
+
+      declare
+         Zip : Rose.Interfaces.Archives.Zip_Archive.Client
+           .Zip_Archive_Client :=
+             Rose.Interfaces.Archives.Zip_Archive.Client.From_Cap
+               (Copy.File_Cap);
+      begin
+         Root.Open (Zip.Kinded_Directory_Cap);
+      end;
+
+      declare
+         Text      : constant String := Read_Text (Root, "manifest");
+         Manifest  : constant Manifests.Manifest :=
+           Manifests.To_Manifest (Text);
+         Signature : System.Storage_Elements.Storage_Array
+           (1 .. Most_Signature_Bytes);
+         Last      : System.Storage_Elements.Storage_Offset;
+      begin
+
+         --  1. Verify (section 5): the manifest, the signature, and every
+         --  entry against the manifest.
+
+         if not Manifests.Is_Valid (Manifest) then
+            raise Constraint_Error
+              with "packages: the manifest isn't valid: "
+              & Manifests.Problem_Kind'Image (Manifests.Problem (Manifest))
+              & " at line "
+              & Image (Manifests.Problem_Line (Manifest));
+         end if;
+
+         declare
+            Index : constant Natural := Root.Find_Entry ("signature");
+            Found : File_Clients.File_Client;
+         begin
+            if Index = 0 then
+               raise Constraint_Error with "packages: no signature";
+            end if;
+            declare
+               File : Rose.Interfaces.Files.File.File_Object'Class :=
+                 Root.Get_Ordinary_File (Index);
+            begin
+               Found.Open (File.File_Cap);
+            end;
+            Read_Bytes (Found, Signature, Last);
+            Found.Close;
+         end;
+
+         declare
+            Name    : constant String := Manifests.Package_Name (Manifest);
+            Version : constant String := Manifests.Version (Manifest);
+            Major   : constant String := Versions.Major_Of (Version);
+            Signer  : constant Natural :=
+              Signatures.Signer
+                (Signature (1 .. Last), Packages_Build.Keys);
+            Result  : constant Signatures.Check_Result :=
+              Signatures.Check
+                (Manifest_Text => Manifests.Text (Manifest),
+                 Signature     => Signature (1 .. Last),
+                 Keys          => Packages_Build.Keys,
+                 Development   => Versions.Is_Development (Version));
+            Seen    : Seen_Array (1 .. Manifests.Entry_Count (Manifest)) :=
+              [others => False];
+         begin
+            case Result is
+               when Signatures.Verified =>
+                  null;
+               when Signatures.Untrusted_Key | Signatures.Wrong_Length =>
+                  raise Constraint_Error
+                    with "packages: not signed by a key that the system "
+                    & "trusts";
+               when others =>
+                  raise Constraint_Error
+                    with "packages: the signature doesn't verify: "
+                    & Result'Image;
+            end case;
+
+            Check_Tree (Root, "", Manifest, Seen);
+            if (for some Was_Seen of Seen => not Was_Seen) then
+               raise Constraint_Error
+                 with "packages: the archive lacks an entry of its "
+                 & "manifest";
+            end if;
+
+            --  2. The series, the level and the target.
+
+            declare
+               Series : constant String :=
+                 Image (Rose.Interface_Level.Series_Major) & "."
+                 & Image (Rose.Interface_Level.Series_Minor);
+            begin
+               if Manifests.Series (Manifest) /= Series then
+                  raise Constraint_Error
+                    with "packages: built for series "
+                    & Manifests.Series (Manifest) & ", not " & Series;
+               elsif Natural'Value (Manifests.Level (Manifest))
+                 > Rose.Interface_Level.Level
+               then
+                  raise Constraint_Error
+                    with "packages: it needs interface level "
+                    & Manifests.Level (Manifest);
+               elsif Manifests.Target (Manifest) /= Packages_Build.Target
+               then
+                  raise Constraint_Error
+                    with "packages: built for "
+                    & Manifests.Target (Manifest);
+               end if;
+            end;
+
+            --  What isn't installed yet (ADR 0077, sections 10 and 11): a
+            --  command with a caps file, another publisher's package of
+            --  the same name, and a major that is installed already.
+
+            for C in 1 .. Manifests.Command_Count (Manifest) loop
+               if Manifests.Find_Entry
+                 (Manifest,
+                  "bin/" & Manifests.Command_Name (Manifest, C) & ".caps")
+                 /= 0
+               then
+                  raise Constraint_Error
+                    with "packages: the command "
+                    & Manifests.Command_Name (Manifest, C)
+                    & " asks for caps";
+               end if;
+            end loop;
+
+            for Other of Table loop
+               if Same_Text (Other.Name, Name)
+                 and then Other.Key_Id
+                   /= Signatures.Key_Id (Packages_Build.Keys (Signer).Point)
+               then
+                  raise Constraint_Error
+                    with "packages: " & Name
+                    & " is installed from another publisher";
+               end if;
+            end loop;
+
+            if Find_Package (Name, Major) /= 0 then
+               raise Constraint_Error
+                 with "packages: " & Name & " " & Major
+                 & " is installed; updating it isn't done yet";
+            end if;
+
+            --  3. What it needs, in this layer.
+
+            for N in 1 .. Manifests.Needs_Count (Manifest) loop
+               declare
+                  Needed : constant Natural :=
+                    Find_Package
+                      (Manifests.Needs_Package (Manifest, N),
+                       Manifests.Needs_Major (Manifest, N));
+               begin
+                  if Needed = 0
+                    or else Versions.Earlier
+                      (To_String (Table (Needed).Version),
+                       Manifests.Needs_Version (Manifest, N))
+                  then
+                     raise Constraint_Error
+                       with "packages: it needs "
+                       & Manifests.Needs_Package (Manifest, N) & " "
+                       & Manifests.Needs_Version (Manifest, N);
+                  end if;
+                  Installed.Needs.Append
+                    (Need_Record'(Name  => To_Unbounded_String
+                                 (Manifests.Needs_Package (Manifest, N)),
+                      Major => To_Unbounded_String
+                                 (Manifests.Needs_Major (Manifest, N))));
+               end;
+            end loop;
+
+            for C in 1 .. Manifests.Command_Count (Manifest) loop
+               declare
+                  Command : constant String :=
+                    Manifests.Command_Name (Manifest, C);
+                  Program : constant String :=
+                    Exec_Name (Name, Major, Version, Command);
+               begin
+                  if Program'Length > Exec_Name_Length then
+                     raise Constraint_Error
+                       with "packages: the name of the command " & Command
+                       & " is too long for exec";
+                  end if;
+               end;
+            end loop;
+
+            Installed.Name := To_Unbounded_String (Name);
+            Installed.Major := To_Unbounded_String (Major);
+            Installed.Version := To_Unbounded_String (Version);
+            Installed.Key_Id :=
+              Signatures.Key_Id (Packages_Build.Keys (Signer).Point);
+
+            --  Its library directory, whose name the library mustn't
+            --  have already.
+
+            declare
+               Index : constant Natural := Root.Find_Entry ("library");
+            begin
+               if Index /= 0 then
+                  if Library_Link.Find_Entry (Link_Name (Name, Major)) /= 0
+                  then
+                     raise Constraint_Error
+                       with "packages: the library has "
+                       & Link_Name (Name, Major) & " already";
+                  end if;
+                  declare
+                     Found : Directories.Directory_Object'Class :=
+                       Root.Get_Directory (Index);
+                  begin
+                     Installed.Library := Found.Directory_Cap;
+                  end;
+               end if;
+            end;
+
+            --  The archive's own name, which a file left over from an
+            --  install that failed may have.
+
+            Delete_Archive (Archive_Name (Name, Major, Version));
+            Archives.Rename
+              (Installing_Name, Archive_Name (Name, Major, Version));
+            Pending.Name := To_Unbounded_String (Name);
+            Pending.Major := To_Unbounded_String (Major);
+            Pending.Archive :=
+              To_Unbounded_String (Archive_Name (Name, Major, Version));
+
+            --  5. The executables, which nothing can find yet.
+
+            Install_Commands (Root, Manifest, Installed);
+         end;
+      end;
+
+      --  6. Visible in one step: the table has it from here.
+
+      Installed.Archive := Copy.Writable_File_Cap;
+      Table.Append (Installed);
+      Committed := True;
+
+      Link_Library (Table.Last_Index);
+      Pending := (others => <>);
+
+      --  The package is installed, so nothing after this fails the call.
+
+      begin
+         Root.Close;
+         Source.Close;
+      exception
+         when Rose.Interfaces.Objects.Invocation_Error =>
+            null;
+      end;
+   exception
+      when others =>
+         if not Committed then
+            for Command of Installed.Commands loop
+               Rose.System_Calls.Delete_Cap (Command.Launch);
+            end loop;
+            if Installed.Library /= Rose.Capabilities.Null_Capability then
+               Rose.System_Calls.Delete_Cap (Installed.Library);
+            end if;
+            Abandon;
+         end if;
+         raise;
    end Install;
+
+   ----------------------
+   -- Install_Commands --
+   ----------------------
+
+   procedure Install_Commands
+     (Root      : in out Directory_Clients.Directory_Client;
+      Manifest  : Manifests.Manifest;
+      Installed : in out Package_Record)
+   is
+      Bin_Index : constant Natural := Root.Find_Entry ("bin");
+      Bin       : Directory_Clients.Directory_Client;
+   begin
+      if Manifests.Command_Count (Manifest) = 0 then
+         return;
+      elsif Bin_Index = 0 then
+         raise Constraint_Error with "packages: no bin directory";
+      end if;
+
+      declare
+         Found : Directories.Directory_Object'Class :=
+           Root.Get_Directory (Bin_Index);
+      begin
+         Bin.Open (Found.Directory_Cap);
+      end;
+
+      for C in 1 .. Manifests.Command_Count (Manifest) loop
+         declare
+            Command : constant String := Manifests.Command_Name (Manifest, C);
+            Name    : constant String :=
+              Exec_Name
+                (To_String (Installed.Name), To_String (Installed.Major),
+                 To_String (Installed.Version), Command);
+            Index   : constant Natural := Bin.Find_Entry (Command);
+            File    : File_Clients.File_Client;
+            Reader  : Reader_Clients.Releasable_Reader_Client;
+         begin
+            if Index = 0 then
+               raise Constraint_Error with "packages: no bin/" & Command;
+            end if;
+
+            declare
+               Found : Rose.Interfaces.Files.File.File_Object'Class :=
+                 Bin.Get_Ordinary_File (Index);
+            begin
+               File.Open (Found.File_Cap);
+            end;
+
+            declare
+               Opened : Readers.Releasable_Reader_Object'Class :=
+                 File.Open_Reader;
+            begin
+               Reader.Open (Opened.Releasable_Reader_Cap);
+            end;
+
+            Pending.Names.Append (To_Unbounded_String (Name));
+
+            declare
+               Launch : Launches.Launch_Object'Class :=
+                 Exec.Install
+                   (Executable   => Reader,
+                    Name         => Name,
+                    Install_Caps => Rose.Capabilities.Null_Capability);
+            begin
+               Installed.Commands.Append
+                 (Command_Record'(Name   => To_Unbounded_String (Command),
+                   Launch => Launch.Launch_Cap));
+            end;
+
+            Reader.Close;
+            File.Close;
+         end;
+      end loop;
+
+      Bin.Close;
+   end Install_Commands;
 
    ------------------
    -- Installed_At --
@@ -199,9 +1133,47 @@ package body Packages_Server is
       Position : Positive)
       return String
    is
-      pragma Unreferenced (Item, Position);
+      pragma Unreferenced (Item);
+
+      function Before (Left, Right : Positive) return Boolean;
+      --  Package Left comes before package Right: by name, then major.
+
+      package Index_Vectors is
+        new Ada.Containers.Vectors (Positive, Positive);
+      package Index_Sorting is new Index_Vectors.Generic_Sorting (Before);
+
+      ------------
+      -- Before --
+      ------------
+
+      function Before (Left, Right : Positive) return Boolean is
+         Left_Name  : constant String := To_String (Table (Left).Name);
+         Right_Name : constant String := To_String (Table (Right).Name);
+      begin
+         return Left_Name < Right_Name
+           or else (Left_Name = Right_Name
+                    and then Major_Less
+                      (To_String (Table (Left).Major),
+                       To_String (Table (Right).Major)));
+      end Before;
+
+      Order : Index_Vectors.Vector;
    begin
-      return "";
+      for P in 1 .. Table.Last_Index loop
+         Order.Append (P);
+      end loop;
+      Index_Sorting.Sort (Order);
+
+      if Position > Order.Last_Index then
+         return "";
+      end if;
+
+      declare
+         Found : Package_Record renames Table (Order (Position));
+      begin
+         return To_String (Found.Name) & " " & To_String (Found.Major)
+           & " " & To_String (Found.Version);
+      end;
    end Installed_At;
 
    -------------
@@ -212,17 +1184,92 @@ package body Packages_Server is
      (Item  : in out Layer_Object;
       Name  : String;
       Major : String)
-      return Rose.Interfaces.Files.Directory.Directory_Object'Class
+      return Directories.Directory_Object'Class
    is
       pragma Unreferenced (Item);
+      Index : constant Natural := Find_Package (Name, Major);
    begin
-      return raise Constraint_Error
-        with "packages: no package " & Name & " in major " & Major;
+      if Index = 0 then
+         raise Constraint_Error
+           with "packages: no package " & Name & " in major " & Major;
+      elsif Table (Index).Library = Rose.Capabilities.Null_Capability then
+         raise Constraint_Error
+           with "packages: " & Name & " " & Major & " has no library";
+      end if;
+
+      return Directory_Clients.From_Cap (Table (Index).Library);
    end Library;
+
+   ------------------
+   -- Link_Library --
+   ------------------
+
+   procedure Link_Library (Index : Positive) is
+      Item : Package_Record renames Table (Index);
+   begin
+      if Item.Library = Rose.Capabilities.Null_Capability then
+         return;
+      end if;
+
+      declare
+         Tree : Directory_Clients.Directory_Client :=
+           Directory_Clients.From_Cap (Item.Library);
+      begin
+         Library_Link.Add_Read_Only_Directory
+           (Link_Name (To_String (Item.Name), To_String (Item.Major)),
+            Tree);
+      end;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         null;
+   end Link_Library;
+
+   ---------------
+   -- Link_Name --
+   ---------------
+
+   function Link_Name (Name, Major : String) return String is
+   begin
+      return Lower_Dashed (Name) & "-" & Major;
+   end Link_Name;
+
+   ------------------
+   -- Lower_Dashed --
+   ------------------
+
+   function Lower_Dashed (Name : String) return String is
+      Result : String := Ada.Characters.Handling.To_Lower (Name);
+   begin
+      for Ch of Result loop
+         if Ch = '.' or else Ch = '_' then
+            Ch := '-';
+         end if;
+      end loop;
+      return Result;
+   end Lower_Dashed;
+
+   ----------------
+   -- Major_Less --
+   ----------------
+
+   function Major_Less (Left, Right : String) return Boolean is
+
+      function As_Version (Major : String) return String
+      is (if Versions.Is_Number (Major) then Major & ".0.0"
+          else Major & ".0");
+      --  The first version in Major: "1.0.0", or "0.4.0".
+
+   begin
+      return Versions.Earlier (As_Version (Left), As_Version (Right));
+   end Major_Less;
 
    -------------
    -- Name_At --
    -------------
+
+   --  The table's names, T (1) .. T (N) in order, are at positions
+   --  First_Position (T (I)) + I - 1 of the registry's, which moves the
+   --  registry's names after each one along by one.
 
    overriding function Name_At
      (Item     : in out Layer_Object;
@@ -230,9 +1277,57 @@ package body Packages_Server is
       return String
    is
       pragma Unreferenced (Item);
+      Names  : constant String_Vectors.Vector := Table_Names;
+      Before : Natural := 0;
    begin
-      return Commands.Name_At (Position);
+      for I in 1 .. Names.Last_Index loop
+         declare
+            At_Position : constant Positive :=
+              Commands.First_Position (To_String (Names (I))) + I - 1;
+         begin
+            if At_Position = Position then
+               return To_String (Names (I));
+            elsif At_Position < Position then
+               Before := Before + 1;
+            end if;
+         end;
+      end loop;
+
+      return Commands.Name_At (Position - Before);
    end Name_At;
+
+   ----------------
+   -- Read_Bytes --
+   ----------------
+
+   procedure Read_Bytes
+     (File   : in out File_Clients.File_Client;
+      Result : out System.Storage_Elements.Storage_Array;
+      Last   : out System.Storage_Elements.Storage_Offset)
+   is
+      Opened : Readers.Releasable_Reader_Object'Class := File.Open_Reader;
+      Reader : Reader_Clients.Releasable_Reader_Client;
+      Got    : Ada.Streams.Stream_Element_Offset;
+   begin
+      Reader.Open (Opened.Releasable_Reader_Cap);
+      Last := Result'First - 1;
+      loop
+         Reader.Read (Buffer, Got);
+         exit when Got < Buffer'First;
+         if Last + System.Storage_Elements.Storage_Offset (Got)
+           > Result'Last
+         then
+            Reader.Close;
+            raise Constraint_Error with "packages: a file is too long";
+         end if;
+         for I in Buffer'First .. Got loop
+            Last := Last + 1;
+            Result (Last) := System.Storage_Elements.Storage_Element
+              (Buffer (I));
+         end loop;
+      end loop;
+      Reader.Close;
+   end Read_Bytes;
 
    ----------------
    -- Read_State --
@@ -242,24 +1337,152 @@ package body Packages_Server is
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
       Named  : Rose.Replacement.Named_Caps)
    is
-      pragma Unreferenced (Named);
       Version : Rose.Words.Word_32;
       Count   : Natural;
+
+      function Next_Text return Unbounded_String
+      is (To_Unbounded_String (String'Input (Stream)));
+      --  The next string of the state.
+
    begin
       Rose.Words.Word_32'Read (Stream, Version);
-      if Version /= Format then
+      if Version /= 1 and then Version /= Format then
          raise Rose.Replacement.Bad_State with "packages: unknown format";
       end if;
 
       Rose.Objects.Capability_Identifier'Read (Stream, System_Id);
-      Natural'Read (Stream, Count);
-      if Count /= 0 then
-         raise Rose.Replacement.Bad_State
-           with "packages: a table of packages, which this version can't"
-           & " read";
+
+      if Version = 1 then
+         Natural'Read (Stream, Count);
+         if Count /= 0 then
+            raise Rose.Replacement.Bad_State
+              with "packages: format 1 with packages";
+         end if;
+         Taken_Over := True;
+         return;
       end if;
+
+      Rose.Objects.Capability_Identifier'Read (Stream, Restorable_Id);
+      Natural'Read (Stream, Count);
+
+      for P in 1 .. Count loop
+         declare
+            Prefix      : constant String := Image (P);
+            Item        : Package_Record;
+            Has_Library : Boolean;
+            Number      : Natural;
+         begin
+            Item.Name := Next_Text;
+            Item.Major := Next_Text;
+            Item.Version := Next_Text;
+            Rose.Crypto.SHA_256.Digest'Read (Stream, Item.Key_Id);
+            Item.Archive := Named.Cap (Prefix & ".archive");
+            Boolean'Read (Stream, Has_Library);
+            if Has_Library then
+               Item.Library := Named.Cap (Prefix & ".library");
+            end if;
+            Natural'Read (Stream, Number);
+            for C in 1 .. Number loop
+               Item.Commands.Append
+                 (Command_Record'(Name   => Next_Text,
+                   Launch =>
+                     Named.Cap
+                       (Prefix & ".command." & Image (C))));
+            end loop;
+            Natural'Read (Stream, Number);
+            for N in 1 .. Number loop
+               declare
+                  Need_Name : constant Unbounded_String := Next_Text;
+               begin
+                  Item.Needs.Append
+                    (Need_Record'(Name => Need_Name, Major => Next_Text));
+               end;
+            end loop;
+            if Item.Archive = Rose.Capabilities.Null_Capability
+              or else (Has_Library
+                       and then Item.Library
+                         = Rose.Capabilities.Null_Capability)
+              or else (for some Command of Item.Commands =>
+                         Command.Launch = Rose.Capabilities.Null_Capability)
+            then
+               raise Rose.Replacement.Bad_State
+                 with "packages: a package's cap is missing";
+            end if;
+            Table.Append (Item);
+         end;
+      end loop;
+
+      Boolean'Read (Stream, Pending.Active);
+      if Pending.Active then
+         Pending.Name := Next_Text;
+         Pending.Major := Next_Text;
+         Pending.Archive := Next_Text;
+         Natural'Read (Stream, Count);
+         for I in 1 .. Count loop
+            Pending.Names.Append (Next_Text);
+         end loop;
+      end if;
+
       Taken_Over := True;
    end Read_State;
+
+   ---------------
+   -- Read_Text --
+   ---------------
+
+   function Read_Text
+     (Root : in out Directory_Clients.Directory_Client;
+      Name : String)
+      return String
+   is
+      Index : constant Natural := Root.Find_Entry (Name);
+      File  : File_Clients.File_Client;
+   begin
+      if Index = 0 then
+         raise Constraint_Error with "packages: no " & Name;
+      elsif Root.Entry_File_Kind (Index) /= Directories.Ordinary_File then
+         raise Constraint_Error with "packages: " & Name & " isn't a file";
+      end if;
+
+      declare
+         Found : Rose.Interfaces.Files.File.File_Object'Class :=
+           Root.Get_Ordinary_File (Index);
+      begin
+         File.Open (Found.File_Cap);
+      end;
+
+      declare
+         Size : constant System.Storage_Elements.Storage_Count := File.Size;
+      begin
+         if Size > Most_Text_Bytes then
+            File.Close;
+            raise Constraint_Error with "packages: " & Name & " is too long";
+         end if;
+
+         declare
+            Bytes  : System.Storage_Elements.Storage_Array (1 .. Size);
+            Last   : System.Storage_Elements.Storage_Offset;
+         begin
+            Read_Bytes (File, Bytes, Last);
+            File.Close;
+            return Result : String (1 .. Natural (Last)) do
+               for I in Result'Range loop
+                  Result (I) := Character'Val
+                    (Bytes (System.Storage_Elements.Storage_Offset (I)));
+               end loop;
+            end return;
+         end;
+      end;
+   end Read_Text;
+
+   ------------------
+   -- Registry_Has --
+   ------------------
+
+   function Registry_Has (Name : String) return Boolean is
+   begin
+      return Commands.Name_At (Commands.First_Position (Name)) = Name;
+   end Registry_Has;
 
    ------------
    -- Remove --
@@ -271,10 +1494,108 @@ package body Packages_Server is
       Major : String)
    is
       pragma Unreferenced (Item);
+      Index : constant Natural := Find_Package (Name, Major);
    begin
-      raise Constraint_Error
-        with "packages: no package " & Name & " in major " & Major;
+      if Index = 0 then
+         raise Constraint_Error
+           with "packages: no package " & Name & " in major " & Major;
+      end if;
+
+      for Other of Table loop
+         for Need of Other.Needs loop
+            if Same_Text (Need.Name, Name)
+              and then Same_Text (Need.Major, Major)
+            then
+               raise Constraint_Error
+                 with "packages: " & To_String (Other.Name) & " "
+                 & To_String (Other.Major) & " needs " & Name & " "
+                 & Major;
+            end if;
+         end loop;
+      end loop;
+
+      declare
+         Removed : constant Package_Record := Table (Index);
+         Version : constant String := To_String (Removed.Version);
+      begin
+
+         --  Lookups stop finding it here (ADR 0077, section 6).
+
+         Table.Delete (Index);
+
+         for Command of Removed.Commands loop
+            Retire (Exec_Name (Name, Major, Version,
+                    To_String (Command.Name)));
+            Rose.System_Calls.Delete_Cap (Command.Launch);
+         end loop;
+
+         if Removed.Library /= Rose.Capabilities.Null_Capability then
+            begin
+               Library_Link.Delete_Directory (Link_Name (Name, Major));
+            exception
+               when Rose.Interfaces.Objects.Invocation_Error =>
+                  null;
+            end;
+            Rose.System_Calls.Delete_Cap (Removed.Library);
+         end if;
+
+         Rose.System_Calls.Delete_Cap (Removed.Archive);
+         Delete_Archive (Archive_Name (Name, Major, Version));
+      end;
    end Remove;
+
+   --------------
+   -- Restored --
+   --------------
+
+   --  An install that the checkpoint caught before the package reached
+   --  the table is undone; one that had reached it only needs its library
+   --  linked (ADR 0077, section 5).
+
+   overriding procedure Restored (Item : in out Restorable_Object) is
+      pragma Unreferenced (Item);
+   begin
+      if not Pending.Active then
+         return;
+      end if;
+
+      declare
+         Index : constant Natural :=
+           Find_Package (To_String (Pending.Name), To_String (Pending.Major));
+      begin
+         if Index /= 0 then
+            Link_Library (Index);
+            Pending := (others => <>);
+         else
+            Abandon;
+         end if;
+      end;
+   end Restored;
+
+   ------------
+   -- Retire --
+   ------------
+
+   procedure Retire (Name : String) is
+   begin
+      Exec.Retire (Name);
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         null;
+   end Retire;
+
+   ---------------
+   -- Same_Text --
+   ---------------
+
+   function Same_Text
+     (Left  : Unbounded_String;
+      Right : String)
+      return Boolean
+   is
+   begin
+      return To_String (Left) = Right;
+   end Same_Text;
 
    ------------------
    -- Start_Server --
@@ -286,6 +1607,46 @@ package body Packages_Server is
    end Start_Server;
 
    -----------------
+   -- Table_Names --
+   -----------------
+
+   function Table_Names return String_Vectors.Vector is
+      Result : String_Vectors.Vector;
+
+      procedure Add (Name : String);
+      --  Add Name to Result, if it hasn't it.
+
+      ---------
+      -- Add --
+      ---------
+
+      procedure Add (Name : String) is
+      begin
+         if not Result.Contains (To_Unbounded_String (Name)) then
+            Result.Append (To_Unbounded_String (Name));
+         end if;
+      end Add;
+
+   begin
+      for Item of Table loop
+         for Command of Item.Commands loop
+            declare
+               Name : constant String := To_String (Command.Name);
+            begin
+               Add (Ada.Characters.Handling.To_Lower (To_String (Item.Name))
+                    & "." & Name);
+               if not Registry_Has (Name) then
+                  Add (Name);
+               end if;
+            end;
+         end loop;
+      end loop;
+
+      String_Sorting.Sort (Result);
+      return Result;
+   end Table_Names;
+
+   -----------------
    -- Write_State --
    -----------------
 
@@ -293,13 +1654,55 @@ package body Packages_Server is
      (Stream : not null access Ada.Streams.Root_Stream_Type'Class;
       Named  : in out Rose.Replacement.Named_Caps)
    is
-      pragma Unreferenced (Named);
    begin
       Rose.Words.Word_32'Write (Stream, Format);
       Rose.Objects.Capability_Identifier'Write
         (Stream,
          Maintenance_Server.Identifier_Of (Context, The_System'Access));
-      Natural'Write (Stream, 0);
+      Rose.Objects.Capability_Identifier'Write
+        (Stream, Restorables.Identifier_Of (Context, The_Restorable'Access));
+      Natural'Write (Stream, Natural (Table.Length));
+
+      for P in 1 .. Table.Last_Index loop
+         declare
+            Item   : Package_Record renames Table (P);
+            Prefix : constant String := Image (P);
+         begin
+            String'Output (Stream, To_String (Item.Name));
+            String'Output (Stream, To_String (Item.Major));
+            String'Output (Stream, To_String (Item.Version));
+            Rose.Crypto.SHA_256.Digest'Write (Stream, Item.Key_Id);
+            Named.Add (Prefix & ".archive", Item.Archive);
+            Boolean'Write
+              (Stream, Item.Library /= Rose.Capabilities.Null_Capability);
+            if Item.Library /= Rose.Capabilities.Null_Capability then
+               Named.Add (Prefix & ".library", Item.Library);
+            end if;
+            Natural'Write (Stream, Natural (Item.Commands.Length));
+            for C in 1 .. Item.Commands.Last_Index loop
+               String'Output (Stream, To_String (Item.Commands (C).Name));
+               Named.Add
+                 (Prefix & ".command." & Image (C),
+                  Item.Commands (C).Launch);
+            end loop;
+            Natural'Write (Stream, Natural (Item.Needs.Length));
+            for Need of Item.Needs loop
+               String'Output (Stream, To_String (Need.Name));
+               String'Output (Stream, To_String (Need.Major));
+            end loop;
+         end;
+      end loop;
+
+      Boolean'Write (Stream, Pending.Active);
+      if Pending.Active then
+         String'Output (Stream, To_String (Pending.Name));
+         String'Output (Stream, To_String (Pending.Major));
+         String'Output (Stream, To_String (Pending.Archive));
+         Natural'Write (Stream, Natural (Pending.Names.Length));
+         for Name of Pending.Names loop
+            String'Output (Stream, To_String (Name));
+         end loop;
+      end if;
    end Write_State;
 
 end Packages_Server;

@@ -8,7 +8,10 @@ procedure Rose.Core.Packages
    Commands        : in out
      Rose.Interfaces.Commands.Lookup.Lookup_Object'Class;
    Archives        : in out
-     Rose.Interfaces.Files.Writable_Directory.Writable_Directory_Object'Class;
+     Rose.Interfaces.Files.Kinded_Writable_Directory
+       .Kinded_Writable_Directory_Object'Class;
+   Library         : in out
+     Rose.Interfaces.Files.Linking_Directory.Linking_Directory_Object'Class;
    System          : out Rose.Capabilities.Capability;
    Control         : out Rose.Capabilities.Capability)
 is
@@ -21,7 +24,8 @@ begin
      (Cap_Set_Service => Cap_Set_Service.Bank_Constructor_Cap,
       Exec            => Exec.Exec_Cap,
       Commands        => Commands.Lookup_Cap,
-      Archives        => Archives.Writable_Directory_Cap,
+      Archives        => Archives.Kinded_Writable_Directory_Cap,
+      Library         => Library.Linking_Directory_Cap,
       System          => System,
       Control         => Control);
 end Rose.Core.Packages;

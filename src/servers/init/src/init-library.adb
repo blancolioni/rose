@@ -689,6 +689,45 @@ package body Init.Library is
       return Directories (Index).Served;
    end Library_Directory;
 
+   ---------------------
+   -- Library_Linking --
+   ---------------------
+
+   function Library_Linking
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability
+   is
+      Linking_Ancestor : constant := 6;
+      --  Asked for its sixth ancestor, a Protecting_Directory interface
+      --  cap gives Linking_Directory.
+
+      Index  : Natural;
+      Params : aliased Rose.Invocation.Invocation_Record;
+   begin
+      Find_Directory (Find_Cap, Create_Endpoint, Cap_Sets, "", Index);
+      if Index = 0 then
+         Init.Calls.Send_String
+           (Console,
+            "init: unable to create the library directory"
+            & Character'Val (10));
+         return Rose.Capabilities.Null_Capability;
+      end if;
+
+      Rose.System_Calls.Initialize_Send
+        (Params, Directories (Index).Protecting);
+      Rose.System_Calls.Send_Word
+        (Params, Rose.Words.Word'(Linking_Ancestor));
+      Rose.System_Calls.Receive_Caps (Params, 1);
+      Rose.System_Calls.Invoke_Capability (Params);
+      if Params.Control.Flags (Rose.Invocation.Error) then
+         return Rose.Capabilities.Null_Capability;
+      end if;
+      return Params.Caps (0);
+   end Library_Linking;
+
    -----------------------
    -- Package_Directory --
    -----------------------

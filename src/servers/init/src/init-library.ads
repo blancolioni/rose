@@ -63,6 +63,19 @@ package Init.Library is
    --  no file has been copied, or null, which Console says, if it can't be
    --  launched.
 
+   function Library_Linking
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Console         : Rose.Capabilities.Capability)
+      return Rose.Capabilities.Capability;
+   --  A new cap on the library's Linking_Directory, narrowed from the
+   --  Protecting_Directory that init keeps, for the packages server,
+   --  which links each package's library into it (ADR 0077, section 2;
+   --  #2193). It can't make a file read-only, but it can delete any entry
+   --  of the library. The library is launched now, as Library_Directory
+   --  does, if it isn't yet. Null if it can't be launched or narrowed.
+
    Display_Settings_Path : constant String := "display/settings";
    --  The display's default settings in the library (ADR 0051, section
    --  4).
