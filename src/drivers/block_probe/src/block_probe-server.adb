@@ -2,7 +2,6 @@ with Ada.Text_IO;
 with System.Storage_Elements;
 
 with Rose.Capabilities;
-with Rose.Invocation;
 with Rose.Server;
 with Rose.Standard_Streams;
 with Rose.System_Calls;
@@ -13,6 +12,7 @@ with Rose.Interfaces.Storage.Block_Array;
 with Rose.Interfaces.Storage.Block_Device_Events.Client;
 with Rose.Interfaces.Storage.Block_Devices.Client;
 with Rose.Interfaces.Storage.Removable_Block_Array.Client;
+with Rose.Interfaces.Streams.Writer;
 
 package body Block_Probe.Server is
 
@@ -193,15 +193,16 @@ package body Block_Probe.Server is
    ------------------
 
    function Open_Console return Boolean is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      use type Rose.Capabilities.Capability;
+      Write : constant Rose.Capabilities.Capability :=
+                Rose.System_Calls.Bound_Cap
+                  (Console_Writer_Cap,
+                   Rose.Interfaces.Streams.Writer.Write_Endpoint);
+      --  The console's Writer interface gives its Write cap
+      --  by binding (#2206).
    begin
-      Rose.System_Calls.Initialize_Send (Params, Console_Writer_Cap);
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if not Params.Control.Flags (Rose.Invocation.Error)
-        and then Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         Rose.Standard_Streams.Set (Standard_Output => Params.Caps (0));
+      if Write /= Rose.Capabilities.Null_Capability then
+         Rose.Standard_Streams.Set (Standard_Output => Write);
          return True;
       else
          return False;

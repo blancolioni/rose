@@ -3,10 +3,9 @@ with System.Storage_Elements;
 with Rose.Launch_Calls;
 with Rose.Launch_Manifests;
 with Rose.Limits;
+with Rose.Objects;
 with Rose.System_Calls;
 with Rose.Words;
-
-with Rose.Objects;
 
 with Rose.Interfaces.Archives.Zip_Archive;
 with Rose.Interfaces.Common.Tree.Client;
@@ -24,61 +23,51 @@ with Init.Calls;
 
 package body Init.Library is
 
-   Set_Commands_Position : constant := 30;
-   --  The position of Screens.Session_Console's Set_Commands, counted
-   --  from 0 with the inherited operations first, as idle numbers them
-   --  (Set_Commands_Index). The kernel target has no Session_Console
-   --  package, since its operations take interfaces that the kernel
-   --  target doesn't build, so it is called by position (#2080).
-   --  check-interface-positions keeps it.
+   Set_Commands_Endpoint : constant Rose.Objects.Endpoint_Id :=
+     16#A31D_902D_8161_19F0#;
+   --  The endpoint id of Screens.Session_Console's Set_Commands, as
+   --  interfaces/endpoint-ids.txt lists it. The kernel target has no
+   --  Session_Console package, since its operations take interfaces that
+   --  the kernel target doesn't build, so init binds it by this id
+   --  (#2080, #2206).
 
-   function Call_At_Position
+   function Call_By_Id
      (Interface_Cap : Rose.Capabilities.Capability;
-      Position      : Natural;
+      Id            : Rose.Objects.Endpoint_Id;
       Argument      : Rose.Capabilities.Capability)
       return Boolean;
-   --  Call the operation at Position of the interface whose cap is
-   --  Interface_Cap, with the one cap Argument, as a generated client
-   --  would: ask the interface for the operation's cap by its position,
-   --  which check-interface-positions keeps from moving, and call it.
-   --  False if the interface has no such operation, or the call failed.
+   --  Call the operation Id of the interface whose cap is Interface_Cap,
+   --  with the one cap Argument, as a generated client would: bind the
+   --  operation's cap by its endpoint id, and call it. False if the
+   --  interface has no such operation, or the call failed.
 
-   ----------------------
-   -- Call_At_Position --
-   ----------------------
+   ----------------
+   -- Call_By_Id --
+   ----------------
 
-   function Call_At_Position
+   function Call_By_Id
      (Interface_Cap : Rose.Capabilities.Capability;
-      Position      : Natural;
+      Id            : Rose.Objects.Endpoint_Id;
       Argument      : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Capabilities.Capability;
       Params    : aliased Rose.Invocation.Invocation_Record;
-      Operation : Rose.Capabilities.Capability;
+      Operation : constant Rose.Capabilities.Capability :=
+                    Rose.System_Calls.Bound_Cap (Interface_Cap, Id);
       Failed    : Boolean;
    begin
-      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
-      Rose.System_Calls.Send_Word (Params, Natural (0));
-      Rose.System_Calls.Send_Word (Params, Position);
-      Rose.System_Calls.Send_Word (Params, Natural (1));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if Params.Control.Flags (Rose.Invocation.Error)
-        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
-        or else Params.Caps (0) = Rose.Capabilities.Null_Capability
-      then
+      if Operation = Rose.Capabilities.Null_Capability then
          return False;
       end if;
 
-      Operation := Params.Caps (0);
       Rose.System_Calls.Initialize_Send (Params, Operation);
       Rose.System_Calls.Send_Cap (Params, Argument);
       Rose.System_Calls.Invoke_Capability (Params);
       Failed := Params.Control.Flags (Rose.Invocation.Error);
       Rose.System_Calls.Delete_Cap (Operation);
       return not Failed;
-   end Call_At_Position;
+   end Call_By_Id;
 
    use all type Rose.Launch_Manifests.Entry_Kind;
    use System.Storage_Elements;
@@ -562,10 +551,10 @@ package body Init.Library is
       --  The console gets its own copy of Commands: init keeps Commands
       --  for petal and the self tests, and Surface_Console as well.
       --  Surface_Console is the console's Session_Console, whose
-      --  Set_Commands is called by position (Set_Commands_Position).
+      --  Set_Commands is bound by its id (Set_Commands_Endpoint).
 
-      if not Call_At_Position
-        (Surface_Console, Set_Commands_Position, Commands)
+      if not Call_By_Id
+        (Surface_Console, Set_Commands_Endpoint, Commands)
       then
          Init.Calls.Send_String
            (Console,
@@ -582,11 +571,10 @@ package body Init.Library is
      (Surface_Console : Rose.Capabilities.Capability;
       Console         : Rose.Capabilities.Capability)
    is
-      Tree_Ancestor : constant := 1;
-      --  Asked for its first ancestor, a Writable_Directory interface cap
-      --  gives Tree (as in Init.Users.Create_System_Directory).
+      Tree : Rose.Capabilities.Capability;
+      --  A Writable_Directory interface cap gives its ancestor Tree (as
+      --  in Init.Users.Create_System_Directory).
 
-      Params   : aliased Rose.Invocation.Invocation_Record;
       Settings : Rose.Interfaces.Common.Tree.Client.Tree_Client;
       Target   : Rose.Interfaces.Screens.Surface_Console.Client
         .Surface_Console_Client;
@@ -597,20 +585,18 @@ package body Init.Library is
 
       for Directory of Directories (1 .. Directory_Count) loop
          if Directory.Path (1 .. Directory.Last) = Display_Settings_Path then
-            Rose.System_Calls.Initialize_Send (Params, Directory.Served);
-            Rose.System_Calls.Send_Word
-              (Params, Rose.Words.Word'(Tree_Ancestor));
-            Rose.System_Calls.Receive_Caps (Params, 1);
-            Rose.System_Calls.Invoke_Capability (Params);
-            exit when Params.Control.Flags (Rose.Invocation.Error);
+            Tree :=
+              Rose.System_Calls.Ancestor_Cap
+                (Directory.Served,
+                 Rose.Interfaces.Files.Writable_Directory.Tree_Interface);
+            exit when Tree = Rose.Capabilities.Null_Capability;
 
             --  The console gets its own copy of the Tree cap, so init's
             --  client is closed. The console's client is not: its Close
             --  would delete Surface_Console, which init gives the
             --  supervisor next.
 
-            Rose.Interfaces.Common.Tree.Client.Open
-              (Settings, Params.Caps (0));
+            Rose.Interfaces.Common.Tree.Client.Open (Settings, Tree);
             Rose.Interfaces.Screens.Surface_Console.Client.Open
               (Target, Surface_Console);
             Rose.Interfaces.Screens.Surface_Console.Client
@@ -769,12 +755,7 @@ package body Init.Library is
       Console         : Rose.Capabilities.Capability)
       return Rose.Capabilities.Capability
    is
-      Linking_Ancestor : constant := 6;
-      --  Asked for its sixth ancestor, a Protecting_Directory interface
-      --  cap gives Linking_Directory.
-
-      Index  : Natural;
-      Params : aliased Rose.Invocation.Invocation_Record;
+      Index : Natural;
    begin
       Find_Directory (Find_Cap, Create_Endpoint, Cap_Sets, "", Index);
       if Index = 0 then
@@ -785,16 +766,13 @@ package body Init.Library is
          return Rose.Capabilities.Null_Capability;
       end if;
 
-      Rose.System_Calls.Initialize_Send
-        (Params, Directories (Index).Protecting);
-      Rose.System_Calls.Send_Word
-        (Params, Rose.Words.Word'(Linking_Ancestor));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if Params.Control.Flags (Rose.Invocation.Error) then
-         return Rose.Capabilities.Null_Capability;
-      end if;
-      return Params.Caps (0);
+      --  A Protecting_Directory interface cap gives its ancestor
+      --  Linking_Directory.
+
+      return Rose.System_Calls.Ancestor_Cap
+        (Directories (Index).Protecting,
+         Rose.Interfaces.Files.Protecting_Directory
+           .Linking_Directory_Interface);
    end Library_Linking;
 
    -----------------------
@@ -805,23 +783,15 @@ package body Init.Library is
      (Path : String)
       return Rose.Capabilities.Capability
    is
-      Directory_Ancestor : constant := 3;
-      --  Asked for its third ancestor, a Writable_Directory interface cap
-      --  gives Directory (as in Init.Users.Create_System_Directory).
-
-      Params : aliased Rose.Invocation.Invocation_Record;
    begin
+      --  A Writable_Directory interface cap gives its ancestor Directory
+      --  (as in Init.Users.Create_System_Directory).
+
       for Directory of Directories (1 .. Directory_Count) loop
          if Directory.Path (1 .. Directory.Last) = Path then
-            Rose.System_Calls.Initialize_Send (Params, Directory.Served);
-            Rose.System_Calls.Send_Word
-              (Params, Rose.Words.Word'(Directory_Ancestor));
-            Rose.System_Calls.Receive_Caps (Params, 1);
-            Rose.System_Calls.Invoke_Capability (Params);
-            if Params.Control.Flags (Rose.Invocation.Error) then
-               return Rose.Capabilities.Null_Capability;
-            end if;
-            return Params.Caps (0);
+            return Rose.System_Calls.Ancestor_Cap
+              (Directory.Served,
+               Rose.Interfaces.Files.Writable_Directory.Directory_Interface);
          end if;
       end loop;
       return Rose.Capabilities.Null_Capability;

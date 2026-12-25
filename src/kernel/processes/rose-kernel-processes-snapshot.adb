@@ -895,7 +895,7 @@ package body Rose.Kernel.Processes.Snapshot is
 
          --  Its member sets, on a page of the kernel heap as they were.
          --  Without room for it, the process can't be bound, and its
-         --  clients ask it for their caps by position.
+         --  clients can't open its interfaces (#2206).
 
          P.Member_Page := 0;
 

@@ -228,9 +228,10 @@ package body Exec.Library is
 
    function Operation_Cap
      (Interface_Cap : Rose.Capabilities.Capability;
-      Index         : Natural)
+      Id            : Rose.Objects.Endpoint_Id)
       return Rose.Capabilities.Capability;
-   --  The cap for one operation of the object Interface_Cap names.  Exec
+   --  The cap for the operation Id of the object Interface_Cap names,
+   --  bound by its endpoint id; Invocation_Error if it has none.  Exec
    --  keeps a cap for each live process's bank and registration, so it
    --  holds only the operations it calls (#1573): restore reads a limited
    --  number of caps for each process.
@@ -454,8 +455,8 @@ package body Exec.Library is
             return False;
          end if;
          begin
-            Release := Operation_Cap (Cap, Release_Index);
-            Destroyed := Operation_Cap (Cap, Destroyed_Index);
+            Release := Operation_Cap (Cap, Release_Endpoint);
+            Destroyed := Operation_Cap (Cap, Destroyed_Endpoint);
          exception
             when Rose.Interfaces.Objects.Invocation_Error =>
                Rose.System_Calls.Delete_Cap (Release);
@@ -531,11 +532,11 @@ package body Exec.Library is
       Null_Cap      : constant Rose.Capabilities.Capability :=
         Rose.Capabilities.Null_Capability;
       Add_Dependent : constant Rose.Capabilities.Capability :=
-        Operation_Cap (Bank, Add_Dependent_Index);
+        Operation_Cap (Bank, Add_Dependent_Endpoint);
       Get_Usage     : Rose.Capabilities.Capability;
    begin
       begin
-         Get_Usage := Operation_Cap (Bank, Get_Usage_Index);
+         Get_Usage := Operation_Cap (Bank, Get_Usage_Endpoint);
       exception
          when Rose.Interfaces.Objects.Invocation_Error =>
             Rose.System_Calls.Delete_Cap (Add_Dependent);
@@ -1162,7 +1163,7 @@ package body Exec.Library is
       begin
          Reserve :=
            Operation_Cap
-             (Bank, Rose.Interfaces.Storage.Bank.Reserve_Storage_Index);
+             (Bank, Rose.Interfaces.Storage.Bank.Reserve_Storage_Endpoint);
          Item.Bank :=
            new Rose.Interfaces.Storage.Bank.Client.Bank_Client'
              (Bank_Operations (Bank));
@@ -1271,22 +1272,18 @@ package body Exec.Library is
 
    function Operation_Cap
      (Interface_Cap : Rose.Capabilities.Capability;
-      Index         : Natural)
+      Id            : Rose.Objects.Endpoint_Id)
       return Rose.Capabilities.Capability
    is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      use type Rose.Capabilities.Capability;
+      Cap : constant Rose.Capabilities.Capability :=
+        Rose.System_Calls.Bound_Cap (Interface_Cap, Id);
    begin
-      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
-      Rose.System_Calls.Send_Word (Params, Natural (0));
-      Rose.System_Calls.Send_Word (Params, Index);
-      Rose.System_Calls.Send_Word (Params, Natural (1));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if Params.Control.Flags (Rose.Invocation.Error) then
+      if Cap = Rose.Capabilities.Null_Capability then
          raise Rose.Interfaces.Objects.Invocation_Error
            with "exec: operation cap";
       end if;
-      return Rose.Invocation.Sent_Cap (Params, 0);
+      return Cap;
    end Operation_Cap;
 
    ------------

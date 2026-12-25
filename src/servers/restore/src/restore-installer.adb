@@ -1,6 +1,7 @@
 with System.Storage_Elements;
 
 with Rose.Limits;
+with Rose.Objects;
 with Rose.Words;
 
 with Rose.Console_IO;
@@ -23,6 +24,8 @@ with Rose.Interfaces.Processes.Process_Control;
 with Rose.Interfaces.Streams.Reader.Client;
 with Rose.Interfaces.Screens.Lockable_Terminal;
 with Rose.Interfaces.Screens.Terminal.Client;
+with Rose.Interfaces.Time.Clock_Admin;
+with Rose.Interfaces.Devices.Event_Source;
 
 with Restore.Checkpoints;
 with Restore.Command_Line;
@@ -30,14 +33,15 @@ with Restore.Replacing;
 
 package body Restore.Installer is
 
-   Set_Commands_Position        : constant := 30;
-   Set_Cap_Set_Service_Position : constant := 31;
-   --  The positions of Screens.Session_Console's Set_Commands and
-   --  Set_Cap_Set_Service, counted from 0 with the inherited operations
-   --  first, as idle numbers them (Set_Commands_Index). The kernel
-   --  target has no Session_Console package, since its operations take
-   --  interfaces that the kernel target doesn't build, so they are
-   --  called by position (#2080). check-interface-positions keeps them.
+   Set_Commands_Endpoint        : constant Rose.Objects.Endpoint_Id :=
+     16#A31D_902D_8161_19F0#;
+   Set_Cap_Set_Service_Endpoint : constant Rose.Objects.Endpoint_Id :=
+     16#7853_68A7_304C_B079#;
+   --  The endpoint ids of Screens.Session_Console's Set_Commands and
+   --  Set_Cap_Set_Service, as interfaces/endpoint-ids.txt lists them.
+   --  The kernel target has no Session_Console package, since its
+   --  operations take interfaces that the kernel target doesn't build,
+   --  so restore binds them by these ids (#2080, #2206).
 
    function Skip_Test_Program
      (Name  : String;
@@ -54,14 +58,9 @@ package body Restore.Installer is
    procedure Get_Interface
      (Cap            : Rose.Capabilities.Capability;
       Interface_Caps : out Array_Of_Capabilities);
-
-   procedure Open_Interface
-     (Cap            : Rose.Capabilities.Capability;
-      Interface_Caps : out Array_Of_Capabilities);
-   --  The caps of the first Interface_Caps'Length subprograms of the
-   --  interface whose cap is Cap, in the order of their index constants,
-   --  asked for a page at a time (idle#101). Get_Interface is for a cap
-   --  that isn't an interface's: it takes every cap of the reply.
+   --  Every cap of the reply to an invocation of Cap, which isn't an
+   --  interface's: an interface's caps are bound by endpoint id (ADR
+   --  0075, #2206).
 
    function Get_Public_Interface_From_Process
      (Process_Cap : Rose.Capabilities.Capability)
@@ -90,23 +89,27 @@ package body Restore.Installer is
 
    function Get_Ancestor_Interface
      (Interface_Cap : Rose.Capabilities.Capability;
-      Ancestor      : Positive)
-      return Rose.Capabilities.Capability;
-   --  The interface cap of an ancestor of the interface of Interface_Cap,
-   --  numbered as the generated server numbers them.
+      Ancestor      : Rose.Objects.Endpoint_Id)
+      return Rose.Capabilities.Capability
+   renames Rose.System_Calls.Ancestor_Cap;
+   --  The interface cap of the ancestor whose interface id is Ancestor,
+   --  of the interface of Interface_Cap (#2206).
 
-   Reader_Ancestor : constant := 1;
-   Writer_Ancestor : constant := 2;
+   Reader_Ancestor : Rose.Objects.Endpoint_Id
+     renames Rose.Interfaces.Screens.Terminal.Reader_Interface;
+   Writer_Ancestor : Rose.Objects.Endpoint_Id
+     renames Rose.Interfaces.Screens.Terminal.Writer_Interface;
    --  The ancestors of Terminal (interfaces/terminal.idl).
 
-   Terminal_Ancestor      : constant := 4;
+   Terminal_Ancestor : Rose.Objects.Endpoint_Id
+     renames Rose.Interfaces.Screens.Terminal.Terminal_Interface;
    --  Terminal, the ancestor of Lockable_Terminal and Surface_Console
-   --  after Reader, Writer and Stream (interfaces/screens-surface_console
-   --  .idl, #655).
+   --  (interfaces/screens-surface_console.idl, #655).
 
-   Lockable_Terminal_Ancestor : constant := 5;
-   --  Lockable_Terminal, the ancestor of Surface_Console after Terminal
-   --  (#507).
+   Lockable_Terminal_Ancestor : Rose.Objects.Endpoint_Id
+     renames Rose.Interfaces.Screens.Lockable_Terminal
+               .Lockable_Terminal_Interface;
+   --  Lockable_Terminal, the ancestor of Surface_Console (#507).
 
    function Has_Network_Card
      (Device_Cap : Rose.Capabilities.Capability)
@@ -120,17 +123,23 @@ package body Restore.Installer is
    --  The console's Console_Lock, from Take_Lock on its Lockable_Terminal,
    --  for the lock process that init launches (ADR 0018, #507), or null.
 
-   Clock_Ancestor         : constant := 1;
+   Clock_Ancestor : Rose.Objects.Endpoint_Id
+     renames Rose.Interfaces.Time.Clock_Admin.Clock_Interface;
    --  The ancestor of Clock_Admin (interfaces/clock_admin.idl).
 
-   Remote_Hosts_Ancestor   : constant := 1;
-   Local_Ports_Ancestor    : constant := 2;
-   Network_Status_Ancestor : constant := 4;
-   --  The ancestors of Network.Stack (interfaces/network-stack.idl,
-   --  #297): Remote_Hosts, Local_Ports, Full_Access, Status and
-   --  Configuration.
+   Remote_Hosts_Ancestor   : constant Rose.Objects.Endpoint_Id :=
+     16#ABAE_A1AC_D09C_9C93#;
+   Local_Ports_Ancestor    : constant Rose.Objects.Endpoint_Id :=
+     16#0416_D1C5_17A2_5655#;
+   Network_Status_Ancestor : constant Rose.Objects.Endpoint_Id :=
+     16#9524_9146_C968_6F89#;
+   --  Ancestors of Network.Stack (interfaces/network-stack.idl, #297):
+   --  the interface ids of Remote_Hosts, Local_Ports and Status, as
+   --  interfaces/endpoint-ids.txt lists them. The kernel target doesn't
+   --  build the network interfaces.
 
-   Event_Source_Ancestor  : constant := 1;
+   Event_Source_Ancestor : Rose.Objects.Endpoint_Id
+     renames Rose.Interfaces.Devices.Event_Source.Event_Source_Interface;
    --  The keyboard's ancestor of Input_Controller, which ps2 and input
    --  publish (interfaces/devices-input_controller.idl, #588, #1777).
 
@@ -427,16 +436,15 @@ package body Restore.Installer is
    --  Nothing is sent if there is none, as for the clock.
 
 
-   function Call_At_Position
+   function Call_By_Id
      (Interface_Cap : Rose.Capabilities.Capability;
-      Position      : Natural;
+      Id            : Rose.Objects.Endpoint_Id;
       Argument      : Rose.Capabilities.Capability)
       return Boolean;
-   --  Call the operation at Position of the interface whose cap is
-   --  Interface_Cap, with the one cap Argument, as a generated client
-   --  would: ask the interface for the operation's cap by its position,
-   --  which check-interface-positions keeps from moving, and call it.
-   --  False if the interface has no such operation, or the call failed.
+   --  Call the operation Id of the interface whose cap is Interface_Cap,
+   --  with the one cap Argument, as a generated client would: bind the
+   --  operation's cap by its endpoint id, and call it. False if the
+   --  interface has no such operation, or the call failed.
 
    ------------
    -- Append --
@@ -454,42 +462,33 @@ package body Restore.Installer is
       end loop;
    end Append;
 
-   ----------------------
-   -- Call_At_Position --
-   ----------------------
+   ----------------
+   -- Call_By_Id --
+   ----------------
 
-   function Call_At_Position
+   function Call_By_Id
      (Interface_Cap : Rose.Capabilities.Capability;
-      Position      : Natural;
+      Id            : Rose.Objects.Endpoint_Id;
       Argument      : Rose.Capabilities.Capability)
       return Boolean
    is
       use type Rose.Capabilities.Capability;
       Params    : aliased Rose.Invocation.Invocation_Record;
-      Operation : Rose.Capabilities.Capability;
+      Operation : constant Rose.Capabilities.Capability :=
+                    Rose.System_Calls.Bound_Cap (Interface_Cap, Id);
       Failed    : Boolean;
    begin
-      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
-      Rose.System_Calls.Send_Word (Params, Natural (0));
-      Rose.System_Calls.Send_Word (Params, Position);
-      Rose.System_Calls.Send_Word (Params, Natural (1));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if Params.Control.Flags (Rose.Invocation.Error)
-        or else not Params.Control.Flags (Rose.Invocation.Send_Caps)
-        or else Params.Caps (0) = Rose.Capabilities.Null_Capability
-      then
+      if Operation = Rose.Capabilities.Null_Capability then
          return False;
       end if;
 
-      Operation := Params.Caps (0);
       Rose.System_Calls.Initialize_Send (Params, Operation);
       Rose.System_Calls.Send_Cap (Params, Argument);
       Rose.System_Calls.Invoke_Capability (Params);
       Failed := Params.Control.Flags (Rose.Invocation.Error);
       Rose.System_Calls.Delete_Cap (Operation);
       return not Failed;
-   end Call_At_Position;
+   end Call_By_Id;
 
    -----------------------
    -- Copy_Library_File --
@@ -1049,28 +1048,6 @@ package body Restore.Installer is
       end;
    end For_Each_Program;
 
-   ----------------------------
-   -- Get_Ancestor_Interface --
-   ----------------------------
-
-   function Get_Ancestor_Interface
-     (Interface_Cap : Rose.Capabilities.Capability;
-      Ancestor      : Positive)
-      return Rose.Capabilities.Capability
-   is
-      Params : aliased Rose.Invocation.Invocation_Record;
-   begin
-      Rose.System_Calls.Initialize_Send (Params, Interface_Cap);
-      Rose.System_Calls.Send_Word (Params, Rose.Words.Word (Ancestor));
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if Params.Control.Flags (Rose.Invocation.Error) then
-         return Rose.Capabilities.Null_Capability;
-      else
-         return Params.Caps (0);
-      end if;
-   end Get_Ancestor_Interface;
-
    -------------------
    -- Get_Interface --
    -------------------
@@ -1120,19 +1097,19 @@ package body Restore.Installer is
       return Rose.Capabilities.Capability
    is
       use Rose.Capabilities;
-      Caps          : Array_Of_Capabilities
-        (1 .. Rose.Interfaces.Processes.Process_Control.Subprogram_Count);
+      Caps          : Array_Of_Capabilities (1 .. 1);
       Public_Cap    : Rose.Capabilities.Capability;
       Interface_Cap : Rose.Capabilities.Capability :=
                         Rose.Capabilities.Null_Capability;
    begin
-      --  The caps of the Process_Control interface that elf's launch
-      --  returns (#99).
-      Open_Interface (Process_Cap, Caps);
+      --  The Published_Interface cap of the Process_Control interface
+      --  that elf's launch returns (#99).
 
       Public_Cap :=
-        Caps (Rose.Interfaces.Processes.Process_Control
-                .Published_Interface_Index + 1);
+        Rose.System_Calls.Bound_Cap
+          (Process_Cap,
+           Rose.Interfaces.Processes.Process_Control
+             .Published_Interface_Endpoint);
 
       if Public_Cap /= Null_Capability then
          Get_Interface (Public_Cap, Caps);
@@ -1151,7 +1128,7 @@ package body Restore.Installer is
       Session_Console_Interface : constant := 16#7EC4_0737_ABC1_69F9#;
       --  Screens.Session_Console's interface endpoint, as
       --  interfaces/endpoint-ids.txt pins it. The kernel target has no
-      --  package for it (Set_Commands_Position), and the console's
+      --  package for it (Set_Commands_Endpoint), and the console's
       --  Surface_Console endpoint serves only that interface's own
       --  operations.
 
@@ -1174,8 +1151,8 @@ package body Restore.Installer is
                       Rose.Interfaces.Commands.Map.Client.Get_Commands
                         (Map_Client);
       begin
-         if not Call_At_Position
-           (Console_Cap, Set_Commands_Position,
+         if not Call_By_Id
+           (Console_Cap, Set_Commands_Endpoint,
             Rose.Interfaces.Commands.Lookup.Client.Get_Interface_Cap
               (Commands))
          then
@@ -1278,8 +1255,8 @@ package body Restore.Installer is
       if Surface_Console_Cap /= Rose.Capabilities.Null_Capability
         and then Cap_Set_Service_Cap /= Rose.Capabilities.Null_Capability
       then
-         if not Call_At_Position
-           (Surface_Console_Cap, Set_Cap_Set_Service_Position,
+         if not Call_By_Id
+           (Surface_Console_Cap, Set_Cap_Set_Service_Endpoint,
             Cap_Set_Service_Cap)
          then
             Rose.Console_IO.Put_Line
@@ -1832,20 +1809,6 @@ package body Restore.Installer is
       end if;
    end Open_Directory;
 
-   --------------------
-   -- Open_Interface --
-   --------------------
-
-   procedure Open_Interface
-     (Cap            : Rose.Capabilities.Capability;
-      Interface_Caps : out Array_Of_Capabilities)
-   is
-      Caps : Rose.Capabilities.Capability_Array (Interface_Caps'Range);
-   begin
-      Rose.System_Calls.Get_Interface_Caps (Cap, Caps);
-      Interface_Caps := Array_Of_Capabilities (Caps);
-   end Open_Interface;
-
    ---------------
    -- Read_List --
    ---------------
@@ -2360,19 +2323,20 @@ package body Restore.Installer is
    is
       use Rose.Capabilities;
       package Lockable renames Rose.Interfaces.Screens.Lockable_Terminal;
-      Caps     : Array_Of_Capabilities (1 .. Lockable.Subprogram_Count);
-      Params   : aliased Rose.Invocation.Invocation_Record;
-      Lock     : Capability := Null_Capability;
+      Take_Lock : Capability;
+      Params    : aliased Rose.Invocation.Invocation_Record;
+      Lock      : Capability := Null_Capability;
    begin
       if Lockable_Cap = Null_Capability then
          return Null_Capability;
       end if;
 
-      Open_Interface (Lockable_Cap, Caps);
+      Take_Lock :=
+        Rose.System_Calls.Bound_Cap
+          (Lockable_Cap, Lockable.Take_Lock_Endpoint);
 
-      if Caps (Lockable.Take_Lock_Index + 1) /= Null_Capability then
-         Rose.System_Calls.Initialize_Send
-           (Params, Caps (Lockable.Take_Lock_Index + 1));
+      if Take_Lock /= Null_Capability then
+         Rose.System_Calls.Initialize_Send (Params, Take_Lock);
          Rose.System_Calls.Receive_Caps (Params, 1);
          Rose.System_Calls.Invoke_Capability (Params);
          if not Params.Control.Flags (Rose.Invocation.Error)
@@ -2384,11 +2348,7 @@ package body Restore.Installer is
 
       --  The installer is close to its limit of caps (#667).
 
-      for Cap of Caps loop
-         if Cap /= Null_Capability then
-            Rose.System_Calls.Delete_Cap (Cap);
-         end if;
-      end loop;
+      Rose.System_Calls.Delete_Cap (Take_Lock);
 
       return Lock;
    end Take_Console_Lock;

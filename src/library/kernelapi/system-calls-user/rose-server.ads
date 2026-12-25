@@ -295,7 +295,7 @@ package Rose.Server is
    --  made. Declaring fails with Request_Would_Block only when the kernel
    --  has no room for the process's first member page, before anything is
    --  declared, and then the interface stays undeclared and its clients
-   --  ask for its caps by position (ADR 0075, section 3). It does nothing
+   --  can't open it (ADR 0075, section 3; #2206). It does nothing
    --  without a Create_Endpoint cap. An interface that has been declared
    --  whole isn't declared again.
 

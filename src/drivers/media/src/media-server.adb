@@ -6,7 +6,6 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Clock;
-with Rose.Invocation;
 with Rose.Local_Zone;
 with Rose.Moments;
 with Rose.Objects;
@@ -26,6 +25,7 @@ with Rose.Interfaces.Storage.Block_Array;
 with Rose.Interfaces.Storage.Block_Device_Events.Client;
 with Rose.Interfaces.Storage.Block_Devices.Client;
 with Rose.Interfaces.Storage.Removable_Block_Array.Client;
+with Rose.Interfaces.Streams.Writer;
 with Rose.Interfaces.Time.Zone;
 with Rose.Interfaces.Time.Zones.Client;
 
@@ -1284,15 +1284,15 @@ package body Media.Server is
    ------------------
 
    function Open_Console return Boolean is
-      Params : aliased Rose.Invocation.Invocation_Record;
+      Write : constant Rose.Capabilities.Capability :=
+                Rose.System_Calls.Bound_Cap
+                  (Console_Writer_Cap,
+                   Rose.Interfaces.Streams.Writer.Write_Endpoint);
+      --  The console's Writer interface gives its Write cap
+      --  by binding (#2206).
    begin
-      Rose.System_Calls.Initialize_Send (Params, Console_Writer_Cap);
-      Rose.System_Calls.Receive_Caps (Params, 1);
-      Rose.System_Calls.Invoke_Capability (Params);
-      if not Params.Control.Flags (Rose.Invocation.Error)
-        and then Params.Control.Flags (Rose.Invocation.Send_Caps)
-      then
-         Rose.Standard_Streams.Set (Standard_Output => Params.Caps (0));
+      if Write /= Rose.Capabilities.Null_Capability then
+         Rose.Standard_Streams.Set (Standard_Output => Write);
          return True;
       else
          return False;
