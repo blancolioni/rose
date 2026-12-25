@@ -151,6 +151,7 @@ package body Restore.Start is
       Next (Store_Restore_Cap);
       Next (Memory_Restore_Cap);
       Next (Restore_Derivations_Cap);
+      Next (Restore_Boot_Endpoints_Cap);
       Next (Exit_Cap);
       Next (Processes_Ended_Cap);
       Next (Heap_Cap);

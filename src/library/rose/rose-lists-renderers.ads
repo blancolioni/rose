@@ -2,6 +2,7 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Lists.Display;
+with Rose.Moments;
 
 private with Ada.Containers.Vectors;
 private with Ada.Strings.Unbounded;
@@ -29,7 +30,9 @@ package Rose.Lists.Renderers is
       Canonical : Boolean;
       Columns   : String := "";
       Defaults  : String := "";
-      Now       : Interfaces.Integer_64 := Rose.Lists.Display.No_Now);
+      Now       : Interfaces.Integer_64 := Rose.Lists.Display.No_Now;
+      Offset    : Rose.Moments.Offset_Function := null;
+      Zone      : String := "");
    --  Start a list, in the canonical form if Canonical, or else as a
    --  table. Columns chooses the table's columns (#1403): the names of
    --  the records' fields, separated by commas, in their order; a name
@@ -38,7 +41,10 @@ package Rose.Lists.Renderers is
    --  that the records lack is passed over, and with none left, or
    --  Defaults "", every field is shown. The canonical form has every
    --  field. Now is the time that a table's times are shown against, as
-   --  short as it allows, or No_Now, to show each with its date.
+   --  short as it allows, or No_Now, to show each with its date. A
+   --  table's times are in the zone named Zone, whose offsets Offset
+   --  gives, or in UTC if it is null (Rose.Lists.Display.Set_Zone,
+   --  #2159). The canonical form is always UTC.
 
    procedure Write
      (Item  : in out Renderer;

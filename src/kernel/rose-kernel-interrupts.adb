@@ -44,6 +44,16 @@ package body Rose.Kernel.Interrupts is
                --  The handler was sent an interrupt on a level-triggered
                --  line, and hasn't acknowledged it. The line stays masked
                --  until no handler on it is pending (#1965).
+               Undelivered    : Boolean := False;
+               Argument       : Rose.Words.Word := 0;
+               --  The handler's process couldn't take its interrupt when
+               --  it arrived, so it is sent, with Argument, when the
+               --  process next receives. It waits here rather than in the
+               --  process's one queued message, where another line's
+               --  interrupt would take its place and leave this line
+               --  masked for good (#2016). Like a queued interrupt, it
+               --  belongs to the boot it arrived in: a restore makes new
+               --  handlers, with none.
          end case;
       end record;
 
@@ -64,13 +74,36 @@ package body Rose.Kernel.Interrupts is
      (Interrupt : Rose.Arch.Interrupts.Interrupt_Vector;
       Handler   : Interrupt_Handler_Access);
 
-   function Send_Interrupt_Cap
-     (To_Object : Rose.Objects.Object_Id;
-      Cap       : Rose.Capabilities.Capability;
-      Argument  : Rose.Words.Word)
+   function Send_Interrupt
+     (Handler  : in out Interrupt_Handler_Record;
+      Argument : Rose.Words.Word)
       return Boolean;
-   --  Send the interrupt to Cap of the process To_Object, and return True,
-   --  or return False if there is no such process.
+   --  Send the interrupt to Handler's process, and return True, or return
+   --  False if there is no such process. A process that can't take the
+   --  message now gets it when it next receives (#2016).
+
+   procedure Send_Interrupt_Cap
+     (Pid      : Rose.Kernel.Processes.Process_Id;
+      Cap      : Rose.Capabilities.Capability;
+      Argument : Rose.Words.Word);
+   --  Send the interrupt to Cap of Pid, which takes it now.
+
+   function Endpoint_Of
+     (Handler : Interrupt_Handler_Record)
+      return Rose.Objects.Endpoint_Index;
+   --  The endpoint, in Handler's process, that its interrupts are sent to.
+
+   function Next_Undelivered
+     (Object   : Rose.Objects.Object_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Natural;
+   --  The index in Interrupt_Handler_Table of a handler of Object's whose
+   --  interrupt waits for it on Endpoint, or on any endpoint if Endpoint
+   --  is 0, or 0 if none does. The search starts after Last_Delivered, so
+   --  that a line that interrupts often can't keep another waiting.
+
+   Last_Delivered : Natural := 0;
+   --  The handler whose waiting interrupt was sent last (#2016).
 
    function Is_Live (Object : Rose.Objects.Object_Id) return Boolean
    is (Rose.Kernel.Processes.To_Process_Id (Object)
@@ -135,6 +168,22 @@ package body Rose.Kernel.Interrupts is
       return True;
    end Can_Add_Handler;
 
+   -----------------
+   -- Endpoint_Of --
+   -----------------
+
+   function Endpoint_Of
+     (Handler : Interrupt_Handler_Record)
+      return Rose.Objects.Endpoint_Index
+   is
+      Layout : Rose.Capabilities.Layout.Capability_Layout;
+   begin
+      Rose.Kernel.Processes.Get_Cap
+        (Rose.Kernel.Processes.To_Process_Id (Handler.Handler_Object),
+         Handler.Handler_Cap, Layout);
+      return Layout.Header.Endpoint;
+   end Endpoint_Of;
+
    ----------------------
    -- Handle_Interrupt --
    ----------------------
@@ -181,9 +230,7 @@ package body Rose.Kernel.Interrupts is
                   Rose.Arch.PIC.Disable_IRQ
                     (Rose.Words.Word_8 (Natural (Interrupt) - 32));
                end if;
-               if Send_Interrupt_Cap
-                 (It.Handler_Object, It.Handler_Cap, Argument)
-               then
+               if Send_Interrupt (It.all, Argument) then
                   It.Pending := It.Level;
                end if;
                --  The handler process is now ready; reschedule so that
@@ -212,6 +259,19 @@ package body Rose.Kernel.Interrupts is
    begin
       return Interrupt_Table (Interrupt) /= null;
    end Has_Handler;
+
+   ---------------------
+   -- Has_Undelivered --
+   ---------------------
+
+   function Has_Undelivered
+     (Object   : Rose.Objects.Object_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Boolean
+   is
+   begin
+      return Next_Undelivered (Object, Endpoint) /= 0;
+   end Has_Undelivered;
 
    --------------------------
    -- Iterate_Cap_Handlers --
@@ -264,19 +324,81 @@ package body Rose.Kernel.Interrupts is
       end loop;
    end Move_Cap_Handlers;
 
+   ----------------------
+   -- Next_Undelivered --
+   ----------------------
+
+   function Next_Undelivered
+     (Object   : Rose.Objects.Object_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+      return Natural
+   is
+      use type Rose.Objects.Object_Id;
+      use type Rose.Objects.Endpoint_Index;
+   begin
+      for Offset in 1 .. Interrupt_Handler_Count loop
+         declare
+            Index : constant Positive :=
+                      (Last_Delivered + Offset - 1)
+                      mod Interrupt_Handler_Count + 1;
+            It    : Interrupt_Handler_Record renames
+                      Interrupt_Handler_Table (Index);
+         begin
+            if It.Spec = Capability_Handler
+              and then It.Undelivered
+              and then It.Handler_Object = Object
+              and then (Endpoint = 0 or else Endpoint_Of (It) = Endpoint)
+            then
+               return Index;
+            end if;
+         end;
+      end loop;
+      return 0;
+   end Next_Undelivered;
+
+   --------------------
+   -- Send_Interrupt --
+   --------------------
+
+   function Send_Interrupt
+     (Handler  : in out Interrupt_Handler_Record;
+      Argument : Rose.Words.Word)
+      return Boolean
+   is
+      Pid : constant Rose.Kernel.Processes.Process_Id :=
+              Rose.Kernel.Processes.To_Process_Id (Handler.Handler_Object);
+   begin
+      if Pid = Rose.Kernel.Processes.Null_Process_Id then
+         return False;
+      end if;
+
+      --  A process that is busy gets the interrupt when it next
+      --  receives. It used to be queued, as a call is, but a process has
+      --  one queued message, and its handlers all send to the same
+      --  endpoint, so the interrupt of a second line on the same driver
+      --  took the place of the first's, which was never acknowledged and
+      --  stayed masked (#2016).
+
+      if Rose.Kernel.Processes.Takes_Message_Now (Pid) then
+         Handler.Undelivered := False;
+         Send_Interrupt_Cap (Pid, Handler.Handler_Cap, Argument);
+      else
+         Handler.Undelivered := True;
+         Handler.Argument := Argument;
+      end if;
+      return True;
+   end Send_Interrupt;
+
    ------------------------
    -- Send_Interrupt_Cap --
    ------------------------
 
-   function Send_Interrupt_Cap
-     (To_Object : Rose.Objects.Object_Id;
-      Cap       : Rose.Capabilities.Capability;
-      Argument  : Rose.Words.Word)
-      return Boolean
+   procedure Send_Interrupt_Cap
+     (Pid      : Rose.Kernel.Processes.Process_Id;
+      Cap      : Rose.Capabilities.Capability;
+      Argument : Rose.Words.Word)
    is
       use Rose.Invocation;
-      Pid : constant Rose.Kernel.Processes.Process_Id :=
-              Rose.Kernel.Processes.To_Process_Id (To_Object);
       Params : Rose.Invocation.Invocation_Record :=
                  Invocation_Record'
                    (Control        =>
@@ -289,10 +411,6 @@ package body Rose.Kernel.Interrupts is
                     others         => <>);
       Layout : Rose.Capabilities.Layout.Capability_Layout;
    begin
-      if Pid = Rose.Kernel.Processes.Null_Process_Id then
-         return False;
-      end if;
-
       Rose.Kernel.Processes.Get_Cap (Pid, Cap, Layout);
 
       Params.Data (0) := Argument;
@@ -304,8 +422,34 @@ package body Rose.Kernel.Interrupts is
          Identifier      => Rose.Capabilities.Layout.Identifier_Of (Layout),
          Params          => Params,
          Kind            => Rose.Kernel.Processes.Interrupt);
-      return True;
    end Send_Interrupt_Cap;
+
+   ----------------------
+   -- Send_Undelivered --
+   ----------------------
+
+   procedure Send_Undelivered
+     (Object   : Rose.Objects.Object_Id;
+      Endpoint : Rose.Objects.Endpoint_Index)
+   is
+      Index : constant Natural := Next_Undelivered (Object, Endpoint);
+      Pid   : constant Rose.Kernel.Processes.Process_Id :=
+                Rose.Kernel.Processes.To_Process_Id (Object);
+   begin
+      if Index /= 0
+        and then Pid /= Rose.Kernel.Processes.Null_Process_Id
+        and then Rose.Kernel.Processes.Takes_Message_Now (Pid)
+      then
+         declare
+            It : Interrupt_Handler_Record renames
+                   Interrupt_Handler_Table (Index);
+         begin
+            It.Undelivered := False;
+            Last_Delivered := Index;
+            Send_Interrupt_Cap (Pid, It.Handler_Cap, It.Argument);
+         end;
+      end if;
+   end Send_Undelivered;
 
    -----------------
    -- Set_Handler --
@@ -395,7 +539,7 @@ package body Rose.Kernel.Interrupts is
          Interrupt in 32 .. 47
          and then Rose.Arch.PIC.Is_Level_Triggered
            (Rose.Words.Word_8 (Natural (Interrupt) - 32)),
-         False);
+         False, False, 0);
       Set_Handler
         (Interrupt, Interrupt_Handler_Table (Interrupt_Handler_Count)'Access);
    end Set_Handler;

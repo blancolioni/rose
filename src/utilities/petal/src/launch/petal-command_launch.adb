@@ -34,6 +34,7 @@ with Rose.Interfaces.Users.User.Client;
 with Rose.Clock;
 with Rose.Invocation;
 with Rose.Launch_Manifests;
+with Rose.Local_Zone;
 with Rose.Limits;
 with Rose.Objects;
 with Rose.System_Calls;
@@ -2474,8 +2475,20 @@ package body Petal.Command_Launch is
       ------------------
 
       procedure Start_Render is
-         Now : Interfaces.Integer_64 := Petal.Adapters.No_Now;
+         Now       : Interfaces.Integer_64 := Petal.Adapters.No_Now;
+         Zone_Cap  : constant Rose.Capabilities.Capability :=
+           Petal.Zones.Session_Zone;
       begin
+         --  A table's times are in the user's zone, the one a command
+         --  with the Time.Zone_Service role is given (ADR 0079, section
+         --  7; #2159). Petal's own local time follows it: the zone is
+         --  opened afresh for each table, since the setting may have
+         --  changed, and a new zone's cap can take an old one's place.
+
+         if Zone_Cap /= Rose.Capabilities.Null_Capability then
+            Rose.Local_Zone.Open (Zone_Cap);
+         end if;
+
          --  A table's times are as short as the clock allows: without a
          --  clock, or with one that is a guess, each is shown with its
          --  date (#1403).
@@ -2504,7 +2517,13 @@ package body Petal.Command_Launch is
               Now       => Now,
               Output    => Rose.Standard_Streams.Standard_Output,
               Release   => Rose.Capabilities.Null_Capability,
-              Owns_Caps => False);
+              Owns_Caps => False,
+              Offset    =>
+                (if Rose.Local_Zone.Is_Open
+                 then Rose.Local_Zone.Offset'Access else null),
+              Zone      =>
+                (if Rose.Local_Zone.Is_Open
+                 then Rose.Local_Zone.Name else ""));
          if Render = Petal.Adapters.No_Adapter then
             Fail ("writes records, and petal has too many text adapters"
                   & " running");

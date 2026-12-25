@@ -1,5 +1,3 @@
-with Interfaces;
-
 with Rose.Interfaces.Core.Units;
 with Rose.Interfaces.Objects;
 with Rose.Interfaces.Time.Zone.Client;
@@ -32,6 +30,30 @@ package body Rose.Local_Zone is
    begin
       return Opened;
    end Is_Open;
+
+   ----------
+   -- Name --
+   ----------
+
+   function Name return String is
+   begin
+      return Source.Name;
+   exception
+      when Rose.Interfaces.Objects.Invocation_Error =>
+         return "";
+   end Name;
+
+   ------------
+   -- Offset --
+   ------------
+
+   function Offset (At_Time : Standard.Interfaces.Integer_64) return Integer
+   is
+      use type Standard.Interfaces.Integer_64;
+   begin
+      return Rose.Zone_Source.UTC_Offset
+        (if At_Time <= 0 then 0 else Rose.Words.Word_64 (At_Time));
+   end Offset;
 
    ----------
    -- Open --

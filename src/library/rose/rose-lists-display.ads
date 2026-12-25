@@ -2,9 +2,11 @@ with Interfaces;
 with System.Storage_Elements;
 
 with Rose.Lists.Schema;
+with Rose.Moments;
 
 private with Ada.Containers.Indefinite_Vectors;
 private with Ada.Containers.Vectors;
+private with Ada.Strings.Unbounded;
 
 package Rose.Lists.Display is
 
@@ -20,11 +22,15 @@ package Rose.Lists.Display is
    --    Booleans as true and false.
    --  - A number with a unit is scaled to three significant figures, with
    --    its prefix and symbol: 4.0 KiB, 15 KiB, 1.5 s, 250 ms.
-   --  - A moment is shown in UTC, as short as the table's Now allows
-   --    (#1403): 08:13 on Now's date, 11-29 08:13 on another date in
-   --    Now's year, and 2025-11-29 in another year. Without Now, when the
-   --    program showing the table has no clock, or one it can't trust, it
-   --    is 2026-11-29 08:13.
+   --  - A moment is shown in the table's zone, or in UTC if it has none,
+   --    as short as the table's Now allows (#1403): 08:13 on Now's date,
+   --    11-29 08:13 on another date in Now's year, and 2025-11-29 in
+   --    another year, each in the zone. Without Now, when the program
+   --    showing the table has no clock, or one it can't trust, it is
+   --    2026-11-29 08:13. A table with a zone other than UTC, and with a
+   --    moment in a row, ends with a line that names the zone, as
+   --    "times in Europe/Amsterdam" (ADR 0049, section 6, as amended by
+   --    #2159).
    --  - Numbers are right-aligned, and everything else left-aligned.
    --
    --  Widths count characters, not bytes, since a string is UTF-8.
@@ -49,7 +55,7 @@ package Rose.Lists.Display is
    --  decimal, if Unit is "".
 
    function Moment
-     (Count : Interfaces.Integer_64;
+     (Count  : Interfaces.Integer_64;
       Unit  : String;
       Epoch : String)
       return String;
@@ -63,29 +69,34 @@ package Rose.Lists.Display is
    --  or one that it can't trust.
 
    function Short_Moment
-     (Count : Interfaces.Integer_64;
-      Unit  : String;
-      Epoch : String;
-      Now   : Interfaces.Integer_64 := No_Now)
+     (Count  : Interfaces.Integer_64;
+      Unit   : String;
+      Epoch  : String;
+      Now    : Interfaces.Integer_64 := No_Now;
+      Offset : Rose.Moments.Offset_Function := null)
       return String;
-   --  The moment Count of Unit after Epoch, as a cell shows it, in UTC
-   --  (#1403). Now is the current time, in nanoseconds since 1970-01-01
+   --  The moment Count of Unit after Epoch, as a cell shows it (#1403),
+   --  in the zone whose offsets Offset gives, or in UTC if it is null
+   --  (#2159). Now is the current time, in nanoseconds since 1970-01-01
    --  00:00:00 UTC. The moment is "HH:MM" on Now's date, "MM-DD HH:MM"
-   --  on another date in Now's year, and "YYYY-MM-DD" in another year;
-   --  without Now, it is "YYYY-MM-DD HH:MM". A Count of 0, the epoch
+   --  on another date in Now's year, and "YYYY-MM-DD" in another year,
+   --  Now's date and year being the zone's too; without Now, it is
+   --  "YYYY-MM-DD HH:MM". A Count of 0, the epoch
    --  itself, is "unknown": a server without a clock records it (ADR
    --  0053, section 4, #1401). Count and Unit, as Moment gives them, if
    --  Unit or Epoch isn't one.
 
    function Cell
-     (Item  : Rose.Lists.Schema.Schema;
-      Value : Positive;
-      Bytes : Storage_Array;
-      Now   : Interfaces.Integer_64 := No_Now)
+     (Item   : Rose.Lists.Schema.Schema;
+      Value  : Positive;
+      Bytes  : Storage_Array;
+      Now    : Interfaces.Integer_64 := No_Now;
+      Offset : Rose.Moments.Offset_Function := null)
       return String
      with Pre => Value <= Item.Value_Count;
    --  Value of the record whose encoding is Bytes, as a cell shows it,
-   --  but not cut to Max_Width, with Now for its moments (Short_Moment).
+   --  but not cut to Max_Width, with Now and Offset for its moments
+   --  (Short_Moment).
    --  "" if the record doesn't have the value, as one from a program
    --  built before the record gained it doesn't.
 
@@ -130,6 +141,15 @@ package Rose.Lists.Display is
    --  for the moments of the rows added after this (Short_Moment). A
    --  table has No_Now until it is set, and Start keeps it.
 
+   procedure Set_Zone
+     (Item   : in out Table;
+      Offset : Rose.Moments.Offset_Function;
+      Name   : String);
+   --  Show the moments of the rows added after this in the zone named
+   --  Name, whose offsets Offset gives (#2159). If Name is neither "" nor
+   --  UTC, and a row has a moment, the table ends with a line that names
+   --  the zone. A table has no zone until it is set, and Start keeps it.
+
    procedure Add
      (Item  : in out Table;
       Bytes : Storage_Array)
@@ -137,8 +157,9 @@ package Rose.Lists.Display is
    --  Add a row for the record whose encoding is Bytes.
 
    function Line_Count (Item : Table) return Natural;
-   --  The header row and a line for each record, or none if the table
-   --  wasn't started.
+   --  The header row, a line for each record, and the line that names the
+   --  table's zone if it has one (Set_Zone), or none if the table wasn't
+   --  started.
 
    function Line
      (Item  : Table;
@@ -174,6 +195,11 @@ private
          --  Each column's width, and whether it holds numbers.
          Now        : Interfaces.Integer_64 := No_Now;
          --  The current time, for moments.
+         Offset     : Rose.Moments.Offset_Function := null;
+         Zone       : Ada.Strings.Unbounded.Unbounded_String;
+         --  The zone of the moments, and its name.
+         Moments    : Boolean := False;
+         --  A column shows moments.
       end record;
 
    function Started (Item : Table) return Boolean

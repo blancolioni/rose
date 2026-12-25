@@ -154,6 +154,8 @@ package body Rose.Kernel.Processes.Init is
              Kernel (Kernel_Caps.Process_Readings_Endpoint),
            Init_Caps.Process_Caps_Cap     =>
              Kernel (Kernel_Caps.Process_Caps_Endpoint),
+           Init_Caps.Restore_Boot_Endpoints_Cap =>
+             Kernel (Kernel_Caps.Restore_Boot_Endpoints_Endpoint),
            Init_Caps.Handle_Signal_Cap    =>
              Layout (Meta_Cap, Meta.Handle_Signal_Endpoint));
 

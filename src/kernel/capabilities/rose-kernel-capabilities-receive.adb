@@ -1,4 +1,5 @@
 with Rose.Kernel.Checkpoint;
+with Rose.Kernel.Interrupts;
 with Rose.Kernel.Processes;
 
 package body Rose.Kernel.Capabilities.Receive is
@@ -61,6 +62,21 @@ package body Rose.Kernel.Capabilities.Receive is
          --  any other message (#1068).
          Rose.Kernel.Processes.Receive (Receiver_Id, Params.all);
          Rose.Kernel.Processes.Send_Held_Reply (Receiver_Id);
+         Rose.Kernel.Processes.Get_Current_Invocation
+           (Receiver_Id, Params.all);
+      elsif Rose.Kernel.Interrupts.Has_Undelivered
+        (Rose.Kernel.Processes.To_Object_Id (Receiver_Id),
+         Cap.Header.Endpoint)
+      then
+
+         --  An interrupt that arrived while the process was busy waits
+         --  with its handler, one for each line, and arrives as a
+         --  message from the kernel does (#2016).
+
+         Rose.Kernel.Processes.Receive (Receiver_Id, Params.all);
+         Rose.Kernel.Interrupts.Send_Undelivered
+           (Rose.Kernel.Processes.To_Object_Id (Receiver_Id),
+            Cap.Header.Endpoint);
          Rose.Kernel.Processes.Get_Current_Invocation
            (Receiver_Id, Params.all);
       elsif Rose.Kernel.Processes.Has_Queued_Message

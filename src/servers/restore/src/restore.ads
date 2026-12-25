@@ -25,6 +25,7 @@ package Restore is
    Store_Restore_Cap     : Rose.Capabilities.Capability;
    Memory_Restore_Cap    : Rose.Capabilities.Capability;
    Restore_Derivations_Cap : Rose.Capabilities.Capability;
+   Restore_Boot_Endpoints_Cap : Rose.Capabilities.Capability;
 
    Exit_Cap            : Rose.Capabilities.Capability;
    --  The kernel's exit cap: restore exits when it has finished, so that

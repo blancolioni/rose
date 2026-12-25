@@ -120,6 +120,16 @@ fi
 grep -q "zones test: UTC never changes: ok" "$CONSOLE" \
     || fail "init's zones test did not finish"
 
+# Init checks the system's packages against the registry during the
+# install (ADR 0077, section 2; #2192).
+grep "packages test:" "$CONSOLE" | tail -1
+if grep -q "packages test: .*: FAIL" "$CONSOLE"; then
+    grep "packages test: .*: FAIL" "$CONSOLE"
+    fail "init's packages test failed"
+fi
+grep -q "packages test: done: ok" "$CONSOLE" \
+    || fail "init's packages test did not finish"
+
 # Hold_pages fills 96 MiB, more than the machine has, during the install
 # (#975).
 grep "hold_pages:" "$CONSOLE" | tail -1
@@ -217,6 +227,23 @@ if [ "$NETWORK_CARD" != none ]; then
 fi
 choose_last_entry
 log_in
+
+# The install's checkpoint was taken with the boot servers' endpoints at
+# the indices they registered them at, and this boot, from the menu's
+# serial-console entry, gives them the highest free indices instead
+# (reverse-boot-endpoints). So the kernel maps the restored caps to them
+# by endpoint id, and every cap has to reach its endpoint (ADR 0080,
+# section 6).
+counts=$(grep -a -o "kernel: restored caps to boot servers: [0-9]*; moved [0-9]*; deleted [0-9]*" \
+             "$WORK/serial" | head -n 1)
+[ -n "$counts" ] \
+    || fail "the kernel did not map the restored caps to the boot servers"
+moved=$(echo "$counts" | sed 's/.*moved \([0-9]*\);.*/\1/')
+deleted=$(echo "$counts" | sed 's/.*deleted \([0-9]*\)$/\1/')
+[ "$moved" -gt 0 ] || fail "no restored cap to a boot server moved: $counts"
+[ "$deleted" -eq 0 ] \
+    || fail "restored caps to boot servers were deleted: $counts"
+echo "${counts#kernel: }"
 
 # Init gives hold_derived, which is persistent, two derived capabilities,
 # so the install's checkpoint has two derivation records, which the kernel
@@ -427,6 +454,36 @@ if [ "$NETWORK_CARD" != none ]; then
     grep -q "usb-storage: stick 46f4:0001: served again after the restore: block array [0-9]*: ok" "$CONSOLE" \
         || fail "usb-storage did not serve the stick as one it had at the checkpoint"
 
+    # media drops the trees it had when it is restored, so that the caps
+    # of their roots fail, and lists the sticks that usb-storage serves
+    # again as new (ADR 0078, section 5; #2035). The pattern stick, which
+    # has no FAT file system, is listed in //media as stick-1, and every
+    # call on its tree fails. media says why on the console: a failed
+    # call carries no message.
+    grep -q "media: restored: trees dropped: 1" "$CONSOLE" \
+        || fail "media did not drop the trees it had when it was restored"
+    wait_for_console "media: stick [0-9]*: stick-1: no FAT file system" 30 \
+        || fail "media did not list the pattern stick after the restore"
+    grep "media:" "$CONSOLE"
+    echo "Listing //media after the restore"
+    mark=$(console_mark)
+    type_text "list //media
+echo media listed
+"
+    wait_for_console "^media listed" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "list //media did not end"; }
+    console_since "$mark" | grep -q "stick-1" \
+        || { console_since "$mark" | tail; fail "//media did not list stick-1 after the restore"; }
+    mark=$(console_mark)
+    type_text "list //media/stick-1
+echo stick listed
+"
+    wait_for_console "^stick listed" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "list //media/stick-1 did not end"; }
+    console_since "$mark" | tail
+    console_since "$mark" | grep -q "INVOCATION_ERROR" \
+        || fail "the pattern stick's tree in //media did not fail"
+
     # Unplugging the mouse: usb-uhci sees it go, detaches its interface,
     # which rescinds the cap, and tells usb, which signals usb-hid, which
     # releases the mouse's source in input. Plugged in again, it is set
@@ -463,6 +520,83 @@ if [ "$NETWORK_CARD" != none ]; then
     wait_for_console "block_probe: block array .*: wrote, flushed and read back 64 KiB: ok" \
         60 "$mark" || fail "the USB stick was not served again once plugged in"
     console_since "$mark" | grep "usb-storage:\|block_probe:"
+
+    # A stick with a FAT file system (scripts/make-media-stick), in the
+    # second controller's second port: media serves it in //media,
+    # named by its label, rose-test, and its tree is a directory in full,
+    # with the checks of run_self_tests' contract test (tree_contract).
+    # block_probe leaves it alone: it isn't the test stick. Unplugged,
+    # the caps of its tree fail, the current directory's too; plugged in
+    # again, it is a new tree, which the old caps still don't reach, and
+    # a new cd does (ADR 0078, sections 3 and 5; #2035).
+    echo "Plugging in a stick with a FAT file system"
+    mark=$(console_mark)
+    monitor "device_add usb-storage,bus=uhci1.0,port=2,drive=mediastick,id=mediausb"
+    wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \
+        || { console_since "$mark" | grep "usb-storage:\|block_probe:\|media:"
+             fail "media did not serve the FAT stick"; }
+    wait_for_console "block_probe: .*: not the test stick" 30 "$mark" \
+        || fail "block_probe did not leave the FAT stick alone"
+    console_since "$mark" | grep "usb-storage:\|block_probe:\|media:"
+    mark=$(console_mark)
+    type_text "tree_contract //media/rose-test
+"
+    wait_for_console "^tree contract" 600 "$mark" \
+        || { console_since "$mark" | tail; fail "tree_contract did not end"; }
+    sleep 1
+    console_since "$mark" | grep "^tree contract"
+    console_since "$mark" | grep -q "^tree contract: passed" \
+        || fail "the FAT stick's tree in //media is not a directory in full"
+    mark=$(console_mark)
+    type_text "cd //media/rose-test
+cat hello.txt
+"
+    wait_for_console "^hello, world" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "cat in the FAT stick's tree failed"; }
+
+    echo "Unplugging the FAT stick"
+    mark=$(console_mark)
+    monitor "device_del mediausb"
+    wait_for_console "usb-uhci: controller 1 port 2: device unplugged" 30 \
+        "$mark" || fail "usb-uhci did not see the FAT stick unplugged"
+    wait_for_console "media: stick [0-9]*: gone: rose-test: its caps fail from now on: ok" \
+        30 "$mark" || fail "media did not drop the unplugged FAT stick"
+    mark=$(console_mark)
+    type_text "cat hello.txt
+echo after the stick went
+"
+    wait_for_console "^after the stick went" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "no prompt after the FAT stick went"; }
+    console_since "$mark" | tail -4
+    console_since "$mark" | grep -q "^hello, world" \
+        && fail "the current directory still worked after the FAT stick went"
+    mark=$(console_mark)
+    monitor "device_add usb-storage,bus=uhci1.0,port=2,drive=mediastick,id=mediausb"
+    wait_for_console "media: stick [0-9]*: rose-test: FAT1[26], served: ok" 60 "$mark" \
+        || fail "media did not serve the FAT stick plugged in again"
+    mark=$(console_mark)
+    type_text "cat hello.txt
+echo old directory tried
+"
+    wait_for_console "^old directory tried" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "no prompt after the FAT stick came back"; }
+    console_since "$mark" | grep -q "^hello, world" \
+        && fail "the old current directory worked once the FAT stick was back"
+    mark=$(console_mark)
+    type_text "cd //media/rose-test
+cat hello.txt
+"
+    wait_for_console "^hello, world" 60 "$mark" \
+        || { console_since "$mark" | tail; fail "the FAT stick plugged in again did not work"; }
+
+    # Unplugged at the end, so that later restores see only the pattern
+    # stick.
+    mark=$(console_mark)
+    type_text "cd //home
+"
+    monitor "device_del mediausb"
+    wait_for_console "media: stick [0-9]*: gone: rose-test" 120 "$mark" \
+        || fail "media did not drop the FAT stick at the end"
 
     # The USB mouse, through QMP: QEMU gives the mouse's events to the
     # USB mouse once usb-hid polls it. With self-tests, usb-hid says what
@@ -1011,6 +1145,8 @@ echo "Using //library"
 check_section library 30
 in_section "^library  *directory " \
     || fail "list //system does not show the library"
+in_section "^packages  *directory " \
+    || fail "list //system does not show the packages server's archives"
 in_section "^stories  *directory " \
     || fail "list //library does not show stories"
 in_section "^zork1.z3  *ordinary_file " \
@@ -1114,6 +1250,36 @@ check_section zone-role 90
     || { show_section; fail "petal didn't give the system's zone without a good setting"; }
 [ "$(show_section | grep -c "names no zone")" -eq 1 ] \
     || { show_section; fail "petal didn't say once that the setting names no zone"; }
+
+# zone-display (ADR 0079, section 7; #2159): a table shows its moments
+# in the user's zone, and then names the zone. The zone archive's entries
+# are dated 2026-01-01 00:00 UTC, which is 2025-12-31 19:00 in New York.
+# How short a cell is depends on petal's clock: without one that can be
+# trusted, as on CI, it is the date and the time.
+check_section zone-display 90
+[ "$(show_section | grep -c "^version ")" -eq 2 ] \
+    || { show_section; fail "list of the zone archive didn't show version twice"; }
+in_section "^version  *\(01-01 00:00\|2026-01-01\|2026-01-01 00:00\)$" \
+    || { show_section; fail "a table without a zone setting didn't show UTC"; }
+in_section "^version  *\(12-31 19:00\|2025-12-31\|2025-12-31 19:00\)$" \
+    || { show_section; fail "a table didn't show its moments in America/New_York"; }
+[ "$(show_section | grep -c "^times in America/New_York$")" -eq 1 ] \
+    || { show_section; fail "a table in America/New_York didn't name its zone once"; }
+
+# since reads a local time in the user's zone, and a moment that ends in
+# Z or an offset as given, so the same moment typed three ways keeps the
+# same rows: one second before the entries' moment keeps them, and one
+# second after keeps none.
+for name in zone-since zone-since-utc zone-since-offset; do
+    check_section $name 60
+    in_section "^version$" \
+        || { show_section; fail "$name dropped the entries it should keep"; }
+done
+for name in zone-since-after zone-since-after-utc; do
+    check_section $name 60
+    in_section "^version$" \
+        && { show_section; fail "$name kept the entries it should drop"; }
+done
 
 # zip-view (ADR 0074, section 9): NAME;KIND views a file as an archive
 # kind, whatever its directory records, and whether or not the directory

@@ -56,6 +56,11 @@ package body Restore.Checkpoints is
      with Alignment => Page_Size;
    --  The derivation records, for the kernel.
 
+   Boot_Endpoint_Buffer : Storage_Array
+     (1 .. Rose.Checkpoints.Max_Boot_Endpoint_Pages * Page_Size)
+     with Alignment => Page_Size;
+   --  The boot servers' endpoints, for the kernel (ADR 0080).
+
    Max_Process_Pages : constant := 3 + Rose.Checkpoints.Max_Cap_Pages;
    --  A process record, its cap pages, its open-call page (#1068), and
    --  its member page (ADR 0075).
@@ -650,6 +655,8 @@ package body Restore.Checkpoints is
       Process_Count   : Natural;
       Record_Pages    : Natural;
       Record_Count    : Natural;
+      Boot_Pages      : Natural;
+      Boot_Count      : Natural;
       Next_Object_Id  : Rose.Objects.Object_Id;
       Table_Version   : Rose.Words.Word_32;
       Saved_Tick      : Rose.Words.Word_64;
@@ -693,6 +700,8 @@ package body Restore.Checkpoints is
       Next_Object_Id := Rose.Objects.Object_Id (Kernel_Header.Next_Object_Id);
       Record_Pages := Natural (Kernel_Header.Record_Page_Count);
       Record_Count := Natural (Kernel_Header.Record_Count);
+      Boot_Pages := Natural (Kernel_Header.Boot_Endpoint_Page_Count);
+      Boot_Count := Natural (Kernel_Header.Boot_Endpoint_Count);
       Table_Version := Kernel_Header.Version;
       Saved_Tick := Kernel_Header.Saved_Tick;
 
@@ -824,11 +833,53 @@ package body Restore.Checkpoints is
          end;
       end if;
 
+      --  The boot servers' endpoints, by which the kernel maps the
+      --  processes' caps to the boot servers, so it has them before it
+      --  restores a process too (ADR 0080). A checkpoint before version
+      --  20 has none, and its caps are restored as they were saved.
+
+      if Boot_Pages > 0 then
+         declare
+            Params : aliased Rose.Invocation.Invocation_Record;
+         begin
+            if Boot_Pages > Rose.Checkpoints.Max_Boot_Endpoint_Pages then
+               Fail ("too many pages of boot servers' endpoints");
+               return;
+            end if;
+
+            for I in 1 .. Boot_Pages loop
+               if not Read (Reader, Checkpoint, Base + 1 + Record_Pages + I)
+               then
+                  Fail ("cannot read the boot servers' endpoints");
+                  return;
+               end if;
+               Boot_Endpoint_Buffer
+                 (Storage_Offset (I - 1) * Page_Size + 1
+                  .. Storage_Offset (I) * Page_Size) := Page;
+            end loop;
+
+            Rose.System_Calls.Initialize_Send
+              (Params, Restore_Boot_Endpoints_Cap);
+            Rose.System_Calls.Send_Word
+              (Params, Rose.Words.Word (Boot_Count));
+            Rose.System_Calls.Send_Buffer
+              (Params, Storage_Count (Boot_Pages) * Page_Size,
+               Boot_Endpoint_Buffer'Address, False);
+            Rose.System_Calls.Invoke_Capability (Params);
+
+            if Params.Control.Flags (Rose.Invocation.Error) then
+               Fail ("the kernel cannot restore the boot servers' "
+                     & "endpoints");
+               return;
+            end if;
+         end;
+      end if;
+
       --  The kernel's processes, which can't run until the memory server
       --  has their pages.
 
       declare
-         Index : Positive := Base + 2 + Record_Pages;
+         Index : Positive := Base + 2 + Record_Pages + Boot_Pages;
       begin
          for P in 1 .. Process_Count loop
             if not Read (Reader, Checkpoint, Index) then

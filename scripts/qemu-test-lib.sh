@@ -93,7 +93,10 @@ start_qemu () {
     # after the display (2) and the card (3), where its pin D is routed
     # to the card's interrupt line (11), which they share (#1965), with
     # a keyboard and a mouse in its two root ports, and the second in
-    # slot 5, with a stick in its first port. A third device on the first
+    # slot 7, with a stick in its first port. Slot 7's pin D is routed to
+    # another line (10), so that usb-uhci handles two lines, whose
+    # interrupts can arrive while it is busy with either; slot 5 would be
+    # on line 11 again (#2016). A third device on the first
     # would need a hub, which QEMU would add for it, and usb-uhci doesn't
     # set up hubs yet (#1783). The stick is a small blank image of its
     # own. QEMU would give the keys that the tests type to the USB
@@ -110,7 +113,11 @@ start_qemu () {
     # mouse and the stick, and plug them in again. The stick's image is a
     # -blockdev, which outlives its device, where a -drive would be
     # deleted with it. It starts with the pattern that block_probe reads
-    # (scripts/usb-stick-pattern, #1780).
+    # (scripts/usb-stick-pattern, #1780). A second stick's image, with a
+    # FAT file system that holds the contract tree, is a -blockdev with no
+    # device, which test-boot plugs in, in the second controller's second
+    # port, to check it in //media (scripts/make-media-stick, ADR 0078,
+    # #2035).
     #
     # An OHCI controller in slot 6, with nothing plugged in, for
     # mmio_probe, which reads its registers through its memory BAR
@@ -120,6 +127,11 @@ start_qemu () {
     if [ ! -f "$WORK/usb-stick" ]; then
         qemu-img create -f raw "$WORK/usb-stick" 1M > /dev/null
         python3 "$HERE/usb-stick-pattern" write "$WORK/usb-stick"
+    fi
+    if [ ! -f "$WORK/media-stick" ]; then
+        sh "$HERE/make-media-stick" \
+            "$HERE/../build/library-generated/rose-core-tests/contract.zip" \
+            "$WORK/media-stick"
     fi
     if [ -n "${PS2_TRACE:-}" ]; then
         [ -f "$CONSOLE" ] && cat "$CONSOLE" >> "$WORK/console.prev"
@@ -131,12 +143,13 @@ start_qemu () {
         -netdev "user,id=net0,guestfwd=tcp:10.0.2.100:7-cmd:cat,guestfwd=tcp:10.0.2.100:80-cmd:sh $HERE/http-fixture.sh" \
         -device "${card_device:-virtio-net-pci}",netdev=net0 \
         -device piix3-usb-uhci,addr=4,id=uhci0 \
-        -device piix3-usb-uhci,addr=5,id=uhci1 \
+        -device piix3-usb-uhci,addr=7,id=uhci1 \
         -device pci-ohci,addr=6 \
         -device usb-kbd,bus=uhci0.0,port=1,display=vga,id=usbkbd \
         -device usb-mouse,bus=uhci0.0,port=2,id=usbmouse \
         -blockdev driver=raw,node-name=stick,file.driver=file,file.filename="$WORK/usb-stick" \
         -device usb-storage,bus=uhci1.0,port=1,drive=stick,id=usbstick \
+        -blockdev driver=raw,node-name=mediastick,file.driver=file,file.filename="$WORK/media-stick" \
         -monitor unix:"$MONITOR",server,nowait \
         -qmp unix:"$QMP",server,nowait -pidfile "$WORK/pid" \
         -drive file="$DISK",index=0,if=ide,format=raw "$@" \
@@ -596,9 +609,20 @@ check_install () {
         uhci_irq=$(grep -a "/usb-uhci\[.*added handler for irq" \
                        "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
                        | head -1)
-        echo "The network card's interrupt is vector ${card_irq:-none}, the first UHCI controller's ${uhci_irq:-none}"
+        uhci_irq_2=$(grep -a "/usb-uhci\[.*added handler for irq" \
+                         "$WORK/serial" | sed 's/.*for irq \([0-9]*\).*/\1/' \
+                         | sed -n 2p)
+        echo "The network card's interrupt is vector ${card_irq:-none}, the first UHCI controller's ${uhci_irq:-none}, the second's ${uhci_irq_2:-none}"
         [ -n "$card_irq" ] && [ "$card_irq" = "$uhci_irq" ] \
             || { echo "FAIL: usb-uhci does not share the network card's interrupt line"; exit 1; }
+
+        # The second controller is on a line of its own, so usb-uhci has
+        # handlers on two lines, and an interrupt on one can arrive while
+        # the other's waits for usb-uhci to receive. Each has to reach
+        # it, or its line stays masked, and its controller's devices stop
+        # (#2016).
+        [ -n "$uhci_irq_2" ] && [ "$uhci_irq_2" != "$uhci_irq" ] \
+            || { echo "FAIL: usb-uhci's controllers are not on two interrupt lines"; exit 1; }
     fi
 
     # usb-uhci (#1778) asks for four controllers, and its console is cap
@@ -619,6 +643,8 @@ check_install () {
             || { echo "FAIL: usb-uhci did not set up the USB stick"; exit 1; }
         grep -q "usb-uhci: controller 0: its first interrupt" "$CONSOLE" \
             || { echo "FAIL: usb-uhci had no interrupt from its first controller"; exit 1; }
+        grep -q "usb-uhci: controller 1: its first interrupt" "$CONSOLE" \
+            || { echo "FAIL: usb-uhci had no interrupt from its second controller"; exit 1; }
 
         # usb (#2012) offers the keyboard and the mouse to usb-hid, which
         # puts each in the boot protocol, adds a source to input for it,

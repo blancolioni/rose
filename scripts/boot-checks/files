@@ -67,6 +67,25 @@ zone_test
 remove time-zone
 zone_test
 cd
+echo == zone-display
+list //library/time-zones.zip;archives.zip_archive | columns name,modified
+cd package-state/rose-core/settings
+echo America/New_York > time-zone
+cd
+list //library/time-zones.zip;archives.zip_archive | columns name,modified
+echo == zone-since
+list //library/time-zones.zip;archives.zip_archive | since 2025-12-31T18:59:59 | columns name
+echo == zone-since-utc
+list //library/time-zones.zip;archives.zip_archive | since 2025-12-31T23:59:59Z | columns name
+echo == zone-since-offset
+list //library/time-zones.zip;archives.zip_archive | since 2025-12-31T18:59:59-05:00 | columns name
+echo == zone-since-after
+list //library/time-zones.zip;archives.zip_archive | since 2025-12-31T19:00:01 | columns name
+echo == zone-since-after-utc
+list //library/time-zones.zip;archives.zip_archive | since 2026-01-01T00:00:01Z | columns name
+cd package-state/rose-core/settings
+remove time-zone
+cd
 echo == zip-view
 list //library/rose-core-tests/sample.zip;archives.zip_archive
 cat //library/rose-core-tests/sample.zip;Archives.Zip_Archive/hello.txt

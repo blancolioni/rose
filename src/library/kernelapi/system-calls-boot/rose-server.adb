@@ -386,13 +386,11 @@ package body Rose.Server is
       use type Rose.Capabilities.Capability;
    begin
       --  Register the endpoint with the kernel now, even for an instanced
-      --  interface whose caps are made later.  The kernel gives each
-      --  endpoint the next free index, so this fixes the indices by the
-      --  order in which the server attaches its interfaces, and not by
-      --  the order its clients first use them.  Caps hold the index, and
-      --  the caps that persistent processes hold are saved in
-      --  checkpoints, so after a restore the server's endpoints have to
-      --  be where they were.
+      --  interface whose caps are made later.  A boot server starts
+      --  afresh at each boot, and the caps that restored processes hold
+      --  to it are mapped to its endpoints by their ids when restore
+      --  restores them, so each endpoint has to be registered by then.
+      --  The index the kernel gives it doesn't matter (ADR 0080).
 
       if Rose.System_Calls.Create_Endpoint_Capability
         /= Rose.Capabilities.Null_Capability

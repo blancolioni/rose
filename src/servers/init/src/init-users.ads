@@ -50,6 +50,25 @@ package Init.Users is
    --  Cap_Sets is the cap set server's Constructor, its Cap_Set_Service
    --  role, with which an update can replace it.
 
+   procedure Start_Packages
+     (Find_Cap        : Rose.Capabilities.Capability;
+      Create_Endpoint : Rose.Capabilities.Capability;
+      Cap_Sets        : Rose.Capabilities.Capability;
+      Exec            : Rose.Capabilities.Capability;
+      Commands        : Rose.Capabilities.Capability;
+      Archives        : out Rose.Capabilities.Capability;
+      Packages        : out Rose.Capabilities.Capability);
+   --  Launch a directory for the packages server's archives, and the
+   --  packages command, against a bank of its own below the system bank,
+   --  with a limit (ADR 0077, section 2; #2192). It is given Exec, exec's
+   --  Processes.Exec, Commands, the registry's Commands.Lookup, and the
+   --  directory. Return the directory's Writable_Directory, Archives,
+   --  which Create_System_Directory links in as packages, and the
+   --  system's Packages.Maintenance, Packages, which init gives the
+   --  rights broker. Both are null if anything fails. Cap_Sets is the cap
+   --  set server's Constructor, its Cap_Set_Service role, with which an
+   --  update can replace it.
+
    procedure Start_Observe
      (Find_Cap        : Rose.Capabilities.Capability;
       Create_Endpoint : Rose.Capabilities.Capability;
@@ -94,14 +113,21 @@ package Init.Users is
       Clock           : Rose.Capabilities.Capability;
       Kinds           : Rose.Capabilities.Capability;
       Library         : Rose.Capabilities.Capability;
+      Media           : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
       System          : out Rose.Capabilities.Capability);
    --  Launch a directory for the system directory, with the table of
    --  kinds Kinds, or none if it is null, launch the null stream, and add
    --  it to the directory as null (ADR 0035, sections 1 and 4), with
    --  Clock, for the null directory's times (ADR 0053). Link in
    --  Library, the library's Writable_Directory, as library, unless it is
-   --  null (ADR 0050). System is the directory's Fixed_Directory
-   --  interface (ADR 0036, section 3), or the null cap if anything fails.
+   --  null (ADR 0050), Media, media's root directory, as media,
+   --  read-only, unless it is null (ADR 0078, section 2), and Packages,
+   --  the Writable_Directory where the packages server keeps its
+   --  archives, as packages, unless it is null (ADR 0077, section 2).
+   --  Everyone reads library and packages through the system directory.
+   --  System is the directory's Fixed_Directory interface (ADR 0036,
+   --  section 3), or the null cap if anything fails.
 
    Max_Name_Length     : constant := 64;
    Max_Password_Length : constant := 128;
@@ -219,6 +245,7 @@ package Init.Users is
       Storage         : Rose.Capabilities.Capability;
       Observing       : Rose.Capabilities.Capability;
       Local_Ports     : Rose.Capabilities.Capability;
+      Packages        : Rose.Capabilities.Capability;
       Rights          : out Rose.Capabilities.Capability;
       Admin           : out Rose.Capabilities.Capability);
    --  Launch rights, the rights broker (ADR 0021), as a command, and
@@ -230,7 +257,10 @@ package Init.Users is
    --  as its System_Observer_Service role (ADR 0054, section 2), or the
    --  null cap if observe isn't running. Local_Ports is net's, which it
    --  holds as its Local_Ports_Service role (#1441), or the null cap if
-   --  net isn't running. They are the caps of its roles, as
+   --  net isn't running. Packages is the system's Packages.Maintenance,
+   --  which it holds as its System_Packages_Service role (ADR 0077,
+   --  section 2; #2192), or the null cap if packages isn't running. They
+   --  are the caps of its roles, as
    --  src/utilities/rights/rose-core-rights.idl declares them.
 
    function Allow

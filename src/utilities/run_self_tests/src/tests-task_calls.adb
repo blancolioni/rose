@@ -58,6 +58,11 @@ package body Tests.Task_Calls is
    --  The task is about to make its call. It sets this just before the
    --  call, so that nothing switches threads in between.
 
+   Called : array (Caller_Index) of Boolean := (others => False)
+     with Atomic_Components;
+   --  The task's call has ended: it sets this before it says so in its
+   --  work slot.
+
    protected type Work_Slot is
 
       procedure Give
@@ -301,6 +306,7 @@ package body Tests.Task_Calls is
          else
             Call_Cat (Index, Endpoint, Input);
          end if;
+         Called (Index) := True;
          Work (Index).Finish;
       end loop;
    end Caller;
@@ -607,6 +613,29 @@ package body Tests.Task_Calls is
                return False;
             end if;
          end loop;
+      end;
+
+      --  The main task spins on Yield, and doesn't block, until the
+      --  task's call ends (#2166). Echo's call has more caps than one
+      --  message carries, so the task makes continued-part calls, whose
+      --  replies have to be received while the main task spins.
+
+      declare
+         Spins : Natural := 0;
+      begin
+         Called (1) := False;
+         Work (1).Give (Launch ("echo", Bank));
+         while not Called (1) loop
+            Spins := Spins + 1;
+            if Spins > Max_Spins then
+               Ada.Text_IO.Put (": spinning: the call didn't end");
+               return False;
+            end if;
+            Rose.Threads.Yield;
+         end loop;
+         if not Wait_Done (1, "spinning") then
+            return False;
+         end if;
       end;
 
       for Index in Caller_Index loop

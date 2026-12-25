@@ -1,6 +1,7 @@
 with Interfaces;
 
 with Rose.Capabilities;
+with Rose.Moments;
 
 with Petal.Pipes;
 
@@ -43,11 +44,14 @@ package Petal.Adapters is
       Output    : Rose.Capabilities.Capability;
       Release   : Rose.Capabilities.Capability;
       Owns_Caps : Boolean;
+      Offset    : Rose.Moments.Offset_Function := null;
+      Zone      : String := "";
       Pipe      : Petal.Pipes.Pipe_Id := Petal.Pipes.No_Pipe)
       return Adapter_Id;
    --  Start an adapter that renders the list written to it, canonically
-   --  if Canonical, or else as a table with Columns, Defaults and Now (as
-   --  Rose.Lists.Renderers.Start takes them), and writes the text to
+   --  if Canonical, or else as a table with Columns, Defaults, Now,
+   --  Offset and Zone (as Rose.Lists.Renderers.Start takes them), and
+   --  writes the text to
    --  Output, a stream's Write cap. Release is the stream's Release cap,
    --  which Finish invokes after the last of the text, or the null cap.
    --  If Owns_Caps, the adapter deletes Output and Release when it ends.

@@ -191,6 +191,11 @@ An acknowledgement clears one of the acknowledging process's pending marks on th
 A driver whose device didn't raise the interrupt acknowledges it all the same, or the line would stay masked for the others.
 A handler is never removed when its process ends, so the marks of a process that has gone don't count, and nothing is sent to it.
 
+An interrupt is sent at once to a process that is blocked in a receive.
+One that arrives while the process is busy waits with its handler, which is marked undelivered, and the process's next receive on the handler's endpoint, or on any endpoint, gets it, after a held reply and before a queued message or a waiting sender (\issue{2016}).
+Each handler has its own mark, so a driver with handlers on several lines, which all send to its \code{Interrupt\_Handler} endpoint, gets every line's interrupt, one at each receive.
+Interrupts don't use the one message that the kernel queues for a busy process: there, a second line's interrupt took the place of the first's, which was never acknowledged, and its line stayed masked for good.
+
 \subsection{Process Capabilities}
 \label{_process_capabilities}
 
@@ -267,7 +272,7 @@ A program that asks for \code{create-signal} is given the one that makes signal 
 \label{_kernel_capabilities}
 
 A kernel capability is a service of the kernel that only the system's servers have, and which of them has which is set when init starts them (see the Boot Sequence chapter).
-The services are enabling paging, starting a checkpoint and an image write, creating a process, adding memory to the kernel's heap, setting a timeout, reading the time, entering and leaving a checkpoint, starting the log, tracing, restoring a process, an interrupt or the derivation records from a checkpoint, resuming a restored process, restarting the machine, and reading a boot loader tag.
+The services are enabling paging, starting a checkpoint and an image write, creating a process, adding memory to the kernel's heap, setting a timeout, reading the time, entering and leaving a checkpoint, starting the log, tracing, restoring a process, an interrupt, the derivation records or the boot servers' endpoints from a checkpoint, resuming a restored process, restarting the machine, and reading a boot loader tag.
 
 \subsection{Boot Capabilities}
 \label{_boot_capabilities}

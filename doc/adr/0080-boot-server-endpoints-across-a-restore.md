@@ -2,6 +2,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-24
+- **Amended by:** #2141, where the kernel logs the counts of section 3 when the first restored process resumes, since only it knows them (sections 3 and 6)
 - **Related:** #2141 (this decision), #2169 (pci's 0.5 order), #2126 (ata as a generated server), #372 (boot servers' fixed object ids), [ADR 0004](0004-restore-notification.md) (telling a process it has been restored), [ADR 0023](0023-kernel-capability-table.md) (the kernel capability table), [ADR 0031](0031-updating-an-installation.md) (updating an installation, section 7), [ADR 0032](0032-replacing-a-running-process.md) (replacing a running process, section 6), [ADR 0075](0075-binding-operations-by-endpoint-id.md) (binding operations by endpoint id)
 
 ## Context
@@ -79,7 +80,7 @@ When `Restore_Process` puts back an endpoint cap whose object id is a boot serve
 2. It finds that endpoint id in the running server's table, and writes that index into the cap. The identifier, the rescinded count and the derivation record stay as they are.
 3. If the server isn't running, the saved table doesn't list the index, or the server no longer registers that id, the cap is deleted. A call through it then fails as a call through an empty slot does, instead of reaching another operation. The kernel logs the process, the server and the endpoint id.
 
-Restore logs how many caps moved and how many were deleted, for instance `restore: caps to boot servers: 2459; moved 71; deleted 0`. Tests read that line.
+The kernel logs how many restored caps to boot servers there were, how many moved and how many were deleted, when the first restored process resumes: for instance `kernel: restored caps to boot servers: 2459; moved 71; deleted 0`. Tests read that line. Amended by #2141: this said restore logs them, but only the kernel knows them.
 
 Only endpoint caps need this:
 
@@ -106,7 +107,7 @@ What a boot server can't do is stop registering an endpoint id that restored pro
 
 A kernel option, `reverse-boot-endpoints`, makes the kernel give each boot module's endpoints the highest free index instead of the lowest. The hd0 menu's serial-console entry, which the tests boot, passes it; the install media's entries don't.
 
-So the install's checkpoint is taken with boot servers' endpoints in one order, and every boot from disk in test-boot restores it with them in another. test-boot checks restore's line from section 3 at the first boot from disk: some caps moved, none was deleted. Every later check in test-boot then runs with remapped caps.
+So the install's checkpoint is taken with boot servers' endpoints in one order, and every boot from disk in test-boot restores it with them in another. test-boot checks the kernel's line from section 3 at the first boot from disk: some caps moved, none was deleted. Every later check in test-boot then runs with remapped caps.
 
 ## Consequences
 
