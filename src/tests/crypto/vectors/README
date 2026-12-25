@@ -30,3 +30,18 @@ src/tests/crypto,
 RFC 8439 is Copyright (c) 2018 IETF Trust and the persons identified
 as the document authors, and its code components are licensed under
 the Simplified BSD License.
+
+aes_gcm.txt holds AES-GCM vectors (#1857) with 128-bit and 256-bit
+keys, 96-bit IVs and 128-bit tags: the first three of each such section
+of NIST's CAVP files gcmEncryptExtIV128.rsp and gcmEncryptExtIV256.rsp,
+from
+https://csrc.nist.gov/CSRC/media/Projects/Cryptographic-Algorithm-Validation-Program/documents/mac/gcmtestvectors.zip,
+and Wycheproof's aes_gcm_test.json, both fetched on 2026-12-25. Unzip
+the NIST file and fetch the Wycheproof one into directories, and run,
+from src/tests/crypto,
+
+    python3 nist_gcm.py NIST_DIRECTORY > vectors/aes_gcm.txt
+    python3 wycheproof.py aes_gcm DIRECTORY >> vectors/aes_gcm.txt
+
+NIST's test vectors are a work of the United States government, and
+are not subject to copyright in the United States.

@@ -3,6 +3,7 @@
 
     python3 wycheproof.py rsa WYCHEPROOF_DIR > vectors/rsa.txt
     python3 wycheproof.py ecdsa WYCHEPROOF_DIR > vectors/ecdsa.txt
+    python3 wycheproof.py aes_gcm WYCHEPROOF_DIR >> vectors/aes_gcm.txt
 
 WYCHEPROOF_DIR holds the JSON files of
 https://github.com/C2SP/wycheproof/tree/main/testvectors_v1 named below.
@@ -23,6 +24,14 @@ or p1363:
 in hex, with "-" for an empty signature. RESULT is valid, invalid or
 acceptable; Rose.Crypto.RSA must reject an acceptable one, because it
 accepts only the exact encoding.
+
+For AES-GCM (#1857), appended to the vectors from NIST that nist_gcm.py
+writes, only the tests with 128-bit and 256-bit keys, a 96-bit IV and a
+128-bit tag, which are what Rose.Crypto.AES_GCM does:
+
+    aes_gcm NAME KEY IV AAD PLAINTEXT CIPHERTEXT TAG RESULT
+
+with "-" for no bytes, and RESULT valid or invalid.
 """
 
 import hashlib
@@ -43,6 +52,7 @@ ECDSA_FILES = (
     ("secp384r1", "sha384", "p1363"),
 )
 CURVES = {"secp256r1": "p256", "secp384r1": "p384"}
+AES_GCM_KEY_SIZES = (128, 256)
 
 
 def emit(out, kind, prefix, path):
@@ -83,13 +93,33 @@ def emit_ecdsa(out, curve, hash_name, form, path):
                 test["sig"] or "-", test["result"]))
 
 
+def emit_aes_gcm(out, path):
+    with open(path, encoding="utf-8") as f:
+        data = json.load(f)
+    for group in data["testGroups"]:
+        if (group["keySize"] not in AES_GCM_KEY_SIZES
+                or group["ivSize"] != 96 or group["tagSize"] != 128):
+            continue
+        for test in group["tests"]:
+            if test["result"] not in ("valid", "invalid"):
+                raise ValueError("%s: test %d" % (path, test["tcId"]))
+            out.write("aes_gcm aes-gcm-%d %s %s %s %s %s %s %s\n" % (
+                test["tcId"], test["key"], test["iv"], test["aad"] or "-",
+                test["msg"] or "-", test["ct"] or "-", test["tag"],
+                test["result"]))
+
+
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("rsa", "ecdsa"):
-        sys.exit("usage: wycheproof.py rsa|ecdsa WYCHEPROOF_DIR")
+    kinds = ("rsa", "ecdsa", "aes_gcm")
+    if len(sys.argv) != 3 or sys.argv[1] not in kinds:
+        sys.exit("usage: wycheproof.py rsa|ecdsa|aes_gcm WYCHEPROOF_DIR")
     kind, source = sys.argv[1], sys.argv[2]
     out = sys.stdout
     out.write("# Converted by wycheproof.py from Wycheproof's test vectors"
               " (Apache 2.0); see README.\n")
+    if kind == "aes_gcm":
+        emit_aes_gcm(out, os.path.join(source, "aes_gcm_test.json"))
+        return
     if kind == "ecdsa":
         for curve, hash_name, form in ECDSA_FILES:
             name = "ecdsa_%s_%s%s_test.json" % (
