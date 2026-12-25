@@ -101,7 +101,7 @@ LIBRARY_GENERATED=display/settings/background/image \
     rose-core-demos/notes.css \
     rose-core/login.html \
     rose-core/login.css \
-    time-zones.zip
+    time-zones
 GENERATED_LIBRARY_DIR=build/library-generated
 # The tz database (ADR 0079, section 2; #2155): the source release that
 # the build fetches from IANA, checked against its SHA-512, which was
@@ -328,12 +328,12 @@ test-qoi:
 
 # The tests of Rose.Time_Zones, the reader of the tz database's zone files
 # (ADR 0079, section 4; #2156), built and run on the host, on the zones of
-# the build's //library/time-zones.zip.  CI runs them.
+# the build's //library/time-zones.  CI runs them.
 TIME_ZONES_TESTS=src/library/rose/tests
-test-time-zones: $(GENERATED_LIBRARY_DIR)/time-zones.zip
+test-time-zones: $(GENERATED_LIBRARY_DIR)/time-zones
 	rm -rf build/time-zones-test
 	python3 -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
-	    $(GENERATED_LIBRARY_DIR)/time-zones.zip build/time-zones-test
+	    $(GENERATED_LIBRARY_DIR)/time-zones build/time-zones-test
 	cd $(TIME_ZONES_TESTS) && gprbuild -q -P time_zones_tests.gpr
 	$(TIME_ZONES_TESTS)/build/test_time_zones build/time-zones-test
 
@@ -715,9 +715,9 @@ $(GENERATED_LIBRARY_DIR)/rose-core-tests/contract.zip: \
 	python3 ./scripts/make-contract-zip $@
 
 # The time zones (ADR 0079, section 2): the tz database's zones,
-# compiled by zic, in one archive. It is an ordinary file for now, read
-# with the zip library, until the library can hold a file of the zip
-# kind; each zone as a file of its own would be a process of its own.
+# compiled by zic, in one zip archive, which the install copies as a file
+# of the zip kind, so that the library shows it as a directory (#2162);
+# each zone as a file of its own would be a process of its own.
 $(TZDATA_TARBALL):
 	mkdir -p $(dir $@)
 	curl -sSfL -o $@.part \
@@ -725,7 +725,7 @@ $(TZDATA_TARBALL):
 	echo "$(TZDATA_SHA512)  $@.part" | sha512sum --quiet -c -
 	mv $@.part $@
 
-$(GENERATED_LIBRARY_DIR)/time-zones.zip: $(TZDATA_TARBALL) \
+$(GENERATED_LIBRARY_DIR)/time-zones: $(TZDATA_TARBALL) \
     scripts/make-time-zones
 	mkdir -p $(dir $@)
 	python3 ./scripts/make-time-zones $< $@

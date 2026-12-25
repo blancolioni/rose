@@ -517,9 +517,10 @@ rose-core/login.html                     library  copy
 rose-core/login.css                      library  copy
 
 # The time zones (ADR 0079, section 2): the tz database's zones in one zip
-# archive, which zones reads (#2155).
+# archive, which zones reads (#2155), of the zip kind, so that the library
+# shows it as a directory, //library/time-zones (#2162).
 
-time-zones.zip                           library  copy
+time-zones                               library  copy    zip_archive
 
 # Leander's standard library, in the directory of the leander command's
 # package, Language.Leander, which Leander reads through //state (ADR

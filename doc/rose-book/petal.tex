@@ -495,9 +495,9 @@ Units are scaled to three significant figures, and a string longer than 40 chara
 Times are written in the user's zone, the one that petal gives a command with the \code{Time.Zone\_Service} role (\adr{0079}, section 7; \issue{2159}), and a table whose zone isn't UTC ends with a line that names it, once:
 
 \begin{lstlisting}
-petal> list //library/time-zones.zip;archives.zip_archive | columns name,modified
+petal> list //library/time-zones | columns name,modified
 name                              modified
-Africa/Abidjan                    2025-12-31
+Africa                            2025-12-31
 ...
 times in America/New_York
 \end{lstlisting}
