@@ -115,6 +115,12 @@ check_seeded() {
 }
 check_seeded "at the install"
 
+# Hold_random keeps 32 bytes that random gave it once it was seeded, so
+# that the checkpoint saves them (#1877). After the restore it says what
+# random did (below).
+grep -q "hold_random: holding 32 bytes" "$CONSOLE" \
+    || fail "hold_random kept no bytes from random at the install"
+
 # Init binds its own endpoints by endpoint id during the install (ADR
 # 0075, #2021).
 grep "bind test:" "$CONSOLE" | tail -1
@@ -1330,6 +1336,18 @@ check_section zone-role 90
 # one with Entropy.Sink_Service its Entropy.Sink. The feeds have seeded
 # it by now, even on QEMU's default CPU: two reads are full and differ.
 check_seeded "after the restore"
+
+# The restore unseeds random, which refuses to read until the feeds have
+# seeded it again; then its bytes differ from those that hold_random kept
+# from before the checkpoint (ADR 0016, section 3; #1877). On QEMU's
+# default processor seeding takes about 4 seconds, so hold_random's read
+# at the restore is always refused. Test-random-boot runs this with RDSEED
+# too, which can seed random first.
+wait_for_console "hold_random: restored" 60 \
+    || fail "hold_random did not report the restore"
+grep "hold_random:" "$CONSOLE" | tail -1
+grep -q "hold_random: restored: refused until seeded, and the bytes differ from before the checkpoint" \
+    "$CONSOLE" || fail "random did not refuse until seeded after the restore, or repeated its bytes"
 check_section random-role 90
 in_section "^sink: added" \
     || { show_section; fail "petal gave no sink to the Entropy.Sink_Service role"; }
