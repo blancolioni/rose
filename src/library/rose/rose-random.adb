@@ -6,16 +6,20 @@ package body Rose.Random is
    use System.Machine_Code;
 
    Mixed_State : Unsigned_64 := 0;
+   The_Source  : Source_Reader := null;
+
+   procedure Fall_Back (Item : out System.Storage_Elements.Storage_Array);
+   --  Item from RDRAND, or the mixed timestamp counter.
 
    function Mixed_Word return Unsigned_64;
    --  The timestamp counter added to the state, and mixed with
    --  SplitMix64's finaliser.
 
-   ----------
-   -- Fill --
-   ----------
+   ---------------
+   -- Fall_Back --
+   ---------------
 
-   procedure Fill (Item : out System.Storage_Elements.Storage_Array) is
+   procedure Fall_Back (Item : out System.Storage_Elements.Storage_Array) is
       use System.Storage_Elements;
       Use_Hardware : constant Boolean := Has_Hardware;
    begin
@@ -38,7 +42,41 @@ package body Rose.Random is
             Item (I) := Storage_Element (Value and 16#FF#);
          end;
       end loop;
+   end Fall_Back;
+
+   ----------
+   -- Fill --
+   ----------
+
+   procedure Fill (Item : out System.Storage_Elements.Storage_Array) is
+      Success : Boolean;
+   begin
+      Fill_Secret (Item, Success);
+      if not Success then
+         Fall_Back (Item);
+      end if;
    end Fill;
+
+   -----------------
+   -- Fill_Secret --
+   -----------------
+
+   procedure Fill_Secret
+     (Item    : out System.Storage_Elements.Storage_Array;
+      Success : out Boolean)
+   is
+   begin
+      Item := (others => 0);
+      Success := False;
+      if The_Source /= null and then Item'Length > 0 then
+         The_Source (Item, Success);
+         if not Success then
+            Item := (others => 0);
+         end if;
+      elsif The_Source /= null then
+         Success := True;
+      end if;
+   end Fill_Secret;
 
    -------------------
    -- Hardware_Word --
@@ -100,6 +138,15 @@ package body Rose.Random is
       return (Features and 2 ** 18) /= 0;
    end Has_Seed_Instruction;
 
+   -----------------
+   -- Has_Service --
+   -----------------
+
+   function Has_Service return Boolean is
+   begin
+      return The_Source /= null;
+   end Has_Service;
+
    ----------------
    -- Mixed_Word --
    ----------------
@@ -113,6 +160,21 @@ package body Rose.Random is
       Z := (Z xor Shift_Right (Z, 27)) * 16#94D0_49BB_1331_11EB#;
       return Z xor Shift_Right (Z, 31);
    end Mixed_Word;
+
+   -----------------
+   -- Random_Word --
+   -----------------
+
+   function Random_Word return Unsigned_32 is
+      Bytes : System.Storage_Elements.Storage_Array (1 .. 4);
+      Value : Unsigned_32 := 0;
+   begin
+      Fill (Bytes);
+      for Byte of Bytes loop
+         Value := Shift_Left (Value, 8) or Unsigned_32 (Byte);
+      end loop;
+      return Value;
+   end Random_Word;
 
    ---------------
    -- Seed_Word --
@@ -131,6 +193,15 @@ package body Rose.Random is
       Success := Carry /= 0;
    end Seed_Word;
 
+   ----------------
+   -- Set_Source --
+   ----------------
+
+   procedure Set_Source (Reader : Source_Reader) is
+   begin
+      The_Source := Reader;
+   end Set_Source;
+
    ---------------
    -- Timestamp --
    ---------------
@@ -144,5 +215,34 @@ package body Rose.Random is
            Volatile => True);
       return Shift_Left (Unsigned_64 (High), 32) + Unsigned_64 (Low);
    end Timestamp;
+
+   -------------
+   -- Uniform --
+   -------------
+
+   function Uniform
+     (Low, High : Unsigned_32)
+      return Unsigned_32
+   is
+      Span      : constant Unsigned_32 := High - Low + 1;
+      --  The number of values, which wraps to 0 for the whole range.
+      Threshold : Unsigned_32;
+      Word      : Unsigned_32;
+   begin
+      if Span = 0 then
+         return Random_Word;
+      end if;
+
+      --  2 ** 32 mod Span words are left over when the words are split
+      --  into Span equal runs: drawing again below that keeps each
+      --  value as likely as any other.
+
+      Threshold := (0 - Span) mod Span;
+      loop
+         Word := Random_Word;
+         exit when Word >= Threshold;
+      end loop;
+      return Low + Word mod Span;
+   end Uniform;
 
 end Rose.Random;
