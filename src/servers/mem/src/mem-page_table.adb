@@ -137,6 +137,8 @@ package body Mem.Page_Table is
 
    Dirty_Page_Last : Natural := 0;
 
+   Dirty_Limit_Pages : Natural := Rose.Limits.Max_Dirty_Pages;
+
    Clock_Hand : Cursor := 0;
    --  The page that Sweep_Clean_Pages or Sweep_Changed_Pages last
    --  stopped at.
@@ -269,6 +271,15 @@ package body Mem.Page_Table is
 
       Drop_Deleted_Dirty_Pages;
    end Delete_All;
+
+   -----------------
+   -- Dirty_Limit --
+   -----------------
+
+   function Dirty_Limit return Natural is
+   begin
+      return Dirty_Limit_Pages;
+   end Dirty_Limit;
 
    ----------------------
    -- Dirty_Page_Count --
@@ -746,6 +757,15 @@ package body Mem.Page_Table is
       Free_Count := Free_Count + 1;
    end Release_Entry;
 
+   ---------------------
+   -- Set_Dirty_Limit --
+   ---------------------
+
+   procedure Set_Dirty_Limit (Pages : Natural) is
+   begin
+      Dirty_Limit_Pages := Natural'Min (Pages, Rose.Limits.Max_Dirty_Pages);
+   end Set_Dirty_Limit;
+
    -------------------------
    -- Set_Next_Checkpoint --
    -------------------------
@@ -806,7 +826,7 @@ package body Mem.Page_Table is
    begin
       Page.Writable := True;
       if Page.Persistent and then not Page.Dirty then
-         if Dirty_Page_Last >= Rose.Limits.Max_Dirty_Pages then
+         if Dirty_Page_Last >= Dirty_Limit_Pages then
 
             --  To the kernel's log, not the console, as for Insert. A
             --  trace event carries 32 characters.
@@ -917,7 +937,7 @@ package body Mem.Page_Table is
    begin
       return Page.Persistent
         and then not Page.Dirty
-        and then Dirty_Page_Last >= Rose.Limits.Max_Dirty_Pages;
+        and then Dirty_Page_Last >= Dirty_Limit_Pages;
    end Would_Pass_Dirty_Limit;
 
 end Mem.Page_Table;

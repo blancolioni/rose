@@ -1,0 +1,171 @@
+#!/bin/sh
+# The test of updates whose log is low (#2122), under QEMU.
+#
+#   scripts/test-update-low-log [ISO [COUNT]]
+#
+# ISO is the install image, images/rose.iso by default, and COUNT the
+# number of updates, 2 by default. An update writes a lot to the log:
+# the new boot set, the commands installed again, and a new version of
+# each replaceable server. Once the log is below its reserve
+# (Rose.Limits.Log_Reserve_Segments), the memory server pages nothing
+# out, and a write past its limit of changed pages waits for a
+# checkpoint. The kernel takes none during a handover (ADR 0032,
+# section 5), so a handover that met such a write never ended: the
+# second update of the live instance's disk hung that way. The test:
+#
+#   1. installs Rose on a new disk with the text-only test install, on
+#      a machine of 256 MB, as the live instance is (rose-os.org's
+#      live/setup.sh), so that its limit of changed pages, 32 MB, can be
+#      reached;
+#   2. shrinks the log partition with set-log-size.py, as test-log-full
+#      does, so that only MARGIN segments more than the reserve are free
+#      after the install. The first boot and the first update take the
+#      log below the reserve, as the live instance's first update did,
+#      but leave room for the pages the update adds: a log too small for
+#      them fills whatever the memory server does;
+#   3. boots from the disk, and stops once a checkpoint is at the login
+#      prompt;
+#   4. updates the disk COUNT times from ISO, as test-update-fixture's
+#      first step does. Each update has to complete, with no replaceable
+#      server left unchanged, and at most three times the checkpoints
+#      that one every 30 seconds gives: checkpoints that run back to back
+#      while the log is below its reserve fill it (#2142). Then it boots
+#      the new set, which has to
+#      restore the checkpoint, waits for a checkpoint, stops, and runs
+#      check-log.py, which has to find the log consistent.
+#
+# At the end, the log has to have gone below the reserve at least once,
+# or the test proved nothing.
+#
+# It takes about half an hour, and needs $QEMU_SYSTEM, qemu-img and
+# python3. It exits with 0 if everything passed, and keeps the disk image
+# and QEMU's files if anything failed.
+
+ISO=${1:-images/rose.iso}
+COUNT=${2:-2}
+HERE=$(cd "$(dirname "$0")" && pwd)
+MARGIN=${MARGIN:-60}
+
+[ -f "$ISO" ] || { echo "no install image: $ISO"; exit 2; }
+[ "$COUNT" -ge 1 ] || { echo "COUNT must be at least 1"; exit 2; }
+QEMU_MEMORY=256
+ROSE_TEST_TEXT_ONLY=1
+. "$HERE/arch.sh"
+command -v "$QEMU_SYSTEM" > /dev/null || {
+    echo "$QEMU_SYSTEM not found"
+    exit 2
+}
+. "$HERE/qemu-test-lib.sh"
+
+# Rose.Limits.Log_Reserve_Segments, read from the source, as
+# test-log-full reads it.
+limits="$HERE/../src/base/rose-limits.ads"
+limit () {
+    sed -n "s/^ *$1 *: constant := \([0-9_]*\);.*/\1/p" "$limits" | tr -d _
+}
+dirty=$(limit Max_Dirty_Pages)
+written=$(limit Checkpoint_Written_Pages)
+handover=$(limit Handover_Written_Pages)
+margin=$(limit Log_Table_Margin)
+segment=$(limit Segment_Pages)
+cleaning=$(limit Clean_Margin_Segments)
+[ -n "$dirty" ] && [ -n "$written" ] && [ -n "$handover" ] \
+    && [ -n "$margin" ] && [ -n "$segment" ] && [ -n "$cleaning" ] \
+    || { echo "cannot read the reserve from $limits"; exit 2; }
+commit=$(( (margin + segment - 2) / (segment - 1) + 1 ))
+reserve=$(( (dirty + written + handover + margin + segment - 2)
+            / (segment - 1) + cleaning + 1 + commit ))
+
+check_log () {
+    # check_log WHEN: run check-log.py on the disk, and fail if it finds
+    # the log inconsistent
+    python3 "$HERE/check-log.py" --table-margin "$margin" "$DISK" \
+        > "$WORK/check-log.txt" 2>&1 \
+        || { cat "$WORK/check-log.txt"; fail "check-log.py: $1"; }
+    grep -E "^log|^segments" "$WORK/check-log.txt"
+}
+
+install_rose "$ISO"
+
+check_log "after the install"
+total=$(sed -n 's/^log: .*, \([0-9]*\) segments, generation.*$/\1/p' \
+            "$WORK/check-log.txt")
+free=$(sed -n 's/^segments: \([0-9]*\) free.*$/\1/p' "$WORK/check-log.txt")
+[ -n "$total" ] && [ -n "$free" ] \
+    || fail "check-log.py did not say how the log's segments are used"
+used=$((total - 1 - free))
+
+# The root's segment, the install's, the reserve, and MARGIN more.
+segments=$((1 + used + reserve + MARGIN))
+echo "Shrinking the log to $segments segments: the install's $used, the" \
+     "reserve of $reserve, and $MARGIN more"
+python3 "$HERE/set-log-size.py" "$DISK" $((segments * segment)) \
+    || fail "set-log-size.py could not shrink the log"
+
+echo "Booting from the disk, for a checkpoint at the login prompt"
+start_qemu
+choose_last_entry
+wait_for_console "login:" 300 || fail "the disk did not boot to login"
+wait_for_checkpoint 120 || fail "no checkpoint at the login prompt"
+stop_qemu
+check_log "after the first boot"
+
+: > "$WORK/all-boots.txt"
+update=1
+while [ $update -le "$COUNT" ]; do
+    echo "Update $update of $COUNT"
+    started=$(date +%s)
+    start_qemu -boot d -drive file="$ISO",if=ide,index=1,media=cdrom
+    # The menu's first entry boots hd0, and the next two update it: with
+    # the framebuffer, and in text mode with the serial console.
+    choose_entry 2
+    wait_for_serial "kernel: restarting" 1800 \
+        || fail "update $update did not finish"
+    seconds=$(($(date +%s) - started))
+    checkpoints=$(grep -a -c "Entering checkpoint" "$WORK/serial")
+    most=$((seconds / 30 * 3 + 10))
+    echo "Update $update: $checkpoints checkpoints in $seconds seconds"
+    [ "$checkpoints" -le "$most" ] \
+        || fail "update $update: $checkpoints checkpoints, more than $most (#2142)"
+    stop_qemu
+    cp "$CONSOLE" "$WORK/console-update-$update"
+    cat "$CONSOLE" >> "$WORK/all-boots.txt"
+    grep -a -e "restore: waiting" -e "is unchanged:" -e "update complete" \
+         -e "servers replaced" -e "reserve" "$CONSOLE"
+    grep -a -q "update complete" "$CONSOLE" \
+        || { echo "FAIL: update $update did not complete"; exit 1; }
+    grep -a -q "is unchanged:" "$CONSOLE" \
+        && { echo "FAIL: update $update left a server unchanged"; exit 1; }
+
+    echo "Booting the new set"
+    start_qemu
+    # "Previous" is the last entry after an update, and the new set's
+    # serial-console entry is the one above it.
+    choose_entry_from_bottom 1
+    wait_for_console "restore: restored processes are running" 600 \
+        || fail "the new set did not restore the checkpoint"
+    wait_for_checkpoint 300 || fail "no checkpoint after update $update"
+    stop_qemu
+    cat "$CONSOLE" >> "$WORK/all-boots.txt"
+    check_log "after update $update"
+    update=$((update + 1))
+done
+
+grep -a -q "less than the reserve" "$WORK/all-boots.txt" \
+    || fail "the log never went below the reserve: the test proved nothing"
+
+# Below the reserve, the dirty limit leaves every commit room to clean and
+# to commit again (ADR 0064, section 11), except a boot's first: until
+# then mem doesn't have the checkpoint server's cap, so no write waits,
+# and the new set's first checkpoint takes the log to 6 to 10 segments.
+# The floor is the open segment and cleaning's margin until that is fixed
+# (#2233); then it is Clean_Margin_Segments + 1 + Log_Commit_Segments.
+floor=$((cleaning + 1))
+lowest=$(sed -n 's/^log: \([0-9]*\) segments free, less than the reserve.*$/\1/p' \
+             "$WORK/all-boots.txt" | sort -n | head -1)
+echo "The lowest free log after a commit: $lowest segments; the floor is $floor"
+[ "$lowest" -ge "$floor" ] \
+    || fail "a commit left $lowest segments free, below the floor of $floor (#2233)"
+
+rm -rf "$WORK"
+echo "PASS: $COUNT updates completed with the log below its reserve"
